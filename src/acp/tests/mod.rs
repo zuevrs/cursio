@@ -1345,3 +1345,5 @@ mod permission_ways;
 mod real_effort_levels;
 // A window that comes while an agent that is not signed in goes through its sign-in: the question that asks the way is told again, and so is the sign-in that the agent runs itself.
 mod sign_in_late_window;
+// A line of a change that is held cut (an ellipsis for its end) is told so, and a change that has one is not put back from its lines.
+mod cut_lines_told;

@@ -1397,6 +1397,11 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
 /// Computes the updated file contents after applying (`reverse = false`) or reverting (`reverse = true`) `hunk` on `content`.
 /// Returns an error if the hunk's expected lines do not match `content` (conflict check).
 pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHunk, reverse: bool) -> Result<String, String> {
+    // A line that was cut short when the change was told (`Detail::is_cut_short`) is not the line of the file: put in, it would leave the head of the line and an ellipsis in the person's
+    // file, and looked for, it is never found, which the words below would call a file that changed. The change is refused as what it is.
+    if hunk.lines.iter().any(Detail::is_cut_short) {
+        return Err(tr_f!("Conflict in {path_display}: a line of this change is too long to be kept whole, so the file is left as it is", path_display = path_display));
+    }
     // A byte order mark is no part of the first line: the lines of a hunk are the agent's own text and never have it, and the file keeps it.
     let (mark, content) = content.strip_prefix('\u{feff}').map_or(("", content), |rest| ("\u{feff}", rest));
     let mut steps = Vec::new();
@@ -1761,6 +1766,8 @@ mod hunk_starts_tests;
 mod server_call_words_tests;
 #[cfg(test)]
 mod hunk_read_hostile_tests;
+#[cfg(test)]
+mod cut_line_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

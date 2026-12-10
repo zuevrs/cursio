@@ -87,6 +87,18 @@ impl Detail {
             Detail::Output(_) | Detail::Exit(_) => place,
         }
     }
+
+    /// Whether this is a line of a change that was cut short when it was told: a line of more than `MOST_LINE` characters keeps its head and ends in an ellipsis (`cut`), so it is not the
+    /// line of the file, and a change that is put back or put on again from it would write the head and the ellipsis in the place of the whole line. A cut that lands inside a long cluster of
+    /// characters keeps a few fewer than `MOST_LINE`, which `CUT_SLACK` allows for. A line of the file that really ends in an ellipsis and is that long is taken for one that was cut: the change
+    /// is then not put back by its lines, which is the safe side.
+    pub fn is_cut_short(&self) -> bool {
+        const CUT_SLACK: usize = 16;
+        match self {
+            Detail::Added(line) | Detail::Removed(line) | Detail::Same(line) => line.ends_with('\u{2026}') && line.chars().count() + CUT_SLACK >= MOST_LINE,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

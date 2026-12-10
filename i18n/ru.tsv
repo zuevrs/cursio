@@ -6612,6 +6612,7 @@ Conflict in {path_display}: file on disk is not empty	Конфликт в {path_
 Conflict in {path_display}: file on disk has fewer lines than expected by hunk	Конфликт в {path_display}: в файле на диске меньше строк, чем ожидает фрагмент
 Conflict in {path_display}: hunk lines no longer match file on disk	Конфликт в {path_display}: строки фрагмента больше не совпадают с файлом на диске
 Conflict in {path_display}: hunk matches multiple locations ambiguously	Конфликт в {path_display}: фрагмент неоднозначно подходит к нескольким местам
+Conflict in {path_display}: a line of this change is too long to be kept whole, so the file is left as it is	Конфликт в {path_display}: строка этого изменения слишком длинная, чтобы сохранить её целиком, поэтому файл оставлен как есть
 No file path associated with hunk	С фрагментом не связан путь к файлу
 Reading {raw_path} failed: {}	Не удалось прочитать {raw_path}: {}
 {path} was made in this turn: taking out its lines would leave an empty file, so it is left as it is	{path} создан в этом ходу: если убрать его строки, останется пустой файл, поэтому он оставлен как есть
