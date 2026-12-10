@@ -79,7 +79,7 @@ const SLASH_LAST: Table = Table {
         ("src/chat_ui/pictures.rs", 1, "`address_tail` takes the last name of an address on the web (`https://example.com/docs/arch.png`), which has `/` on every system"),
         ("src/checkpoint.rs", 2, "`next_number` and `next_after` read the last part of a git ref name, which git prints with `/` on every system"),
         ("src/complete.rs", 1, "`complete_in_process_with` asks the completions of zsh and fish, and those are not on Windows"),
-        ("src/farwatch.rs", 1, "`place` names a folder of another computer, which is a Linux or a Mac"),
+        // Mended to the NEW fact: the row of `src/farwatch.rs` is gone, the file no longer cuts a path at a `/` alone, and a row above the count would let a new place in unseen.
         ("src/pricing.rs", 1, "`base_id` takes the model out of `provider/model`, which is not a place"),
         ("src/project.rs", 1, "`search` reads the name of a path that git printed, with `/`"),
         // MENDED to the new fact (`b3028`): `base_name` cuts a path at a `/` and at a `\` (pinned with the paths of Windows and of a Unix by `computers/base_name_tests.rs`), so one place is left: `files_block`
