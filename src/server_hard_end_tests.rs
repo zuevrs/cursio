@@ -67,7 +67,7 @@ fn a_program_that_turns_the_hang_up_and_the_request_to_end_away_is_killed_after_
     assert_eq!(left, 0, "the kill ends what turned the first two words away");
     assert_eq!(*program.said.borrow(), vec![Word::HangUp, Word::Terminate, Word::Kill], "the three words, in this order, each said once");
     assert!(took >= Duration::from_millis(500), "the hang-up and the request to end each had their whole time before the kill: {took:?}");
-    assert!(took < Duration::from_secs(5), "and the end is bounded: {took:?}");
+    assert!(took < crate::testkit::slack_for(Duration::from_secs(5)), "and the end is bounded: {took:?}");
 }
 
 #[cfg(unix)]
@@ -78,7 +78,11 @@ fn a_program_that_ends_at_the_hang_up_is_said_no_other_word_and_is_not_waited_fo
     let left = hard_end::end_programs(std::slice::from_ref(&program), stand_in::say, stand_in::over, short(10_000, 10_000, 10_000));
     assert_eq!(left, 0);
     assert_eq!(*program.said.borrow(), vec![Word::HangUp]);
-    assert!(began.elapsed() < Duration::from_secs(5), "a program that is over is not waited for to the end of its time: {:?}", began.elapsed());
+    assert!(
+        began.elapsed() < crate::testkit::slack_for(Duration::from_secs(5)),
+        "a program that is over is not waited for to the end of its time: {:?}",
+        began.elapsed()
+    );
 }
 
 #[cfg(unix)]
@@ -115,7 +119,7 @@ fn programs_that_are_never_over_are_given_each_word_and_the_end_returns_with_the
     let left = hard_end::end_programs(&[1_u8, 2, 3], |_, _| words.set(words.get() + 1), |_| false, short(30, 30, 30));
     assert_eq!(left, 3, "what no word ended is counted, not waited for");
     assert_eq!(words.get(), 9, "each of the three had each of the three words");
-    assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(3)), "{:?}", began.elapsed());
 }
 
 #[test]
@@ -123,7 +127,7 @@ fn no_program_at_all_is_ended_at_once_with_no_word() {
     let began = Instant::now();
     let left = hard_end::end_programs::<u8>(&[], |_, _| panic!("no word to nobody"), |_| true, hard_end::GRACES);
     assert_eq!(left, 0);
-    assert!(began.elapsed() < Duration::from_millis(500));
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_millis(500)));
 }
 
 #[test]
@@ -143,14 +147,17 @@ fn a_pane_whose_lock_is_held_is_looked_at_without_waiting_for_it_and_one_that_en
 
 #[test]
 fn a_look_at_the_end_of_what_is_written_gives_the_result_in_time_and_none_when_it_is_late() {
-    assert_eq!(hard_end::within(Duration::from_secs(5), || 7), Some(7));
+    assert_eq!(hard_end::within(crate::testkit::slack_for(Duration::from_secs(5)), || 7), Some(7));
     let began = Instant::now();
-    let late = hard_end::within(Duration::from_millis(50), || {
-        std::thread::sleep(Duration::from_millis(600));
+    // The work sleeps much longer than the time it is given and than the bound that tells a call that let it go from one that waited it out:
+    // the slack stretches both, and never up to the sleep.
+    let sleeps = Duration::from_secs(3);
+    let late = hard_end::within(crate::testkit::slack_below(Duration::from_millis(50), sleeps), move || {
+        std::thread::sleep(sleeps);
         7
     });
     assert_eq!(late, None, "a write that is not done in its time is let go on behind");
-    assert!(began.elapsed() < Duration::from_millis(500), "and is not waited for: {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_millis(500), sleeps), "and is not waited for: {:?}", began.elapsed());
 }
 
 #[test]
@@ -176,7 +183,7 @@ fn a_ceiling_that_is_not_lifted_calls_its_end_and_one_that_is_lifted_does_not() 
     let called = Arc::new(AtomicBool::new(false));
     let seen = called.clone();
     let _kept = Ceiling::start(Duration::from_millis(50), move || seen.store(true, Ordering::Release));
-    let until = Instant::now() + Duration::from_secs(5);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
     while !called.load(Ordering::Acquire) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(10));
     }
@@ -196,7 +203,7 @@ fn a_server_with_no_pane_ends_whole_and_a_second_ask_after_it_returns_at_once() 
     server.shutdown();
     assert_eq!(server.ending.load(Ordering::Acquire), hard_end::ENDED);
     server.shutdown();
-    assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(3)), "{:?}", began.elapsed());
 }
 
 #[cfg(unix)]

@@ -33,7 +33,8 @@ fn a_pipe_or_a_link_to_a_device_is_no_note() {
     std::thread::spawn(move || {
         let _ = tell.send((read_note(&look.join(".git")), read_note(&look.join("zero")), read_note(&look.join("null"))));
     });
-    let (pipe, zero, null) = told.recv_timeout(Duration::from_secs(20)).expect("the read of a pipe comes back and does not wait for a writer");
+    let (pipe, zero, null) =
+        told.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))).expect("the read of a pipe comes back and does not wait for a writer");
     assert!(pipe.is_none() && zero.is_none() && null.is_none(), "{pipe:?} {zero:?} {null:?}");
 }
 
@@ -47,7 +48,7 @@ fn a_project_whose_git_file_is_a_pipe_has_no_git_folder_and_is_looked_at_all_the
     std::thread::spawn(move || {
         let _ = tell.send(crate::watch::git_dir(&look));
     });
-    let git = told.recv_timeout(Duration::from_secs(20)).expect("a project whose `.git` is a pipe is opened and does not wait for a writer");
+    let git = told.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))).expect("a project whose `.git` is a pipe is opened and does not wait for a writer");
     assert!(git.is_none(), "{git:?}");
 }
 
@@ -92,7 +93,7 @@ fn nothing_that_asks_a_clone_or_a_worktree_for_its_branch_or_its_folders_waits_o
         ));
     });
     let (branch, said, copies, no_task, roots) =
-        told.recv_timeout(Duration::from_secs(20)).expect("no question about a repository's folders waits for a writer to a pipe");
+        told.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))).expect("no question about a repository's folders waits for a writer to a pipe");
     assert!(branch.is_none() && said.is_none(), "a HEAD that is a pipe names no branch: {branch:?} {said:?}");
     assert_eq!(copies, 0, "a copy whose entry cannot be read is not listed");
     assert!(no_task, "a worktree whose HEAD and mark are pipes is no task");

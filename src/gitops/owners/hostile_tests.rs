@@ -26,7 +26,7 @@ fn a_pipe_in_the_place_of_the_file_is_no_file_and_the_read_comes_back() {
     std::thread::spawn(move || {
         let _ = tell.send(Owners::read(&at).map(|owners| owners.of("a.txt")));
     });
-    let found = told.recv_timeout(Duration::from_secs(20)).expect("the read of a folder with a pipe in it came back");
+    let found = told.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))).expect("the read of a folder with a pipe in it came back");
     assert_eq!(found, Some(vec!["@second".to_string()]), "a pipe is no file: the next place is read, as for a file that cannot be read");
     let _ = std::fs::remove_dir_all(&root);
 }

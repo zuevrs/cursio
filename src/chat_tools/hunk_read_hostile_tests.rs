@@ -100,7 +100,8 @@ fn a_pipe_in_the_place_of_the_file_is_not_read_by_any_way_in_and_the_undo_comes_
         let rest = revert_nonconflicting_turn_hunks(&cwd, &[(None, hunk())]);
         let _ = tell.send((one, all, rest));
     });
-    let (one, all, rest) = told.recv_timeout(Duration::from_secs(20)).expect("the undo of a hunk of a pipe comes back and does not wait for a writer");
+    let (one, all, rest) =
+        told.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))).expect("the undo of a hunk of a pipe comes back and does not wait for a writer");
     let said = one.unwrap_err();
     assert!(said.contains("pipe.txt") && said.contains("not text"), "{said}");
     assert!(all.is_err(), "the undo of the whole turn is refused");

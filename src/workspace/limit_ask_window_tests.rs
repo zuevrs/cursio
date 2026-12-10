@@ -5,7 +5,7 @@
 use super::limit_near_window_tests::{Opened, hear, window_with_thread};
 use crate::chat::Event;
 use crate::limits::{self, Limits, Window};
-use crate::testkit::limits::{UsageWhich, answer_usage_in_test, usage_present_in_test};
+use crate::testkit::limits::{UsageWhich, answer_usage_in_test, pretend_front, usage_present_in_test};
 use gpui_kit::TestAppContext;
 
 /// What a program says when it is asked: the 5 hours and the week.
@@ -19,14 +19,14 @@ struct Front;
 
 impl Front {
     fn is(on: bool) -> Front {
-        limits::pretend_front(Some(on));
+        pretend_front(Some(on));
         Front
     }
 }
 
 impl Drop for Front {
     fn drop(&mut self) {
-        limits::pretend_front(None);
+        pretend_front(None);
     }
 }
 

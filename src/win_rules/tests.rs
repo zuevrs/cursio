@@ -140,11 +140,13 @@ const FILE_MANAGER_WORDS: Table = Table {
         ("src/os_words.rs", 4, "`file_words_as` is the one function that knows the lines of a Mac and the form of each on Windows"),
         // Mended to the NEW fact (his A1046a-c, the tab chain): the command that brings a put-away strip or list back is called `Reveal the tabs`, a verb for tabs and no file manager.
         // Mended to the NEW fact (the setting `Pane head`): the command that draws the head of a pane again when it is hidden is called `Reveal pane head`, the same verb for something put away.
-        ("src/palette.rs", 2, "`Command::RevealTabs` is titled `Reveal the tabs`, the verb for bringing the put-away tabs back, and `Command::RevealPaneHead` is titled `Reveal pane head`, the same verb for the head of a pane: no file manager is meant by either"),
+        // Mended to the NEW fact (the command `Reveal toolbar`, Rex Beta's name for it): the command that brings the window's top row for a moment when it is away is called `Reveal toolbar`, the same verb again.
+        ("src/palette.rs", 3, "`Command::RevealTabs` is titled `Reveal the tabs`, the verb for bringing the put-away tabs back, `Command::RevealToolbar` is titled `Reveal toolbar`, the same verb for the window's top row, and `Command::RevealPaneHead` is titled `Reveal pane head`, the same verb for the head of a pane: no file manager is meant by any of the three"),
         // Mended to the NEW fact (b4685): the sheet `Remove Cursio from this Mac…` moves the app to the Trash and shows it in Finder, which only a Mac has. Its row is in `mac_only::ABSENT`, so a Windows
         // window never draws it or the button, and `ThisMac::trash` says no on any other system; the same file's sheet of all my agents says neither word.
         ("src/settings_ui/leave.rs", 14, "the sheet of the Mac says Trash and Finder for the two things its last button does on a Mac; Windows hides its row (`mac_only::ABSENT`) and has no such sheet"),
-        ("src/settings_ui/terminal_page.rs", 1, "`hidden_words` names that command in the sentence under the Tab list row, `Reveal the tabs`: no file manager is meant"),
+        // Mended to the NEW fact (the command `Reveal toolbar`): the sentence under the Toolbar row names the command that brings the top row back for a moment.
+        ("src/settings_ui/terminal_page.rs", 2, "`hidden_words` names that command in the sentence under the Tab list row, `Reveal the tabs`, and `toolbar_words` names `Reveal toolbar` in the sentence under the Toolbar row: no file manager is meant by either"),
         ("src/theme/custom/delete.rs", 1, "`system_bin` names `.Trash`, the folder of a Mac's bin, which is a path and no words"),
     ],
 };

@@ -113,17 +113,20 @@ fn cost(lang: Lang, line: &str) -> Duration {
         .unwrap_or_default()
 }
 
+/// A line that a lexer reads in less CPU time than this is quick however it scales: the clock of a loaded machine has noise at that size, and a ratio of two
+/// readings that small says nothing. Such a line is passed over and never held to a bound.
+const QUICK: Duration = Duration::from_millis(10);
+
 #[test]
 fn no_language_takes_more_than_linear_time_for_a_line_of_odd_spaces() {
     for lang in LANGS {
         for unit in ODD_SPACES {
             let (small, big) = (cost(lang, &unit.repeat(1000 / unit.len())), cost(lang, &longest(unit)));
-            // A line four times as long may take four times as long, and ten times is a square at work. A line that is quick however it
-            // scales (under ten milliseconds) is no fault, and the clock of a loaded machine has noise at that size.
-            assert!(
-                big < Duration::from_millis(10) || big < small * 10,
-                "{lang:?} took {big:?} for a line of {unit:?} that is four times as long as one it read in {small:?}"
-            );
+            if big < QUICK {
+                continue;
+            }
+            // A line four times as long may take four times as long, and ten times is a square at work.
+            assert!(big < small * 10, "{lang:?} took {big:?} for a line of {unit:?} that is four times as long as one it read in {small:?}");
         }
     }
 }
