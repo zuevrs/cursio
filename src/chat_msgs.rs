@@ -220,7 +220,13 @@ pub fn plain_of(markdown: &str) -> String {
                     if i > 0 {
                         out.push('\t');
                     }
+                    // A line break in a cell is a space: the cell stays one cell of its row.
+                    let from = out.len();
                     inline_into(&mut out, cell);
+                    if out[from..].contains('\n') {
+                        let words = out.split_off(from).replace('\n', " ");
+                        out.push_str(&words);
+                    }
                 }
             }
             None => {
@@ -308,7 +314,7 @@ fn inline(text: &str) -> String {
 }
 
 fn inline_into(out: &mut String, text: &str) {
-    if !text.bytes().any(|b| matches!(b, b'\\' | b'`' | b'!' | b'[' | b'*' | b'_' | b'~')) {
+    if !text.bytes().any(|b| matches!(b, b'\\' | b'`' | b'!' | b'[' | b'*' | b'_' | b'~' | b'&' | b'<')) {
         out.push_str(text);
         return;
     }
@@ -407,12 +413,108 @@ fn inline_into(out: &mut String, text: &str) {
                     at += run;
                 }
             }
+            // The window draws the tag of a line break as one, and an address in angle brackets as a link that is made of the address.
+            '<' => {
+                if let Some(len) = break_at(&chars[at..]) {
+                    out.push('\n');
+                    at += len;
+                } else if let Some((len, address)) = autolink_at(&chars[at..]) {
+                    out.extend(address);
+                    at += len;
+                } else {
+                    out.push('<');
+                    at += 1;
+                }
+            }
+            // What the window shows for `&lt;` is `<`, and never a mark that opens emphasis again: the character is put out as it is and is not read again.
+            '&' => match entity_at(&chars[at..]) {
+                Some((decoded, len)) => {
+                    out.push(decoded);
+                    at += len;
+                }
+                None => {
+                    out.push('&');
+                    at += 1;
+                }
+            },
             _ => {
                 out.push(c);
                 at += 1;
             }
         }
     }
+}
+
+/// The names of the entities that an answer is likely to write, and what each stands for (a no-break space is a space, since what is copied or found is typed again).
+const ENTITIES: &[(&str, char)] = &[
+    ("amp", '&'),
+    ("lt", '<'),
+    ("gt", '>'),
+    ("quot", '"'),
+    ("apos", '\''),
+    ("nbsp", ' '),
+    ("copy", '\u{a9}'),
+    ("reg", '\u{ae}'),
+    ("trade", '\u{2122}'),
+    ("middot", '\u{b7}'),
+    ("bull", '\u{2022}'),
+    ("times", '\u{d7}'),
+    ("deg", '\u{b0}'),
+    ("mdash", '\u{2014}'),
+    ("ndash", '\u{2013}'),
+    ("hellip", '\u{2026}'),
+    ("lsquo", '\u{2018}'),
+    ("rsquo", '\u{2019}'),
+    ("ldquo", '\u{201c}'),
+    ("rdquo", '\u{201d}'),
+    ("larr", '\u{2190}'),
+    ("rarr", '\u{2192}'),
+    ("uarr", '\u{2191}'),
+    ("darr", '\u{2193}'),
+];
+
+/// The character that the entity that `chars` begins with (`&amp;`, `&#43;`, `&#x2260;`) stands for, and how many characters of the line it takes. An entity that is not one of the common ones, or a number that is
+/// no character, is no entity here and stays as it was written. The `;` is looked for within a dozen characters, so that a line of `&` is read in a time that grows with it.
+fn entity_at(chars: &[char]) -> Option<(char, usize)> {
+    let semi = chars.iter().take(12).position(|c| *c == ';')?;
+    let name = &chars[1..semi];
+    let decoded = match name {
+        ['#', rest @ ..] => {
+            let (digits, radix) = match rest {
+                ['x' | 'X', hex @ ..] => (hex, 16),
+                digits => (digits, 10),
+            };
+            if digits.is_empty() || digits.len() > 7 || !digits.iter().all(|digit| digit.is_digit(radix)) {
+                return None;
+            }
+            let number = digits.iter().fold(0u32, |number, digit| number * radix + digit.to_digit(radix).unwrap_or(0));
+            char::from_u32(number).filter(|c| *c != '\0').map(|c| if c == '\u{a0}' { ' ' } else { c })?
+        }
+        _ => ENTITIES.iter().find(|(word, _)| word.chars().eq(name.iter().copied())).map(|(_, c)| *c)?,
+    };
+    Some((decoded, semi + 1))
+}
+
+/// How many characters the tag of a line break takes (`<br>`, `<br/>`, `<br />`, in any case) where `chars` begins with one: the window draws it as a line break. Any other tag is words here, as it is to
+/// the window where it has no look (`Vec<String>`), and a tag that has one stays as it was written.
+fn break_at(chars: &[char]) -> Option<usize> {
+    if !chars.get(1).is_some_and(|c| c.eq_ignore_ascii_case(&'b')) {
+        return None;
+    }
+    let head: String = chars.iter().take(6).collect::<String>().to_ascii_lowercase();
+    ["<br>", "<br/>", "<br />"].into_iter().find(|tag| head.starts_with(tag)).map(str::len)
+}
+
+/// How many characters an address in angle brackets takes (`<https://example.com>`, `<mailto:a@b.c>`) where `chars` begins with one, and the address: the window shows it as a link that is made of the address, with no
+/// brackets round it. An address is a scheme of two to thirty-two letters, digits, `+`, `.` or `-` that begins with a letter, a colon, and then no blank, no control character and no `<` up to the `>`.
+fn autolink_at(chars: &[char]) -> Option<(usize, &[char])> {
+    let scheme = chars[1..].iter().take(33).take_while(|c| c.is_ascii_alphanumeric() || matches!(**c, '+' | '.' | '-')).count();
+    if !(2..=32).contains(&scheme) || !chars[1].is_ascii_alphabetic() || chars.get(1 + scheme) != Some(&':') {
+        return None;
+    }
+    let rest = chars[2 + scheme..].iter().take_while(|c| !c.is_whitespace() && !c.is_control() && !matches!(**c, '<' | '>')).count();
+    let end = 2 + scheme + rest;
+    (chars.get(end) == Some(&'>')).then(|| (end + 1, &chars[1..end]))
 }
 
 /// How long the run of `chars[at]` is that begins at `at`.

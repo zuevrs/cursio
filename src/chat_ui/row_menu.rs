@@ -27,12 +27,13 @@ pub(super) fn input_key(ix: usize) -> String {
     format!("input-hidden-{ix}")
 }
 
-/// What the call printed, as text: the whole of it where the Thread holds the whole, and else the lines that it shows. None where it printed nothing.
+/// What the call printed, as text: the whole of it where the Thread holds the whole, and else the lines that it shows. None where it printed nothing. The blank lines before the first printed line and
+/// the room after the last go, and nothing else: the way in of the first line is a part of what was printed, as the way in of the lines under it is (` M a.rs` of `git status --short` is not `M a.rs`,
+/// and the first number of a column that was set right stays in its column).
 fn output_of(tool: &Tool) -> Option<String> {
     let (lines, _) = tools::printed(if tool.whole.is_empty() { rows::lines_of(&tool.details) } else { &tool.whole });
-    let text = lines.join("\n");
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_string())
+    let first = lines.iter().position(|line| !line.trim().is_empty())?;
+    Some(lines[first..].join("\n").trim_end().to_string())
 }
 
 /// The lines of the menu of a call, in the order they stand in. `input_hidden` is whether its row has the words of what it was given taken off.
@@ -118,6 +119,9 @@ impl ChatView {
         self.open_small_menu("chat-row-menu", at, lines, window, cx);
     }
 }
+
+#[cfg(test)]
+mod shapes_tests;
 
 #[cfg(test)]
 mod tests {
