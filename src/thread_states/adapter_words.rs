@@ -21,7 +21,7 @@ pub fn line(who: &str, reason: Reason) -> String {
             tr_f!("{agent} could not be downloaded: this network's certificate is not trusted", agent = who),
             tr!("Ask whoever runs it for its root certificate"),
         ),
-        Reason::Offline => (tr_f!("{agent} could not be downloaded: the network did not answer", agent = who), tr!("Check the connection, then try again")),
+        Reason::Offline => (tr_f!("{agent} could not be downloaded: no network", agent = who), tr!("Check the connection, then try again")),
         Reason::ProxyLogin => (
             tr_f!("{agent} could not be downloaded: the proxy on your network wants a sign-in first", agent = who),
             tr!("Sign in to it in a browser, then try again"),
@@ -44,7 +44,7 @@ pub fn line(who: &str, reason: Reason) -> String {
             tr_f!("{agent} was only partly downloaded: the connection may have dropped", agent = who),
             tr!("Check the connection, then try again"),
         ),
-        Reason::OldProgram => (tr_f!("{agent} on this computer is too old for its Thread", agent = who), tr!("Update it, then try again")),
+        Reason::OldProgram => (tr_f!("{agent} is too old for its Thread", agent = who), tr!("Update it, then try again")),
         Reason::TooSlow | Reason::Busy => return did_not_start_line(who),
     };
     crate::io_words::with_next(&what, next)

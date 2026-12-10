@@ -427,16 +427,18 @@ pub(crate) fn detail_lines(words: &str, printed: &[String]) -> Vec<String> {
 }
 
 /// What `Copy details` puts on the clipboard from the card of a Thread that did not open: the reason as the card says it, then the lines that stand behind `Details` as they stand there
-/// (`detail_lines`: none that carries a path of the person's own). The line that started the program is not in it, for a person's own line may carry a key.
+/// (`detail_lines`: none that carries a path of the person's own). The line that started the program is not in it, for a person's own line may carry a key, and what a program printed may too:
+/// the secrets are taken out of the whole, as `chat_msgs::failure_copy` takes them out of the copy of a failed turn, for what is copied is pasted into a report sent to somebody else.
 pub(crate) fn details_to_copy(reason: &str, lines: &[String]) -> String {
     let (reason, said) = (reason.trim(), lines.join("\n"));
-    if said.trim().is_empty() {
+    let text = if said.trim().is_empty() {
         reason.to_string()
     } else if reason.is_empty() {
         said
     } else {
         format!("{reason}\n\n{said}")
-    }
+    };
+    crate::report::redact(&text)
 }
 
 /// The words that say the agent shows nothing of the session, which it remembers.

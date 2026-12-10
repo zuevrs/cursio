@@ -8896,7 +8896,7 @@ your own status line ({status}) looks written for bash, and Cursio found no Git 
 install Git for Windows, or set CLAUDE_CODE_GIT_BASH_PATH to the bash.exe of the Git you have	установите Git for Windows или задайте в CLAUDE_CODE_GIT_BASH_PATH путь к bash.exe вашего Git
 {agent} could not be downloaded: this network's certificate is not trusted	{agent} не удалось скачать: сертификат этой сети не принят
 Ask whoever runs it for its root certificate	Попросите корневой сертификат у того, кто настраивает сеть
-{agent} could not be downloaded: the network did not answer	{agent} не удалось скачать: сеть не отвечает
+{agent} could not be downloaded: no network	{agent} не удалось скачать: нет сети
 Check the connection, then try again	Проверьте соединение и повторите
 {agent} could not be downloaded: the proxy on your network wants a sign-in first	{agent} не удалось скачать: прокси в вашей сети требует сначала войти
 Sign in to it in a browser, then try again	Войдите в него в браузере и повторите
@@ -9110,7 +9110,7 @@ Collapse all folders	Свернуть все папки
 {agent} was not downloaded: you stopped it	{agent} не скачан: вы остановили загрузку
 Press Try again to download it	Нажмите «Повторить», чтобы скачать
 {agent} was only partly downloaded: the connection may have dropped	{agent} скачан не полностью: возможно, оборвалось соединение
-{agent} on this computer is too old for its Thread	У {agent} на этом компьютере слишком старая версия для Треда
+{agent} is too old for its Thread	Версия {agent} слишком старая для Треда
 Update it, then try again	Обновите его и повторите
 Preparing {agent}’s Thread	Готовим Тред {agent}
 Not found on this computer: downloading a copy, about {size}, once.	Не найден на этом компьютере: скачиваем копию, около {size}, один раз.

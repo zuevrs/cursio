@@ -329,6 +329,11 @@ fn what_copy_details_copies_is_the_reason_and_the_words_behind_details_and_nothi
     assert_eq!(details_to_copy(" This agent is gone \n", &[]), "This agent is gone");
     assert_eq!(details_to_copy("", &lines), lines.join("\n"));
     assert_eq!(details_to_copy("", &[]), "");
+    // What a program printed may carry a key, and what is copied is pasted into a report: the secret is taken out and the words around it stay.
+    let printed = vec!["request failed".to_string(), "Authorization: Bearer abcdefghij0123456789klmnop".to_string()];
+    let copied = details_to_copy("This agent did not start", &printed);
+    assert!(!copied.contains("abcdefghij0123456789klmnop"), "{copied}");
+    assert!(copied.starts_with("This agent did not start\n\nrequest failed\nAuthorization: Bearer "), "{copied}");
 }
 
 #[gpui_kit::test]
