@@ -102,30 +102,24 @@ fn sf_mono_goes_to_the_front_of_a_list_that_has_it_and_a_list_that_has_not_is_le
 }
 
 #[test]
-fn the_pages_are_listed_in_groups_that_stay_together_and_each_page_is_in_the_list_once() {
+fn each_page_is_in_the_list_once_and_the_arrows_walk_the_list_as_it_is_shown() {
     let mut titles: Vec<&str> = Page::ALL.iter().map(|page| page.title()).collect();
     titles.sort_unstable();
     titles.dedup();
     assert_eq!(titles.len(), Page::ALL.len());
-    // Each group is one run of the list, and they come in the order of a person's day: theirs, the work's, the agents'.
-    let mut groups: Vec<&str> = Vec::new();
-    for page in Page::ALL {
-        if groups.last() != Some(&page.group()) {
-            assert!(!groups.contains(&page.group()), "{} comes back after another group", page.group());
-            groups.push(page.group());
-        }
-    }
-    // Mended to the new fact (build33_update_notices, u4): the About page stands last, in a group of its own (since b2609 the Diagnostics page stands over it in that group).
-    assert_eq!(groups, ["Personal", "Work", "Agents", "Integrations", "Automation", "About"]);
-    // Mended to the new fact (build242, item 3): the settings open on General, which stands first, and a search lists the pages in this order.
+    // MENDED to the NEW fact (the calm list: nine entries in two clusters and a fold, no group names): the groups Personal, Work, Agents, Integrations, Automation and About are gone, so the
+    // old pin that each group is one run of `Page::ALL` is gone with them; what stays is that every page has its place in the list once, and that the settings open on General, which stands first.
     assert_eq!(Page::ALL[0], Page::General);
-    // The arrows walk the list as it is shown, and come round again at its ends.
-    let count = Page::ALL.len();
-    for at in 1..count {
-        assert_eq!(keys::page_key("down", at - 1, count, false), Some(at));
+    assert_eq!(calm::LIST[0], Page::General);
+    let mut listed: Vec<Page> = calm::LIST.to_vec();
+    listed.sort_by_key(|page| Page::ALL.iter().position(|other| other == page));
+    assert_eq!(listed, Page::ALL.to_vec(), "the list has every page, once");
+    // The arrows walk the entries as shown (the fold is shut) and come round again at the ends; the nine are the first entries of the list.
+    let nine = calm::shown(false);
+    for at in 1..nine.len() {
+        assert_eq!(calm::walk(nine[at - 1], "down", false, false), Some((nine[at], false)));
     }
-    assert_eq!(keys::page_key("down", count - 1, count, false), Some(0));
-    assert_eq!(keys::page_key("up", 0, count, false), Some(count - 1));
+    assert_eq!(calm::walk(nine[0], "up", false, false), Some((nine[nine.len() - 1], false)));
 }
 
 #[test]
@@ -202,7 +196,7 @@ fn the_more_of_the_tools_page_opens_for_the_limits_that_are_on_and_for_nothing_o
 #[test]
 fn a_search_looks_into_a_group_that_is_shut_and_says_which_it_is_in() {
     let row = |title: &'static str, words: &'static str| {
-        Item::Row(Row { title, detail: None, words, control: div().into_any_element(), fit: crate::settings_ui::RowFit::Line, flip: None, differs: crate::settings_ui::project_scope::Differs::Never, pointed: None, detail_name: None, words_least: None, searched: true, tipped: false })
+        Item::Row(Row { title, detail: None, words, control: div().into_any_element(), fit: crate::settings_ui::RowFit::Line, flip: None, differs: crate::settings_ui::project_scope::Differs::Never, pointed: None, detail_name: None, words_least: None, searched: true, tipped: false, calm: false })
     };
     let items = vec![
         Item::Heading("A heading is not looked for"),

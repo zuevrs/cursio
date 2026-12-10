@@ -37,9 +37,8 @@ pub(crate) const LEAD_GAP: f32 = controls::XS;
 /// stands 49 above the tall letters of the first label (his: 48.0).
 pub(crate) const LEAD_FOOT: f32 = controls::MD;
 
-/// How many lines a lead may take where the head is the width of an ordinary card: the longest lead is 110 letters and the head holds about 75 of
-/// them on a line.
-pub(crate) const LEAD_LINES: u32 = 2;
+/// How many lines a lead may take: one. A lead is at most ten words (`page_leads`, `calm::PURPOSE_WORDS_MOST`) and the head holds about 75 letters on a line.
+pub(crate) const LEAD_LINES: u32 = super::calm::PURPOSE_LINES;
 
 // ---- the label over a card ---------------------------------------------------------------------------------------------
 

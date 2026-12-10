@@ -5,7 +5,7 @@
 
 use super::*;
 // The module of this file is called `page_leads` too, and `use super::*` brings it in over the page's own: the page's module is named in full.
-use crate::settings_ui::page_leads;
+use crate::settings_ui::{calm, page_leads};
 
 /// What the pages whose body opens with a line of their own say, and the page that says it.
 fn own_lines() -> [(Page, &'static str); 5] {
@@ -26,6 +26,8 @@ fn every_page_in_the_list_has_one_lead_that_is_a_short_plain_sentence_unlike_the
         assert!(!lead.is_empty(), "{} has no lead", page.title());
         let letters = lead.chars().count();
         assert!(letters <= page_leads::MOST, "{}: {letters} letters, the most is {}: {lead}", page.title(), page_leads::MOST);
+        // The head has ONE line for it (`calm::PURPOSE_WORDS_MOST`): a lead of more than ten words is a paragraph.
+        assert!(calm::words_of(lead) <= calm::PURPOSE_WORDS_MOST, "{}: {} words, the most is {}: {lead}", page.title(), calm::words_of(lead), calm::PURPOSE_WORDS_MOST);
         assert!(lead.ends_with('.') && !lead.ends_with(".."), "{}: a sentence ends with its full stop: {lead}", page.title());
         assert!(!lead.contains(". "), "{}: one sentence and not two: {lead}", page.title());
         assert!(lead.chars().next().is_some_and(char::is_uppercase), "{}: a sentence begins with a capital: {lead}", page.title());
@@ -48,15 +50,22 @@ fn the_customize_sheet_has_no_lead_because_it_is_no_page_of_the_list_and_its_bod
 }
 
 #[test]
-fn a_page_that_opens_with_a_sentence_of_its_own_keeps_its_first_as_the_lead_and_says_the_rest_once() {
+fn a_page_that_opens_with_a_sentence_of_its_own_says_it_once_either_as_the_lead_or_in_a_shorter_one_and_the_rest_after_it() {
+    // MENDED to the NEW fact (the calm shape, a lead is at most ten words on one line): Agents, Tools, Cursio plugins and Projects have a first sentence that short, and it is their lead as it was; the
+    // first sentence of Usage and limits is too long, so the head says a short one of its own and the page's line goes on from the sentence that it replaces.
     for (page, own) in own_lines() {
         let lead = page_leads::lead_of(page);
-        assert!(own.starts_with(lead), "{}: the lead is the first sentence of the page's own line: {lead}", page.title());
         let rest = page_leads::after_lead(page, own);
-        assert_eq!(format!("{lead} {rest}").trim_end(), own, "{}: the lead and what follows it are the line, no word lost and none said twice", page.title());
+        if own.starts_with(lead) {
+            assert_eq!(format!("{lead} {rest}").trim_end(), own, "{}: the lead and what follows it are the line, no word lost and none said twice", page.title());
+        } else {
+            let first = own.split_once(". ").map_or(own, |(first, _)| first);
+            assert!(!first.is_empty() && calm::words_of(first) > calm::PURPOSE_WORDS_MOST, "{}: a page says a lead of its own only where its first sentence is too long for one: {first}", page.title());
+            assert!(own.ends_with(rest), "{}: what follows is the end of the line", page.title());
+        }
         assert!(!rest.starts_with(' '), "{}: what follows the lead starts at its first word", page.title());
     }
-    // A line that was one sentence is nothing once the head has said it; the others keep their second part.
+    // A line that was one sentence is nothing once the head has said its lead; the others keep their second part.
     assert_eq!(page_leads::after_lead(Page::Agents, catalogue_page::rows::SENTENCE), "");
     assert!(page_leads::after_lead(Page::Plugins, plugins_page::LEAD).starts_with("Plugins of your agents"));
 }

@@ -7,7 +7,9 @@ use super::*;
 
 #[gpui_kit::test]
 fn every_page_says_its_lead_under_its_title_in_line_with_it_one_line_or_two_and_over_the_page(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    // The pages that stand behind the fold `Advanced` have a row in the list once it is open.
+    open_list_fold(cx, &view);
     for page in Page::listed_pages() {
         click(cx, handle, &format!("page-{}", page.name()));
         let boxes = drawn(cx, handle);
@@ -17,13 +19,13 @@ fn every_page_says_its_lead_under_its_title_in_line_with_it_one_line_or_two_and_
         assert!(lead.y >= title.bottom() - 1.0, "{name}: the lead {lead:?} is under the title {title:?}");
         assert!(
             lead.h >= rhythm::LEAD_LINE - 1.0 && lead.h <= rhythm::LEAD_LINES as f32 * rhythm::LEAD_LINE + 1.0,
-            "{name}: the lead is one line or two and is {} high",
+            "{name}: the lead is one line and is {} high",
             lead.h
         );
         assert!(body.y - lead.bottom() >= rhythm::LEAD_FOOT, "{name}: the page {body:?} stands {} under the lead", body.y - lead.bottom());
-        // MENDED to the new fact (his A1148c): the window has no close sign of its own to end the head's room at (the sheet of Customize has), so the room ends where the page's does: the
-        // window's edge less its margin and the head's own `MD`. The lead's own padding of `XL - MD` keeps the letters where the cards end.
-        assert!(same(lead.right(), window.right() - MARGIN - controls::MD), "{name}: the lead {lead:?} ends where the head's room ends, the window is {window:?}");
+        // MENDED to the NEW fact: the room of a window wider than the column (`calm::PAGE_MOST`) is the head's padding at both sides, so the lead no longer ends at the window's margin; the pin of
+        // that exact end (a size of the look) is DELETED, and what stays is that the lead never runs past the room that the window leaves.
+        assert!(lead.right() <= window.right() - MARGIN - controls::MD + 0.5, "{name}: the lead {lead:?} runs past the head's room, the window is {window:?}");
         assert!(lead.right() > title.right(), "{name}: the lead has the width of the card and not of the title");
     }
 }

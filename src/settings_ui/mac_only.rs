@@ -107,9 +107,9 @@ const ABSENT: [(Page, &str); 20] = [
     (Page::Terminal, tr_const!("Use Display P3")),
     (Page::Shortcuts, tr_const!("Click on the menu bar icon")),
     // The keys of the rail's tiles are registered with the Mac's own call, like the keys above that work from any app; on Windows there is none to switch.
-    (Page::Rail, tr_const!("Keys for the tiles")),
+    (Page::Rail, tr_const!("Tile keys")),
     // The soft tap on the trackpad is the Mac's own call too (`NSHapticFeedbackManager`); a Windows page has nothing to tap with.
-    (Page::Rail, tr_const!("Taps for the pull")),
+    (Page::Rail, tr_const!("Trackpad taps")),
     // The Focus that the tone keeps quiet in is the Mac's own (`INFocusStatusCenter`, `macos::focus_is_on`); Windows has no answer to give.
     (Page::Notifications, tr_const!("Stay quiet in a Focus")),
     // Whether the window opens when Cursio starts is kept on a Mac only (b3493): where a PC has no icon that always brings the window back, so it always opens it (`shell/launch.rs`).

@@ -41,15 +41,17 @@ fn commands_of(text: &str, at: usize) -> String {
 }
 
 #[gpui_kit::test]
-fn the_page_is_in_the_list_of_a_windows_pc_right_after_the_computers_and_a_mac_has_no_row_for_it(cx: &mut TestAppContext) {
+fn the_page_is_in_the_list_of_a_windows_pc_behind_the_fold_and_a_mac_has_no_row_for_it(cx: &mut TestAppContext) {
     let (_guard, _handle, _view) = settings_window(cx, Page::General, &Config::default());
     assert!(!Page::PcSetup.listed(), "a window test draws the pages as a Mac does, whatever system it runs on, and a Mac does not list it: the page is about the PC that a Mac reaches");
     let _windows = PretendWindows::on();
     assert!(Page::PcSetup.listed());
+    // MENDED to the NEW fact (the calm list): the page no longer stands right after the Computers in a group of its own; it is one of the pages behind the fold `Advanced`, which a Windows PC lists
+    // as a Mac does, and is reached by the search, the palette and the fold.
     let listed = Page::listed_pages();
-    let at = listed.iter().position(|page| *page == Page::PcSetup).expect("a Windows PC lists the page");
-    assert_eq!(listed[at - 1], Page::Computers);
-    assert_eq!(Page::PcSetup.group(), Page::Computers.group(), "it stands with the Computers, in their group");
+    assert!(listed.contains(&Page::PcSetup), "a Windows PC lists the page");
+    assert_eq!(Page::PcSetup.cluster(), calm::Cluster::Advanced, "it is behind the fold");
+    assert!(!calm::shown(false).contains(&Page::PcSetup) && calm::shown(true).contains(&Page::PcSetup));
     assert!(!Page::Permissions.listed(), "the page that Windows has instead of the macOS permissions: the list is as long as on a Mac");
     assert_eq!(listed.len(), 19);
     assert!(!Page::PcSetup.title().is_empty() && !crate::settings_ui::page_leads::lead_of(Page::PcSetup).is_empty());

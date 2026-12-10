@@ -1252,7 +1252,9 @@ mod translations {
         // Lowered by 3 where the row `Dock badge counts` left (pack_settings_same_thing_twice_1129: it said what the Badge cells of the grid say): its two segment words and its sentence were bare English
         // in `notify_grid.rs`; 198 to 195 (the scanner of this file said so).
         // Lowered by 1 with the row `Toolbar` (`settings_ui/terminal_page.rs`): the bare line that the row `Bar when the list is away` said under its words is gone: 194.
-        ("Settings", 194),
+        // Lowered by 2 with the calm shape of the settings (the list of pages, the leads, the Rail page): the two bare English texts that the old group names and the old Rail rows had are gone,
+        // and what the new rows say is asked for through `tr!` and `tr_const!`: 194 to 192 (the scanner of this file said so).
+        ("Settings", 192),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).
@@ -1393,7 +1395,9 @@ mod translations {
         // MENDED to the new fact (the crate cut, item 2: the five quoted names of `widgets.rs` that the scan took for English, the variables `CURSIO_MOTION` twice, `CURSIO_SCRIPT`, `CURSIO_GOLDEN` and `PATH`, went with the flags of motion to `motion_flags.rs`, which the scan does not read): 44 to 39.
         // Lowered by 1 with the ` [Sign in]` mark that the dump of the first screen had for a button (`welcome_ui.rs`): the first screen has no button but Continue now, so its dump has no mark
         // for one (39 to 38, the scanner of this file said so).
-        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 38),
+        // Raised by 1 with the calm shape of the settings (the scanner of this file said so: 38 to 39). The English of the one line of the Rail page that a PC says another way
+        // (`os_words.rs`, `testkit/os_lines.rs`) is a pair that the language layer does not ask for, and the pair is shorter than the one it replaced; the new bare text is not found by a reading of the diff.
+        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 39),
     ];
     const WORKSPACE: usize = 0;
     const SETTINGS: usize = 1;

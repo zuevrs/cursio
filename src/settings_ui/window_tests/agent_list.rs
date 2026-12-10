@@ -92,19 +92,19 @@ pub(super) fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
     results.split("; ").filter(|row| !row.is_empty()).map(str::to_string).collect()
 }
 
-// Mended to the NEW fact (build274, the keys of the tiles; build275, the pull of the rail; build276, the peeks): the card of the rail has a sixth row, `Keys for the tiles`, after
-// the one for the agents started outside Cursio, a seventh, `Taps for the pull`, after it, and an eighth, `Peeks`, the last.
-// Mended to the NEW fact (his A1107a): that row is titled `Show agents that run outside Cursio` now, and its switch is off from the start.
-const RAIL_ROWS: [&str; 8] = [
-    "Show",
-    "Side",
-    "Position",
-    "Take an answer back for",
-    "Show agents that run outside Cursio",
-    "Keys for the tiles",
-    "Taps for the pull",
-    "Peeks",
-];
+// Mended to the NEW fact (the calm shape, `calm.rs`): the Rail page is two cards, five rows and the fold `More` with the other three, and the names are of three words at most:
+// `Undo an answer` was `Take an answer back for`, `Outside agents` was `Show agents that run outside Cursio`, `Tile keys` was `Keys for the tiles` and `Trackpad taps` was `Taps for the pull`.
+const RAIL_ROWS: [&str; 8] = ["Show", "Side", "Position", "Undo an answer", "Outside agents", "Tile keys", "Trackpad taps", "Peeks"];
+/// Opens the fold `More` of the Rail page, as a press on its line does.
+fn open_rail_more(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.expanded_advanced.insert(rail_page::MORE_ID);
+            cx.notify();
+        })
+    });
+}
+
 const RAIL_CONTROLS: [&str; 8] = [
     "rail-show-smart",
     "rail-side-left",
@@ -117,8 +117,12 @@ const RAIL_CONTROLS: [&str; 8] = [
 ];
 
 #[gpui_kit::test]
-fn the_rail_has_a_page_of_its_own_under_agents_with_its_eight_rows_in_one_card(cx: &mut TestAppContext) {
+fn the_rail_has_a_page_of_its_own_under_agents_with_five_rows_and_a_fold_of_three(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    // The fold is shut at first: the page draws its five rows, and the line `More (3)`.
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("settings-advanced-rail-more") && !boxes.has("rail-tile-keys") && !boxes.has("rail-haptics") && !boxes.has("rail-peeks-briefly"), "the three rows are behind More");
+    open_rail_more(cx, &view);
     let boxes = drawn(cx, handle);
     // In the list of pages it comes right after Agents, and has the same left edge.
     // MENDED to the new fact (build172, C6): Customize is a sheet of its own and has no row in the list, so Tools follows Rail (it was Library, then Customize).
@@ -126,19 +130,21 @@ fn the_rail_has_a_page_of_its_own_under_agents_with_its_eight_rows_in_one_card(c
     assert!(agents.bottom() <= rail.y + 1.0 && rail.bottom() <= tools.y + 1.0, "Agents, Rail, Tools in that order: {agents:?} {rail:?} {tools:?}");
     assert!(same(agents.x, rail.x), "{agents:?} {rail:?}");
     assert!(said(cx, &view).contains("page: rail\n"));
-    // The eight rows are on it, each with the control it had on the Agents page (a script presses them by these names), in a card, and in no other.
+    // The eight rows are on it, each with the control it had on the Agents page (a script presses them by these names): five in the first card, three in the card of `More`.
     let card = boxes.at("settings-card-0");
     // MENDED to the NEW fact (his A1163d, "the same thing twice", group G5): the rows of the vertical tabs' list stood under a heading of their own in a second card, and the rows of the tabs
     // (the strip's fill, the numbers, the hop of the icon) in a third (build117, t1 and t4). The rows about tabs are on the Appearance page now, with the other rows about tabs, so the
     // Rail page is ONE card, the eight rows of the rail, and nothing else (`rex_rail.rs`).
+    // MENDED to the NEW fact (the calm shape): two cards, the rail's five rows and the fold's, and nothing else.
     assert!(
-        boxes.has("settings-card-0") && !boxes.has("settings-card-1"),
-        "one card, the rail's: {:?}",
+        boxes.has("settings-card-0") && boxes.has("settings-card-1") && !boxes.has("settings-card-2"),
+        "two cards, the rail's and the fold's: {:?}",
         boxes.0.keys().filter(|name| name.starts_with("settings-card-")).collect::<Vec<_>>()
     );
-    for control in RAIL_CONTROLS {
-        let at = boxes.at(control);
-        assert!(at.x >= card.x && at.right() <= card.right() + 1.0 && at.y >= card.y && at.bottom() <= card.bottom() + 1.0, "{control} is in the card: {at:?} {card:?}");
+    let fold = boxes.at("settings-card-1");
+    for (at, control) in RAIL_CONTROLS.iter().enumerate() {
+        let (at, card) = (boxes.at(control), if at < 5 { card } else { fold });
+        assert!(at.x >= card.x && at.right() <= card.right() + 1.0 && at.y >= card.y && at.bottom() <= card.bottom() + 1.0, "{control} is in its card: {at:?} {card:?}");
     }
     for title in RAIL_ROWS {
         let row = format!("settings-row-{}", crate::probe::slug(title, || title.to_string()));
@@ -157,6 +163,8 @@ fn the_rail_has_a_page_of_its_own_under_agents_with_its_eight_rows_in_one_card(c
 fn the_controls_of_the_rail_page_write_the_keys_that_they_wrote_on_the_agents_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let (picked, _listening) = listen(cx, &view);
+    open_rail_more(cx, &view);
+    drawn(cx, handle);
     click(cx, handle, "rail-side-left");
     click(cx, handle, "rail-show-off");
     click(cx, handle, "undo-up");
@@ -191,11 +199,11 @@ fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_ag
     for (typed, row) in [
         ("rail", "rail/Show"),
         ("notch", "rail/Show"),
-        ("undo", "rail/Take an answer back for"),
-        ("iterm", "rail/Show agents that run outside Cursio"),
+        ("undo", "rail/Undo an answer"),
+        ("iterm", "rail/Outside agents"),
         ("middle", "rail/Position"),
-        ("tiles", "rail/Keys for the tiles"),
-        ("trackpad", "rail/Taps for the pull"),
+        ("tiles", "rail/Tile keys"),
+        ("trackpad", "rail/Trackpad taps"),
         ("peeks", "rail/Peeks"),
     ] {
         let rows = found(cx, handle, &view, typed);

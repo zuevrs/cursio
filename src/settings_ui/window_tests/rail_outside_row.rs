@@ -7,8 +7,8 @@ use super::agent_list::{found, open_again};
 use super::*;
 use crate::i18n::Lang;
 
-const TITLE: &str = "Show agents that run outside Cursio";
-const ABOUT: &str = "Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks";
+const TITLE: &str = "Outside agents";
+const ABOUT: &str = "Chats of Cursor, iTerm and ssh sessions that report through hooks";
 
 /// The config with the switch as the test says it.
 fn with(outside: bool) -> Config {
@@ -35,7 +35,7 @@ fn the_rail_page_has_one_row_for_the_agents_outside_cursio_with_its_line_under_t
     assert_eq!(rows, [(TITLE.to_string(), Some(ABOUT.to_string()))], "one row, titled and told as the owner worded it");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("rail-outside"), "the switch is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert!(boxes.has("settings-row-show-agents-that-run-outside-cursio"), "and so is the row's title: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-outside-agents"), "and so is the row's title: {:?}", boxes.0.keys().collect::<Vec<_>>());
     // The old title is gone from the page, as a row and as a name.
     assert!(the_row(cx, handle, &view, "Show agents started outside Cursio").is_empty());
     assert!(!boxes.has("settings-row-show-agents-started-outside-cursio"));
@@ -72,7 +72,7 @@ fn a_search_finds_the_row_by_the_words_of_its_title_its_line_and_its_keywords(cx
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let row = format!("rail/{TITLE}");
     // The title, the keywords that were always there, and the words of the line under the title (what the row says is what finds it).
-    for typed in ["outside", "agents that run outside", "iterm", "cursor", "ssh", "hooks", "chats", "themselves"] {
+    for typed in ["outside", "agents that run outside", "iterm", "cursor", "ssh", "hooks", "chats", "report"] {
         let rows = found(cx, handle, &view, typed);
         assert_eq!(rows.iter().filter(|found| **found == row).count(), 1, "{typed:?} finds the row once, on the Rail page: {rows:?}");
     }
@@ -86,10 +86,10 @@ fn a_search_finds_the_row_by_the_words_of_its_title_its_line_and_its_keywords(cx
 fn the_title_and_the_line_are_said_in_russian_when_the_window_speaks_it(cx: &mut TestAppContext) {
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
-    let rows = the_row(cx, handle, &view, "Показывать агентов, запущенных вне Cursio");
+    let rows = the_row(cx, handle, &view, "Внешние агенты");
     assert_eq!(
         rows,
-        [("Показывать агентов, запущенных вне Cursio".to_string(), Some("Чаты Cursor, сессии в iTerm или по ssh: они сами сообщают о себе через хуки".to_string()))],
+        [("Внешние агенты".to_string(), Some("Чаты Cursor, сессии iTerm и ssh, которые сообщают о себе через хуки".to_string()))],
         "the row is in Russian, as the owner worded it, and not in English"
     );
     // The probe name is made of the English, so a script presses the same control in either language.

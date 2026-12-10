@@ -142,7 +142,9 @@ fn a_search_finds_each_of_the_four_on_general_by_what_a_person_types_for_it(cx: 
 
 #[gpui_kit::test]
 fn under_760_points_general_is_the_first_chip_of_the_strip_and_no_name_is_drawn(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    // Mended to the new fact (the fold `Advanced`): the chips of the pages behind it are drawn once the fold is open.
+    open_list_fold(cx, &view);
     let boxes = narrow(cx, handle, 700.0, 800.0);
     let chips: Vec<(Page, Spot)> = Page::listed_pages().into_iter().map(|page| (page, boxes.at(&format!("page-{}", page.name())))).collect();
     let first = chips[0];

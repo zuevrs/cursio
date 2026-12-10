@@ -13,13 +13,6 @@ use crate::design::{Form, Shaped};
 /// What the way to the config file is called: the link at the foot of the list of pages.
 pub(super) const FILE_LINK: &str = tr_const!("Open config file");
 
-/// A key on the list of pages: the page that it goes to from the one at `at` of `count`, or nothing when the key is not the
-/// list's. The arrows go round (the last page is followed by the first, as they always have), Home and End go to the ends: the one
-/// rule of the arrows, `controls::walk`.
-pub(super) fn page_key(key: &str, at: usize, count: usize, held: bool) -> Option<usize> {
-    controls::walk(key, at, count, held)
-}
-
 /// A key on a row of choices: the choice it goes to from the one at `at` of `count`, by the one rule of the arrows (`controls::walk`):
 /// they go round, Home and End go to the ends, and a key that is held stops at an end, so that a finger that stays on it does not
 /// choose and save the choices again and again. A key that is the row's and goes nowhere gives the same choice again, so that it is
@@ -158,10 +151,11 @@ impl SettingsView {
             return;
         }
         let key = event.keystroke.key.as_str();
-        let listed = Page::listed_pages();
-        let at = listed.iter().position(|page| *page == self.page).unwrap_or(0);
-        if let Some(to) = page_key(key, at, listed.len(), event.is_held) {
-            self.go(listed[to], window, cx);
+        // The arrows walk what the list shows: the nine entries, and the pages behind `Advanced` while it is open (it is open for a page that is behind it).
+        let open = self.pages_advanced || self.page.cluster() == calm::Cluster::Advanced;
+        if let Some((to, opened)) = calm::walk(self.page, key, open, event.is_held) {
+            self.pages_advanced = opened || self.pages_advanced;
+            self.go(to, window, cx);
         } else if matches!(key, "enter" | "space") {
             self.go(self.page, window, cx);
         } else {
@@ -289,29 +283,6 @@ mod tests {
             }
         }
         assert_eq!(FILE_LINK, "Open config file");
-    }
-
-    #[test]
-    fn the_list_of_pages_is_walked_by_the_arrows_and_goes_round() {
-        // (key, from, to) with twelve pages.
-        for (key, at, to) in [
-            ("down", 0, Some(1)),
-            ("right", 4, Some(5)),
-            ("up", 5, Some(4)),
-            ("left", 1, Some(0)),
-            // Round the ends, as the arrows always went.
-            ("down", 11, Some(0)),
-            ("up", 0, Some(11)),
-            ("home", 7, Some(0)),
-            ("end", 3, Some(11)),
-            // Keys that are not the list's are nobody's here.
-            ("tab", 3, None),
-            ("enter", 3, None),
-            ("a", 3, None),
-        ] {
-            assert_eq!(page_key(key, at, 12, false), to, "{key} from page {at}");
-        }
-        assert_eq!(page_key("down", 0, 0, false), None, "no pages, no move");
     }
 
     #[test]

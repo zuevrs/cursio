@@ -104,6 +104,8 @@ mod keyboard_page;
 mod page_words;
 // One sentence for each page, under its title and in the search (`design51`).
 mod page_leads;
+// The calm shape of a page: one row, one group, one fold, the list of pages in its clusters, and the words a row may say, counted.
+mod calm;
 // The numbers of a page's head and of the labels over its cards, as one table with the reason of each (`design51`).
 pub(crate) mod rhythm;
 mod result_cards;
@@ -401,8 +403,6 @@ pub(crate) fn opening_size(room_wide: f32, room_high: f32) -> (f32, f32) {
 }
 /// The row under the field of the programs, where a refused name is told.
 const NOTE_HEIGHT: f32 = 16.0;
-/// The room between one section of a page and the next: what a heading has over it.
-const SECTION_GAP: f32 = 24.0;
 /// The height of a row's title line, which its control is centred on.
 const TITLE_LINE: f32 = 22.0;
 /// The height of one line of the words under a row's title (`row_line`): a row's words that stand as tall as two of these are two lines.
@@ -606,33 +606,9 @@ impl Page {
         }
     }
 
-    /// The pages that have a row in the list, in its order: what the arrows walk.
+    /// The pages that have a row in the list, in its order (`calm::LIST`): the nine entries, then the pages behind `Advanced`.
     fn listed_pages() -> Vec<Page> {
-        Page::ALL.into_iter().filter(|page| page.listed()).collect()
-    }
-
-    /// The group a page is listed in: the pages of a group are side by side, and the list shows the group's name over its first page (`group_name`).
-    /// (Until build242 the group had no word drawn: the name of a page says what it is and the room said which belong together. Six of the ten
-    /// settings lists that were looked at name their groups, and a person who looks for a page by its kind of thing, a `Work` page or an `Agents` one,
-    /// finds it by that word faster than by the room, so the word is drawn and the room between groups is the name's own height.)
-    /// What this returns is the group's KEY, the English word: `group_head` asks the language layer for the word it draws, and the name that a script
-    /// finds the head by (`settings-group-personal`) is made of the key, so that it does not change with the language.
-    fn group(self) -> &'static str {
-        match self {
-            Page::General | Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => tr_const!("Personal"),
-            Page::Projects | Page::Terminal => tr_const!("Work"),
-            Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions | Page::Accounts => tr_const!("Agents"),
-            Page::Tools | Page::Computers | Page::PcSetup | Page::Permissions => tr_const!("Integrations"),
-            Page::Schedules | Page::Plugins | Page::Places => tr_const!("Automation"),
-            // Diagnostics is listed with About (b2609): the two are the pages that say what this Cursio is and how it stands, and they are the group at the foot of the list.
-            Page::About | Page::Diagnostics => tr_const!("About"),
-        }
-    }
-
-    /// The word drawn over the first page of this page's group, where the group has one. About's group is named as its page is, so a word over it would say `About` twice:
-    /// it keeps the room of a group and no name (and Diagnostics, which stands above About in the same group, has none either).
-    fn group_name(self) -> Option<&'static str> {
-        (!matches!(self, Page::About | Page::Diagnostics)).then(|| self.group())
+        calm::LIST.into_iter().filter(|page| page.listed()).collect()
     }
 
     /// The picture of the page in the list: one line icon of the set (`assets`), drawn at `controls::ICON` in the ink of its row's words, so
@@ -804,6 +780,8 @@ struct Row {
     /// Whether the words of the row are said when its title is rested on and not drawn under it: what a setting does is read once, and a page that says it under every title is a wall of
     /// text. The words are still what a search lists the row by. A row whose words are a state (`Update downloaded`, a warning in a warm ink) is not one of these.
     tipped: bool,
+    /// Whether the row is drawn in the calm shape (`calm.rs`): 36 high, 44 with a hint, the hint on one line and cut where it is long.
+    calm: bool,
 }
 
 /// The row, with the box of the words under its title named `name` (`Row::detail_name`): for the test that says how many lines those words are (his A1013d: a row is not a wall of text).
@@ -1258,6 +1236,8 @@ pub struct SettingsView {
     /// What the list of pages (at the left, in a window that is wide enough for it) is scrolled by: it scrolls when the window is too
     /// low for all of it, and is taken to the page that is open (P3-17 of the third audit).
     pages_scroll: ScrollHandle,
+    /// Whether the line `Advanced` of the list of pages is open: it shows the pages behind it. It opens with a page that is behind it (`go`) and while a search found something there.
+    pages_advanced: bool,
     /// Set when the page that is open has changed (and when the window is new): the next frame brings it into view in the list.
     pages_follow: std::cell::Cell<bool>,
     /// The shortcut that is being recorded: the keys pressed next are it.
@@ -1514,6 +1494,7 @@ impl SettingsView {
             carousel_light: theme_carousel::Carousel::new(),
             carousel_dark: theme_carousel::Carousel::new(),
             pages_scroll: ScrollHandle::new(),
+            pages_advanced: initial_page.cluster() == calm::Cluster::Advanced,
             pages_follow: std::cell::Cell::new(true),
             recording: None,
             refused: None,
@@ -1786,6 +1767,8 @@ impl SettingsView {
         // A row that is gone from under the pointer cannot say that the pointer left it.
         self.keys_page.pointed = None;
         self.page = page;
+        // A page behind the line `Advanced` is shown with its line open.
+        self.pages_advanced = calm::fold_open_for(page, self.pages_advanced);
         // A page that Back or Forward walked to is the one the list stands on, so it is no new visit.
         self.visits.visit(page);
         self.pages_follow.set(true);
@@ -3125,10 +3108,10 @@ impl SettingsView {
             // The pages, one after the other, with the arrows, while the window itself has the keyboard: a control that has it
             // (a switch, a row of choices) is not turned away from its page by them.
             "down" | "up" if bare && !in_field && self.focus.is_focused(window) && self.search.read(cx).text().is_empty() => {
-                let listed = Page::listed_pages();
-                let at = listed.iter().position(|page| *page == self.page).unwrap_or(0);
-                if let Some(to) = keys::page_key(event.keystroke.key.as_str(), at, listed.len(), event.is_held) {
-                    self.go(listed[to], window, cx);
+                let open = self.pages_advanced || self.page.cluster() == calm::Cluster::Advanced;
+                if let Some((to, opened)) = calm::walk(self.page, event.keystroke.key.as_str(), open, event.is_held) {
+                    self.pages_advanced = opened || self.pages_advanced;
+                    self.go(to, window, cx);
                 }
                 cx.stop_propagation();
             }
@@ -3498,6 +3481,7 @@ impl SettingsView {
             words_least: None,
             searched: true,
             tipped,
+            calm: false,
         })
     }
 
@@ -3574,6 +3558,10 @@ impl SettingsView {
 
     /// One setting, laid out as a row of its group: its name and what it does at the left, its control at the right.
     fn row_line(&self, row: Row, lit: bool) -> AnyElement {
+        // A row of the calm shape (`calm.rs`) is drawn there: one line of words and one control, the same wherever a page puts it.
+        if row.calm {
+            return self.calm_line(row, lit);
+        }
         let theme = self.theme;
         // With words under the title the control stands on the title's line, whatever the words come to;
         // with none, or when the control is a tall one, it is the middle of the row; chips that wrap make the row as tall as they are.
@@ -3721,11 +3709,19 @@ impl SettingsView {
     /// `lit_in` is where the page is to be scrolled to if the search went to one of them.
     fn fill_card(&self, card: Div, items: Vec<Item>, lit_in: usize) -> Div {
         let mut card = card;
+        // How many things the card has so far: the calm rows are cut from the one above by a line of 1 point.
+        let mut placed = 0usize;
         for item in items {
             let piece = match item {
                 Item::Row(row) => {
                     let lit = self.lit_at(row.title, lit_in);
-                    self.row_line(row, lit).into_any_element()
+                    let calm = row.calm;
+                    let line = self.row_line(row, lit);
+                    if calm && placed > 0 {
+                        div().w_full().flex_none().relative().child(calm::rule(&self.theme)).child(line).into_any_element()
+                    } else {
+                        line
+                    }
                 }
                 // A pointer is no setting: where `This project` is chosen it is not dimmed as the rows of the settings it does not point to are.
                 Item::Pointer(row) => self.row_line(Row { differs: project_scope::Differs::May, ..row }, false).into_any_element(),
@@ -3744,6 +3740,7 @@ impl SettingsView {
                 }
                 _ => continue,
             };
+            placed += 1;
             card = card.child(piece);
         }
         card
@@ -3787,9 +3784,13 @@ impl SettingsView {
                         }
                         _ => "",
                     };
-                    laid.push(
-                        rhythm::group_label(title, about, &theme).mt(px(room_over(last, Laid::Heading))).into_any_element(),
-                    );
+                    // Over calm rows the title is the calm group's: two words at most, over a card of one-line rows.
+                    let calm_group = about.is_empty() && matches!(items.peek(), Some(Item::Row(row)) if row.calm);
+                    laid.push(if calm_group {
+                        calm::group_title(title, &theme).mt(px(if last == Laid::Nothing { 0.0 } else { calm::GROUP_GAP })).into_any_element()
+                    } else {
+                        rhythm::group_label(title, about, &theme).mt(px(room_over(last, Laid::Heading))).into_any_element()
+                    });
                     last = Laid::Heading;
                 }
                 // A line about a heading that there is none before: it is read as a block of words. Where the head of the page has said its
@@ -3936,6 +3937,7 @@ impl SettingsView {
         about: &str,
         lead: Option<&'static str>,
         visit_buttons: Vec<AnyElement>,
+        extra: f32,
         cx: &mut Context<Self>,
     ) -> Div {
         let theme = self.theme;
@@ -3958,8 +3960,9 @@ impl SettingsView {
         div()
             .flex_none()
             .relative()
-            .pl(px(controls::XL + controls::MD))
-            .pr(px(controls::MD))
+            // The room that a window wider than the cap leaves (`extra`) is the head's padding, as it is the body's, so that the arrows, the title and the cards stand in one column.
+            .pl(px(controls::XL + controls::MD + extra))
+            .pr(px(controls::MD + extra))
             .py(px(pad))
             .flex()
             .gap(px(controls::SM))
@@ -4011,6 +4014,10 @@ impl SettingsView {
                                 .text_size(px(rhythm::LEAD_SIZE))
                                 .line_height(px(rhythm::LEAD_LINE))
                                 .text_color(theme.text_dim)
+                                // One line: a lead is at most ten words (`page_leads`), and one that a language made longer is cut and not wrapped.
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
                                 .child(lead),
                             || "settings-lead".to_string(),
                         ))
@@ -5360,31 +5367,21 @@ impl SettingsView {
                 ]);
                 entries
             }
-            Page::Rail => vec![
-                (
-                    tr!("Show"),
-                    tr!("Smart shows it only while Cursio is behind").to_string(),
-                    "rail edge pill strip notch smart auto always never off point at it to open it in front too",
-                    None,
-                ),
-                (tr!("Side"), tr!("Which edge of the window the rail sits on").to_string(), "rail left right edge drag move across", None),
-                (
-                    tr!("Position"),
-                    tr!("Drag the rail along its edge, or put it back in the middle").to_string(),
-                    "rail middle center drag move reset along the edge to the other one",
-                    None,
-                ),
-                (tr!("Take an answer back for"), tr!("Esc takes a picked answer back").to_string(), "undo esc", None),
-                (
-                    tr!(rail_page::OUTSIDE_TITLE),
-                    rail_page::outside_about().to_string(),
-                    rail_page::OUTSIDE_WORDS,
-                    None,
-                ),
-                (rail_page::TILE_KEYS_ROW.0, rail_page::TILE_KEYS_ROW.1.to_string(), rail_page::TILE_KEYS_ROW.2, None),
-                (rail_page::HAPTICS_ROW.0, rail_page::HAPTICS_ROW.1.to_string(), rail_page::HAPTICS_ROW.2, None),
-                (rail_page::PEEKS_ROW.0, rail_page::PEEKS_ROW.1.to_string(), rail_page::PEEKS_ROW.2, None),
-            ],
+            Page::Rail => {
+                // The three rows behind `More` are found as the rows they are, and a search that goes to one opens the fold.
+                let more = Some(rail_page::MORE_ID);
+                let row = |(title, detail, words): (&'static str, &'static str, &'static str), group| (tr!(title), tr!(detail).to_string(), words, group);
+                vec![
+                    row(rail_page::SHOW_ROW, None),
+                    row(rail_page::SIDE_ROW, None),
+                    row(rail_page::POSITION_ROW, None),
+                    row(rail_page::UNDO_ROW, None),
+                    (tr!(rail_page::OUTSIDE_TITLE), rail_page::outside_about().to_string(), rail_page::OUTSIDE_WORDS, None),
+                    row(rail_page::TILE_KEYS_ROW, more),
+                    row(rail_page::HAPTICS_ROW, more),
+                    row(rail_page::PEEKS_ROW, more),
+                ]
+            }
             Page::Customize => self.customize_searchable(),
             Page::Tools => self.tools_searchable(),
             Page::Computers => {
@@ -5456,20 +5453,22 @@ impl SettingsView {
             page: Page,
             title: &'static str,
             detail: String,
-            words: &'static str,
+            /// What the row keeps for being found: its own words and the synonyms of its line in `rows.tsv`.
+            keywords: String,
             group: Option<&'static str>,
         }
         let mut known: Vec<Known> = Vec::new();
         for page in Page::ALL {
             for (title, detail, words, group) in self.searchable_of(page) {
                 if !known.iter().any(|other| other.title == title) {
-                    known.push(Known { page, title, detail, words, group });
+                    let keywords = format!("{words} {}", rows::synonyms_of(page, title)).trim().to_string();
+                    known.push(Known { page, title, detail, keywords, group });
                 }
             }
         }
         let entries: Vec<settings_search::Entry> = known
             .iter()
-            .map(|one| settings_search::Entry { page: one.page.title(), label: one.title, detail: &one.detail, keywords: one.words })
+            .map(|one| settings_search::Entry { page: one.page.title(), label: one.title, detail: &one.detail, keywords: &one.keywords })
             .collect();
         let found: Vec<Found> = settings_search::rank(query, &entries)
             .into_iter()
@@ -5508,23 +5507,12 @@ impl SettingsView {
         rows
     }
 
-    /// What was found, as lines to pick from: the name of each page that has some, its number, and under it the rows with the
-    /// letters that were looked for written stronger. The one the keyboard is on is lit.
+    /// What was found, as lines to pick from: one line for each row, its name with the letters that were looked for written stronger, and at the end of the line, quietly, the
+    /// name of its page. The one the keyboard is on is lit. A page that was found by what it is for (not by a row) says its lead where a row's page would stand.
     fn result_rows(&self, found: &[Found], cx: &mut Context<Self>) -> Vec<AnyElement> {
         let theme = self.theme;
         let mut out = Vec::new();
-        let mut under: Option<Page> = None;
         for (n, hit) in found.iter().enumerate() {
-            if under != Some(hit.page) {
-                under = Some(hit.page);
-                let count = found.iter().filter(|other| other.page == hit.page).count();
-                out.push(
-                    controls::settings_section_header(format!("{}  \u{b7}  {count}", hit.page.title()), "", &theme)
-                        .pt(px(if n == 0 { 0.0 } else { SECTION_GAP }))
-                        .pb(px(4.0))
-                        .into_any_element(),
-                );
-            }
             let chosen = n == self.cursor;
             let title = hit.title;
             // The letters are marked by their place among the characters; the text takes places among the bytes.
@@ -5540,16 +5528,19 @@ impl SettingsView {
                 .map(|mark| (at[mark.start]..at[mark.end], strong))
                 .collect();
             let menu_at = self.result_menu.filter(|(open, _)| *open == n).map(|(_, at)| at);
+            // The page's own line: its name is what was found, so the quiet words at the end are what it is for.
+            let by_lead = hit.title == hit.page.title();
+            let quiet = if by_lead { hit.detail.clone() } else { SharedString::from(hit.page.title()) };
             let line = div()
                 .id(("settings-result", n))
                 .w_full()
                 .flex_none()
+                .h(px(calm::row_height(false)))
                 .px(px(controls::MD))
-                .py(px(crate::scale::row_pad(crate::scale::Row::Setting) - 1.0))
                 .shaped(Form::Control)
                 .flex()
-                .flex_col()
-                .gap(px(2.0))
+                .items_center()
+                .gap(px(controls::MD))
                 .cursor_pointer()
                 .when(chosen, |line| line.bg(controls::active_fill(&theme)))
                 .when(!chosen, |line| line.hover(|style| style.bg(controls::hover_fill(&theme))))
@@ -5564,13 +5555,19 @@ impl SettingsView {
                 )
                 .child(
                     div()
+                        .flex_1()
+                        .min_w_0()
                         .flex()
                         .items_center()
                         .gap(px(controls::SM))
                         .child(
                             div()
-                                .text_size(px(13.5))
-                                .line_height(px(TITLE_LINE))
+                                .min_w_0()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(px(calm::NAME_SIZE))
+                                .line_height(px(calm::NAME_LINE))
                                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                                 .text_color(theme.text)
                                 .child(StyledText::new(SharedString::from(title)).with_highlights(marks)),
@@ -5583,18 +5580,19 @@ impl SettingsView {
                             ))
                         }),
                 )
-                .when(!hit.detail.is_empty(), |line| {
-                    line.child(
-                        div()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .text_size(px(12.0))
-                            .line_height(px(17.0))
-                            .text_color(theme.text_dim)
-                            .child(hit.detail.clone()),
-                    )
-                })
+                .child(named(
+                    div()
+                        .min_w_0()
+                        .max_w(px(if by_lead { 320.0 } else { 140.0 }))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(calm::HINT_SIZE))
+                        .line_height(px(calm::HINT_LINE))
+                        .text_color(theme.text_faint)
+                        .child(quiet),
+                    move || format!("settings-result-{n}-page"),
+                ))
                 .when_some(menu_at, |line, at| line.child(self.result_menu_layer(n, at, cx)));
             out.push(named(line, move || format!("settings-result-{n}")).into_any_element());
         }
@@ -5686,31 +5684,70 @@ impl SettingsView {
         // and the ring is on the page that is lit while the keyboard is there.
         let group = self.stop("pages", cx);
         let group_ring = self.ringed(&group);
+        // The fold of the list is open when it was opened (or a page behind it was gone to), and while a search found something behind it.
+        let behind_found = |counts: &[usize; Page::ALL.len()]| -> usize {
+            Page::ALL.iter().enumerate().filter(|(_, page)| page.listed() && page.cluster() == calm::Cluster::Advanced).map(|(ix, _)| counts[ix]).sum()
+        };
+        let behind = if searching { behind_found(&self.counts) } else { 0 };
+        let fold_open = self.pages_advanced || behind > 0;
+        let toggle_fold = || {
+            cx.listener(|this, _: &ClickEvent, window, cx| {
+                this.pages_advanced = !this.pages_advanced;
+                window.focus(&this.focus, cx);
+                cx.notify();
+            })
+        };
         if shape.narrow {
-            let chips = Page::ALL.iter().enumerate().filter(|(_, page)| page.listed()).map(|(ix, page)| {
-                let page = *page;
-                let lit = page == self.page && !searching;
-                let looks = if searching { 0 } else { self.looks_wanted(page) };
-                div()
-                    .relative()
-                    .flex_none()
-                    .child(named(
-                        controls::chip(
-                            ("page-chip", ix),
-                            if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
-                            theme,
-                        )
-                        .on(on)
-                        .selected(lit)
-                        .when(looks > 0, |chip| chip.child(named(count_badge::badge(looks, &theme), move || format!("page-{}-badge", page.name()))))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            this.go(page, window, cx);
-                            window.focus(&this.focus, cx);
-                        })),
-                        move || format!("page-{}", page.name()),
-                    ))
-                    .when(group_ring && lit, |chip| chip.child(keys::ring_over(&theme, Form::Chip.corner())))
-            });
+            let mut chips: Vec<AnyElement> = Vec::new();
+            for child in calm::children(fold_open) {
+                match child {
+                    calm::Child::Gap => {}
+                    calm::Child::Fold => chips.push(
+                        div()
+                            .relative()
+                            .flex_none()
+                            .child(named(
+                                controls::chip(
+                                    "page-chip-advanced",
+                                    if behind > 0 { format!("{} {behind}", tr!("Advanced")) } else { tr!("Advanced").to_string() },
+                                    theme,
+                                )
+                                .on(on)
+                                .selected(fold_open)
+                                .on_click(toggle_fold()),
+                                || "page-advanced".to_string(),
+                            ))
+                            .into_any_element(),
+                    ),
+                    calm::Child::Page(page) => {
+                        let ix = Page::ALL.iter().position(|known| *known == page).unwrap_or(0);
+                        let lit = page == self.page && !searching;
+                        let looks = if searching { 0 } else { self.looks_wanted(page) };
+                        chips.push(
+                            div()
+                                .relative()
+                                .flex_none()
+                                .child(named(
+                                    controls::chip(
+                                        ("page-chip", ix),
+                                        if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
+                                        theme,
+                                    )
+                                    .on(on)
+                                    .selected(lit)
+                                    .when(looks > 0, |chip| chip.child(named(count_badge::badge(looks, &theme), move || format!("page-{}-badge", page.name()))))
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                        this.go(page, window, cx);
+                                        window.focus(&this.focus, cx);
+                                    })),
+                                    move || format!("page-{}", page.name()),
+                                ))
+                                .when(group_ring && lit, |chip| chip.child(keys::ring_over(&theme, Form::Chip.corner())))
+                                .into_any_element(),
+                        );
+                    }
+                }
+            }
             // The first row of the strip is the one that the window's own buttons stand in the middle of (`LIGHTS_MIDDLE`): the room for them is at its left, and the search shares it
             // with the way to the file in a low window. The row over it is the top padding that puts its middle there.
             let reserve = if cfg!(target_os = "macos") { LIGHTS_RESERVE - controls::MD } else { 0.0 };
@@ -5780,73 +5817,107 @@ impl SettingsView {
                 .child(div().flex_none().flex().items_center().gap(px(controls::XS)).child(open_config).child(open_docs));
         }
         if self.pages_follow.replace(false) {
-            self.pages_scroll.scroll_to_item(page_follow_target(&self.pages_scroll, self.page));
+            self.pages_scroll.scroll_to_item(calm::child_of(self.page, fold_open));
         }
         // A page is a row of its own: the one that is open is lit as a row of a list is, the one that is pointed at a little less.
-        // While a search runs each says how many of its settings were found, and a page with none is the faintest.
-        let listed = Page::listed_pages();
-        let overs = over_each(&listed);
-        let pages = Page::ALL.into_iter().enumerate().filter(|(_, page)| page.listed()).flat_map(|(ix, page)| {
-            let active = page == self.page && !searching;
-            let count = self.counts[ix];
-            let none = searching && count == 0;
-            // The sign and the words are one ink: quiet at rest, the text's own colour when the page is lit, the faintest for a page with nothing found.
-            let ink = if active {
-                theme.text
-            } else if none {
-                theme.text_faint
-            } else {
-                theme.text_dim
-            };
-            let head = listed.iter().position(|known| *known == page).and_then(|at| overs[at]).map(|over| group_head(over, &theme));
-            let looks = if searching { 0 } else { self.looks_wanted(page) };
-            let line = named(
-                div()
-                    .id(("page-item", ix))
-                    .relative()
-                    .w_full()
-                    .h(px(PAGE_ROW))
-                    .flex_none()
-                    .px(px(controls::MD))
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    // A row of 24 points is a Chip's: the corner of a Control on this height was nearly a capsule, and the tile in it, two points in from its end, ran against that curve.
-                    .shaped(Form::of_height(PAGE_ROW))
-                    .cursor_pointer()
-                    .text_size(px(13.0))
-                    .text_color(ink)
-                    .when(active, |row| row.bg(controls::picked_page_fill(&theme, on)))
-                    .when(!active, |row| row.eased_hover_press_tone(&theme, on))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.go(page, window, cx);
-                        window.focus(&this.focus, cx);
-                    }))
-                    .child(self.page_icon(page, ink, active, none))
-                    .child(named(
-                        div().min_w_0().overflow_hidden().whitespace_nowrap().child(SharedString::from(rail_label::shown(window, page.title(), looks > 0, searching))),
-                        move || format!("page-{}-label", page.name()),
-                    ))
-                    .when(looks > 0, |row| row.child(named(count_badge::badge(looks, &theme).ml_auto(), move || format!("page-{}-badge", page.name()))))
-                    .when(group_ring && active, |row| row.child(keys::ring_over(&theme, Form::of_height(PAGE_ROW).corner())))
-                    .when(searching, |row| {
-                        row.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .bottom_0()
-                                .right(px(controls::MD))
-                                .flex()
-                                .items_center()
-                                .text_size(px(11.5))
-                                .text_color(if count > 0 { theme.text_dim } else { theme.text_faint })
-                                .child(SharedString::from(count.to_string())),
-                        )
-                    }),
-                move || format!("page-{}", page.name()),
-            )
-            .into_any_element();
-            head.into_iter().chain(std::iter::once(line))
+        // While a search runs each says how many of its settings were found, and a page with none is the faintest. The nine entries stand in two
+        // clusters with a gap between, and the rest of the pages are behind the line `Advanced`.
+        let pages = calm::children(fold_open).into_iter().map(|child| match child {
+            calm::Child::Gap => div().h(px(CLUSTER_GAP)).flex_none().into_any_element(),
+            calm::Child::Fold => {
+                named(
+                    div()
+                        .id("page-advanced")
+                        .relative()
+                        .w_full()
+                        .h(px(PAGE_ROW))
+                        .flex_none()
+                        .px(px(controls::MD))
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::SM))
+                        .shaped(Form::of_height(PAGE_ROW))
+                        .cursor_pointer()
+                        .text_size(px(13.0))
+                        .text_color(theme.text_dim)
+                        .eased_hover_press_tone(&theme, on)
+                        .on_click(toggle_fold())
+                        // The chevron stands where the icon of a page does, so the word is under the names of the pages.
+                        .child(div().size(px(controls::ICON)).flex_none().flex().items_center().justify_center().child(glyph(
+                            if fold_open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT },
+                            controls::ICON_SMALL,
+                            theme.text_faint,
+                        )))
+                        .child(div().min_w_0().overflow_hidden().whitespace_nowrap().child(tr!("Advanced")))
+                        .when(searching && behind > 0, |row| {
+                            row.child(div().ml_auto().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(behind.to_string())))
+                        }),
+                    || "page-advanced".to_string(),
+                )
+                .into_any_element()
+            }
+            calm::Child::Page(page) => {
+                let ix = Page::ALL.iter().position(|known| *known == page).unwrap_or(0);
+                let active = page == self.page && !searching;
+                let count = self.counts[ix];
+                let none = searching && count == 0;
+                // The sign and the words are one ink: quiet at rest, the text's own colour when the page is lit, the faintest for a page with nothing found.
+                let ink = if active {
+                    theme.text
+                } else if none {
+                    theme.text_faint
+                } else {
+                    theme.text_dim
+                };
+                let looks = if searching { 0 } else { self.looks_wanted(page) };
+                named(
+                    div()
+                        .id(("page-item", ix))
+                        .relative()
+                        .w_full()
+                        .h(px(PAGE_ROW))
+                        .flex_none()
+                        .px(px(controls::MD))
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::SM))
+                        // A row of 24 points is a Chip's: the corner of a Control on this height was nearly a capsule, and the tile in it, two points in from its end, ran against that curve.
+                        .shaped(Form::of_height(PAGE_ROW))
+                        .cursor_pointer()
+                        .text_size(px(13.0))
+                        .text_color(ink)
+                        .when(active, |row| row.bg(controls::picked_page_fill(&theme, on)))
+                        .when(!active, |row| row.eased_hover_press_tone(&theme, on))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.go(page, window, cx);
+                            window.focus(&this.focus, cx);
+                        }))
+                        .child(self.page_icon(page, ink, active, none))
+                        .child(named(
+                            div().min_w_0().overflow_hidden().whitespace_nowrap().child(SharedString::from(rail_label::shown(window, page.title(), looks > 0, searching && count > 0))),
+                            move || format!("page-{}-label", page.name()),
+                        ))
+                        .when(looks > 0, |row| row.child(named(count_badge::badge(looks, &theme).ml_auto(), move || format!("page-{}-badge", page.name()))))
+                        .when(group_ring && active, |row| row.child(keys::ring_over(&theme, Form::of_height(PAGE_ROW).corner())))
+                        // A page with nothing found says it by its dimmed row alone: no column of zeros, and its name keeps the room that the number would take.
+                        .when(searching && count > 0, |row| {
+                            row.child(
+                                div()
+                                    .absolute()
+                                    .top_0()
+                                    .bottom_0()
+                                    .right(px(controls::MD))
+                                    .flex()
+                                    .items_center()
+                                    .text_size(px(11.5))
+                                    .text_color(theme.text_dim)
+                                    .child(SharedString::from(count.to_string())),
+                            )
+                        }),
+                    move || format!("page-{}", page.name()),
+                )
+                .into_any_element()
+            }
         });
         // The pages scroll when the window is too low for them, so that the file below them is never pushed out; the one that is open is brought into view when it changes, and the
         // fades at the edges say that there are more. Over a glass card a fade would be see-through too and show as a band, so the card says it with its scroll bar alone.
@@ -5933,83 +6004,12 @@ fn page_list_fades(scroll: ScrollHandle, ground: Hsla) -> AnyElement {
 /// How tall the fade at the edge of the list of pages is: a little under one row, so that the row it cuts still reads.
 const PAGE_LIST_FADE: f32 = 24.0;
 
-/// What the list of pages puts over the first page of a group: the group's name, or, for a group with no name (About), the room that tells it from the
-/// group before it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Over {
-    Name(&'static str),
-    Room,
-}
-
-/// What stands over each of the `listed` pages, in the order of the list: something over the first page of every group (the first group included, so
-/// the list begins with a name), nothing over the pages that follow it in its group.
-fn over_each(listed: &[Page]) -> Vec<Option<Over>> {
-    let first_of_its_group = |at: usize| at == 0 || listed[at - 1].group() != listed[at].group();
-    (0..listed.len()).map(|at| first_of_its_group(at).then(|| listed[at].group_name().map_or(Over::Room, Over::Name))).collect()
-}
-
-/// How tall a row of the list of pages is and how far one is from the next. They are tighter than the lists of the window (`controls::ROW`, 32) so
-/// that the whole list, with the names of its groups, stands in the biggest card (`MOST_ACROSS` by `MOST_DOWN`) with no scroll; in a lower window it scrolls. A row was 30 high until the
-/// Diagnostics page (b2609) and the page of macOS permissions (b2608) each made the list one row longer (32 points with its gap): each alone was met by 28 (sixteen rows of 28 and
-/// their gaps are as long as the fifteen of 30 were), and with both on a Mac the seventeen rows are 26 high (seventeen rows of 26 and their gaps are 474, under the 478 that the
-/// fifteen of 30 took, and a row is still a hand tall: `controls::HIT` is 24). The page of the places that a plugin may fill (b2703) is the eighteenth row on a Mac, and 18 rows of 26 and
-/// their gaps are 502, past the 478: the row is 24 now, which is the least that a hand needs (18 rows of 24 and their gaps are 466, 12 to spare: a nineteenth page would not
-/// fit, and the row cannot go below 24). The Accounts page (b2756) is the nineteenth, and the room came from the names of the groups, as it did for the Subscriptions page
-/// (`GROUP_NAME_HEIGHT`). The list still stands in the card (`group_names.rs` pins it).
+/// How tall a row of the list of pages is and how far one is from the next: a hand tall (`controls::HIT` is 24) and tighter than the lists of the window (`controls::ROW`, 32), so that the
+/// nine entries, the line `Advanced` and the way to the file stand in the window as it opens with no scroll; the list scrolls in a lower window and while the fold is open.
 const PAGE_ROW: f32 = 24.0;
 const PAGE_GAP: f32 = 2.0;
-/// How tall the name over a group is, how big its words are (in the faint ink), and the room over a group that has no name. The name was 20 high until
-/// the Subscriptions page (`build280_subscriptions_place`) made the list a row longer (32 points): each of the five names gave 4 back, so that the whole
-/// list still stands in the biggest card with nothing to scroll (`group_names.rs` pins it). It is 14 since the Accounts page (b2756) made the list a nineteenth row (26 points with its gap, and
-/// the list was 8 longer than its place in the card): each of the five names gave 2 back, 10 in all, and a name is still a line of its small words.
-const GROUP_NAME_HEIGHT: f32 = 14.0;
-const GROUP_NAME_SIZE: f32 = 11.0;
-const GROUP_ROOM: f32 = 8.0;
-
-/// What stands over the first page of a group, as a child of the list. A name is a line of its own, as far in as the words of the rows, and no
-/// row: nothing in it is pressed, pointed at or walked to by the arrows.
-fn group_head(over: Over, theme: &Theme) -> AnyElement {
-    match over {
-        Over::Room => div().h(px(GROUP_ROOM)).flex_none().into_any_element(),
-        Over::Name(name) => named(
-            div()
-                .w_full()
-                .h(px(GROUP_NAME_HEIGHT))
-                .flex_none()
-                .px(px(controls::MD))
-                .flex()
-                .items_center()
-                .text_size(px(GROUP_NAME_SIZE))
-                .text_color(theme.text_faint)
-                .child(tr!(name)),
-            move || format!("settings-group-{}", name.to_lowercase()),
-        )
-        .into_any_element(),
-    }
-}
-
-/// Where a page is among the children of the list of pages, as the first child of its block and the child that is its row: a page has its place, and one
-/// more for what stands over the first page of each group up to its own, so a first page has two children (what stands over it, then the row) and any
-/// other page one (the row, which is then both).
-fn page_child_span(page: Page) -> (usize, usize) {
-    let listed = Page::listed_pages();
-    let overs = over_each(&listed);
-    let at = listed.iter().position(|known| *known == page).unwrap_or(0);
-    let row = at + overs[..=at].iter().flatten().count();
-    (row - usize::from(overs[at].is_some()), row)
-}
-
-/// The child of the list to ask the scroll for when `page` is the one that is open, so that the row is in view and, when a name stands over it, the name
-/// too. `scroll_to_item` scrolls the LEAST that shows one child whole, so a first page, which has two children, is asked for by the one that is farther
-/// from the view: the name when the block lies above it (the row under the name comes into view with it) and the row when it lies below (the name over
-/// the row comes with it). Asked for by its name alone it left the row under the fold when the page was below, which is the whole case of a jump to
-/// Agents or Tools from a low window.
-fn page_follow_target(scroll: &ScrollHandle, page: Page) -> usize {
-    let (first, row) = page_child_span(page);
-    let above = first != row
-        && scroll.bounds_for_item(first).is_some_and(|name| name.top() + scroll.offset().y < scroll.bounds().top());
-    if above { first } else { row }
-}
+/// The room between the two clusters of the nine entries, and between them and the line `Advanced`: no name, only room.
+const CLUSTER_GAP: f32 = 8.0;
 
 /// What a PC's switch of the three keys that work from any app says under its title, and what a search for it is shown (`SettingsView::pc_keys_row`).
 const PC_KEYS_ABOUT: &str = tr_const!("Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answers agents and Ctrl+Alt+Q opens quick entry. They start off: on some keyboards AltGr types a letter, and Windows reads it as Ctrl+Alt");
@@ -6163,30 +6163,36 @@ impl Render for SettingsView {
         }
         // The name of the body is on what holds the scroller and not on the scroller: a probe is a child that fills its parent, and
         // inside a scroller it made every page 36 points taller than the window (the padding above and below) in a scripted run.
+        // The column of a page is no wider than `calm::PAGE_MOST` (the sheet of Customize has its own card): a wider window leaves the room at both sides, so that a name and its
+        // control are never a hand apart. The room goes into the body's padding, which keeps the whole window the page's to scroll.
+        let page_width = if narrow { across - 2.0 * MARGIN } else { across - SIDEBAR - 3.0 * MARGIN };
+        // (The page of an agent has its own column, `COLUMN_MOST`, and a head that stands outside the scroller in that column: it keeps it until that page is made on the same shape.)
+        let extra = if self.sheet || self.agent_page_shown(searching) { 0.0 } else { ((page_width - 2.0 * controls::XL - calm::PAGE_MOST) / 2.0).max(0.0).floor() };
         let body = div()
             .id("settings-body")
             .track_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
             .overflow_y_scroll()
-            .px(px(controls::XL))
+            .px(px(controls::XL + extra))
             .pt(px(controls::MD))
             .pb(px(controls::XL))
             .flex()
             .flex_col()
             .children(if searching { self.result_rows(&found, cx) } else { self.lay_out(items) })
+            // A search that found nothing says so in one line, where the results would be.
             .when(none_found, |body| {
-                body.child(
-                    controls::state_block(
-                        controls::Phase::Empty,
-                        controls::Room::Page,
-                        tr_f!("No setting matches \u{201c}{query}\u{201d}", query = query),
-                        &theme,
-                    )
-                    .icon(assets::SEARCH)
-                    .hint(tr!("Try another word, or look through the pages at the left"))
-                    .named("state-settings-search"),
-                )
+                body.child(named(
+                    div()
+                        .w_full()
+                        .px(px(controls::MD))
+                        .py(px(controls::MD))
+                        .text_size(px(calm::NAME_SIZE))
+                        .line_height(px(calm::NAME_LINE))
+                        .text_color(theme.text_dim)
+                        .child(SharedString::from(tr_f!("Nothing named \u{201c}{query}\u{201d}", query = query))),
+                    || "state-settings-search".to_string(),
+                ))
             });
 
         // Where the row stood in the frame before. It is taken in every frame, so that the light of this one writes it afresh.
@@ -6205,7 +6211,7 @@ impl Render for SettingsView {
         // A control that a door put the keyboard in: the page is taken to it once it is drawn, if it is not in sight.
         self.follow_bring(cx);
 
-        let head = self.page_head(shape, title, &about, lead, visit_buttons, cx);
+        let head = self.page_head(shape, title, &about, lead, visit_buttons, extra, cx);
 
         // The page: the head, the choice of scope that stands under it, the body with its own scroll, and what stands under the body.
         let column = div()

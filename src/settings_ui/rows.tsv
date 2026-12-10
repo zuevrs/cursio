@@ -1,26 +1,27 @@
 # The rows of the settings pages that the palette opens Settings at, by their names (`settings_ui/rows.rs`). Made from the rows that the pages list by the test
 # `window_tests/setting_doors.rs`; when a page gains or loses a row, `CURSIO_BLESS=1 cargo test --locked --release --features offscreen setting_doors` makes it again.
-# One line for a row: the page, the group of advanced settings that it sits behind (a dash for none) and its title, with a tab between them.
-general	-	Look for updates
+# One line for a row: the page, the group of advanced settings that it sits behind (a dash for none), its title and, written by hand, the words besides its title that a person may
+# look for it by (at most six, separated by commas), with a tab between them.
+general	-	Look for updates	check for update, new version, upgrade, version
 general	-	Download updates
-general	-	Update channel
-general	-	Updates
-general	-	New tab opens
-general	-	Show app icon
+general	-	Update channel	beta, stable, nightly, release channel
+general	-	Updates	update, upgrade, install update, new version, auto update
+general	-	New tab opens	default tab, startup tab, new thread, new terminal, blank tab
+general	-	Show app icon	dock icon, menu bar icon, tray icon, hide dock
 general	-	App icon artwork
-general	-	Open Cursio at login
-general	-	Show window on launch
-general	-	Keep the Mac awake
+general	-	Open Cursio at login	autostart, startup, launch at login, boot, login item
+general	-	Show window on launch	open on start, start hidden, background start
+general	-	Keep the Mac awake	sleep, caffeinate, stay awake, prevent sleep, lid
 general	-	Use trackpad gestures
-general	-	Display language
+general	-	Display language	locale, russian, english, translate, ui language
 general	-	Ask before archiving a session
 general	-	Ask before closing a running terminal
 general	-	Ask before unpinning a tab
 general	-	Hide emails and custom model names
-appearance	-	Theme
-appearance	-	Tab position
-appearance	-	Interface size
-appearance	-	Compact layout
+appearance	-	Theme	dark mode, light mode, colors, color scheme, dark, light
+appearance	-	Tab position	tabs side, vertical tabs, top tabs, sidebar tabs, tab bar
+appearance	-	Interface size	zoom, scale, bigger, smaller, ui size, text size
+appearance	-	Compact layout	density, tight, small, spacing, dense
 appearance	-	Agent icons
 appearance	-	Tab icon color
 appearance	-	Shell icons
@@ -41,14 +42,14 @@ appearance	-	Switch tabs with the wheel
 appearance	-	Show back and forward buttons
 appearance	-	Model under Threads
 appearance	-	Project order
-appearance	-	Interface style
+appearance	-	Interface style	glass, flat, look, transparency, vibrancy
 appearance	-	Buttons
 appearance	-	Scheme editor
 appearance	-	Your schemes
 appearance	-	Thread background
-appearance	-	Pane glass
-appearance	-	Text contrast
-appearance	-	Color schemes
+appearance	-	Pane glass	transparent, blur, translucent, vibrancy, panes
+appearance	-	Text contrast	readable, accessibility, contrast, dim text, bold text
+appearance	-	Color schemes	palette, ansi, terminal colors, solarized, dracula, theme
 appearance	-	Extended palette in light themes
 appearance	-	Extended palette in dark themes
 appearance	-	Import theme
@@ -56,18 +57,18 @@ appearance	-	Import from another terminal
 appearance	-	Button order
 appearance	-	Sidebar text size
 appearance	-	Diff colors
-appearance	-	Glass amount
-appearance	-	Interface font
+appearance	-	Glass amount	transparency, opacity, blur, translucency, see through
+appearance	-	Interface font	typeface, ui font, font family, system font
 appearance	-	Toolbar
 appearance	-	Pane head
 appearance	-	Animation style
 appearance	-	Text smoothing
 appearance	-	Tint with theme
-notifications	-	Banners
-notifications	-	Dock badge
-notifications	-	Sound volume
-notifications	-	How each state is told
-notifications	-	Stay quiet in a Focus
+notifications	-	Banners	alerts, popups, desktop notifications, toast, notify
+notifications	-	Dock badge	badge, counter, red number, unread, app badge
+notifications	-	Sound volume	sound, loud, quiet, volume, bell, beep
+notifications	-	How each state is told	when done, waiting, finished, asks, per state
+notifications	-	Stay quiet in a Focus	do not disturb, dnd, focus mode, silence, mute
 notifications	-	Bell
 notifications	-	Visual bell
 notifications	-	Messages from programs
@@ -82,16 +83,16 @@ notifications	-	Sound on an error
 notifications	-	Sound when done
 notifications	-	Sound when it needs you
 notifications	-	Sound when working
-notifications	-	Test notification
-notifications	-	Notification position
-shortcuts	-	Show Cursio
-shortcuts	-	Quick entry
+notifications	-	Test notification	try, preview, test banner, send test, demo
+notifications	-	Notification position	corner, where banners appear, top right, screen edge
+shortcuts	-	Show Cursio	global key, hotkey, summon, bring to front, hide
+shortcuts	-	Quick entry	quick prompt, spotlight, send to agent, hotkey, floating
 shortcuts	-	Click on the menu bar icon
-shortcuts	-	Answer agents
-shortcuts	-	Next agent that waits
-shortcuts	-	Point at the screen
+shortcuts	-	Answer agents	respond, reply, inbox, waiting agents, approve
+shortcuts	-	Next agent that waits	jump to waiting, next ask, needs you, cycle
+shortcuts	-	Point at the screen	screenshot, region, capture, draw frame, screen
 shortcuts	-	Talk after the picture
-shortcuts	-	Quick terminal
+shortcuts	-	Quick terminal	dropdown, guake, hotkey terminal, floating terminal, drop down
 shortcuts	-	Show quick terminal
 shortcuts	-	Opens on
 shortcuts	-	Pinned to
@@ -99,29 +100,29 @@ shortcuts	-	Width
 shortcuts	-	Height
 shortcuts	-	Hides when focus is lost
 shortcuts	-	Left out of screen sharing
-shortcuts	-	Preset
+shortcuts	-	Preset	keymap, bindings, vim, emacs, defaults, key scheme
 shortcuts	-	Prefix
 shortcuts	-	Key sequence hints
 shortcuts	-	Keep the last text in the palette
 shortcuts	-	Show panes in the palette
 shortcuts	-	Restore all defaults
-shortcuts	-	Filter
-dictation	-	Dictation
-dictation	-	Dictation key
-dictation	-	The key works as
+shortcuts	-	Filter	search keys, find command, find key, commands
+dictation	-	Dictation	voice, speech, speak, microphone, transcribe, talk
+dictation	-	Dictation key	push to talk, hold key, voice key, hotkey, mic key
+dictation	-	The key works as	hold, toggle, tap, press mode, push to talk
 dictation	-	Press Return after the words
-dictation	-	Recognize on this Mac
-dictation	-	Language
+dictation	-	Recognize on this Mac	on device, offline, local, privacy, private
+dictation	-	Language	speech language, locale, accent, voice language
 dictation	-	Input device
 dictation	-	Words that send
-projects	-	Project folders
-projects	-	Editor
-projects	-	Worktree for each new Task
+projects	-	Project folders	roots, code folder, workspace folder, repos, directory, where projects
+projects	-	Editor	ide, open in, vscode, code editor, external editor, cursor
+projects	-	Worktree for each new Task	git worktree, isolated, branch per task, checkout, copy
 projects	-	Clean up merged Tasks
 projects	-	Clean up idle Tasks
 projects	-	Most Worktrees for each Project
 projects	-	Most room for all Worktrees, in GB
-projects	-	Branch prefix
+projects	-	Branch prefix	git branch, naming, prefix, feature branch, name branches
 projects	-	Commands of a Worktree
 projects	-	Remove agent Co-Authored-By line
 projects	-	Show ignored files
@@ -134,15 +135,15 @@ projects	editor-kinds	Java and Kotlin
 projects	editor-kinds	Swift
 projects	editor-kinds	C and C++
 projects	editor-kinds	Markdown
-projects	your-projects	Your projects
-terminal	-	Copy on select
+projects	your-projects	Your projects	rename project, logo, icon, remove project, hidden
+terminal	-	Copy on select	copy, clipboard, selection, auto copy, highlight
 terminal	-	Flash copied text
 terminal	-	Ask before pasting several lines
 terminal	-	Let programs copy to the clipboard
-terminal	-	Open web links in
+terminal	-	Open web links in	browser, links, url, click link, default browser
 terminal	-	Links that open apps
 terminal	-	Trusted links
-terminal	-	Option as Meta
+terminal	-	Option as Meta	alt key, meta, emacs, option key, macos option
 terminal	-	Secure Keyboard Entry
 terminal	-	Protect password prompts
 terminal	-	Option-click moves the cursor
@@ -154,8 +155,8 @@ terminal	-	Vertical padding
 terminal	-	Smooth scrolling
 terminal	-	Overscroll
 terminal	-	Scroll speed
-terminal	-	Scrollbar
-terminal	-	Scrollback lines
+terminal	-	Scrollbar	scroll bar, scroller, overlay scroll, show scroll
+terminal	-	Scrollback lines	history, buffer, lines kept, scroll history, memory
 terminal	-	Smooth resizing
 terminal	-	Anchor the last line while resizing
 terminal	-	Slide lines while resizing
@@ -172,8 +173,8 @@ terminal	-	Format JSON
 terminal	-	Fold stack frames
 terminal	-	Fold long output
 terminal	terminal	History file
-terminal	-	Family
-terminal	-	Size
+terminal	-	Family	font, typeface, monospace, font family, terminal font
+terminal	-	Size	font size, text size, zoom, bigger, smaller
 terminal	-	Line height
 terminal	-	Ligatures
 terminal	-	Font style
@@ -181,11 +182,11 @@ terminal	-	Stroke weight
 terminal	-	Cell width
 terminal	-	Fallback fonts
 terminal	-	Font preview
-terminal	-	Shape
-terminal	-	Blink
+terminal	-	Shape	cursor, block, bar, underline, caret
+terminal	-	Blink	cursor blink, flashing, blinking, caret, cursor
 terminal	-	Blink interval
 terminal	-	Fade
-terminal	-	Cursor trail
+terminal	-	Cursor trail	glow, trail, animation, cursor effect, smear
 terminal	-	Trail style
 terminal	-	Cursor glow
 terminal	-	Cursor preview
@@ -220,26 +221,26 @@ terminal	-	Code font
 terminal	-	Code size
 terminal	-	Match the head
 terminal	-	Bold and italic
-agents	-	Agents on this computer
-agents	-	Sign in
-agents	-	How it starts
+agents	-	Agents on this computer	installed agents, claude, codex, list, set up, hooks
+agents	-	Sign in	login, log in, account, authenticate, auth, connect
+agents	-	How it starts	launch, command, flags, arguments, startup command
 agents	-	Cursio in the agent
 agents	-	How Cursio uses it
 agents	-	What it has
 agents	-	Allowed
 agents	-	Files
 agents	-	Program and models
-agents	-	Default agent
+agents	-	Default agent	preferred, new thread, primary, main agent
 agents	-	Note at the start of a session
-agents	-	Agents name their tabs
-agents	-	Let agents control Cursio
-agents	-	Agents may start agents
+agents	-	Agents name their tabs	titles, tab names, auto title, rename tabs, generated
+agents	-	Let agents control Cursio	mcp, tools, remote control, panes access, automation
+agents	-	Agents may start agents	helpers, subagents, nested, spawn, delegate
 agents	-	Let agents bring a tab to the front
-agents	-	Workers open
+agents	-	Workers open	helper tabs, where helpers open, new tabs, subagent tabs
 agents	-	Close finished workers
-agents	-	Custom instructions
-agents	-	Profiles
-agents	-	Find an agent
+agents	-	Custom instructions	system prompt, rules, preamble, always tell, guidelines
+agents	-	Profiles	accounts, work, personal, multiple accounts, switch account
+agents	-	Find an agent	add agent, registry, install agent, browse, catalogue
 agents	agents	Tell it where it is, in the note
 agents	agents	Tell it how to act
 agents	agents	Tell it about plugins
@@ -256,13 +257,13 @@ agents	agents	What a Thread shows
 agents	agents	Retry when the server fails
 agents	agents	Let idle tabs sleep
 agents	agents	When I switch agent, carry
-agents	agents	Send a message with
-agents	agents	While the agent works
+agents	agents	Send a message with	enter, return, cmd enter, send key, newline, submit
+agents	agents	While the agent works	queue, interrupt, steer, follow up, busy
 agents	agents	Send now on a waiting message
-agents	agents	Thread width
+agents	agents	Thread width	wide, narrow, column, reading width, max width
 agents	agents	Wrap long lines
-agents	agents	Thread text size
-agents	agents	Diff view
+agents	agents	Thread text size	font size, bigger text, zoom, chat text, reading size
+agents	agents	Diff view	unified, split, side by side, changes, patch
 agents	agents	Suggest next message
 agents	agents	Pin the message at the top
 agents	agents	Pin the to-dos at the top
@@ -280,37 +281,37 @@ agents	agents	Agents in the palette
 agents	agents	Offer to compact a quiet Thread
 agents	agents	Fence OpenCode, omp and Pi
 agents	agents	Take Cursio out of all my agents
-rail	-	Show
-rail	-	Side
-rail	-	Position
-rail	-	Take an answer back for
-rail	-	Show agents that run outside Cursio
-rail	-	Keys for the tiles
-rail	-	Taps for the pull
-rail	-	Peeks
-tools	-	What agents may do
+rail	-	Show	auto hide, edge, always, never, rail visibility
+rail	-	Side	left, right, edge, dock, which side
+rail	-	Position	middle, drag, move, reset, center
+rail	-	Undo an answer
+rail	-	Outside agents	external, iterm, ssh, other apps
+rail	rail-more	Tile keys
+rail	rail-more	Trackpad taps
+rail	rail-more	Peeks
+tools	-	What agents may do	permissions, access, level, mcp, allow, read only
 tools	-	Threads in Cursio and each agent
 tools	tools	Try it now
-tools	-	Browser
-tools	-	Open browser panel
+tools	-	Browser	web, chromium, built in browser, page, internet
+tools	-	Open browser panel	show browser, side panel, web view, panel, preview
 tools	-	Browsers found
 tools	-	Browser profile
 tools	tools	Show Claude Code's limits
 tools	tools	Tell a Thread’s agent where it runs
 tools	-	Default zoom
-tools	-	Search engine
-computers	-	Your computers
-computers	-	Add a computer
+tools	-	Search engine	google, duckduckgo, address bar, default search, bing
+computers	-	Your computers	ssh, remote, servers, hosts, machines, boxes
+computers	-	Add a computer	new host, connect, ssh host, remote machine, add server
 computers	-	Name this Mac
-computers	-	Only online
+computers	-	Only online	hide offline, filter, reachable, available, connected
 computers	-	SSH agent
-about	-	Version
+about	-	Version	build, release, number, which version, current
 about	-	Server
 about	-	Official build
-about	-	Config file
+about	-	Config file	settings file, toml, edit config, dotfile, json, open file
 about	-	Remove Cursio from this Mac…
 about	-	Server log
-about	-	Guide
+about	-	Guide	docs, help, manual, documentation, how to
 about	-	List of settings
 about	-	Open source licenses
-about	-	Send feedback
+about	-	Send feedback	bug, report, contact, issue, support, idea

@@ -18,22 +18,21 @@ fn refusal(name: &str, host: &str) -> Option<String> {
     computers::machine_to_add(name, host, &have()).err().map(|refused| refused.note)
 }
 
-/// What scripts, the config and the probes know a page by, one line for each page: its name, the key of its group and whether a name stands over it.
+/// What scripts, the config and the probes know a page by, one line for each page: its name and where the list puts it.
 fn by_name() -> Vec<String> {
-    Page::ALL.iter().map(|page| format!("{} | {} | {:?}", page.name(), page.group(), page.group_name())).collect()
+    Page::ALL.iter().map(|page| format!("{} | {:?}", page.name(), page.cluster())).collect()
 }
 
 #[test]
-fn a_page_and_its_group_are_shown_in_the_window_s_words_and_known_by_the_english_text_in_every_language() {
+fn a_page_is_shown_in_the_window_s_words_and_known_by_the_english_text_in_every_language() {
+    // MENDED to the NEW fact (the calm list has no groups with a name): the key of a group and the word that its head drew are gone; what stays is the name of a page.
     let english = by_name();
-    assert!(english.contains(&"subscriptions | Agents | Some(\"Agents\")".to_string()), "{english:?}");
-    assert_eq!((Page::Subscriptions.title(), Page::Computers.group()), ("Usage and limits", "Integrations"));
+    assert!(english.contains(&"subscriptions | Advanced".to_string()), "{english:?}");
+    assert_eq!(Page::Subscriptions.title(), "Usage and limits");
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    assert_eq!(by_name(), english, "the name of a page and the key of a group are made of the English words");
+    assert_eq!(by_name(), english, "the name of a page is made of the English words");
     assert_ne!(Page::Subscriptions.title(), "Usage and limits", "what the list of pages draws is asked for through the layer");
-    assert_eq!(Page::Computers.group(), "Integrations", "the key of the group is English still");
-    assert_eq!(tr!(Page::Computers.group()), "Интеграции", "and the word that the group's head draws is the table's");
 }
 
 #[test]
@@ -157,7 +156,7 @@ mod in_russian {
     fn a_page_drawn_in_russian_has_the_controls_that_scripts_press_under_the_names_they_have_in_english(cx: &mut TestAppContext) {
         for page in [Page::General, Page::Terminal, Page::Computers] {
             let english = named(cx, page);
-            assert!(english.contains(&"settings-group-integrations".to_string()), "{page:?}: the group's head is named by its key: {english:?}");
+            assert!(english.contains(&"page-advanced".to_string()), "{page:?}: the line of the fold is named by its key: {english:?}");
             let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
             assert_eq!(named(cx, page), english, "{page:?}");
         }

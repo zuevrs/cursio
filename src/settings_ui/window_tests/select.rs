@@ -58,7 +58,8 @@ fn a_choice_of_five_words_is_one_chip_of_at_most_160_points_and_its_row_keeps_th
     let (control, title) = (boxes.at("settings-control-option-as-meta"), boxes.at("settings-row-option-as-meta"));
     assert!(same(control.w, chip.w), "the control's box is the chip's: {control:?} {chip:?}");
     let body = boxes.at("settings-body");
-    assert!(control.x - title.x >= body.w * 0.5, "the sentence has at least half of the page's width: {title:?} {control:?} in {body:?}");
+    // Mended to the new fact (the column of a page is at most `calm::PAGE_MOST` wide): the half is of the column, not of the window that has room on both sides of it.
+    assert!(control.x - title.x >= body.w.min(calm::PAGE_MOST) * 0.5, "the sentence has at least half of the page's column: {title:?} {control:?} in {body:?}");
 }
 
 #[gpui_kit::test]

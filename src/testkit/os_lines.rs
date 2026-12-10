@@ -33,10 +33,7 @@ pub(crate) const SETTINGS_LINES: [(&str, &str); 19] = [
     ("Multiplies wheel and trackpad; Option on a wheel is five times faster", "Multiplies wheel and trackpad; Alt on a wheel is five times faster"),
     // The words of the computer in a sentence that has more in it (the Needs line of the catalogue), and the line of the Rail page for the agents that run outside Cursio.
     ("your Mac", "your PC"),
-    (
-        "Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks",
-        "Chats of Cursor, sessions in another terminal or over ssh: they tell Cursio about themselves through hooks",
-    ),
+    ("Chats of Cursor, iTerm and ssh sessions that report through hooks", "Chats of Cursor, other terminals and ssh sessions that report through hooks"),
     ("Other programs on this Mac cannot read what you type in Cursio", "Other programs on this PC cannot read what you type in Cursio"),
     // MENDED to the new fact (his A980b): `Option` (the choice of the sidebar swipe) and the two sentences that said the Dock (the row `Auto-hide the tab list`, fix434) left this table with the two rows; the test
     // below asks that every line here is said by a page, so a line that no page says would fail it. The row `Tab list` that replaced them says nothing of a Mac.

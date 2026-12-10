@@ -47,6 +47,8 @@ mod narrow_rows;
 mod one_place;
 mod page_fits;
 mod pages;
+// The lint of the calm words: how long a name, the line under it, a lead and a title over a card may be and how many rows stand before `More`, and the list of what is not calm yet (`calm_offenders.tsv`).
+mod calm_words;
 mod pages_list;
 mod nav_foot_640;
 mod plugins;
@@ -232,6 +234,17 @@ pub(super) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
         }
     }
     Drawn(BTreeMap::new())
+}
+
+/// Opens the fold `Advanced` of the list of pages, as a press on its line does, so that every page has its row in the list: the tests of the list and of the pages that stand behind the
+/// fold start from it.
+pub(super) fn open_list_fold(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.pages_advanced = true;
+            cx.notify();
+        })
+    });
 }
 
 pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
@@ -479,8 +492,6 @@ mod agents_press_keeps;
 mod agents_outdated_card;
 // The row `Agent icons` says what the stack of cards is, and is found by the words that a person looks for it by (`build201_tabs_calm` t2, A667).
 mod agent_icons_words;
-// The names over the groups of the list of pages: where each stands, that it is no row, rows of 30 and the whole list in the biggest card (`build242`, item 2).
-mod group_names;
 // The label of a page in the list of pages is one line inside its row in every language, and a label that is too long for the row ends at a whole word.
 mod rail_labels;
 // The row `Server` of About: what holds the panes, and the one line and the button that stand only where the server is known to be older (`build281_about_server_row`).

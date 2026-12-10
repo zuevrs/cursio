@@ -30,11 +30,12 @@ fn table_path() -> std::path::PathBuf {
 
 const HEADER: &str = "# The rows of the settings pages that the palette opens Settings at, by their names (`settings_ui/rows.rs`). Made from the rows that the pages list by the test\n\
 # `window_tests/setting_doors.rs`; when a page gains or loses a row, `CURSIO_BLESS=1 cargo test --locked --release --features offscreen setting_doors` makes it again.\n\
-# One line for a row: the page, the group of advanced settings that it sits behind (a dash for none) and its title, with a tab between them.\n";
+# One line for a row: the page, the group of advanced settings that it sits behind (a dash for none), its title and, written by hand, the words besides its title that a person may\n\
+# look for it by (at most six, separated by commas), with a tab between them.\n";
 
 /// The settings with everything turned on that makes a page list a row more (dictation, the frame of a screenshot, the Quick Terminal's key and its settings, a computer in the list).
 /// MENDED to the new fact (the Quick Terminal, rule 8): the panel's switch lists the seven rows under it, so the way with everything on has `[quick_terminal]` turned on too.
-fn everything_on() -> Config {
+pub(super) fn everything_on() -> Config {
     Config::parse(
         "[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[quick_terminal]\nenabled = true\n\n[[machine]]\nname = \"box\"\nhost = \"box.example\"\n",
     )
@@ -88,16 +89,41 @@ fn lines_of(table: &str) -> BTreeSet<&str> {
     table.lines().filter(|line| !line.is_empty() && !line.starts_with('#')).collect()
 }
 
+/// A line of the table without its fourth cell, the words written by hand: the three cells that the pages make.
+fn three_cells(line: &str) -> &str {
+    line.match_indices('\t').nth(2).map_or(line, |(at, _)| &line[..at])
+}
+
+/// What a line of the table says: its page, its title and the words of its fourth cell (empty where it has none).
+fn page_title_words(line: &str) -> Option<(&str, &str, &str)> {
+    let mut cells = line.split('\t');
+    let (page, _group, title) = (cells.next()?, cells.next()?, cells.next()?);
+    Some((page, title, cells.next().unwrap_or("")))
+}
+
 #[gpui_kit::test]
 fn the_table_of_doors_is_what_the_pages_list(cx: &mut TestAppContext) {
     let wanted = wanted(cx);
     assert!(wanted.len() > 150, "the pages were read: {} rows", wanted.len());
     if std::env::var_os("CURSIO_BLESS").is_some_and(|word| word == "1") {
-        std::fs::write(table_path(), format!("{HEADER}{}\n", wanted.join("\n"))).expect("the table of doors is written");
+        // The words that a person looks for a row by are written by hand and kept: the file is made again from the pages, and each row takes back what its line had.
+        let kept: Vec<(&str, &str, &str)> = lines_of(rows::table()).into_iter().filter_map(page_title_words).collect();
+        let made: Vec<String> = wanted
+            .iter()
+            .map(|line| {
+                let mut cells = line.split('\t');
+                let (page, title) = (cells.next().unwrap_or(""), line.rsplit('\t').next().unwrap_or(""));
+                match kept.iter().find(|(had_page, had_title, _)| *had_page == page && *had_title == title) {
+                    Some((_, _, words)) if !words.is_empty() => format!("{line}\t{words}"),
+                    _ => line.clone(),
+                }
+            })
+            .collect();
+        std::fs::write(table_path(), format!("{HEADER}{}\n", made.join("\n"))).expect("the table of doors is written");
         return;
     }
     let want: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();
-    let have: BTreeSet<&str> = lines_of(rows::table()).into_iter().filter(|line| cfg!(target_os = "macos") || !A_MACS.contains(line)).collect();
+    let have: BTreeSet<&str> = lines_of(rows::table()).into_iter().map(three_cells).filter(|line| cfg!(target_os = "macos") || !A_MACS.contains(line)).collect();
     let without: Vec<&&str> = want.difference(&have).collect();
     let gone: Vec<&&str> = have.difference(&want).collect();
     assert!(
@@ -113,7 +139,7 @@ fn every_line_of_the_table_is_a_door_of_a_page_that_the_settings_have() {
     assert_eq!(rows::doors().len(), lines_of(table).len(), "each line names a page of the settings, a group and a title");
     assert!(rows::doors().iter().all(|door| PAGES.contains(&door.page)), "only the pages that are meant to have doors");
     for line in lines_of(table) {
-        assert_eq!(line.split('\t').count(), 3, "{line:?}: a page, a group and a title");
+        assert!((3..=4).contains(&line.split('\t').count()), "{line:?}: a page, a group, a title and perhaps the words that find it");
     }
     assert!(rows::parse("terminal\t-\tShape\nnopage\t-\tX\nbroken\n# remark\n").len() == 1, "a line of no page, a short line and a remark are no doors");
 }
@@ -121,6 +147,7 @@ fn every_line_of_the_table_is_a_door_of_a_page_that_the_settings_have() {
 #[test]
 fn the_rows_that_a_page_shows_only_in_some_state_have_doors_and_the_commands_of_the_keyboard_page_have_none() {
     let table = rows::table();
+    let doors: BTreeSet<&str> = lines_of(table).into_iter().map(three_cells).collect();
     for line in [
         "terminal\t-\tLigatures",
         "terminal\tterminal\tHistory file",
@@ -128,7 +155,7 @@ fn the_rows_that_a_page_shows_only_in_some_state_have_doors_and_the_commands_of_
         "computers\t-\tOnly online",
         "shortcuts\t-\tKey sequence hints",
     ] {
-        assert!(lines_of(table).contains(line), "no door for {line:?}");
+        assert!(doors.contains(line), "no door for {line:?}");
     }
     assert!(!table.lines().any(|line| line.starts_with("shortcuts\t-\tNew tab")), "a command of the window is reached by its own name");
 }
@@ -211,4 +238,41 @@ fn a_door_takes_the_page_to_its_row_and_lights_it_and_opens_the_group_that_it_si
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(history.page, history.title, history.group, window, cx))).expect("the window is open");
     let told = said(cx, &view);
     assert!(told.contains("  lit: History file on terminal\n") && told.contains("  advanced open: terminal\n"), "the fold is open and the row is lit: {told}");
+}
+
+/// The words that find a row besides its name are short: at most `calm::SYNONYMS_MOST` of them, separated by commas, in lower case, none empty and none the title over again. They are
+/// written by hand, so the table is the one place that a person who maintains it reads (`CURSIO_BLESS=1` keeps them).
+#[test]
+fn the_words_that_find_a_row_besides_its_name_are_few_short_and_in_lower_case() {
+    let mut with = 0;
+    for door in rows::doors().iter().filter(|door| !door.synonyms.is_empty()) {
+        with += 1;
+        let words: Vec<&str> = door.synonyms.split(',').map(str::trim).collect();
+        let name = format!("{} / {}", door.page.name(), door.title);
+        assert!(words.len() <= crate::settings_ui::calm::SYNONYMS_MOST, "{name}: {} synonyms, the most is {}", words.len(), crate::settings_ui::calm::SYNONYMS_MOST);
+        assert!(words.iter().all(|word| !word.is_empty() && *word == word.to_lowercase() && *word != door.title.to_lowercase()), "{name}: {words:?} are plain lower-case words other than the title");
+        assert!(door.synonyms == words.join(", "), "{name}: written as `one, two` with no space at the ends: {:?}", door.synonyms);
+    }
+    assert!(with >= 60, "the rows that a person asks for most are given their words: {with}");
+}
+
+/// What a person types for a row that the name does not say finds it: each of the first words of each row that has some is searched for, and the row is among what is found.
+#[gpui_kit::test]
+fn a_synonym_finds_its_row_in_the_search_of_the_window(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = settings_window(cx, Page::General, &everything_on());
+    let mut missed = Vec::new();
+    let mut tried = 0;
+    for door in rows::doors().iter().filter(|door| !door.synonyms.is_empty()) {
+        // A title on two pages is known by the first of them, and a row that this system does not draw has no hit.
+        if cfg!(not(target_os = "macos")) && A_MACS.iter().any(|line| line.ends_with(door.title)) {
+            continue;
+        }
+        let first = door.synonyms.split(',').next().unwrap_or("").trim();
+        let found = cx.update(|cx| view.read(cx).found_rows(first));
+        tried += 1;
+        if !found.iter().any(|hit| hit.title == door.title) {
+            missed.push(format!("{} / {} is not found by {first:?}", door.page.name(), door.title));
+        }
+    }
+    assert!(tried >= 60 && missed.is_empty(), "{tried} tried; {missed:#?}");
 }

@@ -155,9 +155,10 @@ impl SettingsView {
         let dim = |control: Div| if line_on { control } else { control.opacity(controls::DISABLED) };
         let (colour, strength, animation, opacity) = (dim(colour), dim(strength), dim(animation), dim(opacity));
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
-        let anchor = self.segments(
+        // Named by the English words, as every choice is (`segments_said`): a window in Russian drew `terminal-anchor-0` and `-1` here, and a script presses by the name.
+        let anchor = self.segments_said(
             "terminal-anchor",
-            &[(tr!("Top"), GridAnchor::Top), (tr!("Bottom"), GridAnchor::Bottom)],
+            &[(tr_const!("Top"), GridAnchor::Top), (tr_const!("Bottom"), GridAnchor::Bottom)],
             self.config.terminal.grid_anchor,
             Pick::GridAnchor,
             cx,

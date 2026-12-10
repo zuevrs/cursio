@@ -292,7 +292,6 @@ and {} more in Review	и ещё {} в Review
 {count} file changed	{count} файл изменён	{count} файла изменено	{count} файлов изменено
 {count}{more} row	{count}{more} строка	{count}{more} строки	{count}{more} строк
 {count} column	{count} столбец	{count} столбца	{count} столбцов
-Integrations	Интеграции
 Usage and limits	Лимиты и расход
 Say where ssh goes: user@host, or a name from your ssh config	Скажите, куда идёт ssh: user@host или имя из ssh config
 There is one with that name already	Такое имя уже есть
@@ -389,8 +388,6 @@ Not added: {other} has this key	Не добавлено: эта клавиша �
 keys.{id} is not a command: it is left out	keys.{id} — не команда, строка пропущена
 
 # The Rail page of Settings: the switch for the agents that run outside Cursio (his words, A1107a)
-Show agents that run outside Cursio	Показывать агентов, запущенных вне Cursio
-Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks	Чаты Cursor, сессии в iTerm или по ssh: они сами сообщают о себе через хуки
 # The card that a page is drawn in, named for a screen reader in the window's tree (src/workspace/browser_view/native_pane.rs)
 Web page: {name}	Веб-страница: {name}
 # The names of the glossary in the palette: the title of two commands and the words that find them (the English words and titles find them too, src/palette/search_words.rs); the button that a sentence above names
@@ -527,8 +524,6 @@ extend always every all cells carry full screen	продлевать всегд�
 
 # Settings: the groups and the pages of the list at the left, and the General page (src/settings_ui.rs, src/settings_ui/general_page.rs, page_words.rs, ask_first.rs)
 Settings	Настройки
-Personal	Личное
-Work	Работа
 Automation	Автоматизация
 About	О программе
 General	Основные
@@ -1210,11 +1205,8 @@ Show	Показывать
 Hide	Скрывать
 Smart shows it only while Cursio is behind	В умном режиме боковая полоса видна, только пока Cursio позади
 Side	Сторона
-Which edge of the window the rail sits on	У какого края окна стоит боковая полоса
 Position	Положение
 Drag the rail along its edge, or put it back in the middle	Перетащите боковую полосу вдоль края или верните её в середину
-Take an answer back for	Брать ответ назад в течение
-Esc takes a picked answer back	Esc берёт выбранный ответ назад
 Words on tabs	Слова на вкладках
 Tabs say in words how their agents stand, and what one that waits asks	Вкладки словами говорят, как дела у их агентов и о чём просит тот, кто ждёт
 How it starts	Как запускается
@@ -1724,9 +1716,6 @@ No plugins yet	Плагинов пока нет
 Installed plugins	Установленные плагины
 Get plugins	Получить плагины
 {} found	Найдено: {}
-No setting matches “{query}”	Нет настроек по запросу «{query}»
-Try another word, or look through the pages at the left	Попробуйте другое слово или просмотрите страницы слева
-What Cursio finds on this computer: agents, session server, logs and plugins, and a report to copy.	Что Cursio находит на этом компьютере: агенты, сервер сессий, журналы и плагины, а также отчёт для копирования.
 What macOS lets Cursio do.	Что macOS позволяет Cursio.
 Where plugins may put things, and their limits.	Куда плагины могут что-то поместить, и их пределы.
 Each agent's accounts, in the order tried.	Аккаунты каждого агента, в порядке перебора.
@@ -4413,8 +4402,6 @@ the registry said no ({})	реестр отказал ({})
 
 # Settings: src/settings_ui/mac_only.rs
 Not available on Windows	Недоступно в Windows
-Keys for the tiles	Клавиши для плиток
-Taps for the pull	Нажатия для вытягивания
 
 # Settings: src/settings_ui/new_tab_row.rs
 {keys} opens a {kind}	{keys} открывает {kind}
@@ -4433,7 +4420,6 @@ Turn on Dock badge above to use the Badge column	Включите «Значок
 Turn on Banners and Dock badge above to use the Banner and Badge columns	Включите «Баннеры» и «Значок в Dock» выше, чтобы пользоваться столбцами «Баннер» и «Значок»
 
 # Settings: src/settings_ui/page_leads.rs
-The version of Cursio you run, what holds its panes, and where its config file is.	Версия Cursio, которую вы запускаете, что держит его панели и где лежит его файл настроек.
 Updates, startup, new tabs and sleep.	Обновления, запуск, новые вкладки и сон.
 Theme, tabs, size, icons and style.	Тема, вкладки, размер, значки и стиль.
 When an agent finishes or needs you.	Когда агент закончил или ждёт вас.
@@ -4512,10 +4498,7 @@ Reset to general	Сбросить до общих
 First ready	Первый готовый
 
 # Settings: src/settings_ui/rail_page.rs
-Ctrl-Opt-1 to 9 open the card of the first nine tiles, from any app	Ctrl-Opt-1 – 9 открывают карточки первых девяти плиток из любого приложения
-A soft tap on the trackpad when you pull the rail out far enough for it to stay, when it is pinned or given back, and when a divider that you drag takes the middle of its panes	Мягкий отклик трекпада, когда вы вытянули боковую полосу достаточно далеко, чтобы она осталась, когда она закреплена или возвращена и когда разделитель, который вы тянете, встаёт в середину между своими панелями
 Peeks	Выезжающие плашки
-A small plate with the agent’s tile and name comes out of the rail for a few seconds when it finishes or asks	Небольшая плашка с плиткой и именем агента выезжает из боковой полосы на несколько секунд, когда он заканчивает или спрашивает
 Idle processes in activity	Простаивающие процессы в активности
 Also a tab with a program running, and one whose program ended until you see it; what you have seen is forgotten when the window closes	Также вкладка с запущенной программой и вкладка, программа которой закончилась, пока вы её не увидите; то, что вы увидели, забывается при закрытии окна
 Each process in a tab	Каждый процесс во вкладке
@@ -9755,3 +9738,17 @@ Reconnecting… {took}	Переподключение… {took}
 {who} did not answer the Stop, so Cursio ended it.	{who} не ответил на остановку, поэтому Cursio завершил его.
 {who} did not answer the Stop, so Cursio ended it. The command may still run.	{who} не ответил на остановку, поэтому Cursio завершил его. Команда может ещё выполняться.
 {n} line of the saved Thread could not be read and was left out	{n} строку сохранённого Треда не удалось прочитать, она пропущена	{n} строки сохранённого Треда не удалось прочитать, они пропущены	{n} строк сохранённого Треда не удалось прочитать, они пропущены
+# The calm shape of the settings (the list of pages, the leads, the Rail page).
+Nothing named “{query}”	Нет настройки «{query}»
+Outside agents	Внешние агенты
+Chats of Cursor, iTerm and ssh sessions that report through hooks	Чаты Cursor, сессии iTerm и ssh, которые сообщают о себе через хуки
+Undo an answer	Отмена ответа
+How long Esc takes a picked answer back	Сколько Esc может вернуть выбранный ответ
+Tile keys	Клавиши плиток
+Ctrl-Opt-1 to 9 open the first nine tiles from any app	Ctrl-Opt-1 – 9 открывают первые девять плиток из любого приложения
+Trackpad taps	Отклик трекпада
+A soft tap when the rail stays out, and when a dragged divider reaches the middle	Мягкий отклик, когда полоса остаётся выдвинутой и когда перетаскиваемый разделитель доходит до середины
+A small plate slides out for a moment when an agent finishes or asks	Небольшая плашка ненадолго выезжает, когда агент закончил или спрашивает
+Each agent’s plan: what is used and when it resets.	Тариф каждого агента: сколько израсходовано и когда сброс.
+The version you run, and where things are kept.	Какая у вас версия и где что хранится.
+What Cursio finds on this computer.	Что Cursio находит на этом компьютере.

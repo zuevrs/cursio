@@ -60,13 +60,22 @@ fn the_switch_for_idle_processes_is_off_to_begin_with_and_a_press_picks_its_key(
     assert_eq!(*picked.borrow(), [Pick::ActivityIdle(true), Pick::ActivityIdle(false)]);
 }
 
-/// The Rail page is the rail's own eight rows in ONE card, and has none of the switches of the tabs (his A1163d, "the same thing twice": the six rows that stood under it in two more cards are about tabs).
+/// The Rail page is the rail's own rows and has none of the switches of the tabs (his A1163d, "the same thing twice": the six rows that stood under it in two more cards are about tabs). MENDED to
+/// the NEW fact (the calm shape of the settings): five rows in the one card, and the other three behind the fold `More`, which holds them when it is opened.
 #[gpui_kit::test]
-fn the_rail_page_is_the_eight_rows_of_the_rail_in_one_card_and_has_none_of_the_switches_of_the_tabs(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Rail, &Config::default());
+fn the_rail_page_is_the_rows_of_the_rail_five_in_a_card_and_three_behind_more_and_has_none_of_the_switches_of_the_tabs(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
+    let shut = drawn(cx, handle);
+    assert!(shut.has("settings-card-0") && shut.has("settings-advanced-rail-more"), "the card of the five rows, and the line of the fold under it");
+    assert!(shut.has("rail-show-smart") && shut.has("rail-outside") && !shut.has("rail-peeks-briefly"), "five rows are there, and the other three are not drawn until the fold opens");
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.expanded_advanced.insert(rail_page::MORE_ID);
+            cx.notify();
+        })
+    });
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("settings-card-0") && !boxes.has("settings-card-1"), "one card: the rail's eight rows");
-    assert!(boxes.has("rail-show-smart") && boxes.has("rail-outside") && boxes.has("rail-peeks-briefly"), "the eight rows are there");
+    assert!(boxes.has("rail-show-smart") && boxes.has("rail-outside") && boxes.has("rail-peeks-briefly") && boxes.has("rail-tile-keys"), "the eight rows are there with the fold open");
     for name in SIX_SWITCHES {
         assert!(!boxes.has(name), "{name} is a row of the Appearance page");
     }

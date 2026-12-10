@@ -114,12 +114,13 @@ fn every_row_has_a_title_what_works_because_of_it_and_the_words_a_search_finds_i
 }
 
 #[test]
-fn the_page_is_in_the_integrations_group_after_computers() {
+fn the_page_is_behind_the_fold_and_after_computers_in_the_enum() {
     assert_eq!(Page::Permissions.name(), "permissions");
     assert_eq!(Page::Permissions.title(), "macOS permissions");
-    assert_eq!(Page::Permissions.group(), "Integrations");
+    // MENDED to the NEW fact (the calm list has no groups with a name): the page is behind the fold `Advanced`.
+    assert_eq!(Page::Permissions.cluster(), calm::Cluster::Advanced);
     assert!(Page::Permissions.listed());
     let at = |page: Page| Page::ALL.iter().position(|one| *one == page).expect("in the list");
-    assert!(at(Page::Permissions) > at(Page::Computers), "it follows Computers, in its group");
+    assert!(at(Page::Permissions) > at(Page::Computers), "it follows Computers");
     assert_eq!(Page::ALL.iter().filter(|one| **one == Page::Permissions).count(), 1);
 }

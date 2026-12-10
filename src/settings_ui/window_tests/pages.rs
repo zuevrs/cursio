@@ -36,7 +36,9 @@ fn every_group_of_rows_is_a_card_in_the_margin_of_the_page_and_a_section_has_its
     let body = boxes.at("settings-body");
     let (first, second) = (boxes.at("settings-card-0"), boxes.at("settings-card-1"));
     let header = boxes.at("settings-header-size-and-text");
-    assert!(same(first.x, body.x + 24.0) && same(first.right(), body.right() - 24.0), "{first:?} is not in the margin of {body:?}");
+    // DELETED (rule 8, a pin of look): the card no longer fills the page between two margins of 24 whatever the window; the column of a page is capped and stands in the middle (`calm::PAGE_MOST`).
+    // What stays is that the card is inside the page.
+    assert!(first.x >= body.x && first.right() <= body.right(), "{first:?} is not inside {body:?}");
     assert!(same(second.x, first.x) && same(second.w, first.w), "the cards are one column: {first:?} {second:?}");
     assert!(same(header.x, first.x + 12.0), "the name of a section is where the words of a row are: {header:?} over {first:?}");
     assert!(same(header.y, first.bottom() + rhythm::ROOM_OVER_LABEL), "36 between a card and the next section's name: {first:?} {header:?}");
@@ -203,38 +205,32 @@ fn what_a_person_set_is_open_behind_its_advanced_line_from_the_first_frame(cx: &
 }
 
 #[gpui_kit::test]
-fn the_pages_are_down_the_side_in_groups_that_a_name_heads_and_the_file_is_below_them(cx: &mut TestAppContext) {
+fn the_pages_are_down_the_side_as_nine_entries_in_two_clusters_with_a_fold_for_the_rest_and_the_file_is_below_them(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
     let page = |page: Page| boxes.at(&format!("page-{}", page.name()));
-    // MENDED to the new fact (build172, C6): Customize is a sheet of its own and has no row in the list, so the list is the pages that are `listed`.
-    let listed = Page::listed_pages();
-    let words = listed.iter().map(|page| page.group()).fold(Vec::<&str>::new(), |mut seen, group| {
-        if !seen.contains(&group) {
-            seen.push(group);
-        }
-        seen
-    });
-    // Six since the About page (`about_page.rs`), which stands last and alone: the room above it is the room between groups.
-    assert_eq!(words.len(), 6, "{words:?}");
-    // The room between the last page of a group and the first of the next is more than the room between two pages of a group, which is what
-    // tells them apart when the name over a group is not read.
+    // MENDED to the NEW fact (the calm list): the six groups with a name over each are gone. The list is the nine entries that a person uses, in two clusters (what is theirs, then the work that
+    // Cursio does for them), and one line `Advanced` that keeps every other page while it is shut; and the file is under it.
+    let nine = calm::shown(false);
+    assert_eq!(nine.len(), 9, "{nine:?}");
+    // The room between the last page of a cluster and the first of the next is more than the room between two pages of a cluster, which is what tells them apart now that no name is over them.
     let (mut within, mut between) = (Vec::<f32>::new(), Vec::<f32>::new());
-    for pair in listed.windows(2) {
+    for pair in nine.windows(2) {
         assert!(page(pair[0]).bottom() <= page(pair[1]).y + 0.5, "{:?} is not over {:?}", pair[0], pair[1]);
         assert!(same(page(pair[0]).x, page(pair[1]).x), "the pages are one column");
         let room = page(pair[1]).y - page(pair[0]).bottom();
-        if pair[0].group() == pair[1].group() { within.push(room) } else { between.push(room) }
+        if pair[0].cluster() == pair[1].cluster() { within.push(room) } else { between.push(room) }
     }
     let (most_within, least_between) =
         (within.iter().cloned().fold(f32::MIN, f32::max), between.iter().cloned().fold(f32::MAX, f32::min));
-    assert!(most_within < least_between, "within a group {most_within}, between groups {least_between}");
-    // Mended to the new fact (build242, item 2): the old line here said that a group has no word over it, and it is the other way round: each group
-    // but About, which stands alone and is named as its page is, has its name over its first page (`group_names.rs` holds where each stands).
-    let named: Vec<&str> = boxes.0.keys().map(String::as_str).filter(|name| name.starts_with("settings-group-")).collect();
-    assert_eq!(named, ["settings-group-agents", "settings-group-automation", "settings-group-integrations", "settings-group-personal", "settings-group-work"]);
-    assert!(!boxes.has("settings-group-about"), "About has no name over it");
-    assert!(page(*listed.last().unwrap()).bottom() <= boxes.at("open-config").y, "the list runs into the file under it");
+    assert!(most_within < least_between, "within a cluster {most_within}, between clusters {least_between}");
+    assert!(!boxes.0.keys().any(|name| name.starts_with("settings-group-")), "no cluster has a name over it");
+    for behind in calm::shown(true).into_iter().filter(|page| page.cluster() == calm::Cluster::Advanced) {
+        assert!(!boxes.has(&format!("page-{}", behind.name())), "{behind:?} is behind the fold while it is shut");
+    }
+    let fold = boxes.at("page-advanced");
+    assert!(page(*nine.last().unwrap()).bottom() <= fold.y + 0.5, "the fold ends the list: {fold:?}");
+    assert!(fold.bottom() <= boxes.at("open-config").y, "the list runs into the file under it");
 }
 /// The words of the settings changed (Automation for Schedule, Thread for Chat): a person who types an old word finds the row that
 /// has the new one, and the new word finds it too.

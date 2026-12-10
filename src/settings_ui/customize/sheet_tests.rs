@@ -71,7 +71,8 @@ fn the_nav_has_no_row_for_customize_and_the_old_name_of_the_page_is_an_alias_tha
     stand.skill(".claude", "review", "Reads a change");
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("page-agents") && boxes.has("page-tools"), "the pages around it are listed");
+    // Mended to the new fact (the list of nine and the fold `Advanced`): Tools stands behind the fold, so the pages that are named are two that are always in the list.
+    assert!(boxes.has("page-agents") && boxes.has("page-computers"), "the pages around it are listed");
     assert!(!boxes.has("page-customize"), "Customize is a sheet of its own and has no row in the list of pages");
     assert!(boxes.has("page-library"), "the old name is drawn, for the scripts that press it");
     // It is one point and has no look: a person never meets it.

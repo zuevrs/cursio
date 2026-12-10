@@ -107,9 +107,7 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         // The words of the computer, where a sentence says whose it is.
         (true, "your Mac") => "your PC",
         // The row of the Rail page for the agents that run outside Cursio names a terminal that only a Mac has: they report from any other terminal the same way.
-        (true, "Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks") => {
-            "Chats of Cursor, sessions in another terminal or over ssh: they tell Cursio about themselves through hooks"
-        }
+        (true, "Chats of Cursor, iTerm and ssh sessions that report through hooks") => "Chats of Cursor, other terminals and ssh sessions that report through hooks",
         // The row of Terminal that keeps other programs from reading the keys is a Mac's alone (`mac_only`); the line under it still says whose other programs they are.
         (true, "Other programs on this Mac cannot read what you type in Cursio") => "Other programs on this PC cannot read what you type in Cursio",
         // The third level of what agents may do has the tools for the screen, which are a Mac's (`screen.rs`: "the screen tools are for macOS only"); the rest of the level is the same

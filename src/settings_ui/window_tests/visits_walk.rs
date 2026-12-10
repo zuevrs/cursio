@@ -74,6 +74,8 @@ fn the_buttons_walk_back_and_forward_over_the_pages_in_the_order_they_were_visit
 #[gpui_kit::test]
 fn a_new_visit_after_walking_back_drops_what_was_ahead(cx: &mut TestAppContext) {
     let (_guard, handle, view) = opened(cx);
+    // Mended to the new fact (the fold `Advanced`): About stands behind it, so the fold is open before the page is pressed.
+    open_list_fold(cx, &view);
     click(cx, handle, "page-terminal");
     click(cx, handle, "page-agents");
     click(cx, handle, "settings-back");

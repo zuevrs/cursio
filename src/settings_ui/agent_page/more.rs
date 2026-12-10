@@ -32,6 +32,7 @@ impl SettingsView {
                 words_least: None,
                 searched: true,
                 tipped: false,
+                calm: false,
             },
         };
         // The words under a row of this fold are mostly what the row holds (names, counts, a path, a state), so they are drawn; `more_row_tipped` is for the row whose words only explain.

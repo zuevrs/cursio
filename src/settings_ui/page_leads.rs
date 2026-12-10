@@ -1,21 +1,19 @@
-//! One sentence for each page of the settings: what the page is for (`design51`, his A835: "everything neatly divided and described, like
-//! Cursor's"). It stands under the page's title, in the grey of the words under a row, and the search reads it too: a person who looks for
-//! a page by what it is for finds it by a word of that sentence (`found_by_lead`), so the head and the search have ONE text.
+//! One sentence for each page of the settings: what the page is for, at most ten words, on ONE line under its title in the grey of the words under a row
+//! (`design51`, his A835: "everything neatly divided and described, like Cursor's"; the calm shape of the zone cut them from two lines to one). The search reads it
+//! too: a person who looks for a page by what it is for finds it by a word of that sentence (`found_by_lead`), so the head and the search have ONE text.
 //!
-//! Five pages already opened their body with a line of their own (Agents, Tools, Subscriptions, Cursio plugins and Projects). Those keep what they
-//! said: the lead of each is the FIRST sentence of that line, and what follows it stays under the head, where the line stood (`after_lead`), so
-//! that a page never says one thing twice and the head and the line do not stand one over the other with two sentences about the same page.
+//! Five pages open their body with a line of their own (Agents, Tools, Subscriptions, Cursio plugins and Projects). For Agents, Tools, the Cursio plugins and Projects the lead is the
+//! FIRST sentence of that line, which is short; for Usage and limits the first sentence is too long for a lead, so the head says a shorter one of its own and the line goes on from the
+//! sentence it replaced (`after_lead`). What follows stays under the head, where the line stood, so that a page never says one thing twice.
 //!
-//! The words are the window's (`words_test.rs`), and no lead names a thing that only a Mac has (a page that is a Mac's alone says so in its own
-//! rows): none is longer than `MOST` letters, which is two lines of the head at the width of an ordinary window, and the Customize sheet has none
-//! (it is not a page of the list, and its body opens with a line of its own).
+//! The words are the window's (`words_test.rs`), and no lead names a thing that only a Mac has (a page that is a Mac's alone says so in its own rows): none is longer than
+//! `MOST` letters or `calm::PURPOSE_WORDS_MOST` words, and the Customize sheet has none (it is not a page of the list, and its body opens with a line of its own).
 
 use super::*;
 
-/// The most letters a lead has. The head gives it the width of the card less the arrows' room and the card's margin (about 500 points at the
-/// least ordinary width of the card), which holds 75 letters of the lead's size on a line, so two lines hold 110 with room to spare.
+/// The most letters a lead has: one line of the head at the least ordinary width of the card (about 500 points, where a line holds 75 letters of the lead's size), with room to spare.
 #[cfg(test)]
-pub(super) const MOST: usize = 110;
+pub(super) const MOST: usize = 70;
 
 /// What the page is for, as one sentence with its full stop. The sheet of Customize has none.
 pub(super) fn lead_of(page: Page) -> &'static str {
@@ -29,13 +27,13 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Terminal => tr!("Copy, scrolling, history, colors and font."),
         Page::Agents => tr!(catalogue_page::rows::SENTENCE),
         Page::Rail => tr!("When the rail shows, and where."),
-        Page::Subscriptions => first_sentence(subscriptions_page::WHAT_IT_IS),
+        Page::Subscriptions => tr!("Each agent\u{2019}s plan: what is used and when it resets."),
         Page::Tools => first_sentence(tools_page::WHAT_IT_IS),
         Page::Computers => tr!("Computers you reach over ssh."),
         Page::Schedules => tr!("Agents that start at set times."),
         Page::Plugins => first_sentence(tr!(plugins_page::LEAD)),
-        Page::About => tr!("The version of Cursio you run, what holds its panes, and where its config file is."),
-        Page::Diagnostics => tr!("What Cursio finds on this computer: agents, session server, logs and plugins, and a report to copy."),
+        Page::About => tr!("The version you run, and where things are kept."),
+        Page::Diagnostics => tr!("What Cursio finds on this computer."),
         Page::Customize => "",
         Page::Permissions => tr!("What macOS lets Cursio do."),
         Page::Places => tr!("Where plugins may put things, and their limits."),
@@ -43,6 +41,9 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::PcSetup => tr!("Check this PC step by step."),
     }
 }
+
+/// The pages whose own line opens with a sentence too long to be their lead: the head says a short one, and the line goes on from the sentence it replaces.
+const SHORTENED: [Page; 1] = [Page::Subscriptions];
 
 /// The first sentence of a longer line, with its full stop: where a page's own line has more than one, the lead is the first and the rest stays
 /// under the head. A line of one sentence is its own first.
@@ -53,12 +54,13 @@ fn first_sentence(line: &'static str) -> &'static str {
     }
 }
 
-/// What of a line that opens a page's body is still to be drawn once the head has said the lead: the line without it where it begins with it, and
-/// the line itself when it does not. A line that was only the lead is nothing.
+/// What of a line that opens a page's body is still to be drawn once the head has said the lead: the line without it where it begins with it, the line without its first
+/// sentence where the head's lead replaced that sentence (`SHORTENED`), and the line itself when it does not. A line that was only the lead is nothing.
 pub(super) fn after_lead(page: Page, line: &'static str) -> &'static str {
     let lead = lead_of(page);
     match line.strip_prefix(lead) {
         Some(rest) if !lead.is_empty() => rest.trim_start(),
+        _ if SHORTENED.contains(&page) => line.find(". ").map_or("", |at| line[at + 2..].trim_start()),
         _ => line,
     }
 }

@@ -89,10 +89,13 @@ fn the_arrows_open_the_pages_while_the_list_has_the_keyboard_and_leave_a_row_of_
     assert_eq!(page(cx), "appearance");
     // The presses that it takes to walk to a control of this page are no more than the round of the walk, which the page's own stops make (b4004).
     let round = one_round_from_the_pages(cx, handle, &view);
+    // Mended to the new fact (the list of nine with the fold `Advanced`): the page after Appearance is Terminal, and Notifications is the fifth.
     press(cx, handle, "down");
-    assert_eq!(page(cx), "notifications");
+    assert_eq!(page(cx), "terminal");
     assert_eq!(keyboard_is(cx, &view), ("pages".to_string(), true), "the keyboard stays on the list");
-    // Mended to the new fact (build33_update_notices, u4): the last page is About now, Plugins was.
+    // Mended to the new fact (the same): End goes to the last of the nine, and pressed there again it opens the fold and goes to the last page, About.
+    press(cx, handle, "end");
+    assert_eq!(page(cx), "schedules");
     press(cx, handle, "end");
     assert_eq!(page(cx), "about");
     press(cx, handle, "down");

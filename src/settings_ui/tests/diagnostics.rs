@@ -14,9 +14,8 @@ fn the_page_stands_just_before_about_which_stays_last_and_has_a_name_and_a_pictu
     assert_eq!(Page::ALL.last().copied(), Some(Page::About));
     assert!(Page::Diagnostics.listed(), "it has a row in the list");
     assert_eq!((Page::Diagnostics.title(), Page::Diagnostics.name().as_str()), ("Diagnostics", "diagnostics"));
-    // It is listed with About, in the group that has no word over it.
-    assert_eq!(Page::Diagnostics.group(), Page::About.group());
-    assert_eq!(Page::Diagnostics.group_name(), None);
+    // MENDED to the NEW fact (the calm list has no groups): it is listed with About, behind the fold.
+    assert_eq!(Page::Diagnostics.cluster(), Page::About.cluster());
     let icon = Page::Diagnostics.icon();
     assert!(
         Page::listed_pages().into_iter().filter(|page| *page != Page::Diagnostics).all(|page| page.icon() != icon),
@@ -29,7 +28,7 @@ fn the_page_has_a_lead_that_fits_the_head_and_the_search_finds_the_page_by_a_wor
     let lead = page_leads::lead_of(Page::Diagnostics);
     assert!(lead.ends_with('.') && !lead.is_empty(), "{lead:?}");
     assert!(lead.chars().count() <= page_leads::MOST, "{} letters: {lead}", lead.chars().count());
-    let found = page_leads::found_by_lead("report", |_| false);
+    let found = page_leads::found_by_lead("finds", |_| false);
     assert!(found.iter().any(|hit| hit.page == Page::Diagnostics && hit.detail == lead), "the page is found by a word of its lead");
 }
 

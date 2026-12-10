@@ -48,11 +48,11 @@ fn the_agents_that_are_asked_and_not_read_are_antigravity_and_cursor_agent_and_t
 }
 
 #[test]
-fn the_page_stands_in_the_agents_group_between_the_rail_and_the_integrations_and_has_a_row_in_the_list() {
+fn the_page_stands_between_the_rail_and_the_integrations_and_has_a_row_in_the_list() {
     assert_eq!(
-        (Page::Subscriptions.title(), Page::Subscriptions.name(), Page::Subscriptions.group()),
-        // Mended to the new fact (fix417, his A852, rule 8): the title is Usage and limits; the name that scripts open it by is the same.
-        ("Usage and limits", "subscriptions".to_string(), "Agents")
+        (Page::Subscriptions.title(), Page::Subscriptions.name()),
+        // Mended to the new fact (fix417, his A852, rule 8): the title is Usage and limits; the name that scripts open it by is the same. The group `Agents` that the page also had is gone with the groups.
+        ("Usage and limits", "subscriptions".to_string())
     );
     let at = |page: Page| Page::ALL.iter().position(|known| *known == page).expect("a page of the list");
     assert!(at(Page::Rail) < at(Page::Subscriptions) && at(Page::Subscriptions) < at(Page::Tools), "after the Rail and before the Integrations' first page");

@@ -25,6 +25,8 @@ fn go(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsVi
 #[gpui_kit::test]
 fn in_a_low_window_the_list_of_pages_is_taken_to_the_page_that_is_open_and_back(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    // MENDED to the NEW fact (the calm list): the nine entries fit, and the pages that this test is about stand behind the fold `Advanced`, so the fold is open first.
+    open_list_fold(cx, &view);
     let low = narrow(cx, handle, 900.0, 420.0);
     let link = low.at("open-config");
     // The pages under the room of the list are laid out below the file link, where nothing shows them. (Mended to the new fact, build33_update_notices,
@@ -73,6 +75,8 @@ fn a_list_goes_on_above_when_it_was_taken_up_and_below_when_it_can_go_further() 
 #[gpui_kit::test]
 fn the_list_of_pages_in_a_low_window_goes_on_below_at_first_and_above_at_its_foot(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    // MENDED to the NEW fact (the calm list): the nine entries fit a low window and say nothing of a list that goes on, so the fold `Advanced` is open first and the list is all of the pages.
+    open_list_fold(cx, &view);
     narrow(cx, handle, 900.0, 420.0);
     let edges = |cx: &mut TestAppContext| {
         view.read_with(cx, |view, _| page_list_edges(f32::from(view.pages_scroll.offset().y), f32::from(view.pages_scroll.max_offset().y)))

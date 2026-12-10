@@ -52,8 +52,8 @@ fn the_about_page_is_the_last_of_the_list_so_that_the_place_a_person_kept_is_whe
     // The pages that were there before it keep their places among themselves (a place is kept by its number).
     assert_eq!(Page::ALL.iter().position(|page| *page == Page::Plugins), Some(17));
     assert_eq!((Page::About.title(), Page::About.name().as_str()), ("About", "about"));
-    // It is a group of its own, and the group has no word over it: About and the Diagnostics page that stands over it (b2609: the group had About alone, and the count was 1).
-    assert!(Page::ALL.iter().filter(|page| page.group() == Page::About.group()).count() == 2);
+    // MENDED to the NEW fact (the calm list has no groups): About and the Diagnostics page that stands over it are both behind the fold `Advanced`.
+    assert!(Page::About.cluster() == calm::Cluster::Advanced && Page::Diagnostics.cluster() == calm::Cluster::Advanced);
 }
 
 #[gpui_kit::test]

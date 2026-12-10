@@ -1,0 +1,595 @@
+//! The calm shape of the settings: ONE shape of a row, a group and a fold that every page is built from, the list of pages in its two clusters and its
+//! fold `Advanced`, and the words that a row may say, counted.
+//!
+//! The rule of the zone: a person opens Settings and within a second finds the thing; a page shows what a person changes, one line for each setting:
+//! a name of at most three words and its control, and under the name one muted line only where the name cannot carry it (at most 90 characters, cut with
+//! an ellipsis and never wrapped), at most seven rows before `More`, nothing set in two places. Nothing a person can do is taken away by it: a row moves,
+//! joins another, folds behind `More` or says less, and is never deleted unless it was dead.
+//!
+//! The numbers are ONE set. Rex Beta's rows are 39 and 43 points and Cursor's 42 and 61 with a hint; ours were 52 and 59 with hints that took up to six
+//! lines, which is what made every page a wall. A row here is 36 plain and 44 with a hint, whatever the page.
+//!
+//! The controls of a row are the ones of `controls.rs` and nothing of its own. The list, the search and the frame of the page (the head, the width of the
+//! column, the scroll) are the shell's and not a page's: a page is its rows (`handoff_pages.md` of the pack says how one is moved onto this).
+
+use super::*;
+
+// ---- the words a row may say ---------------------------------------------------------------------------------------
+
+/// The most words a row's name has. A name that needs more says what the control does and not what the setting is: the hint is where that goes. (The limits that only the lint
+/// reads are compiled for the tests: the pages themselves are held to them by `window_tests/calm_words.rs`.)
+#[cfg(test)]
+pub(super) const NAME_WORDS_MOST: usize = 3;
+/// The most characters a hint has: one line at the width of the column, beside a control, with room to spare.
+pub(super) const HINT_CHARS_MOST: usize = 90;
+/// The most rows a page shows before its fold `More`: more than seven is a list to read, not a page to glance at.
+#[cfg(test)]
+pub(super) const ROWS_BEFORE_MORE: usize = 7;
+/// The most words a page's one line under its title has.
+#[cfg(test)]
+pub(super) const PURPOSE_WORDS_MOST: usize = 10;
+/// The most words the title of a group has.
+#[cfg(test)]
+pub(super) const GROUP_WORDS_MOST: usize = 2;
+/// The most synonyms a row is found by besides its name (the fourth column of `rows.tsv`).
+#[cfg(test)]
+pub(super) const SYNONYMS_MOST: usize = 6;
+
+/// How many words a text has, counted as a person counts them: a run of letters or digits between spaces is one, a sign standing alone (`·`, `-`, `/`) is none.
+#[cfg(test)]
+pub(super) fn words_of(text: &str) -> usize {
+    text.split_whitespace().filter(|word| word.chars().any(char::is_alphanumeric)).count()
+}
+
+/// What is wrong with the words of a row, each with how far over the limit it is.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Fault {
+    /// The name has this many words.
+    Name(usize),
+    /// The hint has this many characters.
+    Hint(usize),
+}
+
+/// The faults of the words of a row: none when the name is short enough and the hint is one line.
+#[cfg(test)]
+pub(super) fn faults_of(name: &str, hint: &str) -> Vec<Fault> {
+    let mut faults = Vec::new();
+    let words = words_of(name);
+    if words > NAME_WORDS_MOST {
+        faults.push(Fault::Name(words));
+    }
+    let chars = hint.chars().count();
+    if chars > HINT_CHARS_MOST {
+        faults.push(Fault::Hint(chars));
+    }
+    faults
+}
+
+/// The hint as it is drawn: whole when it fits, otherwise cut at the limit at the end of a whole letter (`graphemes`) with an ellipsis. A row never wraps its hint; this is the
+/// safety for a text that a page made longer than the rule (the lint is what keeps the pages to it).
+pub(super) fn cut_hint(hint: &str) -> String {
+    if hint.chars().count() <= HINT_CHARS_MOST {
+        return hint.to_string();
+    }
+    format!("{}\u{2026}", crate::graphemes::head(hint, HINT_CHARS_MOST - 1).trim_end())
+}
+
+// ---- what a page is built from -------------------------------------------------------------------------------------
+
+/// What a row says apart from its control: the name at the left, the one muted line under it where the name cannot carry it (empty for none), and the words
+/// that find the row beyond its name.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Row {
+    pub(super) name: &'static str,
+    pub(super) hint: &'static str,
+    pub(super) words: &'static str,
+}
+
+impl Row {
+    /// A row with a name and nothing under it.
+    pub(super) const fn new(name: &'static str) -> Self {
+        Row { name, hint: "", words: "" }
+    }
+
+    /// The one line under the name.
+    pub(super) const fn hint(self, hint: &'static str) -> Self {
+        Row { hint, ..self }
+    }
+
+    /// The words that find the row besides its name.
+    pub(super) const fn words(self, words: &'static str) -> Self {
+        Row { words, ..self }
+    }
+
+}
+
+#[cfg(test)]
+impl Row {
+    /// What is wrong with what the row says.
+    pub(super) fn faults(&self) -> Vec<Fault> {
+        faults_of(self.name, self.hint)
+    }
+}
+
+/// A title over a card of rows: at most two words, and none where the page is one card. The Rail page, the first one made on this shape, is one card and has none; the pages that
+/// have two or three cards take this.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Group {
+    pub(super) title: &'static str,
+}
+
+impl Group {
+    /// The card of a page that has only the one, with no title over it.
+    pub(super) const fn untitled() -> Self {
+        Group { title: "" }
+    }
+}
+
+#[cfg(test)]
+impl Group {
+    /// Whether the title is short enough.
+    pub(super) fn fits(&self) -> bool {
+        words_of(self.title) <= GROUP_WORDS_MOST
+    }
+}
+
+/// The fold at the foot of a page that holds what is seldom wanted: `More` and the number of rows behind it, shut until it is opened, and open again the next time
+/// the page is (the settings keep the folds that were open: `memory.rs`). `id` is what the scripts call it, `settings-advanced-{id}`, and what the memory keeps.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct MoreFold {
+    pub(super) id: &'static str,
+}
+
+impl MoreFold {
+    /// What the line of the fold says: the word and what it holds.
+    pub(super) fn label(count: usize) -> String {
+        format!("{} ({count})", tr!("More"))
+    }
+}
+
+/// How many rows a list of items has: what a fold says it holds.
+pub(super) fn rows_in(items: &[Item]) -> usize {
+    items.iter().filter(|item| matches!(item, Item::Row(_) | Item::Pointer(_))).count()
+}
+
+// ---- the numbers (one set) -----------------------------------------------------------------------------------------
+
+/// A row with a name and a control: 36 points. The control is 28 high (`controls::CONTROL`), so there are four above and below it.
+pub(super) const ROW: f32 = 36.0;
+/// A row with a hint under its name: the name's 17 and the hint's 16, and five points of room above and below.
+pub(super) const ROW_HINT: f32 = 44.0;
+/// The name of a row and the hint under it.
+pub(super) const NAME_SIZE: f32 = 13.0;
+pub(super) const NAME_LINE: f32 = 17.0;
+pub(super) const HINT_SIZE: f32 = 12.0;
+pub(super) const HINT_LINE: f32 = 16.0;
+/// The line between two rows of a card is this far from each side of it, as it is where Rex Beta and Cursor have it.
+pub(super) const RULE_INSET: f32 = controls::MD;
+/// The title of a group: 13 points on a line of 18, semibold; the room under it before the card is the one of every label of the settings (`rhythm::LABEL_TO_CARD`).
+pub(super) const GROUP_SIZE: f32 = 13.0;
+pub(super) const GROUP_LINE: f32 = 18.0;
+/// The room between one group and the next.
+pub(super) const GROUP_GAP: f32 = controls::XL;
+/// How wide the column of a page may be, with the page centred in the room that is left: Cursor's 42.5rem. A wider column only puts the name and its control
+/// farther apart.
+pub(super) const PAGE_MOST: f32 = 680.0;
+/// How many lines the head of a page gives the sentence under its title: one.
+pub(super) const PURPOSE_LINES: u32 = 1;
+
+/// How much shorter a row is where the density asked for is the compact one: half of what a settings row loses there.
+fn density_cut() -> f32 {
+    let comfortable = 52.0;
+    ((comfortable - crate::scale::row_height(crate::scale::Row::Setting)) / 2.0).max(0.0)
+}
+
+/// How tall a row is: with a hint or without.
+pub(super) fn row_height(hint: bool) -> f32 {
+    (if hint { ROW_HINT } else { ROW }) - density_cut()
+}
+
+// ---- the list of pages -----------------------------------------------------------------------------------------------
+
+/// Where a page stands in the list: what a person sets up for themselves, the work that Cursio does for them, and what is behind the fold `Advanced`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cluster {
+    Own,
+    Work,
+    Advanced,
+}
+
+impl Page {
+    /// The cluster the page is listed in. The first two are the nine entries; the pages of the third are behind `Advanced` and are moved, a pack at a time, into the nine.
+    pub(super) fn cluster(self) -> Cluster {
+        match self {
+            Page::General | Page::Appearance | Page::Terminal | Page::Shortcuts | Page::Notifications => Cluster::Own,
+            Page::Agents | Page::Projects | Page::Computers | Page::Schedules => Cluster::Work,
+            _ => Cluster::Advanced,
+        }
+    }
+}
+
+/// Every page, in the order the list shows them. Customize is last and has no row: it is a sheet of its own.
+pub(super) const LIST: [Page; Page::ALL.len()] = [
+    Page::General,
+    Page::Appearance,
+    Page::Terminal,
+    Page::Shortcuts,
+    Page::Notifications,
+    Page::Agents,
+    Page::Projects,
+    Page::Computers,
+    Page::Schedules,
+    Page::Dictation,
+    Page::Rail,
+    Page::Tools,
+    Page::Subscriptions,
+    Page::Accounts,
+    Page::Plugins,
+    Page::Places,
+    Page::Permissions,
+    Page::PcSetup,
+    Page::Diagnostics,
+    Page::About,
+    Page::Customize,
+];
+
+/// The pages that have a row in the list, in its order, with the fold shut (the nine) or open (all of them): what the arrow keys walk.
+pub(super) fn shown(open: bool) -> Vec<Page> {
+    LIST.into_iter().filter(|page| page.listed() && (open || page.cluster() != Cluster::Advanced)).collect()
+}
+
+/// What stands in the list of pages, from the top: a page, the gap that tells one cluster from the next, or the line of the fold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Child {
+    Page(Page),
+    Gap,
+    Fold,
+}
+
+/// The children of the list, top to bottom: the two clusters with a gap between them, a gap and the line of the fold, and under it, while the fold is open, the pages behind it.
+pub(super) fn children(open: bool) -> Vec<Child> {
+    let mut list = Vec::new();
+    for cluster in [Cluster::Own, Cluster::Work] {
+        if !list.is_empty() {
+            list.push(Child::Gap);
+        }
+        list.extend(LIST.iter().filter(|page| page.listed() && page.cluster() == cluster).map(|page| Child::Page(*page)));
+    }
+    list.push(Child::Gap);
+    list.push(Child::Fold);
+    if open {
+        list.extend(LIST.iter().filter(|page| page.listed() && page.cluster() == Cluster::Advanced).map(|page| Child::Page(*page)));
+    }
+    list
+}
+
+/// Where a page is among the children of the list, so that the list can be scrolled to it.
+pub(super) fn child_of(page: Page, open: bool) -> usize {
+    children(open).iter().position(|child| *child == Child::Page(page)).unwrap_or(0)
+}
+
+/// Whether the fold of the list is open for this page: it was opened, or the page is behind it. A page that is shown is never hidden by a shut fold.
+pub(super) fn fold_open_for(page: Page, was_open: bool) -> bool {
+    was_open || page.cluster() == Cluster::Advanced
+}
+
+/// Where a key of the list goes from the page that is open, by the one rule of the arrows (`controls::walk`) over the pages that are shown; the one thing it adds is the fold: Down or End
+/// from the last of the nine, while the fold is shut, goes on into the fold and opens it, so that a hand that stays on the keyboard reaches every page. `None` is a key that is not the
+/// list's. The answer is the page and whether the fold is open after it.
+pub(super) fn walk(from: Page, key: &str, open: bool, held: bool) -> Option<(Page, bool)> {
+    let visible = shown(open);
+    let at = visible.iter().position(|page| *page == from).unwrap_or(0);
+    if !open && !held && at + 1 == visible.len() && matches!(key, "down" | "end") {
+        let behind = shown(true).into_iter().filter(|page| page.cluster() == Cluster::Advanced);
+        let into = if key == "down" { behind.clone().next() } else { behind.last() };
+        if let Some(into) = into {
+            return Some((into, true));
+        }
+    }
+    controls::walk(key, at, visible.len(), held).map(|to| (visible[to], open))
+}
+
+// ---- how it is drawn -----------------------------------------------------------------------------------------------
+
+/// The line between two rows of a card.
+pub(super) fn rule(theme: &Theme) -> Div {
+    div().absolute().top_0().left(px(RULE_INSET)).right(px(RULE_INSET)).h(px(1.0)).bg(design::line(theme, Tone::Card))
+}
+
+/// The title of a group of rows, over its card. Its box is known to the scripts as `settings-header-NAME`, as the label it replaces was.
+pub(super) fn group_title(title: &'static str, theme: &Theme) -> Div {
+    let slug = crate::probe::slug(crate::i18n::source(title), || "section".to_string());
+    div().w_full().flex_none().px(px(controls::MD)).child(crate::probe::named(
+        div()
+            .h(px(GROUP_LINE))
+            .flex()
+            .items_center()
+            .text_size(px(GROUP_SIZE))
+            .line_height(px(GROUP_LINE))
+            .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+            .text_color(theme.text)
+            .child(title),
+        move || format!("settings-header-{slug}"),
+    ))
+}
+
+impl SettingsView {
+    /// A row of the calm shape: its name and control, and the one line under the name where the name cannot carry it. A row is the same wherever a page puts it.
+    pub(super) fn calm_row(&self, row: Row, control: impl IntoElement + 'static) -> Item {
+        let hint = (!row.hint.is_empty()).then(|| (SharedString::from(cut_hint(tr!(row.hint))), self.theme.text_dim));
+        match self.row_told(tr!(row.name), hint, row.words, control) {
+            Item::Row(made) => Item::Row(super::Row { calm: true, ..made }),
+            other => other,
+        }
+    }
+
+    /// A group of calm rows under a title of at most two words; a group with no title is the page's one card, which the next item follows without a break.
+    pub(super) fn calm_group(&self, group: Group, rows: Vec<Item>) -> Vec<Item> {
+        if group.title.is_empty() {
+            return rows;
+        }
+        let mut items = vec![Item::Heading(tr!(group.title))];
+        items.extend(rows);
+        items.push(Item::Break);
+        items
+    }
+
+    /// The fold `More` at the foot of a page: the rows behind it, with their number on its line.
+    pub(super) fn calm_more(&self, fold: MoreFold, rows: Vec<Item>, cx: &mut Context<Self>) -> Item {
+        let open = self.expanded_advanced.contains(fold.id);
+        let header = self.calm_more_line(fold, rows_in(&rows), open, cx);
+        Item::Advanced(Advanced { id: fold.id, open, header, items: rows })
+    }
+
+    /// The line of a fold: `More (3)` and the chevron that says whether it is open. It is as tall as a row of one line and the press is anywhere on it.
+    fn calm_more_line(&self, fold: MoreFold, count: usize, open: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let id = fold.id;
+        named(
+            div()
+                .id(SharedString::from(format!("settings-advanced-{id}")))
+                .relative()
+                .w_full()
+                .flex_none()
+                .h(px(row_height(false)))
+                .px(px(controls::MD))
+                .flex()
+                .items_center()
+                .gap(px(controls::MD))
+                .shaped(Form::Control)
+                .cursor_pointer()
+                .eased_hover_press_tone(&theme, Tone::Card)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
+                .when(open, |line| line.child(div().absolute().bottom_0().left(px(RULE_INSET)).right(px(RULE_INSET)).h(px(1.0)).bg(design::line(&theme, Tone::Card))))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(NAME_SIZE))
+                        .line_height(px(NAME_LINE))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(theme.text_dim)
+                        .child(SharedString::from(MoreFold::label(count))),
+                )
+                .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim)),
+            move || format!("settings-advanced-{id}"),
+        )
+        .into_any_element()
+    }
+
+    /// One setting as a calm row: its name at the left with the hint under it on one line, its control at the right. The row is 36 high, 44 with a hint, and never
+    /// grows with its words: a hint that is too long is cut, and in a narrow window the control goes under the name as the rows have always done.
+    pub(super) fn calm_line(&self, row: super::Row, lit: bool) -> AnyElement {
+        let theme = self.theme;
+        let told = row.detail.is_some();
+        let wrap = self.rows_wrap.get() || self.rows_in_column.get();
+        let (title, flip, pointed) = (row.title, row.flip.clone(), row.pointed.clone());
+        let (dim, mark) = match row.differs {
+            project_scope::Differs::Never => (self.in_project(), None),
+            project_scope::Differs::May => (false, None),
+            project_scope::Differs::Does(mark) => (false, Some(mark)),
+        };
+        let look = dim.then(|| project_scope::dimmed(&theme, row.detail.as_ref().map_or(theme.text_dim, |(_, color)| *color)));
+        let name = named(
+            div()
+                .text_size(px(NAME_SIZE))
+                .line_height(px(NAME_LINE))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(look.map_or(theme.text, |look| look.title.0))
+                .when_some(look.filter(|look| look.title.1 < 1.0), |name, look| name.opacity(look.title.1))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(row.title),
+            || format!("settings-row-{}", probe::slug(crate::i18n::source(row.title), || "row".to_string())),
+        );
+        let heading = if dim || mark.is_some() {
+            div()
+                .flex()
+                .items_center()
+                .gap_x(px(controls::SM))
+                .child(div().min_w_0().child(name))
+                .when(dim, |head| {
+                    head.child(named(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.5))
+                            .text_color(look.map_or(theme.text_faint, |look| look.note.0))
+                            .when_some(look.filter(|look| look.note.1 < 1.0), |note, look| note.opacity(look.note.1))
+                            .child(project_scope::SAME_FOR_EVERY_PROJECT),
+                        move || format!("settings-same-{}", probe::slug(crate::i18n::source(title), || "row".to_string())),
+                    ))
+                })
+                .children(mark)
+                .into_any_element()
+        } else {
+            name.into_any_element()
+        };
+        let detail_name = row.detail_name;
+        let line = div()
+            .w_full()
+            .flex_none()
+            .relative()
+            .when(lit, |line| line.child(self.wash(0.0, Form::Control.corner())))
+            .when(!wrap, |line| line.h(px(row_height(told))))
+            .when(wrap, |line| line.min_h(px(row_height(told))).py(px(controls::XS)).flex_wrap().gap_y(px(controls::XS)))
+            .px(px(controls::MD))
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .child(
+                div()
+                    .flex_1()
+                    .when(wrap, |words| words.min_w(px(ROW_WORDS_LEAST)))
+                    .when(!wrap, |words| words.min_w_0())
+                    .flex()
+                    .flex_col()
+                    .gap(px(1.0))
+                    .child(heading)
+                    .when_some(row.detail, |column, (detail, color)| {
+                        let words = div()
+                            .w_full()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_size(px(HINT_SIZE))
+                            .line_height(px(HINT_LINE))
+                            .text_color(look.map_or(color, |look| look.detail.0))
+                            .when_some(look.filter(|look| look.detail.1 < 1.0), |words, look| words.opacity(look.detail.1))
+                            .child(detail);
+                        match detail_name {
+                            Some(name) => column.child(named(words, move || name.to_string())),
+                            None => column.child(words),
+                        }
+                    }),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .when_some(look, |control, look| control.opacity(look.control))
+                    .child(row.control)
+                    .when(probing_controls(), |control| {
+                        named(control, move || format!("settings-control-{}", probe::slug(crate::i18n::source(title), || "row".to_string())))
+                    }),
+            );
+        match flip {
+            Some(flip) => line
+                .id(SharedString::from(format!("settings-row-{title}")))
+                .cursor_pointer()
+                .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
+                .into_any_element(),
+            None => match pointed {
+                Some(pointed) => line
+                    .id(SharedString::from(format!("settings-pointed-{title}")))
+                    .on_hover(move |on: &bool, window, cx| pointed(*on, window, cx))
+                    .into_any_element(),
+                None => line.into_any_element(),
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_are_counted_as_a_person_counts_them() {
+        assert_eq!(words_of("Tile keys"), 2);
+        assert_eq!(words_of("Fence OpenCode, omp and Pi"), 5);
+        assert_eq!(words_of("Tabs \u{b7} Panes - and more"), 4, "a sign standing alone is no word");
+        assert_eq!(words_of(""), 0);
+    }
+
+    #[test]
+    fn a_name_of_four_words_and_a_hint_over_the_line_are_faults_and_the_limits_themselves_are_not() {
+        assert!(faults_of("Undo an answer", "").is_empty());
+        assert_eq!(faults_of("Show agents that run outside", ""), vec![Fault::Name(5)]);
+        assert!(faults_of("A B C", &"x".repeat(HINT_CHARS_MOST)).is_empty());
+        assert_eq!(faults_of("A", &"x".repeat(HINT_CHARS_MOST + 1)), vec![Fault::Hint(HINT_CHARS_MOST + 1)]);
+        let both = Row::new("One two three four").hint("Short").faults();
+        assert_eq!(both, vec![Fault::Name(4)]);
+    }
+
+    #[test]
+    fn a_long_hint_is_cut_with_an_ellipsis_at_the_end_of_a_whole_letter() {
+        assert_eq!(cut_hint("Short"), "Short");
+        let long = "word ".repeat(40);
+        let cut = cut_hint(&long);
+        assert!(cut.chars().count() <= HINT_CHARS_MOST, "{cut}");
+        assert!(cut.ends_with('\u{2026}'));
+        let family = format!("{}{}", "a".repeat(HINT_CHARS_MOST - 2), "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466} and more");
+        assert!(!cut_hint(&family).contains('\u{200d}') || cut_hint(&family).matches('\u{1f468}').count() == 1, "a family of emoji is kept whole or left out");
+    }
+
+    #[test]
+    fn a_group_title_has_two_words_at_most() {
+        assert!(Group { title: "Tab icons" }.fits());
+        assert!(!Group { title: "What a tab shows" }.fits());
+    }
+
+    #[test]
+    fn the_list_has_every_page_once_and_the_nine_entries_are_in_two_clusters() {
+        let mut seen: Vec<Page> = LIST.to_vec();
+        seen.sort_by_key(|page| Page::ALL.iter().position(|known| known == page));
+        assert_eq!(seen, Page::ALL.to_vec(), "LIST is Page::ALL in another order");
+        let nine: Vec<Page> = shown(false);
+        assert_eq!(nine.len(), 9);
+        assert!(nine.iter().all(|page| page.cluster() != Cluster::Advanced));
+        assert_eq!(nine[0], Page::General);
+        assert_eq!(nine[5], Page::Agents);
+    }
+
+    #[test]
+    fn the_fold_holds_every_other_listed_page_and_the_sheet_of_customize_is_in_no_list() {
+        let behind: Vec<Page> = shown(true).into_iter().filter(|page| page.cluster() == Cluster::Advanced).collect();
+        assert_eq!(shown(true).len(), shown(false).len() + behind.len());
+        assert!(behind.contains(&Page::About) && behind.contains(&Page::Rail) && behind.contains(&Page::Diagnostics));
+        assert!(!shown(true).contains(&Page::Customize));
+    }
+
+    #[test]
+    fn the_children_of_the_list_have_a_gap_between_the_clusters_and_the_fold_line_after_them() {
+        let shut = children(false);
+        assert_eq!(shut.iter().filter(|child| matches!(child, Child::Gap)).count(), 2);
+        assert_eq!(shut.last(), Some(&Child::Fold), "shut, the fold line is the last thing in the list");
+        let open = children(true);
+        let fold_at = open.iter().position(|child| *child == Child::Fold).unwrap();
+        assert!(open[fold_at + 1..].iter().all(|child| matches!(child, Child::Page(page) if page.cluster() == Cluster::Advanced)));
+        assert_eq!(open.iter().filter(|child| matches!(child, Child::Page(_))).count(), shown(true).len());
+    }
+
+    #[test]
+    fn a_page_behind_the_fold_opens_it_and_the_list_scrolls_to_where_the_page_is() {
+        assert!(fold_open_for(Page::About, false));
+        assert!(!fold_open_for(Page::General, false));
+        assert!(fold_open_for(Page::General, true));
+        let at = child_of(Page::General, false);
+        assert_eq!(children(false)[at], Child::Page(Page::General));
+        assert_eq!(children(true)[child_of(Page::Rail, true)], Child::Page(Page::Rail));
+    }
+
+    #[test]
+    fn the_arrows_walk_the_nine_and_open_the_fold_from_the_last_of_them() {
+        let nine = shown(false);
+        let last = *nine.last().unwrap();
+        assert_eq!(walk(Page::General, "down", false, false), Some((nine[1], false)));
+        assert_eq!(walk(Page::General, "up", false, false), Some((last, false)), "up from the first comes round, as the arrows always do");
+        let (into, opened) = walk(last, "down", false, false).expect("the last page of the nine goes on into the fold");
+        assert!(opened && into.cluster() == Cluster::Advanced, "{into:?}");
+        assert_eq!(walk(into, "up", true, false), Some((last, true)));
+        assert_eq!(walk(Page::Agents, "home", false, false), Some((Page::General, false)));
+        assert_eq!(walk(Page::Agents, "end", false, false), Some((last, false)), "End goes to the last page that is shown");
+        assert_eq!(walk(last, "end", false, false), Some((Page::About, true)), "and from there into the fold, which it opens");
+        assert_eq!(walk(last, "down", false, true), Some((last, false)), "a key that is held stops at the end and opens nothing");
+        assert_eq!(walk(Page::General, "x", false, false), None);
+    }
+
+    #[test]
+    fn the_fold_says_how_many_rows_it_holds() {
+        assert_eq!(MoreFold::label(3), "More (3)");
+    }
+}

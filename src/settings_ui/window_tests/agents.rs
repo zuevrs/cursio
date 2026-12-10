@@ -110,8 +110,9 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("settings-words-*", "the words under the title of a row, named for the tests that say how many lines they are (his A1013d, pack_cards_text_walls_1119): words, not a control"),
     ("settings-about-*", "the line under the name of a section, named for the tests that say it is one line (build170, p3): words, not a control"),
     ("settings-title", "the page's title in its head, named for the tests of the head (design51, his A835): words, not a control"),
-    ("settings-lead", "the one sentence under the page's title, one line or two, named for the tests of the head (design51, his A835): words, not a control"),
-    ("settings-group-*", "the name over the first page of a group of the list of pages (Personal, Work, Agents, Integrations, Automation), 16 high, named for the tests that say it is no row (build242, item 2): words, not a control"),
+    ("settings-lead", "the one sentence under the page's title, one line, named for the tests of the head (design51, his A835): words, not a control"),
+    // The page's name that stands, quietly, at the end of a found row: words, inside the row that takes the press.
+    ("settings-result-*-page", "the name of the page of a found row, at the end of its line, inside the row of the result, which takes the press: words, not a control"),
     ("agents-profiles-about", "the line under `Profiles`, named for the test that says it stays in the column of the page in two lines at most (build170, p2): words, not a control; its button is agents-profile-add"),
     ("tools-restart-note", "the note under the card of the agents (when an agent finds the tools), named for the page's tests: words, not a control"),
     ("tools-agent-*", "the name and the word of where it stands, inside the row of an agent on the Tools page (tools-row-*), which takes the press"),

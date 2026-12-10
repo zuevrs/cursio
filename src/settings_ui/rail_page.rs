@@ -1,4 +1,4 @@
-//! The Rail page of the settings: the rail that shows the agents at an edge of the window, and the eight things to say about it
+//! The Rail page of the settings, the first page built on the calm shape (`calm.rs`): five rows and the fold `More` with three. The rail that shows the agents at an edge of the window, and the eight things to say about it
 //! (when it shows, which edge, where along the edge, how long an answer can be taken back, whether the agents that were not
 //! started in Cursio are on it, whether Ctrl-Opt-1 to 9 open the cards of the tiles, whether the trackpad taps for a pull of the rail,
 //! and whether a small plate peeks out of the rail when an agent finishes or asks). They were the first section of the Agents page; that page is for the agents themselves, and the
@@ -12,32 +12,53 @@ use super::*;
 // index that a search looks through (`searchable_of`) both read these, so that a row cannot be listed with one set of words and found by another.
 /// The row of the agents that run outside Cursio (`[rail] outside`, which is off until it is turned on: his A1107a). Its title, the words that find it and the line under it are said by the row and
 /// by the search from here, so that a row cannot be listed with one set of words and found by another.
-pub(super) const OUTSIDE_TITLE: &str = tr_const!("Show agents that run outside Cursio");
-pub(super) const OUTSIDE_WORDS: &str = "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in";
+pub(super) const OUTSIDE_TITLE: &str = tr_const!("Outside agents");
+pub(super) const OUTSIDE_WORDS: &str = "show agents that run outside cursio elsewhere iterm cursor vscode ssh under the others with the app they run in";
+
+/// The fold of the page: what is set once and not looked at again. Its name to the scripts is `settings-advanced-rail-more`, and the settings keep it open from one opening to the next.
+pub(super) const MORE_ID: &str = "rail-more";
+
+/// The rows that the first card of the page has before the fold.
+pub(super) const SHOW_ROW: (&str, &str, &str) = (
+    tr_const!("Show"),
+    tr_const!("Smart shows it only while Cursio is behind"),
+    "rail edge pill strip notch smart auto always never off point at it to open it in front too",
+);
+pub(super) const SIDE_ROW: (&str, &str, &str) = (tr_const!("Side"), "", "rail left right edge drag move across which edge of the window the rail sits on");
+pub(super) const POSITION_ROW: (&str, &str, &str) = (
+    tr_const!("Position"),
+    tr_const!("Drag the rail along its edge, or put it back in the middle"),
+    "rail middle center drag move reset along the edge to the other one",
+);
+pub(super) const UNDO_ROW: (&str, &str, &str) = (
+    tr_const!("Undo an answer"),
+    tr_const!("How long Esc takes a picked answer back"),
+    "undo esc take an answer back for seconds",
+);
 
 /// The line under the title of that row. It names a terminal that only a Mac has, so it goes through `system_words` (`os_words::SETTINGS_LINES` holds the pair), and it is written once
 /// for the row and the search.
 pub(super) fn outside_about() -> &'static str {
     // words-allow: `Chats` is the word of Cursor's own product for the conversations it shows, and the owner's own word for this row (his A1107a); the line names the agents that report from there.
-    tr!(crate::os_words::system_words(tr_const!("Chats of Cursor, sessions in iTerm or over ssh: they tell Cursio about themselves through hooks")))
+    tr!(crate::os_words::system_words(tr_const!("Chats of Cursor, iTerm and ssh sessions that report through hooks")))
 }
 
 /// The row of the keys of the tiles (`Ctrl-Opt-1` to `9`): a Mac's alone, as the keys that work from any app are, so a Windows page does not draw it (`mac_only::ABSENT`).
 pub(super) const TILE_KEYS_ROW: (&str, &str, &str) = (
-    tr_const!("Keys for the tiles"),
-    tr_const!("Ctrl-Opt-1 to 9 open the card of the first nine tiles, from any app"),
+    tr_const!("Tile keys"),
+    tr_const!("Ctrl-Opt-1 to 9 open the first nine tiles from any app"),
     "keys for the tiles tile shortcut ctrl control opt option number card rail open one two three nine first nine from any app global key",
 );
 /// The row of the taps for the pull of the rail (`rail::pull`), which is also the one switch of the tap that a pane divider gives when a drag takes it to the middle (b3438, `pane_divider.rs`): a Mac's alone, as the trackpad that taps is (`NSHapticFeedbackManager`), so a Windows page does not draw it (`mac_only::ABSENT`).
 pub(super) const HAPTICS_ROW: (&str, &str, &str) = (
-    tr_const!("Taps for the pull"),
-    tr_const!("A soft tap on the trackpad when you pull the rail out far enough for it to stay, when it is pinned or given back, and when a divider that you drag takes the middle of its panes"),
-    "taps haptic haptics feedback trackpad force touch feel vibrate pull pin pinned unpin keep stays out rail plate bell divider dividers drag dragged middle half snap panes pane",
+    tr_const!("Trackpad taps"),
+    tr_const!("A soft tap when the rail stays out, and when a dragged divider reaches the middle"),
+    "taps for the pull haptic haptics feedback trackpad force touch feel vibrate pull pin pinned unpin keep stays out rail plate bell divider dividers drag dragged middle half snap panes pane",
 );
 /// The row of the peeks (`rail::peek`): the small plate that comes out of the rail's rest for a few seconds when an agent finishes or asks.
 pub(super) const PEEKS_ROW: (&str, &str, &str) = (
     tr_const!("Peeks"),
-    tr_const!("A small plate with the agent\u{2019}s tile and name comes out of the rail for a few seconds when it finishes or asks"),
+    tr_const!("A small plate slides out for a moment when an agent finishes or asks"),
     "peeks peek plate pop out finished finishes asks asked question needs you briefly glance tile name rail rest sliver dot",
 );
 pub(super) const IDLE_ROW: (&str, &str, &str) = (
@@ -110,20 +131,21 @@ impl SettingsView {
         said
     }
 
-    /// The eight rows of the rail, in one card. Their titles, controls and the words that find them are what the Agents page had.
+    /// The rows of the rail, in the calm shape: five before the fold `More`, and behind it the three that are set once. Their controls and the words that find them are what the Agents page had.
     pub(super) fn rail_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let undo = config.rail.undo;
-        let show = self.segments(
+        // Named by their English, as every control is, so that a script presses the same one in either language.
+        let show = self.segments_said(
             "rail-show",
-            &[(tr!("Smart"), RailShow::Auto), (tr!("Always"), RailShow::Always), (tr!("Off"), RailShow::Never)],
+            &[(tr_const!("Smart"), RailShow::Auto), (tr_const!("Always"), RailShow::Always), (tr_const!("Off"), RailShow::Never)],
             config.rail.show,
             Pick::RailShow,
             cx,
         );
-        let side = self.segments(
+        let side = self.segments_said(
             "rail-side",
-            &[(tr!("Left"), RailSide::Left), (tr!("Right"), RailSide::Right)],
+            &[(tr_const!("Left"), RailSide::Left), (tr_const!("Right"), RailSide::Right)],
             config.rail.side,
             Pick::RailSide,
             cx,
@@ -140,9 +162,9 @@ impl SettingsView {
         let outside = self.switch("rail-outside", config.rail.outside, Pick::RailOutside, cx);
         let tile_keys = self.switch("rail-tile-keys", config.rail.tile_keys, Pick::RailTileKeys, cx);
         let haptics = self.switch("rail-haptics", config.rail.haptics, Pick::RailHaptics, cx);
-        let peeks = self.segments(
+        let peeks = self.segments_said(
             "rail-peeks",
-            &[(tr!("Briefly"), RailPeeks::Briefly), (tr!("Never"), RailPeeks::Never)],
+            &[(tr_const!("Briefly"), RailPeeks::Briefly), (tr_const!("Never"), RailPeeks::Never)],
             config.rail.peeks,
             Pick::RailPeeks,
             cx,
@@ -152,30 +174,21 @@ impl SettingsView {
                 .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::RailMiddle))),
             || "rail-position-middle".to_string(),
         );
-        vec![
-            self.row(
-                tr!("Show"),
-                tr!("Smart shows it only while Cursio is behind"),
-                "rail edge pill strip notch smart auto always never off point at it to open it in front too",
-                show,
-            ),
-            self.row(tr!("Side"), tr!("Which edge of the window the rail sits on"), "rail left right edge drag move across", side),
-            self.row(
-                tr!("Position"),
-                tr!("Drag the rail along its edge, or put it back in the middle"),
-                "rail middle center drag move reset along the edge to the other one",
-                middle,
-            ),
-            self.row(tr!("Take an answer back for"), tr!("Esc takes a picked answer back"), "undo esc", undo_stepper),
-            self.row(
-                tr!(OUTSIDE_TITLE),
-                outside_about(),
-                OUTSIDE_WORDS,
-                outside,
-            ),
-            self.row(tr!(TILE_KEYS_ROW.0), tr!(TILE_KEYS_ROW.1), TILE_KEYS_ROW.2, tile_keys),
-            self.row(tr!(HAPTICS_ROW.0), tr!(HAPTICS_ROW.1), HAPTICS_ROW.2, haptics),
-            self.row(tr!(PEEKS_ROW.0), tr!(PEEKS_ROW.1), PEEKS_ROW.2, peeks),
-        ]
+        let said = |(name, hint, words): (&'static str, &'static str, &'static str)| calm::Row::new(name).hint(hint).words(words);
+        let more = vec![
+            self.calm_row(said(TILE_KEYS_ROW), tile_keys),
+            self.calm_row(said(HAPTICS_ROW), haptics),
+            self.calm_row(said(PEEKS_ROW), peeks),
+        ];
+        let card = vec![
+            self.calm_row(said(SHOW_ROW), show),
+            self.calm_row(said(SIDE_ROW), side),
+            self.calm_row(said(POSITION_ROW), middle),
+            self.calm_row(said(UNDO_ROW), undo_stepper),
+            self.calm_row(calm::Row::new(tr!(OUTSIDE_TITLE)).hint(outside_about()).words(OUTSIDE_WORDS), outside),
+        ];
+        let mut items = self.calm_group(calm::Group::untitled(), card);
+        items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
+        items
     }
 }

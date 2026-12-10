@@ -1,7 +1,8 @@
 //! The rows of the settings as doors of the palette (b3180): a row typed by its name in the palette opens Settings at its page and lights it.
 //!
 //! The list is `rows.tsv`: a line for each row of a page that holds settings, with the page, the group of advanced settings that the row sits behind (a dash when it is on the
-//! page itself) and the row's title. Nobody writes it: `window_tests/setting_doors.rs` makes it from the rows that the pages list (`SettingsView::searchable_plan`, the list that the
+//! page itself), the row's title and, in a fourth column that is written by hand, the short words a person may look for the row by besides its name (`synonyms`: at most six, separated
+//! by commas, `calm::SYNONYMS_MOST`). The first three columns are not written by anybody: `window_tests/setting_doors.rs` makes it from the rows that the pages list (`SettingsView::searchable_plan`, the list that the
 //! search of the window is made from) and turns red when the file is not what the pages say, so a row that a page gains has its door as soon as the file is made again
 //! (`CURSIO_BLESS=1`, which the test says), and a row that a page loses loses its door the same way. A door is found by the NAME of the row; what a row is found by in Settings
 //! (its words) is what the search of that window is for.
@@ -21,6 +22,8 @@ pub(crate) struct Door {
     pub(crate) group: Option<&'static str>,
     /// The title, in English: the language layer says it in the window's words (`tr!`).
     pub(crate) title: &'static str,
+    /// What else a person types for the row, as the table has it: words separated by commas (none for a row that its name finds well enough).
+    pub(crate) synonyms: &'static str,
 }
 
 impl Door {
@@ -49,7 +52,13 @@ pub(crate) fn doors() -> &'static [Door] {
     ALL.get_or_init(|| parse(table()))
 }
 
-/// The lines of a table: `page`, `group` and `title`, with a tab between them; a line that starts with `#` is a remark, and a line that names no page of the settings is no door.
+/// What a person may type for the row of `page` called `title` besides its name, with the commas taken out (the search reads words): none where the table has no door for it
+/// or no synonyms.
+pub(super) fn synonyms_of(page: Page, title: &str) -> String {
+    doors().iter().find(|door| door.page == page && door.title == title).map_or_else(String::new, |door| door.synonyms.replace(',', " "))
+}
+
+/// The lines of a table: `page`, `group`, `title` and the synonyms (the last may be left out), with a tab between them; a line that starts with `#` is a remark, and a line that names no page of the settings is no door.
 pub(super) fn parse(table: &'static str) -> Vec<Door> {
     table
         .lines()
@@ -57,8 +66,9 @@ pub(super) fn parse(table: &'static str) -> Vec<Door> {
         .filter_map(|line| {
             let mut cells = line.split('\t');
             let (page, group, title) = (cells.next()?, cells.next()?, cells.next()?);
+            let synonyms = cells.next().unwrap_or("");
             let page = Page::ALL.iter().copied().find(|known| known.name() == page)?;
-            Some(Door { page, group: (group != "-").then_some(group), title })
+            Some(Door { page, group: (group != "-").then_some(group), title, synonyms })
         })
         .collect()
 }
