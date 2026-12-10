@@ -927,10 +927,18 @@ impl Workspace {
     /// on the head (its buttons, and the bar's that lie over it) is held drawn. It is also held whole while the setting `pane_head` is `always` and while a hand brought it back
     /// (`head_is_shown_whole`). The key that shows the heads for a few seconds holds every pane's head the same way (`glance.rs`).
     pub(super) fn head_held_open(&self, id: PaneId) -> bool {
-        self.heads_glance_holds()
-            || self.head_is_shown_whole(id)
-            || self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id)
-            || panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id))
+        self.heads_glance_holds() || self.head_is_shown_whole(id) || self.head_has_menu(id)
+    }
+
+    /// Whether a menu or a card of this pane hangs from its head now (its hand-off door, its `...`, the card of its programs or of its services).
+    pub(super) fn head_has_menu(&self, id: PaneId) -> bool {
+        self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id) || panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id))
+    }
+
+    /// Whether a menu or a card hangs from the head of a card at the window's top, the heads that lie in the row of the window's own buttons (`top_room_of`): the pointer is on that and below the row,
+    /// and the row that those heads are drawn with stays up while it is open (`chrome_pill.rs`, `strip_hide.rs`), so a head and its menu are not two things that come and go by themselves.
+    pub(super) fn heads_menu_holds(&self) -> bool {
+        self.layout.panes.iter().any(|(pane, rect)| rect.y <= design::GLASS_GUTTER + 0.5 && self.head_has_menu(*pane))
     }
 
     /// The lines the pane's menu gets: what the header does not carry (the services of the project, what runs in the pane), and the
@@ -1586,8 +1594,14 @@ impl Workspace {
         // which stays as it is meanwhile (`AtRest`), and its buttons wait for no group. The same holds while the pointer is on the room beside the head that the bar's buttons lie
         // over (`head_pointed_at`): that is the head to the eye, and the bar's buttons are drawn then.
         let held_open = self.head_held_open(id) || self.head_pointed_at(id);
+        // The head of a card at the window's top that lies in the row of the window's own buttons comes and goes with that row, as one thing (his A1374: the buttons came for a pointer in the band and
+        // the head's name and tools for a pointer on the head, so one was up while the other waited, and the menu of the head lost the buttons): while the row is in, wholly or on its way, the head is drawn
+        // whole and its buttons wait for no group, as they do for a head that a menu holds (`top_room.rs` says how far in it is; the pointer's place is the row's, `reveal.rs`).
+        let top_room = self.top_room_of(id);
+        let row_is_in = top_room.released && top_room.reveal > 0.0;
+        let whole = held_open || row_is_in;
         // A head that the pointer's place does not light (`heads_still.rs`) has no group: its buttons wait for the name that no group has, so that the pointer on one of them brings it no face.
-        let buttons = if held_open {
+        let buttons = if whole {
             SharedString::from(controls::NO_GROUP)
         } else if self.heads_still.lights(id) {
             head_group.clone()
@@ -1650,18 +1664,19 @@ impl Workspace {
             switching: waiting.is_some(),
             open: held_open,
         };
-        let at_rest = AtRest::of(asks);
-        let at_rest = AtRest { who: at_rest.who || helpers_ask || replaying, words: at_rest.words || replaying, ..at_rest };
+        let asking = AtRest::of(asks);
+        let asking = AtRest { who: asking.who || helpers_ask || replaying, words: asking.words || replaying, ..asking };
+        // What is drawn is all of it while the row is in; what the pane ASKS stays what it asks (`head_asks`: a head that asks is not faded with the row, and is no box that waits for the pointer).
+        let at_rest = if row_is_in { AtRest::of(Asks { open: true, ..asks }) } else { asking };
         // With `pane_head` hidden, a head that asks the person nothing is not drawn at all, not even under the pointer, and keeps its room (`pane_head_shows.rs`).
         let head_hidden = self.head_is_hidden(id, asks, helpers_ask);
         // A card at the window's top gives its head's room back while the top row is concealed (`top_room.rs`): the head then lies over the card's first rows, drawn as far as the row is in and
         // wherever its pane asks the person for something, and it is no box for a press while it is not drawn, so the first line of the text is the text's.
-        let top_room = self.top_room_of(id);
-        let head_asks = at_rest.who || at_rest.state || at_rest.asleep || at_rest.words || helpers_ask;
+        let head_asks = asking.who || asking.state || asking.asleep || asking.words || helpers_ask;
         let head_hidden = head_hidden || (top_room.released && top_room.reveal <= 0.0 && !head_asks && !held_open);
         // `pane_buttons_at_rest` (b3452): the head's tools stay in sight, faint, while the pointer is elsewhere, and come whole with the pointer on the head. Their pictures then wait for
         // no group, and the box that holds them (`controls`, below) is what is faint.
-        let rests = tools_rest(self.config.pane_buttons_at_rest, held_open, head_hidden);
+        let rests = tools_rest(self.config.pane_buttons_at_rest, whole, head_hidden);
         let buttons = if rests { SharedString::from(controls::NO_GROUP) } else { buttons };
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         // What plugins put in the head: icons before its own buttons, as many as the head has room for (else the pane's menu has them).

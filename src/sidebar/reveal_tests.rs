@@ -24,7 +24,7 @@ fn corner() -> Zone {
 
 /// A moment in which the pill may come: the window is in front, nothing is down, nothing is held, nothing covers it.
 fn free() -> Moment {
-    Moment { zone: band(), free: true, pressed: false, held: false, covered: false }
+    Moment { zone: band(), free: true, pressed: false, held: false, focus: false, covered: false }
 }
 
 /// A pill that the pointer brought, with the pointer still in the band.
@@ -43,6 +43,7 @@ fn the_numbers_are_those_of_rexs_own_top_buttons_and_are_named_in_the_designs_ta
     assert_eq!((COME.curve, GO.curve), (crate::design::motion::Curve::EASE_OUT, crate::design::motion::Curve::EASE_IN), "an ease-out coming in and an ease-in going out");
     assert_eq!((SLIDE, ZONE_MARGIN), (8.0, 12.0));
     assert_eq!(NARROW, 700.0);
+    assert_eq!(LEAVE, ms(0), "Rex's row has no timer: it goes the moment the pointer is past the margin, and the strip of tabs reads this very number");
 }
 
 /// His A1144d (`pack_top_bar_like_rex_1127`): the whole row of the bar that hides with its strip (`workspace/strip_hide.rs`) and the pill are ONE rule at the top of the window, so what they share is written once. The time,
@@ -137,6 +138,38 @@ fn an_open_menu_of_the_corner_holds_it_for_as_long_as_it_is_open_and_it_goes_whe
     pill.point(Some((300.0, 50.0)));
     assert!(pill.settle(&held));
     assert!(pill.settle(&free()), "the menu is shut and the pointer is in the margin: the pill stays");
+}
+
+/// His A1374: the head's menu holds the row that its head is drawn with, as the corner's does, and a name that is being typed in the row holds it too: the window's buttons and the head came and
+/// went by two rules, and a pointer that moved from a head into its menu lost the buttons. What the window knows of that is `held` and `focus`; the rule is one.
+#[test]
+fn a_name_being_typed_holds_it_as_a_menu_does_each_alone_and_both_and_neither_brings_it() {
+    let (menu, typing) = (Moment { held: true, ..free() }, Moment { focus: true, ..free() });
+    let both = Moment { held: true, focus: true, ..free() };
+    // Far from the band, a pill that is up stays for each of the two, and goes the moment the last is let go.
+    for (name, moment) in [("a menu", menu), ("a name being typed", typing), ("both", both)] {
+        let mut pill = up();
+        pill.point(Some((300.0, 300.0)));
+        assert!(pill.settle(&moment), "{name}: the pointer left and it stays");
+        assert!(pill.settle(&moment), "{name}: and as long as it lasts");
+        assert!(!pill.settle(&free()), "{name}: it is let go and the pointer is far from the band: gone at once");
+    }
+    let mut pill = up();
+    pill.point(Some((300.0, 300.0)));
+    assert!(pill.settle(&both));
+    assert!(pill.settle(&typing), "the menu is shut while the name is typed: it stays");
+    assert!(pill.settle(&menu), "the name is done while the menu is open: it stays");
+    assert!(!pill.settle(&free()), "the last is let go");
+    // Neither brings a pill that is away: only the band does.
+    for (name, moment) in [("a menu", menu), ("a name being typed", typing), ("both", both)] {
+        let mut pill = Pill::default();
+        pill.point(Some((300.0, 300.0)));
+        assert!(!pill.settle(&moment), "{name}: the pointer is far from the band");
+        pill.point(Some((300.0, 50.0)));
+        assert!(!pill.settle(&moment), "{name}: the margin keeps and brings nothing");
+        pill.point(Some((300.0, 20.0)));
+        assert!(pill.settle(&moment), "{name}: the band brings it");
+    }
 }
 
 #[test]

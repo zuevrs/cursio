@@ -361,9 +361,16 @@ impl Workspace {
         design::GLASS_GUTTER + design::pane_head().height / 2.0
     }
 
-    /// Whether something belongs to the pill, so that it stays: the menu of one line that a right press on one of its buttons opens (`Hide this button`), a glance that a key asked for (`glance.rs`).
+    /// Whether something belongs to the pill, so that it stays: the menu of one line that a right press on one of its buttons opens (`Hide this button`), a glance that a key asked for (`glance.rs`),
+    /// and a menu or a card that hangs from the head of a card at the window's top (`heads_menu_holds`): that head is drawn with the pill (`top_room.rs`), so the menu that opens under it, where
+    /// the pointer goes next, is the pill's too, and moving from the head into its menu loses neither (his A1374).
     fn chrome_is_held(&self) -> bool {
-        self.sidebar.menu.is_some() || self.bar_glance_holds()
+        self.sidebar.menu.is_some() || self.bar_glance_holds() || self.heads_menu_holds()
+    }
+
+    /// Whether the keyboard is in a field of the row: a tab's name or a pane's name being typed. It keeps the pill as a menu does (`reveal::Moment::focus`).
+    fn chrome_has_focus(&self) -> bool {
+        self.renaming.is_some() || self.pane_naming.is_some()
     }
 
     /// The question of the rule for the pill, with what the window knows now.
@@ -380,6 +387,7 @@ impl Workspace {
             free: chrome.view.active && !cx.has_active_drag() && self.config.chrome_shows().pointer_brings() && !self.program_keeps_the_pointer(cx),
             pressed: chrome.pressed,
             held: self.chrome_is_held(),
+            focus: self.chrome_has_focus(),
             covered: self.covers_the_window(),
         }
     }

@@ -13,7 +13,7 @@ fn drawer_at(held: bool) -> hide::Moment {
 
 /// What the pill is asked with: a band as wide as a window of 900 points and 44 high, with its margin.
 fn pill_at(held: bool, covered: bool) -> super::reveal::Moment {
-    super::reveal::Moment { zone: Zone::across(900.0, 44.0), free: true, pressed: false, held, covered }
+    super::reveal::Moment { zone: Zone::across(900.0, 44.0), free: true, pressed: false, held, focus: false, covered }
 }
 
 #[test]

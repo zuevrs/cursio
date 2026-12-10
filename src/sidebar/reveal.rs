@@ -4,9 +4,13 @@
 //!
 //! The pill is what the first head wore in one row (`workspace/one_row.rs`): the window's own buttons, the way back for the list and Sessions. At rest none of it is
 //! drawn and none of it takes a press: the place is a plain pane. It comes the moment the pointer is in the band along the top of the window (`Zone`), stays while the pointer
-//! is in that band or in the margin under it or something that belongs to it is open, and goes the moment none of that is so: nothing waits. Like the drawer's rule (`hide.rs`) it
-//! needs a pointer and what the window knows of the moment (`Moment`), and nothing else, so every case of it is a test without a window (`reveal_tests.rs`). The title row of a list that is
-//! shown is no part of it: that row is drawn all the time (his A1283i).
+//! is in that band or in the margin under it or something that belongs to it is open (a menu of the corner or of a head, a name being typed), and goes the moment none of that is so: nothing
+//! waits. Like the drawer's rule (`hide.rs`) it needs a pointer and what the window knows of the moment (`Moment`), and nothing else, so every case of it is a test without a window
+//! (`reveal_tests.rs`). The title row of a list that is shown is no part of it: that row is drawn all the time (his A1283i).
+//!
+//! The pill is the whole top row, not the buttons alone (his A1374: the window's own buttons and the head's name and tools came by two rules and went by two, so one was up while the other waited
+//! for the pointer to find it): the head of a card at the window's top that lies in the row is drawn as far as the pill is in (`pane_view`'s `top_room`), the menu that hangs from such a head holds the
+//! pill as the corner's does (`chrome_pill.rs`), and what the strip of tabs along the top does (`strip_hide.rs`) is the same rule with the same numbers, `LEAVE` among them.
 //!
 //! The numbers are those of Rex's own top buttons, read from its code (his A1044a-b of 2026-11-21): they come in 120 ms and go in 120 ms, fading and sliding eight points (they stand
 //! eight points nearer the window's top edge at rest and come down to their place as they fade in), on an ease-out going in and an ease-in coming out; the band that brings them
@@ -14,7 +18,11 @@
 //! band for a moment does not lose it, and bring nothing; and there is no timer.
 
 use crate::design::motion::{self, Move};
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+/// How long the top row waits after the pointer has left it before it goes: none (Rex's own row has no timer, `behaviours.md`). The pill and the strip of tabs along the top (`strip_hide.rs`) both
+/// read this one, so what comes together goes together; a wait would be made here and would be theirs both.
+pub const LEAVE: Duration = Duration::ZERO;
 
 /// How the pill comes: 120 ms, an ease-out (`motion::CHROME_IN`).
 pub const COME: Move = motion::CHROME_IN;
@@ -149,8 +157,11 @@ pub struct Moment {
     pub free: bool,
     /// A button is down: a text being selected, a divider, the window itself being dragged. Nothing is brought by a pointer that drags.
     pub pressed: bool,
-    /// Something that belongs to the pill is open: a menu that hangs from the corner. It stays while the menu does, and goes when the menu is shut, if the pointer is past the margin by then.
+    /// Something that belongs to the pill is open: a menu that hangs from the corner or from a head in its row. It stays while the menu does, and goes when the menu is shut, if the pointer is
+    /// past the margin by then.
     pub held: bool,
+    /// The keyboard is in a field of the row (a name being typed in a head): it keeps the pill as an open menu does, and brings nothing.
+    pub focus: bool,
     /// Something covers the window (the palette, the overview, a sheet): the pill neither comes nor stays.
     pub covered: bool,
 }
@@ -190,7 +201,7 @@ impl Pill {
         }
         if !self.up {
             self.up = moment.zone.in_band(self.at) && moment.free && !moment.pressed;
-        } else if !(moment.zone.in_reach(self.at) || moment.held) {
+        } else if !(moment.zone.in_reach(self.at) || moment.held || moment.focus) {
             self.up = false;
         }
         self.up

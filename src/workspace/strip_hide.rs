@@ -22,7 +22,7 @@ use super::*;
 use crate::config::TabsHide;
 use crate::design;
 use crate::sidebar::hide::{self, Drawer, Moment, Reach};
-use crate::sidebar::reveal::Glide;
+use crate::sidebar::reveal::{self, Glide};
 use gpui_kit::{AnyElement, MouseExitEvent, Pixels, Point};
 
 /// What the last pointer event or frame knew of the window that the timer and the next frame need again.
@@ -133,7 +133,8 @@ impl Workspace {
         if self.bar_at_foot() { (view.height - y, x) } else { (y, x) }
     }
 
-    /// Whether something that belongs to the strip is open, so that it stays: the menu of a tab, the menu of its mark, a rename, a tab or a pane that is carried, the card of a tab, a menu that hangs
+    /// Whether something that belongs to the strip is open, so that it stays: the menu of a tab, the menu of its mark, a rename (of a tab or of a pane), the menu or the card of a head that lies in its row
+    /// (`heads_menu_holds`), a tab or a pane that is carried, the card of a tab, a menu that hangs
     /// from the strip's own doors (`sidebar.menu`: the chip of the project, the plus, the `...`), a glance that a key asked for (`glance.rs`), and, where the whole row hides with the strip, the card of the
     /// Sessions, which hangs from the clock of that row.
     fn strip_is_held(&self, cx: &gpui_kit::App) -> bool {
@@ -141,6 +142,8 @@ impl Workspace {
             || self.bar_glance_holds()
             || self.mark_menu.is_some()
             || self.renaming.is_some()
+            || self.pane_naming.is_some()
+            || self.heads_menu_holds()
             || self.sidebar.carry.is_some()
             || self.sidebar.hiding.cards.get() > 0
             || (self.bar_row_hides() && self.sessions_card_open())
@@ -159,7 +162,7 @@ impl Workspace {
     /// in a strip that a hand or a peek brought is still the rule's to read, for it keeps the strip while it is in its row or within the margin.
     fn strip_reach(&self) -> Reach {
         let edge = if self.strip_hide() == TabsHide::Hidden { 0.0 } else { self.strip_bring_depth() };
-        Reach { edge, margin: design::STRIP_MARGIN, leave: Duration::ZERO }
+        Reach { edge, margin: design::STRIP_MARGIN, leave: reveal::LEAVE }
     }
 
     /// The question of the rule, with what the window knows now. The strip is as high as its own row where it comes (`strip_own_row`), which is what keeps it, and its edge runs the whole width of the window.
