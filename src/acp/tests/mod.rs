@@ -1355,3 +1355,5 @@ mod failed_edit_not_counted;
 mod launcher_path;
 // A session gone back to that was never spoken to is given the note of the first turn with the first words (b5880).
 mod resume_note;
+// A patch that moves a file tells the lines of its hunks under the new name, and a file that is only moved is told by it too.
+mod patch_move;

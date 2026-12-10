@@ -1005,32 +1005,41 @@ pub(super) fn parse_patch_diffs(patch: &str, default_path: Option<&str>) -> Vec<
     let mut old_lines: Vec<&str> = Vec::new();
     let mut new_lines: Vec<&str> = Vec::new();
     let mut in_hunk = false;
+    let mut moved = false;
     let mut mode: Option<&str> = None;
 
-    let flush = |diffs: &mut Vec<Value>, path: &mut Option<String>, old_lines: &mut Vec<&str>, new_lines: &mut Vec<&str>, in_hunk: &mut bool| {
-        if *in_hunk && (!old_lines.is_empty() || !new_lines.is_empty()) {
+    // `moved` is set by `*** Move to:` and holds until the file's block is made: a file that is only moved has no hunk, and is still told, by its new name.
+    let flush = |diffs: &mut Vec<Value>, path: &mut Option<String>, old_lines: &mut Vec<&str>, new_lines: &mut Vec<&str>, in_hunk: &mut bool, moved: &mut bool| {
+        if *in_hunk && (!old_lines.is_empty() || !new_lines.is_empty() || *moved) {
             let file = path.as_deref().or(default_path);
             diffs.push(diff_block(file, &old_lines.join("\n"), &new_lines.join("\n")));
         }
         old_lines.clear();
         new_lines.clear();
         *in_hunk = false;
+        *moved = false;
     };
 
     let mut lines = patch.lines().peekable();
     while let Some(line) = lines.next() {
         if line.starts_with("*** Begin Patch") || line.starts_with("*** End Patch") || line.starts_with("diff --git ") || line.starts_with("index ") {
             if line.starts_with("diff --git ") || line.starts_with("*** End Patch") {
-                flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
+                flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk, &mut moved);
                 mode = None;
             }
             continue;
         }
         if let Some(rest) = line.strip_prefix("*** Update File: ").or_else(|| line.strip_prefix("*** Add File: ")).or_else(|| line.strip_prefix("*** Delete File: ")) {
-            flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
+            flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk, &mut moved);
             current_path = Some(rest.trim().to_string());
             mode = Some(if line.starts_with("*** Add File:") { "add" } else if line.starts_with("*** Delete File:") { "delete" } else { "update" });
             in_hunk = true;
+            continue;
+        }
+        // A file that the patch moves: the lines of the hunks that follow are its lines at the new name, which is where they are now.
+        if let Some(rest) = line.strip_prefix("*** Move to: ") {
+            current_path = Some(rest.trim().to_string());
+            moved = true;
             continue;
         }
         if (!in_hunk
@@ -1040,7 +1049,7 @@ pub(super) fn parse_patch_diffs(patch: &str, default_path: Option<&str>) -> Vec<
             && let Some(rest) = line.strip_prefix("--- ")
         {
             if !in_hunk || !old_lines.is_empty() || !new_lines.is_empty() {
-                flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
+                flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk, &mut moved);
             }
             let file = rest.split('\t').next().unwrap_or(rest).trim();
             if file != "/dev/null" {
@@ -1085,7 +1094,7 @@ pub(super) fn parse_patch_diffs(patch: &str, default_path: Option<&str>) -> Vec<
             old_lines.push(line);
         }
     }
-    flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk);
+    flush(&mut diffs, &mut current_path, &mut old_lines, &mut new_lines, &mut in_hunk, &mut moved);
     diffs
 }
 
