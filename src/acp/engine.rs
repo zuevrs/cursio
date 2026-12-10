@@ -341,6 +341,9 @@ impl Telling {
             chat::Event::User { text, queued, files } if too_long(text) => {
                 Some(vec![chat::Event::User { text: format!("{}\u{2026}", &text[..piece_at(text)]), queued: *queued, files: files.clone() }])
             }
+            // What a Stop gives back of the messages that waited is one event for all of them, and a few long messages are more than a window takes
+            // together: it drops such an event whole and the words are lost, so they come in as many events as they need, in their order.
+            chat::Event::QueueDropped { texts, files } if dropped_weight(texts, files) > MOST_JSON => Some(dropped_in_pieces(texts, files)),
             _ => None,
         }
     }
@@ -442,6 +445,43 @@ fn piece_at(text: &str) -> usize {
         at = cut_at(text, at / 2);
     }
     at
+}
+
+/// How much room the messages that a Stop gives back take in the event that says them, as JSON: their words and the paths of their files, and what stands
+/// between them.
+fn dropped_weight(texts: &[String], files: &[Vec<String>]) -> usize {
+    texts.iter().map(|text| json_len(text) + 4).sum::<usize>() + files.iter().flatten().map(|path| json_len(path) + 4).sum::<usize>()
+}
+
+/// What a Stop gives back of the messages that waited, in events of at most `MOST_JSON` bytes: the messages go in their order, each event takes as many as it
+/// holds, and a message that is more than an event by itself goes in several texts, its files with the first. The window puts what it is told in the field
+/// one event after another, so nothing that waited is lost on the way.
+fn dropped_in_pieces(texts: &[String], files: &[Vec<String>]) -> Vec<chat::Event> {
+    let parts = texts.iter().enumerate().flat_map(|(n, text)| {
+        let mine = files.get(n).cloned().unwrap_or_default();
+        let words: Vec<&str> = if json_len(text) > MOST_JSON { pieces(text).collect() } else { vec![text.as_str()] };
+        words.into_iter().enumerate().map(move |(k, words)| (words.to_string(), if k == 0 { mine.clone() } else { Vec::new() }))
+    });
+    let mut events = Vec::new();
+    let (mut here_texts, mut here_files): (Vec<String>, Vec<Vec<String>>) = (Vec::new(), Vec::new());
+    for (words, with) in parts {
+        let weight = dropped_weight(std::slice::from_ref(&words), std::slice::from_ref(&with));
+        if !here_texts.is_empty() && dropped_weight(&here_texts, &here_files) + weight > MOST_JSON {
+            events.push(dropped_event(std::mem::take(&mut here_texts), std::mem::take(&mut here_files)));
+        }
+        here_texts.push(words);
+        here_files.push(with);
+    }
+    if !here_texts.is_empty() {
+        events.push(dropped_event(here_texts, here_files));
+    }
+    events
+}
+
+/// One event of what a Stop gives back: with no list of files when none of the messages had one, as it was told before there were any.
+fn dropped_event(texts: Vec<String>, files: Vec<Vec<String>>) -> chat::Event {
+    let files = if files.iter().all(Vec::is_empty) { Vec::new() } else { files };
+    chat::Event::QueueDropped { texts, files }
 }
 
 /// Whether words that go on from the last that is kept are put on the end of it: while the two are one piece still.
@@ -1758,6 +1798,12 @@ impl Engine {
             chat::Event::Printing { .. } => {}
             // The work of a compaction that no turn holds is over: what a window that comes later is told of it goes too, and it is no row of the Thread.
             chat::Event::WorkOver => self.chat.working = None,
+            // What a Stop gives back of the messages that waited goes into the field of the window that is there, once, and the field keeps it with the rest of the draft. A window that
+            // comes later, or this one told the whole Thread again after its link was cut and mended, has the words in its draft already: told them again it would put them in twice.
+            chat::Event::QueueDropped { .. } => {}
+            // The words that an extension puts in the field (`set_editor_text`) are set once, in the window that is there. Told again they would take the place of whatever the
+            // person has written since, so a window that comes later, or this one after its link was cut and mended, is not told them.
+            chat::Event::EditorText { .. } => {}
             chat::Event::Done { .. } | chat::Event::Over => {
                 self.chat.working = None;
                 self.chat.retrying = None;

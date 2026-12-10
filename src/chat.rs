@@ -2126,8 +2126,9 @@ pub struct ChatLog {
     pub seam: Option<String>,
     /// The session title reported by the agent (`Event::Titled`), kept distinct from the agent's product identity (`who`).
     pub title: Option<String>,
-    /// Waiting messages dropped by Stop (`(seq, messages)` from `Event::QueueDropped`), words and files, to be returned to the composer.
-    pub dropped_queue: Option<(u64, Vec<Message>)>,
+    /// Waiting messages dropped by Stop (`(seq, messages)` from `Event::QueueDropped`), words and files, to be returned to the composer: one entry for each event,
+    /// with a number of its own, for a Stop that gives back more than one event holds tells it in several, and the field takes each once, in order.
+    pub dropped_queue: Vec<(u64, Vec<Message>)>,
     /// The agent takes the window's steering and cancelling of a subagent (`Event::Steerable`): the roster has Steer and Cancel for a
     /// subagent that runs only when it does. It stays false for an agent that does not say so.
     pub can_steer_subagents: bool,
@@ -2818,7 +2819,7 @@ impl ChatLog {
                 }
             }
             Event::User { text, queued: false, files } => {
-                self.dropped_queue = None;
+                self.dropped_queue.clear();
                 // A turn begins: a call that updated the to-do list and never said its end (a session that was replayed from a file that stops there) is not at work in it.
                 self.hushed_running.clear();
                 // A replay that comes to a message of the person has the notes that stood before it first.
@@ -3326,7 +3327,8 @@ impl ChatLog {
                     .filter(|message| !message.text.is_empty() || !message.files.is_empty())
                     .collect();
                 if !messages.is_empty() {
-                    self.dropped_queue = Some((self.told, messages));
+                    self.told += 1;
+                    self.dropped_queue.push((self.told, messages));
                 }
             }
         }

@@ -460,7 +460,7 @@ fn project(log: &ChatLog) -> Vec<(&'static str, String)> {
         ("programs the agent runs", log.own_running.len().to_string()),
         ("helpers", log.subagents.len().to_string()),
         ("steered", log.steered.len().to_string()),
-        ("messages given back", log.dropped_queue.is_some().to_string()),
+        ("messages given back", (!log.dropped_queue.is_empty()).to_string()),
         ("providers to sign in to", log.login_providers.is_some().to_string()),
         ("accounts to sign out of", log.logout_accounts.is_some().to_string()),
         ("tree", log.tree.is_some().to_string()),

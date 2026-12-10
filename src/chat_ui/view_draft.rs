@@ -58,9 +58,10 @@ impl ChatView {
             self.empty = text.trim().is_empty();
             self.composer.update(cx, |input, cx| input.set_value(text, window, cx));
         }
-        if let Some((seq, messages)) = dropped
-            && seq > self.dropped_queue_seq
-        {
+        for (seq, messages) in dropped {
+            if seq <= self.dropped_queue_seq {
+                continue;
+            }
             self.dropped_queue_seq = seq;
             let mut draft = self.composer.read(cx).value().to_string();
             for message in &messages {

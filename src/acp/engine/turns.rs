@@ -2425,6 +2425,107 @@ mod tests {
         crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
     }
 
+    /// The texts that a Stop gave back, in the order the events told them, and the files that went with each.
+    fn given_back(out: &[Out]) -> (Vec<String>, Vec<Vec<String>>) {
+        let (mut texts, mut files) = (Vec::new(), Vec::new());
+        for o in out {
+            if let Out::Chat(chat::Event::QueueDropped { texts: more, files: with }) = o {
+                files.extend((0..more.len()).map(|n| with.get(n).cloned().unwrap_or_default()));
+                texts.extend(more.iter().cloned());
+            }
+        }
+        (texts, files)
+    }
+
+    #[test]
+    fn a_stop_that_gives_back_more_than_a_window_takes_tells_it_in_several_events_and_loses_none() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-stop-queue-big".into());
+        engine.enter(Phase::Turn(1));
+
+        let big = |letter: &str| letter.repeat(30 * 1024);
+        let mut out = Vec::new();
+        engine.said(big("a"), Vec::new(), &mut out);
+        engine.said(big("b"), vec!["/p/shot.png".into()], &mut out);
+        engine.said(big("c"), Vec::new(), &mut out);
+        engine.said("last".into(), Vec::new(), &mut out);
+        assert_eq!(engine.queue.len(), 4);
+
+        out.clear();
+        engine.cancel(&mut out);
+        let events = dropped_on_the_wire(&out);
+        assert!(events.len() >= 2, "three messages of 30 KB are more than one event holds: {} event(s)", events.len());
+        for event in &events {
+            // What a window takes is `osc::REPORT_LIMIT` bytes for the whole report: the event is well inside it.
+            assert!(event.to_string().len() < crate::osc::REPORT_LIMIT, "{} bytes", event.to_string().len());
+        }
+        let (texts, files) = given_back(&out);
+        assert_eq!(texts, [big("a"), big("b"), big("c"), "last".to_string()], "every message, whole, in the order they waited");
+        assert_eq!(files, [vec![], vec!["/p/shot.png".to_string()], vec![], vec![]], "the files stay with their message");
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
+    }
+
+    #[test]
+    fn one_message_that_is_more_than_an_event_by_itself_is_given_back_whole_in_pieces() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-stop-queue-monster".into());
+        engine.enter(Phase::Turn(1));
+
+        // Quotes and new lines take two bytes each as JSON: the text is more than 64 KiB there although it is 90,000 characters.
+        let monster = "say \"it\"\nagain ".repeat(6000);
+        let mut out = Vec::new();
+        engine.said(monster.clone(), vec!["/p/note.md".into()], &mut out);
+        out.clear();
+        engine.cancel(&mut out);
+        for event in dropped_on_the_wire(&out) {
+            assert!(event.to_string().len() < crate::osc::REPORT_LIMIT, "{} bytes", event.to_string().len());
+        }
+        let (texts, files) = given_back(&out);
+        assert!(texts.len() > 1, "it is told in more than one text");
+        assert_eq!(texts.concat(), monster, "no word of it is lost");
+        assert_eq!(files[0], ["/p/note.md"], "its file stays with the first of them");
+        assert!(files[1..].iter().all(Vec::is_empty));
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
+    }
+
+    #[test]
+    fn what_a_stop_gave_back_is_not_kept_to_be_told_again_to_a_window_that_comes_later() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        engine.session = Some("s-stop-queue-late".into());
+        engine.enter(Phase::Turn(1));
+        let mut out = Vec::new();
+        engine.said("first".into(), Vec::new(), &mut out);
+        engine.said("second".into(), Vec::new(), &mut out);
+        out.clear();
+        engine.cancel(&mut out);
+        let (texts, _) = given_back(&out);
+        assert_eq!(texts, ["first", "second"], "the window that is there is told what came back");
+        // A window that is told the Thread again (one that comes later, or this one after its link was cut) would put the words into its field a second time.
+        assert!(!engine.chat.kept.iter().any(|event| matches!(event, chat::Event::QueueDropped { .. })), "it is no part of what is kept");
+        crate::scrollsave::clear_queue_in(&crate::config::data_dir(), &engine.queue_keys());
+    }
+
+    #[test]
+    fn words_that_an_extension_put_in_the_field_are_not_kept_to_be_told_again_to_a_window_that_comes_later() {
+        let mut opts = parse_args(&["claude".to_string()], false, false, 80).unwrap();
+        opts.chat = true;
+        let mut engine = Engine::new(opts);
+        let mut out = Vec::new();
+        engine.window(&mut out, chat::Event::EditorText { text: "/review ".into() });
+        assert!(
+            out.iter().any(|o| matches!(o, Out::Chat(chat::Event::EditorText { text }) if text == "/review ")),
+            "the window that is there is told the words"
+        );
+        // A window that is told the Thread again would set the field to them a second time, over what the person has written since.
+        assert!(!engine.chat.kept.iter().any(|event| matches!(event, chat::Event::EditorText { .. })), "they are no part of what is kept");
+    }
+
     #[test]
     fn thread_child_takes_pasted_prompts_escape_cancel_and_pasted_permission_answers() {
         let mut opts = parse_args(&["pi".to_string()], true, false, 80).unwrap();
