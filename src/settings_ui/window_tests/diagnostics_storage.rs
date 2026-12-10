@@ -8,9 +8,9 @@ use crate::storage::Usage;
 
 const MB: u64 = 1024 * 1024;
 
-/// What a count found: 3.5 GB in all, of which two are checkpoints, and the rest is told by kind.
+/// What a count found: 3.5 GB in all, of which two are checkpoints, and the rest is told by kind (a tenth of it is old versions of the adapters).
 fn found() -> Usage {
-    Usage { total: 3584 * MB, checkpoints: 2048 * MB, pictures: 600 * MB, web: 300 * MB, more_than: false }
+    Usage { total: 3584 * MB, checkpoints: 2048 * MB, pictures: 600 * MB, web: 300 * MB, adapters: 400 * MB, old_adapters: 150 * MB, updates: 100 * MB, more_than: false }
 }
 
 fn counted(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, kept: Kept) {
@@ -43,7 +43,7 @@ fn while_the_count_is_out_there_is_one_row_that_says_so_and_still_shows_the_fold
     counted(cx, handle, &view, Kept::Counting);
     let rows = rows(cx, &view);
     assert!(detail_of(&rows, "Kept by Cursio").starts_with("Calculating total size"), "{rows:?}");
-    for later in ["Checkpoints", "Pictures", "Web pages", "Everything else"] {
+    for later in ["Checkpoints", "Pictures", "Web pages", "Agent adapters", "Downloaded updates", "Everything else"] {
         assert!(!rows.iter().any(|(title, _)| *title == later), "{later} waits for the count: {rows:?}");
     }
     assert!(drawn(cx, handle).has("diagnostics-storage-show"), "the folder can be shown while it is counted");
@@ -57,20 +57,48 @@ fn once_counted_the_whole_and_each_kind_have_a_row_and_a_size_and_the_rest_is_wh
     let rows = rows(cx, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
     let at = |title: &str| titles.iter().position(|own| *own == title).unwrap_or_else(|| panic!("no row {title:?} in {titles:?}"));
-    // MENDED to the new fact (the calm Diagnostics page): the whole is a row of the card and the kinds follow one another behind `More`.
-    assert!(at("Checkpoints") + 1 == at("Pictures") && at("Pictures") + 1 == at("Web pages") && at("Web pages") + 1 == at("Everything else"), "{titles:?}");
-    assert!(at("Kept by Cursio") < at("Look again") && at("Look again") < at("Checkpoints"), "the whole is in the card and the kinds are behind `More`: {titles:?}");
+    // MENDED to the new fact (the calm Diagnostics page): the whole is a row of the card, and so are the adapters while some of their versions are old (his A1374); the other kinds follow one another
+    // behind `More`, and `Everything else` is what is left of them.
+    assert!(at("Checkpoints") + 1 == at("Pictures") && at("Pictures") + 1 == at("Web pages") && at("Web pages") + 1 == at("Downloaded updates") && at("Downloaded updates") + 1 == at("Everything else"), "{titles:?}");
+    assert!(at("Kept by Cursio") + 1 == at("Agent adapters") && at("Agent adapters") < at("Look again") && at("Look again") < at("Checkpoints"), "the whole and the old adapters are in the card, the kinds behind `More`: {titles:?}");
     assert!(detail_of(&rows, "Kept by Cursio").starts_with("3.5 GB in "), "{rows:?}");
     assert!(detail_of(&rows, "Kept by Cursio").contains(&crate::os_paths::shown(&crate::config::data_dir())), "the folder is named: {rows:?}");
     let seen = said(cx, &view);
     assert!(
-        seen.contains("  diagnostics storage: total 3.5 GB; checkpoints 2.0 GB; pictures 600.0 MB; web 300.0 MB; everything else 636.0 MB; at least: false\n"),
-        "the rest is the whole less the three kinds: {seen}"
+        seen.contains(
+            "  diagnostics storage: total 3.5 GB; checkpoints 2.0 GB; pictures 600.0 MB; web 300.0 MB; adapters 400.0 MB (old 150.0 MB); updates 100.0 MB; everything else 136.0 MB; at least: false\n"
+        ),
+        "the rest is the whole less the kinds that are named: {seen}"
     );
     let boxes = super::diagnostics::open_more(cx, handle, &view);
-    for name in ["diagnostics-storage-checkpoints", "diagnostics-storage-pictures", "diagnostics-storage-web", "diagnostics-storage-other"] {
+    for name in [
+        "diagnostics-storage-checkpoints",
+        "diagnostics-storage-pictures",
+        "diagnostics-storage-web",
+        "diagnostics-storage-adapters",
+        "diagnostics-storage-updates",
+        "diagnostics-storage-other",
+    ] {
         assert!(boxes.has(name), "{name} is not drawn: {:?}", boxes.0.keys().filter(|key| key.starts_with("diagnostics-storage")).collect::<Vec<_>>());
     }
+}
+
+#[gpui_kit::test]
+fn the_adapters_have_a_button_that_removes_old_versions_only_where_there_are_old_versions_and_the_line_says_how_much(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::default());
+    counted(cx, handle, &view, Kept::Counted(found()));
+    let with_old = rows(cx, &view);
+    assert_eq!(detail_of(&with_old, "Agent adapters"), "150.0 MB of old versions that nothing uses", "{with_old:?}");
+    assert!(drawn(cx, handle).has("diagnostics-storage-remove-old"), "something is old, so the button is there");
+    // Nothing old: the line says what the adapters are for, and there is no button to press for nothing.
+    counted(cx, handle, &view, Kept::Counted(Usage { old_adapters: 0, ..found() }));
+    let none_old = rows(cx, &view);
+    assert!(detail_of(&none_old, "Agent adapters").starts_with("What Cursio runs to talk to your agents"), "{none_old:?}");
+    assert!(!drawn(cx, handle).has("diagnostics-storage-remove-old"), "nothing to remove, no button");
+    // And with nothing old they are one of the kinds behind `More`, not a row of the card (a calm page shows what a person can act on).
+    let titles: Vec<&str> = none_old.iter().map(|(title, _)| *title).collect();
+    let at = |title: &str| titles.iter().position(|own| *own == title).unwrap_or_else(|| panic!("no row {title:?} in {titles:?}"));
+    assert!(at("Look again") < at("Agent adapters") && at("Web pages") + 1 == at("Agent adapters"), "{titles:?}");
 }
 
 #[gpui_kit::test]
@@ -97,7 +125,16 @@ fn the_storage_rows_are_found_by_the_search_by_the_words_a_person_would_type(cx:
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     // The count is asked for when the page is opened, so the rows are in the search once the page has them.
     counted(cx, handle, &view, Kept::Counted(found()));
-    for (query, title) in [("disk space", "Kept by Cursio"), ("how much", "Kept by Cursio"), ("checkpoints", "Checkpoints"), ("pictures", "Pictures"), ("browser cache", "Web pages"), ("storage", "Kept by Cursio")] {
+    for (query, title) in [
+        ("disk space", "Kept by Cursio"),
+        ("how much", "Kept by Cursio"),
+        ("checkpoints", "Checkpoints"),
+        ("pictures", "Pictures"),
+        ("browser cache", "Web pages"),
+        ("adapters", "Agent adapters"),
+        ("old versions", "Agent adapters"),
+        ("storage", "Kept by Cursio"),
+    ] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 view.search.update(cx, |field, cx| field.clear(window, cx));

@@ -58,6 +58,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod own;
 pub use own::{fetch_plan, is_fetching, npx_fetch_plan, stop_fetch};
 
+/// The old versions of the adapters, taken away by what runs from them and not by the clock (`adapters_prune.rs`).
+#[path = "adapters_prune.rs"]
+mod prune;
+pub(crate) use prune::remove_old;
+// What `remove_old` would give back: the Storage card of the window says it, and nothing else asks.
+#[cfg(feature = "gui")]
+pub(crate) use prune::old_bytes;
+
 /// A newer adapter is looked for at most this often.
 pub const LOOK_EVERY: Duration = Duration::from_secs(24 * 3600);
 
@@ -1573,10 +1581,13 @@ pub fn install_ahead() {
     });
 }
 
-/// What `install_ahead` does on its own thread: the folders of older versions whose day is over are taken away first (`sweep_all`, which asks nothing of npm), then the adapter of each
-/// agent that `wanted_ahead` names is put on the computer, one after the other, and what each came to is given back for a test to read, and told to no one else.
+/// What `install_ahead` does on its own thread: the folders of older versions whose day is over are taken away first (`sweep_all`, which asks nothing of npm), then the versions that no program
+/// runs from and that are not the newest (`remove_old`), then the adapter of each agent that `wanted_ahead` names is put on the computer, one after the other, and what each came to is given
+/// back for a test to read, and told to no one else.
 pub(crate) fn put_ahead(w: &Where, been_here: &dyn Fn(&Adapter) -> bool) -> Vec<(&'static str, Result<Looked, Failed>)> {
     sweep_all(&w.home, SystemTime::now());
+    // The versions that no program runs from and that are not the newest go at the start, whatever the time of their folders says (`remove_old`).
+    remove_old(&w.home);
     wanted_ahead(w, been_here).into_iter().map(|adapter| (adapter.name, install_quietly(w, &adapter))).collect()
 }
 
@@ -1661,8 +1672,11 @@ fn sweep_at(home: &Path, adapter: &Adapter, now: SystemTime) {
             let _ = fs::remove_dir_all(&path);
         }
     }
-    // The mark of the first run goes with its folder: a folder of the same version that is put in place again is new on the disk, and the system
-    // looks at its program again.
+    forget_warmed(home, adapter);
+}
+
+/// The mark of the first run goes with its folder: a folder of the same version that is put in place again is new on the disk, and the system looks at its program again.
+fn forget_warmed(home: &Path, adapter: &Adapter) {
     if read_folder(home, adapter.name, "warmed").is_some_and(|done| !home.join(done).is_dir()) {
         remove_pointer(home, adapter.name, "warmed");
     }
@@ -2005,6 +2019,10 @@ mod present_tests;
 #[cfg(test)]
 #[path = "adapters_sweep_tests.rs"]
 mod sweep_tests;
+
+#[cfg(test)]
+#[path = "adapters_prune_tests.rs"]
+mod prune_tests;
 
 #[cfg(test)]
 #[path = "adapters_launcher_path_tests.rs"]

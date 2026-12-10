@@ -1,7 +1,8 @@
 //! How much disk what Cursio keeps between runs takes (b3375): the folder of its own data (`config::data_dir`) counted by what is in it, as the Diagnostics page of the settings says
-//! it under `Storage`. Three kinds are told apart because each is one that a person may want to clear (the checkpoints that `Undo All` goes back to, the pictures that Threads show, the
-//! pages that the browser pane keeps), and what is left is `Everything else`. Nothing is deleted here and nothing is read but sizes: a file counts for the disk it takes, a link is not
-//! followed, and a folder that cannot be read counts for nothing.
+//! it under `Storage`. Five kinds are told apart because each is one that a person may want to clear or has to know the size of (the checkpoints that `Undo All` goes back to, the pictures
+//! that Threads show, the pages that the browser pane keeps, the adapters that start the agents and the updates that were downloaded), and what is left is `Everything else`, which is the
+//! window's state and the library and has to stay small: a trial home of 2.4 GB showed 2.3 GB of it when the adapters had no kind of their own. Nothing is deleted here and nothing is read
+//! but sizes: a file counts for the disk it takes, a link is not followed, and a folder that cannot be read counts for nothing.
 //!
 //! The walk is for a thread of its own: a folder with a browser's cache in it is tens of thousands of files, so it stops at `MOST_ENTRIES` entries and the answer says `more_than`.
 //! The worktrees of the tasks stand next to their projects, not here, so they are not counted.
@@ -11,7 +12,7 @@ use std::path::Path;
 /// The most files and folders that one count looks at before it says what it has so far.
 pub const MOST_ENTRIES: usize = 400_000;
 
-/// What the folder holds, in bytes of disk: the whole, and the three kinds that are told apart (the rest is `other`).
+/// What the folder holds, in bytes of disk: the whole, and the kinds that are told apart (the rest is `other`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
     pub total: u64,
@@ -21,6 +22,12 @@ pub struct Usage {
     pub pictures: u64,
     /// `browser/` and `person-web/`: what the browser pane keeps (its cookies, sites and cache).
     pub web: u64,
+    /// `adapters/`: the programs that start Claude Code, Codex and pi, a folder for each version that was installed.
+    pub adapters: u64,
+    /// Of `adapters`, what `Remove old versions` gives back: the versions that no program runs from and that are not the newest (`adapters::old_bytes`). Said by `measure` alone.
+    pub old_adapters: u64,
+    /// `updates/`: what an update that was downloaded left.
+    pub updates: u64,
     /// The count stopped at `MOST_ENTRIES` entries: the sizes are at least these.
     pub more_than: bool,
 }
@@ -31,6 +38,8 @@ enum Kind {
     Checkpoints,
     Pictures,
     Web,
+    Adapters,
+    Updates,
     Other,
 }
 
@@ -40,15 +49,17 @@ impl Kind {
             "shadows" => Kind::Checkpoints,
             "pasted" | "images" | "captures" => Kind::Pictures,
             "browser" | "person-web" => Kind::Web,
+            "adapters" => Kind::Adapters,
+            "updates" => Kind::Updates,
             _ => Kind::Other,
         }
     }
 }
 
 impl Usage {
-    /// What is neither of the three kinds: the state, the logs, the library and the rest.
+    /// What is none of the kinds: the state, the logs, the library and the rest.
     pub fn other(&self) -> u64 {
-        self.total.saturating_sub(self.checkpoints + self.pictures + self.web)
+        self.total.saturating_sub(self.checkpoints + self.pictures + self.web + self.adapters + self.updates)
     }
 }
 
@@ -65,9 +76,13 @@ fn disk_of(meta: &std::fs::Metadata) -> u64 {
     }
 }
 
-/// Counts `root`, up to `MOST_ENTRIES` entries.
+/// Counts `root`, up to `MOST_ENTRIES` entries, and says how much of the adapters `Remove old versions` would give back.
 pub fn measure(root: &Path) -> Usage {
-    measure_up_to(root, MOST_ENTRIES)
+    let mut usage = measure_up_to(root, MOST_ENTRIES);
+    if usage.adapters > 0 {
+        usage.old_adapters = crate::adapters::old_bytes(&root.join("adapters")).min(usage.adapters);
+    }
+    usage
 }
 
 /// `measure` with the most entries given, so that a test can reach the end of it with a few files.
@@ -110,6 +125,8 @@ fn add(usage: &mut Usage, kind: Kind, bytes: u64) {
         Kind::Checkpoints => usage.checkpoints += bytes,
         Kind::Pictures => usage.pictures += bytes,
         Kind::Web => usage.web += bytes,
+        Kind::Adapters => usage.adapters += bytes,
+        Kind::Updates => usage.updates += bytes,
         Kind::Other => {}
     }
 }
@@ -153,6 +170,9 @@ mod tests {
         put(&root, "captures/one.png", BIG);
         put(&root, "browser/default/profile/cache", BIG);
         put(&root, "person-web/engine/cache", BIG);
+        put(&root, "adapters/claude-1.0.0/node_modules/pkg/index.js", BIG);
+        put(&root, "adapters/claude.current", 10);
+        put(&root, "updates/Cursio.zip", BIG);
         put(&root, "state.json", BIG);
         put(&root, "logs/window.log", BIG);
         let usage = measure(&root);
@@ -160,10 +180,32 @@ mod tests {
         assert!((one..one + 65_536).contains(&usage.checkpoints), "{usage:?}");
         assert!((3 * one..3 * one + 3 * 65_536).contains(&usage.pictures), "the three folders of pictures are one kind: {usage:?}");
         assert!((near..near + 2 * 65_536).contains(&usage.web), "{usage:?}");
+        assert!((one..one + 2 * 65_536).contains(&usage.adapters), "the adapters are a kind of their own, pointers and all: {usage:?}");
+        assert!((one..one + 65_536).contains(&usage.updates), "what an update left is another: {usage:?}");
         assert!((near..near + 2 * 65_536).contains(&usage.other()), "the state and the logs are the rest: {usage:?}");
-        assert_eq!(usage.total, usage.checkpoints + usage.pictures + usage.web + usage.other(), "{usage:?}");
+        assert_eq!(usage.total, usage.checkpoints + usage.pictures + usage.web + usage.adapters + usage.updates + usage.other(), "{usage:?}");
         assert!(!usage.more_than, "{usage:?}");
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_home_of_adapters_is_told_by_name_and_what_remove_old_versions_would_give_back_is_part_of_it() {
+        // A trial home that was seeded from another one held ten versions of three adapters, and all of it stood as `Everything else`.
+        let root = folder("adapters");
+        for version in ["claude-7.99.0", "claude-7.113.0", "claude-7.115.1"] {
+            put(&root, &format!("adapters/{version}/node_modules/pkg/index.js"), BIG);
+        }
+        std::fs::write(root.join("adapters/claude.current"), "claude-7.115.1\n").expect("the pointer");
+        put(&root, "state.json", 100);
+        let usage = measure(&root);
+        assert!(usage.adapters >= 3 * BIG as u64 && usage.other() < usage.adapters / 10, "the adapters are counted as what they are: {usage:?}");
+        assert!(usage.old_adapters >= 2 * BIG as u64 && usage.old_adapters < usage.adapters, "two of the three are old: {usage:?}");
+        // With one version of each there is nothing to give back.
+        let one = folder("adapters-one");
+        put(&one, "adapters/claude-7.115.1/node_modules/pkg/index.js", BIG);
+        assert_eq!(measure(&one).old_adapters, 0);
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&one);
     }
 
     #[test]

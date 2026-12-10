@@ -35,11 +35,16 @@ const KEPT_TITLE: &str = tr_const!("Kept by Cursio");
 const CHECKPOINTS_TITLE: &str = tr_const!("Checkpoints");
 const PICTURES_TITLE: &str = tr_const!("Pictures");
 const WEB_TITLE: &str = tr_const!("Web pages");
+const ADAPTERS_TITLE: &str = tr_const!("Agent adapters");
+const UPDATES_TITLE: &str = tr_const!("Downloaded updates");
 const OTHER_TITLE: &str = tr_const!("Everything else");
+const REMOVE_OLD: &str = tr_const!("Remove old versions");
 const COUNTING: &str = tr_const!("Calculating total size\u{2026}");
 const CHECKPOINTS_ABOUT: &str = tr_const!("The copies of folders that Undo All goes back to");
 const PICTURES_ABOUT: &str = tr_const!("Pictures that were pasted into a Thread, that an agent gave, or that a capture took");
 const WEB_ABOUT: &str = tr_const!("What the browser pane keeps: its cookies, its sites and its cache");
+const ADAPTERS_ABOUT: &str = tr_const!("What Cursio runs to talk to your agents; only the newest version of each is needed");
+const UPDATES_ABOUT: &str = tr_const!("What an update left on the disk after it was downloaded");
 const OTHER_ABOUT: &str = tr_const!("The state of the window, the logs and the library");
 
 /// The words of the rows about the agents. The NAMES of the agents are not here: a row of an agent is found by its own name (its title, and its key in `agent_words`), so that three
@@ -58,6 +63,8 @@ const STORAGE_WORDS: &str = "storage disk space size how much big full data fold
 const CHECKPOINTS_WORDS: &str = "storage disk space checkpoints undo all shadow copies folders git size big diagnostics";
 const PICTURES_WORDS: &str = "storage disk space pictures images pasted captures screenshots size big diagnostics";
 const WEB_WORDS: &str = "storage disk space web pages browser cookies sites cache profile size big diagnostics";
+const ADAPTERS_WORDS: &str = "storage disk space agent adapters adapter claude codex pi versions old remove clean cleanup free size big diagnostics";
+const UPDATES_WORDS: &str = "storage disk space updates update downloaded download installer size big diagnostics";
 const OTHER_WORDS: &str = "storage disk space everything else state logs library settings size diagnostics";
 
 /// What the page keeps: the last look, the plugins as the plugin doctor tells them, and whether the report was copied since the page was opened.
@@ -107,6 +114,8 @@ enum Control {
     ShowData,
     /// `Copy path` on the file that the settings are kept in.
     SettingsFile,
+    /// The size of the adapters, and `Remove old versions` beside it where there are versions that nothing runs from and that are not the newest.
+    Adapters { text: String, probe: String, remove: bool },
     /// `Look again`: the computer is looked at again.
     Again,
     /// `Copy diagnostics`, once there is a look to copy.
@@ -139,12 +148,13 @@ enum Part {
     ServerLog,
 }
 
-/// What Cursio keeps on this computer: the row that says how much disk its own folder takes and where it is (it goes in the card), then the kinds in it (behind `More`). Nothing here deletes
-/// anything: it tells, and `Show folder` is how a person goes to what they want to clear.
-fn storage_parts(kept: Kept) -> (Part, Vec<Part>) {
+/// What Cursio keeps on this computer: the row that says how much disk its own folder takes and where it is (it goes in the card, and so does the row of the adapters while some of their versions are
+/// old), then the kinds in it (behind `More`). The only thing here that deletes is `Remove old versions` on the adapters; for the rest it tells, and `Show folder` is how a person goes to what they
+/// want to clear.
+fn storage_parts(kept: Kept) -> (Vec<Part>, Vec<Part>) {
     let row = |title, detail: Option<(String, Ink)>, words, control| Part::Row(Planned { title, detail, words, control });
     match kept {
-        Kept::Counting => (row(tr!(KEPT_TITLE), Some((tr!(COUNTING).to_string(), Ink::Quiet)), STORAGE_WORDS, Control::ShowData), Vec::new()),
+        Kept::Counting => (vec![row(tr!(KEPT_TITLE), Some((tr!(COUNTING).to_string(), Ink::Quiet)), STORAGE_WORDS, Control::ShowData)], Vec::new()),
         Kept::Counted(usage) => {
             let folder = crate::os_paths::shown(&crate::config::data_dir());
             let whole = crate::storage::words(usage.total);
@@ -154,18 +164,30 @@ fn storage_parts(kept: Kept) -> (Part, Vec<Part>) {
                 let size = crate::storage::words(bytes);
                 if usage.more_than { tr_f!("At least {size}", size = size) } else { size }
             };
-            let kinds = [
-                (CHECKPOINTS_TITLE, CHECKPOINTS_ABOUT, CHECKPOINTS_WORDS, usage.checkpoints, "diagnostics-storage-checkpoints"),
-                (PICTURES_TITLE, PICTURES_ABOUT, PICTURES_WORDS, usage.pictures, "diagnostics-storage-pictures"),
-                (WEB_TITLE, WEB_ABOUT, WEB_WORDS, usage.web, "diagnostics-storage-web"),
-                (OTHER_TITLE, OTHER_ABOUT, OTHER_WORDS, usage.other(), "diagnostics-storage-other"),
-            ]
-            .into_iter()
-            .map(|(title, about, words, bytes, probe)| {
+            // Each kind that Cursio keeps has its name, so that `Everything else` is what is left and stays small (his A1374: 2.3 of the 2.4 GB of a trial home were adapters, and stood as the rest).
+            let kind = |title: &'static str, about: &'static str, words: &'static str, bytes: u64, probe: &str| {
                 row(tr!(title), Some((tr!(about).to_string(), Ink::Quiet)), words, Control::Word { text: size(bytes), ink: Ink::Quiet, probe: probe.to_string() })
-            })
-            .collect();
-            (total, kinds)
+            };
+            // The adapters say how much of them is old versions, where some are, and then have the button that takes them away.
+            let old = usage.old_adapters > 0;
+            let about = if old { tr_f!("{size} of old versions that nothing uses", size = crate::storage::words(usage.old_adapters)) } else { tr!(ADAPTERS_ABOUT).to_string() };
+            let control = Control::Adapters { text: size(usage.adapters), probe: "diagnostics-storage-adapters".to_string(), remove: old };
+            let adapters = row(tr!(ADAPTERS_TITLE), Some((about, Ink::Quiet)), ADAPTERS_WORDS, control);
+            let mut kinds = vec![
+                kind(CHECKPOINTS_TITLE, CHECKPOINTS_ABOUT, CHECKPOINTS_WORDS, usage.checkpoints, "diagnostics-storage-checkpoints"),
+                kind(PICTURES_TITLE, PICTURES_ABOUT, PICTURES_WORDS, usage.pictures, "diagnostics-storage-pictures"),
+                kind(WEB_TITLE, WEB_ABOUT, WEB_WORDS, usage.web, "diagnostics-storage-web"),
+            ];
+            // Old versions are what the size of the folder is made of and what a person can clear, so the adapters stand in the card beside the whole while some are old, and with the other kinds otherwise.
+            let mut card = vec![total];
+            if old {
+                card.push(adapters);
+            } else {
+                kinds.push(adapters);
+            }
+            kinds.push(kind(UPDATES_TITLE, UPDATES_ABOUT, UPDATES_WORDS, usage.updates, "diagnostics-storage-updates"));
+            kinds.push(kind(OTHER_TITLE, OTHER_ABOUT, OTHER_WORDS, usage.other(), "diagnostics-storage-other"));
+            (card, kinds)
         }
     }
 }
@@ -300,6 +322,29 @@ impl SettingsView {
         crate::files::open(&crate::config::data_dir(), crate::files::Open::Show);
     }
 
+    /// `Remove old versions` on the adapters: the versions that no program runs from and that are not the newest of their agent are taken away on a thread of their own (a few hundred
+    /// megabytes of small files), and the folder is counted again when that is done. The page keeps what it said until the new count is in.
+    fn diagnostics_remove_old(&mut self, cx: &mut Context<Self>) {
+        // A test never touches the folder that Cursio keeps (as the count above is not made in a test): what goes is tested on a folder of its own (`adapters_prune_tests.rs`).
+        if cfg!(test) {
+            return;
+        }
+        self.diagnostics.counting = Some(cx.spawn(async move |this, cx| {
+            let usage = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::adapters::remove_old(&crate::adapters::home());
+                    crate::storage::measure(&crate::config::data_dir())
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.diagnostics.counting = None;
+                this.diagnostics.storage = Some(Kept::Counted(usage));
+                cx.notify();
+            });
+        }));
+    }
+
     /// The page as planned from what the last look found (or the line that says it is looking): the rows of its card, and what stands behind `More`.
     fn diagnostics_plan(&self) -> Plan {
         let seen = self.diagnostics.seen.as_ref();
@@ -345,8 +390,8 @@ impl SettingsView {
         // What Cursio keeps on the disk, once the count was asked for (the page asks when it is opened): the whole is in the card and each kind that a person may want to clear is behind `More`.
         let mut kinds = Vec::new();
         if let Some(kept) = self.diagnostics.storage {
-            let (total, parts) = storage_parts(kept);
-            card.push(total);
+            let (rows, parts) = storage_parts(kept);
+            card.extend(rows);
             kinds = parts;
         }
         // The report: the text for an issue (which waits for the first look: there is nothing to copy before it), and the look again.
@@ -475,6 +520,17 @@ impl SettingsView {
                 || "about-copy-settings-path".to_string(),
             )
             .into_any_element(),
+            Control::Adapters { text, probe, remove } => {
+                let size = named(div().text_size(px(13.0)).text_color(self.diagnostics_ink(Ink::Quiet)).child(SharedString::from(text)), move || probe).into_any_element();
+                let button = remove.then(|| {
+                    named(
+                        widgets::button("diagnostics-storage-remove-old", tr!(REMOVE_OLD), Kind::Secondary, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diagnostics_remove_old(cx))),
+                        || "diagnostics-storage-remove-old".to_string(),
+                    )
+                });
+                div().flex().items_center().gap(px(controls::SM)).child(size).children(button).into_any_element()
+            }
             Control::Again => named(
                 widgets::button("diagnostics-check-again", if self.diagnostics.reading.is_some() { tr!("Looking\u{2026}") } else { tr!("Check again") }, Kind::Secondary, theme)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.diagnostics_look(cx))),
@@ -553,11 +609,14 @@ impl SettingsView {
             None => String::new(),
             Some(Kept::Counting) => "  diagnostics storage: counting\n".to_string(),
             Some(Kept::Counted(usage)) => format!(
-                "  diagnostics storage: total {}; checkpoints {}; pictures {}; web {}; everything else {}; at least: {}\n",
+                "  diagnostics storage: total {}; checkpoints {}; pictures {}; web {}; adapters {} (old {}); updates {}; everything else {}; at least: {}\n",
                 crate::storage::words(usage.total),
                 crate::storage::words(usage.checkpoints),
                 crate::storage::words(usage.pictures),
                 crate::storage::words(usage.web),
+                crate::storage::words(usage.adapters),
+                crate::storage::words(usage.old_adapters),
+                crate::storage::words(usage.updates),
                 crate::storage::words(usage.other()),
                 usage.more_than
             ),

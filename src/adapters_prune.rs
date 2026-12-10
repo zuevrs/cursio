@@ -1,0 +1,107 @@
+//! The old versions of the adapters, taken away by what runs from them and not by the clock.
+//!
+//! `sweep_at` goes by the time of a folder: a day after a newer one took its place. A folder that was COPIED is as new as the copy, so a home that is seeded from another (a trial window's
+//! is, with `cp -cR` of the adapters of the last one) never lets a version grow old: one trial home held ten versions of three adapters, 2.3 GB of its 2.4. What a version is kept for is a
+//! program that runs from it, so that is what is asked here: of each adapter the version that starts (`current`), the one on trial (`next`), the one that this Cursio pins, the newest of the
+//! folders and every version that a program running now was started from stay, and the rest goes. A Thread that is started again always starts from the version that starts, so a
+//! session that can be resumed needs no older one.
+//!
+//! The running programs are listed from the system (as `workspace::auto_clean` lists their folders): their command lines are read for the one path under the adapters' folder and nothing of
+//! them is shown, kept or sent. Where they cannot be listed (a PC) nothing is taken away from here and `old_bytes` says none, so the clock's rule is all there is.
+
+use super::*;
+use std::collections::BTreeSet;
+
+/// The folders of `home` that a program running now was started from, as `NAME-VERSION`: `node /h/adapters/claude-0.9.0/node_modules/x/index.js` names `claude-0.9.0`. None where the command line
+/// of another program cannot be read.
+#[cfg(unix)]
+pub(crate) fn in_use(home: &Path) -> Option<BTreeSet<String>> {
+    let prefixes = prefixes_of(home);
+    let mut used = BTreeSet::new();
+    for pid in crate::procinfo::all_pids() {
+        if let Some(args) = crate::procinfo::process_args(pid) {
+            used.extend(args.iter().filter_map(|arg| folder_in(arg, &prefixes)));
+        }
+    }
+    Some(used)
+}
+
+#[cfg(not(unix))]
+pub(crate) fn in_use(_home: &Path) -> Option<BTreeSet<String>> {
+    None
+}
+
+/// What a command line says of the folder, as the start of a path to it: the folder as it is called and as the system really has it (`/var` and `/private/var`), each with its separator.
+#[cfg(unix)]
+fn prefixes_of(home: &Path) -> Vec<String> {
+    let mut prefixes = vec![home.to_string_lossy().into_owned()];
+    if let Ok(real) = fs::canonicalize(home) {
+        let real = real.to_string_lossy().into_owned();
+        if !prefixes.contains(&real) {
+            prefixes.push(real);
+        }
+    }
+    for prefix in &mut prefixes {
+        if !prefix.ends_with(std::path::MAIN_SEPARATOR) {
+            prefix.push(std::path::MAIN_SEPARATOR);
+        }
+    }
+    prefixes
+}
+
+/// The folder under the adapters' folder that one word of a command line is in: `/h/adapters/claude-0.9.0/x.js` and `--require=/h/adapters/claude-0.9.0/x.js` both say `claude-0.9.0`.
+#[cfg(unix)]
+pub(crate) fn folder_in(arg: &str, prefixes: &[String]) -> Option<String> {
+    prefixes.iter().find_map(|prefix| {
+        let at = arg.find(prefix.as_str())?;
+        let name = arg[at + prefix.len()..].split(std::path::MAIN_SEPARATOR).next()?;
+        (!name.is_empty()).then(|| name.to_string())
+    })
+}
+
+/// How a version is ranked among others: its numbers first (`0.99.0` is before `0.102.0`), a release before its own pre-release's successor (`1.0.0` after `1.0.0-beta.2`), then the text.
+pub(crate) fn rank(version: &str) -> (Vec<u64>, bool, String) {
+    let end = version.find(|c: char| !(c.is_ascii_digit() || c == '.')).unwrap_or(version.len());
+    let (numbers, rest) = version.split_at(end);
+    (numbers.split('.').filter(|part| !part.is_empty()).map(|part| part.parse().unwrap_or(0)).collect(), rest.is_empty(), rest.to_string())
+}
+
+/// The folders of `home` that nothing wants: of each adapter every version but the one that starts, the one on trial, the one that this Cursio pins, the newest and those that `in_use` names.
+/// Names and pointers are read and nothing else, and what is no adapter's folder is never named.
+pub(crate) fn old_folders(home: &Path, in_use: &BTreeSet<String>) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(home) else { return Vec::new() };
+    let folders: Vec<String> = entries.flatten().filter(|entry| entry.path().is_dir()).map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    let mut old = Vec::new();
+    for adapter in known() {
+        let mine: Vec<&String> = folders.iter().filter(|name| is_folder_name(name, adapter.name)).collect();
+        let version = |name: &String| rank(name.strip_prefix(adapter.name).unwrap_or(name.as_str()).trim_start_matches('-'));
+        let newest = mine.iter().copied().max_by_key(|name| version(name));
+        let pinned = adapter.pin.as_ref().map(|pin| format!("{}-{pin}", adapter.name));
+        let (current, next) = (read_folder(home, adapter.name, "current"), read_folder(home, adapter.name, "next"));
+        for name in mine {
+            let wanted = [current.as_ref(), next.as_ref(), pinned.as_ref(), newest].contains(&Some(name));
+            if !wanted && !in_use.contains(name) {
+                old.push(home.join(name));
+            }
+        }
+    }
+    old.sort();
+    old
+}
+
+/// Takes the old folders away and says how many went. Nothing goes while the running programs cannot be listed, and never a folder that one runs from: it is asked for the moment of
+/// the removal, not for the moment that a person saw the button.
+pub(crate) fn remove_old(home: &Path) -> usize {
+    let Some(used) = in_use(home) else { return 0 };
+    let gone = old_folders(home, &used).into_iter().filter(|path| fs::remove_dir_all(path).is_ok()).count();
+    for adapter in known() {
+        forget_warmed(home, &adapter);
+    }
+    gone
+}
+
+/// The disk that `remove_old` would give back now, as the system counts it: none where it would take nothing.
+pub(crate) fn old_bytes(home: &Path) -> u64 {
+    let Some(used) = in_use(home) else { return 0 };
+    old_folders(home, &used).iter().map(|path| crate::storage::measure_up_to(path, usize::MAX).total).sum()
+}

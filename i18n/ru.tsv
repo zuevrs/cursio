@@ -1487,11 +1487,17 @@ Checkpoints	Контрольные точки
 Pictures	Картинки
 Web pages	Веб-страницы
 Everything else	Всё остальное
+Agent adapters	Адаптеры агентов
+Downloaded updates	Скачанные обновления
+Remove old versions	Удалить старые версии
 Calculating total size…	Считаем общий размер…
 The copies of folders that Undo All goes back to	Копии папок, к которым возвращает отмена всех изменений
 Pictures that were pasted into a Thread, that an agent gave, or that a capture took	Картинки, вставленные в Тред, присланные агентом или снятые при захвате
 What the browser pane keeps: its cookies, its sites and its cache	Что хранит панель браузера: её cookie, сайты и кэш
 The state of the window, the logs and the library	Состояние окна, журналы и библиотека
+What Cursio runs to talk to your agents; only the newest version of each is needed	Через них Cursio общается с агентами; нужна только самая новая версия каждого
+What an update left on the disk after it was downloaded	Что осталось на диске от скачанных обновлений
+{size} of old versions that nothing uses	{size} старых версий, которые никто не использует
 At least {size} in {folder}	Не меньше {size} в {folder}
 {size} in {folder}	{size} в {folder}
 At least {size}	Не меньше {size}

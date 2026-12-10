@@ -36,7 +36,7 @@ fn server_panes() -> Vec<PaneInfo> {
 /// list was read).
 #[cfg(unix)]
 fn programs() -> Vec<PathBuf> {
-    let folders: BTreeSet<PathBuf> = all_pids().into_iter().filter_map(crate::procinfo::cwd_of).collect();
+    let folders: BTreeSet<PathBuf> = crate::procinfo::all_pids().into_iter().filter_map(crate::procinfo::cwd_of).collect();
     folders.into_iter().collect()
 }
 
@@ -45,28 +45,6 @@ fn programs() -> Vec<PathBuf> {
 #[cfg(windows)]
 fn programs() -> Vec<PathBuf> {
     Vec::new()
-}
-
-#[cfg(target_os = "macos")]
-fn all_pids() -> Vec<i32> {
-    // SAFETY: a call with no buffer only says how many programs there are.
-    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
-    if count <= 0 {
-        return Vec::new();
-    }
-    // Room for a few that start while the list is read.
-    let mut pids = vec![0i32; count as usize + 64];
-    // SAFETY: the buffer is as large as the size that is passed with it.
-    let filled = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), (pids.len() * std::mem::size_of::<i32>()) as i32) };
-    pids.truncate(filled.max(0) as usize);
-    pids.retain(|pid| *pid > 0);
-    pids
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn all_pids() -> Vec<i32> {
-    let Ok(listing) = std::fs::read_dir("/proc") else { return Vec::new() };
-    listing.filter_map(Result::ok).filter_map(|entry| entry.file_name().to_str()?.parse::<i32>().ok()).filter(|pid| *pid > 0).collect()
 }
 
 #[cfg(test)]
