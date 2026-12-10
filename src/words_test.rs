@@ -1397,7 +1397,8 @@ mod translations {
         // for one (39 to 38, the scanner of this file said so).
         // Raised by 1 with the calm shape of the settings (the scanner of this file said so: 38 to 39). The English of the one line of the Rail page that a PC says another way
         // (`os_words.rs`, `testkit/os_lines.rs`) is a pair that the language layer does not ask for, and the pair is shorter than the one it replaced; the new bare text is not found by a reading of the diff.
-        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 39),
+        // Lowered by 1 (the scanner of this file said so: 39 to 38): after the calm Settings landing raised the row, a later landing took one bare English text out of these files; the row follows the count down.
+        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 38),
     ];
     const WORKSPACE: usize = 0;
     const SETTINGS: usize = 1;
