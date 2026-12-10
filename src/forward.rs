@@ -13,7 +13,7 @@
 use crate::config::{ForwardConfig, MachineConfig};
 use crate::remote;
 use std::io::Read as _;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
@@ -69,6 +69,16 @@ pub fn local_free(port: u16) -> Result<(), String> {
         Err(error) => return Err(cannot_listen(port, &error)),
     }
     if TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(200)).is_ok() {
+        return Err(in_use());
+    }
+    // `localhost` is both loopbacks, and a browser meets the IPv6 one first: a program of this Mac that serves on `[::1]` only (a dev server of Node says `localhost`) would be what the person
+    // reaches at `localhost:PORT`, and the forward that ssh binds on the IPv4 one would never be asked. A Mac with no IPv6 loopback has nothing there to meet.
+    match TcpListener::bind((Ipv6Addr::LOCALHOST, port)) {
+        Ok(listener) => drop(listener),
+        Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => return Err(in_use()),
+        Err(_) => {}
+    }
+    if TcpStream::connect_timeout(&SocketAddr::from((Ipv6Addr::LOCALHOST, port)), Duration::from_millis(200)).is_ok() {
         return Err(in_use());
     }
     Ok(())
@@ -909,6 +919,17 @@ mod tests {
         assert_eq!(local_free(port), Ok(()));
         assert!(!taken(port));
         assert!(local_free(80).unwrap_err().contains("administrator"));
+    }
+
+    #[test]
+    fn a_port_that_this_mac_serves_on_the_ipv6_loopback_is_not_free_for_a_forward() {
+        // A machine with no IPv6 loopback has nothing to hold there, and nothing to test.
+        let Ok(held) = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)) else { return };
+        let port = held.local_addr().unwrap().port();
+        let error = local_free(port).unwrap_err();
+        assert!(error.contains(&port.to_string()) && error.contains("in use"), "{error}");
+        drop(held);
+        assert_eq!(local_free(port), Ok(()));
     }
 
     #[test]
