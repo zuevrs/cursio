@@ -5,11 +5,15 @@
 //! the last frame offered as it begins the next (`begin_frame`, at the top of `Workspace::render`), and the ear of the swipe asks, when the fingers come down, whether the pointer
 //! is over one (`under`). A box with nowhere to go (a short line of code) is not one, and nothing is asked of a scroller that was never laid out.
 //!
+//! The tables that the library draws in an answer set in Markdown go sideways too, and they are not ours to offer: they say so themselves in the step that moves them (`claimed`), which the library
+//! gives a host that puts a pan of its own over its content. The fingers are such a table's while it moves; at its edge, where it moves no more, the swipe may begin.
+//!
 //! The handles are the window thread's own, as the elements are, and are kept by window so that two windows do not tell each other's.
 
 use gpui_kit::{Pixels, Point, ScrollHandle, Window, WindowId};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Duration;
 
 thread_local! {
     static SCROLLERS: RefCell<HashMap<WindowId, Vec<ScrollHandle>>> = RefCell::new(HashMap::new());
@@ -29,6 +33,20 @@ pub fn offer(window: &Window, scroll: &ScrollHandle) {
 /// Whether `position` (in the window's own points, as the pointer's events have it) is over a box that goes sideways.
 pub fn under(window: &Window, position: Point<Pixels>) -> bool {
     under_in(window.window_handle().window_id(), position)
+}
+
+/// How long after a step that moved a table of the library the fingers are still taken to be the table's: a trackpad sends an event every few milliseconds, so a gesture that moves a table
+/// leaves a claim that is a few milliseconds old at every step, and the claim of a table that has come to its edge is left behind after this.
+const CLAIM_HOLD: Duration = Duration::from_millis(150);
+
+/// Whether a claim that was made `age` ago still holds the fingers.
+fn claim_holds(age: Duration) -> bool {
+    age < CLAIM_HOLD
+}
+
+/// Whether a horizontal strip that the library draws (the table of an answer in Markdown) moved under the fingers a moment ago: the gesture is that strip's then, begun or not.
+pub fn claimed() -> bool {
+    gpui_kit::base::last_horizontal_scroll_claim().is_some_and(|claim| claim_holds(claim.at().elapsed()))
 }
 
 /// Whether a box whose document is `most` points wider than its clip goes sideways at all: half a point of play is a rounding of the layout and not a place to go, as in Rex's own test.
@@ -71,6 +89,14 @@ fn offered_in(id: WindowId) -> usize {
 mod tests {
     use super::*;
     use gpui_kit::{point, px};
+
+    #[test]
+    fn a_step_of_a_table_that_moved_a_moment_ago_holds_the_fingers_and_an_old_one_does_not() {
+        assert!(claim_holds(Duration::from_millis(0)));
+        assert!(claim_holds(Duration::from_millis(16)), "an event of a trackpad is a few milliseconds after the last");
+        assert!(!claim_holds(Duration::from_millis(150)), "a table that has come to its edge makes no more claims, and its last is left behind");
+        assert!(!claim_holds(Duration::from_secs(3)));
+    }
 
     #[test]
     fn half_a_point_of_play_is_no_room_to_go_and_a_point_is() {

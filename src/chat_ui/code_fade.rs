@@ -17,31 +17,38 @@ pub(super) fn edges_of(offset: f32, most: f32) -> (bool, bool) {
     (at > 1.0, most - at > 1.0)
 }
 
-/// The name that a script knows an edge by while it is drawn: `chat-code-fade-ID-before` and `chat-code-fade-ID-after`.
-fn edge_name(id: usize, after: bool) -> String {
-    format!("chat-code-fade-{id}-{}", if after { "after" } else { "before" })
+/// The name that a script knows an edge by while it is drawn: `chat-code-fade-ID-before` and `chat-code-fade-ID-after` for a block of code, `chat-table-fade-ID-after` for a table.
+fn edge_name_of(kind: &str, id: usize, after: bool) -> String {
+    format!("chat-{kind}-fade-{id}-{}", if after { "after" } else { "before" })
 }
 
 /// The soft edges of one block, painted over its lines from the scroll that moves them: from the ground to nothing at the left, from nothing to the ground at
-/// the right. It paints over the whole box of the lines and takes no press (a canvas has no hit of its own).
-fn edges(id: usize, scroll: ScrollHandle, ground: Hsla) -> AnyElement {
+/// the right. It paints over the whole box of the lines and takes no press (a canvas has no hit of its own). A table has a head row on a ground of its own: `head` is its
+/// height and ground, and the edge is laid in two pieces that meet where the two grounds do.
+fn edges(kind: &'static str, id: usize, scroll: ScrollHandle, ground: Hsla, head: Option<(f32, Hsla)>) -> AnyElement {
     gpui_kit::canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
             let (before, after) = edges_of(f32::from(scroll.offset().x), f32::from(scroll.max_offset().x));
-            let clear = Hsla { a: 0.0, ..ground };
             let band = gpui_kit::size(px(BAND).min(bounds.size.width), bounds.size.height);
             let fade = |from: Hsla, to: Hsla| gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0));
+            let head_height = head.map_or(px(0.0), |(height, _)| px(height).min(band.height));
             for (side, drawn) in [(false, before), (true, after)] {
-                let name = edge_name(id, side);
+                let name = edge_name_of(kind, id, side);
                 if !drawn {
                     crate::probe::forget_exact(&name);
                     continue;
                 }
                 let origin = if side { gpui_kit::point(bounds.right() - band.width, bounds.origin.y) } else { bounds.origin };
-                let place = gpui_kit::Bounds::new(origin, band);
-                window.paint_quad(gpui_kit::fill(place, if side { fade(clear, ground) } else { fade(ground, clear) }));
-                crate::probe::note(&name, place);
+                for (top, height, ground) in [(px(0.0), head_height, head.map_or(ground, |(_, ground)| ground)), (head_height, band.height - head_height, ground)] {
+                    if height <= px(0.0) {
+                        continue;
+                    }
+                    let clear = Hsla { a: 0.0, ..ground };
+                    let piece = gpui_kit::Bounds::new(gpui_kit::point(origin.x, origin.y + top), gpui_kit::size(band.width, height));
+                    window.paint_quad(gpui_kit::fill(piece, if side { fade(clear, ground) } else { fade(ground, clear) }));
+                }
+                crate::probe::note(&name, gpui_kit::Bounds::new(origin, band));
             }
         },
     )
@@ -76,22 +83,30 @@ impl RenderOnce for SideScroll {
         // The scroller is a flex row: a box that is not one gives its child the width of the pane, so a line that is longer was cut at the edge and nothing could
         // be moved. The lines are one box that is as wide as the longest of them and at least as wide as the pane, and the wheel and the swipe move it.
         let scroller = div().id(("code-lines", id)).w_full().flex().overflow_x_scroll().track_scroll(&scroll).child(self.lines);
-        div().relative().w_full().child(scroller).child(edges(id, scroll, self.ground))
+        div().relative().w_full().child(scroller).child(edges("code", id, scroll, self.ground, None))
     }
 }
 
 /// A box that goes sideways under the wheel and the fingers where what is in it is wider than the room (a picture that an agent drew, a table of its own), and
 /// says so (`sideways`), so that the swipe of the tab list is not begun over it: the fingers are the box's then, as they are over a block of code. The scroll is kept
-/// under `key` for as long as the box is drawn; `scroller` is the box as its maker built it (its id, its width, what is in it).
+/// under `key` for as long as the box is drawn; `scroller` is the box as its maker built it (its id, its width, what is in it). A table also says it with the soft
+/// edges of a block of code (`with_edges`); a picture does not.
 #[derive(IntoElement)]
 pub(super) struct Aside {
     key: (&'static str, usize),
     scroller: gpui_kit::Stateful<gpui_kit::Div>,
+    edges: Option<(Hsla, f32, Hsla)>,
 }
 
 impl Aside {
     pub(super) fn new(key: (&'static str, usize), scroller: gpui_kit::Stateful<gpui_kit::Div>) -> Self {
-        Self { key, scroller }
+        Self { key, scroller, edges: None }
+    }
+
+    /// The soft edges over the box where it goes on: the ground of its rows, and the height and the ground of the head row above them.
+    pub(super) fn with_edges(mut self, ground: Hsla, head_height: f32, head_ground: Hsla) -> Self {
+        self.edges = Some((ground, head_height, head_ground));
+        self
     }
 }
 
@@ -99,7 +114,11 @@ impl RenderOnce for Aside {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let scroll = window.use_keyed_state(ElementId::from(self.key), cx, |_, _| ScrollHandle::new()).read(cx).clone();
         crate::sideways::offer(window, &scroll);
-        self.scroller.track_scroll(&scroll)
+        let scroller = self.scroller.track_scroll(&scroll);
+        match self.edges {
+            Some((ground, height, head)) => div().relative().w_full().child(scroller).child(edges("table", self.key.1, scroll, ground, Some((height, head)))).into_any_element(),
+            None => scroller.into_any_element(),
+        }
     }
 }
 
@@ -124,7 +143,8 @@ mod tests {
 
     #[test]
     fn the_name_of_an_edge_says_the_block_and_the_side() {
-        assert_eq!(edge_name(7, false), "chat-code-fade-7-before");
-        assert_eq!(edge_name(7, true), "chat-code-fade-7-after");
+        assert_eq!(edge_name_of("code", 7, false), "chat-code-fade-7-before");
+        assert_eq!(edge_name_of("code", 7, true), "chat-code-fade-7-after");
+        assert_eq!(edge_name_of("table", 7, true), "chat-table-fade-7-after");
     }
 }

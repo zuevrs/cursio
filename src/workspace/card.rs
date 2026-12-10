@@ -1266,8 +1266,7 @@ fn earlier_tip(title: &str, first: &str, named: bool, recap: Option<&str>, used:
 
 /// A row that is the one in front: a tone, the one the sidebar gives the tab that is in front.
 fn picked_row(row: Stateful<gpui_kit::Div>, theme: Theme) -> Stateful<gpui_kit::Div> {
-    // On a light look the pick is as soft as Rex's, so the bar says which row it is, as on the tab list's plate.
-    row.selected_tone(&theme, Tone::Raised).children(design::pick_bar(&theme))
+    row.selected_tone(&theme, Tone::Raised)
 }
 
 /// A small button with a picture and a word, in the line of a row: what a row can be asked to do besides its click. It is a

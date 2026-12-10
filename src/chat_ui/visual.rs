@@ -502,6 +502,8 @@ const MOST_CELL: usize = 200;
 /// How many rows are shown before the way to more, and how many each step of that way adds.
 const ROWS_FIRST: usize = 30;
 const ROWS_STEP: usize = 100;
+/// The height of the head row of a table: it is on a ground of its own, so the soft edge of a table that goes sideways is laid in two pieces that meet at this height.
+const HEAD_ROW: f32 = 28.0;
 
 /// Cells in rows, the first row being the head.
 pub(super) struct Table {
@@ -555,7 +557,9 @@ impl Table {
         let widths = (0..columns)
             .map(|c| {
                 let chars = std::iter::once(&header[c]).chain(rows.iter().take(100).map(|row| &row[c])).map(|cell| cell.chars().count()).max().unwrap_or(0);
-                (chars as f32 * 7.2 + 22.0).clamp(56.0, 300.0)
+                // A letter of the Thread's own face is eight points wide on the average and a figure more: at seven and a bit the longest cell of a column was cut short of its last
+                // letters (`column_01` came out as `column...`) in a column that was made for it.
+                (chars as f32 * 8.6 + 22.0).clamp(56.0, 300.0)
             })
             .collect();
         Some(Table { header, rows, numeric, widths, cut })
@@ -917,7 +921,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
     let head = div()
         .flex()
         .flex_none()
-        .h(px(28.0))
+        .h(px(HEAD_ROW))
         .items_center()
         .bg(super::code_blocks::table_head_ground(theme))
         .children(table.header.iter().enumerate().map(|(c, text)| cell(c, text, true)));
@@ -996,7 +1000,7 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
                 div().id(("visual-table", id)).w_full().flex().overflow_x_scroll().text_size(px(THREAD_ROW)).text_color(theme.text).child(div().min_w_full().flex_none().flex().flex_col().child(head).children(rows)),
                 move || format!("chat-visual-table-{id}"),
             ),
-        ))
+        ).with_edges(block_ground(theme), HEAD_ROW, super::code_blocks::table_head_ground(theme)))
         .when(foot, |this| {
             this.child(div().w_full().flex().items_center().gap(px(S2)).px(px(S2)).py(px(S1)).border_t_1().border_color(theme.outline_of(block_ground(theme))).text_size(px(THREAD_META)).children(more).children(fewer))
         })

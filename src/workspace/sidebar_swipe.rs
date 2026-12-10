@@ -101,6 +101,11 @@ impl Workspace {
                 return;
             }
         };
+        // A table of an answer in Markdown goes sideways by itself and is not offered to `sideways`: it says that a step moved it a moment ago, and the gesture is its own, begun or not.
+        if matches!(phase, Phase::Started | Phase::Moved) && crate::sideways::claimed() {
+            self.sidebar.swipe.forget();
+            return;
+        }
         // What the list would be if it were shown: nothing in a window under `WINDOW_LEAST`, where no gesture begins either.
         let room = self.list_room(window_width);
         // A list that hides itself is "shown" while its drawer is up: the gesture puts the drawer away and brings it (`sidebar_hide.rs`).

@@ -323,21 +323,6 @@ pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, selected_step(theme.appearance))
 }
 
-/// How far the bar that marks a picked row (`pick_bar`) is taken from the row's own fill towards the text: half of the way, which is a grey that a person sees at a glance on the soft pick of a
-/// light look and that is still quieter than the words of the row.
-const PICK_BAR_STEP: f32 = 0.5;
-
-/// The bar that says which row of a list is the picked one, on a look where the pick itself is as soft as Rex's is (a light look: `SELECTED_STEP_LIGHT`, seven per cent, which is one point over what the pointer
-/// washes a row with, so that a row that is pointed at and the row that is picked were two nearly equal greys). A dark look has none: its pick is ten per cent and is told from the pointer's wash by itself.
-/// It lies inside the row's own fill, near its leading edge, as tall as the row less a little at either end, and is laid over the fill by whoever draws the row that is picked (the plate of the tab list, a
-/// picked row of the Sessions list), so that it glides with a plate that glides.
-pub fn pick_bar(theme: &Theme) -> Option<Div> {
-    let fill = Hsla { a: 1.0, ..selected(theme, Tone::Ground) };
-    (theme.appearance == Appearance::Light).then(|| {
-        div().absolute().left(px(4.0)).top(px(8.0)).bottom(px(8.0)).w(px(2.0)).shaped(Form::Round).bg(mix(fill, theme.text, PICK_BAR_STEP))
-    })
-}
-
 /// How far the chosen choice of a DARK look is taken towards the text on the glass that macOS 26 tints itself (`Theme::glass` with `tint_counted`), where `PRESSED_STEP` no longer tells it from its
 /// track. The pane under a row of choices there is the list's own tone (`Theme::card_on_ground` paints nothing), which is lighter than the pane that 15 per cent was found on, and a track and a choice
 /// that are see-through read nearer to each other on a lighter ground: over a white desktop the same step left Cursio Dark at 1.123 : 1 and GitHub Dark at 1.129, under the floor of

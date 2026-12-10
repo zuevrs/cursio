@@ -1073,8 +1073,6 @@ impl Workspace {
                 .h(px(spot.height))
                 .shaped(Form::Control)
                 .bg(design::selected(&theme, Tone::Ground))
-                // On a light look the pick is as soft as Rex's, so the bar says which row it is (`design::pick_bar`); it glides with the plate.
-                .children(design::pick_bar(&theme))
                 .when(clear < 1.0, |plate| plate.opacity(clear)),
             || "side-plate".to_string(),
         )
