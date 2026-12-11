@@ -1,7 +1,7 @@
 //! The old versions of the adapters (`adapters_prune.rs`): which of the folders of a home nothing wants, and that a program running from one keeps it. Each test has a home of its own under the
 //! temporary folder; no adapter is installed and no real agent is started (the one program that runs is a `sh` that sleeps).
 
-use super::prune::{old_folders, rank};
+use super::prune::{as_windows_compares, named_in, old_folders, rank, without_verbatim};
 use super::*;
 use crate::testkit::scratch::Scratch;
 
@@ -37,6 +37,56 @@ fn a_word_of_a_command_line_names_the_folder_of_the_adapters_it_is_in_and_no_oth
     assert_eq!(folder_in("/h/adapters-elsewhere/claude-0.9.0/x.js", &prefixes), None, "another folder that starts with the same letters");
     assert_eq!(folder_in("/h/adapters/", &prefixes), None, "no folder named");
     assert_eq!(folder_in("node", &prefixes), None);
+}
+
+#[test]
+fn a_command_line_of_windows_names_the_folders_it_runs_from_in_any_letters_and_with_either_slash() {
+    let scratch = Scratch::new("adapters-named-in");
+    // A home with a space in its path, as a PC's user may have, which a command line says inside quotes.
+    let home = scratch.create().join("Anna Smith").join("adapters");
+    for name in ["claude-7.99.0", "claude-7.99.0-beta.1", "codex-7.3.0", "pi-7.0.34", "pi-7.0.35", "elsewhere-1.0.0"] {
+        made(&home, name);
+    }
+    // The home as a PC writes it: with backslashes.
+    let there = home.to_string_lossy().replace('/', "\\");
+    let used = |lines: &[String]| named_in(&home, lines).into_iter().collect::<Vec<_>>();
+
+    let script = format!(r#""C:\Program Files\nodejs\node.exe" "{there}\claude-7.99.0\node_modules\x\index.js" --stdio"#);
+    assert_eq!(used(&[script]), ["claude-7.99.0"], "a script in a quoted path with a space in it");
+    let beta = format!(r"node.exe {there}\claude-7.99.0-beta.1\x.js");
+    assert_eq!(used(&[beta]), ["claude-7.99.0-beta.1"], "a longer name that begins the same is not the shorter one");
+    let loud = format!("node.exe --require={}/CODEX-7.3.0/hook.js", there.to_uppercase().replace('\\', "/"));
+    assert_eq!(used(&[loud]), ["codex-7.3.0"], "any letters and either slash name the folder, as the disk has it");
+    let json = format!(r#"node.exe --config {{"path":"{}\\pi-7.0.34\\x.js"}}"#, there.replace('\\', r"\\"));
+    assert_eq!(used(&[json]), ["pi-7.0.34"], "a path that went through JSON has its backslashes doubled");
+    let at_end = format!(r#"tool.exe --cwd="{there}\pi-7.0.35""#);
+    assert_eq!(used(&[at_end]), ["pi-7.0.35"], "the folder itself, at the end of a word");
+    let bare = format!(r"tool.exe {there}\codex-7.3.0");
+    assert_eq!(used(&[bare]), ["codex-7.3.0"], "the folder itself, at the end of the line");
+    // Many programs, each one line: what each names is told, and once.
+    let many = vec![
+        r"C:\Windows\System32\cmd.exe /d /c ping -n 3 127.0.0.1".to_string(),
+        format!(r"node.exe {there}\codex-7.3.0\a.js"),
+        format!(r"node.exe {there}\codex-7.3.0\b.js {there}\pi-7.0.34\c.js"),
+    ];
+    assert_eq!(used(&many), ["codex-7.3.0", "pi-7.0.34"]);
+
+    let elsewhere = format!(r"node.exe {there}-elsewhere\claude-7.99.0\x.js");
+    assert!(used(&[elsewhere]).is_empty(), "another folder that starts with the same letters");
+    assert!(used(&[format!(r"node.exe {there}\")]).is_empty(), "no folder named");
+    assert!(used(&[format!(r"node.exe {there}\not-a-folder-1.0.0\x.js")]).is_empty(), "a name that is no folder of the home");
+    assert!(used(&[r"cmd.exe /c ping -n 3 127.0.0.1".to_string()]).is_empty());
+    assert!(used(&[]).is_empty(), "no program, no folder in use");
+    assert!(named_in(&home.join("not-here"), &[format!(r"node.exe {there}\not-here\claude-7.99.0")]).is_empty(), "a home that is not there has none");
+}
+
+#[test]
+fn a_path_that_the_system_writes_with_its_own_marker_is_the_path_a_command_line_says_without_it() {
+    let folded = |text: &str| without_verbatim(&as_windows_compares(text));
+    assert_eq!(folded(r"\\?\C:\Users\Me\adapters"), r"c:\users\me\adapters", "a drive");
+    assert_eq!(folded(r"\\?\UNC\Host\Share\adapters"), folded(r"\\Host\Share\adapters"), "a share is the share that its plain path says");
+    assert_eq!(folded(r"C:\Users\Me\adapters"), r"c:\users\me\adapters", "a path that has no marker is as it was, in small letters");
+    assert_eq!(folded("C:/Users//Me\\\\adapters"), r"c:\users\me\adapters", "one slash and one separator");
 }
 
 #[test]
@@ -137,6 +187,45 @@ fn old_versions_go_but_the_one_that_a_running_program_was_started_from_stays_wit
     assert_eq!(gone, 2);
     assert_eq!(read_folder(&home, "codex", "warmed"), None, "the mark of the first run goes with its folder");
     assert_eq!(read_folder(&home, "claude", "current").as_deref(), Some("claude-7.115.1"), "the pointers are as they were");
+    // With the program gone nothing runs from the old version any more, and the next start takes it.
+    assert_eq!(remove_old(&home), 1);
+    assert!(!there("claude-7.99.0"));
+}
+
+/// The Windows twin of the test above: the program that runs is `cmd` waiting on `ping`, and the path is in the line that it was started with.
+#[cfg(windows)]
+#[test]
+fn old_versions_go_but_the_one_that_a_program_of_windows_runs_from_stays() {
+    let scratch = Scratch::new("adapters-remove-old-windows");
+    let home = scratch.create().to_path_buf();
+    for name in ["claude-7.99.0", "claude-7.113.0", "claude-7.115.1"] {
+        made(&home, name);
+    }
+    write_pointer(&home, "claude", "current", "claude-7.115.1").unwrap();
+    let entry = home.join("claude-7.99.0").join("node_modules").join("index.js");
+    // `rem` ends the line, so the path is in the line of `cmd` and nothing runs from it.
+    let mut command = std::process::Command::new("cmd.exe");
+    command.args(["/d", "/c"]).arg(format!("ping -n 30 127.0.0.1 >nul & rem {}", entry.display()));
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    let mut running = command.spawn().expect("a program that waits");
+    // It is listed once it has started, a moment after the call that made it.
+    let seen = (0..150).any(|_| {
+        let listed = super::prune::in_use(&home).is_some_and(|used| used.contains("claude-7.99.0"));
+        if !listed {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        listed
+    });
+    assert!(seen, "the program that waits is seen to run from the folder of the old version");
+    let gone = remove_old(&home);
+    let _ = running.kill();
+    let _ = running.wait();
+
+    let there = |name: &str| home.join(name).is_dir();
+    assert!(there("claude-7.99.0"), "the program that runs from it keeps it");
+    assert!(!there("claude-7.113.0"), "the old one that nothing runs from goes");
+    assert!(there("claude-7.115.1"), "the one that starts stays");
+    assert_eq!(gone, 1);
     // With the program gone nothing runs from the old version any more, and the next start takes it.
     assert_eq!(remove_old(&home), 1);
     assert!(!there("claude-7.99.0"));

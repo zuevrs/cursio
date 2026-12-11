@@ -86,7 +86,7 @@ fn a_plan_for_a_file_starts_the_editor_named_for_its_kind() {
     std::fs::write(&notes, "notes\n").unwrap();
     let plan_of = |path: &Path| {
         let ask = Ask { word: Some("cursor"), kind: FileKind::of(path), kinds: Some(&kinds), ..Ask::default() };
-        plan(Which::Chosen, ask, &found, &Place { path: path.to_path_buf(), line: Some(3), there: None }).expect("a plan").editor
+        plan(Which::Chosen, ask, &found, &Place { path: path.to_path_buf(), line: Some(3), there: None, project: None }).expect("a plan").editor
     };
     assert_eq!(plan_of(&code), Editor::Zed, "a Rust file is opened by the editor named for Rust");
     assert_eq!(plan_of(&notes), Editor::Cursor, "a file of no kind is opened by the one editor");

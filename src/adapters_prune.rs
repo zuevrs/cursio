@@ -7,7 +7,9 @@
 //! session that can be resumed needs no older one.
 //!
 //! The running programs are listed from the system (as `workspace::auto_clean` lists their folders): their command lines are read for the one path under the adapters' folder and nothing of
-//! them is shown, kept or sent. Where they cannot be listed (a PC) nothing is taken away from here and the Storage card counts none, so the clock's rule is all there is.
+//! them is shown, kept or sent. Windows keeps the line of a program as one text and not as a list of words, and a path is the same path in any case and with either slash there, so
+//! `named_in` reads it as that (`in_use` on a PC). Where the programs cannot be listed (a block of Windows that is not read as it is laid out, a snapshot that is refused) nothing is taken away
+//! from here and the Storage card counts none, so the clock's rule is all there is.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -26,9 +28,88 @@ pub(crate) fn in_use(home: &Path) -> Option<BTreeSet<String>> {
     Some(used)
 }
 
-#[cfg(not(unix))]
-pub(crate) fn in_use(_home: &Path) -> Option<BTreeSet<String>> {
-    None
+/// The folders of `home` that a program running now was started from, as `NAME-VERSION`, on Windows: the command line of each program is read from its own block (`procinfo::command_lines`).
+/// None where the programs cannot be listed.
+#[cfg(windows)]
+pub(crate) fn in_use(home: &Path) -> Option<BTreeSet<String>> {
+    Some(named_in(home, &crate::procinfo::command_lines()?))
+}
+
+/// A text as Windows compares a path: in small letters, with a slash as a backslash and a run of backslashes as one (a program that was given a path in JSON has `C:\\Users\\me`, and a
+/// path that begins `\\?\` is the same path without it). It is done to both sides of a comparison, so it is the same on both.
+#[cfg(any(windows, test))]
+pub(crate) fn as_windows_compares(text: &str) -> String {
+    let mut folded = String::with_capacity(text.len());
+    for letter in text.chars().flat_map(char::to_lowercase) {
+        let letter = if letter == '/' { '\\' } else { letter };
+        if !(letter == '\\' && folded.ends_with('\\')) {
+            folded.push(letter);
+        }
+    }
+    folded
+}
+
+/// A folded path (`as_windows_compares`) without the marker of a path that the system is told to read as it stands: `\?\c:\x` is `c:\x`, and `\?\unc\host\share` is `\host\share`, which
+/// is what `\\host\share` folds to. `fs::canonicalize` writes a path so, and a command line never does.
+#[cfg(any(windows, test))]
+pub(crate) fn without_verbatim(folded: &str) -> String {
+    if let Some(rest) = folded.strip_prefix("\\?\\unc\\") {
+        format!("\\{rest}")
+    } else {
+        folded.strip_prefix("\\?\\").unwrap_or(folded).to_string()
+    }
+}
+
+/// The folder `home` as a command line says it, folded and with its separator at the end: the folder as it is called and as the system really has it.
+#[cfg(any(windows, test))]
+fn windows_prefixes_of(home: &Path) -> Vec<String> {
+    let mut places = vec![home.to_path_buf()];
+    places.extend(fs::canonicalize(home).ok());
+    let mut prefixes: Vec<String> = Vec::new();
+    for place in places {
+        let mut text = without_verbatim(&as_windows_compares(&place.to_string_lossy()));
+        if !text.ends_with('\\') {
+            text.push('\\');
+        }
+        if !prefixes.contains(&text) {
+            prefixes.push(text);
+        }
+    }
+    prefixes
+}
+
+/// A letter that a name of a folder of an adapter is made of (`claude-0.9.0-beta.1`): what follows a name in a line and is one of these makes it a longer name, and not this one.
+#[cfg(any(windows, test))]
+fn is_name_letter(letter: char) -> bool {
+    letter.is_alphanumeric() || matches!(letter, '.' | '-' | '_' | '+' | '~')
+}
+
+/// Whether the folded `line` has the folded `name` as the folder under `prefix` and no more of a name after it (`claude-0.9.0\x.js`, `claude-0.9.0"` and the end of the line are the folder
+/// `claude-0.9.0`; `claude-0.9.0-beta.1\x.js` is another).
+#[cfg(any(windows, test))]
+fn line_names(line: &str, prefix: &str, name: &str) -> bool {
+    let path = format!("{prefix}{name}");
+    line.match_indices(&path).any(|(at, _)| line[at + path.len()..].chars().next().is_none_or(|next| !is_name_letter(next)))
+}
+
+/// The folders of `home` that one of `lines` (the command lines of the programs that run, one text each) names a path in. Each line is searched as a whole for the path of each folder that there
+/// is, and is not cut into words: Windows keeps no list of words, and programs cut their lines by rules of their own. A longer name that begins the same (`claude-0.9.0-beta.1` for
+/// `claude-0.9.0`) is not taken for the shorter. A path that is written in a form that is not looked for (a short name with a `~` in it) is not seen, so its folder is taken for one that nothing
+/// runs from; Windows then keeps the files of the program that does run from it, and `remove_old` counts only the folders that went whole.
+#[cfg(any(windows, test))]
+pub(crate) fn named_in(home: &Path, lines: &[String]) -> BTreeSet<String> {
+    let prefixes = windows_prefixes_of(home);
+    let lines: Vec<String> = lines.iter().map(|line| as_windows_compares(line)).collect();
+    let mut used = BTreeSet::new();
+    let Ok(entries) = fs::read_dir(home) else { return used };
+    for entry in entries.flatten().filter(|entry| entry.path().is_dir()) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let folded = as_windows_compares(&name);
+        if lines.iter().any(|line| prefixes.iter().any(|prefix| line_names(line, prefix, &folded))) {
+            used.insert(name);
+        }
+    }
+    used
 }
 
 /// What a command line says of the folder, as the start of a path to it: the folder as it is called and as the system really has it (`/var` and `/private/var`), each with its separator.

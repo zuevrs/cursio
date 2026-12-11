@@ -943,13 +943,17 @@ fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_w
         };
         // What the window runs at as the program is read: a program takes it from its parent, and the one made ahead is given more of it.
         let own = nice_of(0).expect("the test's own priority");
-        // The window sets it as the program is made; it is read for as long as the stand-in waits, one second at most by the clock (a slow
-        // machine does not make the loop outlast the stand-in), and the last reading stays.
+        // The window sets it on the thread that made the program, a moment after the program began: that is a state to wait for, and not a time. A runner at a load of thirty did not give
+        // that thread its turn within the second that stood here, and the program was read as it was made, at the window's own priority. So the answer that is wanted is waited for (the one that a
+        // Thread waits for has it from the start and is read at once), up to a deadline that ends before the stand-in does, and the last reading stays.
+        let wanted = |nice: i32| {
+            if nobody_waits { [(before + NICE_AHEAD).min(19), (own + NICE_AHEAD).min(19)].contains(&nice) } else { [before, own].contains(&nice) }
+        };
         let mut seen = None;
-        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
+        let until = Instant::now() + crate::testkit::slack_below(Duration::from_secs(30), Duration::from_secs(100));
         loop {
             seen = nice_of(pid).or(seen);
-            if seen.is_some_and(|nice| nice != own) || Instant::now() >= until {
+            if seen.is_some_and(wanted) || Instant::now() >= until {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));

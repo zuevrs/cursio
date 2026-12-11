@@ -480,7 +480,21 @@ pub fn cwd_of(pid: i32) -> Option<PathBuf> {
     windows_cwd::of(u32::try_from(pid).ok()?)
 }
 
-/// Where the folder of a program of Windows is read from.
+/// The command line of every program that runs and that this one may read, as the block of each says it (`windows_cwd::command_line_of`: one text for each, as Windows keeps them). It is
+/// the Windows way to ask what a Unix asks with `process_args` for each program, and `adapters_prune` reads the folders of the adapters out of it. None where the list of programs cannot be
+/// had, and where this program's own line cannot be read: its own is always there to be read, so a block that gives none is not laid out as it is read here, and no other line of it can
+/// be trusted to say that a program does NOT run from a folder.
+#[cfg(windows)]
+pub fn command_lines() -> Option<Vec<String>> {
+    let rows = windows_list::processes();
+    let own = std::process::id();
+    if !rows.iter().any(|row| row.pid == own) || windows_cwd::command_line_of(own).is_none() {
+        return None;
+    }
+    Some(rows.iter().filter_map(|row| windows_cwd::command_line_of(row.pid)).collect())
+}
+
+/// Where the folder and the command line of a program of Windows are read from.
 #[cfg(windows)]
 mod windows_cwd;
 

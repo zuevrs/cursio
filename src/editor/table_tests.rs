@@ -7,8 +7,14 @@ fn args(list: &[&str]) -> Vec<OsString> {
 }
 
 fn here(path: &str, line: Option<u32>) -> Target {
-    Target::Local { path: PathBuf::from(path), line }
+    Target::Local { path: PathBuf::from(path), line, project: None }
 }
+
+fn in_project(path: &str, line: Option<u32>, project: &str) -> Target {
+    Target::Local { path: PathBuf::from(path), line, project: Some(PathBuf::from(project)) }
+}
+
+const JETBRAINS: [Editor; 7] = [Editor::IntelliJIdea, Editor::WebStorm, Editor::PyCharm, Editor::GoLand, Editor::RustRover, Editor::CLion, Editor::AndroidStudio];
 
 #[test]
 fn the_rows_stand_in_the_order_of_all_and_each_editor_reads_its_own() {
@@ -102,6 +108,52 @@ fn a_folder_or_a_file_is_asked_in_the_way_of_the_editors_own_command() {
         assert_eq!(launch_args(editor, &file), args(&["--line", "42", &main]), "{}: the line is a flag, before the path", editor.name());
     }
     assert_eq!(launch_args(Editor::Nova, &file), args(&[&main]), "Nova is not told a line: it cannot take one");
+}
+
+#[test]
+fn a_jetbrains_launcher_is_told_the_folder_of_the_project_before_the_file_so_that_the_file_opens_in_its_project() {
+    let app = if cfg!(windows) { "C:/work/app" } else { "/work/app" };
+    let main = format!("{app}/src/main.rs");
+    for editor in JETBRAINS {
+        assert_eq!(launch_args(editor, &in_project(&main, Some(42), app)), args(&[app, "--line", "42", &main]), "{}: the folder, then the file at its line", editor.name());
+        assert_eq!(launch_args(editor, &here(&main, Some(42))), args(&["--line", "42", &main]), "{}: no project known, so the file alone, as it was", editor.name());
+    }
+}
+
+#[test]
+fn a_jetbrains_launcher_is_told_no_folder_for_a_folder_and_none_for_a_file_that_is_not_inside_it() {
+    let app = if cfg!(windows) { "C:/work/app" } else { "/work/app" };
+    let other = if cfg!(windows) { "C:/work/application/notes.txt" } else { "/work/application/notes.txt" };
+    for editor in JETBRAINS {
+        assert_eq!(launch_args(editor, &in_project(app, None, app)), args(&[app]), "{}: a folder is its path and nothing else", editor.name());
+        assert_eq!(launch_args(editor, &in_project(other, Some(1), app)), args(&["--line", "1", other]), "{}: a file of another place is opened alone", editor.name());
+    }
+}
+
+#[test]
+fn every_editor_but_the_jetbrains_ones_is_asked_the_same_with_a_project_as_without() {
+    let app = if cfg!(windows) { "C:/work/app" } else { "/work/app" };
+    let main = format!("{app}/src/main.rs");
+    for editor in Editor::ALL.into_iter().filter(|editor| !JETBRAINS.contains(editor)) {
+        for line in [Some(42), None] {
+            assert_eq!(launch_args(editor, &in_project(&main, line, app)), launch_args(editor, &here(&main, line)), "{} at {line:?}", editor.name());
+        }
+    }
+}
+
+#[test]
+fn the_project_folder_of_a_place_reaches_the_arguments_of_a_jetbrains_editor_and_of_no_other() {
+    let folder = crate::testkit::scratch::fresh("project-folder");
+    let file = folder.join("main.rs");
+    std::fs::write(&file, "fn main() {}\n").unwrap();
+    let place = Place { path: file.clone(), line: Some(7), there: None, project: Some(folder.clone()) };
+    let line = ["--line".into(), "7".into(), file.clone().into_os_string()];
+    let found = |editor: Editor| vec![Found { editor, launcher: PathBuf::from("/launch/editor") }];
+    let goland = plan(Which::Is(Editor::GoLand), Ask::default(), &found(Editor::GoLand), &place).expect("a plan");
+    assert_eq!(goland.args, [folder.clone().into_os_string()].into_iter().chain(line.clone()).collect::<Vec<OsString>>());
+    let zed = plan(Which::Is(Editor::Zed), Ask::default(), &found(Editor::Zed), &place).expect("a plan");
+    assert_eq!(zed.args, vec![OsString::from(format!("{}:7", file.display()))], "Zed is told the file and the line, as it was");
+    std::fs::remove_dir_all(&folder).ok();
 }
 
 #[test]

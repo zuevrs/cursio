@@ -26,8 +26,11 @@ pub(super) enum Asks {
     Zed,
     /// `path:line` (Sublime Text's `subl`), and none for another computer.
     PathLine,
-    /// `--line N path` (the JetBrains launchers, Xcode's `xed`), and none for another computer.
+    /// `--line N path` (Xcode's `xed`), and none for another computer.
     LineFlag,
+    /// The same, with the project's folder before it when it is known: a JetBrains launcher that is given a file alone opens it with no
+    /// project round it, and one that is given the folder first opens the project and then the file inside it. None for another computer.
+    JetBrains,
     /// The path and nothing else: the program cannot be told a line (Nova).
     PathOnly,
 }
@@ -230,7 +233,7 @@ pub(super) static TABLE: [Spec; 25] = [
         mac: &["IntelliJ IDEA*.app/Contents/MacOS/idea"],
         windows: &["JetBrains/IntelliJ IDEA*/bin/idea64.exe", "IntelliJ IDEA*/bin/idea64.exe"],
         commands: &["idea"],
-        asks: Asks::LineFlag,
+        asks: Asks::JetBrains,
         app: false,
         url: "https://www.jetbrains.com/idea/download/",
     },
@@ -242,7 +245,7 @@ pub(super) static TABLE: [Spec; 25] = [
         mac: &["WebStorm*.app/Contents/MacOS/webstorm"],
         windows: &["JetBrains/WebStorm*/bin/webstorm64.exe", "WebStorm*/bin/webstorm64.exe"],
         commands: &["webstorm"],
-        asks: Asks::LineFlag,
+        asks: Asks::JetBrains,
         app: false,
         url: "https://www.jetbrains.com/webstorm/download/",
     },
@@ -254,7 +257,7 @@ pub(super) static TABLE: [Spec; 25] = [
         mac: &["PyCharm*.app/Contents/MacOS/pycharm"],
         windows: &["JetBrains/PyCharm*/bin/pycharm64.exe", "PyCharm*/bin/pycharm64.exe"],
         commands: &["pycharm"],
-        asks: Asks::LineFlag,
+        asks: Asks::JetBrains,
         app: false,
         url: "https://www.jetbrains.com/pycharm/download/",
     },
@@ -266,7 +269,7 @@ pub(super) static TABLE: [Spec; 25] = [
         mac: &["GoLand*.app/Contents/MacOS/goland"],
         windows: &["JetBrains/GoLand*/bin/goland64.exe", "GoLand*/bin/goland64.exe"],
         commands: &["goland"],
-        asks: Asks::LineFlag,
+        asks: Asks::JetBrains,
         app: false,
         url: "https://www.jetbrains.com/go/download/",
     },
@@ -278,7 +281,7 @@ pub(super) static TABLE: [Spec; 25] = [
         mac: &["RustRover*.app/Contents/MacOS/rustrover"],
         windows: &["JetBrains/RustRover*/bin/rustrover64.exe", "RustRover*/bin/rustrover64.exe"],
         commands: &["rustrover"],
-        asks: Asks::LineFlag,
+        asks: Asks::JetBrains,
         app: false,
         url: "https://www.jetbrains.com/rust/download/",
     },
@@ -290,7 +293,7 @@ pub(super) static TABLE: [Spec; 25] = [
         mac: &["CLion*.app/Contents/MacOS/clion"],
         windows: &["JetBrains/CLion*/bin/clion64.exe", "CLion*/bin/clion64.exe"],
         commands: &["clion"],
-        asks: Asks::LineFlag,
+        asks: Asks::JetBrains,
         app: false,
         url: "https://www.jetbrains.com/clion/download/",
     },
@@ -302,7 +305,7 @@ pub(super) static TABLE: [Spec; 25] = [
         mac: &["Android Studio*.app/Contents/MacOS/studio"],
         windows: &["Android/Android Studio/bin/studio64.exe"],
         commands: &["android-studio"],
-        asks: Asks::LineFlag,
+        asks: Asks::JetBrains,
         app: false,
         url: "https://developer.android.com/studio",
     },

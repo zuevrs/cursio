@@ -112,3 +112,16 @@ fn the_folder_that_a_process_block_says_for_this_program_is_the_one_it_is_in() {
     assert!(same(&said, &before) || same(&said, &after), "the block said {said:?}; the program was in {before:?} and then in {after:?}");
     assert_eq!(windows_cwd::of(0), None);
 }
+
+#[cfg(windows)]
+#[test]
+fn the_command_line_that_a_process_block_says_for_this_program_is_the_one_that_it_was_started_with() {
+    let line = windows_cwd::command_line_of(std::process::id()).expect("the block of this program is read");
+    let file = std::env::current_exe().expect("the file of this program");
+    let stem = file.file_stem().expect("a name").to_string_lossy().to_lowercase();
+    assert!(line.to_lowercase().contains(&stem), "the line {line:?} names the file {stem:?} that this program was started from");
+    assert_eq!(windows_cwd::command_line_of(0), None);
+    assert_eq!(windows_cwd::command_line_of(0x7fff_fff0), None, "a number that is nobody's");
+    let lines = command_lines().expect("the programs of this computer are listed");
+    assert!(lines.contains(&line), "the line of this program is one of the lines of the programs that run");
+}

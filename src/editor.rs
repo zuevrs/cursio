@@ -304,8 +304,9 @@ fn names_in(dir: &Path) -> Vec<String> {
 /// What is to be opened, and where it is. A line says it is a file; none says it is a folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// On this Mac.
-    Local { path: PathBuf, line: Option<u32> },
+    /// On this Mac. `project` is the folder of the project that a file is in, when the window knows it: a JetBrains launcher is told it before
+    /// the file, so that the file opens in its project (`launch_args`); no other editor reads it.
+    Local { path: PathBuf, line: Option<u32>, project: Option<PathBuf> },
     /// On a computer reached over ssh: how to dial it, and the path ON that computer.
     Remote { host: String, port: Option<u16>, user: Option<String>, path: PathBuf, line: Option<u32> },
 }
@@ -392,13 +393,16 @@ fn port_of(text: &str) -> Option<u16> {
 pub fn launch_args(editor: Editor, target: &Target) -> Vec<OsString> {
     let asks = editor.spec().asks;
     match target {
-        Target::Local { path, line } => {
+        Target::Local { path, line, project } => {
+            // The folder of the project goes first, and only before a file that is inside it: a file of another place is opened alone, as it was.
+            let folder = project.as_deref().filter(|folder| line.is_some() && path.starts_with(folder)).map(guarded);
             let path = guarded(path);
             match (asks, line) {
                 (_, None) | (Asks::PathOnly, Some(_)) => vec![path],
                 (Asks::Zed | Asks::PathLine, Some(line)) => vec![with_line(path, *line)],
                 (Asks::Code | Asks::CodeLocal, Some(line)) => vec!["--goto".into(), with_line(path, *line)],
                 (Asks::LineFlag, Some(line)) => vec!["--line".into(), line.to_string().into(), path],
+                (Asks::JetBrains, Some(line)) => folder.into_iter().chain(["--line".into(), line.to_string().into(), path]).collect(),
             }
         }
         Target::Remote { host, port, user, path, line } => match asks {
@@ -416,7 +420,7 @@ pub fn launch_args(editor: Editor, target: &Target) -> Vec<OsString> {
                     Some(line) => vec!["--goto".into(), "--file-uri".into(), format!("{uri}:{line}").into()],
                 }
             }
-            Asks::CodeLocal | Asks::PathLine | Asks::LineFlag | Asks::PathOnly => Vec::new(),
+            Asks::CodeLocal | Asks::PathLine | Asks::LineFlag | Asks::JetBrains | Asks::PathOnly => Vec::new(),
         },
     }
 }
@@ -700,6 +704,8 @@ pub struct Place {
     pub line: Option<u32>,
     /// The computer it is on, when that is not this one.
     pub there: Option<There>,
+    /// The folder of the project that a file of this Mac is in: only a JetBrains editor is told it (`launch_args`).
+    pub project: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -744,7 +750,7 @@ pub fn plan<'a>(which: Which, ask: impl Into<Ask<'a>>, found: &[Found], place: &
             let gone = if place.line.is_some() { tr!("That file is not there any more") } else { tr!("That folder is not there any more") };
             return Err(gone.to_string());
         }
-        None => Target::Local { path: place.path.clone(), line: place.line },
+        None => Target::Local { path: place.path.clone(), line: place.line, project: place.project.clone() },
     };
     let args = launch_args(have.editor, &target);
     if have.editor.spec().app {
@@ -898,7 +904,7 @@ mod tests {
     }
 
     fn local(path: &str, line: Option<u32>) -> Target {
-        Target::Local { path: PathBuf::from(path), line }
+        Target::Local { path: PathBuf::from(path), line, project: None }
     }
 
     fn remote(host: &str, port: Option<u16>, user: Option<&str>, path: &str, line: Option<u32>) -> Target {
@@ -1294,14 +1300,14 @@ mod tests {
     fn a_folder_of_this_mac_is_planned_and_one_that_is_gone_is_said_to_be() {
         let dir = scratch("plan");
         let some = have(&[Editor::Zed]);
-        let here = Place { path: dir.clone(), line: None, there: None };
+        let here = Place { path: dir.clone(), line: None, there: None, project: None };
         assert_eq!(
             plan(Which::Is(Editor::Zed), None, &some, &here),
             Ok(Launch { editor: Editor::Zed, program: PathBuf::from("/launch/zed"), args: vec![dir.clone().into_os_string()] })
         );
-        let gone = Place { path: dir.join("gone"), line: None, there: None };
+        let gone = Place { path: dir.join("gone"), line: None, there: None, project: None };
         assert_eq!(plan(Which::Is(Editor::Zed), None, &some, &gone), Err("That folder is not there any more".to_string()));
-        let file = Place { path: dir.join("gone.rs"), line: Some(1), there: None };
+        let file = Place { path: dir.join("gone.rs"), line: Some(1), there: None, project: None };
         assert_eq!(plan(Which::Is(Editor::Zed), None, &some, &file), Err("That file is not there any more".to_string()));
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -1309,7 +1315,7 @@ mod tests {
     #[test]
     fn an_editor_that_is_not_there_and_no_editor_at_all_are_said_in_one_line() {
         let dir = scratch("plansay");
-        let here = Place { path: dir.clone(), line: None, there: None };
+        let here = Place { path: dir.clone(), line: None, there: None, project: None };
         assert_eq!(plan(Which::Is(Editor::Zed), None, &have(&[Editor::Cursor]), &here), Err(absent(Editor::Zed)));
         // Mended: a named editor that is not installed is Auto's, so the plan is Cursor's (it was "VS Code was not found").
         let auto = plan(Which::Chosen, Some("vscode"), &have(&[Editor::Cursor]), &here).expect("Auto has Cursor");
@@ -1323,7 +1329,7 @@ mod tests {
     fn a_project_of_another_computer_builds_the_remote_form_from_its_entry_and_is_not_looked_for_on_this_mac() {
         let some = have(&[Editor::Zed, Editor::Cursor]);
         let there = |up: bool| Some(There { machine: machine("me@devbox", &["-p", "2222"]), up });
-        let place = |up: bool, line: Option<u32>| Place { path: PathBuf::from("/home/me/proj/a b.rs"), line, there: there(up) };
+        let place = |up: bool, line: Option<u32>| Place { path: PathBuf::from("/home/me/proj/a b.rs"), line, there: there(up), project: None };
         // The path is on the other computer: nothing is asked of this one's disk.
         assert_eq!(
             plan(Which::Is(Editor::Zed), None, &some, &place(true, Some(5))),
@@ -1344,7 +1350,7 @@ mod tests {
     fn going_to_a_project_of_another_computer_starts_the_remote_form_and_a_refusal_starts_nothing() {
         let some = have(&[Editor::Zed, Editor::VsCode]);
         let there = |up: bool| Some(There { machine: machine("me@devbox", &["-p", "2222"]), up });
-        let place = |up: bool| Place { path: PathBuf::from("/home/me/my proj"), line: None, there: there(up) };
+        let place = |up: bool| Place { path: PathBuf::from("/home/me/my proj"), line: None, there: there(up), project: None };
         let (told, caught) = catching(|| go(Which::Is(Editor::VsCode), None, &some, &place(true)));
         assert_eq!(told, None);
         let hex = "7b22686f73744e616d65223a22646576626f78222c2275736572223a226d65222c22706f7274223a323232327d";
@@ -1363,7 +1369,7 @@ mod tests {
         let dir = scratch("go");
         let file = dir.join("my file.rs");
         std::fs::write(&file, "fn main() {}\n").unwrap();
-        let here = Place { path: file.clone(), line: Some(1), there: None };
+        let here = Place { path: file.clone(), line: Some(1), there: None, project: None };
         let (told, caught) = catching(|| go(Which::Chosen, Some("zed"), &have(&[Editor::Cursor, Editor::Zed]), &here));
         assert_eq!(told, None);
         assert_eq!(caught, vec![(PathBuf::from("/launch/zed"), vec![OsString::from(format!("{}:1", file.display()))])]);

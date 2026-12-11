@@ -75,7 +75,7 @@ fn a_config_that_names_an_editor_that_is_gone_is_auto_and_says_nothing_else() {
 #[test]
 fn for_a_folder_of_another_computer_auto_goes_by_the_editors_that_can_open_one_and_a_word_of_the_config_stands() {
     let machine = MachineConfig { name: "devbox".into(), host: "me@devbox".into(), command: None, ssh_args: Vec::new(), watch: false };
-    let place = Place { path: PathBuf::from("/srv/app"), line: None, there: Some(There { machine, up: true }) };
+    let place = Place { path: PathBuf::from("/srv/app"), line: None, there: Some(There { machine, up: true }), project: None };
     // Sublime Text was opened last and cannot open it: Auto takes the first that can.
     let found = have(&[Editor::VsCode, Editor::Zed, Editor::SublimeText]);
     let last = Ask { last: Some(Editor::SublimeText), ..Ask::default() };

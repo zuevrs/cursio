@@ -139,7 +139,7 @@ fn nova_is_the_folder_of_its_app_and_it_is_started_through_open() {
     std::fs::write(plain.join("Nova.app"), "x").unwrap();
     assert_eq!(detect(&Roots { apps: vec![plain], ..Roots::default() }), vec![]);
     let folder = scratch("nova-folder");
-    let here = Place { path: folder.clone(), line: None, there: None };
+    let here = Place { path: folder.clone(), line: None, there: None, project: None };
     let planned = plan(Which::Is(Editor::Nova), Ask::default(), &found, &here).unwrap();
     assert_eq!(planned.program, PathBuf::from("/usr/bin/open"));
     assert_eq!(planned.args, vec![OsString::from("-a"), apps.join("Nova.app").into_os_string(), folder.clone().into_os_string()]);

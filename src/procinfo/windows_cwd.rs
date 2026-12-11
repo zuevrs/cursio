@@ -1,11 +1,12 @@
-//! The folder that a program of Windows works in, as the block of its own process keeps it: the process environment block (`PEB`) says where the parameters that the program was
-//! started with are, and they hold its current directory, which the program moves when it changes folder. `cmd` and the bash of Git for Windows move it with a `cd`, so a pane of a
-//! shell that says no folder of its own (a `cmd` with no `PROMPT` of ours, a bash that reads no script of ours, a program that a pane was started with) is followed by it. PowerShell
-//! does not move it (the location of PowerShell is a place of its own provider's, and `Set-Location` leaves the folder of the process where it was), which is why the server asks
-//! only of a shell that has said no folder (`watch_panes`).
+//! The folder that a program of Windows works in, and the line that it was started with, as the block of its own process keeps them: the process environment block (`PEB`) says where the
+//! parameters that the program was started with are, and they hold its current directory, which the program moves when it changes folder, and its command line. `cmd` and the bash of Git for Windows
+//! move the directory with a `cd`, so a pane of a shell that says no folder of its own (a `cmd` with no `PROMPT` of ours, a bash that reads no script of ours, a program that a pane was started
+//! with) is followed by it. PowerShell does not move it (the location of PowerShell is a place of its own provider's, and `Set-Location` leaves the folder of the process where it was), which is why
+//! the server asks only of a shell that has said no folder (`watch_panes`). The command line is what Windows keeps in place of the list of words that a Unix gives: one text, as it was handed to
+//! the program, which is what `adapters_prune` reads to know which folder of an adapter a program runs from.
 //!
 //! The block is read as the system lays it out, by the calls that are meant for it: `NtQueryInformationProcess` for where it is and `ReadProcessMemory` for what is in it, of a
-//! program that this one may read (one of the same user that is not protected). Any call that is refused is no folder.
+//! program that this one may read (one of the same user that is not protected). Any call that is refused is no folder and no line.
 
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
@@ -18,12 +19,13 @@ const READ_THE_BLOCK: u32 = 0x0000_1000 | 0x0000_0010;
 /// `ProcessBasicInformation`, what `NtQueryInformationProcess` is asked for: it has the address of the block.
 const BASIC_INFORMATION: u32 = 0;
 
-/// Where in the block (`PEB`) the address of the parameters is, and where in the parameters (`RTL_USER_PROCESS_PARAMETERS`) the current directory is: the places in a program of 64 bits, and
-/// in one of 32.
+/// Where in the block (`PEB`) the address of the parameters is, and where in the parameters (`RTL_USER_PROCESS_PARAMETERS`) the current directory and the command line are: the places in a
+/// program of 64 bits, and in one of 32. The command line stands after the current directory (and the handle that is kept with it), the search path for libraries and the name of the program's file.
 const PARAMETERS_AT: usize = if size_of::<usize>() == 8 { 0x20 } else { 0x10 };
 const DIRECTORY_AT: usize = if size_of::<usize>() == 8 { 0x38 } else { 0x24 };
+const COMMAND_LINE_AT: usize = if size_of::<usize>() == 8 { 0x70 } else { 0x40 };
 
-/// The most letters of 16 bits that a folder is read with: a path of Windows has 32767 at most.
+/// The most letters of 16 bits that a folder or a command line is read with: a path of Windows has 32767 at most, and so has a command line.
 const MOST_LETTERS: usize = 32_768;
 
 /// `PROCESS_BASIC_INFORMATION`.
@@ -81,9 +83,9 @@ pub(super) fn folder_of(letters: &[u16]) -> Option<PathBuf> {
     (!folder.is_empty()).then(|| PathBuf::from(folder))
 }
 
-/// The folder that the program `pid` works in now, as its own block says it: none for a program that is gone, one that this one may not read (another user's, or a protected one), and a block
-/// that is not laid out as it is here.
-pub(super) fn of(pid: u32) -> Option<PathBuf> {
+/// The letters of the text that the parameters of the program `pid` keep `at` bytes from their start (a current directory, a command line): none for a program that is gone, one that this one
+/// may not read (another user's, or a protected one), a block that is not laid out as it is here, and a text of no letters.
+fn parameter_letters(pid: u32, at: usize) -> Option<Vec<u16>> {
     if pid == 0 {
         return None;
     }
@@ -107,17 +109,26 @@ pub(super) fn of(pid: u32) -> Option<PathBuf> {
     if parameters == 0 {
         return None;
     }
-    let directory: Letters = read(process, parameters + DIRECTORY_AT)?;
-    let count = usize::from(directory.length) / 2;
-    if count == 0 || count > MOST_LETTERS || directory.at.is_null() {
+    let text: Letters = read(process, parameters + at)?;
+    let count = usize::from(text.length) / 2;
+    if count == 0 || count > MOST_LETTERS || text.at.is_null() {
         return None;
     }
     let mut letters = vec![0_u16; count];
     let mut got = 0_usize;
     // SAFETY: `letters` has the room for what is asked, the handle is open for the call, and an address that is not the program's is refused.
-    let read = unsafe { ReadProcessMemory(process, directory.at as *const c_void, letters.as_mut_ptr().cast(), count * 2, &mut got) };
-    if read == 0 || got != count * 2 {
-        return None;
-    }
-    folder_of(&letters)
+    let read = unsafe { ReadProcessMemory(process, text.at as *const c_void, letters.as_mut_ptr().cast(), count * 2, &mut got) };
+    (read != 0 && got == count * 2).then_some(letters)
+}
+
+/// The folder that the program `pid` works in now, as its own block says it: none for a program that is gone, one that this one may not read (another user's, or a protected one), and a block
+/// that is not laid out as it is here.
+pub(super) fn of(pid: u32) -> Option<PathBuf> {
+    folder_of(&parameter_letters(pid, DIRECTORY_AT)?)
+}
+
+/// The command line that the program `pid` was started with, as its own block keeps it: ONE text, as it was handed to the program (the name of the program as it was typed, then the rest, with
+/// the quotes that a path with a space in it needs), where a Unix keeps a list of words. None where `of` says none, and for a program that was started with no line at all.
+pub(super) fn command_line_of(pid: u32) -> Option<String> {
+    Some(String::from_utf16_lossy(&parameter_letters(pid, COMMAND_LINE_AT)?))
 }
