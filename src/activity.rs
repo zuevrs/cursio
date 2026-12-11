@@ -1057,8 +1057,11 @@ pub fn of_items(items: &[Item], working: bool) -> Doing {
     let mut tally = Tally::default();
     let mut running: Vec<Act> = Vec::new();
     let mut asks: Option<Now> = None;
+    let refused = refused_calls(turn);
     for item in turn {
         match item {
+            // A call whose permission was refused never ran: the Thread has the line of the refusal for it and no row of it, and the words of the turn do not count it, nor say it runs.
+            Item::Tool(tool) if refused.contains(tool.id.as_str()) => {}
             Item::Tool(tool) if tool.parent.is_none() => {
                 if tool.state == ToolState::Running {
                     running.push(Act::of_tool(tool));
@@ -1090,6 +1093,18 @@ pub fn of_items(items: &[Item], working: bool) -> Doing {
         (None, None) => None,
     };
     Doing { now, tally, lapse: None }
+}
+
+/// The ids of the calls of `turn` that a refused permission stands for: the agent asked leave to run them and the answer was no (`Skip`, Escape, `Reject`), so they did not run. The window pairs
+/// a permission with its call (`ask.call()`, filled in by the log when the agent's protocol does not say it), and it is the call that the permission names that is left out. The select of an
+/// extension (`head`) is a question and not a permission to run a call: what a person picked there is theirs.
+fn refused_calls(turn: &[Item]) -> std::collections::HashSet<&str> {
+    turn.iter()
+        .filter_map(|item| match item {
+            Item::Ask(ask) if ask.what == AskKind::Permission && ask.shape.head.is_none() && ask.answer.as_ref().is_some_and(|answer| !answer.ok) => ask.call(),
+            _ => None,
+        })
+        .collect()
 }
 
 /// True when a `read` tool call targets an omp internal URI or built-in device docs (`Reading agent_start docs`, `Read xd://...`)
@@ -1692,6 +1707,8 @@ mod windows_commands_tests;
 mod leading_slash_tests;
 #[cfg(test)]
 mod ru_tests;
+#[cfg(test)]
+mod refused_asks_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
