@@ -501,18 +501,30 @@ impl ChatView {
     /// session as it did. What belongs to the conversation that is left (the edits of its messages, and the one that is open) is not carried: the
     /// Thread that comes back is not that conversation, and the message that an edit is of is not in it.
     pub(crate) fn carry_draft(machine: &str, from: u32, to: u32) {
+        Self::carry_under(&[pane_draft_key(machine, from)], &[pane_draft_key(machine, to)]);
+    }
+
+    /// The words that were left in the field of a Thread that nobody spoke in when its tab was closed are kept under its session (`Workspace::drop_pane_as` lets go of the number of its
+    /// pane only), and the tab that is brought back begins a new Thread, whose session is another one: it would never look under that key. They go to the number of the pane `to` that
+    /// the new Thread has, where it looks for them as it comes up, and are let go of under the old session once that key has them (`reopen_closed_tab`, b5957).
+    pub(crate) fn carry_session_draft(machine: &str, session: &str, to: u32) {
+        Self::carry_under(&[format!("chat-session:{machine}:{session}")], &[pane_draft_key(machine, to)]);
+    }
+
+    /// What the draft under the keys `from` holds goes under the keys `to`, and is let go of under `from`. What belongs to the conversation that is left (the edits of its messages, and
+    /// the one that is open) is not carried.
+    fn carry_under(from: &[String], to: &[String]) {
         let Some(state_dir) = crate::scrollsave::draft_state_dir() else {
             return;
         };
-        let (from, to) = ([pane_draft_key(machine, from)], [pane_draft_key(machine, to)]);
-        let Some(mut draft) = crate::scrollsave::read_chat_draft_in(&state_dir, &from) else {
+        let Some(mut draft) = crate::scrollsave::read_chat_draft_in(&state_dir, from) else {
             return;
         };
         draft.edits.clear();
         draft.open_edit = None;
         // The old key is let go of only once the new one has it: a draft that could not be written is not lost.
-        if !draft.is_empty() && crate::scrollsave::write_chat_draft_in(&state_dir, &to, &draft).is_ok() {
-            crate::scrollsave::clear_draft_in(&state_dir, &from);
+        if !draft.is_empty() && crate::scrollsave::write_chat_draft_in(&state_dir, to, &draft).is_ok() {
+            crate::scrollsave::clear_draft_in(&state_dir, from);
         }
     }
 

@@ -1420,6 +1420,10 @@ impl Workspace {
             return;
         };
         let focused = self.tabs[ix].focused;
+        // The words that were typed there and not sent were kept under the old session when the tab was closed; the Thread that begins anew is in another one, so they go to its pane.
+        if blank && let Some(session) = closed.session.as_deref() {
+            crate::chat_ui::ChatView::carry_session_draft(self.machine.as_deref().unwrap_or(""), session, focused);
+        }
         self.tabs[ix].name = closed.name.clone();
         self.tabs[ix].kept_with = closed.kept_with.as_ref().map(PathBuf::from);
         if let Some(pane) = self.panes.get_mut(&focused) {

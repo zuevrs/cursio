@@ -1161,6 +1161,9 @@ mod closed_tab_worn_tests;
 // A Thread that nobody spoke in has no session to go back to: its tab comes back as a new Thread (`closed_record`, `reopen_closed_tab`, `fix_thread_start_burst`).
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_silent_tests;
+// The words typed into a Thread and not sent are in its field when the tab that was closed is brought back.
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_tab_words_tests;
 // `No tab was closed lately` is a plain note, not an error (`reopen_closed_tab`, `open_closed_tabs`, b1887).
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_none_tests;
