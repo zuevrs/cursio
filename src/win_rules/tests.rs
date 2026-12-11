@@ -188,6 +188,8 @@ const NOT_UNIX: Table = Table {
         ("src/fence.rs", 1, "`ground` reads no Seatbelt on Windows (`inside` is false there), and the fence is the Mac's alone: `mac` is false on Windows, so `fenced_when` says no before `inside` is read and every agent starts as it always did"),
         // b2026 (a new row, the table is mended to the new fact): the frame log reads the CPU time of the window's thread, and a Windows has no such reading here.
         ("src/frame_log.rs", 1, "`thread_cpu` has no reading of a thread's CPU time on Windows, so the line of the frame log says `main=?` there and keeps the frames, the lateness and the views drawn"),
+        // A new row, the table mended to the NEW fact: the folder of the server's socket, which a Unix may move to a short one.
+        ("src/os_paths.rs", 1, "`runtime_dir` answers the data folder on Windows and leaves out the short folder that a Unix gives the socket under `/tmp` when the data folder is too deep for the address of a unix socket (`runtime_dir_in`): a Windows has no unix socket, the server's address there is the file `server.json` in the data folder (`config::socket_path`), which has no such limit, and the function is built there for tests only"),
         ("src/plugin_install.rs", 3, "a link in the folder of a plugin is read and not made again in the copy: it is left out of it, as the comment says"),
         ("src/region.rs", 1, "`make_dir` makes the folder of the pictures with the access that its parent gives, where a Unix makes it for its owner alone"),
         ("src/running.rs", 1, "`is_gone` takes `NotFound` for the process that ended between the look and the press, as `os_process` says it: the same answer"),
