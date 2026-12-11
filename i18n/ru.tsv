@@ -7363,6 +7363,7 @@ done	готово
 Goal · {}	Цель · {}
 # src/chat_ui/subagent_card.rs
 Waiting for approval	Ждёт одобрения
+Quiet for {span}	Молчит {span}
 Stopped with error	Остановлено из-за ошибки
 Status unavailable	Статус недоступен
 {n} stopped	{n} остановлен	{n} остановлены	{n} остановлено

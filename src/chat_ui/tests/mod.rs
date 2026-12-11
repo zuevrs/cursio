@@ -343,3 +343,5 @@ mod look_disk_stuck;
 mod copy_forms;
 // A file that changed in its line ends alone: words at the end of its row, and no figures to give.
 mod line_ends_only;
+// A helper at work that said nothing for ten minutes is quiet, counted from the last look at which its card held more or other than before.
+mod helper_quiet;

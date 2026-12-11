@@ -53,7 +53,7 @@ pub(super) const RECENT_FIRST: usize = 5;
 pub(super) const RECENT_MORE: usize = 8;
 
 /// How many at work make the list dense: from there a working row drops its second line (what it does now), which its card in the Thread says too, so that the list shows the ended ones
-/// under them in the room a tray has. A row that waits for the person keeps the line, it is the one that says what is asked.
+/// under them in the room a tray has. A row that waits for the person keeps the line, it is the one that says what is asked, and so does a row that has gone quiet, which says for how long.
 const DENSE_FROM: usize = 4;
 
 /// How wide the last word of a row is at least (`2.9s`, `13s`), so that the words over it do not move with the figures.
@@ -96,6 +96,8 @@ pub(super) struct Entry {
     pub(super) steer: bool,
     /// Done while this window had it, and not opened since: the dot of an unread card.
     pub(super) unread: bool,
+    /// At work and without a word for `card::QUIET_AFTER`: the second line says so, a dense list keeps that line, and the Stop shows without the pointer.
+    pub(super) quiet: bool,
 }
 
 impl Entry {
@@ -307,7 +309,11 @@ impl ChatView {
                 })
             })
             .flatten();
-        let status = card::status_of(phase, says.as_deref(), doing.as_deref(), why.as_deref());
+        let quiet = self.helper_quiet(ix, phase);
+        let status = match quiet {
+            Some(quiet) => card::Status { words: card::quiet_words(quiet), ink: card::Ink::Warn, moving: false },
+            None => card::status_of(phase, says.as_deref(), doing.as_deref(), why.as_deref()),
+        };
         let title = card::title_of(&tool.title, log.assigned.get(&tool.id).map(String::as_str));
         let model = card::model_line(tool.agent.as_deref(), glance.and_then(|glance| glance.model.as_deref()), own, &title)
             .filter(|line| line.hover.is_some() || card::shows_kind(&log.items, ix, tool.agent.as_deref()))
@@ -332,6 +338,7 @@ impl ChatView {
             stop_word: None,
             steer: log.can_steer_subagents && at_work && own_card,
             unread: card::unread(phase, ix < log.history, seen),
+            quiet: quiet.is_some(),
             sub,
         }
     }
@@ -382,6 +389,7 @@ impl ChatView {
             stop_word: None,
             steer: log.can_steer_subagents && at_work,
             unread: card::unread(phase, false, self.is_open(&format!("subagent-seen-{}", sub.id), false)),
+            quiet: false,
         }
     }
 }
@@ -411,6 +419,7 @@ fn program_entry(row: &tray::Row, now: u64, theme: Theme) -> Entry {
         stop_word: button.map(|(word, _)| word),
         steer: false,
         unread: false,
+        quiet: false,
     }
 }
 
@@ -430,6 +439,7 @@ fn task_entry(row: &tray::TaskRow) -> Entry {
         stop_word: None,
         steer: false,
         unread: false,
+        quiet: false,
     }
 }
 
@@ -655,7 +665,8 @@ impl ChatView {
                 .gap(px(thread_card::CLOSE))
                 .pl(px(S2))
                 .bg(wash)
-                .opacity(0.0)
+                // A helper that has gone quiet shows its Stop without the pointer.
+                .opacity(if entry.quiet { 1.0 } else { 0.0 })
                 .group_hover(group, |style| style.opacity(1.0))
                 .in_focus(|style| style.opacity(1.0))
                 .children(ways);
@@ -668,8 +679,8 @@ impl ChatView {
         // A helper that waits says what it asks, where the question that the Thread asks now is its own, and carries what answers it (`helper_answers`); else it says what its phase says.
         let ask = self.helper_ask(entry, cx);
         let words = ask.as_ref().map(|ask| ask.question.clone()).filter(|question| !question.is_empty()).unwrap_or_else(|| entry.says.clone());
-        let says = (!words.is_empty() && !(dense && entry.working() && !entry.waits())).then(|| {
-            let ink = if entry.waits() { legible(theme.warn, theme) } else { dim(theme) };
+        let says = (!words.is_empty() && !(dense && entry.working() && !entry.waits() && !entry.quiet)).then(|| {
+            let ink = if entry.waits() || entry.quiet { legible(theme.warn, theme) } else { dim(theme) };
             let body = div()
                 .w_full()
                 .min_w_0()
@@ -824,6 +835,7 @@ mod tests {
             stop_word: None,
             steer: false,
             unread: false,
+            quiet: false,
         }
     }
 

@@ -986,3 +986,5 @@ mod node_page;
 mod find_words;
 // A drag inside a block of code selects its lines, and the pill of the block stays.
 mod code_lines_picked;
+// A helper at work that said nothing for ten minutes is quiet on its card and its row in the list, and a word of it ends that.
+mod helper_quiet;

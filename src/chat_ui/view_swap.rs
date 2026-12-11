@@ -124,6 +124,8 @@ impl ChatView {
         self.rows = rows;
         self.recall = recall;
         self.took = took;
+        self.helper_spoke.clear();
+        subagent_card::note_words(&mut self.helper_spoke, &log.items, &self.tree, &self.took, std::time::Instant::now());
         // What was opened, kept or marked on the rows that went is of those rows.
         self.flipped.clear();
         self.folds.clear();

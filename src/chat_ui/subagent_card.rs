@@ -303,6 +303,98 @@ pub(super) fn helper_time(card: &Took, steps: &[Took], at_work: bool, now: Insta
     }
 }
 
+/// How long a helper that is at work goes without a word before its row says so (`quiet_words`) and shows its Stop. A call that stays open for ever keeps the Thread's own silence
+/// excused (`acp::engine::waits`: a call that is open is a reason to be quiet), so nothing else would tell a person that a helper has gone quiet.
+pub(super) const QUIET_AFTER: Duration = Duration::from_secs(10 * 60);
+
+/// What lies under the card of a helper at one look: the calls under it at any depth (its words are calls of their own kind), how many of them are open, and how much they printed. Any of
+/// the three differs from the look before when the helper began a call, ended one, printed a line or went on with a line: that is what a word of it is. The clocks of `Took` would
+/// miss a call that began and ended between two looks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Held {
+    calls: usize,
+    open: usize,
+    printed: usize,
+}
+
+/// How much a detail of a call printed: the bytes of a line, or how many lines the detail stands for where it stands for some.
+fn printed_by(detail: &Detail) -> usize {
+    match detail {
+        Detail::Output(text) | Detail::File(text) | Detail::Added(text) | Detail::Removed(text) | Detail::Same(text) => text.len(),
+        Detail::Skip(count) | Detail::More(count) | Detail::Left(count) => *count,
+        _ => 0,
+    }
+}
+
+/// What lies under the card at `ix` (`Held`).
+pub(super) fn held_under(items: &[Item], tree: &tools::Tree, ix: usize) -> Held {
+    let mut held = Held::default();
+    let mut left = tree.steps(ix).to_vec();
+    while let Some(step) = left.pop() {
+        held.calls += 1;
+        // A bound on how many calls are walked, so that a tree that was cut wrong cannot make a look long.
+        if held.calls > 2000 {
+            break;
+        }
+        if let Some(Item::Tool(tool)) = items.get(step) {
+            held.open += usize::from(tool.state == ToolState::Running);
+            held.printed += tool.details.iter().chain(&tool.whole).map(printed_by).sum::<usize>();
+        }
+        left.extend_from_slice(tree.steps(step));
+    }
+    held
+}
+
+/// What a helper's card held at the last look that differed from the look before, and when that look was: the helper's last word as the window knows it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Spoke {
+    /// Which call it is (`Took::id`), so that a card that took the place of another does not lend its silence.
+    pub(super) id: u64,
+    pub(super) held: Held,
+    pub(super) at: Instant,
+}
+
+/// Takes a look at the cards of the helpers that have a clock (`took`): a card whose `Held` differs from the one that was seen, or that is seen for the first time, spoke at `now`.
+pub(super) fn note_words(spoke: &mut HashMap<usize, Spoke>, items: &[Item], tree: &tools::Tree, took: &HashMap<usize, Took>, now: Instant) {
+    spoke.retain(|at, last| took.get(at).is_some_and(|seen| seen.id == last.id));
+    for (at, seen) in took {
+        let Some(Item::Tool(tool)) = items.get(*at) else { continue };
+        if !is_a_card_call(tool) {
+            continue;
+        }
+        let held = held_under(items, tree, *at);
+        match spoke.get_mut(at) {
+            Some(last) if last.held == held => {}
+            Some(last) => {
+                last.held = held;
+                last.at = now;
+            }
+            None => {
+                spoke.insert(*at, Spoke { id: seen.id, held, at: now });
+            }
+        }
+    }
+}
+
+/// How long a helper has gone without a word by `now`, where that is as long as `QUIET_AFTER`.
+pub(super) fn quiet_of(last: &Spoke, now: Instant) -> Option<Duration> {
+    Some(now.saturating_duration_since(last.at)).filter(|quiet| *quiet >= QUIET_AFTER)
+}
+
+/// What a row says of a helper that has gone quiet: for how long, as the window says a span (`Quiet for 10m`).
+pub(super) fn quiet_words(quiet: Duration) -> String {
+    tr_f!("Quiet for {span}", span = crate::elapsed::span(quiet.as_secs()))
+}
+
+impl ChatView {
+    /// How long the helper whose card is at `ix` has gone without a word, where that is as long as `QUIET_AFTER` and the helper is at work. None for a helper in any other state (one that
+    /// waits for an answer is waited for, and says so), and for a card that was never seen at work in this window: a Thread that was taken up again has no clock to count a silence by.
+    pub(super) fn helper_quiet(&self, ix: usize, phase: Phase) -> Option<Duration> {
+        let last = self.helper_spoke.get(&ix).filter(|_| phase == Phase::Working)?;
+        quiet_of(last, Instant::now())
+    }
+}
+
 /// What the hover over the model label of a card says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Hover {
@@ -463,6 +555,8 @@ pub(super) struct Read {
     pub(super) lines: Vec<Detail>,
     pub(super) stop: bool,
     pub(super) transcript: bool,
+    /// Whether the helper has gone quiet (`QUIET_AFTER`): the status line says for how long, and the Stop, where there is one, is shown and not only on hover.
+    pub(super) quiet: bool,
 }
 
 impl Read {
@@ -514,10 +608,17 @@ pub(super) fn read_card(this: &ChatView, tool: &Tool, ix: usize, state: ToolStat
     let running = matches!(phase, Phase::Working | Phase::Waiting | Phase::Unreadable);
     let transcript = can_read.is_some_and(|told_over| (told_over || !running) && (log.reads_helpers || own_card));
     let seen = this.is_open(&format!("subagent-seen-{}", tool.id), false);
+    // A helper that has said nothing for as long as `QUIET_AFTER` says that instead of what it did last: the call that began it may stay open for ever, and nothing else would tell.
+    let quiet = this.helper_quiet(ix, phase);
+    let status = match quiet {
+        Some(quiet) => Status { words: quiet_words(quiet), ink: Ink::Warn, moving: false },
+        None => status_of(phase, says.as_deref(), doing.as_deref(), why.as_deref()),
+    };
     Some(Read {
         phase,
         mark: Mark::of(phase, unread(phase, ix < log.history, seen)),
-        status: status_of(phase, says.as_deref(), doing.as_deref(), why.as_deref()),
+        status,
+        quiet: quiet.is_some(),
         model,
         title,
         facts: log.helper_facts(tool, phase.is_over()),
@@ -631,6 +732,8 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         );
     }
     let kept_by = view.read_with(cx, |this, cx| this.stop_handle(&format!("subagent-ways-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
+    // A helper that has gone quiet shows its Stop beside the notice, so that nobody has to guess that the pointer finds it.
+    let shown = if read.quiet { 1.0 } else { 0.0 };
     let ways_part = (!ways.is_empty()).then(|| {
         div()
             .id(("subagent-ways", ix))
@@ -640,7 +743,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
             .items_center()
             .h(px(line))
             .gap(px(2.0))
-            .opacity(0.0)
+            .opacity(shown)
             .group_hover(group.clone(), |style| style.opacity(1.0))
             .in_focus(|style| style.opacity(1.0))
             .children(ways)

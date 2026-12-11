@@ -1442,6 +1442,8 @@ pub struct ChatView {
     who: String,
     /// How long the tools took that were seen at work, by their place among the items.
     took: HashMap<usize, Took>,
+    /// When each helper's card last held more or other than at the look before, by its place (`subagent_card::note_words`): the helper's last word, which its quiet is counted from.
+    helper_spoke: HashMap<usize, subagent_card::Spoke>,
     /// How the calls belong to each other (the calls of child agents are in the call that began the child), when it was last looked at.
     tree: chat_tools::Tree,
     /// How many messages the agent wrote while the reader was away from the end of the conversation.
@@ -2160,6 +2162,11 @@ impl ChatView {
         if let Some(log) = terminal.read(cx).chat().filter(|log| log.working.is_some()) {
             note_times(&mut took, &log.items);
         }
+        // A helper that is at work when the window takes the Thread up is counted quiet from now: it was not seen to speak before.
+        let mut helper_spoke = HashMap::new();
+        if let Some(log) = terminal.read(cx).chat() {
+            subagent_card::note_words(&mut helper_spoke, &log.items, &tree, &took, Instant::now());
+        }
         let waiting = terminal.read(cx).chat().map_or(0, waiting_at_end);
         let told = terminal.read(cx).chat().map_or(0, |log| log.told);
         let states = cx.new(|cx| States::new(terminal.clone(), look_of(theme), mono.clone(), local, cx));
@@ -2300,6 +2307,7 @@ impl ChatView {
             heads,
             who,
             took,
+            helper_spoke,
             tree,
             unread: 0,
             told,
