@@ -159,12 +159,11 @@ fn what_the_thread_leaves_out_is_looked_at_each_pass_and_what_it_hides_is_not_fo
     assert_eq!(find.matches, again.matches);
 }
 
-/// The time of a chunk of an answer under a conversation of the size of a long one, kept or not kept: it is printed for the report, and what is asserted is how many items were read, which
-/// no machine changes.
+/// A chunk of an answer under a long conversation, with the verdicts kept and not kept: what is asserted is how many items were read, which no machine changes. The time of a chunk is printed
+/// for whoever sets `conversation` to the size of a person's long Thread (4,000 exchanges, twenty thousand rows), which takes long in a test build and is not run with the rest.
 #[test]
-#[ignore = "measures at the size of a person's long Thread; run it alone: cargo test --release --features offscreen streaming_chunks_at_twenty_thousand_rows -- --ignored --nocapture"]
-fn streaming_chunks_at_twenty_thousand_rows() {
-    let mut items = conversation(4_000);
+fn streaming_chunks_read_only_what_changed_under_a_long_conversation() {
+    let mut items = conversation(200);
     items.push(Item::Said("Looking at it.".into()));
     let mut find = Find::default();
     find.open(&items);
