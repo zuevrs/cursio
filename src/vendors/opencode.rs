@@ -283,6 +283,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         ),
     // Real screens of OpenCode 1.19.0 (2026-11-05), real runs of the Thread's cells on 1.19.5 (2026-11-25) and on 2.4.5, the 2 line (2026-12-05 to 2026-12-09).
     tested_versions: Some(super::tested_versions::TestedVersions::between("1.19.0", "2.4.5")),
+    profile_forms: None,
 };
 
 /// What kind each of OpenCode's agents is when it is shown as a mode (`mode_look`): `plan` has the edit tools off and plans; `build` is its own agent, which no frame says

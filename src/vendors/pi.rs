@@ -297,6 +297,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     ),
     // Real screens of pi 1.7.0 (2026-12-04) and real runs of the Thread's cells on its RPC road with 1.8.0 (2026-12-07 and 2026-12-09).
     tested_versions: Some(super::tested_versions::TestedVersions::between("1.7.0", "1.8.0")),
+    profile_forms: None,
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).

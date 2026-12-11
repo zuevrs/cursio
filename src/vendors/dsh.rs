@@ -233,6 +233,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     delivery: super::delivery::Delivery::FIRST_TURN_AND_HOOK,
     // The real `session/new` of dsh 0.1.5-rc.2 (2026-10-29) and real runs of the Thread's cells on 0.2.2-rc.5 (2026-12-07).
     tested_versions: Some(super::tested_versions::TestedVersions::between("0.1.5-rc.2", "0.2.2-rc.5")),
+    // dsh runs nothing bare: its Thread is the profile `acp` and its screen the profile `tui` (`SCREEN_PROFILE`), a folder of its home that the person makes (`has_screen`).
+    profile_forms: Some(super::profile_forms::ProfileForms { flag: "--profile", thread: "acp", screen: SCREEN_PROFILE, screen_command, has_screen }),
 };
 
 /// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.

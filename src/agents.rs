@@ -702,10 +702,11 @@ pub fn title_of(program: &str) -> String {
 /// the agent's programs stays as it was. Every other agent is as the table has it.
 fn as_started_here(agent: &Agent, local: bool) -> Option<Agent> {
     use crate::sessions::Product;
-    if Product::named(&agent.name) != Some(Product::Dsh) {
+    // The agent whose screen is a profile that the person makes (`vendors::profile_forms`: dsh's) is the only one that is not as the table has it.
+    let Some(product) = Product::named(&agent.name).filter(|product| product.spec().profile_forms.is_some()) else {
         return Some(agent.clone());
-    }
-    let screen = if Product::Dsh.has_screen(local) { Product::Dsh.terminal(None) } else { None };
+    };
+    let screen = if product.has_screen(local) { product.terminal(None) } else { None };
     let typed = |command: &str| if form_of(command) == Form::Terminal { screen.clone() } else { Some(command.to_string()) };
     let twin = agent.twin.as_deref().and_then(typed);
     match typed(&agent.command) {

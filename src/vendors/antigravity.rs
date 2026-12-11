@@ -917,4 +917,5 @@ pub const SPEC: VendorSpec = VendorSpec {
     ),
     // Real screens and wires of Antigravity 1.5.14 (2026-12-04) and real runs of the Thread's cells on it (2026-12-09). It replaces itself in the home it lives in, so a person often has a newer one.
     tested_versions: Some(super::tested_versions::TestedVersions::between("1.5.14", "1.5.14")),
+    profile_forms: None,
 };

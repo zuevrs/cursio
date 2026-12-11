@@ -259,6 +259,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     delivery: super::delivery::Delivery::SYSTEM_PROMPT_AND_HOOK,
     // Real screens of Codex 0.166.0 (2026-11-05), the real `session/new` through the adapter with codex-cli 0.174.0 (2026-12-08) and real runs of the Thread's cells on 0.175.0 (2026-12-09).
     tested_versions: Some(super::tested_versions::TestedVersions::between("0.166.0", "0.175.0")),
+    profile_forms: None,
 };
 
 /// What kind each of Codex's modes is (`mode_look`), from the words of its own presets (the adapter's options in `chat_options.rs`): Read-only, Workspace access "edit

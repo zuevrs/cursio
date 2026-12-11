@@ -767,4 +767,5 @@ pub const SPEC: VendorSpec = VendorSpec {
     ),
     // Real screens and wires of Devin 3000.14.30821 (2026-12-04) and real runs of the Thread's cells on it (2026-12-09). Its 3000.16.16 answered a signed-out start the same way and nothing more was run on it.
     tested_versions: Some(super::tested_versions::TestedVersions::between("3000.14.30821", "3000.14.30821")),
+    profile_forms: None,
 };

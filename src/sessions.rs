@@ -397,8 +397,9 @@ impl Product {
             }
         }
 
-        // The two profiles of dsh that are a form's own.
-        let form_profile = |name: &str| name == "acp" || name == crate::vendors::dsh::SCREEN_PROFILE;
+        // The two profiles of an agent whose forms are profiles (dsh's) are a form's own (`vendors::profile_forms`).
+        let forms = self.spec().profile_forms;
+        let form_profile = |name: &str| forms.is_some_and(|forms| forms.is_a_form(name));
         let mut out = Vec::new();
         while idx < slice.len() {
             let token = slice[idx];
@@ -417,11 +418,16 @@ impl Product {
             }
             // The profile is the form's own word, as `--mode rpc` is omp's: `acp` is the Thread's and `tui` the screen's (`resume_args` and
             // `terminal` put theirs in front), so neither is carried over to the other form, where a second `--profile` would follow the first.
-            if self == Product::Dsh && token == "--profile" && slice.get(idx + 1).is_some_and(|name| form_profile(name)) {
+            if let Some(own) = forms
+                && token == own.flag
+                && slice.get(idx + 1).is_some_and(|name| form_profile(name))
+            {
                 idx += 2;
                 continue;
             }
-            if self == Product::Dsh && token.strip_prefix("--profile=").is_some_and(form_profile) {
+            if let Some(own) = forms
+                && token.strip_prefix(own.flag).and_then(|rest| rest.strip_prefix('=')).is_some_and(form_profile)
+            {
                 idx += 1;
                 continue;
             }
@@ -538,8 +544,11 @@ impl Product {
     pub fn terminal(self, session: Option<&str>) -> Option<String> {
         match session {
             Some(id) => self.resume(id),
-            None if self == Product::Dsh => Some(crate::vendors::dsh::screen_command()),
-            None => Some(self.key().to_string()),
+            // An agent whose screen is a profile has its own words for it, and is never typed bare (`vendors::profile_forms`).
+            None => Some(match self.spec().profile_forms {
+                Some(forms) => (forms.screen_command)(),
+                None => self.key().to_string(),
+            }),
         }
     }
 
@@ -576,9 +585,9 @@ impl Product {
     /// in dsh's home, and a dsh that has none is only a Thread (`dsh --profile acp`). It is looked for in the home of this computer only:
     /// what is on another computer cannot be seen from here, and a Thread is what is always safe to open there.
     pub fn has_screen(self, local: bool) -> bool {
-        match self {
-            Product::Dsh => local && crate::vendors::dsh::has_screen(),
-            _ => true,
+        match self.spec().profile_forms {
+            Some(forms) => local && (forms.has_screen)(),
+            None => true,
         }
     }
 
@@ -1456,7 +1465,7 @@ fn fold_reader(
 }
 
 fn is_zstd_session(product: Product, path: &Path) -> bool {
-    product == Product::Dsh
+    product.spec().session.format.is_some_and(SessionFormat::is_zstd)
         || path
             .file_name()
             .and_then(|n| n.to_str())
@@ -1572,6 +1581,13 @@ pub enum SessionFormat {
     Codex,
     Omp,
     Dsh,
+}
+
+impl SessionFormat {
+    /// Whether a file of this format is Zstandard, whatever its name says (dsh's `session.v3.jsonl.zstd`): it is decoded whole before it is read by lines, and the files of every other format are read as they are.
+    pub const fn is_zstd(self) -> bool {
+        matches!(self, SessionFormat::Dsh)
+    }
 }
 
 /// What each agent's lines add up to, kept across incremental reads of a growing session file.

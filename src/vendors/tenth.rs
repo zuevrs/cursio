@@ -178,6 +178,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     delivery: super::delivery::Delivery::FIRST_TURN_AND_SKILL,
     // A card that exists for the tests only has no program that anything real was seen on.
     tested_versions: None,
+    profile_forms: None,
 };
 
 impl VendorHooks for TenthHooks {

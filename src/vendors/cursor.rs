@@ -257,6 +257,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Real screens and a real turn of the Cursor Agent build 2026.11.05-86047df (2026-11-05 and 2026-11-10); nothing newer was run. The range is the old program's: a build named by its day has no order against
     // the numbers of the unified program (`kind`: `grok 2.0.9 [unified]`), so that program has no standing here and nothing is said of it.
     tested_versions: Some(super::tested_versions::TestedVersions::between("2026.11.05-86047df", "2026.11.05-86047df")),
+    profile_forms: None,
 };
 
 /// What kind each of Cursor Agent's modes is (`mode_look`): `plan` plans, `ask` only reads (its own Plan and Ask modes are read only, `POWER` below), and the Agent mode is the mode

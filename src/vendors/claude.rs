@@ -286,6 +286,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     delivery: super::delivery::Delivery::SYSTEM_PROMPT_AND_HOOK,
     // Real screens of Claude Code 2.1.295 (2026-11-05), the real `session/new` through the adapter with 2.1.337 (2026-12-08) and real runs of the Thread's cells on 2.1.337 (2026-12-08 and 2026-12-09).
     tested_versions: Some(super::tested_versions::TestedVersions::between("2.1.295", "2.1.337")),
+    profile_forms: None,
 };
 
 /// What kind each of Claude Code's modes is (`mode_look`), from the adapter's own words for them (the frame of `chat_options.rs`): Default "prompts for dangerous

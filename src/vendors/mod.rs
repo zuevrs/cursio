@@ -501,6 +501,9 @@ mod gemini_tail_tests;
 // The tool of pi's extension that asks the person, put to a real door of a Thread, and the card of pi's own protocol that makes it possible (`extensions/pi.ts`, `pi_rpc::SPEC`).
 #[cfg(test)]
 mod pi_ask_tests;
+// The profiles of the agent whose forms are profiles, held to the words of its card (`profile_forms`).
+#[cfg(test)]
+mod profile_forms_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -514,6 +517,8 @@ pub use reword::{CallWords, Reworded};
 // An agent's review of one of its own calls, said as a call of its own: an approved one has no row in the Thread (`VendorAcpQuirks::review_of`).
 pub mod call_review;
 pub use call_review::{CallReview, Review};
+// An agent whose two forms are two profiles of one program (dsh's `acp` Thread and `tui` screen): which word of a line goes with a form, what starts the screen, and whether it is there (`VendorSpec::profile_forms`).
+pub mod profile_forms;
 use std::path::{Path, PathBuf};
 
 /// Every first-class coding-agent vendor Cursio knows, in the order shown on the Settings Agents page.
@@ -921,6 +926,9 @@ pub struct VendorSpec {
     /// The oldest and the newest version of the agent's own program that a real recording or a real run was made on (`tested_versions`, a slice at the END of the list): what the facts of this card
     /// were looked at on, and where the version on a person's disk stands against them (`tested_versions::standing_of`). None where nothing real was seen, which no agent that ships has (a test says so).
     pub tested_versions: Option<tested_versions::TestedVersions>,
+    /// The profiles that are the two forms of the agent's program (`profile_forms`, a slice at the END of the list), where its Thread and its screen are not two programs or two flags but two profiles of one:
+    /// dsh's. None for every other agent, whose screen is its program and whose Thread is the adapter or the flag that its card names.
+    pub profile_forms: Option<profile_forms::ProfileForms>,
 }
 
 /// Where a Thread sends `Sign in` for an agent (`VendorSpec::sign_in_route`).

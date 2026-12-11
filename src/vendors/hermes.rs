@@ -906,4 +906,5 @@ pub const SPEC: VendorSpec = VendorSpec {
     ),
     // Real screens and wires of Hermes Agent 0.23.2 (2026-12-04) and real runs of the Thread's cells on 0.23.6 and on 1.0.0 (2026-12-09).
     tested_versions: Some(super::tested_versions::TestedVersions::between("0.23.2", "1.0.0")),
+    profile_forms: None,
 };
