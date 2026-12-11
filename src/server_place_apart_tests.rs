@@ -251,6 +251,9 @@ fn a_place_that_comes_free_while_the_window_is_gone_makes_nothing_for_it() {
     let mut news = Vec::new();
     told_until(&queue, &mut news, is_waiting);
     // The window hangs up and, before the server has seen the end of its connection, a helper ends, so that a place is free when the start looks next. The thread is held at the gate until both have happened.
+    // The far end is shut, and not only dropped: a program that another test starts in the same moment can inherit a copy of it (the descriptor is made close-on-exec a moment after it is made) and
+    // keep the line open until it ends, so that a window that has hung up looked as if it had not, and a start was made for it. A shut line is seen as hung up whoever else holds the end.
+    far.shutdown(std::net::Shutdown::Both).expect("the far end of the line is shut");
     drop(far);
     server.say_test_pane(FIRST_HELPER, AgentState::Done, Some("claude"), None);
     let_go.send(()).expect("the thread waits at the gate");
