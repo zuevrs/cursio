@@ -184,8 +184,19 @@ pub fn copy_in(item: &Item, form: CopyForm) -> Option<String> {
 /// does this: the line under a heading (`===`), a hard break (`\` at the end of a line), the definition of a link that a reference names and the title of a link, a
 /// comment, the tags that only give a look (`<kbd>`, `<sub>`, `<b>`, `<summary>`), and a table that has no pipe at the start of its rows.
 pub fn plain_of(markdown: &str) -> String {
+    plain_with(markdown, false)
+}
+
+/// The words of Markdown as the window draws them, for a find that lights them there and counts the places: `plain_of`, but the address that follows the words of a link is left off, for
+/// the window draws the words and not where they go.
+pub fn plain_seen(markdown: &str) -> String {
+    plain_with(markdown, true)
+}
+
+fn plain_with(markdown: &str, hide_destinations: bool) -> String {
     let markdown = crate::chat_ui::with_leading_pipes(markdown);
-    let refs = Refs::of(&markdown);
+    let mut refs = Refs::of(&markdown);
+    refs.hide_destinations = hide_destinations;
     let mut out = String::with_capacity(markdown.len());
     let mut first_line = true;
     let mut fence: Option<(char, usize)> = None;
@@ -531,7 +542,7 @@ fn inline_into_with(out: &mut String, text: &str, refs: &Refs) {
                 match link {
                     Some((label, url, end)) => {
                         let label = inline_with(&label, refs);
-                        if url.is_empty() || url == label {
+                        if url.is_empty() || url == label || refs.hide_destinations {
                             out.push_str(&label);
                         } else {
                             out.push_str(&label);
@@ -758,6 +769,8 @@ fn titled(text: &str) -> bool {
 struct Refs {
     by_name: std::collections::HashMap<String, String>,
     lines: std::collections::HashSet<usize>,
+    /// Whether the words of a link are left alone, with no address after them (`plain_seen`).
+    hide_destinations: bool,
 }
 
 impl Refs {
@@ -1122,6 +1135,8 @@ mod plain_scan_tests;
 mod request_line_tests;
 #[cfg(test)]
 mod shapes_tests;
+#[cfg(test)]
+mod seen_tests;
 
 #[cfg(test)]
 mod tests {

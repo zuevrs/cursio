@@ -982,3 +982,5 @@ mod indent_kept_again;
 mod copy_forms;
 // The page of Node.js, pressed on the card or the band of a Thread whose Node.js is missing, opens where a link of the Thread opens.
 mod node_page;
+// The words that the find looks for are lit in the answer, place by place, and the count of the bar goes by places.
+mod find_words;

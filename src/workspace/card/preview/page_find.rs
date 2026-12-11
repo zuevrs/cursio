@@ -41,27 +41,6 @@ fn blank(query: &str) -> bool {
     query.trim().is_empty()
 }
 
-/// Every place of the page's `text` that says the words, in the order of the text: where each is (`Matcher::spans`), and for a line that says them with a letter written the other way (a letter and
-/// its mark apart in the page, together in the words: `says` reads both as one letter and `spans` compares letter for letter, so the line has no place of its own) the whole line, as the find of
-/// a file lights it (`find::look`). A line that has a place of its own is lit there and nowhere else.
-fn places(matcher: &Matcher, text: &str) -> Vec<Range<usize>> {
-    let mut found = matcher.spans(text);
-    let mut whole = Vec::new();
-    let mut start = 0;
-    for line in text.split('\n') {
-        let end = start + line.len();
-        // The places are in order and none is inside another, so the first that ends after the line begins is the one that could be in it.
-        let at = found.partition_point(|place| place.end <= start);
-        if found.get(at).is_none_or(|place| place.start >= end) && matcher.says(line) {
-            whole.push(start..end);
-        }
-        start = end + 1;
-    }
-    found.extend(whole);
-    found.sort_by_key(|place| place.start);
-    found
-}
-
 impl PageFind {
     /// The words are another, or the bar opens on the words that were asked for last: the places are looked for in the page as it is, and the page goes to the one that is looked at (the
     /// first one at or after the place that was looked at, so that the page does not jump away as the words are typed on).
@@ -77,7 +56,7 @@ impl PageFind {
         self.hits = if blank(&self.query) {
             Vec::new()
         } else {
-            let mut hits = places(&self.matcher, rendered.as_str());
+            let mut hits = self.matcher.places(rendered.as_str());
             hits.truncate(MOST_HITS);
             hits
         };

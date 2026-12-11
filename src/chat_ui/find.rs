@@ -6,6 +6,7 @@ use crate::acp::Detail;
 use crate::chat::Item;
 use crate::chat_msgs;
 use crate::find_kit::{Matcher, Options, Switch};
+use super::code_blocks::{Site, answer_sites};
 use super::hidden_calls::{HideCalls, hides_call, hides_thoughts};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -31,7 +32,35 @@ struct CachedSaidPlain {
 struct Verdict {
     sig: u64,
     says: bool,
+    /// How many places it says the words in, when it says them.
+    places: Places,
 }
+
+/// How many places an item says the words in, as the window lights them: an answer is lit word by word, so each of its places counts (`n`). Every other row, and an answer whose words cannot be told
+/// apart one by one (it is very long, or the words are only where the window draws no words, such as the address of a link), is lit as a whole row and is one place (`by_row`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Places {
+    n: usize,
+    by_row: bool,
+}
+
+impl Places {
+    const ROW: Places = Places { n: 1, by_row: true };
+    const NONE: Places = Places { n: 0, by_row: true };
+}
+
+/// How the words of an answer are lit while it is among the rows that say them: place by place. `strong` is the place that is looked at, counted from the first place of the answer, when the
+/// answer is the item that is looked at.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Words {
+    pub strong: Option<usize>,
+}
+
+/// The longest answer, in bytes, whose places are counted one by one: a longer one is lit as a row, so that the reading of it stays as cheap as the reading of its words.
+const MOST_COUNTED: usize = 256 * 1024;
+
+/// How many bytes of the words of answers are kept for counting while the bar is open (`Find::said_sites`): past it the ones kept are let go and made again where they are asked for.
+const MOST_SITE_BYTES: usize = 24 * 1024 * 1024;
 
 /// The signature of an item that the pass left out (`Find::leaves_out`): no real signature is this one.
 const LEFT_OUT: u64 = 0;
@@ -48,8 +77,16 @@ pub struct Find {
     matcher: Matcher,
     /// The items that say it, by their place among the items, oldest first. None while the bar is shut or nothing is asked.
     matches: Vec<usize>,
+    /// How many places each of `matches` says the words in (`Places`), by the same index.
+    counts: Vec<Places>,
+    /// Where the places of each of `matches` begin among the places of all of them: the sum of the counts before it.
+    before: Vec<usize>,
+    /// How many places the rows say the words in, all together.
+    total: usize,
     /// The match that is looked at: its place in `matches` (0 while there are none).
     current: usize,
+    /// Which of the places of that match is looked at (0 for a row that is lit as a whole).
+    inner: usize,
     /// The steps of the plan's card over the field that say the words, by their place among the steps, as the card was drawn (`plan_lights`): the walk goes on to them after the last row. None while
     /// the bar is shut, asks nothing, or the card is not drawn.
     plan: Vec<usize>,
@@ -59,6 +96,10 @@ pub struct Find {
     said_plain: Vec<Option<CachedSaidPlain>>,
     /// Deduplicated `plain_of` results by `(len, hash)` while the bar is open.
     said_by_hash: HashMap<(usize, u64), Arc<str>>,
+    /// The texts of an answer in which the window lights the words one by one (`Site`), by the answer's length and hash, while the bar is open: typing on counts the places again without reading the
+    /// answer's Markdown again. `said_site_bytes` is how much they hold.
+    said_sites: HashMap<(usize, u64), Arc<[Site]>>,
+    said_site_bytes: usize,
     /// Lowercased needle (the words as typed where capitals count) and item bounds of the last search pass, used to narrow from `matches` when a
     /// new query extends the previous one, read the same way (`last_options`).
     last_needle: String,
@@ -142,6 +183,18 @@ impl Find {
         self.matches.len()
     }
 
+    /// How many places the rows say the words in, all together: what the count says before the steps of the plan's card.
+    #[cfg(test)]
+    pub fn places(&self) -> usize {
+        self.total
+    }
+
+    /// Which of the places of the match that is looked at is the one that the walk is on.
+    #[cfg(test)]
+    pub fn inner_place(&self) -> usize {
+        self.inner
+    }
+
     /// The bar opens: what was asked last is looked for again, as the conversation is now.
     pub fn open(&mut self, items: &[Item]) {
         self.open = true;
@@ -192,13 +245,19 @@ impl Find {
         self.open = false;
         self.matches.clear();
         self.matches.shrink_to_fit();
+        self.counts = Vec::new();
+        self.before = Vec::new();
+        self.total = 0;
         self.current = 0;
+        self.inner = 0;
         self.plan.clear();
         self.on_plan = None;
         self.said_plain.clear();
         self.said_plain.shrink_to_fit();
         self.said_by_hash.clear();
         self.said_by_hash.shrink_to_fit();
+        self.said_sites = HashMap::new();
+        self.said_site_bytes = 0;
         self.last_needle.clear();
         self.verdicts = Vec::new();
         self.last_items_len = 0;
@@ -243,7 +302,11 @@ impl Find {
         let tail_sig = items.last().map(quick_item_sig);
         if blank(&self.query) {
             self.matches.clear();
+            self.counts.clear();
+            self.before.clear();
+            self.total = 0;
             self.current = 0;
+            self.inner = 0;
             self.plan.clear();
             self.on_plan = None;
             self.last_needle.clear();
@@ -269,40 +332,50 @@ impl Find {
         if can_narrow {
             let unchanged_end = self.last_items_len;
             let mut next = Vec::with_capacity(self.matches.len());
+            let mut counts = Vec::with_capacity(self.matches.len());
             if needle == self.last_needle {
-                next.extend(self.matches.iter().copied().take_while(|&at| at < unchanged_end));
+                let kept = self.matches.iter().take_while(|&&at| at < unchanged_end).count();
+                next.extend_from_slice(&self.matches[..kept]);
+                counts.extend_from_slice(&self.counts[..kept]);
             } else {
+                // Longer words are said in fewer places: each item that still says them is counted again.
                 let prev = std::mem::take(&mut self.matches);
                 for at in prev {
                     if at >= unchanged_end {
                         break;
                     }
-                    if self.item_matches(at, &items[at], items, &pairs, &matcher) {
+                    if let Some(places) = self.item_places(at, &items[at], items, &pairs, &matcher) {
                         next.push(at);
+                        counts.push(places);
                     }
                 }
             }
             for (offset, item) in items[unchanged_end..].iter().enumerate() {
                 let at = unchanged_end + offset;
-                if self.item_matches(at, item, items, &pairs, &matcher) {
+                if let Some(places) = self.item_places(at, item, items, &pairs, &matcher) {
                     next.push(at);
+                    counts.push(places);
                 }
             }
             self.matches = next;
+            self.counts = counts;
             // This pass did not read every item: what it knows of the others is only that they did not say the shorter words.
             self.verdicts.clear();
         } else {
             let before = std::mem::take(&mut self.verdicts);
             let mut verdicts = Vec::with_capacity(items.len());
             let mut next = Vec::new();
+            let mut counts = Vec::new();
             for (at, item) in items.iter().enumerate() {
                 let verdict = self.read(at, item, items, &pairs, &matcher, before.get(at));
                 if verdict.says {
                     next.push(at);
+                    counts.push(verdict.places);
                 }
                 verdicts.push(verdict);
             }
             self.matches = next;
+            self.counts = counts;
             self.verdicts = verdicts;
         }
         self.last_needle = needle;
@@ -311,6 +384,24 @@ impl Find {
         self.last_first_sig = first_sig;
         self.last_tail_sig = tail_sig;
         self.current = keep(&self.matches, was);
+        self.settle(was);
+    }
+
+    /// The sums that the places are walked by, and where the walk is inside its item: the place stays where it was while the item that was looked at still says the words (and has that many places),
+    /// and is the first place of the item that comes after it otherwise.
+    fn settle(&mut self, was: Option<usize>) {
+        self.before.clear();
+        let mut sum = 0;
+        for places in &self.counts {
+            self.before.push(sum);
+            sum += places.n;
+        }
+        self.total = sum;
+        let same = was.is_some() && self.matches.get(self.current).copied() == was;
+        self.inner = match self.counts.get(self.current) {
+            Some(places) if same => self.inner.min(places.n.saturating_sub(1)),
+            _ => 0,
+        };
     }
 
     fn said_plain_at(&mut self, at: usize, text: &str) -> &str {
@@ -334,13 +425,16 @@ impl Find {
     /// items round it. An item that the Thread does not show is left out before that is asked, each time: whether it is shown stands on the items round it.
     fn read(&mut self, at: usize, item: &Item, items: &[Item], pairs: &super::govern::PermissionPairs, matcher: &Matcher, before: Option<&Verdict>) -> Verdict {
         if self.leaves_out(at, item, items, pairs) {
-            return Verdict { sig: LEFT_OUT, says: false };
+            return Verdict { sig: LEFT_OUT, says: false, places: Places::NONE };
         }
         let sig = item_sig(item);
         match before {
             // A question says what its answer and the call near it say, and a permission that the rows hide says nothing: its verdict stands on the items round it.
             Some(before) if before.sig == sig && !matches!(item, Item::Ask(_)) => *before,
-            _ => Verdict { sig, says: self.content_says(at, item, items, pairs, matcher) },
+            _ => {
+                let says = self.content_says(at, item, items, pairs, matcher);
+                Verdict { sig, says, places: if says { self.places_of(item, matcher) } else { Places::NONE } }
+            }
         }
     }
 
@@ -365,6 +459,45 @@ impl Find {
         matcher: &Matcher,
     ) -> bool {
         !self.leaves_out(at, item, items, pairs) && self.content_says(at, item, items, pairs, matcher)
+    }
+
+    /// How many places the item says the words in, or none where it does not say them.
+    fn item_places(&mut self, at: usize, item: &Item, items: &[Item], pairs: &super::govern::PermissionPairs, matcher: &Matcher) -> Option<Places> {
+        self.item_matches(at, item, items, pairs, matcher).then(|| self.places_of(item, matcher))
+    }
+
+    /// How many places an item that says the words says them in: an answer in every place that the window lights in it, any other row as the one row that is lit as a whole.
+    fn places_of(&mut self, item: &Item, matcher: &Matcher) -> Places {
+        match item {
+            Item::Said(text) if !self.query.contains('\n') => self.said_places(text, matcher),
+            _ => Places::ROW,
+        }
+    }
+
+    /// The places of an answer, counted in the texts that its views draw (`Site`): a word that is only where no view lights it (the address of a link, a line that is behind the way to more) leaves the
+    /// answer to be lit as a whole row.
+    fn said_places(&mut self, text: &str, matcher: &Matcher) -> Places {
+        if text.len() > MOST_COUNTED {
+            return Places::ROW;
+        }
+        let key = (text.len(), quick_str_hash(text));
+        let sites = match self.said_sites.get(&key) {
+            Some(sites) => sites.clone(),
+            None => {
+                let sites = answer_sites(text);
+                if self.said_site_bytes > MOST_SITE_BYTES {
+                    self.said_sites.clear();
+                    self.said_site_bytes = 0;
+                }
+                self.said_site_bytes += sites.iter().map(|site| site.words.len()).sum::<usize>();
+                self.said_sites.insert(key, sites.clone());
+                sites
+            }
+        };
+        match sites.iter().map(|site| site.count(matcher)).sum::<usize>() {
+            0 => Places::ROW,
+            n => Places { n, by_row: false },
+        }
     }
 
     /// Whether the words of an item say what is looked for: every word of it is read.
@@ -438,14 +571,14 @@ impl Find {
     /// The arrow keys, Enter and Command-G: the next place of the walk, toward newer rows (`forward`), or the one before it, toward older. The places are the rows that say the words, oldest first,
     /// and after the last of them the steps of the plan's card that say them (`plan_lights`); at an end the walk goes round to the other. Whether there was a place to go to.
     pub fn step(&mut self, forward: bool) -> bool {
-        let rows = self.matches.len();
+        let rows = self.total;
         let total = rows + self.plan.len();
         if total == 0 {
             return false;
         }
         let here = match self.plan_place() {
             Some(place) => Some(rows + place),
-            None if rows > 0 => Some(self.current.min(rows - 1)),
+            None if rows > 0 => Some(self.place().min(rows - 1)),
             None => None,
         };
         let next = match here {
@@ -455,12 +588,24 @@ impl Find {
             None => total - 1,
         };
         if next < rows {
-            self.current = next;
+            self.go_to(next);
             self.on_plan = None;
         } else {
             self.on_plan = Some(self.plan[next - rows]);
         }
         true
+    }
+
+    /// The place that the walk is on among the places of all the rows that say the words, from the first: an answer has a place for each time it says them, any other row one.
+    fn place(&self) -> usize {
+        self.before.get(self.current).copied().unwrap_or(0) + self.inner
+    }
+
+    /// The walk goes to the place `place` among the places of the rows: the item that has it is the one that is looked at, and the place is its own `inner`.
+    fn go_to(&mut self, place: usize) {
+        let at = self.before.partition_point(|&start| start <= place).saturating_sub(1);
+        self.current = at;
+        self.inner = place.saturating_sub(self.before.get(at).copied().unwrap_or(0));
     }
 
     /// Where the step that the walk is on stands among the lit steps of the card: none when the walk is on a row.
@@ -481,6 +626,36 @@ impl Find {
     pub fn hit(&self, ix: usize) -> Option<Hit> {
         self.matches.binary_search(&ix).ok()?;
         Some(if self.item() == Some(ix) { Hit::Current } else { Hit::Other })
+    }
+
+    /// How the row of the item at `ix` is lit as a whole (a wash, and a ring where it is the one looked at): only a row whose words cannot be lit one by one is. An answer that has its words lit
+    /// (`words_of`) has no wash and no ring.
+    pub fn row_hit(&self, ix: usize) -> Option<Hit> {
+        let at = self.matches.binary_search(&ix).ok()?;
+        if !self.counts.get(at)?.by_row {
+            return None;
+        }
+        self.hit(ix)
+    }
+
+    /// How the words of the answer at `ix` are lit, when they are lit one by one: none for a row that is lit as a whole (`row_hit`), while the bar is shut, or while it asks for words of more than a
+    /// line (those are looked for in the whole of an item, and have no places to light).
+    pub fn words_of(&self, ix: usize) -> Option<Words> {
+        if !self.open || blank(&self.query) || self.query.contains('\n') || self.matcher.is_invalid() {
+            return None;
+        }
+        let at = self.matches.binary_search(&ix).ok()?;
+        if self.counts.get(at)?.by_row {
+            return None;
+        }
+        Some(Words { strong: (self.item() == Some(ix)).then_some(self.inner) })
+    }
+
+    /// What the words and the way they are read are, as one number: a view that was lit by the same, with the same place looked at, has its lights already.
+    pub fn light_key(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        (&self.query, self.options.case, self.options.word, self.options.regex).hash(&mut hasher);
+        hasher.finish()
     }
 
     /// Whether the match that is looked at is the call `tool` at `ix`, and its words are only in the lines that the card does not show at rest.
@@ -517,13 +692,13 @@ impl Find {
         } else if self.matches.is_empty() && self.plan.is_empty() {
             tr!("No matches").to_string()
         } else {
-            // The rows are the first places and the steps of the card the last.
+            // The places of the rows are the first places (an answer has one for each time it says the words) and the steps of the card the last.
             let place = match self.plan_place() {
-                Some(place) => self.matches.len() + place + 1,
+                Some(place) => self.total + place + 1,
                 None if self.matches.is_empty() => 0,
-                None => self.current + 1,
+                None => self.place() + 1,
             };
-            tr_f!("{} of {}", place, self.matches.len() + self.plan.len())
+            tr_f!("{} of {}", place, self.total + self.plan.len())
         }
     }
 }
@@ -1086,3 +1261,5 @@ mod shapes_tests;
 mod sender_tests;
 #[cfg(test)]
 mod closing_words_tests;
+#[cfg(test)]
+mod places_tests;

@@ -97,6 +97,7 @@ mod field;
 pub(crate) mod field_freed;
 mod field_row;
 mod find;
+mod find_lights;
 mod glide;
 mod govern;
 mod handoff_bar;

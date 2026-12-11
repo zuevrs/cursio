@@ -104,10 +104,13 @@ impl ChatView {
                     .read(cx)
                     .chat()
                     .and_then(|log| match log.items.get(ix) {
-                        Some(Item::Said(text)) => {
-                            ensure_split_said(&self.said_blocks, ix, text)
-                                .map(|cached| first_part_matching(&cached.blocks, self.find.matcher()))
-                        }
+                        Some(Item::Said(text)) => ensure_split_said(&self.said_blocks, ix, text).map(|cached| {
+                            // The part that has the place that is looked at, where the answer has its words lit place by place; else the first part that says them.
+                            let strong = self.find.words_of(ix).and_then(|words| words.strong);
+                            strong
+                                .and_then(|strong| super::find_lights::part_of_place(&cached.place_counts(&super::find_lights::Lights::new(&self.find, self.theme, None)), strong))
+                                .unwrap_or_else(|| first_part_matching(&cached.blocks, self.find.matcher()))
+                        }),
                         _ => None,
                     })
                     .unwrap_or(0)

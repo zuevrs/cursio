@@ -721,7 +721,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     let reviews = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { super::reviewer::review_cards(ix, theme, view, cx) } else { Vec::new() };
     let top_gap = if slot.fresh { 0.0 } else { slot.gap };
     // A row that says what Command-F looks for is lit (see `find_light`), and so is the message that a search of the words took the Thread to.
-    let lit = view.read_with(cx, |this, _| this.find.hit(ix).or_else(|| this.hit_light(ix))).ok().flatten().map(|hit| find_light(hit, top_gap, ix, theme));
+    let lit = view.read_with(cx, |this, _| this.find.row_hit(ix).or_else(|| this.hit_light(ix))).ok().flatten().map(|hit| find_light(hit, top_gap, ix, theme));
     // A message that this window saw come (`when`) is one that may begin a new day: an answer in its plain place, and what the user said. Its time
     // is not drawn over its top edge (`build126`, t5): the buttons under an answer and the corner of his box say it, once.
     let stamped = (matches!(item, Item::Said(_)) && matches!(slot.shown, Shown::Plain)) || matches!(item, Item::User { queued: false, .. });

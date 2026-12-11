@@ -264,6 +264,27 @@ impl Matcher {
                 .collect(),
         }
     }
+
+    /// Every place of `text` that says the words, in the order of the text, for a find that lights them one by one and counts them: where each is (`spans`), and for a line that says the words
+    /// with a letter written the other way (`says` reads both as one letter and `spans` compares letter for letter, so the line has no place of its own) the whole line. A line that has a place of
+    /// its own is lit there and nowhere else.
+    pub fn places(&self, text: &str) -> Vec<Range<usize>> {
+        let mut found = self.spans(text);
+        let mut whole = Vec::new();
+        let mut start = 0;
+        for line in text.split('\n') {
+            let end = start + line.len();
+            // The places are in order and none is inside another, so the first that ends after the line begins is the one that could be in it.
+            let at = found.partition_point(|place| place.end <= start);
+            if found.get(at).is_none_or(|place| place.start >= end) && self.says(line) {
+                whole.push(start..end);
+            }
+            start = end + 1;
+        }
+        found.extend(whole);
+        found.sort_by_key(|place| place.start);
+        found
+    }
 }
 
 /// The places of `needle` in `text`, one letter for one (`folded`: each letter of the text is made small before it is compared), none inside another; with `whole`
@@ -468,3 +489,5 @@ mod spans_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod lines_tests;
+#[cfg(test)]
+mod places_tests;

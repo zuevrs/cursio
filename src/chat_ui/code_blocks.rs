@@ -3,6 +3,7 @@ use crate::find_kit::{Matcher, Options};
 use gpui_kit::component::text::TextViewMotion;
 use gpui_kit::RenderOnce;
 use crate::design::{Form, Shaped};
+use super::find_lights::{Lights, LitView, lit_lines, part_lights, share};
 
 /// How much more light the lighter of two colours has than the darker, as the web counts contrast: 1 for none, 21 for black on
 /// white. What is written in `ink` is laid over `ground` first when it lets some through.
@@ -288,6 +289,64 @@ impl SharedBlock {
             Self::List(items) => items.iter().any(|b| matcher.says(&chat_msgs::plain_of(b.text.as_ref()))),
         }
     }
+
+    /// The texts of this block that the window lights the words of, in the order that it draws them (`Site`): the words of a paragraph, a heading, a quotation and each item of a list, the lines of a
+    /// block of code that is drawn as lines, a call printed as words, and what stands in a fold (its summary is no view of the library's: it is not lit).
+    pub(super) fn sites(&self, out: &mut Vec<Site>) {
+        let words = |text: &str| Site { words: Arc::from(chat_msgs::plain_seen(text)), code: false };
+        match self {
+            Self::Prose(text) | Self::Heading(_, text) | Self::Quote(text) => out.push(words(text.as_ref())),
+            Self::List(items) => out.extend(items.iter().map(|item| words(item.text.as_ref()))),
+            Self::Code { lang, code } => {
+                if lit_code(lang, code) {
+                    out.push(Site { words: Arc::from(code.as_str()), code: true });
+                }
+            }
+            Self::Call(text) => out.push(Site { words: Arc::from(text.as_ref()), code: true }),
+            Self::Fold { body, .. } => body.iter().for_each(|block| block.sites(out)),
+            Self::Rule => {}
+        }
+    }
+
+    /// How many places of the words this block has where the window lights them (`sites`).
+    pub(super) fn count(&self, matcher: &Matcher) -> usize {
+        let mut sites = Vec::new();
+        self.sites(&mut sites);
+        sites.iter().map(|site| site.count(matcher)).sum()
+    }
+}
+
+/// A text of an answer in which the window lights the words that the find looks for: `words` are the words as the view draws them, and `code` says that they are the lines of a block of code, each lit by
+/// itself.
+#[derive(Clone, Debug)]
+pub(super) struct Site {
+    pub(super) words: Arc<str>,
+    pub(super) code: bool,
+}
+
+impl Site {
+    /// How many places of the words this text has.
+    pub(super) fn count(&self, matcher: &Matcher) -> usize {
+        if self.code { super::find_lights::count_lines(&self.words, matcher) } else { matcher.places(&self.words).len() }
+    }
+}
+
+/// Whether a block of code is drawn as lines of code, which the find lights: a diagram, a picture, a page or a formula that is typeset is a card of its own (`visual`, `math_draw`), and its words are not lit.
+pub(super) fn lit_code(lang: &str, code: &str) -> bool {
+    visual::Visual::of_fence(lang).is_none() && !lang.trim().eq_ignore_ascii_case("visual") && !(lang == "math" && math_draw::typesets(code))
+}
+
+/// The texts of an answer in which the window lights the words, as its blocks are drawn (`ensure_said` cuts them so): the find counts the places in them.
+pub(super) fn answer_sites(text: &str) -> Arc<[Site]> {
+    let raw = blocks_held(text, false);
+    let cut_len = row_blocks_count(&raw);
+    let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || text.len() > SPLIT_BYTES);
+    let raw = if split { row_blocks_from(raw) } else { raw };
+    let mut sites = Vec::new();
+    for block in raw {
+        SharedBlock::from_block(block).sites(&mut sites);
+    }
+    sites.into()
 }
 
 /// The first part of an answer that says the plain words `query` (a search of the window's brought the Thread to it): the part to light, or the
@@ -324,6 +383,8 @@ pub(super) struct CachedSaid {
     pub(super) block_sigs: Arc<[u64]>,
     /// The last question that `first_part_with` was asked and its answer: the row of each part asks it in each frame while a find is open.
     first_hit: Arc<std::sync::Mutex<FirstHit>>,
+    /// The last way of reading the words that `place_counts` was asked for (`Lights::key`) and what it answered.
+    places: Arc<std::sync::Mutex<Option<(u64, Arc<[usize]>)>>>,
 }
 
 impl CachedSaid {
@@ -337,6 +398,20 @@ impl CachedSaid {
                 let part = if query.is_empty() { 0 } else { first_part_matching(&self.blocks, &Matcher::new(query, options)) };
                 *last = Some(((query.to_string(), options), part));
                 part
+            }
+        }
+    }
+
+    /// How many places of the words each block of this answer has (`SharedBlock::count`), asked once for each way of reading the words: an answer that is a row for each of its parts asks in each frame
+    /// where the place that is looked at is, and the question reads the whole answer.
+    pub(super) fn place_counts(&self, lights: &Lights) -> Arc<[usize]> {
+        let mut last = self.places.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match last.as_ref() {
+            Some((key, counts)) if *key == lights.key => counts.clone(),
+            _ => {
+                let counts: Arc<[usize]> = self.blocks.iter().map(|block| block.count(&lights.matcher)).collect::<Vec<_>>().into();
+                *last = Some((lights.key, counts.clone()));
+                counts
             }
         }
     }
@@ -544,6 +619,7 @@ fn finish_cached_said(
         blocks: shared.into(),
         block_sigs: sigs.into(),
         first_hit: Default::default(),
+        places: Default::default(),
     };
     cache.borrow_mut().insert(ix, entry.clone());
     entry
@@ -1216,6 +1292,7 @@ pub(super) fn shared_block_view(
     cx: &App,
     motion: Option<&TextViewMotion>,
     of_the_column: bool,
+    lights: Option<Lights>,
 ) -> AnyElement {
     let id = part_id(ix, at);
     // A table in a Small pane (or a narrower one) is set to scroll sideways (`prose_style_in`); the view is read here, where the rows of the list are made.
@@ -1232,11 +1309,11 @@ pub(super) fn shared_block_view(
                 .read_with(cx, |this, _| this.said_blocks.held(ix) && this.said_blocks.map().borrow().get(&ix).is_some_and(|said| at + 1 == said.blocks.len()))
                 .unwrap_or(false);
             let words = if last {
-                prose_view_writing_at_end(("said", id), words.clone(), theme, view, motion, narrow, of_the_column)
+                prose_view_writing_at_end(("said", id), words.clone(), theme, view, motion, narrow, of_the_column, lights)
             } else if of_the_column {
-                prose_view_in_column(("said", id), words.clone(), theme, view, motion, narrow)
+                prose_view_in_column(("said", id), words.clone(), theme, view, motion, narrow, lights)
             } else {
-                prose_view_moving(("said", id), words.clone(), theme, view, motion, narrow)
+                prose_view_moving_lit(("said", id), words.clone(), theme, view, motion, narrow, lights)
             };
             named(div().w_full().flex().flex_col().child(words), move || format!("chat-prose-{id}")).into_any_element()
         }
@@ -1247,7 +1324,7 @@ pub(super) fn shared_block_view(
                 .font_weight(FontWeight::SEMIBOLD)
                 // A line of whole points (`heading_line`): 1.3 of a size is not a whole number of points, which GPUI draws at the half point at the finest.
                 .line_height(px(heading_line(*level)))
-                .child(prose_view_moving(("said-head", id), words.clone(), theme, view, motion, narrow)),
+                .child(prose_view_moving_lit(("said-head", id), words.clone(), theme, view, motion, narrow, lights)),
             move || format!("chat-heading-{id}"),
         )
         .into_any_element(),
@@ -1258,13 +1335,13 @@ pub(super) fn shared_block_view(
                 .border_l_2()
                 .border_color(mix(pane(theme), theme.text, 0.3))
                 .text_color(dim(theme))
-                .child(prose_view_moving(("said-quote", id), words.clone(), theme, view, motion, narrow)),
+                .child(prose_view_moving_lit(("said-quote", id), words.clone(), theme, view, motion, narrow, lights)),
             move || format!("chat-quote-{id}"),
         )
         .into_any_element(),
-        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view, motion, narrow),
-        SharedBlock::Call(words) => call_view(words, id, theme, mono, view, cx),
-        SharedBlock::Fold { summary, open, body } => fold_view(summary, *open, body, ix, at, theme, mono, view, cx, motion),
+        SharedBlock::List(bullets) => shared_list_view(bullets, id, theme, view, motion, narrow, lights),
+        SharedBlock::Call(words) => call_view(words, id, theme, mono, view, cx, lights),
+        SharedBlock::Fold { summary, open, body } => fold_view(summary, *open, body, ix, at, theme, mono, view, cx, motion, lights),
         // One hairline across the answer, in the ink that a quotation's bar has but fainter: the library's own rule is drawn in a colour that is clear on
         // purpose (`Theme::component_theme`: every stroke of the library would come back with it), so the rule is drawn here.
         SharedBlock::Rule => named(div().w_full().h(px(1.0)).bg(mix(pane(theme), theme.text, 0.2)), move || format!("chat-rule-{id}")).into_any_element(),
@@ -1272,7 +1349,7 @@ pub(super) fn shared_block_view(
             Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
             // A formula that is read whole is typeset where its card stood; one that is still being written or is not understood is the card of its source (`math_draw`).
             None if lang.as_str() == "math" && !open_block && math_draw::typesets(code) => math_draw::card(code, id, theme, mono, view, cx),
-            None => code_view(lang, code, id, theme, mono, view, cx),
+            None => code_view(lang, code, id, theme, mono, view, cx, lights.filter(|_| lit_code(lang, code))),
         },
     }
 }
@@ -1292,8 +1369,9 @@ fn column_block_view(
     view: &WeakEntity<ChatView>,
     cx: &App,
     motion: Option<&TextViewMotion>,
+    lights: Option<Lights>,
 ) -> AnyElement {
-    let one = shared_block_view(block, ix, at, open_block, theme, mono, view, cx, motion, true);
+    let one = shared_block_view(block, ix, at, open_block, theme, mono, view, cx, motion, true, lights);
     match block {
         SharedBlock::Code { .. } | SharedBlock::Call(_) | SharedBlock::Fold { .. } => div().ml(px(-super::user_box::OUTDENT)).child(one).into_any_element(),
         _ => one,
@@ -1342,6 +1420,8 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
         ),
     };
     let open_at = (writing && ends_open).then(|| parts.len().saturating_sub(1));
+    // The words that the find lights in this answer, shared out to its views in the order that they are drawn.
+    let rest = RefCell::new(view.read_with(cx, |this, _| this.lights_of(ix, theme)).ok().flatten());
     let on_menu = view.clone();
     let body = div()
         .id(("chat-said-row", ix))
@@ -1359,7 +1439,8 @@ pub(super) fn said_row(text: &str, ix: usize, writing: bool, theme: Theme, mono:
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
         .children((0..parts.len()).map(|at| {
-            let block = column_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx, motion.as_ref());
+            let mine = share(&rest, |lights| parts[at].count(&lights.matcher));
+            let block = column_block_view(&parts[at], ix, at, open_at == Some(at), theme, mono, view, cx, motion.as_ref(), mine);
             spaced(block, at.checked_sub(1).map(|up| gap_between(&parts[up], &parts[at])))
         }));
     let body = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
@@ -1386,7 +1467,7 @@ pub(super) fn said_part_row(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let Some((slot, block, open_block, hit, who, motion, room)) = view
+    let Some((slot, block, open_block, hit, who, motion, room, lights)) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat()?;
             let Item::Said(text) = log.items.get(ix)? else { return None };
@@ -1397,14 +1478,16 @@ pub(super) fn said_part_row(
             let slot = this.slots.get(ix).copied().unwrap_or(Slot::ALONE);
             let hit = this
                 .find
-                .hit(ix)
+                .row_hit(ix)
                 .filter(|_| cached.first_part_with(this.find.query(), this.find.options()) == part)
                 .or_else(|| this.hit_light(ix).filter(|_| cached.first_part_with(this.hit_word().trim(), Options::default()) == part));
             let who = (part == 0 && slot.head).then(|| log.author_of(ix).to_string());
             let motion = reveal::motion_for(this.said_blocks.cut(), ix);
             // The room that the block over this one leaves is the pair's, as in the answer that is one row.
             let room = part.checked_sub(1).and_then(|up| cached.blocks.get(up)).map(|above| gap_between(above, &block));
-            Some((slot, block, open_block, hit, who, motion, room))
+            // The words that the find lights in this block, when the places before it do not reach the one that is looked at.
+            let lights = this.lights_of(ix, theme).map(|lights| part_lights(lights, &cached, part));
+            Some((slot, block, open_block, hit, who, motion, room, lights))
         })
         .ok()
         .flatten()
@@ -1425,7 +1508,7 @@ pub(super) fn said_part_row(
             cx.stop_propagation();
             on_menu.update(cx, |this, cx| this.open_msg_menu(ix, event.position, window, cx)).ok();
         })
-        .child(column_block_view(&block, ix, part, open_block, theme, mono, view, cx, motion.as_ref()));
+        .child(column_block_view(&block, ix, part, open_block, theme, mono, view, cx, motion.as_ref(), lights));
     let one = if motion.is_some() { named(one, move || reveal::fade_mark(ix)) } else { one };
     let body = if part == 0 {
         let one = match view.read_with(cx, |this, cx| this.stop_handle(&format!("msg-row-{ix}"), cx)).ok() {
@@ -1485,28 +1568,33 @@ pub(super) fn prose_view_shared(id: (&'static str, usize), words: SharedString, 
 /// The same, in the colour `ink` when there is one (the library sets the words of a view that has a style of its own in the text colour of
 /// the theme, whatever colour the box round it has: a quiet or a red line needs the colour on the view).
 pub(super) fn prose_view_inked(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, door: &WeakEntity<ChatView>) -> AnyElement {
-    prose_view_with(id, words, theme, ink, None, door, false, false, false)
+    prose_view_with(id, words, theme, ink, None, door, false, false, false, None)
 }
 
 /// The same, for the words of the answer: when `motion` is one, the library fades in the words that an update adds to them (`reveal::fade`).
 pub(super) fn prose_view_moving(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
-    prose_view_with(id, words, theme, None, motion, door, narrow, false, false)
+    prose_view_with(id, words, theme, None, motion, door, narrow, false, false, None)
+}
+
+/// The same, for the words of a block of an answer, which the find may light (`Lights`): the words that it looks for are lit in the view, each place by itself.
+pub(super) fn prose_view_moving_lit(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool, lights: Option<Lights>) -> AnyElement {
+    prose_view_with(id, words, theme, None, motion, door, narrow, false, false, lights)
 }
 
 /// The same, for the words that stand in the column itself (not in a list item, a quotation or a fold): a table among them is a framed block of the column and takes the box's own edges
 /// (`prose_view_with`).
-fn prose_view_in_column(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
-    prose_view_with(id, words, theme, None, motion, door, narrow, true, false)
+fn prose_view_in_column(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool, lights: Option<Lights>) -> AnyElement {
+    prose_view_with(id, words, theme, None, motion, door, narrow, true, false, lights)
 }
 
 /// The same, for the block that is the END of the answer that is being written: a table that ends its words is not given the three items that stand under a table until
 /// something comes after it or the answer is done (`ends_the_words`). `of_the_column` is as for `prose_view_in_column`.
-pub(super) fn prose_view_writing_at_end(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool, of_the_column: bool) -> AnyElement {
-    prose_view_with(id, words, theme, None, motion, door, narrow, of_the_column, true)
+pub(super) fn prose_view_writing_at_end(id: (&'static str, usize), words: SharedString, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool, of_the_column: bool, lights: Option<Lights>) -> AnyElement {
+    prose_view_with(id, words, theme, None, motion, door, narrow, of_the_column, true, lights)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>, narrow: bool, of_the_column: bool, writing_at_end: bool) -> AnyElement {
+fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme, ink: Option<gpui_kit::Hsla>, motion: Option<&TextViewMotion>, door: &WeakEntity<ChatView>, narrow: bool, of_the_column: bool, writing_at_end: bool, lights: Option<Lights>) -> AnyElement {
     let ix = id.1;
     // A line of marks that the library would take seconds to nest is capped before anything reads the words, whichever way they came (`marks_tamed`).
     let tamed = match marks_tamed(&words) {
@@ -1521,58 +1609,71 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
     // same whether the words round it are cut away from it or not.
     // `last` is whether the view is the one that holds the end of the words: only a table that ends THEM is still being written (`ends_the_words`), not one that has the words of
     // another part after it.
-    let build = move |view_id: gpui_kit::ElementId, words: SharedString, base: usize, last: bool| {
+    // A view that the find lights is drawn from a state of its own (`LitView`), and what is told of the view is the same either way.
+    let build = move |view_id: gpui_kit::ElementId, words: SharedString, base: usize, last: bool, lights: Option<Lights>| -> AnyElement {
         let door = door.clone();
         let tables = door.clone();
         let said = words.clone();
         let writing = writing_at_end && last;
         let style = prose_style_for(theme, &words, narrow);
-        let view = TextView::markdown(view_id, words)
-            .style(style)
-            .when_some(ink, |view, ink| view.text_color(ink))
-            // The pictures it draws itself, the chips of the links that GitHub has answered for (`issue_chip`), and the chips of the files that the code names (`file_chip`).
-            .markdown_extensions(math_draw::with_math(file_chip::with_files(issue_chip::extensions(theme, &door), theme, &door)))
-            // The right button on a link is the menu of the link (`link_menu`); every other press is what it was.
-            .on_link_click(move |url, event, window, cx| {
-                if !link_menu::asked(&door, url, event, window, cx) { link_ask::press(&door, url, window, cx) }
-            })
-            .code_block_actions(move |block, _, _| {
-                let code = block.code();
-                let mut hasher = DefaultHasher::new();
-                code.hash(&mut hasher);
-                Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip(tr!("Copy the code"))
-            })
-            // Three quiet items under each table: `Expand`, which opens it large (the table that is open large has none), `Copy as cells`, and the sign that copies the table as Markdown, as the library
-            // reads it back, and not the words of its cells.
-            .table_actions(move |table, window, cx| {
-                if writing && ends_the_words(&said, table.span.as_ref().map(|span| span.end)) {
-                    return div();
-                }
-                let at = base + table.span.as_ref().map_or(0, |span| span.start);
-                let sign = Clipboard::new(SharedString::from(format!("copy-table-{ix}-{at}")))
-                    .with_size(Size::Small)
-                    .value(SharedString::from(table.markdown.clone()))
-                    .tooltip(tr!("Copy the table"));
-                // Named among the copies (`chat-copy-`): the list forgets those at each frame, so a table that has scrolled away leaves no sign behind, and the
-                // layout lint of the scripts lets a control of a row stand below the window.
-                let holder = named(div().flex_none().child(sign), move || format!("chat-copy-table-{ix}-{at}"));
-                let cells = copy_as_cells(ix, at, table_cells(table), theme, window, cx);
-                let expand = (!in_the_sheet).then(|| table_big::expand_button(&tables, ix, at, SharedString::from(table.markdown.clone()), theme));
-                // The soft edges of a table that goes on past the pane, over its frame: the library draws the table and keeps its scroll where a host cannot ask for it but from here (`code_fade::over_library_table`).
-                let edges = table.span.as_ref().map(|span| super::code_fade::over_library_table(ix, at, span.start, block_ground(theme), table_head_ground(theme), window, cx));
-                div().w_full().flex().items_center().justify_end().children(expand).child(cells).child(holder).children(edges)
-            });
-        reveal::given_to(view, id, motion.as_ref())
+        let motion = motion.clone();
+        let set = move |view: TextView| -> TextView {
+            let view = view
+                .style(style)
+                .when_some(ink, |view, ink| view.text_color(ink))
+                // The pictures it draws itself, the chips of the links that GitHub has answered for (`issue_chip`), and the chips of the files that the code names (`file_chip`).
+                .markdown_extensions(math_draw::with_math(file_chip::with_files(issue_chip::extensions(theme, &door), theme, &door)))
+                // The right button on a link is the menu of the link (`link_menu`); every other press is what it was.
+                .on_link_click(move |url, event, window, cx| {
+                    if !link_menu::asked(&door, url, event, window, cx) { link_ask::press(&door, url, window, cx) }
+                })
+                .code_block_actions(move |block, _, _| {
+                    let code = block.code();
+                    let mut hasher = DefaultHasher::new();
+                    code.hash(&mut hasher);
+                    Clipboard::new(SharedString::from(format!("copy-code-{ix}-{:x}", hasher.finish()))).value(code).tooltip(tr!("Copy the code"))
+                })
+                // Three quiet items under each table: `Expand`, which opens it large (the table that is open large has none), `Copy as cells`, and the sign that copies the table as Markdown, as the library
+                // reads it back, and not the words of its cells.
+                .table_actions(move |table, window, cx| {
+                    if writing && ends_the_words(&said, table.span.as_ref().map(|span| span.end)) {
+                        return div();
+                    }
+                    let at = base + table.span.as_ref().map_or(0, |span| span.start);
+                    let sign = Clipboard::new(SharedString::from(format!("copy-table-{ix}-{at}")))
+                        .with_size(Size::Small)
+                        .value(SharedString::from(table.markdown.clone()))
+                        .tooltip(tr!("Copy the table"));
+                    // Named among the copies (`chat-copy-`): the list forgets those at each frame, so a table that has scrolled away leaves no sign behind, and the
+                    // layout lint of the scripts lets a control of a row stand below the window.
+                    let holder = named(div().flex_none().child(sign), move || format!("chat-copy-table-{ix}-{at}"));
+                    let cells = copy_as_cells(ix, at, table_cells(table), theme, window, cx);
+                    let expand = (!in_the_sheet).then(|| table_big::expand_button(&tables, ix, at, SharedString::from(table.markdown.clone()), theme));
+                    // The soft edges of a table that goes on past the pane, over its frame: the library draws the table and keeps its scroll where a host cannot ask for it but from here (`code_fade::over_library_table`).
+                    let edges = table.span.as_ref().map(|span| super::code_fade::over_library_table(ix, at, span.start, block_ground(theme), table_head_ground(theme), window, cx));
+                    div().w_full().flex().items_center().justify_end().children(expand).child(cells).child(holder).children(edges)
+                });
+            reveal::given_to(view, id, motion.as_ref())
+        };
+        match lights {
+            Some(lights) => LitView { id: view_id, words, lights, set: Box::new(set) }.into_any_element(),
+            None => set(TextView::markdown(view_id, words)).into_any_element(),
+        }
     };
     if words.len() <= MOST_PIECE {
         // The plain `owner/repo#12` that GitHub has answered for are written as the link a chip is made from (`plain_refs`), last, on the words as the library reads them.
         let words = plain_refs::shared(soft_breaks::shared(angles::shared(math::shared_typeset(words))));
         if let Some(parts) = of_the_column.then(|| table_rows::cut_at_tables(&words)).flatten() {
-            return cut_at_tables_view(id, &words, parts, build);
+            return cut_at_tables_view(id, &words, parts, lights, build);
         }
-        return build(id.into(), words, 0, true).into_any_element();
+        return build(id.into(), words, 0, true, lights);
     }
-    in_pieces_with(id, words.as_ref(), true, |id, words| build(id, SharedString::from(words), 0, true))
+    // The pieces of a long text are views one under the other, and the places that the find lights go to them in order.
+    let rest = RefCell::new(lights);
+    in_pieces_with(id, words.as_ref(), true, |id, piece| {
+        let mine = share(&rest, |lights| lights.count_in(&piece));
+        build(id, SharedString::from(piece), 0, true, mine)
+    })
 }
 
 /// The words of the column that have a table in them (`table_rows::cut_at_tables`), as a view for each part: the table is a plate that stands out of the edge of the words to the box's,
@@ -1584,9 +1685,11 @@ fn cut_at_tables_view(
     id: (&'static str, usize),
     words: &SharedString,
     parts: Vec<(std::ops::Range<usize>, bool)>,
-    build: impl Fn(gpui_kit::ElementId, SharedString, usize, bool) -> TextView,
+    lights: Option<Lights>,
+    build: impl Fn(gpui_kit::ElementId, SharedString, usize, bool, Option<Lights>) -> AnyElement,
 ) -> AnyElement {
     let count = parts.len();
+    let rest = RefCell::new(lights);
     div()
         .w_full()
         .flex()
@@ -1594,8 +1697,10 @@ fn cut_at_tables_view(
         .gap(px(BLOCK_GAP))
         .children(parts.into_iter().enumerate().map(|(at, (place, is_table))| {
             let named = if at == 0 { id.into() } else { gpui_kit::ElementId::named_usize(format!("{}-{at}", id.0), id.1) };
-            let view = build(named, SharedString::from(words[place.clone()].to_string()), place.start, at + 1 == count);
-            if is_table { div().ml(px(-super::user_box::OUTDENT)).child(view).into_any_element() } else { view.into_any_element() }
+            let piece = SharedString::from(words[place.clone()].to_string());
+            let mine = share(&rest, |lights| lights.count_in(&piece));
+            let view = build(named, piece, place.start, at + 1 == count, mine);
+            if is_table { div().ml(px(-super::user_box::OUTDENT)).child(view).into_any_element() } else { view }
         }))
         .into_any_element()
 }
@@ -1618,11 +1723,11 @@ pub(super) fn ends_the_words(words: &str, table_end: Option<usize>) -> bool {
 /// views are told apart by the id of the whole and the place of the piece; a selection of words goes on within a piece and stops
 /// at its end (the views know nothing of each other), which only a text of more than 16 KiB in one block can meet.
 pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
-    in_pieces_with(id, &marks_tamed(words), false, view)
+    in_pieces_with(id, &marks_tamed(words), false, |id, piece| view(id, piece).into_any_element())
 }
 
 /// `in_pieces`, for views that have the plugin of typeset math (`typeset`): the formulas that are read whole are marked for it, and the other views set every formula as code.
-fn in_pieces_with(id: (&'static str, usize), words: &str, typeset: bool, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
+fn in_pieces_with(id: (&'static str, usize), words: &str, typeset: bool, view: impl Fn(gpui_kit::ElementId, String) -> AnyElement) -> AnyElement {
     // A formula in a line is set as code before anything else reads the words (`math`).
     let words = if typeset { math::inline_typeset(words) } else { math::inline(words) };
     // The words in angle brackets that are no tags are marked before the text is cut, so that the marking sees the whole of it (`angles`).
@@ -1633,7 +1738,7 @@ fn in_pieces_with(id: (&'static str, usize), words: &str, typeset: bool, view: i
     let words = plain_refs::given(&words);
     let parts = pieces(&words);
     if let [only] = parts[..] {
-        return view(id.into(), only.to_string()).into_any_element();
+        return view(id.into(), only.to_string());
     }
     div()
         .w_full()
@@ -1648,10 +1753,12 @@ fn in_pieces_with(id: (&'static str, usize), words: &str, typeset: bool, view: i
 }
 
 /// A list: each item stands in from the text by its depth, its marker is quiet, and the items are a little apart.
-pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool) -> AnyElement {
+pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme, door: &WeakEntity<ChatView>, motion: Option<&TextViewMotion>, narrow: bool, lights: Option<Lights>) -> AnyElement {
+    let rest = RefCell::new(lights);
     // The list is `chat-list-ID` and each of its items `chat-bullet-ITEM_ID`, for the same reason as the blocks of an answer.
     named(
         div().w_full().flex().flex_col().gap(px(LIST_GAP)).children(bullets.iter().enumerate().map(|(at, bullet)| {
+            let mine = share(&rest, |lights| lights.count_in(&bullet.text));
             named(
                 div()
                     .w_full()
@@ -1660,7 +1767,7 @@ pub(super) fn shared_list_view(bullets: &[SharedBullet], id: usize, theme: Theme
                     .pl(px(S2 + bullet.depth as f32 * S4))
                     // The box of a task is read as a word of the item, in the colour of its words, and the other markers are quiet.
                     .child(div().min_w(px(S4)).flex_none().text_color(if is_task_box(&bullet.marker) { theme.text } else { theme.text_faint }).child(bullet.marker.clone()))
-                    .child(div().flex_1().min_w_0().child(prose_view_moving(("said-item", item_id(id, at)), bullet.text.clone(), theme, door, motion, narrow))),
+                    .child(div().flex_1().min_w_0().child(prose_view_moving_lit(("said-item", item_id(id, at)), bullet.text.clone(), theme, door, motion, narrow, mine))),
                 move || format!("chat-bullet-{}", item_id(id, at)),
             )
         })),
@@ -1882,12 +1989,17 @@ pub(super) const CODE_PAD_Y: f32 = 9.0;
 
 /// The lines of a block of code and the way to more of them. The words are in the colours of `highlight`, and a block of more than
 /// `CODE_FIRST` lines shows that many, with a control under them for more (and for fewer again).
-pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> CodeInside {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn code_inside_with(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App, lights: Option<Lights>) -> CodeInside {
     let dim = dim(theme);
     let row = row_of_part(id);
     // How many steps of more are open: `code-ID-1`, `code-ID-2` ... a step is open only if the one before it is.
     let steps = (1..).take_while(|step| view.read_with(cx, |this, _| this.is_open(&format!("code-{id}-{step}"), false)).unwrap_or(false)).count();
-    let plan = code_plan(lang, code, id, theme, steps);
+    let mut plan = code_plan(lang, code, id, theme, steps);
+    // The places that the find lights are lit in the lines that are shown.
+    if let Some(lights) = &lights {
+        lit_lines(&mut plan.lines, lights);
+    }
     let shown = plan.lines.len();
     let left = plan.total - shown;
     let more = (left > 0).then(|| {
@@ -1992,6 +2104,11 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     CodeInside { lines, foot, ground: plan.palette.ground }
 }
 
+/// The lines of a block of code, as `code_inside_with` has them with no word lit.
+pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> CodeInside {
+    code_inside_with(lang, code, id, theme, mono, view, cx, None)
+}
+
 /// How far the pill of a block's buttons stands out over the block's top edge: its top is this far above the edge and the rest of it, 15 points, is over the block, as Cursor's pill stands (17 out
 /// and 14.5 in, measured on his picture). The holder of the block (`code_view`) has this much room above it that it takes back with a margin, so that the pointer on the part of the pill that
 /// is outside the block is still on the block and the buttons stay drawn.
@@ -2034,9 +2151,10 @@ fn name_row(name: &str, id: usize, ground: gpui_kit::Hsla, theme: Theme) -> AnyE
 /// block of shell that has something to run, and the copy (`CodeButtons`). The pill, its edge and the pictures come with the pointer on the block or the keyboard on one of the buttons, and are not
 /// there at rest; the buttons keep their boxes and their places in the Tab order all the time. What a block says of itself is its numbers: the last one is how long it is. A block that names a
 /// language or a file (`fence_name`) has one row over its lines for the name; a bare fence is its lines.
-pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+#[allow(clippy::too_many_arguments)]
+pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App, lights: Option<Lights>) -> AnyElement {
     let row = row_of_part(id);
-    let inside = code_inside(lang, code, id, theme, mono, view, cx);
+    let inside = code_inside_with(lang, code, id, theme, mono, view, cx, lights);
     // `Run` is for a block of shell that has something to run.
     let runs = run_block::is_shell(lang) && run_block::typed_lines(code).is_some();
     if !runs {
@@ -2237,7 +2355,7 @@ impl RenderOnce for CodeButtons {
 /// opens to the text as it was printed, set as code is (the same lines, the way to more of them and the way to copy). It is never set as
 /// paragraphs: the angle brackets, the bars and the quotes of the markup are what a person would otherwise have to read as if they were prose. A
 /// find that looks at this answer opens it, so that what it found can be seen (as the rows of a tool are).
-fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App, lights: Option<Lights>) -> AnyElement {
     let row = row_of_part(id);
     let key = format!("call-{id}");
     let found = view.read_with(cx, |this, _| this.find.is_open() && this.find.item() == Some(row)).unwrap_or(false);
@@ -2268,7 +2386,7 @@ fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &W
         .when(open, |this| this.child(named(div().flex_none().child(copy), move || format!("chat-call-copy-{id}"))));
     // The head is a stop of the Tab key like the rows of a tool: Enter and Space open it.
     let head = crate::controls::key_stop(head, &stop, format!("call-open-{id}"), &theme);
-    let inside = open.then(|| code_inside("", words, id, theme, mono, view, cx));
+    let inside = open.then(|| code_inside_with("", words, id, theme, mono, view, cx, lights));
     let ground = inside.as_ref().map_or_else(|| block_ground(theme), |inside| inside.ground);
     if inside.is_none() {
         forget_named(&format!("chat-call-body-{id}"));
@@ -2314,6 +2432,7 @@ fn fold_view(
     view: &WeakEntity<ChatView>,
     cx: &App,
     motion: Option<&TextViewMotion>,
+    lights: Option<Lights>,
 ) -> AnyElement {
     let id = part_id(ix, at);
     let key = format!("details-{id}");
@@ -2347,6 +2466,8 @@ fn fold_view(
         .child(div().flex_1().min_w_0().truncate().child(summary.clone()));
     // The head is a stop of the Tab key like the rows of a tool: Enter and Space open it.
     let head = crate::controls::key_stop(head, &stop, format!("details-open-{id}"), &theme);
+    // What the find lights in the body goes to its blocks in order.
+    let rest = RefCell::new(lights);
     let inside = (open && !body.is_empty()).then(|| {
         div()
             .w_full()
@@ -2357,7 +2478,8 @@ fn fold_view(
             // The line under the head is the card's own ring (the card stands on the pane), not the fainter `card_border`, which in a Light look is `#f0f0f0` beside the ring's `#dfdfe0`.
             .border_color(theme.outline_of(pane(theme)))
             .children(body.iter().enumerate().map(|(k, block)| {
-                let inside = shared_block_view(block, ix, inner_at(at, k), false, theme, mono, view, cx, motion, false);
+                let mine = share(&rest, |lights| block.count(&lights.matcher));
+                let inside = shared_block_view(block, ix, inner_at(at, k), false, theme, mono, view, cx, motion, false, mine);
                 spaced(inside, k.checked_sub(1).map(|up| gap_between(&body[up], block)))
             }))
     });
@@ -2380,3 +2502,5 @@ fn fold_view(
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod sites_tests;
