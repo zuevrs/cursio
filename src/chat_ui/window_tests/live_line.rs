@@ -292,13 +292,18 @@ fn said_boxes(boxes: &Boxes) -> Vec<(&str, Placed)> {
 // and stood under it. The line is silent under the text now (`Facts::writes`: the text is the sign that the agent works), and keeps its room all the same, so that nothing moves
 // when it comes or goes. What they pin stands: the text does not move where the pane has room, the end rises once by `ROOM` where it has none, and the room is in view; and no
 // line is drawn.
+// MENDED again, to the new fact of the commit that keeps a sent message at the end of the Thread: a tall pane no longer keeps a wide empty room under the end while the agent works (the rest
+// that held the end half way down the pane went with it), so a long Thread fills a tall pane as it fills a short one and the end rises once by `ROOM` in both (the next test, and `foot_band`
+// for every pane). The room of the line costs nothing only where the Thread itself leaves room under its end, and that is what this test draws now: a short Thread in a tall pane.
 #[gpui_kit::test]
 fn where_the_rest_keeps_room_under_the_end_the_text_does_not_move_when_the_room_of_the_line_comes(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, long_thread(12));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, long_thread(2));
     let before = settled(cx, handle, &view, 860.0, 1000.0);
     let after = with_line(cx, handle, &view, 860.0, 1000.0);
     let (was, is) = (last_answer(&before), last_answer(&after));
+    let transcript = before["chat-transcript"];
+    assert!(was.1 + was.3 + crate::chat_ui::live_line::ROOM <= transcript.1 + transcript.3, "the Thread leaves room under its end for the line: {was:?} in {transcript:?}");
     assert!(!after.contains_key("chat-live-line"), "the text says the work, so no line is drawn under it: {:?}", names(&after));
     assert!((was.1 - is.1).abs() < 0.5, "the answer stayed where it was: {was:?} then {is:?}; {:?}", said_boxes(&after));
 }

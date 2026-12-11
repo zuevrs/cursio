@@ -37,7 +37,7 @@ pub(super) struct Gap {
     pub pt: f32,
 }
 
-/// The things that stand in the flow of the list, from the top: a row of the list (its answer as far as its last block, its tool as far as the end of
+/// The things that stand in the flow of the list, from the top: a row of the list (its answer as far as its last block and its copy line, its tool as far as the end of
 /// what it opened) and the line that stands under the last of them while the agent works. A thing that is not tall (the end of a turn that has nothing to
 /// show is a mark that takes no room) is none of them.
 fn flow(dump: &Dump) -> Vec<Piece> {
@@ -48,6 +48,12 @@ fn flow(dump: &Dump) -> Vec<Piece> {
         if let Some(item) = number_after(&piece.name, "chat-said-") {
             for block in dump.blocks_of(item) {
                 piece.bottom = piece.bottom.max(block.bottom);
+            }
+            // MENDED to the new fact (the copy line stays in the flow under every answer that has one): the line is a row of the answer's own, so the answer's row ends under it, and the row
+            // after the answer stands a step from that room, as from any row. Read as far as the last block it was `STRIP_HANG` and a step, which is no number of the type. An answer that the
+            // agent went on from to work has no copy line and no box for it, and the work stands a step from the answer itself.
+            if let Some((_, y, _, h)) = dump.square(&format!("msg-strip-{item}")) {
+                piece.bottom = piece.bottom.max(y + h);
             }
         }
         if let Some(at) = number_after(&piece.name, "chat-tool-")

@@ -150,11 +150,12 @@ const FILE_DOORS: [(&str, &str, usize, &str); 19] = [
         "`open_picture`: the file of a picture of a Thread, only when it is named as one (`png`, `jpg`, `jpeg`, `gif`, `webp`) and is there: the Mac's own \
          way (`Open::Default`, which `open_arguments` keeps from running a file)",
     ),
+    // MENDED to the new fact: the download of a newer Cursio is shown on the Updates page, no longer on About, and the call went with it.
     (
         "files::open(",
-        "src/settings_ui/about_page.rs",
+        "src/settings_ui/updates_page.rs",
         1,
-        "Settings, About: the dmg of a newer Cursio that Cursio downloaded and checked, shown in Finder (`Open::Show`, `-R`: the Mac selects it and runs \
+        "Settings, Updates: the dmg of a newer Cursio that Cursio downloaded and checked, shown in Finder (`Open::Show`, `-R`: the Mac selects it and runs \
          nothing; Cursio never opens the installer, and a quarantine mark is the Mac's to put when the person does)",
     ),
     (
