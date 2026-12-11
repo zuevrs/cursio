@@ -129,8 +129,12 @@ pub(super) fn said_says(said: &Said) -> Says {
 }
 
 /// What the row of Cursio says under its name for a look that could not reach GitHub: the reason alone, with a capital, since the word `Offline` already says that GitHub was not reached; a
-/// sentence that has no reason is said whole. The sentence is English (`now::said`); the words are those of the window (`now::reason_shown`, `now::shown`).
+/// sentence that has no reason is said whole (so is the one of a computer with no network, whose colon ends its own first words). The sentence is English (`now::said`); the words are those of
+/// the window (`now::reason_shown`, `now::shown`).
 pub(super) fn offline_reason(sentence: &str) -> String {
+    if sentence == crate::update_check::now::NO_NETWORK {
+        return crate::update_check::now::shown(sentence);
+    }
     match sentence.split_once(": ").map(|(_, why)| why.trim()).filter(|why| !why.is_empty()) {
         Some(why) => {
             let why = crate::update_check::now::reason_shown(why);

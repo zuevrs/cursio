@@ -79,6 +79,8 @@ pub fn said(answer: &Answer, why: Option<&str>, installed: &str) -> String {
         Answer::Newest(_) => format!("Cursio is up to date ({installed})"),
         Answer::NoRelease => NO_RELEASE.to_string(),
         Answer::Nothing => match why.map(str::trim).filter(|why| !why.is_empty()) {
+            // A name that does not resolve is what a computer with no network looks like to curl. The sentence says that, and not that GitHub has no address.
+            Some(why) if why == NO_ADDRESS => NO_NETWORK.to_string(),
             Some(why) => format!("{NOT_REACHED}: {why}"),
             None => NOT_REACHED.to_string(),
         },
@@ -88,9 +90,12 @@ pub fn said(answer: &Answer, why: Option<&str>, installed: &str) -> String {
 /// How the sentence of a look that got no answer begins; the Updates page reads it to say that the computer is offline and not that Cursio is up to date.
 pub const NOT_REACHED: &str = tr_const!("Could not reach GitHub");
 
+/// What the sentence says when the look found no address for GitHub (`NO_ADDRESS`), which is how a computer that is off the network fails: the whole sentence, with no reason after it.
+pub const NO_NETWORK: &str = tr_const!("No network: Cursio could not reach GitHub");
+
 /// Whether a sentence of `said` is the one of a look that could not reach GitHub.
 pub fn is_offline(sentence: &str) -> bool {
-    sentence.starts_with(NOT_REACHED)
+    sentence == NO_NETWORK || sentence.starts_with(NOT_REACHED)
 }
 
 /// Whether a sentence of `said` only repeats what the row of Cursio on the Updates page says in its own word: a newest that is out (`Update available`), one that is not newer (`Up to date`) or a look
@@ -173,7 +178,7 @@ pub fn reason_shown(why: &str) -> String {
 /// A sentence of `said` (or one of the plain ones above) in the words of the window, for where it is shown: the note, and the Updates page under its rows. The sentence itself stays English, which is
 /// what `is_offline` and `is_in_the_rows` read and what the tests of this file say; a window in English gets it back unchanged. A sentence that is none of these is given back as it is.
 pub fn shown(sentence: &str) -> String {
-    if let Some(known) = [OFF, NO_REPO, WORKING, CHECKING, NO_RELEASE].into_iter().find(|known| *known == sentence) {
+    if let Some(known) = [OFF, NO_REPO, WORKING, CHECKING, NO_RELEASE, NO_NETWORK].into_iter().find(|known| *known == sentence) {
         return tr!(known).to_string();
     }
     if let Some(rest) = sentence.strip_prefix(NOT_REACHED) {

@@ -7662,6 +7662,7 @@ An agent is at work, so Cursio did not look; try again when it is done	Аген�
 Cursio is looking now	Cursio проверяет обновления сейчас
 No release is out yet	Релизов пока нет
 Could not reach GitHub	Не удалось связаться с GitHub
+No network: Cursio could not reach GitHub	Нет сети: Cursio не удалось связаться с GitHub
 {version} is out	Вышла версия {version}
 Cursio is up to date ({installed})	Установлена последняя версия Cursio ({installed})
 curl was stopped	curl был остановлен

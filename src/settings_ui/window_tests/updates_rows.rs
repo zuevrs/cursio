@@ -221,9 +221,13 @@ fn cursio_has_one_word_for_how_it_stands_and_the_line_under_its_name_says_where_
     cx.update(|cx| view.update(cx, |view, _| view.about.checking = false));
     checked(cx, &view, &format!("{} (no network)", crate::update_check::now::NOT_REACHED));
     assert_eq!(cursio(cx, &view).0, Says::Offline, "a look that could not reach GitHub says that, and not that Cursio is up to date");
-    // The word says that GitHub was not reached, so the line under the name is the reason alone.
-    checked(cx, &view, &format!("{}: the address of GitHub could not be found", crate::update_check::now::NOT_REACHED));
-    assert_eq!(cursio(cx, &view), (Says::Offline, "The address of GitHub could not be found".to_string()));
+    // The word says that GitHub was not reached, so the line under the name is the reason alone. MENDED to the new fact: a name that does not resolve is the sentence of no network now (below), so
+    // the reason that stands for the rest is a refused connection.
+    checked(cx, &view, &format!("{}: the connection was refused", crate::update_check::now::NOT_REACHED));
+    assert_eq!(cursio(cx, &view), (Says::Offline, "The connection was refused".to_string()));
+    // The sentence of a computer with no network has no reason after a colon: the line says it whole.
+    checked(cx, &view, crate::update_check::now::NO_NETWORK);
+    assert_eq!(cursio(cx, &view), (Says::Offline, crate::update_check::now::NO_NETWORK.to_string()));
     // A newer version.
     a_newer(cx, &view);
     let versions = format!("{installed} \u{2192} {NEWEST}");

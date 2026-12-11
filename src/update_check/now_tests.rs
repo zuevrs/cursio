@@ -98,7 +98,24 @@ fn each_answer_comes_to_one_sentence() {
     assert_eq!(said(&Answer::Nothing, None, INSTALLED), "Could not reach GitHub");
     assert_eq!(said(&Answer::Nothing, Some("it took too long"), INSTALLED), "Could not reach GitHub: it took too long");
     assert_eq!(said(&Answer::Nothing, Some("  "), INSTALLED), "Could not reach GitHub", "a reason of nothing is none");
+    // MENDED to the new fact: a name that does not resolve is a computer with no network, and the sentence says that whole (the old one read as if GitHub had no address).
+    assert_eq!(said(&Answer::Nothing, Some("the address of GitHub could not be found"), INSTALLED), "No network: Cursio could not reach GitHub");
     assert_eq!(now::OFF, "Updates are off");
+}
+
+#[test]
+fn a_name_that_does_not_resolve_is_no_network_and_every_other_reason_keeps_its_words() {
+    for code in [5, 6] {
+        let sentence = said(&Answer::Nothing, Some(&curl_words(Some(code))), INSTALLED);
+        assert_eq!(sentence, now::NO_NETWORK, "curl code {code}");
+        assert!(now::is_offline(&sentence) && now::is_in_the_rows(&sentence), "it is the sentence of a look that reached nothing: {sentence:?}");
+        assert!(!sentence.contains("address"), "it does not say that GitHub has no address: {sentence:?}");
+    }
+    for code in [7, 28, 56, 60] {
+        let sentence = said(&Answer::Nothing, Some(&curl_words(Some(code))), INSTALLED);
+        assert_eq!(sentence, format!("{}: {}", now::NOT_REACHED, curl_words(Some(code))), "curl code {code}");
+        assert!(now::is_offline(&sentence), "{sentence:?}");
+    }
 }
 
 #[test]
@@ -262,7 +279,9 @@ fn a_window_in_russian_says_each_sentence_of_a_press_and_each_reason_in_russian(
         assert!(!shown.starts_with("curl ended") && !shown.starts_with("GitHub answered"), "{why:?} is shown as {shown:?}");
     }
     assert!(now::reason_shown(&curl_words(Some(99))).contains("99") && now::reason_shown(&head_words("HTTP/2 503 \r\n\r\n")).contains("503"));
-    let offline = now::shown(&said(&Answer::Nothing, Some(&curl_words(Some(6))), INSTALLED));
-    assert!(offline.contains(&now::reason_shown(&curl_words(Some(6)))), "the sentence holds the reason in the same words: {offline:?}");
-    assert!(!offline.contains("address"), "{offline:?}");
+    // MENDED to the new fact: code 6 is the sentence of no network, whole, and holds no reason; the refused connection is one that does.
+    let offline = now::shown(&said(&Answer::Nothing, Some(&curl_words(Some(7))), INSTALLED));
+    assert!(offline.contains(&now::reason_shown(&curl_words(Some(7)))), "the sentence holds the reason in the same words: {offline:?}");
+    let no_network = now::shown(&said(&Answer::Nothing, Some(&curl_words(Some(6))), INSTALLED));
+    assert!(in_russian(&no_network) && !no_network.contains("address"), "{no_network:?}");
 }
