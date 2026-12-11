@@ -427,22 +427,24 @@ fn head_of(bar: &Bar, open: bool, theme: Theme, view: &WeakEntity<ChatView>, but
     };
     // The head of a card: the card's padding at its sides and `GAP` over and under its line, which is the size of the name of a card (14,
     // medium; it was 11).
-    let head = div()
-        .id("chat-family-pill")
-        .w_full()
-        .flex()
-        .items_center()
-        // The corners of the card at its top, so that the head's ground under the pointer does not reach out of them.
-        .shaped_top(Form::Card)
-        .gap(px(anatomy::GAP))
-        .px(px(anatomy::PAD))
-        .py(px(anatomy::GAP))
-        .when_some(bar.refused.as_ref().filter(|_| refusal_head).and_then(|note| Some((note.clone(), family::refusal_hint(note)?))), |this, (note, means)| {
-            this.tooltip(widgets::tip_with(note, means, theme))
-        })
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .on_click(move |_: &ClickEvent, _, cx| {
+    let head = controls::fade_fill(
+        div()
+            .id("chat-family-pill")
+            .w_full()
+            .flex()
+            .items_center()
+            // The corners of the card at its top, so that the head's ground under the pointer does not reach out of them.
+            .shaped_top(Form::Card)
+            .gap(px(anatomy::GAP))
+            .px(px(anatomy::PAD))
+            .py(px(anatomy::GAP))
+            .when_some(bar.refused.as_ref().filter(|_| refusal_head).and_then(|note| Some((note.clone(), family::refusal_hint(note)?))), |this, (note, means)| {
+                this.tooltip(widgets::tip_with(note, means, theme))
+            })
+            .cursor_pointer(),
+        theme.pill_hover,
+    )
+    .on_click(move |_: &ClickEvent, _, cx| {
             shut.update(cx, |this, cx| {
                 this.foot_close(cx);
             })

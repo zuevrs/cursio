@@ -1460,21 +1460,23 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
                 let door = look.view.clone();
                 let words = tr_f!("Open {}", url.trim_start_matches("https://").trim_start_matches("http://"));
                 // The chip hangs out by its own padding: its words stand on the line of the words above it (a page's title, the header's), and only the pill that the pointer lights is outside it.
-                let control = div()
-                    .id(("tool-link", ix))
-                    .flex_none()
-                    .max_w_full()
-                    .truncate()
-                    .ml(px(-S2))
-                    .px(px(S2))
-                    .py(px(S1))
-                    .shaped(Form::Chip)
-                    .cursor_pointer()
-                    .text_size(px(THREAD_META))
-                    // accent: press — the link of a tool to a place
-                    .text_color(legible(theme.accent, theme))
-                    .hover(|style| style.bg(theme.pill_hover))
-                    .child(SharedString::from(words))
+                let control = crate::controls::fade_fill(
+                    div()
+                        .id(("tool-link", ix))
+                        .flex_none()
+                        .max_w_full()
+                        .truncate()
+                        .ml(px(-S2))
+                        .px(px(S2))
+                        .py(px(S1))
+                        .shaped(Form::Chip)
+                        .cursor_pointer()
+                        .text_size(px(THREAD_META))
+                        // accent: press — the link of a tool to a place
+                        .text_color(legible(theme.accent, theme)),
+                    theme.pill_hover,
+                )
+                .child(SharedString::from(words))
                     .on_click(move |_: &ClickEvent, _, cx| view_links::follow(&door, &url, cx));
                 named(control, move || format!("chat-tool-link-{ix}"))
             });
@@ -1546,22 +1548,24 @@ fn web_place(hit: &tools::WebHit, ix: usize, at: usize, theme: Theme, door: &Wea
     let (host, path) = page.as_ref().map_or((hit.url.clone(), String::new()), |page| (page.host.clone(), page.path.clone()));
     let title = if hit.title.is_empty() { host.clone() } else { hit.title.clone() };
     let (url, door) = (hit.url.clone(), door.clone());
-    let line = div()
-        .id(("web-place", ix.saturating_mul(1000).saturating_add(at)))
-        .w_full()
-        .min_w_0()
-        .min_h(px(TOOL_LINE))
-        .line_height(px(TOOL_LINE))
-        .px(px(S2))
-        .flex()
-        .items_center()
-        .gap(px(S2))
-        .overflow_hidden()
-        .shaped(Form::Chip)
-        .cursor_pointer()
-        .text_size(px(THREAD_ROW))
-        .hover(|style| style.bg(theme.pill_hover))
-        .child(div().min_w_0().max_w(px(420.0)).truncate().text_color(theme.text).child(SharedString::from(title)))
+    let line = crate::controls::fade_fill(
+        div()
+            .id(("web-place", ix.saturating_mul(1000).saturating_add(at)))
+            .w_full()
+            .min_w_0()
+            .min_h(px(TOOL_LINE))
+            .line_height(px(TOOL_LINE))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .gap(px(S2))
+            .overflow_hidden()
+            .shaped(Form::Chip)
+            .cursor_pointer()
+            .text_size(px(THREAD_ROW)),
+        theme.pill_hover,
+    )
+    .child(div().min_w_0().max_w(px(420.0)).truncate().text_color(theme.text).child(SharedString::from(title)))
         .child(div().min_w_0().flex_1().truncate().text_color(dim(theme)).child(SharedString::from(format!("{host}{path}"))))
         .on_click(move |_: &ClickEvent, _, cx| view_links::follow(&door, &url, cx));
     named(line, move || format!("chat-web-place-{ix}-{at}")).into_any_element()
@@ -1770,16 +1774,19 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         let stop_view = look.view.clone();
         chips.push(
             named(
-                div()
-                    .id(("chat-subagent-tree-stop", ix))
-                    .px(px(S1))
-                    .py(px(1.0))
-                    .shaped(Form::Chip)
-                    .cursor_pointer()
-                    .text_size(px(THREAD_ROW))
-                    .text_color(dim)
-                    .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
-                    .on_click(move |_: &ClickEvent, _, cx| {
+                crate::controls::fade_fill_inked(
+                    div()
+                        .id(("chat-subagent-tree-stop", ix))
+                        .px(px(S1))
+                        .py(px(1.0))
+                        .shaped(Form::Chip)
+                        .cursor_pointer()
+                        .text_size(px(THREAD_ROW))
+                        .text_color(dim),
+                    theme.pill_hover,
+                    theme.text,
+                )
+                .on_click(move |_: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         stop_view.update(cx, |this, cx| this.cancel_subagent(stop_id.clone(), stop_agent.clone(), cx)).ok();
                     })
@@ -1800,16 +1807,19 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         let (read_card, read_probe, read_view) = (tool.id.clone(), sub_id.clone(), look.view.clone());
         chips.push(
             named(
-                div()
-                    .id(("chat-subagent-tree-transcript", ix))
-                    .px(px(S1))
-                    .py(px(1.0))
-                    .shaped(Form::Chip)
-                    .cursor_pointer()
-                    .text_size(px(THREAD_ROW))
-                    .text_color(dim)
-                    .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
-                    .on_click(move |_: &ClickEvent, window, cx| {
+                crate::controls::fade_fill_inked(
+                    div()
+                        .id(("chat-subagent-tree-transcript", ix))
+                        .px(px(S1))
+                        .py(px(1.0))
+                        .shaped(Form::Chip)
+                        .cursor_pointer()
+                        .text_size(px(THREAD_ROW))
+                        .text_color(dim),
+                    theme.pill_hover,
+                    theme.text,
+                )
+                .on_click(move |_: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         // The words are asked for, and shown, by the side view as it opens (`subagent_view`).
                         read_view.update(cx, |this, cx| this.open_subagent_view(read_card.clone(), window, cx)).ok();
@@ -2143,21 +2153,24 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
             GoalWay::Clear => ("chat-goal-clear-btn", "chat-goal-clear", tr!("Clear"), "drop"),
         };
         let view = view.clone();
-        let button = div()
-            .id(id)
-            .flex_none()
-            .px(px(S1))
-            .py(px(1.0))
-            .shaped(Form::Chip)
-            .cursor_pointer()
-            .text_color(match way {
-                GoalWay::Resume => theme.text,
-                GoalWay::Pause => dim,
-                GoalWay::Clear => theme.text_faint,
-            })
-            .when(way == GoalWay::Resume, |this| this.font_weight(FontWeight::MEDIUM))
-            .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
-            .on_click(move |_: &ClickEvent, _, cx| {
+        let button = crate::controls::fade_fill_inked(
+            div()
+                .id(id)
+                .flex_none()
+                .px(px(S1))
+                .py(px(1.0))
+                .shaped(Form::Chip)
+                .cursor_pointer()
+                .text_color(match way {
+                    GoalWay::Resume => theme.text,
+                    GoalWay::Pause => dim,
+                    GoalWay::Clear => theme.text_faint,
+                })
+                .when(way == GoalWay::Resume, |this| this.font_weight(FontWeight::MEDIUM)),
+            theme.pill_hover,
+            theme.text,
+        )
+        .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.goal_op(op, None, cx)).ok();
             })
             .child(label);
@@ -2166,16 +2179,12 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
     // `Edit` stands before the buttons of a goal that can be written again: the field takes its objective and a banner says that it is being changed (`edit_session.rs`).
     let edit = words.editable.then(|| {
         let view = view.clone();
-        let button = div()
-            .id("chat-goal-edit-btn")
-            .flex_none()
-            .px(px(S1))
-            .py(px(1.0))
-            .shaped(Form::Chip)
-            .cursor_pointer()
-            .text_color(dim)
-            .hover(|style| style.bg(theme.pill_hover).text_color(theme.text))
-            .on_click(move |_: &ClickEvent, window, cx| {
+        let button = crate::controls::fade_fill_inked(
+            div().id("chat-goal-edit-btn").flex_none().px(px(S1)).py(px(1.0)).shaped(Form::Chip).cursor_pointer().text_color(dim),
+            theme.pill_hover,
+            theme.text,
+        )
+        .on_click(move |_: &ClickEvent, window, cx| {
                 view.update(cx, |this, cx| this.begin_goal_edit(window, cx)).ok();
             })
             .child(tr!("Edit"));

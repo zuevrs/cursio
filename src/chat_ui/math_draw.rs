@@ -307,7 +307,9 @@ fn tex_button(id: usize, source: bool, theme: Theme, view: &WeakEntity<ChatView>
             .text_color(if source { theme.text } else { theme.text_faint })
             .when(source, |this| this.bg(theme.pill_active))
             .cursor_pointer()
-            .hover(|style| style.bg(theme.pill_hover))
+            // The pill that is lit already takes the plain fill, as it did: an eased fill laid over its own would come to a third colour. The other one eases.
+            .when(source, |this| this.hover(|style| style.bg(theme.pill_hover)))
+            .when(!source, |this| crate::controls::fade_fill(this, theme.pill_hover))
             .tooltip(widgets::tip_with(tr!("TeX").to_string(), if source { tr!("The formula as it is typeset") } else { tr!("What was written") }.to_string(), theme))
             .on_click(move |_: &ClickEvent, _, cx| {
                 view.update(cx, |this, cx| this.show_math_source(id, !source, cx)).ok();

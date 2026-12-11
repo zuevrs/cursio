@@ -246,6 +246,23 @@ where
     laid_with(el, lit, true, plain)
 }
 
+/// `fade_hover_with` for the commonest thing there is, a chip or a button that takes ONE fill under the pointer (`hover(|style| style.bg(fill))`): the fill comes and goes where motion is wanted,
+/// and is the plain hover fill where it is not. Say it after `shaped` or `rounded` and before the children are added.
+pub fn fade_fill<E>(el: E, fill: Hsla) -> E
+where
+    E: Styled + ParentElement + StatefulInteractiveElement,
+{
+    fade_hover_with(el, fill, move |el| el.hover(move |style| style.bg(fill)))
+}
+
+/// `fade_fill` for a button whose words also come to `ink` under the pointer: the ink changes at once (it is no fill), and the fill is the one that eases.
+pub fn fade_fill_inked<E>(el: E, fill: Hsla, ink: Hsla) -> E
+where
+    E: Styled + ParentElement + StatefulInteractiveElement,
+{
+    fade_hover_with(el.hover(move |style| style.text_color(ink)), fill, move |el| el.hover(move |style| style.bg(fill).text_color(ink)))
+}
+
 fn laid_with<E>(el: E, lit: Hsla, press: bool, plain: impl FnOnce(E) -> E) -> E
 where
     E: Styled + ParentElement,

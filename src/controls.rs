@@ -2324,7 +2324,7 @@ pub use dropdown::DropdownFramed;
 mod segment_glide;
 // The fill of what is pointed at, eased in and out over the pointer's coming and going (`Surface::eased_hover_tone`).
 mod hover_fade;
-pub use hover_fade::{LitNow, cover_plate, cover_veil, fade_hover, fade_hover_telling, fade_hover_with, fade_hover_with_press};
+pub use hover_fade::{LitNow, cover_plate, cover_veil, fade_fill, fade_fill_inked, fade_hover, fade_hover_telling, fade_hover_with, fade_hover_with_press};
 // The line between two groups of a menu of the library, and the row that says where it stands so that the line can be drawn (`PopupCorner`).
 mod menu_rules;
 pub use menu_rules::{MOST_IN_A_GROUP, balanced, grouped, menu_item, menu_rule_line};

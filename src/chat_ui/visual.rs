@@ -727,7 +727,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
                 .font_weight(if chosen { FontWeight::MEDIUM } else { FontWeight::NORMAL })
                 .text_color(if chosen { theme.text } else if enabled { dim } else { theme.text_faint })
                 .when(chosen, |this| this.bg(theme.pill_active))
-                .when(enabled && !chosen, |this| this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
+                .when(enabled && !chosen, |this| crate::controls::fade_fill(this.cursor_pointer(), theme.pill_hover))
                 .tooltip(widgets::tip_with(label.to_string(), tip, theme))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     if enabled {
@@ -754,19 +754,21 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
     let save = {
         let view = view.clone();
         named(
-            div()
-                .id(("visual-save", id))
-                .flex_none()
-                .h(px(PILL - 6.0))
-                .px(px(S2))
-                .flex()
-                .items_center()
-                .shaped(Form::Chip)
-                .text_size(px(THREAD_META))
-                .text_color(dim)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .tooltip(widgets::tip_with(tr!("Save").to_string(), tr_f!("Keep {save_name} as a file", save_name = save_name), theme))
+            crate::controls::fade_fill(
+                div()
+                    .id(("visual-save", id))
+                    .flex_none()
+                    .h(px(PILL - 6.0))
+                    .px(px(S2))
+                    .flex()
+                    .items_center()
+                    .shaped(Form::Chip)
+                    .text_size(px(THREAD_META))
+                    .text_color(dim)
+                    .cursor_pointer(),
+                theme.pill_hover,
+            )
+            .tooltip(widgets::tip_with(tr!("Save").to_string(), tr_f!("Keep {save_name} as a file", save_name = save_name), theme))
                 .on_click({
                     let (name, bytes) = (save_name.clone(), save_bytes.clone());
                     move |_: &ClickEvent, _, cx| {
@@ -791,19 +793,21 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         let view = view.clone();
         let words = format!("{title} \u{b7} {}", figure.about);
         named(
-            div()
-                .id(("visual-expand", id))
-                .flex_none()
-                .h(px(PILL - 6.0))
-                .px(px(S2))
-                .flex()
-                .items_center()
-                .shaped(Form::Chip)
-                .text_size(px(THREAD_META))
-                .text_color(dim)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .tooltip(widgets::tip_with(tr!("Expand").to_string(), tr!("Open the diagram in the viewer").to_string(), theme))
+            crate::controls::fade_fill(
+                div()
+                    .id(("visual-expand", id))
+                    .flex_none()
+                    .h(px(PILL - 6.0))
+                    .px(px(S2))
+                    .flex()
+                    .items_center()
+                    .shaped(Form::Chip)
+                    .text_size(px(THREAD_META))
+                    .text_color(dim)
+                    .cursor_pointer(),
+                theme.pill_hover,
+            )
+            .tooltip(widgets::tip_with(tr!("Expand").to_string(), tr!("Open the diagram in the viewer").to_string(), theme))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     let (figure, words) = (figure.clone(), words.clone());
                     view.update(cx, |this, cx| this.expand_diagram(figure, words, cx)).ok();
@@ -938,17 +942,19 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
         let key = format!("visual-{id}-more-{}", steps + 1);
         let words = tr_n!(left.min(ROWS_STEP), "Show {n} more row", "Show {n} more rows");
         named(
-            div()
-                .id(("visual-more", id))
-                .flex_none()
-                .px(px(S2))
-                .py(px(S1))
-                .shaped(Form::Chip)
-                .cursor_pointer()
-                // accent: press — the word button under a picture
-                .text_color(legible(theme.accent, theme))
-                .hover(|style| style.bg(theme.pill_hover))
-                .child(SharedString::from(words))
+            crate::controls::fade_fill(
+                div()
+                    .id(("visual-more", id))
+                    .flex_none()
+                    .px(px(S2))
+                    .py(px(S1))
+                    .shaped(Form::Chip)
+                    .cursor_pointer()
+                    // accent: press — the word button under a picture
+                    .text_color(legible(theme.accent, theme)),
+                theme.pill_hover,
+            )
+            .child(SharedString::from(words))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     let key = key.clone();
                     toggle.update(cx, |this, cx| this.toggle(&key, row_of, cx)).ok();
@@ -959,16 +965,18 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
     let fewer = (steps > 0).then(|| {
         let toggle = view.clone();
         named(
-            div()
-                .id(("visual-less", id))
-                .flex_none()
-                .px(px(S2))
-                .py(px(S1))
-                .shaped(Form::Chip)
-                .cursor_pointer()
-                .text_color(dim)
-                .hover(|style| style.bg(theme.pill_hover))
-                .child(tr!("Show fewer rows"))
+            crate::controls::fade_fill(
+                div()
+                    .id(("visual-less", id))
+                    .flex_none()
+                    .px(px(S2))
+                    .py(px(S1))
+                    .shaped(Form::Chip)
+                    .cursor_pointer()
+                    .text_color(dim),
+                theme.pill_hover,
+            )
+            .child(tr!("Show fewer rows"))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     toggle
                         .update(cx, |this, cx| {

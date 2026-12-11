@@ -1902,17 +1902,19 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     let more = (left > 0).then(|| {
         let toggle = view.clone();
         let key = format!("code-{id}-{}", steps + 1);
-        let control = div()
-            .id(("code-more", id))
-            .flex_none()
-            .px(px(S2))
-            .py(px(S1))
-            .shaped(Form::Chip)
-            .cursor_pointer()
-            // accent: press — the word button that shows more of a code block
-            .text_color(legible(theme.accent, theme))
-            .hover(|style| style.bg(theme.pill_hover))
-            .child(SharedString::from(code_more_words(left)))
+        let control = crate::controls::fade_fill(
+            div()
+                .id(("code-more", id))
+                .flex_none()
+                .px(px(S2))
+                .py(px(S1))
+                .shaped(Form::Chip)
+                .cursor_pointer()
+                // accent: press — the word button that shows more of a code block
+                .text_color(legible(theme.accent, theme)),
+            theme.pill_hover,
+        )
+        .child(SharedString::from(code_more_words(left)))
             .on_click(move |_: &ClickEvent, _, cx| {
                 let key = key.clone();
                 toggle.update(cx, |this, cx| this.toggle(&key, row, cx)).ok();
@@ -1921,16 +1923,18 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     });
     let fewer = (steps > 0).then(|| {
         let toggle = view.clone();
-        let control = div()
-            .id(("code-less", id))
-            .flex_none()
-            .px(px(S2))
-            .py(px(S1))
-            .shaped(Form::Chip)
-            .cursor_pointer()
-            .text_color(dim)
-            .hover(|style| style.bg(theme.pill_hover))
-            .child(tr!("Show fewer lines"))
+        let control = crate::controls::fade_fill(
+            div()
+                .id(("code-less", id))
+                .flex_none()
+                .px(px(S2))
+                .py(px(S1))
+                .shaped(Form::Chip)
+                .cursor_pointer()
+                .text_color(dim),
+            theme.pill_hover,
+        )
+        .child(tr!("Show fewer lines"))
             .on_click(move |_: &ClickEvent, _, cx| {
                 toggle
                     .update(cx, |this, cx| {
