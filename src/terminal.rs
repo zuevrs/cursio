@@ -25,6 +25,7 @@ use alacritty_terminal::term::{Config, Osc52, Term, TermMode};
 use futures::StreamExt as _;
 use futures::channel::mpsc::unbounded;
 use gpui_kit::{ClipboardItem, Context, EventEmitter, Task};
+use log::info;
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -888,6 +889,10 @@ impl Terminal {
         // read and nothing to draw for it, so it is not told (`TerminalEvent::Title`) and the pane is not asked to be drawn again.
         let titles_only = !events.is_empty() && events.iter().all(|event| matches!(event, Incoming::Pty(PtyEvent::Title(_) | PtyEvent::ResetTitle)));
         let mut title_news = false;
+        // A batch of nothing but what the program of a Thread says of its conversation, all of which `hear_chat` let go of, is no news either: the heartbeat that it tells once a second whatever it does (`Event::Beat`)
+        // and a line that is no event of ours change nothing that the window reads or draws. A Thread at rest hears nothing else, so it was asked to be drawn again, and its state was made again, a second after a
+        // second for each Thread there is: forty Threads were forty tellings a second of a window that was left alone.
+        let mut chat_news = events.is_empty() || events.iter().any(|event| !matches!(event, Incoming::Chat(_)));
         for event in events {
             match event {
                 Incoming::Pty(PtyEvent::Wakeup) => {
@@ -927,7 +932,7 @@ impl Terminal {
                     self.activity.said();
                     cx.emit(TerminalEvent::Notice(notice));
                 }
-                Incoming::Chat(json) => self.hear_chat(&json, cx),
+                Incoming::Chat(json) => chat_news |= self.hear_chat(&json, cx),
                 Incoming::CommandDone(done) => self.command_done(done, cx),
                 Incoming::Pty(PtyEvent::ClipboardStore(_, text)) => {
                     let focused = self.term.lock().is_focused;
@@ -1017,7 +1022,7 @@ impl Terminal {
                 Incoming::Ran(level) => self.hear_ran(level),
             }
         }
-        if !titles_only || title_news {
+        if (!titles_only || title_news) && chat_news {
             cx.notify();
         }
     }
@@ -1035,21 +1040,28 @@ impl Terminal {
     }
 
     /// What `cursio acp` said of its conversation. What a newer program says
-    /// that this does not know is let go of.
-    fn hear_chat(&mut self, json: &str, cx: &mut Context<Self>) {
+    /// that this does not know is let go of. It says whether there is news for the window: false for a line that is no event of ours and for one that the
+    /// hearing lets go of (the heartbeat), which change nothing; true for all else, the first word of a Thread that was here before the window included.
+    fn hear_chat(&mut self, json: &str, cx: &mut Context<Self>) -> bool {
         let Ok(event) = serde_json::from_str::<chat::Event>(json) else {
-            return;
+            return false;
         };
         match self.chat_hearing.hear(&event) {
-            chat::Next::Skip => return,
+            chat::Next::Skip => return false,
             // It was here before this window: it is asked to say all of it again. It has spoken all the same, and if it ends before it answers the pane is no start that
             // did not happen (`thread_not_started`).
             chat::Next::Ask => {
                 self.heard_chat = true;
                 self.write(chat::input_command(&chat::Input::Resend).into_bytes());
-                return;
+                return true;
             }
             chat::Next::Take => {}
+        }
+        // A Thread that rests and is told something that is not its beat is the one whose agent is never let go of for being quiet (`workspace::asleep_watch`): the log says what it was told, by the
+        // kind of the telling and nothing of what it said.
+        if log::log_enabled!(log::Level::Info) && self.chat.as_ref().is_some_and(|log| log.ready && !log.over && log.working.is_none()) && !matches!(event, chat::Event::Beat) {
+            let kind: String = format!("{event:?}").chars().take_while(|ch| ch.is_alphanumeric()).collect();
+            info!("thread of {}: told {kind} while it rested", self.chat.as_ref().map_or("", |log| log.who.as_str()));
         }
         self.heard_chat = true;
         // A title that the agent says is kept with the session, and a new conversation has asked for no title yet.
@@ -1192,6 +1204,7 @@ impl Terminal {
         {
             cx.emit(TerminalEvent::Chat);
         }
+        true
     }
 
     /// Keeps the title that the agent has said with its session, and where the agent has said none for the session that this Thread is of,

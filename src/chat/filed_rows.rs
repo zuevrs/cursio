@@ -154,6 +154,39 @@ type KeyedMemos = Vec<(&'static str, Box<dyn Any + Send + Sync>, Arc<dyn Any + S
 /// How many answers one question keeps under `memo_for`, one for each thing it was asked about: the oldest goes when another comes. The window asks about the few turns that are in sight.
 const KEPT_PER_QUESTION: usize = 12;
 
+/// How many of the latest changes of the rows `first_changed_since` can say the place of. A reader that comes back after more of them is told that any row may have changed.
+pub const EDITS_KEPT: usize = 64;
+
+/// Where the rows stood when a reader that keeps something it made of them (a count, a list of verdicts) last looked (`Rows::mark`). With it the reader asks which rows are
+/// as they were (`Rows::first_changed_since`), and keeps what it made of those, so that what it does for a chunk of an answer is the chunk and not every row of the Thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mark {
+    rows: u64,
+    edits: u64,
+}
+
+/// What the rows remember of how they were changed: which `Rows` they are (every one that is made has a number of its own, so a mark of one is none of another), how many
+/// times they were handed out to be changed, and the first row that each of the latest of those may have changed.
+struct Edits {
+    rows: u64,
+    count: u64,
+    firsts: [usize; EDITS_KEPT],
+}
+
+impl Default for Edits {
+    fn default() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        Edits { rows: NEXT.fetch_add(1, Ordering::Relaxed), count: 0, firsts: [0; EDITS_KEPT] }
+    }
+}
+
+impl Edits {
+    fn record(&mut self, first: usize) {
+        self.firsts[(self.count % EDITS_KEPT as u64) as usize] = first;
+        self.count += 1;
+    }
+}
+
 /// The rows of a Thread: in memory, or in a file with the number of them kept.
 #[derive(Default)]
 pub struct Rows {
@@ -182,6 +215,8 @@ pub struct Rows {
     filed_for: u32,
     /// The list that a write is handed where `live` could not be set, which the code before it rules out: it stands there so that no call of the code can panic, and it is never filled.
     spare: Vec<Item>,
+    /// How the rows were changed, for the readers that keep what they made of them (`mark`, `first_changed_since`).
+    edits: Edits,
 }
 
 /// What is known of the file that holds, or held, the rows.
@@ -215,6 +250,88 @@ impl Rows {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Where the rows stand now, for a reader to keep with what it makes of them. It reads nothing, so it is no read of rows that lie in the file.
+    pub fn mark(&self) -> Mark {
+        Mark { rows: self.edits.rows, edits: self.edits.count }
+    }
+
+    /// The first row that may not be what it was when `since` was marked: every row before it is, and so is what a reader made of those. Where nothing was changed it is
+    /// `usize::MAX`, and where the rows are not the ones that were marked (another Thread's, a Thread that began again) or more was done to them than is remembered (`EDITS_KEPT`)
+    /// it is 0. A row that was added is a change of the place it was put at, so a reader that looked at `len` rows and is told `len` or more has the rows it saw. The rows are handed
+    /// out to be changed by the few calls that say where they change (`push`, `insert`, `last_mut`, `get_mut`, `remove`, `truncate`, `swap`, `pop` and an index); any other way
+    /// of changing them (the whole list, `retain`, an iterator) says 0, so that a reader never keeps what a change that nobody placed may have broken.
+    pub fn first_changed_since(&self, since: Mark) -> usize {
+        let edits = &self.edits;
+        if since.rows != edits.rows || since.edits > edits.count || edits.count - since.edits > EDITS_KEPT as u64 {
+            return 0;
+        }
+        (since.edits..edits.count).map(|at| edits.firsts[(at % EDITS_KEPT as u64) as usize]).min().unwrap_or(usize::MAX)
+    }
+
+    /// The rows, handed out to be changed from row `first` on: nothing before it is touched. What the rows said while they were unchanged is no more true (`memo`, `memo_for`).
+    fn edit(&mut self, first: usize) -> &mut Vec<Item> {
+        if self.live.get().is_none() {
+            // A write to rows that were filed: the file is not true any more, and a Thread that is written to again soon is made to wait longer for the next filing.
+            self.backed_off = if self.filed_for >= FORGIVEN_AFTER { 0 } else { (self.backed_off + 1).min(MOST_BACKED_OFF) };
+            self.filed_for = 0;
+            let rows = self.thaw();
+            let _ = self.live.set(rows);
+            self.kept = Vec::new();
+        }
+        self.touched.store(true, Ordering::Relaxed);
+        self.changed.store(true, Ordering::Relaxed);
+        self.edits.record(first);
+        self.memos.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+        self.keyed.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+        match self.live.get_mut() {
+            Some(rows) => rows,
+            None => &mut self.spare,
+        }
+    }
+
+    /// `Vec::push`: the row that comes is the first that is changed.
+    pub fn push(&mut self, item: Item) {
+        let at = self.len();
+        self.edit(at).push(item);
+    }
+
+    /// `Vec::insert`: the rows before `at` are as they were.
+    pub fn insert(&mut self, at: usize, item: Item) {
+        self.edit(at).insert(at, item);
+    }
+
+    /// `Vec::remove`: the rows before `at` are as they were.
+    pub fn remove(&mut self, at: usize) -> Item {
+        self.edit(at).remove(at)
+    }
+
+    /// `Vec::truncate`: the rows before `len` are as they were.
+    pub fn truncate(&mut self, len: usize) {
+        self.edit(len).truncate(len);
+    }
+
+    /// `slice::swap`: the rows before the first of the two are as they were.
+    pub fn swap(&mut self, one: usize, other: usize) {
+        self.edit(one.min(other)).swap(one, other);
+    }
+
+    /// `Vec::pop`: the rows before the last are as they were.
+    pub fn pop(&mut self) -> Option<Item> {
+        let last = self.len().saturating_sub(1);
+        self.edit(last).pop()
+    }
+
+    /// `slice::last_mut`: only the last row is handed out.
+    pub fn last_mut(&mut self) -> Option<&mut Item> {
+        let last = self.len().saturating_sub(1);
+        self.edit(last).last_mut()
+    }
+
+    /// `slice::get_mut` for one row: the rows before it are as they were.
+    pub fn get_mut(&mut self, at: usize) -> Option<&mut Item> {
+        self.edit(at).get_mut(at)
     }
 
     /// Whether the rows lie in the file now and not in memory.
@@ -501,23 +618,72 @@ impl Deref for Rows {
 }
 
 impl DerefMut for Rows {
+    /// Any way of changing the rows that does not say where it changes them: every row may be what it was not.
     fn deref_mut(&mut self) -> &mut Vec<Item> {
-        if self.live.get().is_none() {
-            // A write to rows that were filed: the file is not true any more, and a Thread that is written to again soon is made to wait longer for the next filing.
-            self.backed_off = if self.filed_for >= FORGIVEN_AFTER { 0 } else { (self.backed_off + 1).min(MOST_BACKED_OFF) };
-            self.filed_for = 0;
-            let rows = self.thaw();
-            let _ = self.live.set(rows);
-            self.kept = Vec::new();
-        }
-        self.touched.store(true, Ordering::Relaxed);
-        self.changed.store(true, Ordering::Relaxed);
-        self.memos.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
-        self.keyed.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
-        match self.live.get_mut() {
-            Some(rows) => rows,
-            None => &mut self.spare,
-        }
+        self.edit(0)
+    }
+}
+
+impl<I: std::slice::SliceIndex<[Item]>> std::ops::Index<I> for Rows {
+    type Output = I::Output;
+
+    fn index(&self, index: I) -> &I::Output {
+        &self.deref()[index]
+    }
+}
+
+/// A way of naming rows by their places that says which is the first of them: what `Rows::index_mut` needs to tell where a change begins.
+pub trait Places: std::slice::SliceIndex<[Item]> {
+    fn first(&self) -> usize;
+}
+
+impl Places for usize {
+    fn first(&self) -> usize {
+        *self
+    }
+}
+
+impl Places for std::ops::Range<usize> {
+    fn first(&self) -> usize {
+        self.start
+    }
+}
+
+impl Places for std::ops::RangeFrom<usize> {
+    fn first(&self) -> usize {
+        self.start
+    }
+}
+
+impl Places for std::ops::RangeInclusive<usize> {
+    fn first(&self) -> usize {
+        *self.start()
+    }
+}
+
+impl Places for std::ops::RangeTo<usize> {
+    fn first(&self) -> usize {
+        0
+    }
+}
+
+impl Places for std::ops::RangeToInclusive<usize> {
+    fn first(&self) -> usize {
+        0
+    }
+}
+
+impl Places for std::ops::RangeFull {
+    fn first(&self) -> usize {
+        0
+    }
+}
+
+impl<I: Places> std::ops::IndexMut<I> for Rows {
+    /// Rows are handed out to be changed from the place that is named: the rows before it are as they were.
+    fn index_mut(&mut self, index: I) -> &mut I::Output {
+        let first = index.first();
+        &mut self.edit(first)[index]
     }
 }
 

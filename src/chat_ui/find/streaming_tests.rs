@@ -160,10 +160,11 @@ fn what_the_thread_leaves_out_is_looked_at_each_pass_and_what_it_hides_is_not_fo
 }
 
 /// A chunk of an answer under a long conversation, with the verdicts kept and not kept: what is asserted is how many items were read, which no machine changes. The time of a chunk is printed
-/// for whoever sets `conversation` to the size of a person's long Thread (4,000 exchanges, twenty thousand rows), which takes long in a test build and is not run with the rest.
+/// for whoever sets `CURSIO_FIND_EXCHANGES` to the size of a person's long Thread (4,000 exchanges, twenty thousand rows), which takes long in a test build and is not run with the rest.
 #[test]
 fn streaming_chunks_read_only_what_changed_under_a_long_conversation() {
-    let mut items = conversation(200);
+    let exchanges = std::env::var("CURSIO_FIND_EXCHANGES").ok().and_then(|exchanges| exchanges.parse().ok()).unwrap_or(200);
+    let mut items = conversation(exchanges);
     items.push(Item::Said("Looking at it.".into()));
     let mut find = Find::default();
     find.open(&items);
@@ -187,4 +188,23 @@ fn streaming_chunks_read_only_what_changed_under_a_long_conversation() {
     println!("FIND at {} items: {kept:?} for a chunk when the verdicts are kept ({reads_kept} reads in 20 chunks), {read_all:?} when every item is read ({reads_all} reads)", items.len());
     assert!(reads_kept <= 2 * 20, "{reads_kept} reads for 20 chunks");
     assert!(reads_all >= 20 * (items.len() - 2), "{reads_all} reads for 20 chunks of {} items", items.len());
+
+    // The same chunks under the find that is told by the rows which of them changed (`Find::refresh_rows`, as the window does it): the signatures that the kept verdicts are held to are made for the rows that changed.
+    let mut rows = crate::chat::Rows::new(items);
+    let mut told = Find::default();
+    told.open(&rows);
+    told.ask(&rows, "merge fold");
+    told.refresh_rows(&rows);
+    let _ = (take_reads(), take_sigs());
+    let began = std::time::Instant::now();
+    for chunk in 0..20 {
+        if let Some(Item::Said(text)) = rows.last_mut() {
+            text.push_str(&format!(" chunk {chunk} of the words that the agent says. "));
+        }
+        told.refresh_rows(&rows);
+    }
+    let (marked, reads_marked, sigs_marked) = (began.elapsed() / 20, take_reads(), take_sigs());
+    println!("FIND at {} items: {marked:?} for a chunk when the rows say what changed ({reads_marked} reads and {sigs_marked} signatures in 20 chunks)", rows.len());
+    assert!(reads_marked <= 2 * 20 && sigs_marked <= 2 * 20, "{reads_marked} reads and {sigs_marked} signatures for 20 chunks");
+    assert_eq!(told.matches, from_scratch(&rows, "merge fold"));
 }

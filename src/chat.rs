@@ -4632,9 +4632,12 @@ mod setting_notes_tests;
 pub(crate) mod filed_rows;
 pub use filed_rows::Rows;
 #[cfg(feature = "gui")]
-pub use filed_rows::remove_home_folder;
+pub use filed_rows::{remove_home_folder, Mark as RowsMark};
 #[cfg(test)]
 mod filed_rows_tests;
+// Where the rows were changed, for the readers that keep what they made of them.
+#[cfg(test)]
+mod filed_rows_marks_tests;
 // What the window's saves ask of the rows is asked before they are filed.
 #[cfg(test)]
 mod filed_rows_asked_tests;

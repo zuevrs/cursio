@@ -115,7 +115,7 @@ fn tool_work(cx: &TestAppContext, exchanges: usize) -> impl FnOnce() -> Pane {
     }
 }
 
-/// The bar of the find stays open while an answer is written: every chunk is told to the find, which looks again over the items. No window is
+/// The bar of the find stays open while an answer is written: every chunk is told to the find, which looks again over the rows of the Thread, as the window does it (`Find::refresh_rows`). No window is
 /// needed for it.
 fn find_work(exchanges: usize) -> impl FnOnce() -> (crate::chat_ui::find::Find, ChatLog) {
     let mut log = ChatLog::default();
@@ -129,11 +129,11 @@ fn find_work(exchanges: usize) -> impl FnOnce() -> (crate::chat_ui::find::Find, 
     let mut rng = Rng::new(75);
     let chunks: Vec<String> = (0..40).map(|at| format!("{} ", input::sentence(&mut rng, at))).collect();
     log.apply(Event::Said { text: "Looking at it.".to_string(), fresh: true });
-    find.refresh(&log.items);
+    find.refresh_rows(&log.items);
     move || {
         for chunk in chunks {
             log.apply(Event::Said { text: chunk, fresh: false });
-            find.refresh(&log.items);
+            find.refresh_rows(&log.items);
         }
         (find, log)
     }

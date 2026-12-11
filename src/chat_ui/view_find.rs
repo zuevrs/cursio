@@ -342,13 +342,13 @@ impl ChatView {
     pub(super) fn find_refresh(&mut self, cx: &mut Context<Self>) {
         let Some(told) = self.terminal.read(cx).chat().map(|log| log.told) else { return };
         if self.find.is_open() && told != self.find_told {
-            self.find_update(false, cx, |find, items| find.refresh(items));
+            self.find_update(false, cx, |find, rows| find.refresh_rows(rows));
         }
     }
 
     /// Changes what the find holds, and shows what that comes to: the rows that were opened for the match that is left are shut, those for
     /// the match that comes are opened and the list goes to it, when `scroll` says that the person asked for it.
-    pub(super) fn find_update(&mut self, scroll: bool, cx: &mut Context<Self>, change: impl FnOnce(&mut find::Find, &[Item])) {
+    pub(super) fn find_update(&mut self, scroll: bool, cx: &mut Context<Self>, change: impl FnOnce(&mut find::Find, &crate::chat::Rows)) {
         let (was, was_asked, was_read) = (self.find.item(), self.find.query().to_string(), self.find.options());
         if let Some(log) = self.terminal.read(cx).chat() {
             // What the rows leave out, the find leaves out, whatever it was told before: a Thread that is made under `Hide calls` or `Show thinking` has a find that was never told, and so has

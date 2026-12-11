@@ -6860,78 +6860,141 @@ fn keep_scrollback_in(server: &Server, state_dir: &std::path::Path, lines: usize
 /// (`checkpoint::prune_shadows`), and the compile cache of the adapters (`adapters::tidy_compile_cache`). What its start did is the first.
 const DISK_TIDY_EVERY: Duration = Duration::from_secs(6 * 3600);
 
+/// What a round of the housekeeping keeps from one round to the next: the settings it read, when it last did what it does now and then, and how long the server has had nothing to keep.
+/// Whoever makes a round holds it (`Housekeeping`): the thread of `start_saving`, or the watch of the panes on its own tick while the rounds are short.
+struct Keeping {
+    server: Arc<Server>,
+    /// The file this server was started from, asked for once: where it was is where it is looked for again (a program that is taken away is no longer at the place the system gave it).
+    program: Option<PathBuf>,
+    lines: usize,
+    taping: bool,
+    loaded: config::Config,
+    asked: Option<Instant>,
+    cleared: bool,
+    tapes_cleared: bool,
+    looked: Instant,
+    log_looked: Instant,
+    disk_tidied: Instant,
+    empty_since: Option<Instant>,
+}
+
+impl Keeping {
+    fn new(server: Arc<Server>) -> Keeping {
+        Keeping {
+            server,
+            program: std::env::current_exe().ok(),
+            lines: scrollsave::DEFAULT_LINES,
+            taping: true,
+            loaded: config::Config::default(),
+            asked: None,
+            cleared: false,
+            tapes_cleared: false,
+            looked: Instant::now(),
+            log_looked: Instant::now(),
+            disk_tidied: Instant::now(),
+            empty_since: None,
+        }
+    }
+
+    /// One round: what the housekeeping does every second. `last_round` is told how long it took, for the watch to give the next one to whoever it costs the process the fewest wakes (`pace::who_takes`).
+    fn round(&mut self, last_round: &AtomicU64) {
+        let began = Instant::now();
+        let server = &self.server;
+        // A server that runs for weeks tidies again and again what grows behind it: the one tidy of its start was all it made, while a snapshot that comes to nothing leaves
+        // its objects at any time, and the programs that an agent runs add to the compile cache. It has a thread of its own for it, for a store of a few hundred megabytes takes
+        // seconds to take away, and the scrollback is saved on this one every second.
+        if self.disk_tidied.elapsed() >= DISK_TIDY_EVERY {
+            self.disk_tidied = Instant::now();
+            let _ = std::thread::Builder::new().name("disk tidy".into()).spawn(|| {
+                let _ = crate::checkpoint::prune_shadows();
+                crate::adapters::tidy_compile_cache();
+            });
+        }
+        // A pane that nobody has looked at for a while lets its old history go; a round comes every second anyway.
+        if self.looked.elapsed() >= light::LOOK_EVERY {
+            self.looked = Instant::now();
+            server.lighten_idle_panes(self.looked, light::light_after());
+        }
+        // The daemon's log is its own standard error: no line of it passes through code of ours, so its size is looked at here, as a start looks at it.
+        if self.log_looked.elapsed() >= daemon_log::LOOK_EVERY {
+            self.log_looked = Instant::now();
+            daemon_log::keep_within(&config::log_path());
+        }
+        // The setting is looked up every ten seconds.
+        if self.asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(10)) {
+            if self.asked.is_none() {
+                let _ = crate::checkpoint::prune_shadows();
+                crate::adapters::tidy_compile_cache();
+            }
+            self.loaded = config::Config::load().0;
+            self.lines = self.loaded.terminal.scrollback_saved;
+            self.taping = self.loaded.terminal.pane_tape;
+            self.asked = Some(Instant::now());
+        }
+        keep_scrollback_in(server, &config::data_dir(), self.lines, &mut self.cleared);
+        tape::keep_tapes_in(server, &config::data_dir(), self.taping, &self.loaded, &mut self.tapes_cleared);
+        // What changed in who started whom since the last second is written, with the disk waited for here and never under a pane.
+        let _ = server.lineage_flush();
+        // So are the lines that the helpers of a Manager gave to the notes of its Project.
+        let _ = server.notes_flush();
+        // The runs that agents work: their helpers are found, a run whose agent is gone is interrupted, the windows are told, the file is written.
+        server.workflow_tick();
+        end_when_idle(server, self.program.as_deref(), &mut self.empty_since);
+        last_round.store(u64::try_from(began.elapsed().as_micros()).unwrap_or(u64::MAX - 1), Ordering::Relaxed);
+    }
+}
+
+/// What the watch of the panes holds to give the housekeeping its rounds (`start_saving`).
+struct Housekeeping {
+    keeping: Arc<Mutex<Keeping>>,
+    thread: SyncSender<()>,
+    /// How long the last round took, in microseconds; `NO_ROUND_YET` before the first.
+    last_round: Arc<AtomicU64>,
+}
+
+/// What `Housekeeping::last_round` holds before any round has been made.
+const NO_ROUND_YET: u64 = u64::MAX;
+
+impl Housekeeping {
+    /// Gives the housekeeping the round that is due. The watch makes it itself, on the tick that it is awake for, while the rounds are short (`pace::who_takes`), so that a server at rest
+    /// wakes no thread for it; the first round and any after a long one go to the thread, which is the one that waits on the disk. A thread that is still at its last round misses this
+    /// one, which nobody waits for.
+    fn hand_over(&self) {
+        let last = self.last_round.load(Ordering::Relaxed);
+        let last = (last != NO_ROUND_YET).then(|| Duration::from_micros(last));
+        if pace::who_takes(last) == pace::Who::Watch
+            && let Ok(mut keeping) = self.keeping.try_lock()
+        {
+            keeping.round(&self.last_round);
+            return;
+        }
+        let _ = self.thread.try_send(());
+    }
+}
+
 /// Keeps the scrollback of each pane on disk while its program is quiet (see `scrollsave`), when the setting
-/// `scrollback_saved` is not 0; when it is, what was kept is taken away. The same thread keeps the tapes of the panes
+/// `scrollback_saved` is not 0; when it is, what was kept is taken away. The same round keeps the tapes of the panes
 /// that an agent is in (`pane_tape`), by the setting `terminal.pane_tape`. Only for the standalone server: one inside a
-/// window is private to it, nothing of it outlives the window, and nothing of it is written. The same thread looks whether the server has anything left to keep and ends it when it has not (`end_when_idle`).
-/// It has no clock: it sleeps until the watch of the panes hands it a round (`pace::Rounds`), so the standing server's one timer is the watch's and nothing here wakes the process on its own. What it
-/// returns is the end of the line that the rounds come by; none for a server that has no such thread.
-fn start_saving(server: &Arc<Server>) -> Option<SyncSender<()>> {
+/// window is private to it, nothing of it outlives the window, and nothing of it is written. The same round looks whether the server has anything left to keep and ends it when it has not (`end_when_idle`).
+/// It has no clock: a round is made when the watch of the panes hands it one (`pace::Rounds`), by the thread that this starts or, while the rounds are short, by the watch itself on its own tick, so the
+/// standing server's one timer is the watch's and nothing here wakes the process on its own. What it returns is what the watch gives the rounds by; none for a server that has no such thread.
+fn start_saving(server: &Arc<Server>) -> Option<Housekeeping> {
     if !server.standalone {
         return None;
     }
-    let server = server.clone();
-    let (rounds, inbox) = mpsc::sync_channel::<()>(1);
-    // The file this server was started from, asked for once: where it was is where it is looked for again (a program that is taken away is no longer at the place the system gave it).
-    let program = std::env::current_exe().ok();
+    let (thread, inbox) = mpsc::sync_channel::<()>(1);
+    let keeping = Arc::new(Mutex::new(Keeping::new(server.clone())));
+    let last_round = Arc::new(AtomicU64::new(NO_ROUND_YET));
+    let (own, own_last) = (keeping.clone(), last_round.clone());
     std::thread::Builder::new()
         .name("housekeeping".into())
         .spawn(move || {
-            let mut lines = scrollsave::DEFAULT_LINES;
-            let mut taping = true;
-            let mut loaded = config::Config::default();
-            let mut asked: Option<Instant> = None;
-            let mut cleared = false;
-            let mut tapes_cleared = false;
-            let mut looked = Instant::now();
-            let mut log_looked = Instant::now();
-            let mut disk_tidied = Instant::now();
-            let mut empty_since: Option<Instant> = None;
             while inbox.recv().is_ok() {
-                // A server that runs for weeks tidies again and again what grows behind it: the one tidy of its start was all it made, while a snapshot that comes to nothing leaves
-                // its objects at any time, and the programs that an agent runs add to the compile cache. It has a thread of its own for it, for a store of a few hundred megabytes takes
-                // seconds to take away, and the scrollback is saved on this one every second.
-                if disk_tidied.elapsed() >= DISK_TIDY_EVERY {
-                    disk_tidied = Instant::now();
-                    let _ = std::thread::Builder::new().name("disk tidy".into()).spawn(|| {
-                        let _ = crate::checkpoint::prune_shadows();
-                        crate::adapters::tidy_compile_cache();
-                    });
-                }
-                // A pane that nobody has looked at for a while lets its old history go; this thread is awake every second anyway.
-                if looked.elapsed() >= light::LOOK_EVERY {
-                    looked = Instant::now();
-                    server.lighten_idle_panes(looked, light::light_after());
-                }
-                // The daemon's log is its own standard error: no line of it passes through code of ours, so its size is looked at here, as a start looks at it.
-                if log_looked.elapsed() >= daemon_log::LOOK_EVERY {
-                    log_looked = Instant::now();
-                    daemon_log::keep_within(&config::log_path());
-                }
-                // The setting is looked up every ten seconds.
-                if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(10)) {
-                    if asked.is_none() {
-                        let _ = crate::checkpoint::prune_shadows();
-                        crate::adapters::tidy_compile_cache();
-                    }
-                    loaded = config::Config::load().0;
-                    lines = loaded.terminal.scrollback_saved;
-                    taping = loaded.terminal.pane_tape;
-                    asked = Some(Instant::now());
-                }
-                keep_scrollback_in(&server, &config::data_dir(), lines, &mut cleared);
-                tape::keep_tapes_in(&server, &config::data_dir(), taping, &loaded, &mut tapes_cleared);
-                // What changed in who started whom since the last second is written, with the disk waited for here and never under a pane.
-                let _ = server.lineage_flush();
-                // So are the lines that the helpers of a Manager gave to the notes of its Project.
-                let _ = server.notes_flush();
-                // The runs that agents work: their helpers are found, a run whose agent is gone is interrupted, the windows are told, the file is written.
-                server.workflow_tick();
-                end_when_idle(&server, program.as_deref(), &mut empty_since);
+                lock(&own).round(&own_last);
             }
         })
-        .ok()
-        .map(|_| rounds)
+        .ok()?;
+    Some(Housekeeping { keeping, thread, last_round })
 }
 
 #[cfg(test)]
@@ -6982,9 +7045,10 @@ struct PortsLook {
 /// Every so often, looks at what is running in each pane and tells the
 /// windows when it changes. The look at the program in front is made at every tick while a pane is not quiet, and at one tick in thirty while every pane is
 /// (`server_pace`): a program that starts in a quiet pane is seen up to twenty-one seconds later.
-/// It also hands the housekeeping thread of the standing server a round (`start_saving`) each time one is due: the sleep of this loop is the one timer that the standing server keeps
-/// for its housekeeping, and the thread that does the rounds is awake only while it does one. A server that has no such thread passes `None`.
-fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<SyncSender<()>>) {
+/// It also gives the housekeeping of the standing server a round (`start_saving`) each time one is due: the sleep of this loop is the one timer that the standing server keeps
+/// for its housekeeping, the round is made on the tick while it is short and by the thread that waits on the disk when it is not, and that thread is awake only while it does one.
+/// A server that has no such thread passes `None`.
+fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<Housekeeping>) {
     let mut pause = 200;
     let mut handing = pace::Rounds::new();
     // What was last found of the foreground of each pane, so that a program is not asked its name again and again.
@@ -7001,9 +7065,9 @@ fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<SyncSender<()>>
         let Some(server) = watching.upgrade() else {
             return;
         };
-        // A round of housekeeping is handed over at most once a second; a thread that is still at its last round misses this one, which nobody waits for.
+        // A round of housekeeping is handed over at most once a second: made here, on this tick, while the rounds are short, and else given to the thread that waits for the disk.
         if handing.due(Instant::now()) && let Some(rounds) = &rounds {
-            let _ = rounds.try_send(());
+            rounds.hand_over();
         }
         // The panes of closed tabs that were kept alive: one whose seconds are over, or whose program has ended, is ended as a close ends it (`server_keep`).
         server.end_kept(Instant::now());
@@ -7200,7 +7264,7 @@ fn start_watching(server: &Arc<Server>) {
 }
 
 /// The watch of the panes that also hands rounds to the housekeeping thread of the standing server (`start_saving`).
-fn start_watching_handing(server: &Arc<Server>, rounds: Option<SyncSender<()>>) {
+fn start_watching_handing(server: &Arc<Server>, rounds: Option<Housekeeping>) {
     let server = Arc::downgrade(server);
     std::thread::Builder::new()
         .name("process watch".into())
@@ -7376,13 +7440,13 @@ fn serve_standalone(server: Arc<Server>, listener: UnixListener, turn: Option<st
     let _turn = turn;
     let _ = server.plugin_host();
     install_shutdown_signals(&server);
-    // The watch of the panes is the one timer of the housekeeping: it hands the thread of `start_saving` a round once a second, and that thread keeps no clock of its own.
+    // The watch of the panes is the one timer of the housekeeping: it makes a round once a second itself while the rounds are short and hands the thread of `start_saving` the others, and that thread keeps no clock of its own.
     let rounds = start_saving(&server);
     start_watching_handing(&server, rounds);
     // The schedules of the config are kept by this server: it is the one that runs when no window is open.
     crate::scheduler::standing();
 
-    // Ends itself once nothing is left to keep: the housekeeping thread looks at each round of it (`end_when_idle`).
+    // Ends itself once nothing is left to keep: each round of the housekeeping looks (`end_when_idle`).
 
     let ended = serve_connections(
         listener.incoming(),

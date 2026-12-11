@@ -246,3 +246,20 @@ fn an_answer_that_is_first_cut_into_rows_goes_up_over_a_move(cx: &mut TestAppCon
         vec![("a burst of twelve paragraphs", vec![said(&format!("\n\n{}", paragraphs(12)), false)], 60)],
     );
 }
+
+#[gpui_kit::test]
+fn the_work_of_a_turn_that_ends_folds_into_its_line_over_a_move(cx: &mut TestAppContext) {
+    // The fold of what the turn did (two calls, a command and the words) into the one line that stays when the turn is over: the window's clock is the one that the test moves, and what is read is
+    // how far the end of the list went in each frame, from the end of the turn to a second after it.
+    walk(
+        cx,
+        vec![
+            (vec![began("c1", "Read src/loader.rs", "read")], 3),
+            (vec![ended("c1", "Read src/loader.rs", 6)], 3),
+            (vec![began("c2", "Run cargo test", "execute")], 3),
+            (vec![ended("c2", "Run cargo test", 12)], 3),
+            (vec![said("The loader reads the whole file at once.", true)], 30),
+        ],
+        vec![("the turn ends after two calls and an answer", vec![done()], 70)],
+    );
+}

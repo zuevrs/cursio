@@ -497,3 +497,22 @@ fn a_pane_that_is_closed_takes_its_watch_with_it_though_no_look_of_the_timer_has
     assert_eq!(slept_for(cx, &workspace, 92), None, "what put it to sleep is nobody's once the pane is gone");
     crate::notify::pretend_active(None);
 }
+
+#[gpui_kit::test]
+fn the_look_writes_down_what_it_found_for_a_thread_where_that_changes_and_not_at_each_look(cx: &mut TestAppContext) {
+    use crate::workspace::asleep::{Verdict, Why};
+    crate::notify::pretend_active(Some(false));
+    let (_guard, handle, workspace) = thread_window(cx, &[91]);
+    hear(cx, &workspace, 91, &a_thread(91));
+    let noted = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).idle.noted(91));
+    assert_eq!(noted(cx), None, "nothing was looked at yet");
+    due(cx, handle, &workspace);
+    assert_eq!(noted(cx), Some(Verdict::Stay(Why::NotQuietYet)), "the first look finds a Thread that has not been quiet yet");
+    minutes(5);
+    due(cx, handle, &workspace);
+    assert_eq!(noted(cx), Some(Verdict::Stay(Why::NotQuietYet)), "the same finding is not written again");
+    minutes(27);
+    due(cx, handle, &workspace);
+    assert_eq!(noted(cx), Some(Verdict::Sleep), "a Thread that was quiet for as long as Settings says is found to go");
+    crate::notify::pretend_active(None);
+}

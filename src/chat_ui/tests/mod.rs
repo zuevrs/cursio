@@ -348,3 +348,5 @@ mod line_ends_only;
 mod helper_quiet;
 // An install of its own that has brought nothing for a minute says so on the card of a first Thread, after the line it had.
 mod start_idle;
+// What a Thread of a day makes again for each piece of the turn that goes on: the pills over the field and the summary that each frame reads are kept for the rows before the turn while nothing changed among them.
+mod long_thread_summaries;

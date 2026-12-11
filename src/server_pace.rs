@@ -121,3 +121,25 @@ impl Rounds {
         due
     }
 }
+
+/// How long a round of the housekeeping may take for the next one to be made by the watch of the panes itself, on the tick that it is awake for, and not handed to the housekeeping thread. A round at rest looks at the
+/// panes and finds nothing to write, which takes a fraction of a millisecond even with hundreds of panes, and a thread that is woken for that is one more wake of the process for each round (0.7 a second at the tick of `TICK_MS`).
+pub(super) const SHORT_ROUND: Duration = Duration::from_millis(5);
+
+/// Who makes the round that is due.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Who {
+    /// The watch of the panes, on its own tick.
+    Watch,
+    /// The housekeeping thread, woken for it: the one that waits on the disk.
+    Thread,
+}
+
+/// Who makes the round that is due, by how long the last one took (none before the first). The first round tidies what the start of the server left, and a round that took longer than `SHORT_ROUND` had something to
+/// write: the next is the thread's, so that the watch is not held up by a disk twice in a row, and it is the watch's again as soon as a round was short.
+pub(super) fn who_takes(last: Option<Duration>) -> Who {
+    match last {
+        Some(took) if took <= SHORT_ROUND => Who::Watch,
+        _ => Who::Thread,
+    }
+}

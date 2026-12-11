@@ -5,6 +5,7 @@
 //! function with a test; what is drawn is thin. They live here so that `chat_ui.rs`, which is long enough, only names them.
 
 use super::*;
+use crate::chat::{Rows, RowsMark};
 use crate::design::{self, Tone};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::{Pixels, Point, anchored, deferred, point};
@@ -20,6 +21,8 @@ pub(super) use tray::ring_ink;
 thread_local! {
     /// How many times a bare name was taken out of a path by `dirs_shown`, for a test to count: the work is not done once for each pair of files.
     pub(super) static BARE_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many turns the pills counted the changes of (`Pills::walk`), for a test to count: a turn that has ended is counted once, however many rows come after it.
+    pub(super) static TURNS_COUNTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 /// What stands before the bare name of each changed file: nothing, unless another changed file has the same name, and then its folder,
@@ -1138,7 +1141,8 @@ impl ChatView {
 
 /// What the conversation changed in all: how many files (one that was changed in more than one turn counts once), the lines that went in
 /// and the lines that came out. Only the turns that have ended count: the card of a turn is not there before. The agent's own files are not
-/// counted (`turn_counts`), and `cwd` is the folder of the Thread.
+/// counted (`turn_counts`), and `cwd` is the folder of the Thread. The pills fold the turns in one by one as they end (`Pills::walk`); this walks all of them, and the tests hold the one to the other.
+#[cfg(test)]
 pub(super) fn session_changes(items: &[Item], cwd: &str) -> (usize, usize, usize) {
     let mut files: HashSet<&str> = HashSet::new();
     let (mut added, mut removed) = (0, 0);
@@ -1175,6 +1179,7 @@ pub(super) fn session_paths(items: &[Item], cwd: &str) -> Vec<String> {
 
 /// The footer of the last turn that changed files, which is the item whose row has the card of the changes (`edits_card`): what the offer
 /// to commit over the field stands in for.
+#[cfg(test)]
 pub(super) fn last_changes_card(items: &[Item], cwd: &str) -> Option<usize> {
     (0..items.len()).rev().find(|at| matches!(items[*at], Item::Footer { .. }) && turn_touches_files(items, *at, cwd))
 }
@@ -1189,6 +1194,8 @@ pub(super) struct Pills {
     /// The item whose row has the card of the last changes, looked at when `changes` was.
     card: Option<usize>,
     asked: Option<(usize, usize, usize)>,
+    /// What the turns that ended came to, folded in as far as they were looked at (`due`).
+    walked: Walked,
     /// What the chain in the bar's foot asks the window, and where it was drawn (`branch_chip`).
     pub(super) branch: super::branch_chip::BranchHold,
     /// What the line that offers the next step of git asks the window (`git_bar`), and the files it asks about, looked at when `changes` was.
@@ -1199,6 +1206,23 @@ pub(super) struct Pills {
     /// Which card of the row of chips is open over it (`foot_row`), and where the row was drawn (a press on the row is the chips' own, and does not
     /// shut the card as a press outside it does).
     pub(super) foot: super::foot_chips::FootHold,
+}
+
+/// The turns that ended and what they changed, folded in one footer after the other (`Pills::due`): a turn is final once its footer is there, so the footers before `to` are not
+/// walked again while the rows before them are the ones they were made of (`Rows::first_changed_since`), and a Thread of a day that grows by a row is not read from its first row
+/// for each of them.
+#[derive(Default)]
+struct Walked {
+    /// The rows it was made of, and the folder it was made for.
+    mark: Option<RowsMark>,
+    cwd: String,
+    /// The rows before it were all looked at: each footer among them is folded in.
+    to: usize,
+    /// The files that were changed (the list in the order of their first change is `Pills::paths`), and the lines that went in and came out.
+    known: HashSet<String>,
+    added: usize,
+    removed: usize,
+    card: Option<usize>,
 }
 
 /// What stands over the field once the agent has ended, as the pieces that the row of chips takes (`ChatView::pills_above`): for each, the words that the
@@ -1227,15 +1251,59 @@ impl Acts {
 }
 
 impl Pills {
-    /// The changes to offer to commit: none where there are none, or where they are those that a commit was asked for.
+    /// The changes to offer to commit: none where there are none, or where they are those that a commit was asked for. Every turn is walked from the first row: the rows of a Thread go through
+    /// `due_in`, and this is what that is held to.
+    #[cfg(test)]
     pub(super) fn due(&mut self, items: &[Item], cwd: &str) -> Option<(usize, usize, usize)> {
+        self.due_after(items, cwd, 0, None)
+    }
+
+    /// `due` for the rows of a Thread: the turns that ended before the first row that was changed since the last look are not walked again (`Walked`).
+    pub(super) fn due_in(&mut self, rows: &Rows, cwd: &str) -> Option<(usize, usize, usize)> {
+        let unchanged = self.walked.mark.map_or(0, |mark| rows.first_changed_since(mark));
+        self.due_after(rows, cwd, unchanged, Some(rows.mark()))
+    }
+
+    /// The rows before `unchanged` are as they were when the last walk was made.
+    fn due_after(&mut self, items: &[Item], cwd: &str, unchanged: usize, mark: Option<RowsMark>) -> Option<(usize, usize, usize)> {
         if self.seen != Some(items.len()) {
             self.seen = Some(items.len());
-            self.changes = session_changes(items, cwd);
-            self.card = last_changes_card(items, cwd);
-            self.paths = session_paths(items, cwd);
+            self.walk(items, cwd, unchanged);
+            self.walked.mark = mark;
         }
         (self.changes.0 > 0 && self.asked != Some(self.changes)).then_some(self.changes)
+    }
+
+    /// Folds in the turns whose footers are not folded yet: what `session_changes`, `last_changes_card` and `session_paths` say of all the rows, said of the new ones and put to what
+    /// the others came to.
+    fn walk(&mut self, items: &[Item], cwd: &str, unchanged: usize) {
+        let walked = &mut self.walked;
+        if walked.cwd != cwd || walked.to > unchanged.min(items.len()) {
+            *walked = Walked { cwd: cwd.to_string(), ..Walked::default() };
+            self.paths.clear();
+        }
+        for at in walked.to..items.len() {
+            if !matches!(items[at], Item::Footer { .. }) {
+                continue;
+            }
+            #[cfg(test)]
+            TURNS_COUNTED.with(|turns| turns.set(turns.get() + 1));
+            let counts = turn_counts(items, at, cwd);
+            if !counts.is_empty() {
+                walked.card = Some(at);
+            }
+            for (path, more, less) in counts {
+                if !walked.known.contains(path) {
+                    walked.known.insert(path.to_string());
+                    self.paths.push(path.to_string());
+                }
+                walked.added += more;
+                walked.removed += less;
+            }
+            walked.to = at + 1;
+        }
+        self.changes = (walked.known.len(), walked.added, walked.removed);
+        self.card = walked.card;
     }
 
     /// The item whose row has the card of the changes that `due` is about, as it was looked at.
@@ -1517,7 +1585,7 @@ impl ChatView {
                 // The rows are read for it once and again only after they change: this is asked in every frame, and in a Thread of many rows that is every word of text in it.
                 log.items.memo("localhost_url", session_localhost_url)
             };
-            let due = self.pills.due(&log.items, &govern::folder_of(&log.cwd));
+            let due = self.pills.due_in(&log.items, &govern::folder_of(&log.cwd));
             (due, self.pills.card(), localhost)
         }) else {
             return Acts::default();

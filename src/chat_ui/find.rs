@@ -3,7 +3,7 @@
 //! holds a `Find`, asks it, and shows what it says, so that all of it is tested by calling it.
 
 use crate::acp::Detail;
-use crate::chat::Item;
+use crate::chat::{Item, Rows, RowsMark};
 use crate::chat_msgs;
 use crate::find_kit::{Matcher, Options, Switch};
 use super::code_blocks::{Site, answer_sites};
@@ -116,6 +116,12 @@ pub struct Find {
     /// What each item said at the last pass that read them all, by their place among the items: for the words, the switches and the other facts that pass was made under, and for no others (they are let go of
     /// where those change). Empty after a pass that narrowed from the matches of shorter words, which did not read them all.
     verdicts: Vec<Verdict>,
+    /// The rows that `verdicts` were made of, when a pass over the rows of a Thread made them (`refresh_rows`): the verdicts of the rows before the first one that was changed since are the ones
+    /// that those rows would say now, and are not asked for again by reading the row. None where the pass did not say which rows it was made of.
+    verdicts_of: Option<RowsMark>,
+    /// What the pass that goes on knows of its rows: the rows that it is made over and how many of the first ones are as the verdicts saw them (`refresh_rows`). Both are only for the length of that pass.
+    pass_rows: Option<RowsMark>,
+    pass_held: usize,
 }
 
 impl Find {
@@ -260,6 +266,7 @@ impl Find {
         self.said_site_bytes = 0;
         self.last_needle.clear();
         self.verdicts = Vec::new();
+        self.verdicts_of = None;
         self.last_items_len = 0;
         self.last_first_sig = None;
         self.last_tail_sig = None;
@@ -269,6 +276,7 @@ impl Find {
     fn forget_passes(&mut self) {
         self.last_needle.clear();
         self.verdicts.clear();
+        self.verdicts_of = None;
     }
 
     /// What is looked for is another. The match that was looked at stays the one that is looked at while it still says the words, so that
@@ -277,6 +285,7 @@ impl Find {
         self.query = query.to_string();
         self.matcher = Matcher::new(&self.query, self.options);
         self.verdicts.clear();
+        self.verdicts_of = None;
         self.look(items);
     }
 
@@ -285,11 +294,27 @@ impl Find {
     /// and a pass that trusted its matches would keep the old verdict of that item (a word in the output that came late was never found). Each item is looked at again, and read again where it is
     /// not what it was: its signature is another (`item_sig`), or it is one whose verdict stands on the items round it (a question, `Verdict`). So a chunk of an answer that is being said costs the
     /// reading of that answer and a look at the others, and not the reading of a conversation of twenty thousand rows (b6031: a hundred milliseconds for each chunk).
+    #[cfg(test)]
     pub fn refresh(&mut self, items: &[Item]) {
         if self.open {
             self.last_needle.clear();
             self.look(items);
         }
+    }
+
+    /// `refresh` for the rows of a Thread: they say which of them were changed since the last pass over them (`Rows::first_changed_since`), so the ones before the first change are not read again
+    /// to see that they are what they were. An answer that is written chunk by chunk in a Thread of a day changes its own row and the rows that come after it, and the find that stays open looks
+    /// at those, where it looked at the signature of every row of the Thread for each chunk.
+    pub fn refresh_rows(&mut self, rows: &Rows) {
+        if !self.open {
+            return;
+        }
+        self.last_needle.clear();
+        self.pass_held = self.verdicts_of.map_or(0, |of| rows.first_changed_since(of));
+        self.pass_rows = Some(rows.mark());
+        self.look(rows);
+        self.pass_rows = None;
+        self.pass_held = 0;
     }
 
     fn look(&mut self, items: &[Item]) {
@@ -361,6 +386,7 @@ impl Find {
             self.counts = counts;
             // This pass did not read every item: what it knows of the others is only that they did not say the shorter words.
             self.verdicts.clear();
+            self.verdicts_of = None;
         } else {
             let before = std::mem::take(&mut self.verdicts);
             let mut verdicts = Vec::with_capacity(items.len());
@@ -377,6 +403,7 @@ impl Find {
             self.matches = next;
             self.counts = counts;
             self.verdicts = verdicts;
+            self.verdicts_of = self.pass_rows;
         }
         self.last_needle = needle;
         self.last_options = self.options;
@@ -426,6 +453,14 @@ impl Find {
     fn read(&mut self, at: usize, item: &Item, items: &[Item], pairs: &super::govern::PermissionPairs, matcher: &Matcher, before: Option<&Verdict>) -> Verdict {
         if self.leaves_out(at, item, items, pairs) {
             return Verdict { sig: LEFT_OUT, says: false, places: Places::NONE };
+        }
+        // A row before the first that was changed is what the verdict saw: it has no signature to be looked at again (an item that was left out then has none, and is read).
+        if let Some(before) = before
+            && at < self.pass_held
+            && before.sig != LEFT_OUT
+            && !matches!(item, Item::Ask(_))
+        {
+            return *before;
         }
         let sig = item_sig(item);
         match before {
@@ -744,6 +779,8 @@ fn sample(hasher: &mut DefaultHasher, text: &str) {
 /// length of what was said, as the hash of all of it (`quick_item_sig`) does, and the words that an item gains while it is said or told again change it. A call is known by its first and last lines
 /// of what it printed and by how many it printed. The verdict of a question is never kept (`Find::read`), so what it is known by is only its kind.
 fn item_sig(item: &Item) -> u64 {
+    #[cfg(test)]
+    SIGS.with(|sigs| sigs.set(sigs.get() + 1));
     let mut hasher = DefaultHasher::new();
     match item {
         Item::User { text, queued, files } => {
@@ -960,6 +997,14 @@ thread_local! {
     static PLAIN_OF_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     /// How many items were read in full (`Find::content_says`) since the last `take_reads`.
     static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many items were given a signature (`item_sig`) since the last `take_sigs`.
+    static SIGS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many signatures were made since it was last asked.
+#[cfg(test)]
+pub(super) fn take_sigs() -> usize {
+    SIGS.with(|sigs| sigs.replace(0))
 }
 
 /// How many items were read in full since it was last asked.
@@ -1255,6 +1300,8 @@ mod plan_walk_tests;
 mod stale_tests;
 #[cfg(test)]
 mod streaming_tests;
+#[cfg(test)]
+mod rows_marks_tests;
 #[cfg(test)]
 mod shapes_tests;
 #[cfg(test)]

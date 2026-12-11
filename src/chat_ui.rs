@@ -1871,6 +1871,13 @@ pub(super) struct RenderSummary {
     pub open_ask: Option<(usize, chat::Ask)>,
     prefix_cut: usize,
     prefix_localhost_url: Option<(String, String)>,
+    /// The rows it was made of (`Rows::mark`): what was made of the rows before the turn is kept only while they are the ones it was made of.
+    mark: Option<chat::RowsMark>,
+    /// Whether the helpers at work were counted (they are, while the agent works): a summary made at rest has not counted the calls of the turns before, and a count of the turn alone is not
+    /// the count of the Thread.
+    counted_running: bool,
+    /// Whether the turn that goes on had calls when this was made (or was not looked at): what the field offers of the calls is made again while it has.
+    tail_calls: bool,
 }
 
 impl RenderSummary {
@@ -1902,16 +1909,24 @@ impl RenderSummary {
             open_ask,
             prefix_cut: 0,
             prefix_localhost_url: None,
+            mark: Some(log.items.mark()),
+            counted_running: log.working.is_some(),
+            tail_calls: true,
         }
     }
 
+    /// What a Thread that grows by a piece of the turn that goes on makes of it: the rows before the turn are as they were (the summary is made over only what came after them) as
+    /// long as nothing was changed among them (`Rows::first_changed_since`), and the turn is words, thoughts and calls with none of the cards that its end or a question adds.
     fn compute_from(log: &chat::ChatLog, tree: &chat_tools::Tree, turn_cut: usize, prev: &Self) -> Self {
         if turn_cut == 0 || prev.len < turn_cut || log.items.len() < turn_cut {
             return Self::compute(log, tree);
         }
+        if !prev.mark.is_some_and(|mark| log.items.first_changed_since(mark) >= turn_cut) {
+            return Self::compute(log, tree);
+        }
         let tail = &log.items[turn_cut..];
-        let simple_tail = tail.iter().all(|item| matches!(item, Item::User { queued: false, .. } | Item::Said(_) | Item::Thought(_)));
-        if !simple_tail || !prev.queued_rows.is_empty() || prev.open_ask.is_some() || prev.running_subagents > 0 {
+        let simple_tail = tail.iter().all(|item| matches!(item, Item::User { queued: false, .. } | Item::Said(_) | Item::Thought(_) | Item::Tool(_)));
+        if !simple_tail || !prev.queued_rows.is_empty() || prev.open_ask.is_some() || prev.running_subagents > 0 || prev.counted_running != log.working.is_some() {
             return Self::compute(log, tree);
         }
         let (prefix_localhost_url, last_footer, last_plan) = if prev.prefix_cut == turn_cut {
@@ -1925,18 +1940,23 @@ impl RenderSummary {
             )
         };
         let localhost_url = cursor::session_localhost_url(tail).or_else(|| prefix_localhost_url.clone());
+        // A call of the turn can name a file, or end badly, and so changes what the field offers; words and thoughts do not.
+        let has_calls = tail.iter().any(|item| matches!(item, Item::Tool(_)));
         Self {
             told: log.told,
             len: log.items.len(),
             last_footer,
             last_plan,
-            running_subagents: 0,
+            running_subagents: if log.working.is_some() { tree.running_from(&log.items, turn_cut) } else { 0 },
             localhost_url,
-            derived_suggestions: prev.derived_suggestions.clone(),
+            derived_suggestions: if has_calls || prev.tail_calls { derive_suggestions(log) } else { prev.derived_suggestions.clone() },
             queued_rows: Vec::new(),
             open_ask: None,
             prefix_cut: turn_cut,
             prefix_localhost_url,
+            mark: Some(log.items.mark()),
+            counted_running: log.working.is_some(),
+            tail_calls: has_calls,
         }
     }
 }

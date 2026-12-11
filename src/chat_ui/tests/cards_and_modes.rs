@@ -628,14 +628,18 @@ Final paragraph";
         }
         assert_eq!(previous.localhost_url.as_ref().map(|(_, label)| label.as_str()), Some("127.0.0.1:4000"), "the newest page named wins");
 
-        // A turn that has a call in it is not a simple one: the summary is made whole again, with the call in it.
+        // MENDED to the new fact (rule 8, a deliberate change): a turn that has a call in it is a simple one too. It used to be made whole again, and a Thread of a day read every row of itself for
+        // each call that the agent told (`prefix_cut` was 0 here); now the prefix is kept, and what a call can change (the command that failed, the helpers at work, the address a call prints)
+        // is made again over the turn.
         log.items.push(tool("t2", "Run the tests", "execute", ToolState::Failed));
         log.told += 1;
         let tree = chat_tools::Tree::of(&log.items);
         let after_call = RenderSummary::compute_from(&log, &tree, 4, &previous);
         let whole = RenderSummary::compute(&log, &tree);
         assert_eq!(after_call.derived_suggestions, whole.derived_suggestions);
-        assert_eq!(after_call.prefix_cut, 0, "a whole pass keeps no prefix");
+        assert_eq!(after_call.running_subagents, whole.running_subagents);
+        assert_eq!(after_call.localhost_url, whole.localhost_url);
+        assert_eq!(after_call.prefix_cut, 4, "the prefix of the turn is the one that was kept");
     }
 
     #[test]

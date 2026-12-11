@@ -1179,21 +1179,15 @@ impl Render for States {
         forget_named("chat-state-");
         forget_named("chat-ended-install");
         let state = self.state(cx);
-        let (who, cwd, loaded, total) = {
+        let (who, cwd) = {
             let terminal = self.terminal.read(cx);
-            let (who, cwd, loaded, total) = terminal
-                .chat()
-                .map(|log| {
-                    let (loaded, total) = loading_counts(log);
-                    (log.who.trim().to_string(), log.cwd.clone(), loaded, total)
-                })
-                .unwrap_or_default();
+            let (who, cwd) = terminal.chat().map(|log| (log.who.trim().to_string(), log.cwd.clone())).unwrap_or_default();
             let who = if who.is_empty() {
                 terminal.chat_command().and_then(who_of_command).unwrap_or_default()
             } else {
                 who
             };
-            (who, cwd, loaded, total)
+            (who, cwd)
         };
         let fresh = self.fresh(cx);
         let (finding, why) = {
@@ -1218,7 +1212,11 @@ impl Render for States {
             // shows nothing at all (Orca's spinner waits 250 ms, Synara's 150, Zeron's 300). A session that another program holds is a problem from the first
             // moment and has its card at once (`waiting: Some`).
             State::Loading { waiting: None } if self.loading_is_young(cx) => div().into_any_element(),
-            State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total, cx),
+            // The count of the rows that came is made only for the card that shows it: a Thread of a day that is drawn again for each key does not count its rows at each frame.
+            State::Loading { waiting } => {
+                let (loaded, total) = self.terminal.read(cx).chat().map(loading_counts).unwrap_or_default();
+                self.loading(&who, &cwd, waiting, loaded, total, cx)
+            }
             State::Failed { words, details } => self.failed(DeadEnd::DidNotOpen, &who, &words, &details, cx),
             State::Ended(Ended { why: Why::NotInstalled, code }) => {
                 let terminal = self.terminal.read(cx);

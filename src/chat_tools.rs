@@ -1063,9 +1063,15 @@ impl Tree {
 
     /// How many child agents are at work: calls that started one and are not ended, in a turn that is not over.
     pub fn running(&self, items: &[Item]) -> usize {
+        self.running_from(items, 0)
+    }
+
+    /// The same for the calls from `from` on: what a Thread that is told one call at a time counts of the turn that goes on, with what it counted of the turns before it kept.
+    pub fn running_from(&self, items: &[Item], from: usize) -> usize {
         items
             .iter()
             .enumerate()
+            .skip(from)
             .filter(|(at, item)| matches!(item, Item::Tool(tool) if starts_child(tool) && self.state(items, *at) == ToolState::Running))
             .count()
     }

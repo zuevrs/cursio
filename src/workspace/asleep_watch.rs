@@ -17,7 +17,12 @@
 use super::*;
 use super::asleep::{self, Cause, Facts, Stage, Verdict};
 use crate::chat::{self, ChatLog};
+use log::info;
 use std::time::Duration;
+
+/// How long a Thread must have been quiet for a telling of something to it to be written in the log (`look_at_threads`): shorter than any wait that Settings offers, and long enough that a Thread that is at work is not
+/// written down at each of its rows.
+const NOTE_QUIET: Duration = Duration::from_secs(30);
 
 // The agent on its own screen in a terminal pane sleeps by its own exit line and wakes by the line a restart types (`g_asleep_terminal`).
 mod screen;
@@ -45,6 +50,11 @@ impl Idle {
     pub(super) fn panes_kept(&self) -> Vec<(&'static str, Vec<PaneId>)> {
         vec![("idle.watched", self.watched.keys().copied().collect()), ("idle.screens", self.screens.keys().copied().collect())]
     }
+
+    /// What the timer's look last found for the Thread in `id`, as it was written in the log (`note_verdict`).
+    pub(super) fn noted(&self, id: PaneId) -> Option<Verdict> {
+        self.watched.get(&id).and_then(|watch| watch.noted)
+    }
 }
 
 /// One Thread pane, as it was when it was last looked at.
@@ -69,6 +79,8 @@ struct Watch {
     /// The agent was asked to come back for a key in this sleep: not again before it has been up and let go of once more. The agent's own
     /// answer (`Event::Asleep { on: false }`) may take longer than a look, and a second key must not ask twice in the meantime.
     woke_for_key: bool,
+    /// What the timer's look last found for this Thread, and what its log said of it (`note_verdict`): a verdict is written once, where it changes.
+    noted: Option<Verdict>,
 }
 
 impl Watch {
@@ -84,6 +96,7 @@ impl Watch {
             was_asleep: asleep,
             keyed: false,
             woke_for_key: false,
+            noted: None,
         }
     }
 
@@ -309,7 +322,12 @@ impl Workspace {
             let (told, who, command) = (log.told, log.who.clone(), terminal.chat_command().map(str::to_string));
             let draft = pane.chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default();
             let watch = self.idle.watched.entry(id).or_insert_with(|| Watch::new(now, told, &draft, own.asleep));
+            let (told_before, quiet_before) = (watch.told, watch.quiet_since);
             watch.see(now, told, &draft, own.asleep);
+            // A Thread that had rested for a while and was told something is the one that never gets quiet for as long as Settings says: the log says when it happened and how many rows were told.
+            if asked.is_none() && watch.told != told_before && now.saturating_sub(quiet_before) >= NOTE_QUIET {
+                info!("idle: pane {id}: told {} times after {} s of quiet", watch.told.saturating_sub(told_before), now.saturating_sub(quiet_before).as_secs());
+            }
             let at_the_keyboard = here && keyboard == Some(id);
             let key = KeyFacts {
                 asleep: own.asleep,
@@ -364,11 +382,31 @@ impl Workspace {
                 facts.runs_something = self.runs_for(id, cx);
                 verdict = asleep::decide(&facts);
             }
+            if asked.is_none() {
+                self.note_verdict(id, verdict, &facts);
+            }
             if asked.is_some() || verdict == Verdict::Sleep {
                 found.push(Found { id, verdict, cause: asleep::cause(&facts, setting) });
             }
         }
         found
+    }
+
+    /// Writes down what the timer's look found for the Thread in `id` where it is not what it found the last time: a Thread that stays says why, so that a window left alone that keeps its
+    /// agents says which reason keeps each of them (`CURSIO_LOG=1` or a log level of Info; the line has numbers and the name of a reason and nothing of the conversation).
+    fn note_verdict(&mut self, id: PaneId, verdict: Verdict, facts: &Facts) {
+        let Some(watch) = self.idle.watched.get_mut(&id) else {
+            return;
+        };
+        if watch.noted == Some(verdict) {
+            return;
+        }
+        watch.noted = Some(verdict);
+        info!(
+            "idle: pane {id}: {verdict:?}; quiet for {} s of the {} s that Settings says",
+            facts.now.saturating_sub(facts.quiet_since).as_secs(),
+            facts.after.map_or(0, |after| after.as_secs())
+        );
     }
 
     /// The Threads that are more than the window keeps awake (`memory::pressure::awake_limit`): of those that stand awake, idle and out of front, the ones quiet the longest. What runs in a pane's

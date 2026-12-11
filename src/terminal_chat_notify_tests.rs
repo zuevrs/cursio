@@ -4,7 +4,8 @@
 //! a `hear_chat` that notifies by itself was tried and turned four tests of the workspace red (a hidden tab's Thread that loses its place, a picker of turns, the
 //! count of what asks for a frame while an agent works), so it is held and told in the report of `fix159`, with the patch. What is pinned here is what an idle Thread
 //! asks of its window, which holds with the notify and without it: a heartbeat (`Event::Beat`, which an idle Thread hears and `Hearing` skips) and a line that is no
-//! event change nothing and tell nobody, every batch of the pane's pump is one telling, and what comes together in one batch is one drawing.
+//! event change nothing and tell nobody, a batch of the pane's pump that holds nothing else is no telling either (`handle_events`: it was one for each batch, and a Thread at rest hears a heartbeat a
+//! second), any other batch is one telling, and what comes together in one batch is one drawing.
 //! The clock is the window's motion clock and the executor's, which a test moves by hand.
 
 use super::*;
@@ -85,18 +86,26 @@ fn an_agent_that_could_not_be_opened_tells_its_window_once_for_the_whole_of_its_
 }
 
 #[gpui_kit::test]
-fn an_idle_thread_that_hears_a_heartbeat_ten_times_a_second_is_told_once_for_each_batch_and_no_more(cx: &mut TestAppContext) {
+fn an_idle_thread_that_hears_nothing_but_heartbeats_tells_its_window_nothing_and_a_batch_with_news_is_one_telling(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_session, terminal, told) = pane(83, cx);
     begin(cx, &terminal);
-    // A second of the clock, a batch of one heartbeat every hundred milliseconds. The batch ends with one `notify` of its own (it always did): what
-    // `hear_chat` adds to it is the same one telling, never a second.
+    // MENDED to the new fact (rule 8; the line said: `assert_eq!(told.get() - before, 10, "one telling for each batch, as before")`): a batch of the pane's pump that holds nothing but heartbeats and lines
+    // that are no event of ours is no news, and is not told to the window. A Thread at rest hears nothing else, once a second for each Thread that there is: every one of those tellings drew
+    // the pane again and made the state of its Thread again (`ChatView::sync`, `States::state`), which was most of what a big window cost while nobody did anything. A minute of heartbeats, in
+    // batches of one and of two, and a line that is no event among them: not one telling (it was one for each batch, sixty and more).
     let before = told.get();
-    for _ in 0..10 {
-        pass(cx, Duration::from_millis(100));
-        arrive(cx, &terminal, &[Event::Beat]);
+    for beat in 0..60 {
+        pass(cx, Duration::from_millis(1000));
+        let batch = if beat % 3 == 0 {
+            vec![Incoming::Chat(serde_json::to_string(&Event::Beat).expect("an event is JSON")), Incoming::Chat("this is not an event".to_string())]
+        } else {
+            vec![Incoming::Chat(serde_json::to_string(&Event::Beat).expect("an event is JSON"))]
+        };
+        cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.handle_events(batch, cx)));
+        cx.run_until_parked();
     }
-    assert_eq!(told.get() - before, 10, "one telling for each batch, as before");
+    assert_eq!(told.get() - before, 0, "a minute of heartbeats tells the window nothing");
     // Nothing arrives: nothing is told, however long the clock goes.
     let quiet = told.get();
     for _ in 0..10 {
