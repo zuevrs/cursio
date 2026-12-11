@@ -71,23 +71,12 @@ pub(super) fn shown(window: &Window, title: &str, badge: bool, found: bool) -> S
 }
 
 /// The longest start of `title` that is whole words with an ellipsis after them and `fits`, which the caller decides by measuring the text as it is drawn; the title itself when it fits.
-/// A title whose first word is wider than the room by itself is cut inside that word at a whole cluster (`graphemes::head`: a letter and its accents stay together), and where not even one
-/// cluster and the ellipsis fit, the ellipsis stands alone. The room is searched for by halving where the first word is cut, so a long word is measured about ten times.
+/// The cut at the end of a word is the one that every line of words has (`graphemes::words_to_fit`, so a comma that ended the last word is not left before the ellipsis). A title whose first
+/// word is wider than the room by itself is cut inside that word at a whole cluster (`graphemes::head`: a letter and its accents stay together), and where not even one cluster and the
+/// ellipsis fit, the ellipsis stands alone. The room is searched for by halving where the first word is cut, so a long word is measured about ten times.
 pub(super) fn words_to_fit(title: &str, fits: impl Fn(&str) -> bool) -> String {
-    if fits(title) {
-        return title.to_string();
-    }
-    // The places where a space begins, the last first: each is the end of a start that is whole words.
-    let ends: Vec<usize> = title.match_indices(char::is_whitespace).map(|(at, _)| at).collect();
-    for end in ends.into_iter().rev() {
-        let start = title[..end].trim_end();
-        if start.is_empty() {
-            continue;
-        }
-        let cut = format!("{start}{MARK}");
-        if fits(&cut) {
-            return cut;
-        }
+    if let Some(cut) = graphemes::words_to_fit(title, &fits) {
+        return cut;
     }
     // No whole word and the ellipsis fit, or there is only one word: its start, as many whole clusters as the room has.
     let word = title.split_whitespace().next().unwrap_or(title);

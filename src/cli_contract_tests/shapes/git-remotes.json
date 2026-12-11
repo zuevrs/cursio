@@ -1,0 +1,9 @@
+{
+  "ok": "bool",
+  "remotes": [
+    {
+      "github": "null|string",
+      "name": "string"
+    }
+  ]
+}

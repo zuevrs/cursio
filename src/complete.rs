@@ -1535,6 +1535,7 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
             ("pr", "show or create pull request"),
             ("issue", "show an issue"),
             ("base", "show the branch this one was cut from"),
+            ("remotes", "list the remotes and the GitHub repository each is"),
             ("checks", "show CI checks"),
             ("check-log", "show the end of a failed check's log"),
             ("ci-report", "show the failed checks of the pull request"),

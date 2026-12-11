@@ -466,7 +466,7 @@ impl Behind for RealBehind {
     }
 }
 
-/// What an agent may ask of a link: a folder to open, or a Thread that the person already has to go back to. Nothing else of what a link can do is an agent's (`Link::an_agent_may_open`).
+/// What an agent may ask of a link: a folder to open, or a Thread that the person already has to go back to. Nothing else of what a link can do is an agent's (`read_for_an_agent`).
 #[derive(Debug, PartialEq, Eq)]
 enum ForAnAgent {
     Folder(String),

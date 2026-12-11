@@ -1099,11 +1099,23 @@ pub fn head_of(git: &Path) -> crate::facts::Head {
     small_text(&git.join("HEAD")).map_or(crate::facts::Head::Unknown, |text| crate::facts::parse_head(&text))
 }
 
-/// The branch that the remote of a project calls its own (`refs/remotes/origin/HEAD`), when a clone has taken note of it. A
-/// linked worktree keeps the refs in the git folder it was made from, which its own names in `commondir`.
-pub fn remote_default(git: &Path) -> Option<String> {
+/// The branch that the remote called `remote` calls its own (`refs/remotes/REMOTE/HEAD`), when a clone has taken note of it. A
+/// linked worktree keeps the refs in the git folder it was made from, which its own names in `commondir`. A name that is a way out of
+/// the folder of the refs (a config can say any) is no remote's.
+pub fn remote_default(git: &Path, remote: &str) -> Option<String> {
+    if remote.split(['/', '\\']).any(|part| matches!(part, "" | "." | "..")) {
+        return None;
+    }
     let common = small_text(&git.join("commondir")).map_or_else(|| git.to_path_buf(), |relative| git.join(relative.trim()));
-    crate::facts::default_branch_of(&small_text(&common.join("refs").join("remotes").join("origin").join("HEAD"))?)
+    crate::facts::default_branch_of(&small_text(&common.join("refs").join("remotes").join(remote).join("HEAD"))?, remote)
+}
+
+/// The branch that the project's own remote calls its own: the remote is the one that every other read of a project has for it (`gitops::primary_remote`:
+/// the only one the project has, whatever it is called, else `origin`; `origin` where there is none), and the branch is what a clone noted of it (`remote_default`).
+/// `root` is the folder of the project and `git` its git folder.
+pub fn project_default(root: &Path, git: &Path) -> Option<String> {
+    let remote = crate::gitops::primary_remote(root).unwrap_or_else(|| "origin".to_string());
+    remote_default(git, &remote)
 }
 
 /// What `git status --porcelain=v2 --branch` says of a project: how many files differ and how far its branch is from the
@@ -1681,14 +1693,66 @@ mod tests {
         let refs = root.join(".git/refs/remotes/origin");
         fs::create_dir_all(&refs).unwrap();
         fs::write(refs.join("HEAD"), "ref: refs/remotes/origin/trunk\n").unwrap();
-        assert_eq!(remote_default(&root.join(".git")), Some("trunk".to_string()));
+        // Mended to the new fact: the file is read for the remote that is asked for (`origin` here), not for `origin` alone.
+        assert_eq!(remote_default(&root.join(".git"), "origin"), Some("trunk".to_string()));
         git(&["worktree", "add", "-q", "-b", "side", "../cursio-disk-facts-side"]);
         let side = root.parent().unwrap().join("cursio-disk-facts-side");
         let there = git_folder(&side).expect("a linked worktree names its git folder");
         assert!(there.ends_with("worktrees/cursio-disk-facts-side"), "{there:?}");
         assert_eq!(head_of(&there), Head::Branch("side".to_string()));
-        assert_eq!(remote_default(&there), Some("trunk".to_string()));
+        assert_eq!(remote_default(&there, "origin"), Some("trunk".to_string()));
+        assert_eq!(project_default(&side, &there), Some("trunk".to_string()), "a linked worktree reads the refs of the project it was made from");
         let _ = fs::remove_dir_all(&side);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_default_branch_of_a_project_is_the_one_its_own_remote_notes_whatever_that_remote_is_called() {
+        let root = folder("facts-remote");
+        let git = |args: &[&str]| {
+            let ok = std::process::Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"])
+                .args(args)
+                .current_dir(&root)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            assert!(ok, "git {args:?}");
+        };
+        let noted = |remote: &str, branch: &str| {
+            let refs = root.join(".git/refs/remotes").join(remote);
+            fs::create_dir_all(&refs).unwrap();
+            fs::write(refs.join("HEAD"), format!("ref: refs/remotes/{remote}/{branch}\n")).unwrap();
+        };
+        let (dot_git, found) = (root.join(".git"), || project_default(&root, &root.join(".git")));
+        git(&["init", "-q", "-b", "main"]);
+        assert_eq!(found(), None, "no remote and nothing noted");
+        noted("origin", "trunk");
+        assert_eq!(found(), Some("trunk".to_string()), "no remote is set up, and what a clone left of `origin` is read as it was");
+        // The only remote is called `up`: its note is the project's, and the note of `origin` that is left over is not asked.
+        git(&["remote", "add", "up", "https://example.invalid/up.git"]);
+        noted("up", "develop");
+        assert_eq!(found(), Some("develop".to_string()));
+        // Two remotes and neither of them `origin`: nothing says which is the project's own.
+        git(&["remote", "add", "fork", "https://example.invalid/fork.git"]);
+        fs::remove_dir_all(dot_git.join("refs/remotes/origin")).unwrap();
+        assert_eq!(found(), None);
+        // `origin` among several is the project's own.
+        git(&["remote", "add", "origin", "https://example.invalid/origin.git"]);
+        noted("origin", "main");
+        assert_eq!(found(), Some("main".to_string()));
+        // A slash in the name of a remote is a part of it.
+        for name in ["origin", "fork", "up"] {
+            git(&["config", "--remove-section", &format!("remote.{name}")]);
+        }
+        git(&["remote", "add", "team/origin", "https://example.invalid/team.git"]);
+        noted("team/origin", "release/1.x");
+        assert_eq!(found(), Some("release/1.x".to_string()));
+        // A name that is a way out of the refs is no remote's.
+        for way_out in ["", "..", "../..", "team/../..", "/etc", "team//origin", "..\\.."] {
+            assert_eq!(remote_default(&dot_git, way_out), None, "{way_out:?}");
+        }
         let _ = fs::remove_dir_all(&root);
     }
 }

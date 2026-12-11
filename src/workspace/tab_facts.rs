@@ -310,7 +310,7 @@ impl Workspace {
                         .map(|(root, stamp)| {
                             let git = crate::disk::git_folder(&root);
                             let head = git.as_deref().map_or(facts::Head::Unknown, crate::disk::head_of);
-                            let default = git.as_deref().and_then(crate::disk::remote_default);
+                            let default = git.as_deref().and_then(|git| crate::disk::project_default(&root, git));
                             let status = crate::disk::branch_status(&root);
                             (root, Seen { head, status, default, stamp })
                         })

@@ -149,6 +149,10 @@ pub use gh::{MergeAs, pr_merge_with};
 /// chips of `chat_ui::issue_chip`). The headless server has no Thread to look at.
 #[allow(unused_imports)]
 pub use gh::github_repos;
+/// The remotes of a folder and the GitHub repository each is (`cursio git remotes`): what the window of a project on another computer asks of the
+/// Cursio there, where it cannot read the folder's config itself.
+#[allow(unused_imports)]
+pub use gh::{RemoteRepo, remotes};
 /// What the window hands over: an issue or a pull request that somebody wrote, and a person's words for one. The headless server reads them
 /// through `cursio git` and has no window to name them in.
 #[allow(unused_imports)]
@@ -1638,8 +1642,8 @@ pub struct BranchChanges {
     pub counts: Option<crate::diff::Count>,
 }
 
-/// Finds the base branch (`main`/`master`/`origin/main`/`origin/master` or the task's base branch) and its merge-base
-/// commit with `HEAD`.
+/// Finds the base branch (`main`/`master`, the same on the project's own remote, or the task's base branch) and its merge-base
+/// commit with `HEAD`. The remote is the one the project has, whatever it is called (`primary_remote`).
 pub fn base_merge_oid(root: &Path) -> Result<(String, Oid), Error> {
     let mut candidates = Vec::new();
     if let Some(task) = crate::worktree::made_in(root)
@@ -1649,9 +1653,10 @@ pub fn base_merge_oid(root: &Path) -> Result<(String, Oid), Error> {
     {
         candidates.push(base);
     }
-    for default in ["main", "master", "origin/main", "origin/master", "HEAD"] {
-        if !candidates.iter().any(|c| c == default) {
-            candidates.push(default.to_string());
+    let remote = primary_remote(root).unwrap_or_else(|| "origin".to_string());
+    for default in ["main".to_string(), "master".to_string(), format!("{remote}/main"), format!("{remote}/master"), "HEAD".to_string()] {
+        if !candidates.contains(&default) {
+            candidates.push(default);
         }
     }
     // Each is a branch, so git is given its whole name: a tag of the same name would be read first for a short one (`base_ref`).

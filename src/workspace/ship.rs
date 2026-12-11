@@ -133,6 +133,9 @@ pub(super) enum Do {
     /// The files that differ from where another branch and this one parted (`cursio git branch-status --against BRANCH`): the Branch scope of the Changes view
     /// once a person has picked a base in the Branch view.
     BranchStatusAgainst(String),
+    /// The remotes of the project, and the GitHub repository each is (`cursio git remotes`): what tells a link of a Thread that is the project's own from another's,
+    /// where the project is on another computer and its config cannot be read from here.
+    Remotes,
 }
 
 impl Do {
@@ -338,6 +341,7 @@ impl Do {
                 opt(&mut all, "--against", base);
                 all
             }
+            Do::Remotes => said(&["remotes"]),
         }
     }
 

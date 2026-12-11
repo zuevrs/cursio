@@ -1460,10 +1460,10 @@ pub fn gitdir_of(dot_git_file: &str, root: &Path) -> Option<PathBuf> {
     (!target.as_os_str().is_empty()).then(|| if target.is_absolute() { target.to_path_buf() } else { root.join(target) })
 }
 
-/// The branch the remote calls its own, from the file `refs/remotes/origin/HEAD`: `ref: refs/remotes/origin/main`.
-pub fn default_branch_of(origin_head: &str) -> Option<String> {
-    let name = origin_head.trim().strip_prefix("ref: refs/remotes/")?;
-    let name = name.split_once('/').map_or(name, |(_, branch)| branch);
+/// The branch that `remote` calls its own, from the file `refs/remotes/REMOTE/HEAD`: `ref: refs/remotes/origin/main`. The name of the remote is taken off whole, so a remote with a slash in its
+/// name (`team/origin`) leaves the branch and not the end of the name, and a file that tells of another remote tells nothing.
+pub fn default_branch_of(head: &str, remote: &str) -> Option<String> {
+    let name = head.trim().strip_prefix("ref: refs/remotes/")?.strip_prefix(remote)?.strip_prefix('/')?;
     (!name.is_empty()).then(|| name.to_string())
 }
 
@@ -2069,9 +2069,14 @@ mod tests {
         assert_eq!(gitdir_of("gitdir:", root), None);
         assert_eq!(gitdir_of("not a pointer", root), None);
         assert_eq!(gitdir_of("", root), None);
-        assert_eq!(default_branch_of("ref: refs/remotes/origin/main\n").as_deref(), Some("main"));
-        assert_eq!(default_branch_of("ref: refs/remotes/upstream/release/1.x").as_deref(), Some("release/1.x"));
-        assert_eq!(default_branch_of("abc123"), None);
+        // Mended to the new fact: the file is read for the remote that the project has, and not for `origin` alone.
+        assert_eq!(default_branch_of("ref: refs/remotes/origin/main\n", "origin").as_deref(), Some("main"));
+        assert_eq!(default_branch_of("ref: refs/remotes/upstream/release/1.x", "upstream").as_deref(), Some("release/1.x"));
+        assert_eq!(default_branch_of("ref: refs/remotes/team/origin/main", "team/origin").as_deref(), Some("main"), "a slash in the name of the remote is a part of it");
+        for other in [("ref: refs/remotes/upstream/main", "origin"), ("ref: refs/remotes/origin/main", "ori"), ("ref: refs/remotes/origin/main", ""), ("ref: refs/remotes/origin/", "origin")] {
+            assert_eq!(default_branch_of(other.0, other.1), None, "{other:?}");
+        }
+        assert_eq!(default_branch_of("abc123", "origin"), None);
         assert!(is_default_branch("main", None) && is_default_branch("master", None) && !is_default_branch("fix", None));
         assert!(is_default_branch("develop", Some("develop")) && !is_default_branch("main", Some("develop")));
     }

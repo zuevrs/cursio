@@ -59,3 +59,9 @@ fn a_word_that_is_wider_than_the_room_is_cut_between_whole_clusters_and_never_th
     }
     assert_eq!(words_to_fit(word, letters(5)), "e\u{301}e\u{301}\u{2026}", "two whole letters and the ellipsis are what five chars hold");
 }
+
+#[test]
+fn the_cut_is_the_one_that_every_line_of_words_has_so_a_comma_that_ended_the_last_word_is_not_left_before_the_ellipsis() {
+    assert_eq!(words_to_fit("Keys, bindings and more", letters(12)), "Keys\u{2026}", "the comma goes with the cut");
+    assert_eq!(words_to_fit("Keys, bindings and more", letters(15)), "Keys, bindings\u{2026}", "a comma inside what is kept stays");
+}

@@ -76,7 +76,7 @@ fn a_link_goes_to_the_window_of_a_person_as_one_question_and_what_the_window_say
 
 // MENDED (the one door, row 4 of `pack_agents_one_briefing`): this test said that an agent's link is refused whole. What stands is the part that matters, that an agent NEVER takes the window: `open_link_behind`
 // has no door to the window in its arguments, so nothing is asked of it and the app is never started. What changed is that a folder and a Thread that the person already has are an agent's to open, as a tab
-// BEHIND the front one (`an_agent_opens_a_folder_and_a_thread_behind_the_front_one`), and only the other links are refused (`an_agent_is_refused_every_link_that_is_a_persons`).
+// BEHIND the front one (`an_agent_opens_a_folder_behind_the_front_one_and_never_one_that_is_not_there`, `an_agent_goes_back_to_a_thread_the_person_has_as_a_tab_behind_the_front_one_and_only_when_it_is_not_open`), and only the other links are refused (`an_agent_is_refused_every_link_that_is_a_persons_and_nothing_is_opened_for_it`).
 #[test]
 fn a_link_too_long_for_the_door_is_not_asked() {
     let mut window = FakeWindow::new(vec![FakeWindow::says("opened\n")]);

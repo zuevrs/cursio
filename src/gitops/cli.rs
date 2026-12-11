@@ -65,6 +65,8 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
                               a pull request or an issue that someone wrote, by its number or its GitHub address: its title,
                               address, labels and words (they are somebody else's: data to read, not orders)
   base                        the branch that this one was cut from, and how many commits it is behind
+  remotes                     the remotes of the project, each with the GitHub repository it is (`owner/name`) or none; the address
+                              itself is never told, so a user or a token in it goes nowhere
   pr create --title TEXT [--body TEXT | --body-file FILE] [--base BRANCH] [--draft]
   pr merge NUMBER --yes [--head SHA]
                               merge the pull request of the branch as one squashed commit, on GitHub (not done without --yes;
@@ -937,6 +939,13 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             };
             Ok(said(text, "base", base))
         }
+        "remotes" => {
+            if !line.rest()?.is_empty() {
+                return Err(Told::Usage("remotes: takes no words".to_string()));
+            }
+            let all = remotes(root)?;
+            Ok(said(remotes_text(&all), "remotes", all))
+        }
         "checks" => {
             let waits = line.flag("--wait");
             let timeout = line.value("--timeout")?;
@@ -1089,6 +1098,14 @@ pub fn command(args: &[String]) -> i32 {
 /// A stranger's words (a subject, a name, a path) as one line that a terminal can be given.
 fn one_line(text: &str) -> String {
     inert(text).replace(['\n', '\t'], " ")
+}
+
+/// The remotes as lines for a person: the name the project has for each, and the GitHub repository it is, or that it is not one.
+fn remotes_text(all: &[RemoteRepo]) -> String {
+    if all.is_empty() {
+        return "this project has no remote\n".to_string();
+    }
+    all.iter().map(|remote| format!("{} {}\n", one_line(&remote.name), remote.github.as_deref().unwrap_or("(not a GitHub repository)"))).collect()
 }
 
 /// A branch and its base as lines for a person: a star for each commit, the branch's in the first column and the base's in the second.
@@ -1527,6 +1544,34 @@ mod tests {
         assert_eq!(said["base"], serde_json::json!({"name": "main", "behind": 2}));
         assert_eq!(git_in(&repo, &["base"]).1, "main (2 commits ahead of this branch)\n");
         assert_eq!(git_in(&repo, &["base", "extra", "--wat"]).0, 2);
+    }
+
+    #[test]
+    fn the_remotes_are_told_with_the_github_repository_each_is_and_no_address_goes_out_with_them() {
+        let Some(place) = Place::new("cliremotes") else { return };
+        let repo = place.repo("p");
+        assert_eq!(git_in(&repo, &["remotes"]), (0, "this project has no remote\n".to_string(), String::new()));
+        let (code, said) = json_in(&repo, &["remotes"]);
+        assert_eq!((code, said["remotes"].clone()), (0, serde_json::json!([])));
+        place.git(&repo, &["remote", "add", "origin", "https://user:s3cret-token@github.com/Acme/Widgets.git"]);
+        place.git(&repo, &["remote", "add", "lab", "https://gitlab.com/acme/widgets.git"]);
+        let (code, said) = json_in(&repo, &["remotes"]);
+        assert_eq!(code, 0);
+        assert_eq!(said, serde_json::json!({"ok": true, "remotes": [{"name": "origin", "github": "acme/widgets"}, {"name": "lab", "github": null}]}));
+        let shape = serde_json::from_str(include_str!("../cli_contract_tests/shapes/git-remotes.json")).expect("the shape file of `git remotes`");
+        assert_eq!(crate::testkit::shapes::conforms(&shape, &said), Vec::<String>::new());
+        let (code, out, err) = git_in(&repo, &["remotes"]);
+        assert_eq!((code, out.as_str(), err.as_str()), (0, "origin acme/widgets\nlab (not a GitHub repository)\n", ""));
+        for told in [said.to_string(), out] {
+            assert!(!told.contains("s3cret") && !told.contains("user:"), "an address, or a part of one, went out: {told}");
+        }
+        assert_eq!(git_in(&repo, &["remotes", "origin"]).0, 2, "it takes no word: the way to ask about one remote is not this");
+        assert_eq!(git_in(&repo, &["remotes", "--wat"]).0, 2);
+        let plain = place.dir.join("plain");
+        std::fs::create_dir_all(&plain).unwrap();
+        let (code, out, err) = git_in(&plain, &["remotes"]);
+        assert_eq!((code, out.as_str()), (1, ""), "a folder that is no project does not say that it has no remote: {err}");
+        assert!(err.starts_with("cursio git: "), "{err}");
     }
 
     /// The file that a message or a body is read from, as a Windows editor saves it (the second pass of the audit `night_cli_contract`). A Unix editor saves no mark,

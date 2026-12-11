@@ -837,15 +837,55 @@ fn repo_in_path(path: &str) -> Option<(String, String)> {
     (clean(owner) && clean(repo)).then(|| (owner.to_ascii_lowercase(), repo.to_ascii_lowercase()))
 }
 
-/// The GitHub repositories that the remotes of a folder are, once each (`github_repo_of`, and for a remote that names a host of the ssh
-/// configuration, `github_repo_behind_a_name`): what a link to an issue or a pull request has to be of to be the project's own. No remote, no git
-/// and a folder that is not a repository say none.
-pub fn github_repos(root: &Path) -> Vec<(String, String)> {
-    let Ok(ran) = super::git(root, &["config", "--get-regexp", r"^remote\..*\.url$"], super::QUICK, true, None) else { return Vec::new() };
-    let mut found: Vec<(String, String)> = Vec::new();
+/// One remote of a folder as `cursio git remotes` tells it: the name the project has for it, and the GitHub repository it is (`owner/name` in
+/// lower case), none for a remote of another host. The address itself is never told: what stands before an `@` in it (a user, or a token) is
+/// for no line of a command and for no window on another computer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteRepo {
+    pub name: String,
+    pub github: Option<String>,
+}
+
+impl RemoteRepo {
+    /// The GitHub repository as `(owner, name)` in lower case, read again as an address is read: what a program on another computer said is not
+    /// taken as it came, and words that are not two plain names are none.
+    pub fn repo(&self) -> Option<(String, String)> {
+        repo_in_path(self.github.as_deref()?)
+    }
+}
+
+/// The remotes of a folder, each with the GitHub repository it is (`github_repo_of`, and for a remote that names a host of the ssh
+/// configuration, `github_repo_behind_a_name`), in the order of the project's config, a remote that has two addresses once for each of them that
+/// differs. No remote says none; a folder that is not a repository says so.
+pub fn remotes(root: &Path) -> Result<Vec<RemoteRepo>, Error> {
+    // `--get-regexp` ends with 1 when no key matches, which is a project with no remote and not a failure.
+    let ran = super::git(root, &["config", "--get-regexp", r"^remote\..*\.url$"], super::QUICK, true, None)?;
+    if !ran.ok() && ran.code != Some(1) {
+        return Err(super::failure(&ran));
+    }
+    let mut found: Vec<RemoteRepo> = Vec::new();
     for line in ran.out().lines() {
-        let Some((_, address)) = line.split_once(' ') else { continue };
-        if let Some(repo) = github_repo_of(address).or_else(|| github_repo_behind_a_name(root, address))
+        let Some((key, address)) = line.split_once(' ') else { continue };
+        let Some(name) = key.strip_prefix("remote.").and_then(|key| key.strip_suffix(".url")).filter(|name| !name.is_empty()) else { continue };
+        let github = github_repo_of(address).or_else(|| github_repo_behind_a_name(root, address)).map(|(owner, repo)| format!("{owner}/{repo}"));
+        let remote = RemoteRepo { name: name.to_string(), github };
+        if !found.contains(&remote) {
+            found.push(remote);
+        }
+    }
+    if found.is_empty() {
+        // A folder that is no repository has no config of its own to read: git is asked what it is, so that it says so.
+        super::git_ok(root, &["rev-parse", "--git-dir"], super::QUICK, true, None)?;
+    }
+    Ok(found)
+}
+
+/// The GitHub repositories that the remotes of a folder are, once each: what a link to an issue or a pull request has to be of to be the
+/// project's own. No remote, no git and a folder that is not a repository say none.
+pub fn github_repos(root: &Path) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    for remote in remotes(root).unwrap_or_default() {
+        if let Some(repo) = remote.repo()
             && !found.contains(&repo)
         {
             found.push(repo);
@@ -1307,6 +1347,42 @@ mod tests {
         place.git(&repo, &["remote", "add", "lab", "https://gitlab.com/acme/widgets.git"]);
         assert_eq!(github_repos(&repo), [("acme".to_string(), "widgets".to_string()), ("me".to_string(), "widgets".to_string())]);
         assert!(github_repos(&place.dir.join("not-here")).is_empty(), "a folder that is not there has none");
+    }
+
+    #[test]
+    fn the_remotes_of_a_folder_are_told_by_name_with_the_repository_each_is_and_never_by_address() {
+        let Some((place, repo)) = project("ghremotes") else { return };
+        assert_eq!(remotes(&repo), Ok(Vec::new()), "a project with no remote has none to tell");
+        place.git(&repo, &["remote", "add", "origin", "https://user:s3cret-token@github.com/Acme/Widgets.git"]);
+        place.git(&repo, &["remote", "add", "lab", "https://gitlab.com/acme/widgets.git"]);
+        place.git(&repo, &["remote", "add", "my.fork", "git@github.com:me/widgets.git"]);
+        place.git(&repo, &["remote", "add", "again", "https://github.com/acme/widgets"]);
+        let told = remotes(&repo).unwrap();
+        let of = |name: &str, github: Option<&str>| RemoteRepo { name: name.to_string(), github: github.map(str::to_string) };
+        assert_eq!(
+            told,
+            [of("origin", Some("acme/widgets")), of("lab", None), of("my.fork", Some("me/widgets")), of("again", Some("acme/widgets"))],
+            "in the order of the config, a name with a dot in it whole, and a remote that is not on GitHub with none"
+        );
+        let said = serde_json::to_string(&told).unwrap();
+        assert!(!said.contains("s3cret") && !said.contains('@') && !said.contains("https"), "no address is told, nor what stands before an `@` in one: {said}");
+        let (acme, me) = (("acme".to_string(), "widgets".to_string()), ("me".to_string(), "widgets".to_string()));
+        assert_eq!(told.iter().map(RemoteRepo::repo).collect::<Vec<_>>(), [Some(acme.clone()), None, Some(me.clone()), Some(acme.clone())]);
+        assert_eq!(github_repos(&repo), [acme, me], "the repositories are those, once each");
+        let plain = place.dir.join("plain");
+        fs::create_dir_all(&plain).unwrap();
+        assert_eq!(remotes(&plain), Err(Error::NotARepo), "a folder that is no repository says so and does not say that it has no remote");
+        assert_eq!(remotes(&place.dir.join("not-here")), Err(Error::NotARepo));
+    }
+
+    #[test]
+    fn a_repository_that_another_computer_names_is_read_again_and_words_that_are_not_two_plain_names_are_none() {
+        let said = |github: Option<&str>| RemoteRepo { name: "origin".to_string(), github: github.map(str::to_string) }.repo();
+        assert_eq!(said(Some("Acme/Widgets")), Some(("acme".to_string(), "widgets".to_string())));
+        for odd in ["", "acme", "acme/", "/widgets", "acme/widgets/extra", "evil.example/x@y/z", "-acme/widgets", "acme/wid gets", "acme/widgets?x=1", "https://github.com/acme/widgets"] {
+            assert_eq!(said(Some(odd)), None, "{odd:?}");
+        }
+        assert_eq!(said(None), None);
     }
 
     #[test]
