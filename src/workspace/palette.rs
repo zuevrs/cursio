@@ -894,6 +894,8 @@ impl Workspace {
         let task_serving = task.as_ref().is_some_and(|here| self.task_serving(here, cx));
         let front = self.tabs.get(self.active);
         let editors = crate::editor::found();
+        // What the two lines that close other tabs would close is read once, and only when the list gets to them.
+        let closes = std::cell::OnceCell::new();
         entries.extend(
             Command::ALL
                 .iter()
@@ -1068,7 +1070,9 @@ impl Workspace {
                     // The lock is of the project the tab in front is grouped under: offered to lock one that is not locked, to unlock one that is.
                     Command::LockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| !self.is_project_locked(root)),
                     Command::UnlockProjectTabs => front.and_then(|tab| self.tab_group(tab)).is_some_and(|root| self.is_project_locked(root)),
-                    Command::CloseOtherTabs | Command::CloseTabsToTheRight => self.tabs.len() > 1,
+                    // Where they would close a tab, as the lines of a tab's menu are pressed only where they would (`closes_some`): the pinned tabs are left by both, and the last tab has none after it.
+                    Command::CloseOtherTabs => closes.get_or_init(|| self.closes_some_now(cx)).0,
+                    Command::CloseTabsToTheRight => closes.get_or_init(|| self.closes_some_now(cx)).1,
                     // The panes of the tab in front, the floats counted: there is another to close when it has more than the one that has the keyboard (b1618).
                     Command::CloseOtherPanes => front.is_some_and(|tab| self.float.panes(tab).len() > 1),
                     // The twelve that go to a side of the pane that has the keyboard (`pane_keys.rs`): there is a side to go to only where the tab has another pane.

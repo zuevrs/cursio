@@ -1967,6 +1967,9 @@ mod notice_files_tests;
 // The pages of the one search keep their place: Escape and Backspace go back one page, a pick that ends the search or a click outside it lets them all go.
 #[cfg(test)]
 mod palette_pages_tests;
+// The palette lists `Close other tabs` and `Close tabs to the right` only where a press would close a tab, as the menu of a tab does.
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_close_tabs_tests;
 // Whether a tab is asleep, asked once for every list that shows tabs (b5420).
 mod tab_rest;
 // `Move floating pane to the next corner`: one corner clockwise for the float that has the keyboard, a swap with the float that stood there.

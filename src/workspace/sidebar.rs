@@ -1174,6 +1174,24 @@ impl Workspace {
         Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows, self.list_has_chip(width), cx)))
     }
 
+    /// `listed_tabs` for what has no window to ask (the lines of the palette, which are offered or not): the tabs as the list at the side stands in the order of the
+    /// projects, narrowed as the last frame laid it; none when the tabs are along the top.
+    pub(super) fn listed_tabs_now(&self, cx: &gpui_kit::App) -> Option<Vec<usize>> {
+        if !self.vertical() {
+            return None;
+        }
+        let rows = self.sidebar_rows(cx);
+        Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows, self.list_narrowed_now(), cx)))
+    }
+
+    /// Whether `Close other tabs` and `Close tabs to the right` of the palette would close any tab of the window, with the tab in front kept: the question that the lines
+    /// of a tab's menu ask (`closes_some`), in the order that `close_tabs_but` closes by, so that a line is offered only where it does something.
+    pub(super) fn closes_some_now(&self, cx: &gpui_kit::App) -> (bool, bool) {
+        let order = self.listed_tabs_now(cx).unwrap_or_else(|| (0..self.tabs.len()).collect());
+        let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+        closes_some(&order, &pinned, self.active)
+    }
+
     /// Whether the column of the list has the head's second row in a window this wide, with the strip's chip of the projects, and is narrowed by what the chip says (`side_column`): the
     /// column in the layout, and its drawer where the list hides or a hand put it away (his A1018: the drawer is the same column, so it has the chip and shows what the chip says). The
     /// strip has none: its chip is the strip's own.
