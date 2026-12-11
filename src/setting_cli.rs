@@ -2,7 +2,7 @@
 //!
 //! The window changes the file through `config_edit` and the window that runs follows the file when it changes, so a program that wants to change a
 //! setting needs only a word for the key and a way of being told that it was wrong. This is that: `list` says every setting there is with what it is
-//! now, `get ID` says one, `set ID VALUE` writes it, and `reset ID` takes it out of the file so that its default answers again. The id of a key at the
+//! now, `get ID` says one (and the older keys that the file still says for it), `set ID VALUE` writes it, and `reset ID` takes it out of the file so that its default answers again. The id of a key at the
 //! top of the file is the key (`chain_hints`), and of a key in a table the table and the key (`terminal.scrollback`), as the file says them.
 //!
 //! Nothing here is a list of keys written by hand. The template of the file (`config::TEMPLATE`) names each key with the value it has when it is left out,
@@ -345,6 +345,16 @@ fn has_older_keys(doc: &DocumentMut, entry: &Entry) -> bool {
     older_keys(entry).iter().any(|&(table, key)| written_at(doc, table, key).is_some())
 }
 
+/// The ids of the older keys that the file still says for the setting, as a program names a setting (`font.weight`): what `get` lists, since the value that it prints is the key's
+/// own (or its default) and the reader may be reading one of these instead.
+fn older_keys_said(doc: &DocumentMut, entry: &Entry) -> Vec<String> {
+    older_keys(entry)
+        .iter()
+        .filter(|&&(table, key)| written_at(doc, table, key).is_some())
+        .map(|&(table, key)| if table.is_empty() { key.to_string() } else { format!("{table}.{key}") })
+        .collect()
+}
+
 /// The change to a setting's key, and the taking out of the older keys that it took the place of, as the row of Settings does it.
 fn with_older_keys(entry: &Entry, change: Change) -> Vec<Change> {
     let older = older_keys(entry).iter().map(|&(table, key)| Change::Unset { table, key });
@@ -474,10 +484,27 @@ fn get(id: &str, json: bool, file: &Path, out: &mut dyn Write, err: &mut dyn Wri
         Err(words) => return refused(err, &words),
     };
     let now = written(&doc, &entry);
+    let older = older_keys_said(&doc, &entry);
     if json {
-        let _ = writeln!(out, "{}", serde_json::to_string_pretty(&entry_json(&entry, now.as_ref())).unwrap_or_default());
+        let mut said = entry_json(&entry, now.as_ref());
+        if !older.is_empty() {
+            said["older_keys"] = json!(older);
+        }
+        let _ = writeln!(out, "{}", serde_json::to_string_pretty(&said).unwrap_or_default());
     } else {
         let _ = writeln!(out, "{}", now.as_ref().map_or_else(|| entry.default.to_string(), shown));
+        // The value stays alone on the line for whoever reads it; what the file also says is for the person.
+        if !older.is_empty() {
+            let _ = writeln!(
+                err,
+                "cursio setting: {} is also said by the older {} {} in the file, which Cursio still reads; set or reset {} to take {} out",
+                entry.id(),
+                if older.len() == 1 { "key" } else { "keys" },
+                older.join(", "),
+                entry.id(),
+                if older.len() == 1 { "it" } else { "them" },
+            );
+        }
     }
     0
 }

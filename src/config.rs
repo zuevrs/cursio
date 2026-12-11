@@ -2724,6 +2724,14 @@ fn ui_scale_said(asked: u32, used: UiScale) -> Option<String> {
     })
 }
 
+/// The word in the log when a folder of `project_roots` is the root of a whole disk (`/`, `D:\`). Once its closing separator is cut it has no name left, so it is no place that the file
+/// can keep, and a disk is too much to look through for projects: it is left out, and a person who put it there is told so, as Settings refuses `~` in words. Nothing for any other text.
+fn whole_disk_said(typed: &str) -> Option<String> {
+    let bare = typed.trim_end_matches(crate::os_paths::separators());
+    (crate::os_paths::is_rooted(typed) && !crate::os_paths::is_rooted(bare) && crate::os_paths::tilde_below(bare).is_none())
+        .then(|| format!("config: project_roots {typed} is a whole disk, which is too much to look through for projects; it is left out (name a folder on it, like ~/code)"))
+}
+
 /// How tight the lists of the interface are: `comfortable` (the default) or `compact`, which makes the rows of the
 /// sessions, the files, the changes, the tabs of the sidebar, the palette and the settings about a sixth lower.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -6638,8 +6646,13 @@ impl Config {
         // A folder to look for projects in is a path from the home folder or the root of the disk.
         let mut roots = std::collections::HashSet::new();
         config.project_roots.retain_mut(|root| {
-            *root = root.trim().trim_end_matches(crate::os_paths::separators()).to_string();
-            (crate::os_paths::tilde_below(root).is_some() || crate::os_paths::is_rooted(root)) && roots.insert(root.clone())
+            let typed = root.trim().to_string();
+            *root = typed.trim_end_matches(crate::os_paths::separators()).to_string();
+            let kept = (crate::os_paths::tilde_below(root).is_some() || crate::os_paths::is_rooted(root)) && roots.insert(root.clone());
+            if !kept && let Some(line) = whole_disk_said(&typed) {
+                note!("{line}");
+            }
+            kept
         });
         config.project_roots.truncate(MOST_ROOTS);
         // A folder for tasks that is only blanks is none (a path that is no good is told when a task is made).

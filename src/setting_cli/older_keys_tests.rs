@@ -134,6 +134,51 @@ fn a_reset_takes_the_older_keys_out_with_the_key_as_the_row_of_settings_does() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// The ids of the older keys that a case's file says: its row of Settings begins with the setting's own key, and every other key of it is an older one.
+fn older_ids(case: &Case) -> Vec<String> {
+    case.row[1..].iter().map(|&(table, key)| if table.is_empty() { key.to_string() } else { format!("{table}.{key}") }).collect()
+}
+
+#[test]
+fn a_get_lists_the_older_keys_that_the_file_still_says_and_keeps_the_value_alone_on_its_line() {
+    let mut problems = Vec::new();
+    for case in cases() {
+        let file = file_saying(&format!("get-{}", case.id.replace('.', "-")), case.before);
+        let older = older_ids(&case);
+        let (code, out, err) = said(&["get", case.id], &file);
+        if code != 0 || out.trim().lines().count() != 1 {
+            problems.push(format!("{}: the value is not alone on its line: {code} {out:?} {err:?}", case.id));
+        }
+        for id in &older {
+            if !err.contains(id.as_str()) {
+                problems.push(format!("{}: `get` does not name the older key {id}: {err:?}", case.id));
+            }
+        }
+        let (code, out, err) = said(&["--json", "get", case.id], &file);
+        let got: serde_json::Value = serde_json::from_str(&out).unwrap_or_else(|error| panic!("{}: {error}: {out}", case.id));
+        if (code, err.as_str()) != (0, "") || got["older_keys"] != json!(older) {
+            problems.push(format!("{}: the json of `get` does not list {older:?}: {code} {out} {err:?}", case.id));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn a_get_of_a_setting_whose_file_has_no_older_key_says_nothing_more() {
+    for case in cases() {
+        let file = file_saying(&format!("get-plain-{}", case.id.replace('.', "-")), "");
+        let (code, _, err) = said(&["get", case.id], &file);
+        assert_eq!((code, err.as_str()), (0, ""), "{}", case.id);
+        let (_, out, err) = said(&["--json", "get", case.id], &file);
+        let got: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert!(got.get("older_keys").is_none() && err.is_empty(), "{}: nothing to list: {out}{err}", case.id);
+        // Once the setting itself is written the older keys are gone from the file, and so from the answer.
+        assert_eq!(said(&["set", case.id, case.value], &file).0, 0, "{}", case.id);
+        let (_, out, _) = said(&["--json", "get", case.id], &file);
+        assert!(serde_json::from_str::<serde_json::Value>(&out).unwrap().get("older_keys").is_none(), "{}: {out}", case.id);
+    }
+}
+
 #[test]
 fn a_file_without_the_older_keys_is_written_and_put_back_as_it_was() {
     for case in cases() {
