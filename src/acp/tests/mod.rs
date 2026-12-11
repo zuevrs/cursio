@@ -1382,3 +1382,5 @@ mod sign_in_failed_late_window;
 mod starting_line;
 // A Thread of pi on its own protocol is given the address of Cursio's tools, and asks the person with the tool that is there, several questions at once.
 mod pi_door;
+// A Hermes Agent that is up with no provider answers its first message with its own line about it and then fails the prompt with words that name nothing: the Thread reads a sign-in, with the line behind it.
+mod hermes_signed_out;

@@ -1515,6 +1515,14 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// A turn that FAILED, in words that name no cause, after the agent had said the cause as its answer in the same turn: the agent's own line, which the engine puts in the place of the failure's words, so that
+    /// the card reads the cause from it as it reads any failure's (`says_signed_out`) and the line stays behind the card. `said` is what the failure says (`Failure::said`) and `answer` is the whole of what the
+    /// agent said since its last step. `None` where the card knows no such pair, which is every agent but one: Hermes Agent with no provider says `Hermes is not connected to any AI provider yet. ...` as its
+    /// answer and then fails the prompt as `Internal error (admitted_turn_failed)`, which the Thread read as a fault with `Try again`, where it is a sign-in that was never made.
+    fn failure_named_in_answer(&self, _said: &str, _answer: &str) -> Option<String> {
+        None
+    }
+
     /// What a chunk of the answer is when it is the adapter's own line about its work and not the agent's words, given the whole chunk, or
     /// `None` for everything the agent said. A line is the adapter's only when it is the adapter's whole line as it words it: a chunk that
     /// only begins like one is an answer (pi-acp says its retries as plain `agent_message_chunk`s, so that the answer of a turn that the

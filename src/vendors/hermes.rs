@@ -241,6 +241,24 @@ impl VendorAcpQuirks for HermesQuirks {
             && matches!(ways, [("hermes-setup", true)])
     }
 
+    /// Its own sentence for a sign-in that was never made: a Hermes that is up and has no provider says it in its answer to the first message (SEEN on a real run of 2026-12-11, an empty home), and the words of the
+    /// failure that follow name nothing (`failure_named_in_answer`). The window's table reads the sign-in from the words that lead with the cause, and so do the terminal's screen and the rail.
+    fn says_signed_out(&self, said: &str) -> bool {
+        said.contains(NOT_CONNECTED)
+    }
+
+    /// SEEN on a real run of 2026-12-11 (the first message to a Hermes in an empty home, up and ready): the agent says `Hermes is not connected to any AI provider yet. Run `hermes model` ...` as its answer and then
+    /// fails the prompt as `Internal error` with the details `admitted_turn_failed`, which says nothing of why. The line it said is the cause, so it stands as the failure's words (`says_signed_out` reads it), and the
+    /// Thread offers the sign-in with the line behind it. Only that failure, after that line as the first of the answer: the same failure after other words, or other words after that line, are left as they came.
+    fn failure_named_in_answer(&self, said: &str, answer: &str) -> Option<String> {
+        if !said.contains(TURN_FAILED) {
+            return None;
+        }
+        let line = answer.lines().map(str::trim).find(|line| !line.is_empty())?;
+        let begins = line.trim_start_matches(|ch: char| !ch.is_alphanumeric());
+        begins.strip_prefix("Hermes ").is_some_and(|rest| rest.starts_with(NOT_CONNECTED)).then(|| line.to_string())
+    }
+
     /// A read, the call that looks a tool up (`tool_describe`), and a tool of an MCP server that a client sent in `session/new`. The tool is called by Hermes Agent `mcp__editor_NAME_HASH__tool` (SEEN on 0.23.2, the real call of Cursio's `pane_list`: `mcp__editor_cursio_86ff2559__pane_list`),
     /// so a row said it with the prefix and the hash of the agent's own bookkeeping where the person knows the server by its name. The row is said from the name that was sent (`Ran pane_list in cursio`);
     /// a server of Hermes' own list keeps the name it has, which needs no mending.
@@ -409,6 +427,12 @@ impl VendorAcpQuirks for HermesQuirks {
         Some(said)
     }
 }
+
+/// What Hermes Agent says, after its name, when it is up and has no provider to ask (SEEN on a real run of 2026-12-11: `Hermes is not connected to any AI provider yet. Run `hermes model` ...`).
+const NOT_CONNECTED: &str = "is not connected to any AI provider yet";
+
+/// What the failure that follows that line says of itself (SEEN on the same run: `Internal error`, with the details `admitted_turn_failed`).
+const TURN_FAILED: &str = "admitted_turn_failed";
 
 /// The mark that the adapter puts before the result of a call: a bullet whose key is `result`, and a space.
 const RESULT_MARK: &str = "- **result:** ";

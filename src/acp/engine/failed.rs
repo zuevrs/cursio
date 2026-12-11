@@ -28,7 +28,21 @@ impl Engine {
     pub(super) fn ended_in_failure(&mut self, result: Result<Value, Failure>) -> Result<Value, Failure> {
         let tries_over = std::mem::take(&mut self.adapter.tries_over);
         let result = self.failure_said_as_answer(result);
+        let result = self.failure_named_by_answer(result);
         if tries_over { self.tries_ran_out(result) } else { result }
+    }
+
+    /// A turn that failed in words that name no cause, after the agent said the cause as its answer (`VendorAcpQuirks::failure_named_in_answer`: Hermes Agent with no provider says so and then fails the prompt as
+    /// `Internal error (admitted_turn_failed)`), fails with the agent's own line, so that the turn is read by the cause that the line says and not as a fault. The line stays in the Thread as the agent said it.
+    /// Every result that is not such a failure is given back as it was.
+    fn failure_named_by_answer(&self, result: Result<Value, Failure>) -> Result<Value, Failure> {
+        let Err(failure) = &result else {
+            return result;
+        };
+        let Some(line) = self.vendor().and_then(|card| card.acp_quirks.failure_named_in_answer(&failure.said(), self.transcript.answer())) else {
+            return result;
+        };
+        Err(Failure { code: failure.code, message: line, data: None })
     }
 
     /// A turn that the agent ended well after it said only that it failed is a failed turn: its card knows the sentences that its agent says as
