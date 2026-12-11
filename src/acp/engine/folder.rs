@@ -82,6 +82,38 @@ impl Engine {
             self.say_removed(note, out);
         }
     }
+
+    /// The words of a closed folder, said AFTER the agent's own words, when the agent ended with the refusal that such a folder gives (`EPERM`, `uv_cwd`) in a folder that the look at the
+    /// start let by. The grant that macOS counts is the one of the program that the agent runs under, which may be another than this program's own: this program could read the folder
+    /// and the agent could not. Said once for a Thread, and never where this program cannot read the folder either (the start said it) or for a side (it is in the folder of its Thread).
+    pub(super) fn say_closed_after(&mut self, said: &[&str], out: &mut Vec<Out>) {
+        if self.closed_folder_said || self.opts.side.is_some() || std::fs::read_dir(&self.opts.cwd).is_err() {
+            return;
+        }
+        let Some(note) = closed_after_words(said, &self.opts.cwd, &tidy_home(&self.opts.cwd), cfg!(target_os = "macos")) else { return };
+        self.closed_folder_said = true;
+        self.say_removed(note, out);
+    }
+}
+
+/// The words for a folder that the agent could not work in, when what it said is its own word of the refusal that a closed folder gives, and the system is a Mac: the same sentence as the one
+/// the start says for a folder that this program may not read (`unreadable_note`, the refusal that macOS gives, EPERM). Nothing where the lines say nothing of it.
+pub(super) fn closed_after_words(said: &[&str], folder: &Path, shown: &str, macos: bool) -> Option<String> {
+    if !macos || !said.iter().any(|line| says_the_folder_is_closed(line, folder)) {
+        return None;
+    }
+    unreadable_note(shown, &std::io::Error::from_raw_os_error(1), true)
+}
+
+/// Whether a line of the agent is its word of a folder that it may not work in: Node's `uv_cwd` (the working folder could not be read), or an `EPERM` that is about the working folder or about a
+/// place under it. An `EPERM` about any other place (a package cache, a file of the agent's own) says nothing of the folder, and is the agent's words alone.
+fn says_the_folder_is_closed(line: &str, folder: &Path) -> bool {
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("uv_cwd") {
+        return true;
+    }
+    let path = folder.to_string_lossy();
+    lower.contains("eperm") && (lower.contains("cwd") || (folder.parent().is_some() && line.contains(&*path)))
 }
 
 /// The words for a folder that `error` says may not be read, and none for an error that says something else (a folder that is not there is told by `folder_removed` and `start_folder`). `macos`
@@ -115,6 +147,36 @@ mod tests {
             let said = unreadable_note("~/closed", &error, macos).expect("words");
             assert!(said.contains("~/closed") && !said.contains("Privacy"), "{said}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_refusal_of_the_working_folder_on_a_mac_is_a_closed_folder_that_the_agent_ended_with() {
+        let folder = Path::new("/Users/me/Documents/app");
+        let words = |said: &[&str], macos| closed_after_words(said, folder, "~/Documents/app", macos);
+        // Node's words of a working folder that it could not read, and an EPERM that names the folder or a place under it.
+        for said in [
+            "node:internal/process: EPERM: operation not permitted, uv_cwd",
+            "Error: EPERM: process.cwd failed with error operation not permitted, uv_cwd",
+            "EPERM: operation not permitted, scandir '/Users/me/Documents/app'",
+            "EPERM reading /Users/me/Documents/app/package.json",
+        ] {
+            let note = words(&[said], true).expect(said);
+            assert!(note.contains("~/Documents/app") && note.contains("Privacy & Security"), "{said}: {note}");
+            assert_eq!(words(&[said], false), None, "no Mac, no such sentence: {said}");
+        }
+        // An EPERM about another place, another refusal, and words that say nothing of it.
+        for said in [
+            "npm error code EPERM: operation not permitted, rename '/Users/me/.npm/_cacache/tmp/x'",
+            "EACCES: permission denied, open '/Users/me/Documents/app/x'",
+            "the agent ended (exit code 1)",
+            "I explained what EPERM is",
+            "",
+        ] {
+            assert_eq!(words(&[said], true), None, "{said}");
+        }
+        // Any one of the lines is enough, wherever it stands.
+        assert!(words(&["a", "b: uv_cwd"], true).is_some());
     }
 
     #[test]

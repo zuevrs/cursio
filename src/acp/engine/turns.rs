@@ -497,6 +497,10 @@ impl Engine {
         self.begin(out, Block::Footer, true);
         let footer = format!("{mark} {}", self.look.dim(&format!("{words} \u{b7} {}", crate::elapsed::took(took))));
         self.put(out, &format!("{footer}\n"));
+        // A turn that failed with the refusal of a closed folder that the start let by is told what to do about it, after the agent's own words (`folder.rs`).
+        if state == AgentState::Error {
+            self.say_closed_after(&[said.as_str()], out);
+        }
         // A turn that ends while background tasks of the agent still run is done for now: they will wake it, and the Manager is told so with the Done.
         let background = (state == AgentState::Done).then(|| self.background_tasks()).filter(|count| *count > 0);
         self.tell(Told { state: Some(state), message: Some(said), background, ..Told::default() }, out);

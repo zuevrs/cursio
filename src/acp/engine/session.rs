@@ -374,10 +374,13 @@ impl Engine {
             let lines = log.iter().map(|line| cut(line, 200)).collect::<Vec<_>>().join("\n");
             self.window(out, chat::Event::Note { text: lines, bad: false });
         }
-        for line in log {
-            let shown = self.look.dim(&format!("  {}", cut(&line, self.room())));
+        for line in &log {
+            let shown = self.look.dim(&format!("  {}", cut(line, self.room())));
             self.note(out, &shown);
         }
+        // An agent that ends with the refusal of a closed folder that the start let by is told what to do about it, after its own words (`folder.rs`).
+        let said: Vec<&str> = log.iter().map(String::as_str).chain([words.as_str()]).collect();
+        self.say_closed_after(&said, out);
         self.tell(Told { state: Some(AgentState::Error), message: Some(words), ..Told::default() }, out);
         self.leave(1, out);
     }

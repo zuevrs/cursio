@@ -1192,6 +1192,8 @@ pub struct Engine {
     pub(super) compacts_alone: bool,
     /// Whether the folder of the Thread was on the disk as the engine began: only then can it be removed from under it (`folder.rs`).
     pub(super) folder_was_there: bool,
+    /// Whether the words of a closed folder were said after the agent's own words (`say_closed_after`): once is enough for a Thread.
+    pub(super) closed_folder_said: bool,
     /// Since when the agent compacts its context by itself (the time of its last `compaction_update` that is in progress, said when the Thread
     /// was idle or in a turn that is not the person's `/compact`: the agent may say it a moment before it ends its turn, b481). What is said in
     /// that time waits in the queue and goes when the compaction ends, because an agent may refuse a prompt that comes then (`compaction.rs`).
@@ -1446,6 +1448,7 @@ impl Engine {
             compacting: false,
             compacts_alone: false,
             folder_was_there,
+            closed_folder_said: false,
             self_compacting: None,
             compaction_failure_told: false,
             compaction_shown: compaction::Shown::Nothing,
