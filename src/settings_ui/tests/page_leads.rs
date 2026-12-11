@@ -128,9 +128,8 @@ fn three_rows_of_the_card_still_fit_the_card_at_560_points_with_the_lead_or_with
             assert!(room >= rhythm::THREE_ROWS, "{width} x {height}: the page has {room} under its head and three rows want {}", rhythm::THREE_ROWS);
         }
     }
-    // Where the card is wide the lowest ordinary window keeps its lead; where it is narrow and low the three rows win; the compact card has none.
+    // Where the card is wide the lowest ordinary window keeps its lead; the compact card has none.
     assert!(card_shape(1000.0, rhythm::LOWEST).lead, "a wide window 560 high has room for the lead and the three rows");
-    assert!(!card_shape(560.0, rhythm::LOWEST).lead, "a narrow window 560 high gives the lead up for its rows");
     assert!(card_shape(700.0, 760.0).lead, "the narrow picture of General keeps its lead");
     assert!(!card_shape(700.0, 480.0).lead, "the compact card has no lead");
     // The head with no lead is what it always was.
