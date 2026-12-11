@@ -16,7 +16,8 @@ fn with_prefix() -> Config {
 fn the_prefix_is_off_to_begin_with_and_a_shortcut_pressed_over_the_plus_becomes_the_prefix(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let boxes = drawn(cx, handle);
+    // The prefix is behind `More` while none is set.
+    let boxes = drawn_to(cx, handle, &view, "key-row-prefix");
     assert!(boxes.has("key-row-prefix") && !boxes.has("key-record-prefix") && boxes.has("settings-row-prefix"), "the row of the prefix is there, and its `+` is drawn when the pointer is on it");
     assert!(!boxes.has("key-chord-prefix-0") && !boxes.has("key-reset-prefix"), "no prefix, so no cap and nothing to turn off");
     plus(cx, handle, &view, "prefix");
@@ -125,7 +126,7 @@ fn the_prefix_row_says_what_the_prefix_takes_from_the_program_in_a_pane(cx: &mut
 fn tmux_is_a_preset_and_applying_it_sets_the_prefix(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    assert!(drawn(cx, handle).has("key-preset-tmux"));
+    assert!(drawn_to(cx, handle, &view, "key-preset-tmux").has("key-preset-tmux"));
     touch(cx, handle, &view, "key-preset-tmux");
     let now = said(cx, &view);
     assert!(now.contains("keys: looking at tmux: The prefix becomes \u{2303}B; 14 commands change; "), "{now}");

@@ -1,11 +1,11 @@
 //! The settings that only a Mac can keep, on Windows (`build177_win_keys_fonts_and_look`, t6): where the pages are drawn as Windows draws them, the
-//! keys that work from any app (Quick Entry's until item 5 of `build300_win_long_tail_window_place`, and p4-2 of `build199_win_one_row_native`: Point at the screen) and dictation have one quiet line,
+//! keys that work from any app (Quick Entry's until item 5 of `build300_win_long_tail_window_place`, and p4-2 of `build199_win_one_row_native`: Point at screen) and dictation have one quiet line,
 //! `Not available on Windows`, where their control stood, and no control; where the pages are drawn as a Mac draws them, they have their controls and not the line. The click on
 //! the menu bar icon, and Secure Keyboard Entry with the form of it at a password prompt (the call is the Mac's, `secure_input.rs`; t7 of `build218_win_thread_comes_up` had these
 //! two show the line) have no row at all on Windows: all three are hidden there (w1 of `build208_win_words_and_dead_rows`, `hidden_rows.rs`), and `each_page_draws` holds them
 //! to that. The Dock icon's bounce has no setting to show either way.
 //!
-//! Mended to the NEW fact (`build300_win_long_tail_window_place`, items 1 to 3): Show Cursio, Answer agents and Next agent that waits (keys that Windows holds for the program from any
+//! Mended to the NEW fact (`build300_win_long_tail_window_place`, items 1 to 3): Show Cursio, Answer agents and Next waiting agent (keys that Windows holds for the program from any
 //! app), the icon of the program (the tray's on a PC) and the login item are not a Mac's alone, so they are not in `THEM` (it was ten, it is six) and a test of their own says they
 //! have their controls where the pages are drawn as Windows draws them.
 //!
@@ -42,7 +42,7 @@ impl Drop for PretendWindows {
 // the Interface style is not either since `build213` (its cards are drawn on Windows too), so they were eight and not eleven, and
 // `the_number_on_the_button_has_its_two_rows_...` below holds the other two. The last two are the rows of the Terminal page that keep other programs from reading the
 // keys (`build218_win_thread_comes_up`, t7): a Mac draws their controls, and a Windows page draws no row for either (`ABSENT`), so they are ten. Mended to the NEW fact (build300,
-// items 1 to 3): `Show Cursio`, `Answer agents`, `Next agent that waits` and the row of the icon are not a Mac's alone now (`the_four_keys_...` below holds them), so they are six.
+// items 1 to 3): `Show Cursio`, `Answer agents`, `Next waiting agent` and the row of the icon are not a Mac's alone now (`the_four_keys_...` below holds them), so they are six.
 // And (item 5) `Quick Entry`'s key is not either: a PC brings the small bar with it, so they are five.
 const THEM: [(Page, MacOnly, &[&str]); 5] = [
     (Page::Shortcuts, MacOnly::MenuBarClick, &["menubar-click-quick-entry", "menubar-click-menu"]),
@@ -62,7 +62,14 @@ const THEM: [(Page, MacOnly, &[&str]); 5] = [
 /// line only where they do not.
 fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
     for (page, setting, controls) in THEM {
-        let (_guard, handle, _view) = settings_window(cx, page, &Config::default());
+        let (_guard, handle, view) = settings_window(cx, page, &Config::default());
+        // The rows that Dictation and the Keyboard page keep behind `More` are drawn once it is open.
+        if page == Page::Dictation {
+            open_more(cx, handle, &view, dictation_page::MORE_ID);
+        }
+        if page == Page::Shortcuts {
+            open_more(cx, handle, &view, crate::settings_ui::keyboard_page::MORE_ID);
+        }
         let _windows = windows.then(PretendWindows::on);
         let boxes = narrow(cx, handle, 900.0, 1400.0);
         let shown = boxes.0.keys().collect::<Vec<_>>();
@@ -106,9 +113,9 @@ fn on_a_mac_the_same_five_have_their_controls_and_not_the_line(cx: &mut TestAppC
 const THE_NEW_ONES: [(Page, &str, &str, &str, &str); 5] = [
     (Page::Shortcuts, "shortcut-0", "summon", "Show Cursio", "Show Cursio"),
     (Page::Shortcuts, "shortcut-2", "agents-key", "Answer agents", "Answer agents"),
-    (Page::Shortcuts, "shortcut-4", "next-waiting", "Next agent that waits", "Next agent that waits"),
+    (Page::Shortcuts, "shortcut-4", "next-waiting", "Next waiting agent", "Next waiting agent"),
     (Page::Shortcuts, "shortcut-5", "quick-entry", "Quick entry", "Quick entry"),
-    (Page::General, "login-item", "login-item", "Open Cursio at login", "Open Cursio at login"),
+    (Page::General, "login-item", "login-item", "Open at login", "Open at login"),
 ];
 
 // The NEW fact (build300, items 1 to 3): where the pages are drawn as Windows draws them, the three keys have the wells that set them (a key that Windows holds from any app is
@@ -133,14 +140,14 @@ fn the_four_keys_and_the_login_item_have_their_controls_and_not_the_line_on_wind
 }
 
 /// What goes with a key that only a Mac has goes with it: the way to the key of dictation, which sends the person to a page that has no key to set, is not on the
-/// page of the keys on Windows (and is, where dictation is). `Talk after the picture` is a control of the entry above, which is in `THEM`.
+/// page of the keys on Windows (and is, where dictation is). `Talk after picture` is a control of the entry above, which is in `THEM`.
 fn the_way_to_the_key_of_dictation(cx: &mut TestAppContext, windows: bool) {
     let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &Config::default());
+    open_more(cx, handle, &view, crate::settings_ui::keyboard_page::MORE_ID);
     let _windows = windows.then(PretendWindows::on);
     let boxes = narrow(cx, handle, 900.0, 1400.0);
     let shown = boxes.0.keys().collect::<Vec<_>>();
     assert_eq!(boxes.has("link-dictation-key"), !windows, "the way to the dictation key is drawn only where there is a key to set (windows: {windows}); drawn: {shown:?}");
-    let _ = view;
 }
 
 #[gpui_kit::test]

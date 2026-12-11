@@ -75,7 +75,7 @@ pub(super) fn parse(table: &'static str) -> Vec<Door> {
 
 /// The rows that a command written by hand is the door to already (`Change cursor style`, `Change cursor blink interval`, `Change option key behavior`): a second line for the same
 /// row would be two lines for one thing.
-pub(super) const HAS_ITS_OWN: [(Page, &str); 3] = [(Page::Terminal, "Shape"), (Page::Terminal, "Blink interval"), (Page::Terminal, "Option as Meta")];
+pub(super) const HAS_ITS_OWN: [(Page, &str); 3] = [(Page::Terminal, "Cursor"), (Page::Terminal, "Blink interval"), (Page::Terminal, "Option as Meta")];
 
 /// The row that each switch of the table (`switches::SWITCHES`) is drawn on: the id of the switch, and the title of its row on the switch's own page, as `rows.tsv` has it (a Mac's words). The
 /// list is `rows_of_switches.tsv`. A switch is bound to its row by this and not by the words that the two share: the palette names a switch as it names a command (`Enable minimum contrast`)
@@ -110,7 +110,7 @@ pub(crate) fn listed() -> Vec<&'static Door> {
 }
 
 /// The doors of `listed` for a window that has this config: a row that its page leaves out for the settings the window has has no door either, so that a row typed by its name never takes Settings to a
-/// row that is not there (the row `Click on the menu bar icon` is drawn only while Cursio has an icon in the menu bar).
+/// row that is not there (the row `Menu bar click` is drawn only while Cursio has an icon in the menu bar).
 pub(crate) fn listed_for(config: &Config) -> Vec<&'static Door> {
     let no_icon_to_click = !super::general_page::menu_bar_click_applies(config);
     listed()
@@ -120,4 +120,4 @@ pub(crate) fn listed_for(config: &Config) -> Vec<&'static Door> {
 }
 
 /// The title of the row of the Keyboard page that is drawn only while Cursio has an icon in the menu bar (`general_page::menu_bar_click_applies`), in English as the table has it.
-const MENU_CLICK_ROW: &str = tr_const!("Click on the menu bar icon");
+const MENU_CLICK_ROW: &str = tr_const!("Menu bar click");

@@ -429,10 +429,10 @@ mod tests {
                 "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
             ),
             row("Appearance", "Translucent window", "", "glass blur transparent translucent frosted vibrancy desktop see through contrast text"),
-            row("Notifications", "When a command ends", "Tells you if it ran this long", "finished long running command"),
+            row("Notifications", "Long commands", "Tells you if it ran this long", "finished long running command"),
             row(
                 "Shortcuts",
-                "Next agent that waits",
+                "Next waiting agent",
                 "Press again for the next",
                 "hotkey global rail jump next waiting agent asks finished failed longest cycle",
             ),

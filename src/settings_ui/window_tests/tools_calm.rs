@@ -57,7 +57,7 @@ pub(super) fn tools_window(cx: &mut TestAppContext, config: &Config) -> (WindowG
 /// The page taken down to a control that is under the fold, as a script would scroll, and drawn again: what is below the window of the
 /// body is drawn (and named), but a press there lands on nothing.
 fn into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
-    let first = drawn(cx, handle);
+    let first = drawn_to(cx, handle, view, name);
     let (body, at) = (first.at("settings-body"), first.at(name));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {

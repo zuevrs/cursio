@@ -37,7 +37,7 @@ fn the_row_stands_first_under_the_commands_heading_and_the_search_finds_it_with_
     let (_guard, handle, view) = on_terminal(cx, Made::Missing);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            let items = view.items(Page::Terminal, window, cx);
+            let items = flat_items(view.items(Page::Terminal, window, cx));
             let heading = items.iter().position(|item| matches!(item, Item::Heading("Commands"))).expect("the Commands heading is there");
             let Some(Item::Row(row)) = items.get(heading + 1) else { panic!("a row follows the Commands heading") };
             assert_eq!(row.title, "Command line");

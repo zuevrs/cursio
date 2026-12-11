@@ -7,7 +7,7 @@ use super::*;
 /// The words under the title of the row `Animation style` when the file says `text`: as the page draws them, and as the search's table has them.
 fn words_under(cx: &mut TestAppContext, text: &str) -> (String, String) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::parse(text).unwrap());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let page = items
         .iter()
         .find_map(|item| match item {

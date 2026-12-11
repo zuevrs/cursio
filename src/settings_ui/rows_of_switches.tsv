@@ -50,9 +50,9 @@ notifications	Banners
 dock-badge	Dock badge
 told-bell	Bell
 told-programs	Messages from programs
-notify-commands	Say how it ended
+notify-commands	Exit code
 told-buttons	Buttons on banners
-told-limit-reset	Tell me when a limit resets
-told-focus-mute	Stay quiet in a Focus
-settings-limit-go-on	Continue when a limit resets
-settings-limit-near	Warn when a limit is near
+told-limit-reset	Limit resets
+told-focus-mute	Mute in Focus
+settings-limit-go-on	Continue after reset
+settings-limit-near	Limit warning

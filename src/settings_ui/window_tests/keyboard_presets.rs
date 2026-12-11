@@ -18,7 +18,8 @@ fn applied(preset: &'static presets::Preset) -> String {
 fn the_page_has_a_choice_of_presets_and_looking_at_one_writes_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let boxes = drawn(cx, handle);
+    // The choice stands behind `More`.
+    let boxes = drawn_to(cx, handle, &view, "key-preset-cursio");
     for preset in presets::ALL {
         assert!(boxes.has(&format!("key-preset-{}", preset.id)), "{} is a choice", preset.name);
     }

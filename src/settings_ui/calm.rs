@@ -149,11 +149,57 @@ impl MoreFold {
     pub(super) fn label(count: usize) -> String {
         if count == 0 { tr!("More").to_string() } else { format!("{} ({count})", tr!("More")) }
     }
+
+    /// What the line of a fold that has a name of its own says, for a page whose seldom-wanted rows are too many for one `More`: `Sounds (4)`.
+    pub(super) fn titled(title: &'static str, count: usize) -> String {
+        format!("{} ({count})", tr!(title))
+    }
 }
 
-/// How many rows a list of items has: what a fold says it holds.
+/// How many rows a list of items has: what a fold says it holds. A block or a card that stands in it is one row to the person who opens it.
 pub(super) fn rows_in(items: &[Item]) -> usize {
-    items.iter().filter(|item| matches!(item, Item::Row(_) | Item::Pointer(_))).count()
+    // A block with no label is the name of a group of rows (`long_pages::section`) or a picture that goes with them: it is not counted.
+    items
+        .iter()
+        .filter(|item| match item {
+            Item::Row(_) | Item::Pointer(_) => true,
+            Item::Block { label, .. } | Item::Card { label, .. } => !label.is_empty(),
+            _ => false,
+        })
+        .count()
+}
+
+/// Rows that a page made the way pages made rows before (`row`, `row_told`, `row_tall`, `row_mac_only`, `differing`), drawn in the calm shape (`calmed` does the same for one row and cuts its hint): one line, the name at the left and the control at
+/// the right. What such a row says in the quiet ink stays a tip on its name, as it was; a hint is drawn only where a page makes the row with `calm_row` and a hint of its own.
+pub(super) fn calmed_all(items: Vec<Item>) -> Vec<Item> {
+    items
+        .into_iter()
+        .map(|item| match item {
+            Item::Row(made) => Item::Row(super::Row { calm: true, ..made }),
+            Item::Pointer(made) => Item::Pointer(super::Row { calm: true, ..made }),
+            other => other,
+        })
+        .collect()
+}
+
+/// The same, with the words under the name drawn: for a row whose words are a state that a person has to read (what macOS answered, what a project says) or the one line that says what a
+/// page is for.
+pub(super) fn drawn(items: Vec<Item>) -> Vec<Item> {
+    items
+        .into_iter()
+        .map(|item| match item {
+            Item::Row(made) => Item::Row(super::Row { calm: true, tipped: false, ..made }),
+            Item::Pointer(made) => Item::Pointer(super::Row { calm: true, tipped: false, ..made }),
+            other => other,
+        })
+        .collect()
+}
+
+/// THE RULE OF DEPENDENT ROWS, in this one place: the rows that stand under the main switch of a group are drawn while the switch is on and are not drawn at all while it is off.
+/// A row that can do nothing is not one to read (dimmed, it still took its room and a person looked for the way to wake it). A page gives such rows through here and never decides
+/// it for itself; if the other way is ever wanted, dimming, this is the one function that changes.
+pub(super) fn dependents(on: bool, rows: impl FnOnce() -> Vec<Item>) -> Vec<Item> {
+    if on { rows() } else { Vec::new() }
 }
 
 /// The rows that hang on a switch: where the switch is off they are not there. A row that is dimmed asks a person to guess why it does nothing and where the switch is
@@ -364,7 +410,7 @@ impl SettingsView {
     pub(super) fn calm_row(&self, row: Row, control: impl IntoElement + 'static) -> Item {
         let hint = (!row.hint.is_empty()).then(|| (SharedString::from(cut_hint(tr!(row.hint))), self.theme.text_dim));
         match self.row_told(tr!(row.name), hint, row.words, control) {
-            Item::Row(made) => Item::Row(super::Row { calm: true, ..made }),
+            Item::Row(made) => Item::Row(super::Row { calm: true, tipped: false, ..made }),
             other => other,
         }
     }
@@ -409,9 +455,21 @@ impl SettingsView {
         self.calm_more_with(fold, Some(stop), rows, cx)
     }
 
+    /// A fold with a name of its own (`Sounds (4)`), for a page whose seldom-wanted rows are too many for one `More (14)`: the same fold, the same memory of being open, and a search that goes to
+    /// a row in it opens it.
+    pub(super) fn calm_fold(&self, fold: MoreFold, title: &'static str, rows: Vec<Item>, cx: &mut Context<Self>) -> Item {
+        let label = MoreFold::titled(title, rows_in(&rows));
+        self.calm_fold_of(fold, label, None, rows, cx)
+    }
+
     fn calm_more_with(&self, fold: MoreFold, stop: Option<&str>, rows: Vec<Item>, cx: &mut Context<Self>) -> Item {
+        let label = MoreFold::label(rows_in(&rows));
+        self.calm_fold_of(fold, label, stop, rows, cx)
+    }
+
+    fn calm_fold_of(&self, fold: MoreFold, label: String, stop: Option<&str>, rows: Vec<Item>, cx: &mut Context<Self>) -> Item {
         let open = self.expanded_advanced.contains(fold.id);
-        let header = self.calm_more_line(fold, rows_in(&rows), open, stop, cx);
+        let header = self.calm_more_line(fold, label, open, stop, cx);
         Item::Advanced(Advanced { id: fold.id, open, header, items: rows })
     }
 
@@ -431,7 +489,7 @@ impl SettingsView {
     }
 
     /// The line of a fold: `More (3)` and the chevron that says whether it is open. It is as tall as a row of one line and the press is anywhere on it.
-    fn calm_more_line(&self, fold: MoreFold, count: usize, open: bool, stop: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
+    fn calm_more_line(&self, fold: MoreFold, label: String, open: bool, stop: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let id = fold.id;
         let line = div()
@@ -458,7 +516,7 @@ impl SettingsView {
                     .line_height(px(NAME_LINE))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text_dim)
-                    .child(SharedString::from(MoreFold::label(count))),
+                    .child(SharedString::from(label)),
             )
             .child(self.fold_chevron(id, open));
         let line = match stop {
@@ -473,7 +531,11 @@ impl SettingsView {
     /// `words_room`, does the same wherever its line is too short for both).
     pub(super) fn calm_line(&self, row: super::Row, lit: bool) -> AnyElement {
         let theme = self.theme;
-        let told = row.detail.is_some();
+        // The words of a row made the old way are in the quiet ink and are a tip on its name; the hint of a row that `calm_row` makes is drawn.
+        let told = row.detail.is_some() && !row.tipped;
+        let tip = if row.tipped { row.detail.as_ref().map(|(detail, _)| detail.to_string()) } else { None };
+        // A control with a picture to choose by, or chips that wrap, makes its row as tall as it is.
+        let tall = row.fit != super::RowFit::Line;
         // A row that asks for room for its words (`words_room`) puts its control under them where the line is too short for both; any other row does it only where the window is narrow.
         let words_least = row.words_least;
         let wrap = self.rows_wrap.get() || self.rows_in_column.get() || words_least.is_some();
@@ -497,6 +559,10 @@ impl SettingsView {
                 .child(row.title),
             || format!("settings-row-{}", probe::slug(crate::i18n::source(row.title), || "row".to_string())),
         );
+        let name = match tip {
+            Some(words) => name.id(SharedString::from(format!("settings-tip-{title}"))).tooltip(widgets::tip_of(words, None, theme)).into_any_element(),
+            None => name.into_any_element(),
+        };
         let heading = if dim || mark.is_some() {
             div()
                 .flex()
@@ -517,7 +583,7 @@ impl SettingsView {
                 .children(mark)
                 .into_any_element()
         } else {
-            name.into_any_element()
+            name
         };
         let detail_name = row.detail_name;
         let line = div()
@@ -525,8 +591,9 @@ impl SettingsView {
             .flex_none()
             .relative()
             .when(lit, |line| line.child(self.wash(0.0, Form::Control.corner())))
-            .when(!wrap, |line| line.h(px(row_height(told))))
-            .when(wrap, |line| line.min_h(px(row_height(told))).py(px(controls::XS)).flex_wrap().gap_y(px(controls::XS)))
+            .when(!wrap && !tall, |line| line.h(px(row_height(told))))
+            .when(wrap || tall, |line| line.min_h(px(row_height(told))).py(px(controls::XS)))
+            .when(wrap, |line| line.flex_wrap().gap_y(px(controls::XS)))
             .px(px(controls::MD))
             .flex()
             .items_center()
@@ -540,7 +607,7 @@ impl SettingsView {
                     .flex_col()
                     .gap(px(1.0))
                     .child(heading)
-                    .when_some(row.detail, |column, (detail, color)| {
+                    .when_some(row.detail.filter(|_| !row.tipped), |column, (detail, color)| {
                         let words = div()
                             .w_full()
                             .overflow_hidden()
@@ -559,7 +626,8 @@ impl SettingsView {
             )
             .child(
                 div()
-                    .flex_none()
+                    .when(!tall, |control| control.flex_none())
+                    .when(tall, |control| control.max_w_full().min_w_0())
                     .flex()
                     .items_center()
                     .when_some(look, |control, look| control.opacity(look.control))
@@ -684,5 +752,19 @@ mod tests {
     #[test]
     fn the_fold_says_how_many_rows_it_holds() {
         assert_eq!(MoreFold::label(3), "More (3)");
+        assert_eq!(MoreFold::titled("Sounds", 4), "Sounds (4)");
+    }
+
+    #[test]
+    fn the_rows_under_a_switch_that_is_off_are_not_there_and_under_one_that_is_on_all_are() {
+        let rows = || vec![Item::Heading("one"), Item::Heading("two")];
+        assert!(dependents(false, rows).is_empty(), "a switch that is off leaves nothing under it");
+        assert_eq!(dependents(true, rows).len(), 2);
+        let mut asked = false;
+        let _ = dependents(false, || {
+            asked = true;
+            Vec::new()
+        });
+        assert!(!asked, "what is not drawn is not even made");
     }
 }

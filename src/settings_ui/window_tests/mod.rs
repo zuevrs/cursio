@@ -193,6 +193,17 @@ pub(super) fn settings_window_held(cx: &mut TestAppContext, page: Page, config: 
                 "Courier".into(),
             ]);
             view.go(page, window, cx);
+            // The long pages keep most of their rows behind `More` (`long_pages.rs`): a test that goes to a control of one of them finds it open, where it stood before the fold; a test of the
+            // fold shuts it first.
+            match page {
+                Page::Terminal => {
+                    view.expanded_advanced.insert(ADVANCED_TERMINAL);
+                }
+                Page::Appearance => {
+                    view.expanded_advanced.insert(ADVANCED_APPEARANCE);
+                }
+                _ => {}
+            }
             // The form of an Automation offers the agents that are here as chips (build140, t2): which ones is what the Agents page read from this
             // Mac's PATH, so a test of that page says its own (`agents_are`), and none is the start of every other.
             if matches!(page, Page::Schedules) {
@@ -206,6 +217,70 @@ pub(super) fn settings_window_held(cx: &mut TestAppContext, page: Page, config: 
     drawn(cx, handle);
     crate::widgets::advance_clock(std::time::Duration::from_millis(500));
     (handle, view)
+}
+
+/// The items of a page with its folds taken apart: what stood in a fold stands where the fold was, in the order it had. A test that looks for a row or a head by its title finds it whether the page
+/// keeps it in the first card or behind `More`.
+pub(super) fn flat_items(items: Vec<Item>) -> Vec<Item> {
+    items
+        .into_iter()
+        .flat_map(|item| match item {
+            Item::Advanced(more) => more.items,
+            other => vec![other],
+        })
+        .collect()
+}
+
+/// Opens the fold `More` of a page (by its id), as a press on its line does, so that a test can go to a row that stands behind it; the next frame draws it.
+pub(super) fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, id: &'static str) {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.expanded_advanced.insert(id);
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+}
+
+/// The titles of the rows of a page in the order it draws them: the rows behind a fold stand where its line is, after the rows before it.
+pub(super) fn titles_of(items: &[Item]) -> Vec<&'static str> {
+    items
+        .iter()
+        .flat_map(|item| match item {
+            Item::Row(row) => vec![row.title],
+            Item::Advanced(more) => titles_of(&more.items),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+/// What is drawn, for a test that goes to a control by its name: when the name is not there and the page has folds, every fold is opened, as a person presses each line `More`, and the page
+/// is drawn again, so that the control is found where it stands behind one.
+pub(super) fn drawn_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
+    let first = drawn(cx, handle);
+    if first.has(name) {
+        return first;
+    }
+    let folds = cx
+        .update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| {
+                let page = view.page;
+                view.items(page, window, cx).into_iter().filter_map(|item| if let Item::Advanced(more) = item { Some(more.id) } else { None }).collect::<Vec<_>>()
+            })
+        })
+        .expect("the window is open");
+    if folds.is_empty() {
+        return first;
+    }
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.expanded_advanced.extend(folds);
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle)
 }
 
 /// A frame is drawn twice (a scrolled body knows its length one frame late), and the controls it drew are read.
@@ -418,7 +493,7 @@ mod agents_profiles;
 mod tabs_hide_row;
 mod calls_row;
 mod switch_carries_row;
-// The sentence under the Notifications grid that names the switch of a faded column, and the line under the Computers page (`build134_rex_small_words`).
+// The line under the Computers page that says where the list is kept (`build134_rex_small_words`).
 mod rex_words_page;
 // What stands under the address box of the Computers page, in one line at the width of a small window (`build134_rex_small_words`).
 mod computers_words;
@@ -458,7 +533,6 @@ mod appearance_calm;
 // Buttons and a line of help, calmed (`build170_settings_pages_calm` p2): one filled button on About, one kind of Set up, one line of help under Profiles.
 mod buttons_calm;
 // Notifications, calmed (`build170_settings_pages_calm` p3): the sentence under the grid of states is one line.
-mod notifications_calm;
 // Shortcuts, calmed (`build170_settings_pages_calm` p4): the `+` of a row is drawn for the row under the pointer or in focus, the presets come first.
 mod shortcuts_calm;
 // Terminal and Projects, calmed (`build170_settings_pages_calm` p5): no card of more than eight rows or with no head, Scroll speed is one chip, no head over one row.
@@ -669,9 +743,9 @@ mod diagnostics_storage;
 
 // Settings, Dictation: the block `Words that send` (b3379).
 mod send_words_row;
-// The switch `Keep the last text in the palette` of the Keyboard page (b3632): off until the file says `palette_keeps_text = true`, and a press picks the other end.
+// The switch `Keep palette text` of the Keyboard page (b3632): off until the file says `palette_keeps_text = true`, and a press picks the other end.
 mod palette_keeps_text_row;
-// The switch `Show panes in the palette` of the Keyboard page: off until the file says `palette_panes = true`, and a press picks the other end.
+// The switch `Panes in palette` of the Keyboard page: off until the file says `palette_panes = true`, and a press picks the other end.
 mod palette_panes_row;
 // The table of the doors of the palette is what the pages list, and a door takes its page to its row and lights it (b3180).
 mod setting_doors;

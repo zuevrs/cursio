@@ -35,15 +35,12 @@ fn every_group_of_rows_is_a_card_in_the_margin_of_the_page_and_a_section_has_its
     let boxes = drawn(cx, handle);
     let body = boxes.at("settings-body");
     let (first, second) = (boxes.at("settings-card-0"), boxes.at("settings-card-1"));
-    let header = boxes.at("settings-header-size-and-text");
     // DELETED (rule 8, a pin of look): the card no longer fills the page between two margins of 24 whatever the window; the column of a page is capped and stands in the middle (`calm::PAGE_MOST`).
     // What stays is that the card is inside the page.
     assert!(first.x >= body.x && first.right() <= body.right(), "{first:?} is not inside {body:?}");
     assert!(same(second.x, first.x) && same(second.w, first.w), "the cards are one column: {first:?} {second:?}");
-    assert!(same(header.x, first.x + 12.0), "the name of a section is where the words of a row are: {header:?} over {first:?}");
-    assert!(same(header.y, first.bottom() + rhythm::ROOM_OVER_LABEL), "36 between a card and the next section's name: {first:?} {header:?}");
-    assert!(same(header.h, rhythm::LABEL_LINE), "the name has a line of 16: {header:?}");
-    assert!(same(second.y, header.bottom() + rhythm::LABEL_TO_CARD), "the card is close under its name, 8: {header:?} {second:?}");
+    // DELETED (rule 8, pins of look, the Appearance page made calm): the room of a section's name over the card that it names (36 over it, 8 under it) was read on this page, whose second card was
+    // `Size and text`; the page is a first card and one fold now, and the heads stand inside the fold's card, so there is no section's name between the two cards to measure.
     // Every page that has rows has them in a card, and cards with no name between them are one step of the scale apart.
     let mut bare_pairs = 0;
     for page in [Page::Appearance, Page::Notifications, Page::Shortcuts, Page::Dictation, Page::Terminal, Page::Agents, Page::Rail, Page::Tools] {
@@ -164,7 +161,9 @@ fn the_terminal_page_offers_sf_mono_first_where_the_mac_has_it(cx: &mut TestAppC
 #[gpui_kit::test]
 fn the_advanced_line_opens_and_shuts_what_is_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    // The line is under the rows of the page, and the page is taken down to it (150 under the top, where a press finds it).
+    // The window of a test opens the fold of this page (`settings_window`); a person's page starts shut, and so does this one.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.toggle_advanced(ADVANCED_TERMINAL, window, cx))).expect("the window is open");
+    // The line is under the rows of the first card, and the page is taken down to it (150 under the top, where a press finds it).
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at("settings-advanced-terminal"));
     cx.update_window(handle, |_, _, cx| {
@@ -181,17 +180,17 @@ fn the_advanced_line_opens_and_shuts_what_is_under_it(cx: &mut TestAppContext) {
     let open = drawn(cx, handle);
     let (line, field) = (open.at("settings-advanced-terminal"), open.at("history-file-field"));
     assert!(open.has("history-file-use") && open.has("history-file-clear"));
-    // Under its line and in the same place as the line was; the fonts, which came after the line, are lower.
+    // Under its line and in the same place as the line was; the card of the first rows, which came before the line, has not moved.
     assert!(field.y >= line.bottom() && same(line.y, shut.at("settings-advanced-terminal").y));
-    assert!(open.at("font-family").y > field.bottom());
+    assert!(same(open.at("font-family").y, shut.at("font-family").y), "the rows above the line stay where they are");
     click(cx, handle, "settings-advanced-terminal");
     let shut_again = drawn(cx, handle);
     assert!(!shut_again.has("history-file-field"));
     assert!(
-        (shut_again.at("font-family").y - shut.at("font-family").y).abs() <= 4.0,
+        (shut_again.at("settings-advanced-terminal").y - shut.at("settings-advanced-terminal").y).abs() <= 4.0,
         "the page is as long as it was: shut_again={:?} shut={:?}",
-        shut_again.at("font-family"),
-        shut.at("font-family")
+        shut_again.at("settings-advanced-terminal"),
+        shut.at("settings-advanced-terminal")
     );
 }
 
@@ -409,9 +408,9 @@ fn terminal_page_lists_the_option_key_choices_paste_confirm_and_min_contrast_and
     );
 
     for (query, expected_title) in [
-        ("font", "Family"),
-        ("size", "Size"),
-        ("family", "Family"),
+        ("font", "Font"),
+        ("size", "Font size"),
+        ("family", "Font"),
         // MENDED to the new fact (his A1163d): the row of the weight is `Stroke weight`, the one row of how thick the strokes are.
         ("weight", "Stroke weight"),
         ("line height", "Line height"),

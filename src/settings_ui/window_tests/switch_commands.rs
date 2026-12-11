@@ -23,7 +23,7 @@ fn built_switches(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entit
             }
             let mut drawn: BTreeMap<String, (Pick, Pick, bool)> =
                 BUILT_SWITCHES.with(|built| built.borrow_mut().drain(..).map(|(name, on, off, drawn)| (name, (on, off, drawn))).collect());
-            let _ = view.items(Page::Appearance, window, cx);
+            let _ = flat_items(view.items(Page::Appearance, window, cx));
             let beside: Vec<(String, (Pick, Pick, bool))> = BUILT_SWITCHES.with(|built| {
                 built.borrow_mut().drain(..).filter(|(name, ..)| table.contains(name)).map(|(name, on, off, drawn)| (name, (on, off, drawn))).collect()
             });

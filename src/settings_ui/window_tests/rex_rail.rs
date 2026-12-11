@@ -23,7 +23,7 @@ pub(super) fn card_holding(boxes: &Drawn, name: &str) -> Spot {
 fn rows_under_the_heading(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            let items = view.items(Page::Appearance, window, cx);
+            let items = flat_items(view.items(Page::Appearance, window, cx));
             let at = items.iter().position(|item| matches!(item, Item::Heading("Tab behavior"))).expect("the page has the heading of the tab behaviour");
             items[at + 1..]
                 .iter()
@@ -168,7 +168,7 @@ fn a_search_for_the_words_of_each_process_finds_its_row(cx: &mut TestAppContext)
 fn appearance_rows(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.items(Page::Appearance, window, cx)
+            flat_items(view.items(Page::Appearance, window, cx))
                 .iter()
                 .filter_map(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
                 .collect()

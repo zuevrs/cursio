@@ -72,7 +72,6 @@ pub(crate) const SETTINGS_STAYS: &[(&str, &str)] = &[
 #[test]
 fn the_words_of_a_mac_are_found_by_what_they_are() {
     for (line, word) in [
-        ("Keep the Mac awake", "mac"),
         ("the number on the Dock icon", "dock"),
         ("Show in Finder", "finder"),
         ("an icon in the menu bar", "menu bar"),

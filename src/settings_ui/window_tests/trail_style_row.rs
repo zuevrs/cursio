@@ -46,7 +46,7 @@ fn the_cursor_group_has_a_trail_style_row_of_ten_looks_and_a_choice_picks_only_i
 #[gpui_kit::test]
 fn the_row_stands_right_after_the_trail_switch_and_the_sample_under_the_group(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Terminal, window, cx)))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| match item {
         Item::Row(row) => row.title == title,
         Item::Block { label, .. } => *label == title,

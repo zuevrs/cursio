@@ -1,21 +1,11 @@
-//! The sound of each state (`notifications.working_tone` and the three like it; b3507; Rex Beta lets a person choose a sound for each of its states from a list, with a Play button): under the grid
-//! of the Notifications page, a card of four rows, one for each state, each a list of the eight tones (`config::SoundTone`) and a button that plays the one that is chosen. The grid's Sound column
-//! says WHETHER a state is toned and this card says WITH WHAT. The button plays whatever the switches say, in a Focus too (a person who asks to hear a tone hears it), at the volume of the page.
+//! The sound of each state (`notifications.working_tone` and the three like it; b3507; Rex Beta lets a person choose a sound for each of its states from a list, with a Play button): in the fold
+//! `Sounds` of the Notifications page, four rows, one for each state, each a list of the eight tones (`config::SoundTone`) and a button that plays the one that is chosen. The grid's Sound column
+//! says WHETHER a state is toned and these rows say WITH WHAT. The button plays whatever the switches say, in a Focus too (a person who asks to hear a tone hears it), at the volume of the page.
 //! The keys are one for the window and not keys that a project may say, so the rows are dimmed in `This project` as the rows of such a setting are.
 
 use super::*;
 use crate::config::SoundTone;
 use crate::config::grid::{STATES, State};
-
-/// The word over the card.
-pub(super) fn heading() -> &'static str {
-    tr!("What each state sounds like")
-}
-
-/// The line under it.
-pub(super) fn about() -> &'static str {
-    tr!("Heard when a state's Sound is on.")
-}
 
 /// What a tone is called in the list.
 fn label(tone: SoundTone) -> &'static str {
@@ -34,10 +24,10 @@ fn label(tone: SoundTone) -> &'static str {
 /// The title of the row of a state: it says what the row is without the heading over it, since a search lists a row by its title alone.
 pub(super) fn title(state: State) -> &'static str {
     match state {
-        State::Working => tr!("Sound when working"),
-        State::Needs => tr!("Sound when it needs you"),
-        State::Error => tr!("Sound on an error"),
-        State::Done => tr!("Sound when done"),
+        State::Working => tr!("Working sound"),
+        State::Needs => tr!("Needs you sound"),
+        State::Error => tr!("Error sound"),
+        State::Done => tr!("Done sound"),
     }
 }
 
@@ -67,12 +57,9 @@ pub(super) fn searchable() -> Vec<(&'static str, String, &'static str, Option<&'
 }
 
 impl SettingsView {
-    /// The heading, the line under it and the card of the four rows, for the Notifications page. The card is closed by a break, so that the rows after it are the card of their own that they were.
-    pub(super) fn tone_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = vec![Item::Heading(heading()), Item::About(about())];
-        items.extend(STATES.into_iter().enumerate().map(|(at, state)| self.tone_row(at, state, cx)));
-        items.push(Item::Break);
-        items
+    /// The four rows, one for each state, which the fold `Sounds` of the Notifications page holds.
+    pub(super) fn tone_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        STATES.into_iter().enumerate().map(|(at, state)| self.tone_row(at, state, cx)).collect()
     }
 
     /// The row of one state: the list of the eight tones, with the one that the file has chosen, and the button that plays it. A word taken from the list is a pick that writes that state's key;

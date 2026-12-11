@@ -46,7 +46,7 @@ fn a_switch_that_is_off_in_the_file_is_turned_on_by_its_press(cx: &mut TestAppCo
 fn the_card_says_once_what_a_lens_is_and_none_of_its_three_rows_says_it_again(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     assert!(said(cx, &view).contains("output lenses: json on, stack frames on, long output on"), "{}", said(cx, &view));
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Terminal, window, cx)))).expect("the window is open");
     let heading = items.iter().position(|item| matches!(item, Item::Heading(word) if *word == "Output lenses")).expect("the card has its heading");
     assert!(matches!(items.get(heading + 1), Some(Item::About(line)) if *line == tr!(super::super::terminal_page::LENSES_ABOUT)), "the line of the card stands right under its heading");
     for (offset, title) in ["Format JSON", "Fold stack frames", "Fold long output"].into_iter().enumerate() {

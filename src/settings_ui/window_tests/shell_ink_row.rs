@@ -47,7 +47,7 @@ fn the_row_keeps_its_place_and_its_sentence_and_the_search_finds_it_by_the_words
     let rows = cx
         .update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
-                view.items(Page::Appearance, window, cx)
+                flat_items(view.items(Page::Appearance, window, cx))
                     .iter()
                     .filter_map(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
                     .collect::<Vec<_>>()

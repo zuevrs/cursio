@@ -6,7 +6,7 @@ use crate::config::{CursorBlink, CursorShapeSetting};
 
 /// The page taken down so that the control `name` is in the window of the body, as a script would scroll, and drawn again.
 pub(super) fn into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
-    let first = drawn(cx, handle);
+    let first = drawn_to(cx, handle, view, name);
     let (body, at) = (first.at("settings-body"), first.at(name));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
@@ -32,7 +32,7 @@ fn the_terminal_page_has_a_row_each_for_the_shape_the_blink_and_the_fade_and_a_p
         "cursor-blink-on",
         "cursor-blink-auto",
         "cursor-fade",
-        "settings-row-shape",
+        "settings-row-cursor",
         "settings-row-blink",
         "settings-row-fade",
     ] {
@@ -125,7 +125,7 @@ fn the_switch_of_the_fade_is_dim_while_the_blink_is_off_and_whole_when_it_is_on_
 #[gpui_kit::test]
 fn a_search_for_the_cursor_finds_its_three_rows_on_the_terminal_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    for (query, title) in [("cursor shape", "Shape"), ("blinking", "Blink"), ("cursor fade", "Fade"), ("underline", "Shape")] {
+    for (query, title) in [("cursor shape", "Cursor"), ("blinking", "Blink"), ("cursor fade", "Fade"), ("underline", "Cursor")] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 view.search.update(cx, |field, cx| field.clear(window, cx));

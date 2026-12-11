@@ -44,7 +44,7 @@ fn an_arrow_at_the_end_of_the_range_picks_nothing_and_the_other_one_goes_back(cx
 #[gpui_kit::test]
 fn the_row_is_the_last_of_the_card_of_the_tab_list(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
     assert_eq!(at("Sidebar text size"), at("Button order") + 1, "the row is the next one after the last of the tab list's rows");
     assert!(at("Tab position") < at("Sidebar text size"), "and the rows about where the list stands are before it");

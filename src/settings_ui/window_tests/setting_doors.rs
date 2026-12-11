@@ -150,11 +150,11 @@ fn the_rows_that_a_page_shows_only_in_some_state_have_doors_and_the_commands_of_
     let table = rows::table();
     let doors: BTreeSet<&str> = lines_of(table).into_iter().map(three_cells).collect();
     for line in [
-        "terminal\t-\tLigatures",
+        "terminal\tterminal\tLigatures",
         "terminal\tterminal\tHistory file",
-        "dictation\t-\tPress Return after the words",
+        "dictation\tdictation-more\tSend with Return",
         "computers\t-\tOnly online",
-        "shortcuts\t-\tKey sequence hints",
+        "shortcuts\tkeyboard-more\tKey sequence hints",
     ] {
         assert!(doors.contains(line), "no door for {line:?}");
     }
@@ -173,7 +173,7 @@ fn a_row_that_a_switch_or_a_command_is_the_door_to_has_no_second_line() {
     // `font-ligatures`, so its command is the one line for it; `Bold and italic` (the weights) shares all its words with the name of another switch (`forcing of bold and italic styles`),
     // and is no switch's row; a title on another page than the switch's is not its row either.
     assert!(rows::covered_by_a_switch(Page::Terminal, "Ligatures"), "the row of font-ligatures has its command");
-    for title in ["Show", "Family", "Theme", "Line height", "Bold and italic"] {
+    for title in ["Show", "Font", "Theme", "Line height", "Bold and italic"] {
         assert!(!rows::covered_by_a_switch(Page::Terminal, title), "{title}: no switch is drawn on this row");
     }
     assert!(!rows::covered_by_a_switch(Page::General, "Visual bell"), "a switch covers the row of its own page and no other");
@@ -181,7 +181,7 @@ fn a_row_that_a_switch_or_a_command_is_the_door_to_has_no_second_line() {
         assert!(rows::doors().iter().any(|door| door.page == page && door.title == title), "{title} is a row of the table, which a command is the door to");
         assert!(!rows::listed().iter().any(|door| door.page == page && door.title == title), "{title} has its command and no second line");
     }
-    assert!(rows::listed().iter().any(|door| door.title == "Family"));
+    assert!(rows::listed().iter().any(|door| door.title == "Font"));
     assert!(rows::listed().iter().any(|door| door.title == "Bold and italic"), "the row that only shared words with a switch's name has its own door");
     assert!(!rows::listed().iter().any(|door| door.title == "Ligatures"));
     assert!(!rows::listed().iter().any(|door| door.title == "Visual bell"));
@@ -228,7 +228,8 @@ fn a_door_takes_the_page_to_its_row_and_lights_it_and_opens_the_group_that_it_si
     let door = |title: &str| *rows::doors().iter().find(|door| door.title == title).unwrap_or_else(|| panic!("no door for {title}"));
 
     let ligatures = door("Ligatures");
-    assert_eq!((ligatures.page, ligatures.group), (Page::Terminal, None));
+    // Mended to the new fact (the page in the calm shape): the row is one of those behind the fold `More` of Terminal, which a door to it opens.
+    assert_eq!((ligatures.page, ligatures.group), (Page::Terminal, Some("terminal")));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(ligatures.page, ligatures.title, ligatures.group, window, cx))).expect("the window is open");
     let told = said(cx, &view);
     assert!(told.contains("  lit: Ligatures on terminal\n"), "{told}");

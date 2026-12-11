@@ -9,7 +9,7 @@ use super::*;
 /// The words of a row of the Terminal page, as the page draws them.
 fn detail_of(view: &Entity<SettingsView>, title: &str, window: &mut Window, cx: &mut gpui_kit::App) -> String {
     view.update(cx, |view, cx| {
-        let items = view.items(Page::Terminal, window, cx);
+        let items = flat_items(view.items(Page::Terminal, window, cx));
         let row = items.iter().find_map(|item| match item {
             Item::Row(row) if row.title == title => Some(row),
             _ => None,

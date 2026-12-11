@@ -1,4 +1,4 @@
-//! The switch `Show panes in the palette` on the Keyboard page: one row with a switch that is off until the file says `palette_panes = true`, and a press that picks the other end. What the
+//! The switch `Panes in palette` on the Keyboard page: one row with a switch that is off until the file says `palette_panes = true`, and a press that picks the other end. What the
 //! palette lists when it is on is walked in `workspace/palette_panes_window_tests.rs`; that the search finds the row is the lock-step test of `searchable_of`.
 
 use super::super::keyboard_page::narrowed;

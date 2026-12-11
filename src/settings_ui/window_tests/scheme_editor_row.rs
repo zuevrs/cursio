@@ -35,7 +35,7 @@ fn the_row_has_no_second_door_for_a_new_scheme_and_says_where_the_one_door_is(cx
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = super::cursor_rows::into_view(cx, handle, &view, "edit-scheme");
     assert!(boxes.has("edit-scheme") && !boxes.has("new-scheme"), "one button in the row: {:?}", boxes.0.keys().filter(|name| name.ends_with("-scheme")).collect::<Vec<_>>());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let row = items.iter().find_map(|item| if let Item::Row(row) = item { Some(row).filter(|row| row.title == "Scheme editor") } else { None }).expect("the page has the row");
     let detail = row.detail.as_ref().map(|(words, _)| words.to_string()).expect("the row says what it does");
     assert!(detail.contains("+ New") && detail.chars().count() <= 72, "the sentence points at the one door and stays one line: {detail}");

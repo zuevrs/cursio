@@ -98,12 +98,13 @@ fn the_compact_card_has_no_lead_and_the_head_it_always_had(cx: &mut TestAppConte
     assert!(same(back.middle(), title.middle()) && shape.head == 40.0, "the compact head is 40 and the arrows are on the title's line: {back:?} {title:?}");
 }
 
-/// The first card of Appearance, Notifications and Shortcuts has the label that its page names it by (`FIRST_CARD` in each page's file): small, grey, outside the card and
-/// the room of a label over it, and the card is close under it.
+/// The first card of Appearance and Shortcuts has the label that its page names it by (`FIRST_CARD` in each page's file): small, grey, outside the card and
+/// the room of a label over it, and the card is close under it. (The Notifications page lost its label, its first card is the page itself: that line of the table is out.)
 #[gpui_kit::test]
-fn the_first_card_of_three_pages_has_its_label_over_it_with_the_card_close_under_it(cx: &mut TestAppContext) {
+fn the_first_card_of_two_pages_has_its_label_over_it_with_the_card_close_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
-    for (page, label) in [(Page::Appearance, "theme-and-tabs"), (Page::Notifications, "banners-and-badge"), (Page::Shortcuts, "from-any-app")] {
+    // MENDED to the new fact (the Appearance page made calm): the first card of Appearance has no label over it, the five rows a person comes for stand under the page's lead.
+    for (page, label) in [(Page::Shortcuts, "anywhere")] {
         click(cx, handle, &format!("page-{}", page.name()));
         let boxes = drawn(cx, handle);
         let (head, card) = (boxes.at(&format!("settings-header-{label}")), boxes.at("settings-card-0"));

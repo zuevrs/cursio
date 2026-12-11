@@ -50,7 +50,7 @@ fn the_switch_of_forcing_is_gone_and_the_row_stands_after_the_cell_width(cx: &mu
         "no control of forcing is on the page: {:?}",
         boxes.0.keys().filter(|name| name.contains("force")).collect::<Vec<_>>()
     );
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Terminal, window, cx)))).expect("the window is open");
     let titles: Vec<&str> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
     assert!(!titles.contains(&"Force bold and italic styles"), "{titles:?}");
     let at = |title: &str| titles.iter().position(|found| *found == title).unwrap_or_else(|| panic!("{title} is a row of the page"));

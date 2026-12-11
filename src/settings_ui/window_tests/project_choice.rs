@@ -159,7 +159,10 @@ fn reset_to_general_asks_for_the_key_of_the_row_to_come_out_of_the_table_of_the_
 fn a_row_that_cannot_differ_is_dimmed_and_says_so_in_this_project_and_is_as_it_was_in_all_projects(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &the_bell_is_off_here());
     front(cx, handle, &view, true);
-    let said = ["settings-same-dock-badge", "settings-same-say-how-it-ended"];
+    // Mended to the new fact (the Notifications page in the calm shape): the rows about programs and agents are behind two folds, which are opened first, and the rows are named by their new titles.
+    open_more(cx, handle, &view, super::super::notifications_page::TERMINAL_ID);
+    open_more(cx, handle, &view, super::super::notifications_page::AGENTS_ID);
+    let said = ["settings-same-dock-badge", "settings-same-exit-code"];
     let boxes = drawn(cx, handle);
     for name in said {
         assert!(!boxes.has(name), "{name} is not there in all projects");
@@ -169,7 +172,7 @@ fn a_row_that_cannot_differ_is_dimmed_and_says_so_in_this_project_and_is_as_it_w
     for name in said {
         assert!(boxes.has(name), "{name}: the setting is the same for every project: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    for name in ["settings-same-bell", "settings-same-banners", "settings-same-when-a-command-ends", "settings-same-an-agent-that-goes-quiet", "settings-same-messages-from-programs"] {
+    for name in ["settings-same-bell", "settings-same-banners", "settings-same-long-commands", "settings-same-agent-goes-quiet", "settings-same-messages-from-programs"] {
         assert!(!boxes.has(name), "{name}: a project may say this one");
     }
     // The note stands by the title, on the title's line, and the row is as tall as it was.

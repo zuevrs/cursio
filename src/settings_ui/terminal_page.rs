@@ -954,7 +954,13 @@ impl SettingsView {
         let import = tr!("Import");
         let at = items.iter().position(|item| matches!(item, Item::Heading(heading) if *heading == import)).unwrap_or(items.len());
         items.insert(at, self.own_themes_item(window, cx));
-        items
+        // The look, the place of the tabs and the size of the window stand first; the rest of the page is behind `More`, in the groups it had.
+        self.calm_long_page(
+            items,
+            &[tr_const!("Theme"), tr_const!("Tab position"), tr_const!("Interface style"), tr_const!("Interface size"), tr_const!("Compact layout")],
+            ADVANCED_APPEARANCE,
+            cx,
+        )
     }
 
     /// The row `Tab list` (his A980b): the sentence that says what `Hidden at the edge` does, in the fingers' own way, and under it, once a swipe was heard with the list hidden at the edge, the line that says what the last
@@ -1221,7 +1227,7 @@ impl SettingsView {
             )
         });
         let room_y_control = div().flex_none().flex().items_center().gap(px(controls::SM)).children(room_reset).child(room_y_stepper);
-        vec![
+        let all: Vec<Item> = vec![
             Item::Heading(tr!("Copy and paste")),
             self.row(
                 tr!("Copy on select"),
@@ -1343,21 +1349,11 @@ impl SettingsView {
             self.row(tr!("Fold long output"), "", LENS_LONG, lens_long),
             // A command that ends is told of where the notifications are set: the time it has to run and how it is told are there, once.
             self.pointer(
-                tr!("When a command ends"),
+                tr!("Long commands"),
                 tr!("Set on the Notifications page"),
                 "link-command-ends",
                 tr!("Open Notifications"),
                 Page::Notifications,
-                cx,
-            ),
-            self.advanced(
-                ADVANCED_TERMINAL,
-                tr!("Where the shell keeps its history"),
-                vec![Item::Block {
-                    label: tr!("History file"),
-                    words: "history file histfile path commands where zsh bash fish",
-                    body: self.history_file_block(window, cx).into_any_element(),
-                }],
                 cx,
             ),
         ]
@@ -1388,7 +1384,13 @@ impl SettingsView {
                 Page::Agents,
                 cx,
             ),
-            // What a new Terminal pane runs: the block is at the foot, under its own heading, so that nothing above it moves (`terminal_command_row.rs`).
+            // Where the shell keeps its commands is a thing a pane keeps on disk too: the field stands at the end of that card (`calm_long_page` folds the page, so it has no fold of its own any more).
+            Item::Block {
+                label: tr!("History file"),
+                words: "history file histfile path commands where zsh bash fish",
+                body: self.history_file_block(window, cx).into_any_element(),
+            },
+            // What a new Terminal pane runs: the block is at the foot, under its own heading, so that nothing above it moves (`terminal_command_row.rs`). The page takes it up to its first card.
             Item::Heading(tr!("New Terminal pane")),
             Item::Block {
                 label: tr!("Terminal command"),
@@ -1396,7 +1398,14 @@ impl SettingsView {
                 body: self.terminal_command_block(window, cx).into_any_element(),
             },
         ])
-        .collect()
+        .collect();
+        // The six things a person comes to this page for stand first; the rest of the page is behind `More`, in the groups it had.
+        self.calm_long_page(
+            all,
+            &[tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select"), tr_const!("Terminal command")],
+            ADVANCED_TERMINAL,
+            cx,
+        )
     }
 
     /// The part of the Terminal page that is about the cursor (`cursor_kit`): what shape it is, whether it blinks and whether the blink fades.
@@ -1468,7 +1477,7 @@ impl SettingsView {
         );
         vec![
             Item::Heading(tr!("Cursor")),
-            self.row(tr!("Shape"), tr!(CURSOR_SHAPE.0), CURSOR_SHAPE.1, shape),
+            self.row(tr!("Cursor"), tr!(CURSOR_SHAPE.0), CURSOR_SHAPE.1, shape),
             self.row(tr!("Blink"), tr!(CURSOR_BLINK.0), CURSOR_BLINK.1, blink),
             self.row(tr!("Blink interval"), tr!(CURSOR_BLINK_INTERVAL.0), CURSOR_BLINK_INTERVAL.1, interval),
             self.row(tr!("Fade"), self.fade_words(), CURSOR_FADE.1, fade),
@@ -1808,12 +1817,12 @@ impl SettingsView {
         vec![
             Item::Heading(tr!("Terminal font")),
             self.row(
-                tr!("Family"),
+                tr!("Font"),
                 "",
                 "font family typeface monospace menlo monaco mono jetbrains fira courier terminal every pane",
                 picker,
             ),
-            self.row(tr!("Size"), "", "font size zoom bigger smaller terminal text what every pane uses", size_stepper),
+            self.row(tr!("Font size"), "", "font size zoom bigger smaller terminal text what every pane uses", size_stepper),
             self.row(
                 tr!("Line height"),
                 tr!("1.00 is the default; box lines still join"),

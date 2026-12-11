@@ -84,29 +84,24 @@ fn a_press_on_a_cell_picks_its_key_the_other_way_round_from_what_it_shows_and_no
 }
 
 #[gpui_kit::test]
-fn the_cells_of_a_column_whose_master_is_off_are_still_drawn_and_still_press(cx: &mut TestAppContext) {
-    // Banners off and the Dock badge off: the two columns are faded, and nothing in them is taken away (what is turned there is kept for when
-    // the master comes back).
-    let off = Config::parse("dock_badge = false\n[notifications]\nenabled = false\n").unwrap();
+fn a_column_whose_master_is_off_is_not_drawn_and_what_it_said_is_kept_for_when_the_master_comes_back(cx: &mut TestAppContext) {
+    // Mended to the NEW fact (the rule of dependent rows, `calm::dependents`): Banners off and the Dock badge off, the two columns are not drawn at all (they were faded and still pressed);
+    // what their cells say stays in the file and comes back with the switches.
+    let off = Config::parse("dock_badge = false\n[notifications]\nenabled = false\nneeds_banner = false\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &off);
     let boxes = narrow(cx, handle, 640.0, 1400.0);
     for state in STATES {
-        assert!(boxes.has(&cell_name(state, Way::Banner)) && boxes.has(&cell_name(state, Way::Badge)), "{state:?} keeps its cells in the two columns");
+        assert!(!boxes.has(&cell_name(state, Way::Banner)) && !boxes.has(&cell_name(state, Way::Badge)), "{state:?} has no cell in a column whose master is off");
+        assert!(boxes.has(&cell_name(state, Way::Mark)) && boxes.has(&cell_name(state, Way::Sound)), "{state:?} keeps the two columns that have no master");
     }
-    let (picked, _listening) = listen(cx, &view);
-    // Mended to the NEW fact (r182, build134 t2): while a column is faded the page says which switch brings it back in one more line over the
-    // grid, so the Done row, which the page's window showed to its last point, is now under its foot (a window made taller does not help: the
-    // card is 680 points at the most, `card_shape`), and a press at its middle landed on nothing. The page is taken down to a cell before it
-    // is pressed, as a hand or a script's `ctlinto` does; the cell is still drawn, still named and still writes its key.
-    scrolled_to(cx, handle, &view, &cell_name(State::Done, Way::Banner));
-    press_cell(cx, handle, &cell_name(State::Done, Way::Banner));
-    scrolled_to(cx, handle, &view, &cell_name(State::Working, Way::Badge));
-    press_cell(cx, handle, &cell_name(State::Working, Way::Badge));
-    assert_eq!(
-        *picked.borrow(),
-        [Pick::NotifyCell(State::Done, Way::Banner, false), Pick::NotifyCell(State::Working, Way::Badge, true)],
-        "a cell of a faded column still writes its key"
-    );
+    assert!(!boxes.has("notify-grid-way-banner") && !boxes.has("notify-grid-way-badge") && boxes.has("notify-grid-way-mark"), "the heads of the columns that are gone are gone");
+    let on = Config::parse("[notifications]\nneeds_banner = false\n").unwrap();
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
+    let boxes = narrow(cx, handle, 640.0, 1400.0);
+    for state in STATES {
+        assert!(boxes.has(&cell_name(state, Way::Banner)) && boxes.has(&cell_name(state, Way::Badge)), "{state:?} has its cells back with the masters");
+    }
+    assert!(said(cx, &view).contains("needs [mark badge]"), "what the file said of a cell is what the cell says again: {}", said(cx, &view));
 }
 
 #[gpui_kit::test]

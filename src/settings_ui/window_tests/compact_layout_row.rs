@@ -8,7 +8,7 @@ use crate::config_edit;
 fn titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<&'static str> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.items(Page::Appearance, window, cx).iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect()
+            flat_items(view.items(Page::Appearance, window, cx)).iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect()
         })
     })
     .expect("the window is open")
@@ -19,7 +19,7 @@ fn compact_switch(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entit
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             BUILT_SWITCHES.with(|built| built.borrow_mut().clear());
-            let _ = view.items(Page::Appearance, window, cx);
+            let _ = flat_items(view.items(Page::Appearance, window, cx));
             BUILT_SWITCHES.with(|built| built.borrow().iter().find(|(name, ..)| name == "compact-layout").map(|(_, on, off, drawn)| (on.clone(), off.clone(), *drawn)))
         })
     })

@@ -4,113 +4,113 @@
 # look for it by (at most six, separated by commas), with a tab between them.
 general	-	New tab opens	default tab, startup tab, new thread, new terminal, blank tab
 general	-	Show app icon	dock icon, menu bar icon, tray icon, hide dock
-general	-	App icon artwork
-general	-	Open Cursio at login	autostart, startup, launch at login, boot, login item
-general	-	Show window on launch	open on start, start hidden, background start
-general	-	Keep the Mac awake	sleep, caffeinate, stay awake, prevent sleep, lid
-general	-	Use trackpad gestures
+general	general-more	App icon artwork
+general	-	Open at login	autostart, startup, launch at login, boot, login item
+general	-	Window on launch	open on start, start hidden, background start
+general	-	Keep awake	sleep, caffeinate, stay awake, prevent sleep, lid
+general	general-more	Trackpad gestures
 general	-	Display language	locale, russian, english, translate, ui language
-general	-	Ask before archiving a session
-general	-	Ask before closing a running terminal
-general	-	Ask before unpinning a tab
-general	-	Hide emails and custom model names
+general	general-more	Ask before archiving
+general	general-more	Ask before closing
+general	general-more	Ask before unpinning
+general	general-more	Hide private info
 appearance	-	Theme	dark mode, light mode, colors, color scheme, dark, light
 appearance	-	Tab position	tabs side, vertical tabs, top tabs, sidebar tabs, tab bar
 appearance	-	Interface size	zoom, scale, bigger, smaller, ui size, text size
 appearance	-	Compact layout	density, tight, small, spacing, dense
-appearance	-	Agent icons
-appearance	-	Tab icon color
-appearance	-	Shell icons
-appearance	-	File icons
-appearance	-	Tab icon tint
-appearance	-	Tab icon count
-appearance	-	Idle processes in activity
-appearance	-	Each process in a tab
-appearance	-	Show activity in tabs
-appearance	-	Fill the strip
-appearance	-	Tab numbers
-appearance	-	Tab icon bounce
-appearance	-	Words on tabs
-appearance	-	Tab details
-appearance	-	Tab list
-appearance	-	Resize the window with the tab list
-appearance	-	Switch tabs with the wheel
-appearance	-	Show back and forward buttons
-appearance	-	Model under Threads
-appearance	-	Project order
+appearance	appearance-more	Agent icons
+appearance	appearance-more	Tab icon color
+appearance	appearance-more	Shell icons
+appearance	appearance-more	File icons
+appearance	appearance-more	Tab icon tint
+appearance	appearance-more	Tab icon count
+appearance	appearance-more	Idle processes in activity
+appearance	appearance-more	Each process in a tab
+appearance	appearance-more	Show activity in tabs
+appearance	appearance-more	Fill the strip
+appearance	appearance-more	Tab numbers
+appearance	appearance-more	Tab icon bounce
+appearance	appearance-more	Words on tabs
+appearance	appearance-more	Tab details
+appearance	appearance-more	Tab list
+appearance	appearance-more	Resize the window with the tab list
+appearance	appearance-more	Switch tabs with the wheel
+appearance	appearance-more	Show back and forward buttons
+appearance	appearance-more	Model under Threads
+appearance	appearance-more	Project order
 appearance	-	Interface style	glass, flat, look, transparency, vibrancy
-appearance	-	Buttons
-appearance	-	Scheme editor
-appearance	-	Your schemes
-appearance	-	Thread background
-appearance	-	Pane glass	transparent, blur, translucent, vibrancy, panes
-appearance	-	Text contrast	readable, accessibility, contrast, dim text, bold text
-appearance	-	Color schemes	palette, ansi, terminal colors, solarized, dracula, theme
-appearance	-	Extended palette in light themes
-appearance	-	Extended palette in dark themes
-appearance	-	Import theme
-appearance	-	Import from another terminal
-appearance	-	Button order
-appearance	-	Sidebar text size
-appearance	-	Diff colors
-appearance	-	Glass amount	transparency, opacity, blur, translucency, see through
-appearance	-	Interface font	typeface, ui font, font family, system font
-appearance	-	Toolbar
-appearance	-	Pane head
-appearance	-	Animation style
-appearance	-	Text smoothing
-appearance	-	Tint with theme
+appearance	appearance-more	Buttons
+appearance	appearance-more	Scheme editor
+appearance	appearance-more	Your schemes
+appearance	appearance-more	Thread background
+appearance	appearance-more	Pane glass	transparent, blur, translucent, vibrancy, panes
+appearance	appearance-more	Text contrast	readable, accessibility, contrast, dim text, bold text
+appearance	appearance-more	Color schemes	palette, ansi, terminal colors, solarized, dracula, theme
+appearance	appearance-more	Extended palette in light themes
+appearance	appearance-more	Extended palette in dark themes
+appearance	appearance-more	Import theme
+appearance	appearance-more	Import from another terminal
+appearance	appearance-more	Button order
+appearance	appearance-more	Sidebar text size
+appearance	appearance-more	Diff colors
+appearance	appearance-more	Glass amount	transparency, opacity, blur, translucency, see through
+appearance	appearance-more	Interface font	typeface, ui font, font family, system font
+appearance	appearance-more	Toolbar
+appearance	appearance-more	Pane head
+appearance	appearance-more	Animation style
+appearance	appearance-more	Text smoothing
+appearance	appearance-more	Tint with theme
 notifications	-	Banners	alerts, popups, desktop notifications, toast, notify
 notifications	-	Dock badge	badge, counter, red number, unread, app badge
 notifications	-	Sound volume	sound, loud, quiet, volume, bell, beep
-notifications	-	How each state is told	when done, waiting, finished, asks, per state
-notifications	-	Stay quiet in a Focus	do not disturb, dnd, focus mode, silence, mute
-notifications	-	Bell
-notifications	-	Visual bell
-notifications	-	Messages from programs
-notifications	-	When a command ends
-notifications	-	Say how it ended
-notifications	-	An agent that goes quiet
-notifications	-	Buttons on banners
-notifications	-	Tell me when a limit resets
-notifications	-	Continue when a limit resets
-notifications	-	Warn when a limit is near
-notifications	-	Sound on an error
-notifications	-	Sound when done
-notifications	-	Sound when it needs you
-notifications	-	Sound when working
+notifications	-	Events	when done, waiting, finished, asks, per state
+notifications	-	Mute in Focus	do not disturb, dnd, focus mode, silence, mute
+notifications	notifications-terminal	Bell
+notifications	notifications-terminal	Visual bell
+notifications	notifications-terminal	Messages from programs
+notifications	notifications-terminal	Long commands
+notifications	notifications-terminal	Exit code
+notifications	notifications-agents	Agent goes quiet
+notifications	notifications-agents	Buttons on banners
+notifications	notifications-agents	Limit resets
+notifications	notifications-agents	Continue after reset
+notifications	notifications-agents	Limit warning
+notifications	notifications-sounds	Error sound
+notifications	notifications-sounds	Done sound
+notifications	notifications-sounds	Needs you sound
+notifications	notifications-sounds	Working sound
 notifications	-	Test notification	try, preview, test banner, send test, demo
 notifications	-	Notification position	corner, where banners appear, top right, screen edge
 shortcuts	-	Show Cursio	global key, hotkey, summon, bring to front, hide
 shortcuts	-	Quick entry	quick prompt, spotlight, send to agent, hotkey, floating
-shortcuts	-	Click on the menu bar icon
+shortcuts	keyboard-more	Menu bar click
 shortcuts	-	Answer agents	respond, reply, inbox, waiting agents, approve
-shortcuts	-	Next agent that waits	jump to waiting, next ask, needs you, cycle
-shortcuts	-	Point at the screen	screenshot, region, capture, draw frame, screen
-shortcuts	-	Talk after the picture
+shortcuts	-	Next waiting agent	jump to waiting, next ask, needs you, cycle
+shortcuts	-	Point at screen	screenshot, region, capture, draw frame, screen
+shortcuts	keyboard-more	Talk after picture
 shortcuts	-	Quick terminal	dropdown, guake, hotkey terminal, floating terminal, drop down
-shortcuts	-	Show quick terminal
-shortcuts	-	Opens on
-shortcuts	-	Pinned to
-shortcuts	-	Width
-shortcuts	-	Height
-shortcuts	-	Hides when focus is lost
-shortcuts	-	Left out of screen sharing
-shortcuts	-	Preset	keymap, bindings, vim, emacs, defaults, key scheme
-shortcuts	-	Prefix
-shortcuts	-	Key sequence hints
-shortcuts	-	Keep the last text in the palette
-shortcuts	-	Show panes in the palette
-shortcuts	-	Restore all defaults
+shortcuts	keyboard-quick	Show quick terminal
+shortcuts	keyboard-quick	Opens on
+shortcuts	keyboard-quick	Pinned to
+shortcuts	keyboard-quick	Width
+shortcuts	keyboard-quick	Height
+shortcuts	keyboard-quick	Hide when unfocused
+shortcuts	keyboard-quick	Hide from sharing
+shortcuts	keyboard-more	Preset	keymap, bindings, vim, emacs, defaults, key scheme
+shortcuts	keyboard-more	Prefix
+shortcuts	keyboard-more	Key sequence hints
+shortcuts	keyboard-more	Keep palette text
+shortcuts	keyboard-more	Panes in palette
+shortcuts	keyboard-more	Restore all defaults
 shortcuts	-	Filter	search keys, find command, find key, commands
 dictation	-	Dictation	voice, speech, speak, microphone, transcribe, talk
 dictation	-	Dictation key	push to talk, hold key, voice key, hotkey, mic key
-dictation	-	The key works as	hold, toggle, tap, press mode, push to talk
-dictation	-	Press Return after the words
-dictation	-	Recognize on this Mac	on device, offline, local, privacy, private
+dictation	dictation-more	Key mode	hold, toggle, tap, press mode, push to talk
+dictation	dictation-more	Send with Return
+dictation	dictation-more	On this Mac	on device, offline, local, privacy, private
 dictation	-	Language	speech language, locale, accent, voice language
-dictation	-	Input device
-dictation	-	Words that send
+dictation	-	Microphone input
+dictation	dictation-more	Words that send
 projects	-	Project folders	roots, code folder, workspace folder, repos, directory, where projects
 projects	-	Editor	ide, open in, vscode, code editor, external editor, cursor
 projects	-	Worktree for each new Task	git worktree, isolated, branch per task, checkout, copy
@@ -133,90 +133,90 @@ projects	editor-kinds	C and C++
 projects	editor-kinds	Markdown
 projects	your-projects	Your projects	rename project, logo, icon, remove project, hidden
 terminal	-	Copy on select	copy, clipboard, selection, auto copy, highlight
-terminal	-	Flash copied text
-terminal	-	Ask before pasting several lines
-terminal	-	Let programs copy to the clipboard
-terminal	-	Open web links in	browser, links, url, click link, default browser
-terminal	-	Links that open apps
-terminal	-	Trusted links
-terminal	-	Option as Meta	alt key, meta, emacs, option key, macos option
-terminal	-	Secure Keyboard Entry
-terminal	-	Protect password prompts
-terminal	-	Option-click moves the cursor
-terminal	-	Prefer generated titles
-terminal	-	Make hard-to-read colors readable
-terminal	-	Force theme palette for text
-terminal	-	Horizontal padding
-terminal	-	Vertical padding
-terminal	-	Smooth scrolling
-terminal	-	Overscroll
-terminal	-	Scroll speed
-terminal	-	Scrollbar	scroll bar, scroller, overlay scroll, show scroll
+terminal	terminal	Flash copied text
+terminal	terminal	Ask before pasting several lines
+terminal	terminal	Let programs copy to the clipboard
+terminal	terminal	Open web links in	browser, links, url, click link, default browser
+terminal	terminal	Links that open apps
+terminal	terminal	Trusted links
+terminal	terminal	Option as Meta	alt key, meta, emacs, option key, macos option
+terminal	terminal	Secure Keyboard Entry
+terminal	terminal	Protect password prompts
+terminal	terminal	Option-click moves the cursor
+terminal	terminal	Prefer generated titles
+terminal	terminal	Make hard-to-read colors readable
+terminal	terminal	Force theme palette for text
+terminal	terminal	Horizontal padding
+terminal	terminal	Vertical padding
+terminal	terminal	Smooth scrolling
+terminal	terminal	Overscroll
+terminal	terminal	Scroll speed
+terminal	terminal	Scrollbar	scroll bar, scroller, overlay scroll, show scroll
 terminal	-	Scrollback lines	history, buffer, lines kept, scroll history, memory
-terminal	-	Smooth resizing
-terminal	-	Anchor the last line while resizing
-terminal	-	Slide lines while resizing
-terminal	-	Re-wrap while resizing
-terminal	-	Command line
-terminal	-	Show the rest of a command
-terminal	-	Tab menu
-terminal	-	Save each command at once
-terminal	-	Let shells say where commands are
-terminal	-	Mark each command
-terminal	-	Fold old prompts
-terminal	-	Echo at once on remote panes
-terminal	-	Format JSON
-terminal	-	Fold stack frames
-terminal	-	Fold long output
+terminal	terminal	Smooth resizing
+terminal	terminal	Anchor the last line while resizing
+terminal	terminal	Slide lines while resizing
+terminal	terminal	Re-wrap while resizing
+terminal	terminal	Command line
+terminal	terminal	Show the rest of a command
+terminal	terminal	Tab menu
+terminal	terminal	Save each command at once
+terminal	terminal	Let shells say where commands are
+terminal	terminal	Mark each command
+terminal	terminal	Fold old prompts
+terminal	terminal	Echo at once on remote panes
+terminal	terminal	Format JSON
+terminal	terminal	Fold stack frames
+terminal	terminal	Fold long output
 terminal	terminal	History file
-terminal	-	Family	font, typeface, monospace, font family, terminal font
-terminal	-	Size	font size, text size, zoom, bigger, smaller
-terminal	-	Line height
-terminal	-	Ligatures
-terminal	-	Font style
-terminal	-	Stroke weight
-terminal	-	Cell width
-terminal	-	Fallback fonts
-terminal	-	Font preview
-terminal	-	Shape	cursor, block, bar, underline, caret
-terminal	-	Blink	cursor blink, flashing, blinking, caret, cursor
-terminal	-	Blink interval
-terminal	-	Fade
-terminal	-	Cursor trail	glow, trail, animation, cursor effect, smear
-terminal	-	Trail style
-terminal	-	Cursor glow
-terminal	-	Cursor preview
-terminal	-	Match the program's background
-terminal	-	Padding color
-terminal	-	Use Display P3
-terminal	-	Round selection corners
-terminal	-	Reversed selection
-terminal	-	Selection colors
-terminal	-	Keep panes even
-terminal	-	Pane buttons at rest
-terminal	-	Terminal anchoring
-terminal	-	Fade panes that are not in front
-terminal	-	Amount of the fade
-terminal	-	Fade panes when the window is in the back
-terminal	-	Put-away windows
-terminal	-	Highlight the pane in front
-terminal	-	Line round the pane in front
-terminal	-	Thickness of the line
-terminal	-	Opacity of the line
-terminal	-	Movement of the line
-terminal	-	Rim light on the line
-terminal	-	Focus follows mouse
-terminal	-	Panes stand on
-terminal	-	Lines of a sheet
-terminal	-	Tone of the lines
-terminal	-	Keep each pane’s history on disk
-terminal	-	Keep a tape of each agent pane
-terminal	-	Show recently used paths
+terminal	-	Font	typeface, monospace, font family, terminal font
+terminal	-	Font size	text size, zoom, bigger, smaller
+terminal	terminal	Line height
+terminal	terminal	Ligatures
+terminal	terminal	Font style
+terminal	terminal	Stroke weight
+terminal	terminal	Cell width
+terminal	terminal	Fallback fonts
+terminal	terminal	Font preview
+terminal	-	Cursor	block, bar, underline, caret
+terminal	terminal	Blink	cursor blink, flashing, blinking, caret, cursor
+terminal	terminal	Blink interval
+terminal	terminal	Fade
+terminal	terminal	Cursor trail	glow, trail, animation, cursor effect, smear
+terminal	terminal	Trail style
+terminal	terminal	Cursor glow
+terminal	terminal	Cursor preview
+terminal	terminal	Match the program's background
+terminal	terminal	Padding color
+terminal	terminal	Use Display P3
+terminal	terminal	Round selection corners
+terminal	terminal	Reversed selection
+terminal	terminal	Selection colors
+terminal	terminal	Keep panes even
+terminal	terminal	Pane buttons at rest
+terminal	terminal	Terminal anchoring
+terminal	terminal	Fade panes that are not in front
+terminal	terminal	Amount of the fade
+terminal	terminal	Fade panes when the window is in the back
+terminal	terminal	Put-away windows
+terminal	terminal	Highlight the pane in front
+terminal	terminal	Line round the pane in front
+terminal	terminal	Thickness of the line
+terminal	terminal	Opacity of the line
+terminal	terminal	Movement of the line
+terminal	terminal	Rim light on the line
+terminal	terminal	Focus follows mouse
+terminal	terminal	Panes stand on
+terminal	terminal	Lines of a sheet
+terminal	terminal	Tone of the lines
+terminal	terminal	Keep each pane’s history on disk
+terminal	terminal	Keep a tape of each agent pane
+terminal	terminal	Show recently used paths
 terminal	-	Terminal command
-terminal	-	Code font
-terminal	-	Code size
-terminal	-	Match the head
-terminal	-	Bold and italic
+terminal	terminal	Code font
+terminal	terminal	Code size
+terminal	terminal	Match the head
+terminal	terminal	Bold and italic
 agents	-	Agents on this computer	installed agents, claude, codex, list, set up, hooks
 agents	-	Sign in	login, log in, account, authenticate, auth, connect
 agents	-	How it starts	launch, command, flags, arguments, startup command

@@ -83,10 +83,9 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         (true, "Option-click moves the cursor") => "Alt-click moves the cursor",
         (true, "tmux and vim over ssh copy to this Mac, only while you are in their pane") => "tmux and vim over ssh copy to this computer, only while you are in their pane",
         // The click on the icon of the menu bar is a Mac's (the row says that it is not here), and so is the key that shows the window then: the line says what a click does.
-        (true, "Opens the quick entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window") => "Opens the quick entry bar, or the menu. A right click always opens the menu",
+        (true, "Left click: quick entry bar or menu. Right click: menu. Option: show or hide the window") => "Left click: quick entry bar or menu. Right click: menu",
         (true, "The number on the Dock icon, for the states ticked under Badge") => "The number on the icon of the app, for the states ticked under Badge",
-        // The row of General that keeps the computer awake while an agent works does it on a PC too (`prevent_idle_sleep`), and says PC where it said Mac.
-        (true, "Keep the Mac awake") => "Keep this PC awake",
+        // The row of General that keeps the computer awake while an agent works does it on a PC too (`prevent_idle_sleep`); its title says neither Mac nor PC, only its line does.
         (true, "Stops the Mac\u{2019}s idle sleep while any agent is working. Closing the lid still sleeps it.") => {
             "Stops the PC\u{2019}s idle sleep while any agent is working. Closing the lid may still sleep it."
         }

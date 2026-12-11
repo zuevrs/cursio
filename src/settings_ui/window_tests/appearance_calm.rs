@@ -27,13 +27,10 @@ fn no_card_of_the_appearance_page_has_more_than_eight_rows_and_every_card_but_th
         // MENDED to the new fact (b3521): the act at the end of the page is a row of the card `Import` now, so every card after the first has a head.
         assert!(card.head.is_some(), "a card with no head: {}", named(card));
     }
-    // What was one card of twelve rows is two, each under the word that says what its rows are for: the third, `Startup`, is a card of General since build242.
-    // How many rows the `Tab list` card and the `Icons` card hold is not pinned: each was mended to the row that came (`Resize the window with the tab list`,
-    // `Switch tabs with the wheel`, b1850 B3; `Bar when the list is away` came and went, his A1163d; and for `Icons`: `Show activity in tabs`, `Tab icon tint`, `Tab icon count`, b3179, b3324, b3483) and what a card holds is what the window looks like;
-    // the cap of eight above and the head that every card has are the rule. MENDED to the new fact, as a presence and not a count (rule 8, his A1051a): the `Icons` card had its count asserted as four.
+    // MENDED to the new fact (the Appearance page made calm): the page is a first card of five rows and one fold `More`, which holds the cards it had, each under its head (`long_pages.rs`), so the
+    // fold is the card that `LATER_CARDS` names and the cards of the tab list and the icons are read inside it.
     let rows_of = |head: &str| cards.iter().find(|card| card.head.as_deref() == Some(head)).map(|card| card.rows);
-    assert!(rows_of("Startup").is_none() && rows_of("Icons").is_some(), "{:?}", cards.iter().map(named).collect::<Vec<_>>());
-    assert!(rows_of("Tab list").is_some(), "the card of the tab list is there: {:?}", cards.iter().map(named).collect::<Vec<_>>());
+    assert!(rows_of("fold appearance-more").is_some(), "the rest of the page is behind one fold: {:?}", cards.iter().map(named).collect::<Vec<_>>());
     assert_eq!(rows_of("Tabs and menu bar"), None, "the card of twelve is gone");
 }
 
@@ -70,7 +67,7 @@ fn the_pictures_of_theme_and_tabs_end_inside_their_card_in_the_narrowest_windows
 #[gpui_kit::test]
 fn compact_layout_says_in_one_line_what_it_changes(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     // MENDED to the new fact (his A1163d): `Density` and `Pane style` are the one switch `Compact layout`, and the one line of help is held for it.
     let title = "Compact layout";
     let row = items.iter().find_map(|item| if let Item::Row(row) = item && row.title == title { Some(row) } else { None }).expect("the row is on the page");

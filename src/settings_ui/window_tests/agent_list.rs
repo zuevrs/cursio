@@ -93,7 +93,7 @@ pub(super) fn put_in_view(view: &mut SettingsView, agents: Vec<(Entry, State)>, 
 /// the window the page is seen through and it does not move, so the control's place in the page is its distance from the top of that
 /// box and what the page is already taken down by.
 pub(super) fn scrolled_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
-    let first = drawn(cx, handle);
+    let first = drawn_to(cx, handle, view, name);
     let (body, at) = (first.at("settings-body"), first.at(name));
     let gone = cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y));
     cx.update_window(handle, |_, _, cx| {

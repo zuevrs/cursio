@@ -78,7 +78,7 @@ fn the_readout_says_the_family_and_the_size_the_file_has(cx: &mut TestAppContext
 #[gpui_kit::test]
 fn the_rows_are_a_card_of_their_own_after_the_font(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Terminal, window, cx)))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
     assert_eq!(at("Code size"), at("Code font") + 1, "the size is the row after the family");
     assert!(at("Code font") > at("Bold and italic"), "the card stands under the font and not in it");

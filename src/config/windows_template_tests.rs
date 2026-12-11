@@ -142,7 +142,7 @@ fn the_file_of_windows_is_the_same_kind_of_file_and_is_read_the_same_way() {
     // Mended to the NEW fact (b2597): the keys that work from any program are Windows keys since b1929 (`hotkey::win32`; they start off and the switch of the Shortcuts page sets them), so the
     // tables of Show Cursio and of Quick Entry are in the file of Windows (`# [hotkey]` and `# [quick_entry]` were in the list above, as a Mac's), said as a PC has them: off at the start, and
     // with what only a Mac has of them (the dropdown panel, the app that has the whole screen, the icon in the menu bar) left out.
-    for kept in ["# [hotkey]\n# enabled = false\n# key = \"ctrl-alt-c\"\n", "# [quick_entry]\n# key = \"\"\n", "Keys that work from any app, on the Shortcuts page of Settings"] {
+    for kept in ["# [hotkey]\n# enabled = false\n# key = \"ctrl-alt-c\"\n", "# [quick_entry]\n# key = \"\"\n", "Global keys, on the Shortcuts page of Settings"] {
         assert!(file.contains(kept), "{kept}");
     }
     for gone in ["# style = \"window\"", "# hide_on_blur = ", "# over_fullscreen = ", "dropdown", "menubar_click", "opt-space", "Raycast", "ChatGPT"] {

@@ -1,4 +1,4 @@
-//! The "Open Cursio at login" row of the General page in Settings (it was a row of Appearance until build242).
+//! The "Open at login" row of the General page in Settings (it was a row of Appearance until build242).
 //!
 //! macOS keeps login-item registration in `SMAppService.mainApp`, which the person can also change in System Settings -> General -> Login
 //! Items. This row reads and updates that system state directly (never `config.toml`) and stays behind a seam so tests and offscreen or
@@ -14,7 +14,7 @@ use std::sync::Mutex;
 #[cfg(any(windows, test))]
 mod run;
 
-/// Search keywords for finding the "Open Cursio at login" row on the General page.
+/// Search keywords for finding the "Open at login" row on the General page.
 const LOGIN_ITEM_WORDS: &str =
     "login item launch startup start boot open automatically macos system settings";
 
@@ -54,7 +54,7 @@ impl LoginItemStatus {
     }
 }
 
-/// What the "Open Cursio at login" row shows for a given [`LoginItemStatus`].
+/// What the "Open at login" row shows for a given [`LoginItemStatus`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoginItemRow {
     pub title: &'static str,
@@ -69,7 +69,7 @@ pub struct LoginItemRow {
 pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
     match status {
         LoginItemStatus::NotRegistered => LoginItemRow {
-            title: tr!("Open Cursio at login"),
+            title: tr!("Open at login"),
             detail: "",
             checked: false,
             enabled: true,
@@ -77,7 +77,7 @@ pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
             describe: "off",
         },
         LoginItemStatus::Enabled => LoginItemRow {
-            title: tr!("Open Cursio at login"),
+            title: tr!("Open at login"),
             detail: "",
             checked: true,
             enabled: true,
@@ -85,7 +85,7 @@ pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
             describe: "on",
         },
         LoginItemStatus::RequiresApproval => LoginItemRow {
-            title: tr!("Open Cursio at login"),
+            title: tr!("Open at login"),
             detail: tr!("Needs your approval in System Settings \u{2192} Login Items"),
             checked: false,
             enabled: true,
@@ -93,7 +93,7 @@ pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
             describe: "requires approval",
         },
         LoginItemStatus::NotFound => LoginItemRow {
-            title: tr!("Open Cursio at login"),
+            title: tr!("Open at login"),
             detail: tr!("Available when Cursio is in Applications"),
             checked: false,
             enabled: false,
@@ -101,7 +101,7 @@ pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
             describe: "unavailable",
         },
         LoginItemStatus::Failed => LoginItemRow {
-            title: tr!("Open Cursio at login"),
+            title: tr!("Open at login"),
             detail: tr!("Move Cursio to Applications to open it at login"),
             checked: false,
             enabled: false,
@@ -116,7 +116,7 @@ pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
 /// stands off and works, and pressed on it turns the value on again, so there is no button that opens another place. A refusal of the registry leaves the switch to be pressed again.
 fn pc_row(status: LoginItemStatus) -> LoginItemRow {
     const STARTS: &str = tr_const!("Starts Cursio when you sign in to Windows");
-    let row = |detail, checked, enabled, describe| LoginItemRow { title: tr!("Open Cursio at login"), detail, checked, enabled, show_open_settings: false, describe };
+    let row = |detail, checked, enabled, describe| LoginItemRow { title: tr!("Open at login"), detail, checked, enabled, show_open_settings: false, describe };
     match status {
         LoginItemStatus::NotRegistered => row(tr!(STARTS), false, true, "off"),
         LoginItemStatus::Enabled => row(tr!(STARTS), true, true, "on"),
@@ -415,7 +415,7 @@ mod tests {
                 raw: Some(0),
                 status: LoginItemStatus::NotRegistered,
                 expected: LoginItemRow {
-                    title: "Open Cursio at login",
+                    title: "Open at login",
                     detail: "",
                     checked: false,
                     enabled: true,
@@ -427,7 +427,7 @@ mod tests {
                 raw: Some(1),
                 status: LoginItemStatus::Enabled,
                 expected: LoginItemRow {
-                    title: "Open Cursio at login",
+                    title: "Open at login",
                     detail: "",
                     checked: true,
                     enabled: true,
@@ -439,7 +439,7 @@ mod tests {
                 raw: Some(2),
                 status: LoginItemStatus::RequiresApproval,
                 expected: LoginItemRow {
-                    title: "Open Cursio at login",
+                    title: "Open at login",
                     detail: "Needs your approval in System Settings \u{2192} Login Items",
                     checked: false,
                     enabled: true,
@@ -451,7 +451,7 @@ mod tests {
                 raw: Some(3),
                 status: LoginItemStatus::NotFound,
                 expected: LoginItemRow {
-                    title: "Open Cursio at login",
+                    title: "Open at login",
                     detail: "Available when Cursio is in Applications",
                     checked: false,
                     enabled: false,
@@ -463,7 +463,7 @@ mod tests {
                 raw: None,
                 status: LoginItemStatus::Failed,
                 expected: LoginItemRow {
-                    title: "Open Cursio at login",
+                    title: "Open at login",
                     detail: "Move Cursio to Applications to open it at login",
                     checked: false,
                     enabled: false,

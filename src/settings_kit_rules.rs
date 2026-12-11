@@ -25,7 +25,8 @@ use std::path::{Path, PathBuf};
 /// why. THE TABLE ONLY SHRINKS. A new chip that is a choice is a select (`controls::select`), a track, a stepper, a picture tile or a key
 /// well; one that is an action is a button (`widgets::button`).
 pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
-    ("src/settings_ui.rs", 1, "the strip of the pages in a narrow window: a chip for each page, the lit one selected (a way to a page, not a setting)"),
+    // Mended to the new fact: the strip has a second chip, the one that opens the pages behind Advanced.
+    ("src/settings_ui.rs", 2, "the strip of the pages in a narrow window: a chip for each page, the lit one selected, and the chip that opens the pages behind Advanced (ways to a page, not settings)"),
     // Mended to the new fact (the agents settings pack, `Models in the list`): an agent's page lists the models the agent offered, one chip each, lit while the model is in the lists of models; the kit has no
     // control for a choice of many, so the chip that a press turns on and off is the one line of the file that draws it.
     ("src/settings_ui/agent_page/texts.rs", 1, "the models an agent listed, a chip each, lit while the model is in the lists of models (the kit has no control for a pick of many)"),
@@ -76,41 +77,12 @@ pub(crate) const CHIP_ROWS: &str = "rows that lay out chips or tiles of their ow
 /// first row, and `fold ID` for a fold that holds rows), how many rows it has, and why. THE TABLE ONLY SHRINKS: the card that is mended is taken
 /// out, and a card that has another count is a new fault (the lists of keys of the Shortcuts page are not cards: the window test leaves them out). Written from the pages as `window_tests/kit_rules.rs` builds them (2026-11-07).
 pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
-    // Taken out (b3521): the act at the end of the page is the second row of a card under the head `Import` now, with `Import theme` before it, so the card is mended.
-    // Mended to the new fact (the stacked batch of the wave, 2026-11-23, the tables of f516): the card `Window style` has ten rows at the default settings on a Mac: the seven that it has on main (Interface style, Buttons, the
-    // scheme editor, Empty Thread background, Text contrast, Tint with theme and Text smoothing) and Glass amount, Reduce motion and Diff colours of the Settings look pack. It is the first card of the Appearance page that runs over
-    // eight; it is to be cut into two cards when the page is looked at, and the exception says so until then.
-    // The Panes pack (b3484) put `Pane head` after `Diff colours`, in the same card: eleven rows, 10 -> 11.
-    // Mended to the new fact (the stack of 2026-11-24, rule 8): the Look pack c put `Pane glass` before `Text contrast` and the Settings pack b put `Animation style` after `Reduce motion`, both in the same card: thirteen rows, 11 -> 13.
-    // The count is a Mac's: `Text smoothing` is a row of a Mac's page only (`terminal_page.rs`: another system has no such setting and no row), so the card has thirteen rows on Windows and the same table says so there.
-    // Mended to the new fact (the block `Color schemes`, `theme_pair.rs`, rule 8): the strip of looks that was a row of this card, after `Buttons` (b3478), is a block of its own now, with a heading and a strip for each mode, so the card is back to thirteen rows on a Mac.
-    // Mended to the new fact (his A1163d, the row `Reduce motion` is gone: `Animation style` is the one row of motion, and the file's `reduce_motion` is read as it was): one row fewer, 13 -> 12 on a Mac.
-    // Mended to the new fact (the row `Toolbar`, `chrome`): `Toolbar` and `Pane head` are the card `Toolbar and pane heads` now, so the card has one row fewer than it had before the toolbar's row came (twelve), 12 -> 11 on a Mac.
-    ("Appearance", "Window style", if cfg!(target_os = "macos") { 11 } else { 10 }, "eleven rows of the look under one head on a Mac, ten where there is no `Text smoothing`: the Settings look pack added three to the seven, the Panes pack one, the Look pack c one and Animation style one, Reduce motion went into Animation style, and the toolbar and the pane head have a card of their own; the page is to be cut into two cards"),
-    // Mended to the new fact (the stack of 2026-11-24, rule 8): the card `Tab list` had seven rows on main; the Keys pack d added `Switch tabs with the wheel` (b1850 B3) and the Sidebar pack a added `Sidebar text size`
-    // (b3485), and the Settings pack `Project order` (`project_order`) one more: ten, two over the cap of eight. It is to be cut into two cards with the rest of the page, and the exception says so until then.
-    // Mended to the new fact (`Show back and forward buttons`, key `nav_buttons`, b4145): the switch of the capsule of Back and Forward is one more row of this card, after `Switch tabs with the wheel`, 10 -> 11.
-    // Mended to the new fact (his A1144d, `pack_top_bar_like_rex_1127`, rule 8): `Bar when the list is away` is drawn only while the tabs are in a list at the side (`terminal_page::chrome_away_applies`), and the window
-    // of a test has them along the top (`Config::default()`), so the card that the test reads has ten rows, 11 -> 10; a window whose tabs are at the side still has eleven.
-    // Mended to the new fact (his A1163d, `fix_settings_tabs_row_is_tab_position_1129`, rule 8): the row `Tab position` is the one place the tabs stand and is the second row of the first card, under `Theme`, where the row `Tabs` stood,
-    // so this card has one row fewer, 10 -> 9; a window whose tabs are at the side had ten.
-    // Mended to the new fact (his A1163d, `settings_dups`, rule 8): the row `Bar when the list is away` is gone, the list put away is the one row `Tab list`, so a window whose tabs are at the side has nine too and the count is nine in every window.
-    ("Appearance", "Tab list", 9, "nine rows about the list of tabs under one head: six on main, the wheel of the Keys pack d, the text size of the Sidebar pack a, the order of the projects of the Settings pack and the switch of the capsule of Back and Forward; the page is to be cut into cards"),
-    // Mended to the new fact (the stack of 2026-11-24, rule 8): the card `Startup` of General had six rows on main; `Show window on launch`, `Use trackpad gestures` and the Settings pack b's `App icon artwork` (b3491) are
-    // three more under the same head: nine, one over the cap of eight. It is to be cut into two cards with the rest of the page, and the exception says so until then.
-    ("General", "Startup", 9, "nine rows about how the app starts and what it keeps awake under one head: six on main and three of the packs of the wave; the page is to be cut into cards"),
-    // Mended to the new fact (b2336): the row `Stay quiet in a Focus` is the first of the rows under the grid (the tone is the grid's Sound column, which has no master of its own, so its Focus stands under the grid and
-    // not with the switches of the banners and the badge), one more row of this card, 8 -> 9, and `Bell` is no longer its first.
-    // Mended to the new fact (b2780): the row `Warn when a limit is near` (the earlier line of a limit in the Thread, key `limit_near`) is one more of the rows under the grid, 9 -> 10.
-    // Mended to the new fact (his A1163d): the row `Visual bell` came from the Terminal page to stand beside `Bell`, one more of the rows under the grid, 10 -> 11.
-    ("Notifications", "no head, from Stay quiet in a Focus", 11, "the eleven rows under the grid of states have no word over them: the Notifications page's own item"),
-    // Mended to the new fact (b3178): the row `Key sequence hints` stands under the prefix key, and the filter over both, so the card under `In the window` has three rows and is a card that is right: its line is out.
-    // Mended to the new fact (b4004): the groups of keys that the table writes (`keymap::table::Group`) have no lines here, one for each by hand, whatever their length: each is a list of every key of the group, to scan and not
-    // to count as a card, and `window_tests/kit_rules.rs` leaves them out by the table itself, so that a group that is added to it needs no line.
-    // The new fact (the Quick Terminal, rule 8): its switch is the ninth row of `From any app` at the default settings, one over the cap of eight; the rows that come under it (`quick_terminal_rows.rs`) are drawn only
-    // while the switch is on, so the default page has the one.
-    ("Shortcuts", "From any app", 9, "nine rows about the keys that work from any app under one head: eight on main and the switch of the Quick Terminal, whose seven rows come under it only while it is on; the page is to be cut into cards"),
-    ("Shortcuts", "no head, from Restore all defaults", 1, "the act after the last group of keys, alone and with no word over it: the Shortcuts page's own item"),
+    // Taken out (the Appearance and Terminal pages made calm): the cards `Window style` and `Tab list` are groups inside the fold of the page now, which is one card with its own line.
+    ("Appearance", "fold appearance-more", if cfg!(target_os = "macos") { 37 } else { 36 }, "every row of the page but the five of its first card, behind More in the groups it had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
+    ("Terminal", "fold terminal", 75, "every row of the page but the six of its first card, behind More in the groups it had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
+    // Taken out (the Shortcuts page made calm): its first card has seven rows and the rest of the page sits in folds of eight rows or fewer, so `Anywhere` and the act after the last group of keys are cards that are right.
+    // The groups of keys that the table writes (`keymap::table::Group`) have no lines here, one for each by hand, whatever their length: each is a list of every key of the group, to scan and not to count as a card,
+    // and `window_tests/kit_rules.rs` leaves them out by the table itself, so that a group that is added to it needs no line.
     // Mended to the new fact (b3361): the row `Reversed selection` is the second row of the card under `Selection`, which is a card that is right with two rows, so its line is out.
     // Mended to the new fact (agent_page_retire): the pointer row `Customize` that stood alone at the top of the Agents page is gone with the old list; the page's one door to Customize is
     // the button in the head of the page for every agent (`agents-customize`), which is no row of a card.
@@ -150,8 +122,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what's left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row
     // `Limits under tabs` (key `limits_in_list`) stands under it now: the card is two rows, which the rule allows, so the line that listed it is taken out.
     // The new fact (the Updates page): General opens with one line, `Updates`, that says in a word how Cursio stands and opens the page where everything that can be updated is; it is a pointer, so it counts as a row, and it
-    // stands alone above the head `Startup`. The Software Update card of four rows that stood there is the page `Updates` now.
-    ("General", "first", 1, "the one line that points to the Updates page stands alone above the head Startup: it is a way to a page and no setting, and a card of its own would hold nothing else"),
+    // stands alone above the head `App`. The Software Update card of four rows that stood there is the page `Updates` now.
+    ("General", "first", 1, "the one line that points to the Updates page stands alone above the head App: it is a way to a page and no setting, and a card of its own would hold nothing else"),
     // The new fact (the calm Permissions page): the group `Window capture` is its switch alone while the capture is off; its key and the switch of the words are drawn only while it is on, and a row that a switch
     // turns on is never dimmed (it is not drawn), so the card at the default settings is one row.
     ("Permissions", "Window capture", 1, "the switch of the capture of the window in front stands alone while it is off: the key and the words that belong to it are drawn only while it is on, and are two rows more"),

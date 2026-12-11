@@ -8,7 +8,7 @@
 use super::*;
 
 /// The line under `Show app icon`: what the third word does, which the other two do not say.
-pub(super) const APP_ICON_ABOUT: &str = tr_const!("Menu bar only takes the Dock icon away while the window is closed; Cursio is then found in the menu bar");
+pub(super) const APP_ICON_ABOUT: &str = tr_const!("Menu bar only hides the Dock icon while the window is closed");
 /// The line under `Use trackpad gestures` (b3489): what the one switch holds.
 pub(super) const GESTURES_ABOUT: &str = tr_const!("Pinch to zoom a pane, swipe to put the tab list away");
 /// What finds the row `Use trackpad gestures`, beside its title.
@@ -20,7 +20,7 @@ pub(super) const LAUNCH_WORDS: &str = "show window on launch startup start open 
 
 /// What finds the row `Show app icon`, beside its title. `tray` and `status` are what the row was found by when it was the switch of the menu bar icon.
 pub(super) const APP_ICON_WORDS: &str = "show app icon dock menu bar tray status hide hidden only both background accessory";
-/// Whether the row `Click on the menu bar icon` (the Keyboard page) is for this window: only where there is an icon in the menu bar to click. `Show app icon: Dock only` takes that icon away
+/// Whether the row `Menu bar click` (the Keyboard page) is for this window: only where there is an icon in the menu bar to click. `Show app icon: Dock only` takes that icon away
 /// (`ShowAppIcon::DockOnly`), so a choice on the row could never do anything: it is not drawn there, not found by the search and has no door. The page, the table of the search and the doors ask this
 /// one answer.
 pub(super) fn menu_bar_click_applies(config: &Config) -> bool {
@@ -50,9 +50,15 @@ pub(super) fn icon_row_words() -> (&'static str, &'static str, &'static str) {
     }
 }
 
+/// The name of the fold of General (`settings-advanced-general-more`): the rows that a person sets once and does not come back to.
+pub(super) const MORE_ID: &str = "general-more";
+/// The word over the rows that follow the line of the updates.
+pub(super) const HEAD: &str = tr_const!("App");
+
 impl SettingsView {
-    /// The rows of General, in the order they are read: the one line that says how Cursio stands and opens the Updates page, then what a new tab is, the icon of the app and its artwork, the login
-    /// item, whether the window is shown when Cursio starts, the sleep of the Mac, the trackpad and the language of the words.
+    /// The rows of General, in the order they are read: the one line that says how Cursio stands and opens the Updates page (`updates_pointer`), then six rows (what a new tab is, the language of the
+    /// words, the login item, whether the window is shown when Cursio starts, the icon of the app and the sleep of the Mac) and behind `More` what is set once: the trackpad, the artwork of the
+    /// icon, the mask for a screen share and the three questions that a press that takes something away asks first (`ask_first.rs`).
     pub(super) fn general_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let keep_awake = self.segments(
@@ -74,25 +80,29 @@ impl SettingsView {
         );
         let gestures = self.switch("trackpad-gestures", config.trackpad_gestures, Pick::TrackpadGestures, cx);
         let launch = self.switch("show-window-on-launch", config.show_window_on_launch, Pick::ShowWindowOnLaunch, cx);
-        // Rex Beta's page opens with its app card; ours is one line that says how Cursio stands and opens the Updates page, where every update is (`updates_page.rs`). The rows that follow its heading
-        // are the page's own.
+        // Rex Beta's page opens with its app card; ours is one line that says how Cursio stands and opens the Updates page, where every update is (`updates_page.rs`). The rows that follow its
+        // heading are the page's own.
         let mut items = vec![self.updates_pointer(cx)];
-        items.extend([
-            Item::Heading(tr!("Startup")),
+        items.push(Item::Heading(tr!(HEAD)));
+        // The lines that say something the name cannot (the key of the other kind of tab, what the login item waits for, when a language is seen, what `Off` does, what the gestures are) are drawn;
+        // the line of the sleep of the Mac stays a tip, since its two words say it, and so does the line of the icon on a Mac: three words are as wide as the row lets them be, and a line cut
+        // in the middle of a word was worse than none (on a PC the row is a switch, and its line says why the window may close while the program stays).
+        items.extend(calm::drawn(vec![
             self.new_tab_item(cx),
-            self.app_icon_item(cx),
-            self.app_icon_art_item(cx),
-            self.login_item_item(cx),
-            self.row(tr!("Show window on launch"), tr!(LAUNCH_ABOUT), LAUNCH_WORDS, launch),
-            self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),
-            self.row(tr!("Use trackpad gestures"), tr!(GESTURES_ABOUT), GESTURES_WORDS, gestures),
             self.row(tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT), page_words::LANGUAGE_WORDS, language),
-            // For a screen share (`hide_private`): the last row of the first card, after the language. A card is two to eight rows under a head (`settings_kit_rules::CARD_ROWS`), so the one row of
-            // a card of its own is not a card; the card `Ask first` that follows holds what takes something away. Off until the file says otherwise.
-            self.row(tr!("Hide emails and custom model names"), tr!(HIDE_PRIVATE_ABOUT), HIDE_PRIVATE_WORDS, self.switch("hide-private", config.hide_private, Pick::HidePrivate, cx)),
-        ]);
-        // The card after the four: what takes something away asks first, where the person wants it to (`ask_first.rs`).
-        items.extend(self.ask_first_items(cx));
+            self.login_item_item(cx),
+            self.row(tr!("Window on launch"), tr!(LAUNCH_ABOUT), LAUNCH_WORDS, launch),
+        ]));
+        let icon = vec![self.app_icon_item(cx)];
+        items.extend(if mac_only::windows_here() { calm::drawn(icon) } else { calm::calmed_all(icon) });
+        items.extend(calm::calmed_all(vec![self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake)]));
+        // The updates line and six rows are the seven of the page; what is set once and seldom (the trackpad too) is behind `More`.
+        let mut more = vec![self.row(tr!("Trackpad gestures"), tr!(GESTURES_ABOUT), GESTURES_WORDS, gestures), self.app_icon_art_item(cx)];
+        // For a screen share (`hide_private`): off until the file says otherwise.
+        more.push(self.row(tr!("Hide private info"), tr!(HIDE_PRIVATE_ABOUT), HIDE_PRIVATE_WORDS, self.switch("hide-private", config.hide_private, Pick::HidePrivate, cx)));
+        // What takes something away asks first, where the person wants it to (`ask_first.rs`).
+        more.extend(self.ask_first_rows(cx));
+        items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, calm::drawn(more), cx));
         items
     }
 
@@ -130,7 +140,7 @@ impl SettingsView {
 }
 
 /// What the row `Hide emails and custom model names` says under its title: what stands where they were.
-pub(super) const HIDE_PRIVATE_ABOUT: &str = tr_const!("A mask stands in their place while you share your screen");
+pub(super) const HIDE_PRIVATE_ABOUT: &str = tr_const!("Masks emails and custom model names while you share the screen");
 
 /// The words that find the row besides its title.
 pub(super) const HIDE_PRIVATE_WORDS: &str =

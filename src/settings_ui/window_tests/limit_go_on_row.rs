@@ -12,7 +12,7 @@ fn config(banners: bool, go_on: bool) -> Config {
 /// The page taken down to a control that may be under the fold, as a script would scroll, and drawn again (the body is the window the page is
 /// seen through and it does not move).
 fn reach(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
-    let first = drawn(cx, handle);
+    let first = drawn_to(cx, handle, view, name);
     let (body, at) = (first.at("settings-body"), first.at(name));
     let gone = cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y));
     cx.update_window(handle, |_, _, cx| {
@@ -43,15 +43,15 @@ fn the_row_is_on_the_page_with_the_banners_on_or_off_with_its_words_and_named_fo
     for banners in [true, false] {
         let (_guard, handle, view) = settings_window(cx, Page::Notifications, &config(banners, false));
         let boxes = reach(cx, handle, &view, "settings-limit-go-on");
-        for name in ["settings-limit-go-on", "settings-row-continue-when-a-limit-resets"] {
+        for name in ["settings-limit-go-on", "settings-row-continue-after-reset"] {
             assert!(boxes.has(name), "banners {banners}: {name} is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
         }
-        let row = boxes.at("settings-row-continue-when-a-limit-resets");
+        let row = boxes.at("settings-row-continue-after-reset");
         let body = boxes.at("settings-body");
         assert!(row.y >= body.y && row.bottom() <= body.bottom() + 1.0, "banners {banners}: the row is in the page's window once the page is taken down to it: {body:?} {row:?}");
         if banners {
             // After the rows of the banners, whose last is the limit's own banner.
-            assert!(boxes.at("settings-row-tell-me-when-a-limit-resets").y < row.y, "it comes after the banner of the same reset");
+            assert!(boxes.at("settings-row-limit-resets").y < row.y, "it comes after the banner of the same reset");
         }
     }
 }
@@ -91,11 +91,11 @@ fn the_search_finds_it_by_the_words_a_person_would_use_banners_on_or_off(cx: &mu
     for banners in [true, false] {
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config(banners, false));
         let entries = cx.update(|cx| view.read(cx).searchable_of(Page::Notifications));
-        let row = entries.iter().find(|entry| entry.0 == "Continue when a limit resets").unwrap_or_else(|| panic!("banners {banners}: the row is in the table: {entries:?}"));
+        let row = entries.iter().find(|entry| entry.0 == "Continue after reset").unwrap_or_else(|| panic!("banners {banners}: the row is in the table: {entries:?}"));
         assert!(row.1.contains("continue") && row.1.contains("by itself") && row.1.contains("if the agent said when"), "what it says: {}", row.1);
         for typed in ["overnight", "unattended", "quota", "go on by itself", "limit reset"] {
             let found = search_titles(cx, handle, &view, typed);
-            assert!(found.iter().any(|(page, title)| *page == Page::Notifications && *title == "Continue when a limit resets"), "banners {banners}, {typed}: {found:?}");
+            assert!(found.iter().any(|(page, title)| *page == Page::Notifications && *title == "Continue after reset"), "banners {banners}, {typed}: {found:?}");
         }
     }
 }

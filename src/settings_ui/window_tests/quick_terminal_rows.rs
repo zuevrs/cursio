@@ -1,4 +1,4 @@
-//! The rows of the Quick Terminal on the Keyboard page (`quick_terminal_rows.rs`): the switch stands alone while the panel is off, the seven rows come under it with the panel on, each control picks
+//! The rows of the Quick Terminal on the Keyboard page (`quick_terminal_rows.rs`): the switch stands alone while the panel is off, the seven rows come under it, in a fold that is open, with the panel on, each control picks
 //! what its row says and nothing else, its key is refused where another shortcut has it, the search finds the rows by what a person would call the panel, and a page drawn as Windows draws it
 //! has none of them. Nothing here pins a size, a colour, a word of the window or a gap: the rows are told apart by the names a script clicks and by the pick each makes.
 
@@ -46,9 +46,7 @@ const UNDER: [&str; 10] = [
 /// The titles of the rows of the page of the keys, in the order the page draws them.
 fn titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<&'static str> {
     cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| {
-            view.items(Page::Shortcuts, window, cx).iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect()
-        })
+        view.update(cx, |view, cx| titles_of(&view.items(Page::Shortcuts, window, cx)))
     })
     .expect("the window is open")
 }

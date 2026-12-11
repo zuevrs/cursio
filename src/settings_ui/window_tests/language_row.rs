@@ -1,5 +1,5 @@
 //! The row `Display language` of the General page (his A1062f, 2026-11-22; `Language` is the row of the Dictation page, and a title stands on one page only): the key `language` was in the file alone, and a person who wanted the words in Russian had to know that. One row
-//! at the end of the group under `Startup`, three words (`English`, `Русский`, `Automatic`, the two languages each in its own), ONE quiet line under it that says when a choice is seen,
+//! one of the rows under `App`, three words (`English`, `Русский`, `Automatic`, the two languages each in its own), ONE quiet line under it that says when a choice is seen,
 //! and the key written as the other choices write theirs (`Pick::Language`). What the window does with the key is `i18n.rs`, which reads it once when Cursio starts; the script
 //! `settings_language_gui.sh` presses the three as a person would and reads the file.
 
@@ -28,7 +28,7 @@ fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 }
 
 #[gpui_kit::test]
-fn the_general_page_ends_with_one_row_display_language_and_the_one_line_that_says_when_a_choice_is_seen(cx: &mut TestAppContext) {
+fn the_general_page_has_one_row_display_language_and_the_one_line_that_says_when_a_choice_is_seen(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -37,11 +37,8 @@ fn the_general_page_ends_with_one_row_display_language_and_the_one_line_that_say
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Display language").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row: {titles:?}");
-            // Mended to the NEW fact (b3797, the pack small_decisions, and the rows that ask first): the language is no longer the last row of the page. The switch `Hide emails and
-            // custom model names` stands right after it as the last row of the first card, and the rows that ask before closing, unpinning or archiving are the card under that.
-            assert_eq!(titles.get(at[0] + 1), Some(&"Hide emails and custom model names"), "the switch that hides emails comes right after it: {titles:?}");
-            // Mended to the NEW fact (b3489): the row `Use trackpad gestures` stands between the Mac's sleep and this row.
-            assert_eq!(titles[at[0] - 2..at[0]], ["Keep the Mac awake", "Use trackpad gestures"], "it comes after the rows of the Mac's sleep and of the gestures: {titles:?}");
+            // Mended to the NEW fact (the page in the calm shape): the two pins of where the row stands (right before the switch that hides emails, right after the rows of the sleep and of the
+            // gestures) are deleted. The page is seven rows now and the language is the second of them; the order of rows is no function of the row.
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(hint.as_ref().map(|(words, _)| words.as_str()), Some("Applies the next time Cursio opens."), "the one quiet line under it");
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");

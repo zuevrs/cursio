@@ -24,6 +24,7 @@ fn is_set(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 #[gpui_kit::test]
 fn the_block_is_on_the_dictation_page_under_the_switch_that_sends_with_a_field_and_two_buttons_and_says_none_while_it_is_empty(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Dictation, &Config::default());
+    open_more(cx, handle, &view, dictation_page::MORE_ID);
     touch(cx, handle, &view, "voice-send-words-field");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("voice-send-words-field") && boxes.has("voice-send-words-use") && boxes.has("voice-send-words-clear"));
@@ -37,6 +38,7 @@ fn the_block_is_on_the_dictation_page_under_the_switch_that_sends_with_a_field_a
 #[gpui_kit::test]
 fn use_picks_the_words_as_a_list_and_return_in_the_field_does_the_same(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Dictation, &Config::default());
+    open_more(cx, handle, &view, dictation_page::MORE_ID);
     let (picks, _listening) = listen(cx, &view);
     type_in(cx, handle, &view, "  send ,, Submit ; go   ahead , send ");
     touch(cx, handle, &view, "voice-send-words-use");
@@ -62,6 +64,7 @@ fn reset_puts_none_back_and_empties_the_field(cx: &mut TestAppContext) {
     let mut config = Config::default();
     config.voice.send_words = vec!["send".to_string(), "submit".to_string()];
     let (_guard, handle, view) = settings_window(cx, Page::Dictation, &config);
+    open_more(cx, handle, &view, dictation_page::MORE_ID);
     let (picks, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "voice-send-words-clear");
     assert_eq!(*picks.borrow(), [Pick::DictationSendWords(Vec::new())]);

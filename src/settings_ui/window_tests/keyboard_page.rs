@@ -32,7 +32,7 @@ pub(super) fn tap(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) {
 /// what is on top of it.
 pub(super) fn touch(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) {
     for _ in 0..4 {
-        let boxes = drawn(cx, handle);
+        let boxes = drawn_to(cx, handle, view, name);
         let (Some(spot), Some(body)) = (boxes.0.get(name).copied(), boxes.0.get("settings-body").copied()) else { panic!("{name} is not drawn") };
         if spot.y >= body.y && spot.y + spot.h <= body.y + body.h {
             break;
@@ -107,6 +107,7 @@ fn every_command_of_the_table_is_a_row_with_a_cap_for_each_of_its_keys_and_a_but
     let (_guard, handle, view) = open(cx, &Config::default());
     // What is drawn at rest is read for EVERY command from the one frame taken here: the page is hundreds of rows and a frame of it is what this
     // test costs (a hover and a frame for each command took about 100 s alone, over the gate's cap of 120 s), and none of these parts moves with the pointer.
+    open_more(cx, handle, &view, crate::settings_ui::keyboard_page::MORE_ID);
     let boxes = drawn(cx, handle);
     for row in ROWS.iter() {
         let id = row.id;
@@ -324,7 +325,8 @@ fn a_key_that_programs_use_is_told_once_under_its_row_and_not_the_second_time(cx
 fn a_changed_command_has_reset_and_the_page_has_restore_all_defaults_and_each_is_one_pick(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &given("[keys]\nnew-tab = [\"cmd-shift-x\"]\nquit = []\n"));
     let (picked, _listening) = listen(cx, &view);
-    let boxes = drawn(cx, handle);
+    // The line that puts every key back stands behind `More`.
+    let boxes = drawn_to(cx, handle, &view, "key-restore-all");
     assert!(boxes.has("key-reset-new-tab") && boxes.has("key-reset-quit"), "the commands that were changed have Reset");
     assert!(!boxes.has("key-reset-close-tab") && boxes.has("key-restore-all"), "and the others do not");
     assert!(boxes.has("key-chord-new-tab-0") && !boxes.has("key-chord-new-tab-1"), "the cap is the file's key, one of them");
@@ -343,10 +345,12 @@ fn a_changed_command_has_reset_and_the_page_has_restore_all_defaults_and_each_is
 #[gpui_kit::test]
 fn a_file_with_only_entries_that_type_a_key_has_nothing_to_restore(cx: &mut TestAppContext) {
     {
-        let (_guard, handle, _view) = open(cx, &given("[keys]\nsend-ctrl-u = \"cmd-shift-u\"\n"));
+        let (_guard, handle, view) = open(cx, &given("[keys]\nsend-ctrl-u = \"cmd-shift-u\"\n"));
+        open_more(cx, handle, &view, crate::settings_ui::keyboard_page::MORE_ID);
         assert!(!drawn(cx, handle).has("key-restore-all"), "no command has other keys than the table's");
     }
-    let (_guard, handle, _view) = open(cx, &given("[keys]\nsend-ctrl-u = \"cmd-shift-u\"\nnew-tab = [\"cmd-shift-x\"]\n"));
+    let (_guard, handle, view) = open(cx, &given("[keys]\nsend-ctrl-u = \"cmd-shift-u\"\nnew-tab = [\"cmd-shift-x\"]\n"));
+    open_more(cx, handle, &view, crate::settings_ui::keyboard_page::MORE_ID);
     assert!(drawn(cx, handle).has("key-restore-all"), "a command that was changed is something to restore");
 }
 
@@ -392,7 +396,9 @@ fn the_search_finds_every_command_by_its_name_and_the_page_by_what_it_is_for(cx:
         .expect("the window is open");
         drawn(cx, handle);
         let found: Vec<(Page, &'static str)> = cx.update(|cx| view.read(cx).results_shown.iter().map(|(page, title, _)| (*page, *title)).collect());
-        assert!(found.contains(&(Page::Shortcuts, row.words)), "{}: the search for its name finds {found:?}", row.id);
+        // A command of a family (`Go to tab 1` to `Go to tab 9`) is found as the family, once.
+        let want = crate::settings_ui::keyboard_page::family_label(row.id).unwrap_or(row.words);
+        assert!(found.contains(&(Page::Shortcuts, want)), "{}: the search for its name finds {found:?}", row.id);
     }
     for typed in ["keyboard", "rebind", "restore all"] {
         cx.update_window(handle, |_, window, cx| {
@@ -406,4 +412,30 @@ fn the_search_finds_every_command_by_its_name_and_the_page_by_what_it_is_for(cx:
         let found: Vec<Page> = cx.update(|cx| view.read(cx).results_shown.iter().map(|(page, _, _)| *page).collect());
         assert!(found.contains(&Page::Shortcuts), "{typed:?} finds {found:?}");
     }
+}
+
+#[gpui_kit::test]
+fn the_commands_of_a_family_are_one_result_of_a_search_and_a_press_on_it_goes_to_the_first_of_them(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.search.update(cx, |field, cx| field.clear(window, cx));
+            view.type_search("tab", window, cx);
+        })
+    })
+    .expect("the window is open");
+    drawn(cx, handle);
+    let found: Vec<(Page, &'static str)> = cx.update(|cx| view.read(cx).results_shown.iter().map(|(page, title, _)| (*page, *title)).collect());
+    let numbered: Vec<&str> = found.iter().filter(|(page, title)| *page == Page::Shortcuts && title.starts_with("Go to tab ")).map(|(_, title)| *title).collect();
+    assert_eq!(numbered, ["Go to tab 1-9"], "the nine commands that go to a tab are one result: {found:?}");
+    assert_eq!(found.iter().filter(|(page, title)| *page == Page::Shortcuts && title.starts_with("Move tab ")).count(), 0, "the four that move a tab are one too: {found:?}");
+    assert!(found.contains(&(Page::Shortcuts, "Move tab")), "{found:?}");
+    // A press on the result goes to the row of the first of them.
+    let at = found.iter().position(|result| *result == (Page::Shortcuts, "Go to tab 1-9")).expect("the family is a result");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).expect("the window is open");
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert_eq!(view.page, Page::Shortcuts);
+        assert_eq!(view.flash.as_ref().map(|flash| flash.title), Some("Go to tab 1"), "the row that is lit is the first of the family");
+    });
 }

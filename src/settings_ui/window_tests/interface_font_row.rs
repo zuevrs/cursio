@@ -9,7 +9,7 @@ use super::*;
 #[gpui_kit::test]
 fn the_row_stands_right_after_compact_layout_in_the_card_of_the_size_and_the_text_and_never_first(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
     assert_eq!(at("Interface font"), at("Compact layout") + 1, "the row is the one after Compact layout, in the card with Interface size");
     assert!(at("Interface font") > 2, "it is not one of the first rows of the page");

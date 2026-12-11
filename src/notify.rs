@@ -704,7 +704,7 @@ pub struct Notifier {
     /// How many tones were played, and the state of the last one, for the tests and the scripts.
     tones: usize,
     last_tone_state: Option<crate::config::grid::State>,
-    /// The person's switch, "Stay quiet in a Focus" (`notifications.focus_mute`): on, a tone is not played while a Focus of the Mac is on.
+    /// The person's switch, "Mute in Focus" (`notifications.focus_mute`): on, a tone is not played while a Focus of the Mac is on.
     focus_mute: bool,
     /// What says whether a Focus is on: the Mac's own answer (`macos::focus_is_on`), and never where nothing may be asked of the system.
     focus_seam: fn() -> bool,

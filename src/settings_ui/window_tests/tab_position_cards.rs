@@ -61,9 +61,18 @@ fn the_four_cards_are_one_row_of_the_page_and_stand_in_the_order_of_the_words(cx
 fn rows_under_the_headings(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> (Vec<(&'static str, Vec<&'static str>)>, Vec<&'static str>) {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            let mut cards: Vec<(&'static str, Vec<&'static str>)> = Vec::new();
+            // The first card of the page has no head; the rest of the page is in the fold `More`, under the heads it had.
+            let mut cards: Vec<(&'static str, Vec<&'static str>)> = vec![("first", Vec::new())];
             let mut notes = Vec::new();
-            for item in view.items(Page::Appearance, window, cx) {
+            let mut walk = view.items(Page::Appearance, window, cx);
+            walk = walk
+                .into_iter()
+                .flat_map(|item| match item {
+                    Item::Advanced(more) => more.items,
+                    other => vec![other],
+                })
+                .collect();
+            for item in walk {
                 match item {
                     Item::Heading(head) => cards.push((head, Vec::new())),
                     Item::Row(row) => {
@@ -92,7 +101,7 @@ fn where_the_tabs_stand_is_one_row_of_four_cards_and_no_row_called_tabs_says_it_
     assert!(!all_rows.contains(&"Tabs"), "the row `Tabs` is gone: {cards:?}");
     assert_eq!(all_rows.iter().filter(|title| title.contains("position")).count(), 1, "one row says where the tabs stand: {cards:?}");
     let rows_of = |head: &str| cards.iter().find(|(name, _)| *name == head).map(|(_, rows)| rows.clone());
-    assert_eq!(rows_of("Theme and tabs"), Some(vec!["Theme", "Tab position"]), "the place stands under the theme in the first card, where the layout stood: {cards:?}");
+    assert!(rows_of("first").is_some_and(|rows| rows.starts_with(&["Theme", "Tab position"])), "the place stands under the theme in the first card, where the layout stood: {cards:?}");
     assert!(rows_of("Tab list").is_some_and(|rows| !rows.contains(&"Tab position") && rows.first() == Some(&"Tab details")), "and not a second time in the card of the list: {cards:?}");
     assert!(!notes.iter().any(|words| words.contains("Tab position") || words.contains("one choice")), "no line says that two rows are one choice: there is one row: {notes:?}");
     // The four cards are on the page under their old names, and the cards of the layout are not.

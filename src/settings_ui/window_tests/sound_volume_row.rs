@@ -8,7 +8,7 @@ use super::*;
 fn titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<&'static str> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.items(Page::Notifications, window, cx).iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect()
+            titles_of(&view.items(Page::Notifications, window, cx))
         })
     })
     .expect("the window is open")

@@ -89,6 +89,8 @@ pub(crate) mod presets;
 mod terminal_page;
 mod page_tiles;
 mod general_page;
+mod dictation_page;
+mod notifications_page;
 // The card `Ask first` that follows the rows of General: three switches that make a press that takes something away ask first.
 mod ask_first;
 mod command_row;
@@ -103,6 +105,7 @@ mod your_projects_remove;
 pub(crate) mod login_item;
 mod keys;
 mod keyboard_page;
+mod long_pages;
 mod page_words;
 // One sentence for each page, under its title and in the search (`design51`).
 mod page_leads;
@@ -345,16 +348,16 @@ const UNDO_STEP: f32 = 0.5;
 const QUIET_SECONDS: (u64, u64) = (0, 300);
 const QUIET_STEP: u64 = 5;
 /// The languages that dictation is offered in; any other is in the file. A language is named in its own letters in every language of the window (English, Russian),
-/// and their codes are the system's: `System` and `Automatic` are words of the window's, asked for where the choices are made (`tr!(*label)`). `Automatic` is `auto`, which goes by the
-/// keyboard in use (`voice::language_for`), and it stands under `System`, before the languages that are named.
+/// and their codes are the system's: `Auto` and `System` are words of the window's, asked for where the choices are made (`tr!(*label)`). `Auto` is `auto`, which goes by the
+/// keyboard in use (`voice::language_for`); it stands first, and `System`, the language the Mac itself speaks, is the next, before the languages that are named.
 const LANGUAGES: [(&str, &str); 4] =
-    [(tr_const!("System"), ""), (tr_const!("Automatic"), crate::voice::AUTO), ("English", "en-US"), ("\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", "ru-RU")];
+    [(tr_const!("Auto"), crate::voice::AUTO), (tr_const!("System"), ""), ("English", "en-US"), ("\u{420}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439}", "ru-RU")];
 
 /// What the row `Language` of Dictation says under its title, and the words that find it (a person looks for `keyboard` and `detect` as for `auto`).
-const LANGUAGE_DETAIL: &str = tr_const!("Automatic goes by the keyboard; another language is set in config.toml");
+const LANGUAGE_DETAIL: &str = tr_const!("Auto goes by the keyboard; another language is set in config.toml");
 const LANGUAGE_WORDS: &str = "speech english russian auto automatic detect keyboard layout system language";
-/// The row `Input device`: the Mac chooses the microphone in its Sound settings, and the row is the way to that pane.
-const INPUT_DETAIL: &str = tr_const!("Dictation listens to the input that the Mac has chosen in Sound settings");
+/// The row `Microphone`: the Mac chooses the microphone in its Sound settings, and the row is the way to that pane.
+const INPUT_DETAIL: &str = tr_const!("Dictation uses the input chosen in Sound settings");
 const INPUT_WORDS: &str = "microphone input device sound audio headset speak order choose";
 
 /// How many lines a pane may keep to scroll back through: the steps of the
@@ -895,6 +898,8 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
 /// The names of the groups of advanced settings: the Terminal page's (where the shell keeps its history) and the Agents page's, called More
 /// (what agents are told and may do, Undo, what a Thread shows, the programs that are followed, and the ones the palette starts).
 const ADVANCED_TERMINAL: &str = "terminal";
+/// The fold of the Appearance page that holds every row but the five of its first card (`long_pages.rs`).
+const ADVANCED_APPEARANCE: &str = "appearance-more";
 const ADVANCED_AGENTS: &str = "agents";
 /// The fold of the page of ONE agent, also called More (what that agent has, may do and is given, its file and models, its program): closed whenever another agent is picked, and open on a
 /// search hit that is behind it (`agent_page_for_row`).
@@ -916,7 +921,11 @@ const ADVANCED_AGENT_RULES: &str = "agent-rules";
 /// read of Claude Code's limits, which are not in the config (`Tools`).
 fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static str> {
     match page {
-        Page::Terminal if !config.terminal.history_file.trim().is_empty() => vec![ADVANCED_TERMINAL],
+        Page::Terminal if long_pages::terminal_more_is_set(config) => vec![ADVANCED_TERMINAL],
+        Page::Shortcuts => keyboard_page::folds_set(config),
+        Page::General if long_pages::general_more_is_set(config) => vec![general_page::MORE_ID],
+        Page::Dictation if long_pages::dictation_more_is_set(config) => vec![dictation_page::MORE_ID],
+        Page::Notifications => long_pages::notifications_folds_set(config),
         Page::Agents if catalogue_page::more::more_is_set(config) => vec![ADVANCED_AGENTS],
         Page::Tools if tools_page::more_is_set(limits_on) => vec![tools_page::ADVANCED_TOOLS],
         Page::Projects => {
@@ -1873,12 +1882,7 @@ impl SettingsView {
     }
 
     /// Settings that are seldom wanted, behind a line that opens them: it says what is in the group, and has the chevron that
-    /// shows whether it is open. `id` is its name to the scripts, as `settings-advanced-{id}`.
-    fn advanced(&self, id: &'static str, about: &'static str, items: Vec<Item>, cx: &mut Context<Self>) -> Item {
-        self.advanced_titled(id, tr!("Advanced"), about, items, cx)
-    }
-
-    /// The same under a title of its own (the Agents page's group is called More).
+    /// shows whether it is open. `id` is its name to the scripts, as `settings-advanced-{id}`. It stands under a title of its own (the Agents page's group is called More).
     fn advanced_titled(&self, id: &'static str, title: &'static str, about: &'static str, items: Vec<Item>, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let open = self.expanded_advanced.contains(id);
@@ -4473,24 +4477,27 @@ impl SettingsView {
         self.pick(Pick::ForgetProjectRoot(root), cx);
     }
 
-    /// The rows of pointing at the screen: the key, and talking after it.
-    fn region_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut items = vec![self.row_mac_only(
+    /// The row of pointing at the screen: its key.
+    fn region_key_row(&self, cx: &mut Context<Self>) -> Item {
+        self.row_mac_only(
             mac_only::MacOnly::RegionKey,
             self.shortcut_detail(Shortcut::Region, tr!("Draw a frame; the picture goes to the agent")),
-            "hotkey global region screenshot picture capture frame",
+            "hotkey global region screenshot picture capture frame point at the screen",
             || self.shortcut(Shortcut::Region, cx),
-        )];
-        // Talking after the picture goes with the key above it, which is a Mac's alone: where the key has a line in place of its control, so has no switch under it.
-        if self.config.region.enabled && !mac_only::windows_here() {
-            items.push(self.row(
-                tr!("Talk after the picture"),
+        )
+    }
+
+    /// Talking after the picture goes with the key above it, which is a Mac's alone: where the key has a line in place of its control, so has no switch under it. It is drawn
+    /// while the key is on (`calm::dependents`).
+    fn region_talk_row(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        calm::dependents(self.config.region.enabled && !mac_only::windows_here(), || {
+            vec![self.row(
+                tr!("Talk after picture"),
                 "",
                 "voice microphone region screenshot",
                 self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx),
-            ));
-        }
-        items
+            )]
+        })
     }
 
     /// The switch of a PC's Shortcuts page that puts the three keys that work from any app back (Show Cursio, Answer agents, Quick Entry): none is set at the start on Windows,
@@ -4503,7 +4510,7 @@ impl SettingsView {
         let config = &self.config;
         let on = config.hotkey.enabled || !config.rail.key.trim().is_empty() || !config.quick_entry.key.trim().is_empty();
         Some(self.row(
-            tr!("Keys that work from any app"),
+            tr!("Global keys"),
             tr!(PC_KEYS_ABOUT),
             PC_KEYS_WORDS,
             self.switch("keys-from-any-app", on, Pick::PcKeys, cx),
@@ -4512,29 +4519,59 @@ impl SettingsView {
 
     fn shortcut_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let note = |words: &'static str| Some((SharedString::from(words), self.theme.text_dim));
-        let mut items = vec![
-            Item::Heading(keyboard_page::FIRST_CARD),
-            // The three keys that work from any app have their controls on a PC too since `build300_win_long_tail_window_place` (item 2: `hotkey/win32.rs`), so their rows are
-            // not a Mac's alone (`mac_only`) and are titled as their shortcuts are named, which is also how the page says that a program already holds one (`Shell::problems`).
-            self.row_told(
-                shortcut_name(Shortcut::Window),
-                self.shortcut_detail(Shortcut::Window, tr!("Works from any app. Press it again to hide Cursio")),
-                "hotkey global summon window",
-                self.shortcut(Shortcut::Window, cx),
-            ),
-            // The fourth key is the bar's: Windows brings it too (`shell/place.rs`, `quick.rs`), so its row has its well on a PC as on a Mac.
-            self.row_told(
-                shortcut_name(Shortcut::QuickEntry),
-                self.shortcut_detail(Shortcut::QuickEntry, tr!("A field over every window: words, a file or a picture to an agent")),
-                "hotkey global quick entry bar prompt field send agent",
-                self.shortcut(Shortcut::QuickEntry, cx),
-            ),
-        ];
+        // The three keys that work from any app have their controls on a PC too since `build300_win_long_tail_window_place` (item 2: `hotkey/win32.rs`), so their rows are
+        // not a Mac's alone (`mac_only`) and are titled as their shortcuts are named, which is also how the page says that a program already holds one (`Shell::problems`).
+        let show = self.row_told(
+            shortcut_name(Shortcut::Window),
+            self.shortcut_detail(Shortcut::Window, tr!("Works from any app. Press it again to hide Cursio")),
+            "hotkey global summon window",
+            self.shortcut(Shortcut::Window, cx),
+        );
+        // The fourth key is the bar's: Windows brings it too (`shell/place.rs`, `quick.rs`), so its row has its well on a PC as on a Mac.
+        let entry = self.row_told(
+            shortcut_name(Shortcut::QuickEntry),
+            self.shortcut_detail(Shortcut::QuickEntry, tr!("A field over every window: words, a file or a picture to an agent")),
+            "hotkey global quick entry bar prompt field send agent",
+            self.shortcut(Shortcut::QuickEntry, cx),
+        );
+        let answer = self.row_told(
+            shortcut_name(Shortcut::Agents),
+            self.shortcut_detail(Shortcut::Agents, tr!(ANSWER_AGENTS_SAYS)),
+            "hotkey global rail inbox card waiting",
+            self.shortcut(Shortcut::Agents, cx),
+        );
+        // The other key that goes to the agent that waits stands under this one, each saying what it does that the other does not: the card here, the tab there.
+        let next = self.row_told(
+            shortcut_name(Shortcut::NextWaiting),
+            self.shortcut_detail(Shortcut::NextWaiting, tr!(NEXT_WAITING_SAYS)),
+            "hotkey global rail jump next waiting agent asks finished failed longest cycle",
+            self.shortcut(Shortcut::NextWaiting, cx),
+        );
+        // The first card is the keys that work from any app: a name says what most of them do, and the three whose name does not carry it say it in a line.
+        let mut items = vec![Item::Heading(keyboard_page::FIRST_CARD)];
+        // On a PC the page begins with the one switch that puts the three keys back (`pc_keys_row`), above the rows of the keys it sets.
+        items.extend(calm::calmed_all(self.pc_keys_row(cx).into_iter().chain([show]).collect()));
+        items.extend(calm::drawn(vec![entry, answer, next]));
+        items.extend(calm::calmed_all(vec![self.region_key_row(cx), self.quick_terminal_switch(cx)]));
+        // What the system said of the keys that work from anywhere comes before the long list under them.
+        items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
+        // The rows of the panel stand under its switch in a fold of their own while it is on, and that fold opens when the switch is turned on (`keyboard_page::folds_set`).
+        let panel = self.quick_terminal_rest(cx);
+        if !panel.is_empty() && !mac_only::hides_rows() {
+            items.push(self.calm_fold(calm::MoreFold { id: keyboard_page::QUICK_ID }, tr_const!("Options"), calm::calmed_all(panel), cx));
+        }
+        let mut commands_items = vec![Item::Heading(keyboard_page::COMMANDS_HEAD)];
+        // The box is the first thing under the head: it narrows the commands under it, and an empty box is the whole list.
+        commands_items.push(self.keys_filter_item(window, cx));
+        commands_items.extend(self.keyboard_items(cx));
+        // What is seldom wanted stands behind `More`: the click on the icon of the menu bar, talking after the picture, the key of dictation (set on its own page), the prefix and the
+        // switches of the sequences and of the palette, the presets, and the line that puts every key back.
+        let mut more = Vec::new();
         // What a click on the icon in the menu bar opens: a row only where there is such an icon (`Show app icon: Dock only` takes it away, and a choice on the row could never act).
         if general_page::menu_bar_click_applies(&self.config) {
-            items.push(self.row_mac_only(
+            more.push(self.row_mac_only(
                 mac_only::MacOnly::MenuBarClick,
-                note(tr!(crate::os_words::system_words(tr_const!("Opens the quick entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window")))),
+                note(tr!(crate::os_words::system_words(tr_const!("Left click: quick entry bar or menu. Right click: menu. Option: show or hide the window")))),
                 "menu bar icon click left right quick entry bar menu status item",
                 || {
                     self.segments(
@@ -4547,28 +4584,11 @@ impl SettingsView {
                 },
             ));
         }
-        items.push(self.row_told(
-            shortcut_name(Shortcut::Agents),
-            self.shortcut_detail(Shortcut::Agents, tr!(ANSWER_AGENTS_SAYS)),
-            "hotkey global rail inbox card waiting",
-            self.shortcut(Shortcut::Agents, cx),
-        ));
-        // The other key that goes to the agent that waits stands under this one, each saying what it does that the other does not: the card here, the tab there.
-        items.push(self.row_told(
-            shortcut_name(Shortcut::NextWaiting),
-            self.shortcut_detail(Shortcut::NextWaiting, tr!(NEXT_WAITING_SAYS)),
-            "hotkey global rail jump next waiting agent asks finished failed longest cycle",
-            self.shortcut(Shortcut::NextWaiting, cx),
-        ));
-        // On a PC the page begins with the one switch that puts the three keys back (`pc_keys_row`), above the rows of the keys it sets.
-        if let Some(row) = self.pc_keys_row(cx) {
-            items.insert(1, row);
-        }
-        items.extend(self.region_items(cx));
+        more.extend(self.region_talk_row(cx));
         // The key of dictation is set where dictation is (it is one setting, on one page): here is the way to it. Dictation is a Mac's alone (`mac_only`), and a PC has no
         // key of it to be sent to.
         if !mac_only::windows_here() {
-            items.push(self.pointer(
+            more.push(self.pointer(
                 shortcut_name(Shortcut::Dictation),
                 tr!("Set on the Dictation page"),
                 "link-dictation-key",
@@ -4577,216 +4597,16 @@ impl SettingsView {
                 cx,
             ));
         }
-        // The panel with one terminal over every app is a key that works from anywhere too, with its few settings under it (`quick_terminal_rows`).
-        items.extend(self.quick_terminal_items(cx));
-        // What the system said of the keys that work from anywhere comes before the long list under them.
-        items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
-        // The presets choose every key of the groups at once, so they stand before the groups and not among them (build170 p4).
-        items.push(self.key_preset_item(cx));
-        items.push(Item::Heading(tr!("In the window")));
-        // The filter is the first row under the head: it narrows the commands under it, and an empty box is the whole list.
-        items.push(self.keys_filter_row(window, cx));
-        items.extend(self.keyboard_items(cx));
+        let mut more = calm::calmed_all(more);
+        more.extend(self.keys_more_rows(cx));
+        // `More` stands above the long list, so that the prefix, the presets and the line that puts every key back are not a hundred rows down.
+        items.push(self.calm_more(calm::MoreFold { id: keyboard_page::MORE_ID }, more, cx));
+        items.extend(commands_items);
         // What the file got wrong in its keys is said once, in a banner that opens the page, above its first row (b3525).
         items.splice(0..0, self.keys_problems_banner(cx));
         items
     }
 
-    fn dictation_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
-        let voice = &self.config.voice;
-        // The words are heard by the Mac's own recogniser, so on Windows the page is the one row with its line in place of the switch, and no key, mode or language
-        // that would do nothing under it (`mac_only`; the entries of the search say the same, `searchable_of`).
-        let told = Some((SharedString::from(tr!("Hold the key, speak, let go: the words are typed in the pane")), self.theme.text_dim));
-        let mut items = vec![self.row_mac_only(mac_only::MacOnly::Dictation, told, "voice talk microphone speech", || {
-            self.switch("dictation", voice.enabled, Pick::Dictation, cx)
-        })];
-        if voice.enabled && !mac_only::windows_here() {
-            let voice_mode = self.segments(
-                "voice-mode",
-                &[(tr!("Hold"), config::VoiceMode::Hold), (tr!("Toggle"), config::VoiceMode::Toggle)],
-                voice.mode,
-                Pick::DictationMode,
-                cx,
-            );
-            let voice_send = self.switch("voice-send", voice.send, Pick::DictationSend, cx);
-            let voice_device = self.switch("voice-device", voice.on_device, Pick::DictationOnDevice, cx);
-            let languages = {
-                let mut options: Vec<(SharedString, String)> =
-                    LANGUAGES.iter().map(|(label, code)| (SharedString::from(tr!(*label)), code.to_string())).collect();
-                // A language that was written in the file is shown as it is.
-                if !options.iter().any(|(_, code)| *code == voice.language) {
-                    options.push((SharedString::from(voice.language.clone()), voice.language.clone()));
-                }
-                self.choices("voice-language", options, voice.language.clone(), Pick::DictationLanguage, cx)
-            };
-            // The Mac chooses the microphone, in its Sound settings: the row is the way there (nothing is written, and nothing is asked of the Mac).
-            let input_door = named(
-                widgets::button("voice-input-open", tr!("Open sound settings"), Kind::Secondary, self.theme)
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.permissions_system.open(crate::screen::SOUND_PANE, cx))),
-                || "voice-input-open".to_string(),
-            );
-            items.push(self.row_told(
-                shortcut_name(Shortcut::Dictation),
-                self.shortcut_detail(Shortcut::Dictation, ""),
-                "hotkey global voice talk microphone speech",
-                self.shortcut(Shortcut::Dictation, cx),
-            ));
-            // What macOS says is told when it is not yes.
-            items.extend(self.access_row(cx));
-            items.extend([
-                self.row(
-                    tr!("The key works as"),
-                    "",
-                    "hold toggle push to talk",
-                    voice_mode,
-                ),
-                self.row(
-                    tr!("Press Return after the words"),
-                    page_words::SENDS_AT_ONCE,
-                    "enter send submit",
-                    voice_send,
-                ),
-                self.row(
-                    tr!("Recognize on this Mac"),
-                    tr!("Your voice stays here if the language is installed"),
-                    "offline privacy on device",
-                    voice_device,
-                ),
-                self.row(tr!("Language"), tr!(LANGUAGE_DETAIL), LANGUAGE_WORDS, languages),
-                self.row(tr!("Input device"), tr!(INPUT_DETAIL), INPUT_WORDS, input_door),
-            ]);
-            // Which spoken words send, at the foot so that the rows above stay one card and nothing above it moves; the block is its own group (`send_words_row.rs`).
-            items.push(Item::Block {
-                label: tr!("Words that send"),
-                words: send_words_row::SEND_WORDS_WORDS,
-                body: self.send_words_block(window, cx).into_any_element(),
-            });
-        }
-        items
-    }
-
-    fn notification_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        use config::project::Key;
-        // What the page shows of the five that a project may say: the project's own where `This project` is chosen.
-        let view = self.shown();
-        let told = &view.notifications;
-        let notifications = self.switch("notifications", told.enabled, Pick::Notifications, cx);
-        let dim = |words: &'static str| (!words.is_empty()).then(|| (SharedString::from(words), self.theme.text_dim));
-        // How loud the tones of the grid's Sound column are (`notifications.sound_volume`, b2025): one volume for the window and not a key that a project may say, so no
-        // `differing`. It is the fourth row of the first card, beside the two switches and the choice that are the masters of the grid's columns, because the rows under the
-        // grid are eight and a card is no more than eight (`LATER_CARDS`); it stands whether the banners are on or not, since a tone is played with them off as well.
-        let sound_volume = self.segments(
-            "sound-volume",
-            &[(tr!("Quiet"), config::SoundVolume::Quiet), (tr!("Normal"), config::SoundVolume::Normal), (tr!("Loud"), config::SoundVolume::Loud)],
-            self.config.notifications.sound_volume,
-            Pick::SoundVolume,
-            cx,
-        );
-        // Where the line that says what the window just did stands over the panes (`notifications.position`, b3506): a small screen with the six places to press, in the order a person
-        // reads them (`notify_grid::notice_places`). One place for the window and not a key that a project may say, so no `differing`; it stands under the volume, with the other two
-        // choices of how the window tells.
-        let notice_position = self.notice_places(self.config.notifications.position, cx);
-        let mut items = vec![
-            Item::Heading(notify_grid::FIRST_CARD),
-            self.differing(
-                &view,
-                Key::NotifyEnabled,
-                self.row(tr!("Banners"), tr!("All banners at once, while you are elsewhere"), "notifications alerts banner", notifications),
-                cx,
-            ),
-            // The number on the Dock icon is its own switch, the master of the Badge column of the grid (the asks that wait stand ticked there as
-            // they always counted): it does not depend on the banners. Both rows work on every system: on Windows the number is laid over the
-            // button of the window on the taskbar (`os_taskbar`), so neither is a Mac's alone (`mac_only`) any more.
-            self.row_told(
-                tr!("Dock badge"),
-                dim(tr!(crate::os_words::system_words(tr_const!("The number on the Dock icon, for the states ticked under Badge")))),
-                "badge dock icon count number red asks waiting not in front",
-                self.switch("dock-badge", self.config.dock_badge(), Pick::DockBadge, cx),
-            ),
-            self.row(tr!("Sound volume"), notify_grid::sound_volume_about(), notify_grid::SOUND_VOLUME_WORDS, sound_volume),
-            // The button that tries the banner and the tone as they are set stands under the volume it tries; the place of the notice follows it as the last row of the card.
-            self.test_notification_row(cx),
-            self.row(tr!("Notification position"), notify_grid::notice_position_about(), notify_grid::NOTICE_POSITION_WORDS, notice_position),
-        ];
-        // The grid of states and ways stands under the two switches that are the masters of its banner and badge columns.
-        items.extend(self.notify_grid_items(told, cx));
-        // What each state sounds like, a card of its own under the grid whose Sound column says whether it does (b3507).
-        items.extend(self.tone_items(cx));
-        // The tone is the grid's Sound column, which has no master: its Focus row stands under the grid and not with the banners' rows. A Mac's own
-        // thing (`mac_only::ABSENT`).
-        let focus = self.switch("told-focus-mute", told.focus_mute, Pick::NotifyFocusMute, cx);
-        items.push(self.row(tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT), page_words::FOCUS_MUTE_WORDS, focus));
-        // The flash of a pane when a program rings the bell stands beside the banner for the same bell (his A1163d: it was a row of the Terminal page, a page about panes). It needs no
-        // banner, so it is drawn while Banners are off too, where `Bell` is not.
-        let visual_bell_switch = self.switch("visual-bell", self.config.terminal.visual_bell, Pick::VisualBell, cx);
-        let visual_bell = self.row(tr!("Visual bell"), tr!(page_words::VISUAL_BELL_ABOUT), page_words::VISUAL_BELL_WORDS, visual_bell_switch);
-        if told.enabled {
-            let told_bell = self.switch("told-bell", told.bell, Pick::NotifyBell, cx);
-            let told_programs = self.switch("told-programs", told.programs, Pick::NotifyPrograms, cx);
-            let told_finished = self.stepper_walk(
-                "told-finished",
-                seconds_shown(told.finished_after),
-                Some(Pick::NotifyFinished(told.finished_after)),
-                shorter(told.finished_after).map(Pick::NotifyFinished),
-                longer(told.finished_after).map(Pick::NotifyFinished),
-                Some(number_drag::Walk::new(told.finished_after as f64, number_drag::Step::whole(QUIET_STEP as f64), (QUIET_SECONDS.0 as f64, QUIET_SECONDS.1 as f64), |seconds| Pick::NotifyFinished(seconds as u64))),
-                cx,
-            );
-            let told_quiet = self.stepper_walk(
-                "told-quiet",
-                seconds_shown(told.agent_idle),
-                Some(Pick::NotifyQuiet(told.agent_idle)),
-                shorter(told.agent_idle).map(Pick::NotifyQuiet),
-                longer(told.agent_idle).map(Pick::NotifyQuiet),
-                Some(number_drag::Walk::new(told.agent_idle as f64, number_drag::Step::whole(QUIET_STEP as f64), (QUIET_SECONDS.0 as f64, QUIET_SECONDS.1 as f64), |seconds| Pick::NotifyQuiet(seconds as u64))),
-                cx,
-            );
-            // How a command that ends is told is this page's: the time it has to run (above) and what the banner adds (here). The Terminal
-            // page points here, and has no control of its own for either.
-            let told_how = self.switch("notify-commands", self.config.terminal.notify_commands, Pick::NotifyCommands, cx);
-            let told_buttons = self.switch("told-buttons", told.banner_buttons, Pick::NotifyButtons, cx);
-            let told_limit = self.switch("told-limit-reset", told.limit_reset, Pick::NotifyLimitReset, cx);
-            items.extend([
-                self.differing(&view, Key::NotifyBell, self.row(tr!("Bell"), tr!("A program’s bell, while you are elsewhere"), "beep sound", told_bell), cx),
-                visual_bell,
-                self.differing(
-                    &view,
-                    Key::NotifyPrograms,
-                    self.row(tr!("Messages from programs"), tr!("A program’s own notifications, while you are elsewhere"), "osc escape sequence", told_programs),
-                    cx,
-                ),
-                self.differing(
-                    &view,
-                    Key::NotifyFinishedAfter,
-                    self.row(tr!("When a command ends"), tr!("Tells you if it ran this long"), "finished long running command", told_finished),
-                    cx,
-                ),
-                self.row(
-                    tr!("Say how it ended"),
-                    tr!("Adds the exit code, in shells that say where commands are"),
-                    "notify notification tell exit status code failed failure worked command banner shell marks terminal background",
-                    told_how,
-                ),
-                self.differing(
-                    &view,
-                    Key::NotifyAgentIdle,
-                    self.row(tr!("An agent that goes quiet"), tr!("Done or waiting, after this long"), "idle waiting silent", told_quiet),
-                    cx,
-                ),
-                self.row(tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT, page_words::BANNER_BUTTONS_WORDS, told_buttons),
-                self.row(tr!("Tell me when a limit resets"), page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
-            ]);
-        } else {
-            items.push(visual_bell);
-        }
-        // Going on by itself needs no banner, so the row is not one of those that hang under them.
-        let go_on = self.switch("settings-limit-go-on", self.config.limit_go_on, Pick::LimitGoOn, cx);
-        items.push(self.row(tr!("Continue when a limit resets"), page_words::LIMIT_GO_ON_ABOUT, page_words::LIMIT_GO_ON_WORDS, go_on));
-        // The earlier line of a limit stands in the Thread and needs no banner either.
-        let near = self.switch("settings-limit-near", self.config.limit_near, Pick::LimitNear, cx);
-        items.push(self.row(tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT), page_words::LIMIT_NEAR_WORDS, near));
-        items
-    }
 
     fn agent_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         // The page that stands (`agent_page`): the one for every agent, with the fold More of what no agent owns at its end, or the page of one agent, with its own fold. The one door to
@@ -4812,28 +4632,29 @@ impl SettingsView {
             Page::General => {
                 // The line that points to the Updates page opens the page and is no setting, so a search does not list it; the rows that follow it are the page's own.
                 let mut rows = Vec::new();
+                let more = Some(general_page::MORE_ID);
                 rows.extend([
                     (tr!("New tab opens"), new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
+                    (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
+                    (
+                        tr!("Open at login"),
+                        self.login_item_row().detail.to_string(),
+                        login_item::login_item_words(),
+                        None,
+                    ),
+                    (tr!("Window on launch"), tr!(general_page::LAUNCH_ABOUT).to_string(), general_page::LAUNCH_WORDS, None),
                     {
                         // The row of the icon, in the words of the system: `Show app icon` on a Mac, the `Tray icon` on a PC (`general_page::icon_row_words`).
                         let (title, about, words) = general_page::icon_row_words();
                         (title, about.to_string(), words, None)
                     },
-                    (tr!("App icon artwork"), tr!(general_page::APP_ICON_ART_ABOUT).to_string(), general_page::APP_ICON_ART_WORDS, None),
-                    (
-                        tr!("Open Cursio at login"),
-                        self.login_item_row().detail.to_string(),
-                        login_item::login_item_words(),
-                        None,
-                    ),
-                    (tr!("Show window on launch"), tr!(general_page::LAUNCH_ABOUT).to_string(), general_page::LAUNCH_WORDS, None),
                     (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
-                    (tr!("Use trackpad gestures"), tr!(general_page::GESTURES_ABOUT).to_string(), general_page::GESTURES_WORDS, None),
-                    (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
-                    (tr!("Hide emails and custom model names"), tr!(general_page::HIDE_PRIVATE_ABOUT).to_string(), general_page::HIDE_PRIVATE_WORDS, None),
+                    (tr!("Trackpad gestures"), tr!(general_page::GESTURES_ABOUT).to_string(), general_page::GESTURES_WORDS, more),
+                    (tr!("App icon artwork"), tr!(general_page::APP_ICON_ART_ABOUT).to_string(), general_page::APP_ICON_ART_WORDS, more),
+                    (tr!("Hide private info"), tr!(general_page::HIDE_PRIVATE_ABOUT).to_string(), general_page::HIDE_PRIVATE_WORDS, more),
                 ]);
-                // The card that follows them (`ask_first.rs`).
-                rows.extend(ask_first::planned());
+                // The three questions that follow them, behind the same fold (`ask_first.rs`).
+                rows.extend(ask_first::planned().into_iter().map(|(title, about, words, _)| (title, about, words, more)));
                 rows
             }
             Page::Appearance => {
@@ -4954,80 +4775,79 @@ impl SettingsView {
                 // The row `Scene parallax` stands right under `Empty Thread background` while the background is the scene of a plugin that offers steps (`scene_rows.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == tr!("Thread background")).map_or(rows.len(), |row| row + 1);
                 rows.splice(at..at, self.scene_follow_searchable());
-                rows
+                // The page puts five rows first and the rest behind `More` (`long_pages.rs`): the table follows.
+                long_pages::fold_plan(
+                    rows,
+                    &[tr_const!("Theme"), tr_const!("Tab position"), tr_const!("Interface style"), tr_const!("Interface size"), tr_const!("Compact layout")],
+                    ADVANCED_APPEARANCE,
+                )
             }
             Page::Notifications => {
                 let mut entries = vec![
                     (tr!("Banners"), tr!("All banners at once, while you are elsewhere").to_string(), "notifications alerts banner", None),
                     (tr!("Dock badge"), tr!(crate::os_words::system_words(tr_const!("The number on the Dock icon, for the states ticked under Badge"))).to_string(), "badge dock icon count number red asks waiting not in front", None),
                     (tr!("Sound volume"), notify_grid::sound_volume_about().to_string(), notify_grid::SOUND_VOLUME_WORDS, None),
+                    (tr!("Mute in Focus"), tr!(page_words::FOCUS_MUTE_ABOUT).to_string(), page_words::FOCUS_MUTE_WORDS, None),
+                    (tr!("Notification position"), notify_grid::notice_position_about().to_string(), notify_grid::NOTICE_POSITION_WORDS, None),
                     (
                         tr!("Test notification"),
                         notify_grid::test_notification_about(self.config.notifications.enabled).to_string(),
                         notify_grid::TEST_NOTIFICATION_WORDS,
                         None,
                     ),
-                    (tr!("Notification position"), notify_grid::notice_position_about().to_string(), notify_grid::NOTICE_POSITION_WORDS, None),
                     notify_grid::searchable(),
-                    (tr!("Stay quiet in a Focus"), tr!(page_words::FOCUS_MUTE_ABOUT).to_string(), page_words::FOCUS_MUTE_WORDS, None),
                 ];
-                // The four rows of what each state sounds like stand under the grid and over the Focus row, as the page has them (`tone_rows.rs`).
-                let at = entries.iter().position(|(title, ..)| *title == tr!("Stay quiet in a Focus")).unwrap_or(entries.len());
-                entries.splice(at..at, tone_rows::searchable());
-                let visual_bell = (tr!("Visual bell"), tr!(page_words::VISUAL_BELL_ABOUT).to_string(), page_words::VISUAL_BELL_WORDS, None);
-                if self.config.notifications.enabled {
+                // The four rows of what each state sounds like are behind the fold `Sounds`, as the page has them (`tone_rows.rs`).
+                entries.extend(tone_rows::searchable().into_iter().map(|(title, detail, words, _)| (title, detail, words, Some(notifications_page::SOUNDS_ID))));
+                // Under Banners that are off nothing of theirs stands (`calm::dependents`); the flash of a pane needs no banner and so stands in either case.
+                let (banners, fold) = (self.config.notifications.enabled, Some(notifications_page::TERMINAL_ID));
+                if banners {
+                    entries.push((tr!("Bell"), tr!("A program\u{2019}s bell, while you are elsewhere").to_string(), "beep sound", fold));
+                }
+                entries.push((tr!("Visual bell"), tr!(page_words::VISUAL_BELL_ABOUT).to_string(), page_words::VISUAL_BELL_WORDS, fold));
+                if banners {
                     entries.extend([
-                        (tr!("Bell"), tr!("A program\u{2019}s bell, while you are elsewhere").to_string(), "beep sound", None),
-                        visual_bell,
+                        (tr!("Messages from programs"), tr!("A program\u{2019}s own notifications, while you are elsewhere").to_string(), "osc escape sequence", fold),
+                        (tr!("Long commands"), tr!("Tells you if it ran this long").to_string(), "finished long running command", fold),
                         (
-                            tr!("Messages from programs"),
-                            tr!("A program\u{2019}s own notifications, while you are elsewhere").to_string(),
-                            "osc escape sequence",
-                            None,
-                        ),
-                        (tr!("When a command ends"), tr!("Tells you if it ran this long").to_string(), "finished long running command", None),
-                        (
-                            tr!("Say how it ended"),
+                            tr!("Exit code"),
                             tr!("Adds the exit code, in shells that say where commands are").to_string(),
                             "notify notification tell exit status code failed failure worked command banner shell marks terminal background",
-                            None,
+                            fold,
                         ),
-                        (tr!("An agent that goes quiet"), tr!("Done or waiting, after this long").to_string(), "idle waiting silent", None),
-                        (tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT.to_string(), page_words::BANNER_BUTTONS_WORDS, None),
-                        (tr!("Tell me when a limit resets"), page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, None),
                     ]);
-                } else {
-                    entries.push(visual_bell);
                 }
-                entries.push((tr!("Continue when a limit resets"), page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, None));
-                entries.push((tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT).to_string(), page_words::LIMIT_NEAR_WORDS, None));
+                let fold = Some(notifications_page::AGENTS_ID);
+                if banners {
+                    entries.extend([
+                        (tr!("Agent goes quiet"), tr!("Done or waiting, after this long").to_string(), "idle waiting silent", fold),
+                        (tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT.to_string(), page_words::BANNER_BUTTONS_WORDS, fold),
+                        (tr!("Limit resets"), page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, fold),
+                    ]);
+                }
+                entries.push((tr!("Continue after reset"), page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, fold));
+                entries.push((tr!(page_words::LIMIT_NEAR), tr!(page_words::LIMIT_NEAR_ABOUT).to_string(), page_words::LIMIT_NEAR_WORDS, fold));
                 entries
             }
             Page::Shortcuts => {
-                let mut entries = vec![
-                    (
-                        shortcut_name(Shortcut::Window),
-                        shortcut_detail(Shortcut::Window, tr!("Works from any app. Press it again to hide Cursio")),
-                        "hotkey global summon window",
-                        None,
-                    ),
+                // The first card, in the order the page draws it: the keys that work from any app and the switch of the Quick Terminal.
+                let mut entries = vec![(
+                    shortcut_name(Shortcut::Window),
+                    shortcut_detail(Shortcut::Window, tr!("Works from any app. Press it again to hide Cursio")),
+                    "hotkey global summon window",
+                    None,
+                )];
+                // The switch that a PC's page begins with (`pc_keys_row`) is found as the rows are.
+                if mac_only::windows_here() {
+                    entries.insert(0, (tr!("Global keys"), tr!(PC_KEYS_ABOUT).to_string(), PC_KEYS_WORDS, None));
+                }
+                entries.extend([
                     (
                         shortcut_name(Shortcut::QuickEntry),
                         shortcut_detail(Shortcut::QuickEntry, tr!("A field over every window: words, a file or a picture to an agent")),
                         "hotkey global quick entry bar prompt field send agent",
                         None,
                     ),
-                ];
-                // Where the page draws no row for the click on the menu bar icon (`Show app icon: Dock only`) the search finds none either.
-                if general_page::menu_bar_click_applies(&self.config) {
-                    entries.push((
-                        tr!("Click on the menu bar icon"),
-                        tr!(crate::os_words::system_words(tr_const!("Opens the quick entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window"))).to_string(),
-                        "menu bar icon click left right quick entry bar menu status item",
-                        None,
-                    ));
-                }
-                entries.extend([
                     (
                         shortcut_name(Shortcut::Agents),
                         shortcut_detail(Shortcut::Agents, tr!(ANSWER_AGENTS_SAYS)),
@@ -5043,18 +4863,27 @@ impl SettingsView {
                     (
                         shortcut_name(Shortcut::Region),
                         shortcut_detail(Shortcut::Region, tr!("Draw a frame; the picture goes to the agent")),
-                        "hotkey global region screenshot picture capture frame",
+                        "hotkey global region screenshot picture capture frame point at the screen",
                         None,
                     ),
+                    self.quick_terminal_switch_searchable(),
                 ]);
-                // The switch that a PC's page begins with (`pc_keys_row`) is found as the rows are.
-                if mac_only::windows_here() {
-                    entries.insert(0, (tr!("Keys that work from any app"), tr!(PC_KEYS_ABOUT).to_string(), PC_KEYS_WORDS, None));
+                // The panel's rows are in their own fold, under its switch, while it is on; then what is behind `More`, and last the box and the commands.
+                entries.extend(self.quick_terminal_rest_searchable());
+                let more = Some(keyboard_page::MORE_ID);
+                // Where the page draws no row for the click on the menu bar icon (`Show app icon: Dock only`) the search finds none either.
+                if general_page::menu_bar_click_applies(&self.config) {
+                    entries.push((
+                        tr!("Menu bar click"),
+                        tr!(crate::os_words::system_words(tr_const!("Left click: quick entry bar or menu. Right click: menu. Option: show or hide the window"))).to_string(),
+                        "menu bar icon click left right quick entry bar menu status item",
+                        more,
+                    ));
                 }
                 if self.config.region.enabled && !mac_only::windows_here() {
-                    entries.push((tr!("Talk after the picture"), String::new(), "voice microphone region screenshot", None));
+                    entries.push((tr!("Talk after picture"), String::new(), "voice microphone region screenshot", more));
                 }
-                entries.extend(self.quick_terminal_searchable());
+                entries.extend(keyboard_page::more_entries());
                 entries.extend(keyboard_page::entries());
                 entries.extend(keyboard_page::extra_entries(&self.config.keys));
                 entries
@@ -5066,7 +4895,7 @@ impl SettingsView {
                     "voice talk microphone speech",
                     None,
                 )];
-                // Where the page is the one line of `mac_only` it has no other row to be found.
+                // Where the page is the one line of `mac_only` it has no other row to be found; and under a switch that is off nothing stands (`calm::dependents`).
                 if self.config.voice.enabled && !mac_only::windows_here() {
                     entries.push((
                         shortcut_name(Shortcut::Dictation),
@@ -5087,23 +4916,24 @@ impl SettingsView {
                         }
                     }
                     entries.extend([
-                        (tr!("The key works as"), String::new(), "hold toggle push to talk", None),
-                        (tr!("Press Return after the words"), page_words::SENDS_AT_ONCE.to_string(), "enter send submit", None),
+                        (tr!(dictation_page::LANGUAGE_TITLE), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
+                        (tr!(dictation_page::MICROPHONE_TITLE), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
+                        (tr!(dictation_page::KEY_MODE_TITLE), String::new(), dictation_page::KEY_MODE_WORDS, Some(dictation_page::MORE_ID)),
+                        (tr!(dictation_page::SEND_TITLE), page_words::SENDS_AT_ONCE.to_string(), dictation_page::SEND_WORDS, Some(dictation_page::MORE_ID)),
                         (
-                            tr!("Recognize on this Mac"),
-                            tr!("Your voice stays here if the language is installed").to_string(),
-                            "offline privacy on device",
-                            None,
+                            tr!(dictation_page::DEVICE_TITLE),
+                            tr!(dictation_page::DEVICE_ABOUT).to_string(),
+                            dictation_page::DEVICE_WORDS,
+                            Some(dictation_page::MORE_ID),
                         ),
-                        (tr!("Language"), tr!(LANGUAGE_DETAIL).to_string(), LANGUAGE_WORDS, None),
-                        (tr!("Input device"), tr!(INPUT_DETAIL).to_string(), INPUT_WORDS, None),
-                        (tr!("Words that send"), String::new(), send_words_row::SEND_WORDS_WORDS, None),
+                        (tr!("Words that send"), String::new(), send_words_row::SEND_WORDS_WORDS, Some(dictation_page::MORE_ID)),
                     ]);
                 }
                 entries
             }
             Page::Projects => self.projects_searchable(),
-            Page::Terminal => vec![
+            Page::Terminal => long_pages::fold_plan(
+                vec![
                 (
                     tr!("Copy on select"),
                     tr!("Copies selected text to the clipboard when you let go of the mouse").to_string(),
@@ -5205,14 +5035,13 @@ impl SettingsView {
                 (tr!("Format JSON"), String::new(), terminal_page::LENS_JSON, None),
                 (tr!("Fold stack frames"), String::new(), terminal_page::LENS_FRAMES, None),
                 (tr!("Fold long output"), String::new(), terminal_page::LENS_LONG, None),
-                (tr!("History file"), String::new(), "history file histfile path commands where zsh bash fish", Some(ADVANCED_TERMINAL)),
                 (
-                    tr!("Family"),
+                    tr!("Font"),
                     String::new(),
                     "font family typeface monospace menlo monaco mono jetbrains fira courier terminal every pane",
                     None,
                 ),
-                (tr!("Size"), String::new(), "font size zoom bigger smaller terminal text what every pane uses", None),
+                (tr!("Font size"), String::new(), "font size zoom bigger smaller terminal text what every pane uses", None),
                 (
                     tr!("Line height"),
                     tr!("1.00 is the default; box lines still join").to_string(),
@@ -5240,7 +5069,7 @@ impl SettingsView {
                 // The card under the font (the page's order, `terminal_page.rs`).
                 (tr!("Code font"), tr!(terminal_page::CODE_FONT.0).to_string(), terminal_page::CODE_FONT.1, None),
                 (tr!("Code size"), tr!(terminal_page::CODE_SIZE.0).to_string(), terminal_page::CODE_SIZE.1, None),
-                (tr!("Shape"), tr!(terminal_page::CURSOR_SHAPE.0).to_string(), terminal_page::CURSOR_SHAPE.1, None),
+                (tr!("Cursor"), tr!(terminal_page::CURSOR_SHAPE.0).to_string(), terminal_page::CURSOR_SHAPE.1, None),
                 (tr!("Blink"), tr!(terminal_page::CURSOR_BLINK.0).to_string(), terminal_page::CURSOR_BLINK.1, None),
                 (tr!("Blink interval"), tr!(terminal_page::CURSOR_BLINK_INTERVAL.0).to_string(), terminal_page::CURSOR_BLINK_INTERVAL.1, None),
                 (tr!("Fade"), self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
@@ -5280,8 +5109,12 @@ impl SettingsView {
                 ),
                 (tr!("Keep a tape of each agent pane"), tr!(terminal_page::PANE_TAPE.0).to_string(), terminal_page::PANE_TAPE.1, None),
                 (tr!("Show recently used paths"), tr!(terminal_page::RECENT_PATHS.0).to_string(), terminal_page::RECENT_PATHS.1, None),
+                (tr!("History file"), String::new(), "history file histfile path commands where zsh bash fish", None),
                 (tr!("Terminal command"), String::new(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
-            ],
+                ],
+                &[tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select"), tr_const!("Terminal command")],
+                ADVANCED_TERMINAL,
+            ),
             Page::Agents => {
                 let orchestration = &self.config.orchestration;
                 let limits = crate::checkpoint::Limits::from_config(&self.config);
@@ -5517,13 +5350,15 @@ impl SettingsView {
         let called = (typed.chars().count() >= 3)
             .then(|| Page::ALL.into_iter().find(|page| page.title().to_lowercase().starts_with(&typed)))
             .flatten();
-        let mut rows: Vec<Found> = match called {
+        let rows: Vec<Found> = match called {
             Some(called) => {
                 let (named, rest): (Vec<Found>, Vec<Found>) = ranked.into_iter().partition(|hit| hit.page == called);
                 named.into_iter().chain(rest).collect()
             }
             None => ranked,
         };
+        // The commands that differ in a number or a direction (`Go to tab 1` to `Go to tab 9`) are one result, so that a word that many of them have is not a wall of them.
+        let mut rows = keyboard_page::one_result_for_each_family(rows);
         // A page that no row of its own was found on but whose lead says the word comes last, as the page's name over its lead: what a person
         // types for what a page is for finds the page, and no row that stood before is moved (`page_leads::found_by_lead`).
         let by_lead = page_leads::found_by_lead(query, |page| rows.iter().any(|hit| hit.page == page));
@@ -5627,6 +5462,8 @@ impl SettingsView {
     /// lit for a moment where it is.
     fn open_result(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(&(page, title, group)) = self.results_shown.get(at) else { return };
+        // A family of commands that was found as one goes to the first of them.
+        let title = if page == Page::Shortcuts { keyboard_page::first_of_family(title).unwrap_or(title) } else { title };
         // What was typed, before the page puts the search away: it says whether the row that holds the hit is to be open.
         let typed = self.search.read(cx).text().to_lowercase();
         self.go(page, window, cx);
@@ -6058,8 +5895,8 @@ fn shortcut_name(which: Shortcut) -> &'static str {
         Shortcut::Window => tr!("Show Cursio"),
         Shortcut::Dictation => tr!("Dictation key"),
         Shortcut::Agents => tr!("Answer agents"),
-        Shortcut::Region => tr!("Point at the screen"),
-        Shortcut::NextWaiting => tr!("Next agent that waits"),
+        Shortcut::Region => tr!("Point at screen"),
+        Shortcut::NextWaiting => tr!("Next waiting agent"),
         Shortcut::QuickEntry => tr!("Quick entry"),
         Shortcut::Capture => tr!("Capture the window in front"),
         Shortcut::QuickTerminal => tr!("Show quick terminal"),

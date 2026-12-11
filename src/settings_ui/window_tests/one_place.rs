@@ -88,7 +88,7 @@ fn what_each_page_holds(cx: &mut TestAppContext, handle: AnyWindowHandle, view: 
 
 /// The page taken down to a control that is under the fold, as a script would scroll, and drawn again.
 fn bring_into_view(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
-    let first = drawn(cx, handle);
+    let first = drawn_to(cx, handle, view, name);
     let (body, at) = (first.at("settings-body"), first.at(name));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
@@ -171,7 +171,7 @@ fn the_controls_of_two_pages_never_write_the_same_key_but_the_ones_that_are_list
 const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
     (
         Page::Terminal,
-        "When a command ends",
+        "Long commands",
         "link-command-ends",
         Page::Notifications,
         "how a command that ends is told is a notification: the time it has to run and what the banner adds are Notifications' own rows",
@@ -192,10 +192,10 @@ const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
     ),
     (
         Page::Tools,
-        "Point at the screen",
+        "Point at screen",
         "link-point-at-the-screen",
         Page::Shortcuts,
-        "a key like the others, and the frame's Talk after the picture sits with it: the page of keys",
+        "a key like the others, and the frame's Talk after picture sits with it: the page of keys",
     ),
 ];
 
@@ -287,7 +287,7 @@ fn the_terminal_page_has_no_control_for_the_two_settings_that_it_only_points_to(
             assert!(!drawn(cx, handle).has(name), "{name} is behind More until it is opened");
             super::agents_calm::open_more(cx, handle, &view);
         }
-        assert!(drawn(cx, handle).has(name), "{name} is on {}", page.title());
+        assert!(drawn_to(cx, handle, &view, name).has(name), "{name} is on {}", page.title());
     }
 }
 
@@ -305,7 +305,7 @@ fn the_rows() -> Vec<(Page, &'static str, &'static str, &'static str, &'static s
         (Page::Terminal, "Keep a tape of each agent pane", "replay", "pane-tape", "terminal", "pane_tape", Setting::Bool(false)),
         (Page::Terminal, "Anchor the last line while resizing", "divider", "resize-anchors", "terminal", "resize_anchors_bottom", Setting::Bool(false)),
         (Page::Terminal, "Slide lines while resizing", "glide", "resize-slides", "terminal", "resize_slides_rows", Setting::Bool(true)),
-        (Page::Notifications, "Say how it ended", "exit", "notify-commands", "terminal", "notify_commands", Setting::Bool(true)),
+        (Page::Notifications, "Exit code", "exit", "notify-commands", "terminal", "notify_commands", Setting::Bool(true)),
     ]
 }
 

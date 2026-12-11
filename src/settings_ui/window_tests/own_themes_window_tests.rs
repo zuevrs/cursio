@@ -97,7 +97,7 @@ fn with_no_look_of_ones_own_the_card_says_where_they_come_from_and_there_is_no_f
 fn the_block_stands_after_the_rows_of_the_look_and_before_the_import_and_the_search_finds_it(cx: &mut TestAppContext) {
     let _own = three();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let at = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == "Your schemes")).expect("the block is on the page");
     // MENDED to the new fact (b3521, the stacked landing of 2026-11-24, rule 8): the import is a card of its own that begins at its head `Import`, where it began at a `Break` before.
     assert!(matches!(&items[at + 1], Item::Heading(heading) if *heading == "Import"), "the import is a card of its own after it, under its head");

@@ -109,7 +109,7 @@ impl Shell {
         let wanted: [(bool, hotkey::Slot, &str, Pressed, &str); 4] = [
             (config.hotkey.enabled, hotkey::Slot::Window, &config.hotkey.key, summon::shortcut, tr!("Show Cursio")),
             (config.rail.show != Show::Never && !config.rail.key.trim().is_empty(), hotkey::Slot::Rail, &config.rail.key, summon::inbox_key, tr!("Answer agents")),
-            (!config.next_waiting.trim().is_empty(), hotkey::Slot::NextWaiting, &config.next_waiting, summon::next_waiting_key, tr!("Next agent that waits")),
+            (!config.next_waiting.trim().is_empty(), hotkey::Slot::NextWaiting, &config.next_waiting, summon::next_waiting_key, tr!("Next waiting agent")),
             // The small bar over every window (`quick.rs`), which the key brings and takes away.
             (!config.quick_entry.key.trim().is_empty(), hotkey::Slot::QuickEntry, &config.quick_entry.key, summon::quick_entry_key, tr!("Quick entry")),
         ];

@@ -1,4 +1,4 @@
-//! The row `Language` of Dictation has a word `Automatic` besides System, English and Russian: it goes by the keyboard that is in use, and a press on it writes `auto`.
+//! The row `Language` of Dictation has a word `Auto` besides System, English and Russian: it stands first, it goes by the keyboard that is in use, and a press on it writes `auto`.
 
 use super::keyboard_page::point_at;
 use super::*;
@@ -10,12 +10,13 @@ fn the_language_of_dictation_can_be_automatic_and_a_press_on_it_writes_auto(cx: 
     point_at(cx, handle, &view, "select-voice-language");
     click(cx, handle, "select-voice-language");
     let open = drawn(cx, handle);
-    for word in ["system", "automatic", "english"] {
+    for word in ["system", "auto", "english"] {
         assert!(open.has(&format!("voice-language-{word}")), "{word} is a word of the language: {:?}", open.0.keys().filter(|name| name.contains("voice-language")).collect::<Vec<_>>());
     }
-    let (system, automatic) = (open.at("voice-language-system"), open.at("voice-language-automatic"));
-    assert!(automatic.y > system.y, "Automatic stands under System, before the languages that are named: {system:?} {automatic:?}");
-    click(cx, handle, "voice-language-automatic");
+    let (system, auto) = (open.at("voice-language-system"), open.at("voice-language-auto"));
+    // Mended to the new fact: Auto stands first, over System, and both before the languages that are named.
+    assert!(auto.y < system.y, "Auto stands over System, before the languages that are named: {auto:?} {system:?}");
+    click(cx, handle, "voice-language-auto");
     assert_eq!(*picked.borrow(), [Pick::DictationLanguage("auto".into())], "a press writes `auto`, which is no language of the recognizer's but the keyboard's");
 }
 

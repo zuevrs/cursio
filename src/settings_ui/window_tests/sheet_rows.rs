@@ -16,7 +16,7 @@ fn the_terminal_page_has_the_three_rows_after_the_line_round_the_pane_in_front_w
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            let items = view.items(Page::Terminal, window, cx);
+            let items = flat_items(view.items(Page::Terminal, window, cx));
             let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             for title in ["Panes stand on", "Lines of a sheet", "Tone of the lines"] {

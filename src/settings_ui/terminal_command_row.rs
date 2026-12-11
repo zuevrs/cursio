@@ -11,7 +11,7 @@ pub(super) const TERMINAL_COMMAND_WORDS: &str =
     "terminal command program shell login shell start new terminal pane run instead default fish nushell tmux zsh bash command line";
 
 impl SettingsView {
-    /// The block: its title, the field with its two buttons, and the line under them.
+    /// The block: its title, the field with its two buttons, and the line under them (which says what a new pane runs, so the title carries no line of its own).
     pub(super) fn terminal_command_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let field = self.text_box("terminal-command-field", &self.terminal_command, false, window, cx).flex_1();
@@ -20,7 +20,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(tr!("Terminal command"), tr!("Runs instead of your login shell")))
+            .child(self.block_title(tr!("Terminal command"), ""))
             .child(
                 div()
                     .flex()

@@ -32,7 +32,7 @@ fn card_name(label: &str) -> String {
 
 /// The page's items, as the list of the page is built.
 fn items(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<Item> {
-    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open")
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open")
 }
 
 #[gpui_kit::test]

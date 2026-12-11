@@ -13,7 +13,7 @@ fn banners_on() -> Config {
 /// The page taken down to a control that may be under the fold, as a script would scroll, and drawn again (the body is the window the page is
 /// seen through and it does not move).
 pub(super) fn reach(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
-    let first = drawn(cx, handle);
+    let first = drawn_to(cx, handle, view, name);
     let (body, at) = (first.at("settings-body"), first.at(name));
     let gone = cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y));
     cx.update_window(handle, |_, _, cx| {
@@ -30,12 +30,12 @@ pub(super) fn reach(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
 fn both_switches_are_rows_of_the_page_with_their_words_and_named_for_the_scripts(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &banners_on());
     let boxes = reach(cx, handle, &view, "told-limit-reset");
-    for name in ["told-buttons", "told-limit-reset", "settings-row-buttons-on-banners", "settings-row-tell-me-when-a-limit-resets"] {
+    for name in ["told-buttons", "told-limit-reset", "settings-row-buttons-on-banners", "settings-row-limit-resets"] {
         assert!(boxes.has(name), "{name} is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    let (buttons, limit) = (boxes.at("settings-row-buttons-on-banners"), boxes.at("settings-row-tell-me-when-a-limit-resets"));
+    let (buttons, limit) = (boxes.at("settings-row-buttons-on-banners"), boxes.at("settings-row-limit-resets"));
     assert!(buttons.y < limit.y, "the buttons first, then the limit, after the rows that were there");
-    assert!(boxes.at("settings-row-an-agent-that-goes-quiet").y < buttons.y);
+    assert!(boxes.at("settings-row-agent-goes-quiet").y < buttons.y);
     let body = boxes.at("settings-body");
     assert!(limit.y >= body.y && limit.bottom() <= body.bottom() + 1.0, "the last row is in the page's window once the page is taken down to it: {body:?} {limit:?}");
 }
@@ -83,7 +83,7 @@ fn with_the_banners_off_neither_row_is_on_the_page_and_neither_is_in_the_search_
     assert!(!boxes.has("told-buttons") && !boxes.has("told-limit-reset"));
     assert!(boxes.has("notifications"), "the master switch is there: {:?}", boxes.0.keys().collect::<Vec<_>>());
     let table = cx.update(|cx| view.read(cx).searchable_of(Page::Notifications));
-    assert!(table.iter().all(|(title, ..)| *title != "Buttons on banners" && *title != "Tell me when a limit resets"));
+    assert!(table.iter().all(|(title, ..)| *title != "Buttons on banners" && *title != "Limit resets"));
 }
 
 #[gpui_kit::test]
@@ -94,9 +94,10 @@ fn the_search_table_has_both_rows_with_the_words_that_find_them(cx: &mut TestApp
     let (_, detail, words, group) = row("Buttons on banners");
     assert_eq!(detail, "Open, and Allow or Deny for a short permission");
     assert!(["allow", "deny", "open", "button"].iter().all(|word| words.contains(word)), "{words}");
-    assert_eq!(*group, None);
-    let (_, detail, words, group) = row("Tell me when a limit resets");
+    // Mended to the new fact (the page in the calm shape): the row stands in the fold `Agents`, which a door to it opens.
+    assert_eq!(*group, Some("notifications-agents"));
+    let (_, detail, words, group) = row("Limit resets");
     assert!(detail.contains("Continue") && detail.contains("limit"), "{detail}");
     assert!(["limit", "reset", "continue", "usage", "quota"].iter().all(|word| words.contains(word)), "{words}");
-    assert_eq!(*group, None);
+    assert_eq!(*group, Some("notifications-agents"));
 }

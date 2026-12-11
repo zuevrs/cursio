@@ -9,7 +9,8 @@ use super::*;
 fn the_row_is_named_for_the_scripts_once_and_its_switch_is_on_until_the_file_says_it_is_not(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let boxes = drawn(cx, handle);
+    // The row stands behind `More`.
+    let boxes = drawn_to(cx, handle, &view, "settings-row-key-sequence-hints");
     assert!(boxes.has("settings-row-key-sequence-hints"), "the row is named for its title: {:?}", boxes.0.keys().filter(|name| name.contains("hints")).collect::<Vec<_>>());
     // The file says nothing: the hints are on, so a press turns them off.
     touch(cx, handle, &view, "settings-chain-hints");

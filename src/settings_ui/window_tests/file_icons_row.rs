@@ -10,7 +10,7 @@ use crate::config::FileIcons;
 fn rows(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.items(Page::Appearance, window, cx)
+            flat_items(view.items(Page::Appearance, window, cx))
                 .iter()
                 .filter_map(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
                 .collect()

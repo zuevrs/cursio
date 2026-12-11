@@ -23,17 +23,14 @@ use crate::design::{Form, Shaped};
 /// The words that find a command on the page, besides its name.
 const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind rebind record";
 
-/// The row that narrows the list of commands under it: a box to type in, first under `In the window`. Nothing is written: what is typed is the page's own and goes with the window,
+/// The box that narrows the list of commands under it, the first thing under `Commands`. Nothing is written: what is typed is the page's own and goes with the window,
 /// and an empty box is the whole list, as it always was.
 const FILTER_TITLE: &str = tr_const!("Filter");
-const FILTER_ABOUT: &str = tr_const!("Type words or a key, such as cmd+k, to narrow the commands.");
 const FILTER_WORDS: &str = "keyboard shortcuts filter find narrow search list commands keys type";
 /// What the list says when the filter leaves no command.
 const FILTER_NONE: &str = tr_const!("No command has these words");
 /// And when what was typed is a key that no command has.
 const FILTER_NO_KEY: &str = tr_const!("No command has this key");
-/// How wide the box of the filter is, beside the words of its row.
-const FILTER_BOX: f32 = 220.0;
 
 /// The commands that the filter keeps when `typed` is in it: none of them narrowed (`None`) while nothing is typed, else the ids of those that have every word that was
 /// typed in their name, the name of their group, their id (`new-tab` is `new tab`) or the keys they have now, as the page says them; the prefix, the switch of its hints and the switch that keeps the last text of the palette are three of them (`PREFIX_ID`, `HINTS_ID`, `KEEPS_ID`).
@@ -93,24 +90,94 @@ fn card_keys(glyphs: &str, theme: &Theme) -> Div {
     controls::keys_over(glyphs, theme.text_faint, design::hover(theme, Tone::Card))
 }
 
-/// What a search is given of the Keyboard page's own rows (`searchable_of`): one for each command that the table writes a row for (the commands that only have a row made for them,
-/// `keymap/commands.rs`, are on the page and no search lists them: `key_row`), and the line that puts all of them back.
+/// What a search is given of the Keyboard page's own rows (`searchable_of`) that stand in its list: the filter, and one row for each command that the table writes a row for (the commands
+/// that only have a row made for them, `keymap/commands.rs`, are on the page and no search lists them: `key_row`).
 pub(super) fn entries() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-    // In the order the page draws them: the presets, group by group the commands, then the line that puts all of them back.
-    let mut all: Vec<_> = Group::ALL
-        .into_iter()
-        .flat_map(|group| table::all().iter().filter(move |row| row.group == group && row.command.is_none()))
-        .map(|row| (row.title(), if row.rebindable { String::new() } else { tr!(FIXED).to_string() }, KEY_WORDS, None))
-        .collect();
-    all.insert(0, (tr!(PRESET_TITLE), String::new(), PRESET_WORDS, None));
-    // The filter stands first under `In the window`, over the prefix, its hints and the commands it narrows.
-    all.insert(1, (tr!(FILTER_TITLE), tr!(FILTER_ABOUT).to_string(), FILTER_WORDS, None));
-    all.insert(2, (tr!(PREFIX_TITLE), tr!(PREFIX_OFF).to_string(), PREFIX_WORDS, None));
-    all.insert(3, (tr!(HINTS_TITLE), tr!(HINTS_ABOUT).to_string(), HINTS_WORDS, None));
-    all.insert(4, (tr!(KEEPS_TITLE), tr!(KEEPS_ABOUT).to_string(), KEEPS_WORDS, None));
-    all.insert(5, (tr!(PANES_TITLE), tr!(PANES_ABOUT).to_string(), PANES_WORDS, None));
-    all.push((tr!(RESTORE_TITLE), tr!("Every command has the keys Cursio gives it").to_string(), "keyboard shortcuts reset defaults restore undo all keys", None));
+    // In the order the page draws them: the filter, then group by group the commands.
+    let mut all: Vec<_> = vec![(tr!(FILTER_TITLE), String::new(), FILTER_WORDS, None)];
+    all.extend(
+        Group::ALL
+            .into_iter()
+            .flat_map(|group| table::all().iter().filter(move |row| row.group == group && row.command.is_none()))
+            .map(|row| (row.title(), if row.rebindable { String::new() } else { tr!(FIXED).to_string() }, KEY_WORDS, None)),
+    );
     all
+}
+
+/// The commands that are one family in a search: the ones that differ in a number or a direction. A search for `tab` lists the family once, under its name, and a press on it goes to the
+/// first command of the family, whose row is lit; the page itself still has one row for each command, each with its own keys.
+const FAMILIES: [(&str, &[&str]); 5] = [
+    (tr_const!("Go to tab 1-9"), &["tab-1", "tab-2", "tab-3", "tab-4", "tab-5", "tab-6", "tab-7", "tab-8", "tab-9"]),
+    (tr_const!("Move tab"), &["move-tab-left", "move-tab-right", "move-tab-up", "move-tab-down"]),
+    (tr_const!("Focus pane"), &["focus-pane-left", "focus-pane-right", "focus-pane-up", "focus-pane-down"]),
+    (tr_const!("Resize pane"), &["resize-pane-left", "resize-pane-right", "resize-pane-up", "resize-pane-down"]),
+    (tr_const!("Move pane"), &["move-pane-left", "move-pane-right", "move-pane-up", "move-pane-down"]),
+];
+
+/// The name that stands in a search for the family that the command `id` is one of, in the words of the window (the tests ask it; the page asks `first_of_family`).
+#[cfg(test)]
+pub(super) fn family_label(id: &str) -> Option<&'static str> {
+    FAMILIES.iter().find(|(_, ids)| ids.contains(&id)).map(|(label, _)| tr!(*label))
+}
+
+/// The title of the first command of the family that the search result `title` stands for: where a press on it goes. None for a title that is no family's.
+pub(super) fn first_of_family(title: &str) -> Option<&'static str> {
+    FAMILIES.iter().find(|(label, _)| tr!(*label) == title).and_then(|(_, ids)| table::row_of(ids[0])).map(|row| row.title())
+}
+
+/// What a search found, with each family told once: the first of its commands that was found stands for all of them, under the name of the family and with no letters marked (they are
+/// the letters of the command's own name).
+pub(super) fn one_result_for_each_family(found: Vec<super::Found>) -> Vec<super::Found> {
+    let mut told: Vec<&'static str> = Vec::new();
+    found
+        .into_iter()
+        .filter_map(|hit| {
+            let family = (hit.page == Page::Shortcuts)
+                .then(|| FAMILIES.iter().find(|(_, ids)| ids.iter().any(|id| table::row_of(id).is_some_and(|row| row.title() == hit.title))))
+                .flatten();
+            let Some((label, _)) = family else { return Some(hit) };
+            let label = tr!(*label);
+            if told.contains(&label) {
+                return None;
+            }
+            told.push(label);
+            Some(super::Found { title: label, detail: SharedString::default(), marks: Vec::new(), card: None, ..hit })
+        })
+        .collect()
+}
+
+/// What a search is given of the rows behind `More`, in the order of `keys_more_rows`: the prefix and the three switches of the palette and of the sequences, the presets, and the line
+/// that puts every key back.
+pub(super) fn more_entries() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+    let fold = Some(MORE_ID);
+    vec![
+        (tr!(PREFIX_TITLE), tr!(PREFIX_OFF).to_string(), PREFIX_WORDS, fold),
+        (tr!(HINTS_TITLE), tr!(HINTS_ABOUT).to_string(), HINTS_WORDS, fold),
+        (tr!(KEEPS_TITLE), tr!(KEEPS_ABOUT).to_string(), KEEPS_WORDS, fold),
+        (tr!(PANES_TITLE), tr!(PANES_ABOUT).to_string(), PANES_WORDS, fold),
+        (tr!(PRESET_TITLE), String::new(), PRESET_WORDS, fold),
+        (tr!(RESTORE_TITLE), tr!("Every command has the keys Cursio gives it").to_string(), "keyboard shortcuts reset defaults restore undo all keys", fold),
+    ]
+}
+
+/// The folds of the page that hold something that was set, which are open when the page is: the panel's own rows while its switch is on, and `More` while a prefix is set, a switch of it is
+/// not as it starts or the icon of the menu bar is clicked another way.
+pub(super) fn folds_set(config: &crate::config::Config) -> Vec<&'static str> {
+    let mut open = Vec::new();
+    if config.quick_terminal.enabled && !mac_only::hides_rows() {
+        open.push(QUICK_ID);
+    }
+    let start = crate::config::Config::default();
+    if config.keys.prefix.is_some()
+        || config.chain_hints != start.chain_hints
+        || config.palette_keeps_text != start.palette_keeps_text
+        || config.palette_panes != start.palette_panes
+        || config.menubar_click != start.menubar_click
+        || (config.region.enabled && config.region.talk != start.region.talk)
+    {
+        open.push(MORE_ID);
+    }
+    open
 }
 
 /// The row of the prefix, the key that starts a chain as tmux's ⌃B does, and what it says while no prefix is set. Its id is what a recording of it
@@ -121,7 +188,7 @@ const HINTS_ID: &str = "hints";
 const KEEPS_ID: &str = "keeps";
 const PANES_ID: &str = "panes";
 const PREFIX_WORDS: &str = "keyboard shortcuts prefix tmux chain chains leader second key two keys";
-const PREFIX_OFF: &str = tr_const!("Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does");
+const PREFIX_OFF: &str = tr_const!("Off. Press a prefix, then a second key, to run a command, as tmux does");
 
 /// The row of the key sequence hints, right under the prefix: one switch for the card at the foot of the panes that lists what the next key does while a
 /// prefix or the first key of a sequence is waited for (`chain_hints`). It says what off is, as the other switches of Settings do.
@@ -130,12 +197,12 @@ const HINTS_ABOUT: &str = tr_const!("A card lists what the next key does while a
 const HINTS_WORDS: &str = "keyboard shortcuts key sequence hints chain chains prefix card chip leader second key two keys which-key";
 
 /// The row of the palette that keeps its last text, under the key sequence hints: one switch (`palette_keeps_text`, off unless the file says `true`).
-const KEEPS_TITLE: &str = tr_const!("Keep the last text in the palette");
-const KEEPS_ABOUT: &str = tr_const!("The palette opens with the words that were in it the last time, selected, so that the first letter you type replaces them");
+const KEEPS_TITLE: &str = tr_const!("Keep palette text");
+const KEEPS_ABOUT: &str = tr_const!("The palette opens with its last words selected; typing replaces them");
 const KEEPS_WORDS: &str = "keyboard shortcuts command palette search one search keep remember last text typed words input preserve open empty";
 
 /// The row of the palette that lists panes, under the one that keeps its last text: one switch (`palette_panes`, off unless the file says `true`).
-const PANES_TITLE: &str = tr_const!("Show panes in the palette");
+const PANES_TITLE: &str = tr_const!("Panes in palette");
 const PANES_ABOUT: &str = tr_const!("Each pane of a tab that has several gets a row in the palette, to go straight to it");
 const PANES_WORDS: &str = "keyboard shortcuts command palette search one search go to anything panes pane split tab tabs list rows show";
 
@@ -442,10 +509,10 @@ impl SettingsView {
         if shown { stop.into_any_element() } else { stop.opacity(0.0).into_any_element() }
     }
 
-    /// The row `Filter`: a box to type in, first under `In the window`, which narrows the commands below it (`narrowed`).
-    pub(super) fn keys_filter_row(&self, window: &Window, cx: &mut Context<Self>) -> Item {
-        let field = self.text_box("keys-filter", &self.keys_filter, false, window, cx).w(px(FILTER_BOX));
-        self.row(tr!(FILTER_TITLE), tr!(FILTER_ABOUT), FILTER_WORDS, field)
+    /// The box `Filter`, first under `Commands`: it narrows the commands below it (`narrowed`) and is as wide as the page, as a box that finds is.
+    pub(super) fn keys_filter_item(&self, window: &Window, cx: &mut Context<Self>) -> Item {
+        let field = self.text_box("keys-filter", &self.keys_filter, false, window, cx).w_full();
+        Item::Block { label: tr!(FILTER_TITLE), words: FILTER_WORDS, body: field.into_any_element() }
     }
 
     /// Types into the filter, in place of what was there. Only the window tests type into it: no script step names this field, so it is not built into the app (a method nobody calls
@@ -463,31 +530,14 @@ impl SettingsView {
         self.keys_banner(&edit::problems(&self.config.keys), cx)
     }
 
-    /// What the page lists of the commands, after the presets and the head `In the window`: the prefix, the rows of each group under its heading, then
-    /// the line that puts every key back. What is typed in the filter keeps the commands that have its words (`narrowed`) and
-    /// the heading of a group none of whose commands stay is not drawn; where none stays the list says so.
+    /// What the page lists of the commands, under the head `Commands` and the box that narrows them: the rows of each group under its heading, and the keys of the file's own modes and programs.
+    /// What is typed in the filter keeps the commands that have its words (`narrowed`) and the heading of a group none of whose commands stay is not drawn; where none stays the list says so.
     pub(super) fn keyboard_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let typed = self.keys_filter.read(cx).text().to_string();
         let kept = narrowed(&typed, &self.config.keys);
         let stays = |id: &str| kept.as_ref().is_none_or(|ids| ids.contains(id));
         let mut items: Vec<Item> = Vec::new();
         let mut listed = 0;
-        if stays(PREFIX_ID) {
-            items.push(self.key_prefix_row(cx));
-            listed += 1;
-        }
-        if stays(HINTS_ID) {
-            items.push(self.key_hints_row(cx));
-            listed += 1;
-        }
-        if stays(KEEPS_ID) {
-            items.push(self.key_keeps_row(cx));
-            listed += 1;
-        }
-        if stays(PANES_ID) {
-            items.push(self.key_panes_row(cx));
-            listed += 1;
-        }
         for group in Group::ALL {
             let rows: Vec<&'static Row> = table::all().iter().filter(|row| row.group == group && stays(row.id)).collect();
             if rows.is_empty() {
@@ -501,13 +551,18 @@ impl SettingsView {
             items.push(Item::About(if Chord::typed(&typed).is_some() { tr!(FILTER_NO_KEY) } else { tr!(FILTER_NONE) }));
         }
         items.extend(self.key_extra_items());
-        items.push(Item::Break);
+        items
+    }
+
+    /// The rows behind `More`, which a person seldom wants: the prefix and the switches of the key sequences and of the palette, the presets, and the line that puts every key back.
+    pub(super) fn keys_more_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let mut rows = vec![self.key_prefix_row(cx), self.key_hints_row(cx), self.key_keeps_row(cx), self.key_panes_row(cx), self.key_preset_item(cx)];
         // An entry that types a key or turns a key mode on or off is no command's key and Restore leaves it, so it is not something to restore.
         let changed = table::all().iter().any(|row| edit::is_changed(row, &self.config.keys))
             || self.config.keys.rows.keys().any(|id| !id.starts_with(crate::keymap::send::PREFIX) && !id.starts_with(crate::config_edit::KEY_MODE_PREFIX))
             || self.config.keys.prefix.is_some();
         let asked = self.keys_page.restore_asked;
-        items.push(self.row(
+        rows.push(self.row(
             tr!(RESTORE_TITLE),
             tr!("Every command has the keys Cursio gives it"),
             "keyboard shortcuts reset defaults restore undo all keys",
@@ -520,7 +575,7 @@ impl SettingsView {
                 ))
             }),
         ));
-        items
+        calm::calmed_all(rows)
     }
 
     /// For the scripts: what the page is doing about the keys, in a line each, and nothing while it is at rest and the file says nothing of them.
@@ -1071,13 +1126,13 @@ impl SettingsView {
         self.row(tr!(HINTS_TITLE), tr!(HINTS_ABOUT), HINTS_WORDS, switch)
     }
 
-    /// The row `Keep the last text in the palette`: the switch of the palette that opens with the words of the last time (`palette_keeps_text`, off unless the file says `true`).
+    /// The row `Keep palette text`: the switch of the palette that opens with the words of the last time (`palette_keeps_text`, off unless the file says `true`).
     fn key_keeps_row(&self, cx: &mut Context<Self>) -> Item {
         let switch = self.switch("settings-palette-keeps-text", self.config.palette_keeps_text, Pick::PaletteKeepsText, cx);
         self.row(tr!(KEEPS_TITLE), tr!(KEEPS_ABOUT), KEEPS_WORDS, switch)
     }
 
-    /// The row `Show panes in the palette`: the switch of the one search that lists each pane of a tab that has several (`palette_panes`, off unless the file says `true`).
+    /// The row `Panes in palette`: the switch of the one search that lists each pane of a tab that has several (`palette_panes`, off unless the file says `true`).
     fn key_panes_row(&self, cx: &mut Context<Self>) -> Item {
         let switch = self.switch("settings-palette-panes", self.config.palette_panes, Pick::PalettePanes, cx);
         self.row(tr!(PANES_TITLE), tr!(PANES_ABOUT), PANES_WORDS, switch)
@@ -1142,7 +1197,12 @@ impl SettingsView {
 
 /// The word over the first card of the page: the keys that work while another app is in front (`design51`, his A835). Where the system has none of
 /// them (Windows) the rows keep their names and say so, and the word still says what they are.
-pub(super) const FIRST_CARD: &str = tr_const!("From any app");
+pub(super) const FIRST_CARD: &str = tr_const!("Anywhere");
+/// The word over the list of commands and the box that narrows it.
+pub(super) const COMMANDS_HEAD: &str = tr_const!("Commands");
+/// The fold that holds the rows of the Quick Terminal under its switch (open while the switch is on), and the fold `More` at the foot of the page: what the scripts call them is `settings-advanced-ID`.
+pub(super) const QUICK_ID: &str = "keyboard-quick";
+pub(super) const MORE_ID: &str = "keyboard-more";
 
 /// The two lists under the commands, read-only: the key modes and the programs that keys run, as the file writes them (`[[key_mode]]`, `[[key_run]]`). A
 /// person changes them in the file; the page says what each is in words, so that a key that does something is never found by pressing it.

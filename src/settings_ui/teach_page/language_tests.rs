@@ -53,12 +53,12 @@ fn a_text_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for() {
 
 #[test]
 fn a_row_is_found_in_its_card_by_the_english_title_it_has_in_the_table_whatever_the_window_says() {
-    assert_eq!(result_cards::card_of(Page::Terminal, "Family"), Some("Terminal font"));
+    assert_eq!(result_cards::card_of(Page::Terminal, "Line height"), Some("Terminal font"));
     assert_eq!(result_cards::card_of(Page::Terminal, "Nothing of the kind"), None);
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    assert_eq!(result_cards::card_of(Page::Terminal, tr!("Family")), Some("Шрифт терминала"), "a title drawn in Russian is looked up by its English key");
-    assert_eq!(result_cards::card_of(Page::Terminal, "Family"), Some("Шрифт терминала"), "and so is the English one");
+    assert_eq!(result_cards::card_of(Page::Terminal, tr!("Line height")), Some("Шрифт терминала"), "a title drawn in Russian is looked up by its English key");
+    assert_eq!(result_cards::card_of(Page::Terminal, "Line height"), Some("Шрифт терминала"), "and so is the English one");
 }
 
 /// A non-test source of the group, with its name, its text and its literals (the `#[cfg(test)]` items blanked).

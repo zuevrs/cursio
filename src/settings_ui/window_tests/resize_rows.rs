@@ -58,7 +58,7 @@ fn the_readout_says_what_the_file_has(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_four_rows_make_a_card_that_stands_after_scrollback_lines(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Terminal, window, cx)))).expect("the window is open");
     let heading = items.iter().position(|item| matches!(item, Item::Heading(title) if *title == "Resizing")).expect("the card has its heading");
     let titles: Vec<&str> = items[heading + 1..].iter().map_while(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
     assert_eq!(titles, ["Smooth resizing", "Anchor the last line while resizing", "Slide lines while resizing", "Re-wrap while resizing"]);

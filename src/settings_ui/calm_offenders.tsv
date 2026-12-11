@@ -2,39 +2,25 @@
 # One line for an offender: what is broken (`name`: more than three words; `hint`: a line under it of more than ninety letters; `group`: a title over a card of more than two words; `rows`: more
 # rows than seven before `More`), the page, the row (a dash for the page) and how far it goes, with a tab between them.
 group	appearance	Size and text	3
-group	appearance	Theme and tabs	3
 group	appearance	Toolbar and pane heads	4
-group	notifications	Banners and badge	3
-group	notifications	How each state is told	5
-group	notifications	What each state sounds like	5
 group	places	Limits of composer.line	3
 group	places	Limits of pane.chip	3
 group	places	Limits of pane.menu	3
 group	places	Limits of thread.background	3
 group	projects	After a merge	3
-group	shortcuts	From any app	3
-group	shortcuts	In the window	3
 group	terminal	Code, diffs and previews	4
 group	terminal	Copy and paste	3
 group	terminal	History on disk	3
-group	terminal	New Terminal pane	3
 group	terminal	Pane in front	3
 group	terminal	Spacing and weight	3
 hint	appearance	Idle processes in activity	135
 hint	appearance	Import theme	115
 hint	appearance	Tab icon bounce	101
-hint	general	Show app icon	103
 hint	places	Data of thread.background	130
 hint	places	Rule of composer.line	147
 hint	places	Rule of pane.chip	129
 hint	places	Rule of pane.menu	95
 hint	projects	Worktree for each new Task	93
-hint	shortcuts	Click on the menu bar icon	113
-hint	shortcuts	Filter	130
-hint	shortcuts	Keep the last text in the palette	142
-hint	shortcuts	Key sequence hints	173
-hint	shortcuts	Prefix	99
-hint	shortcuts	Show panes in the palette	117
 hint	terminal	Anchor the last line while resizing	109
 hint	terminal	Blink interval	92
 hint	terminal	Cursor trail	103
@@ -60,25 +46,6 @@ name	appearance	Resize the window with the tab list	7
 name	appearance	Show activity in tabs	4
 name	appearance	Show back and forward buttons	5
 name	appearance	Switch tabs with the wheel	5
-name	dictation	Press Return after the words	5
-name	dictation	Recognize on this Mac	4
-name	dictation	The key works as	4
-name	general	Ask before archiving a session	5
-name	general	Ask before closing a running terminal	6
-name	general	Ask before unpinning a tab	5
-name	general	Hide emails and custom model names	6
-name	general	Keep the Mac awake	4
-name	general	Open Cursio at login	4
-name	general	Show window on launch	4
-name	notifications	An agent that goes quiet	5
-name	notifications	Continue when a limit resets	5
-name	notifications	Say how it ended	4
-name	notifications	Sound on an error	4
-name	notifications	Sound when it needs you	5
-name	notifications	Stay quiet in a Focus	5
-name	notifications	Tell me when a limit resets	6
-name	notifications	Warn when a limit is near	6
-name	notifications	When a command ends	4
 name	places	Changes of the chip	4
 name	places	Changes of the item	4
 name	places	Changes of the line	4
@@ -113,90 +80,6 @@ name	projects	Most Worktrees for each Project	5
 name	projects	Most room for all Worktrees, in GB	7
 name	projects	Remove agent Co-Authored-By line	4
 name	projects	Worktree for each new Task	5
-name	shortcuts	Ask on the side	4
-name	shortcuts	Click on the menu bar icon	6
-name	shortcuts	Copy link to this Thread	5
-name	shortcuts	Copy the output of the last command	7
-name	shortcuts	Fill the window with the files panel	7
-name	shortcuts	Focus back in tab	4
-name	shortcuts	Focus back in window	4
-name	shortcuts	Focus the pane above	4
-name	shortcuts	Focus the pane below	4
-name	shortcuts	Focus the pane on the left	6
-name	shortcuts	Focus the pane on the right	6
-name	shortcuts	Go back from the field to the chips and your messages	11
-name	shortcuts	Go to a project	4
-name	shortcuts	Go to a session	4
-name	shortcuts	Go to a tab	4
-name	shortcuts	Go to recent folder	4
-name	shortcuts	Go to recent pane	4
-name	shortcuts	Go to recent pane in tab	6
-name	shortcuts	Go to recent tab	4
-name	shortcuts	Go to tab 1	4
-name	shortcuts	Go to tab 2	4
-name	shortcuts	Go to tab 3	4
-name	shortcuts	Go to tab 4	4
-name	shortcuts	Go to tab 5	4
-name	shortcuts	Go to tab 6	4
-name	shortcuts	Go to tab 7	4
-name	shortcuts	Go to tab 8	4
-name	shortcuts	Go to tab 9	4
-name	shortcuts	Go to the end of the Thread	7
-name	shortcuts	Go to the files	4
-name	shortcuts	Go to the next prompt	5
-name	shortcuts	Go to the previous prompt	5
-name	shortcuts	Go to the start of the Thread	7
-name	shortcuts	Go to your next message	5
-name	shortcuts	Go to your previous message	5
-name	shortcuts	Hides when focus is lost	5
-name	shortcuts	Install update when idle	4
-name	shortcuts	Keep the last text in the palette	7
-name	shortcuts	Left out of screen sharing	5
-name	shortcuts	Move focus to the next area	6
-name	shortcuts	Move focus to the previous area	6
-name	shortcuts	Move the pane down	4
-name	shortcuts	Move the pane to the left	6
-name	shortcuts	Move the pane to the right	6
-name	shortcuts	Move the pane up	4
-name	shortcuts	New Thread on computer	4
-name	shortcuts	Next agent that waits	4
-name	shortcuts	Next pane that needs you in this window	8
-name	shortcuts	Open a link on the screen	6
-name	shortcuts	Open the branch picker	4
-name	shortcuts	Open the context menu	4
-name	shortcuts	Point at the screen	4
-name	shortcuts	Quick Look the links on the screen	7
-name	shortcuts	Quit and end all panes	5
-name	shortcuts	Recent agents, from the one used longest ago	8
-name	shortcuts	Recently used tabs, newest first	5
-name	shortcuts	Recently used tabs, oldest first	5
-name	shortcuts	Redo the last archive	4
-name	shortcuts	Reset the interface zoom	4
-name	shortcuts	Resize the pane downward	4
-name	shortcuts	Resize the pane to the left	6
-name	shortcuts	Resize the pane to the right	6
-name	shortcuts	Resize the pane upward	4
-name	shortcuts	Scroll the Thread down a page	6
-name	shortcuts	Scroll the Thread up a page	6
-name	shortcuts	Select the output of the command under the pointer	9
-name	shortcuts	Select the output of the last command	7
-name	shortcuts	Show only what the agents do in the tab list	10
-name	shortcuts	Show or hide files	4
-name	shortcuts	Show panes in the palette	5
-name	shortcuts	Show the bar for a few seconds	7
-name	shortcuts	Show the pane heads for a few seconds	8
-name	shortcuts	Show the pictures of this Thread	6
-name	shortcuts	Show the sessions of the project	6
-name	shortcuts	Split pane best fit	4
-name	shortcuts	Switch Thread and Terminal	4
-name	shortcuts	Switch fast mode on or off	6
-name	shortcuts	Switch light or dark	4
-name	shortcuts	Switch to the next level of thinking	7
-name	shortcuts	Switch to the next model	5
-name	shortcuts	Talk after the picture	4
-name	shortcuts	Undo the last archive	4
-name	shortcuts	Zoom in the interface	4
-name	shortcuts	Zoom out the interface	4
 name	terminal	Amount of the fade	4
 name	terminal	Anchor the last line while resizing	6
 name	terminal	Ask before pasting several lines	5
@@ -228,12 +111,5 @@ name	terminal	Slide lines while resizing	4
 name	terminal	Thickness of the line	4
 name	terminal	Tone of the lines	4
 name	terminal	When a command ends	4
-name	tools	Point at the screen	4
-rows	appearance	-	47
-rows	dictation	-	8
-rows	general	-	13
-rows	notifications	-	21
 rows	places	-	40
 rows	projects	-	12
-rows	shortcuts	-	170
-rows	terminal	-	86

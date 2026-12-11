@@ -5545,10 +5545,10 @@ pub struct Config {
     pub chain_hints: bool,
     /// Whether the one search opens with the words that were in it the last time it was put away, selected so that the first letter typed takes their place (`palette_keeps_text`, b3632; Cursor's
     /// `preserveInput`). Off unless the file says `true`: the palette opens empty, as it always did. What is kept stays in the window's memory and is never written to a file. Settings, Keyboard has the
-    /// switch `Keep the last text in the palette`.
+    /// switch `Keep palette text`.
     pub palette_keeps_text: bool,
     /// Whether the one search also lists the panes of a tab that has several, a row for each, to go straight to one (`palette_panes`; Rex Beta lists every session, block and reporting process in one place).
-    /// Off unless the file says `true`: the palette lists the tabs and their projects only, as it always did. Settings, Keyboard has the switch `Show panes in the palette`.
+    /// Off unless the file says `true`: the palette lists the tabs and their projects only, as it always did. Settings, Keyboard has the switch `Panes in palette`.
     pub palette_panes: bool,
     /// With `theme = "auto"`, the look worn while the system is light, and the one worn while it is dark: the id of a named look, as
     /// `theme` says it. The window follows the system between the two while it is open; a side not said (or an id that is no scheme) is
@@ -7161,19 +7161,19 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether the Thread of an agent says once, in a plain line, that a window of its plan (the 5 hours, the week or the month) is 80
 # percent used, before the limit is hit. Once for each window: the next five hours are told again. Off: nothing is said until the
-# limit is hit (Settings, Notifications, "Warn when a limit is near").
+# limit is hit (Settings, Notifications, "Limit warning").
 # limit_near = true
 
 # Whether closing a tab or a pane asks first where a program runs in front of its shell (a build, a server, an editor): the same
 # press again, once the question could be read, closes it. A shell at its prompt, a Thread and a pane whose program ended close at once.
-# An agent that works or waits, and a pinned tab, are asked about whatever this says (Settings, General, "Ask before closing a running terminal").
+# An agent that works or waits, and a pinned tab, are asked about whatever this says (Settings, General, "Ask before closing").
 # ask_before_close_running = false
 
-# Whether taking the pin off a tab asks first: the same press again unpins it (Settings, General, "Ask before unpinning a tab").
+# Whether taking the pin off a tab asks first: the same press again unpins it (Settings, General, "Ask before unpinning").
 # ask_before_unpin = false
 
 # Whether Archive on a row of the Sessions panel asks first: the same press again puts the session away. Off: it is put away at once,
-# and a line says so, with an Undo (Settings, General, "Ask before archiving a session").
+# and a line says so, with an Undo (Settings, General, "Ask before archiving").
 # ask_before_archive = false
 # Whether the foot of the tab list says, in one quiet line for each agent whose plan Cursio reads (Claude Code and Codex), how much
 # of the plan is used: a small meter and the two windows that press most. An agent that has told nothing has no line. Off: the foot
@@ -7287,11 +7287,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # computers_disconnected = []
 
 # Whether the palette (the one search, Command-P) opens with the words that were in it the last time, selected so that the first letter you type takes their place. false opens it empty. What is
-# kept stays in the open window and is never written to a file. Settings, Keyboard, "Keep the last text in the palette" writes this.
+# kept stays in the open window and is never written to a file. Settings, Keyboard, "Keep palette text" writes this.
 # palette_keeps_text = false
 
 # Whether the palette (the one search, Command-P) also lists the panes of a tab that has several, a row for each, found by the name of the pane, its agent, its folder or its project, and listed under # with the tabs.
-# false lists the tabs only. Settings, Keyboard, "Show panes in the palette" writes this.
+# false lists the tabs only. Settings, Keyboard, "Panes in palette" writes this.
 # palette_panes = false
 
 # [font]

@@ -1,4 +1,4 @@
-//! The row `Keep the Mac awake` of the General page (Appearance until build242), under `Startup` and after `Open Cursio at login`: one row, one line under
+//! The row `Keep awake` of the General page (Appearance until build242), after `Open at login`: one row, one line under
 //! it that says what is held and what is not, and a choice of two (`Off` and `While agents work`) that is `Off` until the file says
 //! `while_working` and that writes its key (`Pick::KeepAwake`) and nothing else. What the window does with the key is in
 //! `workspace/awake.rs`; that the search and the page agree on the row is the lock-step test of `searchable_of` (`perf.rs`), and the
@@ -34,10 +34,12 @@ fn the_general_page_has_one_row_after_the_login_item_with_the_one_line_that_says
             let items = view.items(Page::General, window, cx);
             let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Keep the Mac awake").map(|(at, _)| at).collect();
+            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Keep awake").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner asked: {titles:?}");
-            // Mended to the NEW fact (b3493): the row `Show window on launch` stands between the login item and this row, the two things that Cursio asks of the Mac when it starts.
-            assert_eq!(titles[at[0] - 2..at[0]], ["Open Cursio at login", "Show window on launch"], "it comes after the rows of the login item and of the window at launch: {titles:?}");
+            // Mended to the NEW fact (the page in the calm shape): the icon stands between the window at launch and this row, and the rows are no longer one card under `Startup`: the row comes after the
+            // login item and the window at launch, whatever stands between them.
+            let first = |title: &str| titles.iter().position(|row| *row == title).unwrap_or_else(|| panic!("the page has {title}: {titles:?}"));
+            assert!(first("Open at login") < at[0] && first("Window on launch") < at[0], "it comes after the rows of the login item and of the window at launch: {titles:?}");
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(
                 hint.as_ref().map(|(words, _)| words.as_str()),
@@ -59,7 +61,7 @@ fn the_row_offers_two_words_and_off_is_the_one_that_is_chosen_until_the_file_say
     let (off, working) = (boxes.at("keep-awake-off"), boxes.at("keep-awake-while-agents-work"));
     assert!(off.y >= body.y && off.bottom() <= body.bottom(), "the choice is in the page's window once the page is taken down to it: {body:?} {off:?}");
     assert!(off.x < working.x && (off.y - working.y).abs() < 1.0, "Off first, the other beside it: {off:?} {working:?}");
-    assert!(boxes.has("settings-row-keep-the-mac-awake"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-keep-awake"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(said(cx, &view).contains("keep awake: off\n"), "the file says nothing: off");
 
     show(cx, handle, &view, &Config { keep_awake: KeepAwake::WhileWorking, ..Config::default() });
@@ -101,7 +103,7 @@ fn the_search_finds_the_row_by_what_a_person_types_for_it(cx: &mut TestAppContex
         drawn(cx, handle);
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
         assert!(
-            found.iter().any(|(page, title, _)| *page == Page::General && *title == "Keep the Mac awake"),
+            found.iter().any(|(page, title, _)| *page == Page::General && *title == "Keep awake"),
             "{query:?} finds the row, and found {:?}",
             found.iter().map(|(page, title, _)| format!("{}/{title}", page.name())).collect::<Vec<_>>()
         );

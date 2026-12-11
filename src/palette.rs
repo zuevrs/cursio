@@ -3397,7 +3397,7 @@ impl Entry {
     }
 
     /// A row of a page of the settings as a command (`settings_ui::rows`, b3180): its title, and the page it is on at the end of the line, as a switch's row says it. `group` is the fold of advanced settings that
-    /// the row sits behind, which opens with it. The title is said as the page says it on this system (`Keep this PC awake` where a Mac's row says `Keep the Mac awake`).
+    /// the row sits behind, which opens with it. The title is said as the page says it on this system.
     pub fn setting_row(page: crate::settings_ui::Page, page_title: &str, title: &'static str, group: Option<&'static str>) -> Entry {
         Entry {
             choice: Choice::SettingRow { page, title, group },

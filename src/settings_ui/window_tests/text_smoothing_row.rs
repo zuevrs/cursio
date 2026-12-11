@@ -5,7 +5,7 @@ use super::keyboard_page::touch;
 use super::*;
 
 fn titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<&'static str> {
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect()
 }
 
@@ -46,7 +46,7 @@ fn the_row_says_in_one_line_when_it_applies(cx: &mut TestAppContext) {
         return;
     }
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let row = items.iter().find_map(|item| if let Item::Row(row) = item && row.title == "Text smoothing" { Some(row) } else { None }).expect("the row is on the page");
     let help = row.detail.as_ref().map(|detail| detail.0.to_string()).unwrap_or_default();
     assert!(help.contains("next start") && help.chars().count() <= 72 && !help.contains('\n') && !help.ends_with('.'), "one line of help that says when it applies, and not {help:?}");

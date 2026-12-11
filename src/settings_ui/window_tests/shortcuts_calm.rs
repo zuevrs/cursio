@@ -1,6 +1,6 @@
 //! Settings, Shortcuts, calmed (`build170_settings_pages_calm` p4_shortcuts, rows 19, 21 and 22 of `research40`): the `+` of a command is
-//! drawn for the row under the pointer or the row that has the keyboard and not about ninety times at rest, the presets stand before the
-//! groups of commands, and the cells of the first card are one look.
+//! drawn for the row under the pointer or the row that has the keyboard and not about ninety times at rest, the presets stand behind `More`,
+//! above the groups of commands, and the cells of the first card are one look.
 
 use super::keyboard_page::point_at;
 use super::*;
@@ -38,10 +38,12 @@ fn no_plus_is_drawn_on_a_row_at_rest_and_one_is_drawn_for_the_row_under_the_poin
 }
 
 #[gpui_kit::test]
-fn the_presets_are_the_first_thing_after_the_card_of_the_keys_that_work_from_anywhere(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Shortcuts, &Config::default());
+fn the_presets_stand_behind_more_under_the_card_of_the_keys_that_work_from_anywhere_and_above_the_commands(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &Config::default());
+    assert!(!drawn(cx, handle).0.keys().any(|name| name.starts_with("key-preset-")), "the presets are behind `More` while it is shut");
+    open_more(cx, handle, &view, crate::settings_ui::keyboard_page::MORE_ID);
     let boxes = drawn(cx, handle);
-    let (card, head) = (boxes.at("settings-card-0"), boxes.at("settings-header-in-the-window"));
+    let (card, head) = (boxes.at("settings-card-0"), boxes.at("settings-header-commands"));
     let preset = boxes.0.iter().filter(|(name, _)| name.starts_with("key-preset-")).map(|(_, spot)| spot.y).fold(f32::MAX, f32::min);
     assert!(preset < f32::MAX, "the presets are drawn");
     assert!(preset >= card.bottom(), "the presets {preset} are not under the card {card:?}");

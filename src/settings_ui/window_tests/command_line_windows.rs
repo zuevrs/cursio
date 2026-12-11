@@ -18,7 +18,7 @@ fn the_row(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Setti
     let words = cx
         .update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
-                let items = view.items(Page::Terminal, window, cx);
+                let items = flat_items(view.items(Page::Terminal, window, cx));
                 let heading = items.iter().position(|item| matches!(item, Item::Heading("Commands"))).expect("the Commands heading is there");
                 let Some(Item::Row(row)) = items.get(heading + 1) else { panic!("a row follows the Commands heading") };
                 row.detail.as_ref().map(|(words, _)| words.to_string()).unwrap_or_default()

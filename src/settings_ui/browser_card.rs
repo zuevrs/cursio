@@ -409,7 +409,7 @@ impl SettingsView {
 
     /// Whether the row `Browsers found` is drawn: only where there are at least two chips. One chip is the browser the row `Browser` above it already names in its
     /// sentence ("Google Chrome is used: ..."), so the row said it twice; with two or more it is the one place that shows what else there is. The page and its search ask this
-    /// one place, so that they never differ (the way `menu_bar_click_applies` does it for the row `Click on the menu bar icon`).
+    /// one place, so that they never differ (the way `menu_bar_click_applies` does it for the row `Menu bar click`).
     pub(super) fn browsers_are_listed(&self) -> bool {
         self.browser_chips().len() >= 2
     }

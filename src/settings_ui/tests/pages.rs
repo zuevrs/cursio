@@ -54,7 +54,8 @@ fn a_shortcut_is_told_as_a_person_reads_it() {
     assert!(describe_key(true, "i").contains("not valid"));
     // What can be written in the file is what the languages list holds.
     assert!(LANGUAGES.iter().all(|(label, _)| !label.is_empty()));
-    assert_eq!(LANGUAGES[0].1, "", "the first is the system's");
+    assert_eq!(LANGUAGES[0].1, crate::voice::AUTO, "the first is the one that goes by the keyboard, and the system's is next");
+    assert_eq!(LANGUAGES[1].1, "");
 }
 
 #[test]
@@ -166,8 +167,35 @@ fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
     assert!(advanced_set(Page::Agents, &config, false).is_empty() && advanced_set(Page::Appearance, &config, false).is_empty());
     config.terminal.history_file = "  ".into();
     assert!(advanced_set(Page::Terminal, &config, false).is_empty());
+    // Any other row behind the fold of the page opens it, and the rows of its first card, which stand outside it, do not.
+    config.terminal.smooth_scroll = !config.terminal.smooth_scroll;
+    assert_eq!(advanced_set(Page::Terminal, &config, false), [ADVANCED_TERMINAL]);
+    config.terminal.smooth_scroll = !config.terminal.smooth_scroll;
+    config.font.line_height = 1.2;
+    assert_eq!(advanced_set(Page::Terminal, &config, false), [ADVANCED_TERMINAL]);
+    config.font.line_height = Config::default().font.line_height;
+    config.font.size += 2.0;
+    config.terminal.copy_on_select = !config.terminal.copy_on_select;
+    config.terminal.scrollback += 1;
+    assert!(advanced_set(Page::Terminal, &config, false).is_empty(), "the first card is not behind the fold");
+    config.font = Config::default().font;
+    config.terminal = Config::default().terminal;
     config.agent_programs = vec!["my-agent".to_string()];
     assert_eq!(advanced_set(Page::Agents, &config, false), [ADVANCED_AGENTS]);
+    // The folds of the pages made calm open for what was set in them, and for nothing that stands before them.
+    let mut config = Config::default();
+    config.hide_private = true;
+    assert_eq!(advanced_set(Page::General, &config, false), [general_page::MORE_ID]);
+    let mut config = Config::default();
+    config.voice.enabled = !config.voice.enabled;
+    assert!(advanced_set(Page::Dictation, &config, false).is_empty(), "the switch of the page stands before the fold");
+    config.voice.send = !config.voice.send;
+    assert_eq!(advanced_set(Page::Dictation, &config, false), [dictation_page::MORE_ID]);
+    let mut config = Config::default();
+    config.notifications.agent_idle += 1;
+    assert_eq!(advanced_set(Page::Notifications, &config, false), [notifications_page::AGENTS_ID]);
+    config.notifications.working_tone = config::SoundTone::Knock;
+    assert_eq!(advanced_set(Page::Notifications, &config, false), [notifications_page::SOUNDS_ID, notifications_page::AGENTS_ID]);
 }
 
 #[test]

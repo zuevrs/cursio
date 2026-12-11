@@ -23,7 +23,7 @@ fn the_row_stands_after_go_on_when_a_limit_resets_stays_without_banners_and_a_pr
 
 #[gpui_kit::test]
 fn the_sentence_says_the_number_the_line_is_told_at_and_the_search_finds_the_row_once(cx: &mut TestAppContext) {
-    assert_eq!(page_words::LIMIT_NEAR, "Warn when a limit is near");
+    assert_eq!(page_words::LIMIT_NEAR, "Limit warning");
     assert!(page_words::LIMIT_NEAR_ABOUT.contains(&format!("{NEAR_PERCENT}%")), "the sentence says the number that the rule has: {}", page_words::LIMIT_NEAR_ABOUT);
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Notifications));

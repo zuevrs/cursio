@@ -9,7 +9,7 @@ use crate::config::ListButtons;
 #[gpui_kit::test]
 fn the_row_is_the_one_after_the_rows_about_the_list_and_has_a_probe_name_and_its_two_words(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
     // Mended to the new fact (the row `Project order`, key `project_order`): it stands right after `Model under Threads`, for both are about what the list shows, and `Button order` follows it.
     assert_eq!(at("Project order"), at("Model under Threads") + 1, "the order of the projects is the row after the rows about what the list says");

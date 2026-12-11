@@ -7,7 +7,7 @@ use super::welcome_settings::narrow;
 use super::*;
 
 const SWITCH: &str = "keys-from-any-app";
-const TITLE: &str = "Keys that work from any app";
+const TITLE: &str = "Global keys";
 
 /// The three keys as a Mac has them from the start (`on`) or as a PC does (off).
 fn keys(on: bool) -> Config {

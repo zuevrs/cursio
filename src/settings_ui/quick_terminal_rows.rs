@@ -1,4 +1,4 @@
-//! The rows of the Quick Terminal on the Keyboard page, under the keys that work from any app (the panel itself is `quick_terminal.rs`): the switch, and while it is on the key that shows
+//! The rows of the Quick Terminal on the Keyboard page (the panel itself is `quick_terminal.rs`): the switch, a row of the keys that work from any app, and while it is on, in a fold of their own, the key that shows
 //! the panel, the screen it comes up on, the edge it is pinned to, how much of the screen it takes (a stepper for the width and one for the height), and the two choices of when it goes
 //! away. The panel is a Mac's, so every title here is in `mac_only::ABSENT`: a Windows page draws none of them and its search never finds them.
 //!
@@ -44,11 +44,11 @@ pub(super) fn height_title() -> &'static str {
 }
 
 pub(super) fn blur_title() -> &'static str {
-    tr!("Hides when focus is lost")
+    tr!("Hide when unfocused")
 }
 
 pub(super) fn sharing_title() -> &'static str {
-    tr!("Left out of screen sharing")
+    tr!("Hide from sharing")
 }
 
 /// What stands under a title that does not say it all: a row whose title says it (the width, the height, when it hides) has no words under it.
@@ -89,13 +89,20 @@ pub(super) fn neighbours(now: u32) -> (Option<u32>, Option<u32>) {
 }
 
 impl SettingsView {
-    /// The rows: the switch, and under it, while it is on, one for each thing the panel can be told. They stand in the card of the rows above them.
-    pub(super) fn quick_terminal_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    /// The switch of the panel: a row of the keys that work from any app.
+    pub(super) fn quick_terminal_switch(&self, cx: &mut Context<Self>) -> Item {
+        self.row(switch_title(), switch_about(), SWITCH_WORDS, self.switch("quick-terminal", self.config.quick_terminal.enabled, Pick::QuickTerminal, cx))
+    }
+
+    /// The rows under the switch, drawn only while it is on (`calm::dependents`): one for each thing the panel can be told. They stand in a fold of their own, which opens when the switch is turned on.
+    pub(super) fn quick_terminal_rest(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let settings = &self.config.quick_terminal;
-        let mut items = vec![self.row(switch_title(), switch_about(), SWITCH_WORDS, self.switch("quick-terminal", settings.enabled, Pick::QuickTerminal, cx))];
-        if !settings.enabled {
-            return items;
-        }
+        calm::dependents(settings.enabled, || self.quick_terminal_rows(cx))
+    }
+
+    fn quick_terminal_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let settings = &self.config.quick_terminal;
+        let mut items = Vec::new();
         items.push(self.row_told(
             shortcut_name(Shortcut::QuickTerminal),
             self.shortcut_detail(Shortcut::QuickTerminal, key_about(!settings.key.trim().is_empty())),
@@ -158,25 +165,30 @@ impl SettingsView {
         items
     }
 
-    /// The rows of this part that the search reads, in the order of `quick_terminal_items`.
-    pub(super) fn quick_terminal_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let mut rows = vec![(switch_title(), switch_about().to_string(), SWITCH_WORDS, None)];
-        if self.config.quick_terminal.enabled {
-            let key_line = self
-                .shortcut_detail(Shortcut::QuickTerminal, key_about(!self.config.quick_terminal.key.trim().is_empty()))
-                .map(|(text, _)| text.to_string())
-                .unwrap_or_default();
-            rows.extend([
-                (shortcut_name(Shortcut::QuickTerminal), key_line, KEY_WORDS, None),
-                (display_title(), display_about().to_string(), DISPLAY_WORDS, None),
-                (edge_title(), edge_about().to_string(), EDGE_WORDS, None),
-                (width_title(), String::new(), WIDTH_WORDS, None),
-                (height_title(), String::new(), HEIGHT_WORDS, None),
-                (blur_title(), String::new(), BLUR_WORDS, None),
-                (sharing_title(), sharing_about().to_string(), SHARING_WORDS, None),
-            ]);
+    /// The row of the switch that the search reads.
+    pub(super) fn quick_terminal_switch_searchable(&self) -> (&'static str, String, &'static str, Option<&'static str>) {
+        (switch_title(), switch_about().to_string(), SWITCH_WORDS, None)
+    }
+
+    /// The rows under the switch that the search reads, in the order of `quick_terminal_rest`: they are in the fold of the panel.
+    pub(super) fn quick_terminal_rest_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let fold = Some(super::keyboard_page::QUICK_ID);
+        if !self.config.quick_terminal.enabled {
+            return Vec::new();
         }
-        rows
+        let key_line = self
+            .shortcut_detail(Shortcut::QuickTerminal, key_about(!self.config.quick_terminal.key.trim().is_empty()))
+            .map(|(text, _)| text.to_string())
+            .unwrap_or_default();
+        vec![
+            (shortcut_name(Shortcut::QuickTerminal), key_line, KEY_WORDS, fold),
+            (display_title(), display_about().to_string(), DISPLAY_WORDS, fold),
+            (edge_title(), edge_about().to_string(), EDGE_WORDS, fold),
+            (width_title(), String::new(), WIDTH_WORDS, fold),
+            (height_title(), String::new(), HEIGHT_WORDS, fold),
+            (blur_title(), String::new(), BLUR_WORDS, fold),
+            (sharing_title(), sharing_about().to_string(), SHARING_WORDS, fold),
+        ]
     }
 
     /// The line a script reads for this part: none while the panel is off, so that the page says what it said, and none on a page drawn as Windows draws it, which has no row to tell of.

@@ -2439,13 +2439,13 @@ impl Shell {
                     Err(error) => {
                         eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
                         self.waiting_problem =
-                            Some(tr_f!("Next agent that waits: {} is not available: {error}", key.describe(), error = error));
+                            Some(tr_f!("Next waiting agent: {} is not available: {error}", key.describe(), error = error));
                     }
                 },
                 Err(error) => {
                     eprintln!("cursio: next_waiting: {error}");
                     self.waiting_problem =
-                        Some(tr_f!("Next agent that waits: the shortcut in the settings is not valid: {error}", error = error));
+                        Some(tr_f!("Next waiting agent: the shortcut in the settings is not valid: {error}", error = error));
                 }
             }
         }

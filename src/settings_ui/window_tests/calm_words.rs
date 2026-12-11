@@ -35,6 +35,9 @@ fn judge(page: &str, items: &[Item], inside_more: bool, rows: &mut usize, found:
         match item {
             // The commands of the Keyboard page are a table of the keymap: the palette is where a person asks for one.
             Item::Row(row) if !row.searched => {}
+            // A command's line of the keymap, under the head of its area, is a line of the table of keys and not a setting: it is named by what it does, as the palette names it, and the page is
+            // judged by what stands outside that table.
+            Item::Row(row) if page == "shortcuts" && crate::keymap::table::all().iter().any(|command| command.title() == row.title) => {}
             Item::Row(row) | Item::Pointer(row) => {
                 if !inside_more {
                     *rows += 1;

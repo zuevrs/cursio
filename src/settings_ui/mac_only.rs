@@ -20,7 +20,7 @@
 //! `menu bar` or `secure keyboard`.
 //!
 //! Mended to the new fact (`build300_win_long_tail_window_place`, items 1 to 3 and 5): five rows that were here are not a Mac's alone any more, so they are not in the list
-//! and the pages draw their controls on Windows as on a Mac. `Show Cursio`, `Answer agents`, `Next agent that waits` and `Quick Entry` (the key of the small bar over every
+//! and the pages draw their controls on Windows as on a Mac. `Show Cursio`, `Answer agents`, `Next waiting agent` and `Quick Entry` (the key of the small bar over every
 //! window, `shell/quick.rs`) are keys that Windows holds for the
 //! program from any app (`hotkey/pc.rs` and `hotkey/win32.rs`; a key that another program holds is told in words on the page of the keys, `shell/place.rs`);
 //! the row of the icon (`Menu bar icon` on a Mac, `Tray icon` on a PC) is the icon of the program in the notification area (`tray.rs`); and `Open Cursio at login`
@@ -39,10 +39,10 @@ pub(super) const NOT_ON_WINDOWS: &str = tr_const!("Not available on Windows");
 /// A setting whose control does nothing where the system is Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MacOnly {
-    /// `Click on the menu bar icon`: what a click on the icon of the Mac's menu bar does; the icon of Windows has one click (it brings the window). Its row is not drawn
+    /// `Menu bar click`: what a click on the icon of the Mac's menu bar does; the icon of Windows has one click (it brings the window). Its row is not drawn
     /// on Windows at all (`ABSENT`).
     MenuBarClick,
-    /// `Point at the screen`: the key that draws a frame over the screen, from any app (the picture is taken by the Mac's own tool).
+    /// `Point at screen`: the key that draws a frame over the screen, from any app (the picture is taken by the Mac's own tool).
     RegionKey,
     /// The page `Dictation`: the words are heard by the Mac's own recogniser (`speech.rs`), and no other system has one here.
     Dictation,
@@ -68,8 +68,8 @@ impl MacOnly {
     /// The title of its row, as the page says it and as the search is matched against it.
     pub(super) fn title(self) -> &'static str {
         match self {
-            MacOnly::MenuBarClick => tr!("Click on the menu bar icon"),
-            MacOnly::RegionKey => tr!("Point at the screen"),
+            MacOnly::MenuBarClick => tr!("Menu bar click"),
+            MacOnly::RegionKey => tr!("Point at screen"),
             MacOnly::Dictation => tr!("Dictation"),
             MacOnly::SecureKeyboardEntry => tr!("Secure Keyboard Entry"),
             MacOnly::PasswordPrompts => tr!("Protect password prompts"),
@@ -105,15 +105,15 @@ const ABSENT: [(Page, &str); 20] = [
     (Page::Terminal, tr_const!("Protect password prompts")),
     // The colour space of a window's layer is the Mac's own (`macos::set_display_p3`); a Windows window has no such choice to make (b3498).
     (Page::Terminal, tr_const!("Use Display P3")),
-    (Page::Shortcuts, tr_const!("Click on the menu bar icon")),
+    (Page::Shortcuts, tr_const!("Menu bar click")),
     // The keys of the rail's tiles are registered with the Mac's own call, like the keys above that work from any app; on Windows there is none to switch.
     (Page::Rail, tr_const!("Tile keys")),
     // The soft tap on the trackpad is the Mac's own call too (`NSHapticFeedbackManager`); a Windows page has nothing to tap with.
     (Page::Rail, tr_const!("Trackpad taps")),
     // The Focus that the tone keeps quiet in is the Mac's own (`INFocusStatusCenter`, `macos::focus_is_on`); Windows has no answer to give.
-    (Page::Notifications, tr_const!("Stay quiet in a Focus")),
+    (Page::Notifications, tr_const!("Mute in Focus")),
     // Whether the window opens when Cursio starts is kept on a Mac only (b3493): where a PC has no icon that always brings the window back, so it always opens it (`shell/launch.rs`).
-    (Page::General, tr_const!("Show window on launch")),
+    (Page::General, tr_const!("Window on launch")),
     // The layer of glass under each pane is a view of the Mac's own system (`macos::place_pane_glass`); Windows has one backdrop for the whole window and none for a pane.
     (Page::Appearance, tr_const!("Pane glass")),
     // The Dock is the Mac's: the artwork of the icon that stands in it (`dock_icon.rs`) has nothing to set on Windows, whose icon is the one of the program.
@@ -128,8 +128,8 @@ const ABSENT: [(Page, &str); 20] = [
     (Page::Shortcuts, tr_const!("Pinned to")),
     (Page::Shortcuts, tr_const!("Width")),
     (Page::Shortcuts, tr_const!("Height")),
-    (Page::Shortcuts, tr_const!("Hides when focus is lost")),
-    (Page::Shortcuts, tr_const!("Left out of screen sharing")),
+    (Page::Shortcuts, tr_const!("Hide when unfocused")),
+    (Page::Shortcuts, tr_const!("Hide from sharing")),
     // The sheet ends with the app moved to the Trash, which is the Mac's own act (`macos::trash_item`); a PC takes the folder of the program away by hand, as `cursio uninstall` says.
     (Page::About, tr_const!("Remove Cursio")),
 ];
@@ -224,10 +224,10 @@ mod tests {
         // the taskbar on Windows (`os_taskbar`), so those two rows have their controls there. `Interface style` is not on it either since `build213`: its row has its
         // cards on Windows too. So the list was eight and not eleven; it is ten with the last two, the rows of the Terminal page that keep other programs from reading
         // the keys (`build218_win_thread_comes_up`, t7), which a Windows page does not draw at all (`ABSENT`) but whose titles the page and the list say once.
-        // Mended to the NEW fact (build300, items 1 to 3): `Show Cursio`, `Answer agents`, `Next agent that waits` and `Menu bar icon` are not on this list now. A PC holds
+        // Mended to the NEW fact (build300, items 1 to 3): `Show Cursio`, `Answer agents`, `Next waiting agent` and `Menu bar icon` are not on this list now. A PC holds
         // the three keys for the program from any app and has the icon of the program in the notification area, so those rows have their controls there; it is six. And
         // (item 5) `Quick Entry` is not on it either: a PC holds the key of the small bar too, so it is five.
-        assert_eq!(titles, ["Click on the menu bar icon", "Point at the screen", "Dictation", "Secure Keyboard Entry", "Protect password prompts"]);
+        assert_eq!(titles, ["Menu bar click", "Point at screen", "Dictation", "Secure Keyboard Entry", "Protect password prompts"]);
         for (at, title) in titles.iter().enumerate() {
             assert!(!titles[..at].contains(title), "{title} is listed twice");
         }

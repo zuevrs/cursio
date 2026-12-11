@@ -19,13 +19,14 @@ const WORDS: [(&str, AppIconArt); 6] = [
 /// The titles of the rows that the page draws, in order.
 fn titles_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<&'static str> {
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::General, window, cx))).expect("the window is open");
-    items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect()
+    // Mended to the new fact (the page in the calm shape): the row is behind `More`, so the rows behind a fold are read too.
+    super::titles_of(&items)
 }
 
 #[gpui_kit::test]
 fn a_press_on_a_word_that_is_not_chosen_picks_it_and_the_file_decides_which_is_chosen(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
-    let boxes = drawn(cx, handle);
+    let boxes = drawn_to(cx, handle, &view, WORDS[0].0);
     for (name, _) in WORDS {
         assert!(boxes.has(name), "{name} is a word of the row; what is drawn: {:?}", boxes.0.keys().filter(|name| name.starts_with("app-icon")).collect::<Vec<_>>());
     }
@@ -98,8 +99,8 @@ fn a_press_on_a_colourway_picks_it_and_the_file_decides_which_colourway_is_chose
 
 #[gpui_kit::test]
 fn the_six_choices_stand_in_one_line_in_the_order_of_the_list(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
-    let boxes = drawn(cx, handle);
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    let boxes = drawn_to(cx, handle, &view, WORDS[0].0);
     for pair in WORDS.windows(2) {
         let (before, after) = (boxes.at(pair[0].0), boxes.at(pair[1].0));
         assert!(before.x < after.x, "{} is left of {}: {before:?} {after:?}", pair[0].0, pair[1].0);

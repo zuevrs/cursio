@@ -430,6 +430,7 @@ Character spacing is the width the font gives	Расстояние между с
 Close Other Panes	Закрыть другие панели
 Cursor style	Вид курсора
 Font	Шрифт
+Font size	Размер шрифта
 Font size is now {size} points	Размер шрифта теперь {size} пунктов
 No monospaced fonts were found on this computer	На этом компьютере не найдено моноширинных шрифтов
 Off the list; what runs there carries on	Убран из списка; то, что там запущено, продолжает работать
@@ -549,12 +550,12 @@ Show app icon	Показывать значок приложения
 Dock and menu bar	Dock и строка меню
 Dock only	Только Dock
 Menu bar only	Только строка меню
-Menu bar only takes the Dock icon away while the window is closed; Cursio is then found in the menu bar	«Только строка меню» убирает значок из Dock, пока окно закрыто; тогда Cursio остаётся в строке меню
+Menu bar only hides the Dock icon while the window is closed	Только в строке меню: значок в Dock скрыт, пока окно закрыто
 App icon artwork	Рисунок значка приложения
-Open Cursio at login	Открывать Cursio при входе
-Show window on launch	Показывать окно при запуске
+Open at login	Открывать при входе
+Window on launch	Окно при запуске
 Off starts Cursio in the background; its icon or its shortcut brings the window	Если выключено, Cursio запускается в фоне; окно появляется по его значку или по сочетанию клавиш
-Use trackpad gestures	Использовать жесты трекпада
+Trackpad gestures	Жесты трекпада
 Pinch to zoom a pane, swipe to put the tab list away	Щипок масштабирует панель, а свайп убирает список вкладок
 Display language	Язык интерфейса
 Applies the next time Cursio opens.	Применяется при следующем запуске Cursio.
@@ -563,19 +564,19 @@ English	English
 Русский	Русский
 Automatic	Автоматически
 Shown in the Dock while Cursio is open. Automatic follows the Mac's look	Показывается в Dock, пока Cursio открыт. «Автоматически» следует оформлению Mac
-Hide emails and custom model names	Скрывать адреса почты и названия своих моделей
-A mask stands in their place while you share your screen	Пока вы показываете экран, на их месте стоит маска
+Hide private info	Скрывать личные данные
+Masks emails and custom model names while you share the screen	Скрывает адреса почты и названия своих моделей, пока вы показываете экран
 Ask first	Сначала спросить
-Ask before closing a running terminal	Спрашивать перед закрытием работающего терминала
+Ask before closing	Спрашивать перед закрытием
 A tab or pane with a program running in it asks once; close it again to confirm	Вкладка или панель с работающей программой спросит один раз; закройте её ещё раз, чтобы подтвердить
-Ask before unpinning a tab	Спрашивать перед откреплением вкладки
+Ask before unpinning	Спрашивать перед откреплением
 Unpin asks once; unpin it again to confirm	Открепление спросит один раз; открепите ещё раз, чтобы подтвердить
-Ask before archiving a session	Спрашивать перед архивированием сессии
+Ask before archiving	Спрашивать перед архивированием
 Archive on a row of the Sessions panel asks once; press it again to confirm	Архивирование в строке панели сессий спросит один раз; нажмите ещё раз, чтобы подтвердить
-Warn when a limit is near	Предупреждать о близком лимите
+Limit warning	Предупреждение о лимите
 Says so once in the Thread, for each window of the plan, when 80% of it is used	Скажет об этом один раз в Треде для каждого окна тарифа, когда использовано 80% лимита
 The tone of Sound stays silent while a Focus of the Mac is on	Сигнал в столбце «Звук» молчит, пока на Mac включён режим «Фокусирование»
-Stay quiet in a Focus	Молчать в режиме «Фокусирование»
+Mute in Focus	Без звука в Фокусе
 # Settings: the Appearance page (src/settings_ui.rs, src/settings_ui/terminal_page.rs, sheet_rows.rs, pane_rows.rs, scene_rows.rs, theme_*.rs, own_themes.rs)
 Theme	Тема
 Theme and tabs	Тема и вкладки
@@ -751,23 +752,21 @@ Bell	Звонок
 A program’s bell, while you are elsewhere	Звонок программы, пока вы в другом приложении
 Messages from programs	Сообщения от программ
 A program’s own notifications, while you are elsewhere	Собственные уведомления программ, пока вы в другом приложении
-When a command ends	Когда команда завершилась
+Long commands	Долгие команды
 Tells you if it ran this long	Сообщит, если она шла так долго
-Say how it ended	Сказать, чем всё закончилось
+Exit code	Код выхода
 Adds the exit code, in shells that say where commands are	Добавляет код завершения в оболочках, которые сообщают, где находятся команды
-An agent that goes quiet	Агент замолчал
+Agent goes quiet	Агент замолчал
 Done or waiting, after this long	Готов или ждёт — спустя столько времени
 Buttons on banners	Кнопки на баннерах
-Tell me when a limit resets	Сообщить, когда лимит сбросится
-Continue when a limit resets	Продолжить, когда лимит сбросится
+Limit resets	Сброс лимита
+Continue after reset	Продолжить после сброса
 Test notification	Проверочное уведомление
 Send a test	Отправить проверку
 Shows one banner and plays one tone, as set above	Покажет один баннер и сыграет один сигнал, как настроено выше
 Banners are off, so only the tone plays	Баннеры выключены, поэтому играет только сигнал
 How loud the tones are; the system’s volume still applies	Насколько громкие сигналы; громкость системы тоже действует
 Where the line that says what the window did stands over the panes	Где над панелями стоит строка о том, что сделало окно
-What each state sounds like	Как звучит каждое состояние
-Heard when a state's Sound is on.	Звучит, когда у состояния включён «Звук».
 Tick	Тик
 Rise	Подъём
 Fall	Спад
@@ -775,28 +774,25 @@ Chime	Перезвон
 Drop	Капля
 Knock	Стук
 Trill	Трель
-Sound when working	Звук, когда идёт работа
-Sound when it needs you	Звук, когда вы нужны
-Sound on an error	Звук при ошибке
-Sound when done	Звук по завершении
+Working sound	Звук работы
+Needs you sound	Звук «ждёт вас»
+Error sound	Звук ошибки
+Done sound	Звук завершения
 Play this sound	Проиграть этот звук
 {n} problem with the keys in the config file	{n} проблема с клавишами в файле настроек	{n} проблемы с клавишами в файле настроек	{n} проблем с клавишами в файле настроек
 and {} more	и ещё {}
-Click on the menu bar icon	Щелчок по значку в строке меню
+Menu bar click	Щелчок по значку
 
 # Settings: the Keyboard page and the keys from any app (src/settings_ui.rs, keyboard_page.rs, keys.rs)
 Filter	Фильтр
-Type words or a key, such as cmd+k, to narrow the commands.	Введите слова или клавишу, например cmd+k, чтобы сузить список команд.
 No command has these words	Нет команды с такими словами
 No command has this key	Нет команды с такой клавишей
 Every command has the keys Cursio gives it	У каждой команды есть клавиши, которые дал ей Cursio
 Prefix	Префикс
-Off. Press a prefix and then a second key within a second and a half to run a command, as tmux does	Выключено. Нажмите префикс, а затем вторую клавишу не позже чем через полторы секунды, чтобы выполнить команду, как в tmux
 Key sequence hints	Подсказки к последовательностям клавиш
 A card lists what the next key does while a prefix is waited for.	Карточка показывает, что сделает следующая клавиша, пока ждут префикс.
-Keep the last text in the palette	Помнить последний текст в палитре
-The palette opens with the words that were in it the last time, selected, so that the first letter you type replaces them	Палитра открывается со словами, которые были в ней в прошлый раз, и они выделены: первая набранная буква заменит их
-Show panes in the palette	Показывать панели в палитре
+Keep palette text	Помнить текст палитры
+Panes in palette	Панели в палитре
 Each pane of a tab that has several gets a row in the palette, to go straight to it	У каждой панели вкладки, где их несколько, есть строка в палитре: по ней можно сразу перейти к панели
 {} or {last}	{} или {last}
 Press the keys, or tap {taps} twice. Esc cancels, Backspace removes.	Нажмите клавиши или дважды нажмите {taps}. Esc — отмена, Backspace — убрать.
@@ -832,7 +828,7 @@ a shell in a pane no longer gets it ({keys} means {meaning} there)	оболоч�
 a program in a pane no longer gets it	программа в панели её больше не получит
 Press {keys}, then the key of a command within a second and a half. While it is the prefix, {lost}: press it twice to send it	Нажмите {keys}, а затем клавишу команды не позже чем через полторы секунды. Пока это префикс, {lost}: нажмите её дважды, чтобы отправить
 None	Нет
-From any app	Из любого приложения
+Anywhere	Везде
 Key modes	Режимы клавиш
 Sets of keys that are on for a while.	Наборы клавиш, которые включаются на время.
 Keys that run a program	Клавиши, которые запускают программу
@@ -845,26 +841,25 @@ It takes keys where an agent is typed to too	Она работает и там, 
 From the palette	Из палитры
 Opens the guide outside the window	Открывает руководство вне окна
 Docs	Документация
-Keys that work from any app	Клавиши, которые работают из любого приложения
+Global keys	Общие клавиши
 Works from any app. Press it again to hide Cursio	Работает из любого приложения. Нажмите ещё раз, чтобы скрыть Cursio
 A field over every window: words, a file or a picture to an agent	Поле поверх всех окон: слова, файл или картинка для агента
-Opens the quick entry bar, or the menu. A right click always opens the menu, and Option shows or hides the window	Открывает панель «Быстрый ввод» или меню. Правый щелчок всегда открывает меню, а Option показывает или скрывает окно
+Left click: quick entry bar or menu. Right click: menu. Option: show or hide the window	Левый щелчок: панель «Быстрый ввод» или меню. Правый щелчок: меню. Option: показать или скрыть окно
 Menu	Меню
 Opens the card of the agent that waits most, ready to answer	Открывает карточку агента, который ждёт дольше всех, готовую к ответу
 Goes to the tab of that agent; press again for the next one	Переходит на вкладку этого агента; нажмите ещё раз — будет следующий
-In the window	В окне
 Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answers agents and Ctrl+Alt+Q opens quick entry. They start off: on some keyboards AltGr types a letter, and Windows reads it as Ctrl+Alt	Ctrl+Alt+C показывает Cursio, Ctrl+Alt+I отвечает агентам, а Ctrl+Alt+Q открывает «Быстрый ввод». Сначала они выключены: на некоторых клавиатурах AltGr печатает букву, а Windows читает это как Ctrl+Alt
 Show Cursio	Показать Cursio
 Dictation key	Клавиша диктовки
 Answer agents	Ответить агентам
 Point at the screen	Указать на экран
-Next agent that waits	Следующий ждущий агент
+Next waiting agent	Следующий ждущий агент
 Capture the window in front	Снимок окна впереди
 Off	Выкл.
 # Settings: the Dictation page and the Projects page (src/settings_ui.rs, your_projects.rs, your_projects_remove.rs, places_page.rs)
 System	Система
-Automatic goes by the keyboard; another language is set in config.toml	«Автоматически» выбирает язык по клавиатуре; другой язык задаётся в config.toml
-Dictation listens to the input that the Mac has chosen in Sound settings	Диктовка слушает вход, который Mac выбрал в настройках звука
+Auto goes by the keyboard; another language is set in config.toml	«Авто» выбирает язык по клавиатуре; другой язык задаётся в config.toml
+Dictation uses the input chosen in Sound settings	Диктовка использует вход, выбранный в настройках звука
 Microphone and speech	Микрофон и речь
 macOS has not been asked yet: it asks the first time you dictate, or now	macOS ещё не спрашивали: он спросит при первой диктовке или прямо сейчас
 Allow…	Разрешить…
@@ -875,17 +870,15 @@ Hold the key, speak, let go: the words are typed in the pane	Удерживай�
 Hold	Удерживать
 Toggle	Переключать
 Open sound settings	Открыть настройки звука
-The key works as	Клавиша работает как
-Press Return after the words	Нажимать Return после слов
-Recognize on this Mac	Распознавать на этом Mac
+Key mode	Режим клавиши
+Send with Return	Отправка по Return
 Your voice stays here if the language is installed	Ваш голос остаётся здесь, если язык установлен
 Language	Язык
-Input device	Устройство ввода
 Words that send	Слова, которые отправляют
 Said last, one of these presses Return and is not typed	Если сказано последним, одно из них нажимает Return и не набирается
 Sends when you end with {words}; the word is not typed	Отправляет, когда вы заканчиваете словами {words}; само слово не набирается
 Draw a frame; the picture goes to the agent	Нарисуйте рамку: картинка уйдёт агенту
-Talk after the picture	Говорить после картинки
+Talk after picture	Говорить после снимка
 That is the whole home folder: name a folder in it, like ~/code	Это вся домашняя папка: укажите папку в ней, например ~/code
 {root} is not a folder here	{root} — здесь не папка
 {root} is looked in already	В {root} уже ищут
@@ -972,7 +965,6 @@ For example: Open a pull request for {branch} into {base}. Keep the description 
 
 # Settings: the Terminal page: the cursor, the font, the colours, copying, the keyboard, scrolling, resizing and the commands (src/settings_ui.rs, src/settings_ui/terminal_page.rs)
 Cursor	Курсор
-Shape	Форма
 Block	Блок
 Rounded	Скруглённый
 Bar	Черта
@@ -1008,7 +1000,6 @@ Cursor preview	Предпросмотр курсора
 Flash copied text	Подсвечивать скопированный текст
 The cells you copied light up for a moment; not where the system is asked for less motion	Скопированные ячейки на миг загораются; не действует там, где система просит меньше движения
 Terminal font	Шрифт терминала
-Family	Семейство
 Size	Размер
 Line height	Высота строки
 1.00 is the default; box lines still join	1.00 — по умолчанию; линии рамок по-прежнему соединяются
@@ -1147,7 +1138,6 @@ Fold long output	Сворачивать длинный вывод
 Each lens has a palette command; off removes it.	У каждой линзы есть команда в палитре; выключение убирает её.
 Set on the Notifications page	Задаётся на странице «Уведомления»
 Open Notifications	Открыть уведомления
-Where the shell keeps its history	Где оболочка хранит историю
 History file	Файл истории
 Where your shell keeps its history, if Cursio does not find it	Где ваша оболочка хранит историю, если Cursio её не находит
 Reading {}, as you said.	Читаем {}, как вы указали.
@@ -2643,8 +2633,8 @@ Pointing at the screen: {} is not available: {error}	Указание на эк�
 Pointing at the screen: the shortcut in the settings is not valid: {error}	Указание на экран: сочетание клавиш в настройках недопустимо: {error}
 Capture the window in front: {key} is not available: {error}	Снимок окна на переднем плане: {key} недоступно: {error}
 Capture the window in front: the shortcut in the settings is not valid: {error}	Снимок окна на переднем плане: сочетание клавиш в настройках недопустимо: {error}
-Next agent that waits: {} is not available: {error}	Следующий ждущий агент: {} недоступно: {error}
-Next agent that waits: the shortcut in the settings is not valid: {error}	Следующий ждущий агент: сочетание клавиш в настройках недопустимо: {error}
+Next waiting agent: {} is not available: {error}	Следующий ждущий агент: {} недоступно: {error}
+Next waiting agent: the shortcut in the settings is not valid: {error}	Следующий ждущий агент: сочетание клавиш в настройках недопустимо: {error}
 Over full-screen apps: on. The Dock icon is gone; Cursio is in the menu bar	Поверх полноэкранных приложений: включено. Значка в Dock больше нет; Cursio — в строке меню
 Over full-screen apps: off. Cursio stays in the menu bar	Поверх полноэкранных приложений: выключено. Cursio остаётся в строке меню
 Over full-screen apps: off. The Dock icon is back	Поверх полноэкранных приложений: выключено. Значок в Dock снова на месте
@@ -4279,7 +4269,6 @@ Choose another…	Выбрать другой…
 
 # Settings: src/settings_ui/general_page.rs
 While agents work	Пока агенты работают
-Startup	При запуске
 
 # Settings: src/settings_ui/library_page.rs
 Give to {}	Передать агенту {}
@@ -4336,16 +4325,11 @@ Not available on Windows	Недоступно в Windows
 A {kind} has no key here	{kind}: здесь клавиши нет
 
 # Settings: src/settings_ui/notify_grid.rs
-Banners and badge	Баннеры и значок
-How each state is told	Как сообщается о каждом состоянии
 Mark	Метка
 Banner	Баннер
 Badge	Значок
 Sound	Звук
 Mark is the dot on a tab.	Метка — точка на вкладке.
-Turn on Banners above to use the Banner column	Включите «Баннеры» выше, чтобы пользоваться столбцом «Баннер»
-Turn on Dock badge above to use the Badge column	Включите «Значок в Dock» выше, чтобы пользоваться столбцом «Значок»
-Turn on Banners and Dock badge above to use the Banner and Badge columns	Включите «Баннеры» и «Значок в Dock» выше, чтобы пользоваться столбцами «Баннер» и «Значок»
 
 # Settings: src/settings_ui/page_leads.rs
 Theme, tabs, size, icons and style.	Тема, вкладки, размер, значки и стиль.
@@ -4366,7 +4350,7 @@ The list is kept in the config file. Cursio connects to a computer when you open
 Open, and Allow or Deny for a short permission	«Открыть», а для короткого запроса разрешения — «Разрешить» или «Запретить»
 One banner, with Continue, when a Thread that stopped at its agent’s limit can go on	Один баннер с кнопкой «Продолжить», когда Тред, остановленный лимитом агента, может идти дальше
 A stopped Thread says continue by itself when its limit resets, if the agent said when	Остановленный Тред сам отправляет «continue», когда его лимит сбрасывается, если агент сказал когда
-Keep the Mac awake	Не давать Mac засыпать
+Keep awake	Не давать засыпать
 Stops the Mac’s idle sleep while any agent is working. Closing the lid still sleeps it.	Не даёт Mac уйти в сон при простое, пока работает любой агент. Закрытие крышки всё равно усыпляет его.
 Name this Mac	Назвать этот Mac
 Auto follows Windows	«Авто» следует Windows
@@ -4665,7 +4649,6 @@ Beside the Manager	Рядом с Менеджером
 In tabs	Во вкладках
 
 # Settings: src/settings_ui/terminal_command_row.rs
-Runs instead of your login shell	Запускается вместо вашей оболочки входа
 Empty: a new Terminal pane runs your login shell.	Пусто: новая панель Терминала запускает вашу оболочку входа.
 A new Terminal pane runs {}{}.	Новая панель Терминала запускает {}{}.
 
@@ -8804,8 +8787,8 @@ Opens on	Открывается на
 Pinned to	Прикреплена к
 Width	Ширина
 Height	Высота
-Hides when focus is lost	Скрывается при потере фокуса
-Left out of screen sharing	Не попадает в показ экрана
+Hide when unfocused	Скрывать без фокуса
+Hide from sharing	Скрывать при показе экрана
 A terminal in a panel over every app, put away with its shell still running	Терминал в панели поверх всех приложений: когда его убираешь, оболочка в нём продолжает работать
 Press it again to put the panel away	Нажмите ещё раз, чтобы убрать панель
 Set a key to show the panel from any app	Задайте сочетание клавиш, чтобы показывать панель из любого приложения
@@ -9770,3 +9753,14 @@ While you read an answer, a card at the top shows the message it answers.	Пок
 Who is writing	Кто пишет
 Your agents	Ваши агенты
 {names} say it on their own screens	{names} показывают это на своих экранах
+Sounds	Звуки
+App	Приложение
+Point at screen	Указать на экран
+Options	Параметры
+Off. Press a prefix, then a second key, to run a command, as tmux does	Выкл. Нажмите префикс, затем вторую клавишу, чтобы выполнить команду, как в tmux
+The palette opens with its last words selected; typing replaces them	Палитра открывается с прошлыми словами выделенными; ввод заменяет их
+Go to tab 1-9	Перейти ко вкладке 1-9
+Move tab	Переместить вкладку
+Resize pane	Изменить размер панели
+Move pane	Переместить панель
+Microphone input	Вход микрофона

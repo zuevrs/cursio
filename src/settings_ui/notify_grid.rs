@@ -3,17 +3,14 @@
 //!
 //! Banners and Dock badge, the two switches that stood on the page before the grid, are the masters of their columns and stay above it as
 //! they were: a banner cell speaks only while Banners is on, a badge cell only while Dock badge is on, and a column whose master is off
-//! is drawn faded (the switches in it still work, and keep what they say for when the master comes back).
+//! is not drawn at all (`calm::dependents`' rule): what its cells say is kept in the file for when the master comes back.
 
 use super::*;
 use crate::config::grid::{STATES, State, WAYS, Way};
 use crate::design::{Form, Shaped};
 
-/// The word over the first card of the page: the two switches of the banners and of the badge and the choice of what the badge counts, which
-/// stand over the grid (`design51`, his A835). It names what the card holds without a word that is a Mac's alone.
-pub(super) const FIRST_CARD: &str = tr_const!("Banners and badge");
 /// What the grid is called, over it, and in a search.
-pub(super) const GRID_TITLE: &str = tr_const!("How each state is told");
+pub(super) const GRID_TITLE: &str = tr_const!("Events");
 /// The line under that, which names the four ways. ONE line where the page is 624 points wide, which leaves 552 for it (build170 p3): it was two,
 /// and nothing else moved. What Badge counts is said by the rows under the grid (`dock-badge`), so this line does not.
 pub(super) const GRID_ABOUT: &str = tr_const!("Mark is the dot on a tab.");
@@ -99,29 +96,10 @@ fn state_glyph(state: State) -> &'static str {
 fn glyph_size(state: State) -> f32 {
     if matches!(state, State::Done) { controls::ICON_SMALL * 1.25 } else { controls::ICON_SMALL }
 }
-/// How much of its ink a column keeps while the old switch that is its master is off.
-const IDLE: f32 = 0.5;
-
-/// What a second quiet line under the grid says while a column of it is faded: which switch of the page brings the column back, and that it
-/// stands above the grid (`Banners` and `Dock badge`, the masters of the two columns, are the rows over it; Mark and Sound have no master).
-/// None while no column is faded, so that the page is as quiet as it was. Rex says the same of its own grid: "Turn on Show system notifications
-/// under Program Activity to get notifications."
-pub(super) fn faded_columns_words(banner_faded: bool, badge_faded: bool) -> Option<&'static str> {
-    match (banner_faded, badge_faded) {
-        (false, false) => None,
-        (true, false) => Some(tr!("Turn on Banners above to use the Banner column")),
-        (false, true) => Some(tr!("Turn on Dock badge above to use the Badge column")),
-        (true, true) => Some(tr!("Turn on Banners and Dock badge above to use the Banner and Badge columns")),
-    }
-}
-
 impl SettingsView {
     /// The heading, the line under it and the card of the grid, for the Notifications page.
     pub(super) fn notify_grid_items(&self, told: &config::NotificationConfig, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![Item::Heading(tr!(GRID_TITLE)), Item::About(tr!(GRID_ABOUT))];
-        if let Some(words) = faded_columns_words(self.grid_idle(Way::Banner, told), self.grid_idle(Way::Badge, told)) {
-            items.push(Item::About(words));
-        }
         items.push(Item::Card { label: tr!(GRID_TITLE), words: GRID_WORDS, body: self.notify_grid(told, cx).into_any_element() });
         items
     }
@@ -140,7 +118,7 @@ impl SettingsView {
         format!("  notify grid: {}\n", rows.join(" | "))
     }
 
-    /// Whether a column is faded: its master is off, so no cell in it speaks now.
+    /// Whether a column has no place now: its master is off, so no cell in it speaks.
     fn grid_idle(&self, way: Way, told: &config::NotificationConfig) -> bool {
         match way {
             Way::Banner => !told.enabled,
@@ -155,7 +133,6 @@ impl SettingsView {
         // Where `This project` is chosen the cells are the same for every project (a project may say five of the notification keys, and none
         // of these): the card is dimmed as a row of such a setting is, and says so once.
         let look = self.in_project().then(|| project_scope::dimmed(&theme, theme.text_dim));
-        let fade = |way: Way| if self.grid_idle(way, told) { IDLE } else { 1.0 };
         let named_ways = div()
             .w_full()
             .flex_none()
@@ -169,7 +146,7 @@ impl SettingsView {
                     || "settings-same-notification-grid".to_string(),
                 ))
             }))
-            .children(WAYS.map(|way| {
+            .children(WAYS.into_iter().filter(|way| !self.grid_idle(*way, told)).map(|way| {
                 named(
                     div()
                         .w(px(CELL))
@@ -178,7 +155,6 @@ impl SettingsView {
                         .justify_center()
                         .text_size(px(11.0))
                         .text_color(theme.text_dim)
-                        .opacity(fade(way))
                         .child(tr!(way.title())),
                     move || format!("notify-grid-way-{}", way.word()),
                 )
@@ -208,7 +184,8 @@ impl SettingsView {
         };
         let ink = look.map_or((theme.text, 1.0), |look| look.title);
         let control = look.map_or(1.0, |look| look.control);
-        let cells = WAYS.into_iter().enumerate().map(|(way_at, way)| {
+        // The place of a way in the four keeps the id of its switch, so a column that stands aside does not renumber the others.
+        let cells = WAYS.into_iter().enumerate().filter(|(_, way)| !self.grid_idle(*way, told)).map(|(way_at, way)| {
             let switch = self.switch_for(
                 ("notify-grid", at * WAYS.len() + way_at),
                 format!("notify-grid-{}-{}", state.word(), way.word()),
@@ -221,7 +198,7 @@ impl SettingsView {
                 .flex_none()
                 .flex()
                 .justify_center()
-                .opacity(control * if self.grid_idle(way, told) { IDLE } else { 1.0 })
+                .opacity(control)
                 .child(switch)
         });
         named(

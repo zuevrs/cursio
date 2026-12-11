@@ -8,13 +8,19 @@ use super::*;
 fn rows_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, page: Page) -> Vec<(&'static str, String)> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.items(page, window, cx)
-                .iter()
-                .filter_map(|item| match item {
-                    Item::Row(row) => Some((row.title, row.detail.as_ref().map(|(text, _)| text.to_string()).unwrap_or_default())),
-                    _ => None,
-                })
-                .collect()
+            // A row behind a fold `More` is a row of the page too.
+            fn flat(items: &[Item], into: &mut Vec<(&'static str, String)>) {
+                for item in items {
+                    match item {
+                        Item::Row(row) => into.push((row.title, row.detail.as_ref().map(|(text, _)| text.to_string()).unwrap_or_default())),
+                        Item::Advanced(more) => flat(&more.items, into),
+                        _ => {}
+                    }
+                }
+            }
+            let mut rows = Vec::new();
+            flat(&view.items(page, window, cx), &mut rows);
+            rows
         })
     })
     .expect("the window is open")
@@ -25,12 +31,12 @@ fn the_row_that_presses_return_after_dictation_says_what_it_is_for(cx: &mut Test
     let config = Config::parse("[voice]\nenabled = true\n").expect("valid config");
     let (_guard, handle, view) = settings_window(cx, Page::Dictation, &config);
     let rows = rows_of(cx, handle, &view, Page::Dictation);
-    let row = rows.iter().find(|(title, _)| *title == "Press Return after the words").unwrap_or_else(|| panic!("no such row in {rows:?}"));
+    let row = rows.iter().find(|(title, _)| *title == "Send with Return").unwrap_or_else(|| panic!("no such row in {rows:?}"));
     assert_eq!(row.1, page_words::SENDS_AT_ONCE, "the row has no line under it");
     // The search says the same line: it reads the table, and the table is kept equal to the page.
     let table = cx.update_window(handle, |_, _, cx| view.update(cx, |view, _| view.searchable_of(Page::Dictation))).expect("the window is open");
     assert!(
-        table.iter().any(|(title, detail, ..)| *title == "Press Return after the words" && detail == page_words::SENDS_AT_ONCE),
+        table.iter().any(|(title, detail, ..)| *title == "Send with Return" && detail == page_words::SENDS_AT_ONCE),
         "{table:?}"
     );
 }
@@ -174,12 +180,12 @@ fn the_card_that_lists_the_agents_has_no_heading_over_it_and_its_note_is_under_i
 #[gpui_kit::test]
 fn a_bare_word_that_was_found_through_its_card_says_the_card(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    // "font" is the card's word: "Size", "Family", "Ligatures" and "Line height" were found by it and say nothing of it
+    // "font" is the card's word: "Ligatures" and "Line height" are found by it and say nothing of it
     // (MENDED to the new fact, his A1163d, rule 8: the row of the weight is `Stroke weight` and stands in `Spacing and weight`, where it says its own).
     // themselves; "Fallback fonts" and "Font preview" say their own.
     let found = cx.update(|cx| view.read(cx).found_rows("font"));
     let card = |title: &str| found.iter().find(|hit| hit.page == Page::Terminal && hit.title == title).map(|hit| hit.card);
-    for bare in ["Family", "Size", "Line height", "Ligatures"] {
+    for bare in ["Line height", "Ligatures"] {
         assert_eq!(card(bare), Some(Some("Terminal font")), "{bare}");
     }
     for named in ["Fallback fonts", "Font preview", "Stroke weight"] {
@@ -195,7 +201,7 @@ fn a_bare_word_that_was_found_through_its_card_says_the_card(cx: &mut TestAppCon
     let boxes = drawn(cx, handle);
     for (at, (page, title)) in listed.iter().enumerate() {
         let said = boxes.has(&format!("settings-result-{at}-card"));
-        let bare = *page == Page::Terminal && ["Family", "Size", "Line height", "Ligatures"].contains(title);
+        let bare = *page == Page::Terminal && ["Line height", "Ligatures"].contains(title);
         assert_eq!(said, bare, "{page:?} {title}: the card is {}said", if said { "" } else { "not " });
         if bare {
             let (line, word) = (boxes.at(&format!("settings-result-{at}")), boxes.at(&format!("settings-result-{at}-card")));

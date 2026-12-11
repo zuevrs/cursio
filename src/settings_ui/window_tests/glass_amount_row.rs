@@ -54,7 +54,7 @@ fn the_readout_says_the_number_the_file_has(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_row_stands_under_the_two_cards_of_the_style_and_not_at_the_top(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
     assert_eq!(at("Glass amount"), at("Interface style") + 1, "the row is the next one after the style's cards");
     assert!(at("Glass amount") > 3, "it is a row of the group `Window style` and not one of the first ones");

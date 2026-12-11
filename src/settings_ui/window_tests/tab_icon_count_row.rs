@@ -48,7 +48,7 @@ fn the_row_stands_in_the_card_of_the_icons_after_the_others_and_says_what_it_cou
     let rows = cx
         .update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
-                view.items(Page::Appearance, window, cx)
+                flat_items(view.items(Page::Appearance, window, cx))
                     .iter()
                     .filter_map(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
                     .collect::<Vec<_>>()

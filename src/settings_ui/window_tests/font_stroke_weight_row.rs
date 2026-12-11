@@ -44,7 +44,7 @@ fn the_three_rows_that_said_it_are_gone_and_the_one_stands_under_the_font_style(
     let boxes = drawn(cx, handle);
     let older: Vec<_> = boxes.0.keys().filter(|name| name.starts_with("font-weight") || name.starts_with("font-thicken") || name.starts_with("font-thin") || name.starts_with("font-force")).collect();
     assert!(older.is_empty(), "no control of the older three keys is on the page: {older:?}");
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Terminal, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Terminal, window, cx)))).expect("the window is open");
     let titles: Vec<&str> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
     for gone in ["Weight", "Thicker text", "Thinner text", "Force bold and italic styles"] {
         assert!(!titles.contains(&gone), "{gone} is not a row of the page any more: {titles:?}");

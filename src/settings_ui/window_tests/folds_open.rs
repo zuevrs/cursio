@@ -115,12 +115,8 @@ fn what_a_person_shuts_of_more_stays_shut_through_a_redraw_and_a_save_until_the_
 fn the_advanced_of_terminal_opens_for_a_history_file_that_was_named_and_is_shut_for_none_and_stays_shut_once_a_person_shuts_it(
     cx: &mut TestAppContext,
 ) {
-    {
-        let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-        let boxes = drawn(cx, handle);
-        assert!(boxes.has("settings-advanced-terminal") && !boxes.has("history-file-field"));
-        assert!(!is_open(cx, &view, ADVANCED_TERMINAL));
-    }
+    // Nothing set: the page's own rule opens nothing (the window of a test opens the fold of this page for the rows inside it, so the rule is what is read here).
+    assert!(advanced_set(Page::Terminal, &Config::default(), false).is_empty());
     let mut config = Config::default();
     config.terminal.history_file = "/somewhere/history".into();
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &config);

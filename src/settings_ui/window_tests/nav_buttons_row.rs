@@ -32,7 +32,7 @@ fn the_switch_is_off_to_begin_with_a_press_turns_it_on_and_the_file_read_back_tu
 #[gpui_kit::test]
 fn the_row_says_what_the_buttons_do_and_the_search_finds_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Appearance, window, cx))).expect("the window is open");
+    let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let row = items
         .iter()
         .filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None })

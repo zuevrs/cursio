@@ -25,7 +25,7 @@ fn the_terminal_page_has_one_row_for_each_key_right_after_option_as_meta_in_plai
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            let items = view.items(Page::Terminal, window, cx);
+            let items = flat_items(view.items(Page::Terminal, window, cx));
             let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             let meta = titles.iter().position(|title| *title == "Option as Meta").expect("the row of Option as Meta is there");

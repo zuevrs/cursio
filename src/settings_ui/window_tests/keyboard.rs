@@ -154,7 +154,8 @@ fn the_key_of_dictation_and_pointing_at_the_screen_are_each_set_on_one_page_with
     config.region.enabled = true;
     config.voice.enabled = true;
     let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &config);
-    let boxes = drawn(cx, handle);
+    // The switch for talking after the frame and the link to the key of dictation stand behind `More`, which a person opens with a press.
+    let boxes = drawn_to(cx, handle, &view, "region-talk");
     // On Shortcuts the key for pointing at the screen and the switch for talking after the frame are set; the key of dictation
     // is not, and a link goes to the page that has it.
     assert!(boxes.has("shortcut-3") && boxes.has("region-talk"), "{:?}", boxes.0.keys().collect::<Vec<_>>());

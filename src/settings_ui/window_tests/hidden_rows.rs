@@ -15,7 +15,7 @@ const THEM: [(Page, &str); 3] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
     // Mended to the NEW fact (build300, items 1 and 3): the menu bar icon and the login item are drawn on Windows now (the tray icon, the `Run` value), so they are not here.
-    (Page::Shortcuts, "Click on the menu bar icon"),
+    (Page::Shortcuts, "Menu bar click"),
 ];
 
 /// The titles of a page as it is drawn (`items`, flattened as the search reads a page) and as the search is given them (`searchable_of`).
@@ -70,7 +70,7 @@ fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_m
     let mac = found_by(&plan, "menu bar");
     // Mended to the NEW fact (b3176): the Mac's row of the icon is `Show app icon`, found by the menu bar as the switch was.
     assert!(mac.contains(&"General: Show app icon".to_string()), "a Mac finds the row by its name: {mac:?}");
-    assert!(mac.contains(&"Keyboard: Click on the menu bar icon".to_string()), "and the row of its click, on the page that is called Keyboard: {mac:?}");
+    assert!(mac.contains(&"Keyboard: Menu bar click".to_string()), "and the row of its click, on the page that is called Keyboard: {mac:?}");
     assert!(found_by(&plan, "secure keyboard").contains(&"Terminal: Secure Keyboard Entry".to_string()));
     assert!(found_by(&plan, "password prompts").contains(&"Terminal: Protect password prompts".to_string()));
     assert!(found_by(&plan, "login item").contains(&"General: Open Cursio at login".to_string()));
@@ -110,5 +110,5 @@ fn the_page_and_the_palette_say_one_thing_about_the_lock_of_the_keyboard() {
         assert!(!mac_only::absent_on(false, page, title), "{title}: a Mac and Linux draw every row");
     }
     assert!(!mac_only::absent_on(true, Page::Terminal, "Visual bell"), "a row that is not in the list is drawn everywhere");
-    assert!(!mac_only::absent_on(true, Page::Appearance, "Click on the menu bar icon"), "the title is held to the page that has it");
+    assert!(!mac_only::absent_on(true, Page::Appearance, "Menu bar click"), "the title is held to the page that has it");
 }

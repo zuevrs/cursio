@@ -5,7 +5,9 @@ use super::*;
 
 #[gpui_kit::test]
 fn the_page_has_one_switch_for_every_gesture(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    // Mended to the new fact (the page in the calm shape): the switch is one of the rows that a person sets once, behind `More`.
+    open_more(cx, handle, &view, "general-more");
     assert!(drawn(cx, handle).has("trackpad-gestures"), "General has no switch for the gestures of the trackpad");
 }
 
@@ -13,12 +15,14 @@ fn the_page_has_one_switch_for_every_gesture(cx: &mut TestAppContext) {
 fn the_switch_is_on_while_the_file_says_nothing_and_a_press_writes_off_and_a_file_that_says_off_has_it_off(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let (picks, _listening) = listen(cx, &view);
-    // The switch is the last row of the page and may stand under the fold: the page is taken down to it first, as a script would scroll.
+    // The switch is the first row behind `More` and may stand under the window's fold: `More` is opened and the page is taken down to it first, as a script would.
+    open_more(cx, handle, &view, "general-more");
     reach(cx, handle, &view, "trackpad-gestures");
     click(cx, handle, "trackpad-gestures");
     assert_eq!(*picks.borrow(), [Pick::TrackpadGestures(false)], "on to begin with, so the press turns it off");
     let off = Config::parse("trackpad_gestures = false\n").expect("a file of the test");
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&off, ThemeChoice::Auto, cx))).expect("the window is open");
+    open_more(cx, handle, &view, "general-more");
     reach(cx, handle, &view, "trackpad-gestures");
     click(cx, handle, "trackpad-gestures");
     assert_eq!(picks.borrow().last(), Some(&Pick::TrackpadGestures(true)), "a file that says off has it off, and the press turns it on");
@@ -36,7 +40,7 @@ fn the_search_finds_the_row_by_what_it_holds(cx: &mut TestAppContext) {
         })
         .expect("the window is open");
         drawn(cx, handle);
-        let found = cx.update(|cx| view.read(cx).results_shown.iter().any(|(page, title, _)| *page == Page::General && *title == "Use trackpad gestures"));
+        let found = cx.update(|cx| view.read(cx).results_shown.iter().any(|(page, title, _)| *page == Page::General && *title == "Trackpad gestures"));
         assert!(found, "{words} does not find the row of the gestures");
     }
 }

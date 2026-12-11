@@ -16,7 +16,7 @@ fn tile_corner(side: f32) -> f32 {
 /// The page taken down to a control, as a script would scroll (a row under the fold of the body is not painted at all), and the controls
 /// it drew.
 fn scrolled_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
-    let first = drawn(cx, handle);
+    let first = drawn_to(cx, handle, view, name);
     let (body, at) = (first.at("settings-body"), first.at(name));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {

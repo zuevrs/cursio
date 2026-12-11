@@ -41,26 +41,6 @@ fn the_option_row_says_which_terminals_it_covers() {
 }
 
 #[test]
-fn a_faded_column_names_the_switch_that_brings_it_back_by_the_titles_of_its_row_and_its_column() {
-    use crate::config::grid::Way;
-    let said = notify_grid::faded_columns_words;
-    assert_eq!(said(false, false), None, "no column is faded, so the page says nothing more than it did");
-    let (banner, badge, both) = (said(true, false).unwrap(), said(false, true).unwrap(), said(true, true).unwrap());
-    assert_eq!(banner, "Turn on Banners above to use the Banner column");
-    assert_eq!(badge, "Turn on Dock badge above to use the Badge column");
-    assert_eq!(both, "Turn on Banners and Dock badge above to use the Banner and Badge columns");
-    // The columns are said by the names that the head of the grid gives them, so a renamed column carries its sentence along.
-    assert!(banner.contains(Way::Banner.title()) && !banner.contains(Way::Badge.title()), "{banner}");
-    assert!(badge.contains(Way::Badge.title()) && !badge.contains(Way::Banner.title()), "{badge}");
-    assert!(both.contains(Way::Banner.title()) && both.contains(Way::Badge.title()), "{both}");
-    // Mark and Sound have no switch above them, and no sentence is about them.
-    for words in [banner, badge, both] {
-        assert!(!words.contains(Way::Mark.title()) && !words.contains(Way::Sound.title()), "{words}");
-        assert!(!words.ends_with('.') && !words.contains('!'), "{words}");
-    }
-}
-
-#[test]
 fn the_border_animation_row_says_what_reduce_motion_does_to_it_and_the_search_finds_it_by_that() {
     let (words, search) = pane_rows::BORDER_ANIMATION;
     for choice in ["Fade", "Glide", "None"] {
