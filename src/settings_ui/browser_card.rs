@@ -438,12 +438,12 @@ impl SettingsView {
             )
         });
         let control = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(buttons);
-        drawn(self.row_told(tr!("Browser"), Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control))
+        calm::calmed(drawn(self.row_told(tr!("Browser"), Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control)))
     }
 
-    /// The card: how the browser stands (`browser_status_item`, the first row, where the buttons that state can use are), when the panel opens, what the address field searches with,
-    /// how far a page is zoomed, what browsers there are, and the reset. They stand on the page under a head of their own and not behind `More` (b3783).
-    pub(super) fn browser_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    /// The browser's rows, in two lists: what stands on the page under a head of its own (how the browser stands, with the buttons that state can use, and when the panel opens), and
+    /// what a person seldom changes and that goes behind `More` (what the address field searches with, how far a page is zoomed, what browsers there are, and the reset).
+    pub(super) fn browser_items(&self, cx: &mut Context<Self>) -> (Vec<Item>, Vec<Item>) {
         let theme = self.theme;
         let browser = &self.browser;
         let panel = self.segments(
@@ -470,36 +470,34 @@ impl SettingsView {
             || "settings-browser-reset".to_string(),
         );
 
-        let mut items = vec![
+        let page = vec![
             Item::Heading(tr!("Browser")),
             Item::About(tr!("Agents use a profile of their own.")),
             self.browser_status_item(cx),
-            self.row(
+            calm::calmed(self.row(
                 tr!("Open browser panel"),
                 tr!("Auto makes a Browser tab when an agent opens a page"),
                 "browser panel auto manual open show agent page web chromium",
                 panel,
-            ),
-            // What the address field searches with, when what is typed is no address (`browser_search_row.rs`).
-            self.browser_search_row(cx),
-            // How far a page is zoomed when it opens (`browser_zoom_row.rs`).
-            self.browser_zoom_row(cx),
+            )),
         ];
+        // What the address field searches with, when what is typed is no address (`browser_search_row.rs`), and how far a page is zoomed when it opens (`browser_zoom_row.rs`).
+        let mut more = vec![calm::calmed(self.browser_search_row(cx)), calm::calmed(self.browser_zoom_row(cx))];
         if self.browsers_are_listed() {
-            items.push(self.row_told(
+            more.push(calm::calmed(self.row_told(
                 tr!("Browsers found"),
                 Some((SharedString::from(tr!(FOUND_ABOUT)), theme.text_dim)),
                 "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
                 found,
-            ));
+            )));
         }
-        items.push(self.row_told(
+        more.push(calm::calmed(self.row_told(
             tr!("Browser profile"),
             Some((SharedString::from(reset_text), self.browser_colour(reset_tone))),
             "browser reset profile cookies logins sign out clear forget cache stop",
             reset,
-        ));
-        items
+        )));
+        (page, more)
     }
 
     /// The section, for tests: the panel, the browsers, the reset, and how the browser stands with the buttons of it.

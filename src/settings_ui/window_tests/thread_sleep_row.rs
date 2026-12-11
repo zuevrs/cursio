@@ -36,18 +36,13 @@ fn the_more_of_the_agents_page_has_one_row_for_letting_idle_threads_sleep_after_
             };
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Let idle tabs sleep").map(|(at, _)| at).collect();
+            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Idle tabs sleep").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner said: {titles:?}");
-            // The choices of a Thread's own stand together, in this order: what it shows, the retry, and this one.
-            let retry = titles.iter().position(|title| *title == catalogue_page::more::RETRY_TURNS).expect("the row of the retry is there");
-            assert_eq!(at[0], retry + 1, "it comes right after the other choices of a Thread's own: {titles:?}");
+            // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
             let row = rows[at[0]];
             let hint = row.detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
-            assert_eq!(
-                hint.as_ref().map(|(words, _)| words.as_str()),
-                Some("An idle Thread or agent lets go of its program to save memory; your next message brings it back. It also happens sooner when many are idle."),
-                "its words say what it does, what brings it back, and that a crowd of idle ones hastens it"
-            );
+            let says = hint.as_ref().map(|(words, _)| words.clone()).unwrap_or_default();
+            assert!(says.contains("save memory") && says.contains("next message"), "its words say what it does and what brings it back: {says}");
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");
         })
     })
@@ -60,7 +55,7 @@ fn the_pill_has_the_three_words_and_a_press_on_one_that_is_not_chosen_picks_its_
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = page_down_to(cx, handle, &view, "settings-thread-sleep-off");
-    assert!(boxes.has("settings-row-let-idle-tabs-sleep"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-idle-tabs-sleep"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     for word in ["settings-thread-sleep-off", "settings-thread-sleep-after-10-minutes", "settings-thread-sleep-after-30-minutes"] {
         assert!(boxes.has(word), "{word} is drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }

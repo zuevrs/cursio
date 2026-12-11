@@ -1,4 +1,4 @@
-//! `Show what is left` (the row of the Subscriptions page, `limits_left`, b2780): one switch that every bar of a plan follows. The row stands after the cards of the plans and before the Used
+//! `Show what's left` (the row of the Subscriptions page, `limits_left`, b2780): one switch that every bar of a plan follows. The row stands after the cards of the plans and before the Used
 //! block, a press on it picks the key (the other way when the file says on), and with it on the plans' cards say what is left: the line of `describe` carries the figures as the bars say them.
 //! The windows are GPUI's test platform: what an agent tells is the stand-in of `limits::told_in_test`, the answer of the switch is the thread's own, and nothing is written.
 
@@ -44,7 +44,7 @@ fn with_the_key_on_the_press_picks_off_and_the_row_is_found_by_its_words(cx: &mu
     assert_eq!(*picked.borrow(), [Pick::LimitsLeft(false)], "on in the file: a press turns it off");
     for words in ["what is left", "remaining"] {
         let hits = super::agent_list::found(cx, handle, &view, words);
-        assert!(hits.iter().any(|hit| hit.contains("Show what is left")), "`{words}` finds the row: {hits:?}");
+        assert!(hits.iter().any(|hit| hit.contains("Show what's left")), "`{words}` finds the row: {hits:?}");
     }
 }
 
@@ -68,7 +68,7 @@ fn with_the_switch_on_the_cards_of_the_plans_say_what_is_left_and_off_what_is_us
 
 #[gpui_kit::test]
 fn the_sentence_of_the_row_says_what_it_does_and_its_title_is_in_no_other_row(cx: &mut TestAppContext) {
-    assert_eq!(subscriptions_page::SHOW_LEFT, "Show what is left");
+    assert_eq!(subscriptions_page::SHOW_LEFT, "Show what's left");
     assert!(subscriptions_page::SHOW_LEFT_ABOUT.contains("left") && subscriptions_page::SHOW_LEFT_ABOUT.contains("used"), "{}", subscriptions_page::SHOW_LEFT_ABOUT);
     let (_guard, _handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     let searchable = cx.update(|cx| view.read(cx).searchable_of(Page::Subscriptions));

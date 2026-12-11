@@ -27,11 +27,12 @@ fn names_of(boxes: &Drawn) -> Vec<&String> {
 fn a_unified_cursor_agent_that_is_here_and_has_not_been_asked_has_a_card_with_the_sign_and_not_the_line_that_names_its_screen(cx: &mut TestAppContext) {
     let _own = crate::testkit::limits::own_usage::present_in_test(&[VendorId::Cursor]);
     {
-        // The program that is here and cannot be asked (the older one, or one not known yet) keeps the line that names its screen's command, and has nothing to press.
+        // The program that is here and cannot be asked (the older one, or one not known yet) is named in the one line of the agents that say it on their own screens (the calm Accounts page has no card for
+        // each of them), and has nothing to press.
         let (_guard, handle, _view) = settings_window(cx, Page::Subscriptions, &Config::default());
         let boxes = drawn(cx, handle);
-        assert!(boxes.has("card-subscriptions-cursor-agent-own"), "the line that names the command of its screen: {:?}", names_of(&boxes));
-        assert!(!boxes.has("card-subscriptions-cursor-agent-refresh"), "and no sign: {:?}", names_of(&boxes));
+        assert!(boxes.has("settings-row-other-agents"), "the line that names the agents that say it on their own screens: {:?}", names_of(&boxes));
+        assert!(!boxes.has("card-subscriptions-cursor-agent") && !boxes.has("card-subscriptions-cursor-agent-refresh"), "and no card and no sign: {:?}", names_of(&boxes));
     }
     let _here = crate::testkit::limits::cursor_present_in_test();
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
@@ -39,7 +40,7 @@ fn a_unified_cursor_agent_that_is_here_and_has_not_been_asked_has_a_card_with_th
     assert!(boxes.has("card-subscriptions-cursor-agent"), "the unified program is here and has said nothing: its card is on the page: {:?}", names_of(&boxes));
     assert!(boxes.has("card-subscriptions-cursor-agent-refresh"), "with the sign that asks it: {:?}", names_of(&boxes));
     assert!(boxes.has("card-subscriptions-cursor-agent-unasked"), "and the line that says what the sign does: {:?}", names_of(&boxes));
-    assert!(!boxes.has("card-subscriptions-cursor-agent-own"), "the line that names its screen is not drawn beside it: {:?}", names_of(&boxes));
+    assert!(!boxes.has("settings-row-other-agents"), "the line of the agents that say it on their own screens does not name it beside its card: {:?}", names_of(&boxes));
     assert!(!boxes.has("card-subscriptions-cursor-agent-0"), "nothing was said, so no block of a window: {:?}", names_of(&boxes));
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Subscriptions));
     assert_eq!(rows.iter().filter(|row| row.0 == "Cursor Agent").count(), 1, "one card, found once by the search: {rows:?}");

@@ -14,13 +14,15 @@ const OLDER: &[(&str, &str)] = &[
     ("Density", "Compact layout"),
     ("Pane style", "Compact layout"),
     ("Bar when the list is away", "Tab list"),
-    ("Show thinking", "What a Thread shows"),
-    ("Calls in a Thread", "What a Thread shows"),
-    ("Hide calls", "What a Thread shows"),
+    ("Show thinking", "Thread detail"),
+    ("Calls in a Thread", "Thread detail"),
+    ("Hide calls", "Thread detail"),
     ("Window log", "Logs"),
     ("New scheme", "Scheme editor"),
-    ("Tell it where it is", "Tell it where it is, in the note"),
-    ("Tell the agent where it runs", "Tell a Thread\u{2019}s agent where it runs"),
+    // Mended to the new fact: the lines of the note are drawn only while the note is on, so a person who types the old title of one comes to the switch that holds them all.
+    ("Tell it where it is", "Start note"),
+    ("Tell the agent where it runs", "Thread briefing"),
+    ("Tell a Thread\u{2019}s agent where it runs", "Thread briefing"),
 ];
 
 /// The title of a hit (`page/title`) without its page.

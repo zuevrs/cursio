@@ -48,15 +48,15 @@ fn the_agents_that_are_asked_and_not_read_are_antigravity_and_cursor_agent_and_t
 }
 
 #[test]
-fn the_page_stands_between_the_rail_and_the_integrations_and_has_a_row_in_the_list() {
+fn the_plans_have_no_row_in_the_list_because_the_accounts_page_has_them_with_the_accounts() {
     assert_eq!(
         (Page::Subscriptions.title(), Page::Subscriptions.name()),
         // Mended to the new fact (fix417, his A852, rule 8): the title is Usage and limits; the name that scripts open it by is the same. The group `Agents` that the page also had is gone with the groups.
         ("Usage and limits", "subscriptions".to_string())
     );
-    let at = |page: Page| Page::ALL.iter().position(|known| *known == page).expect("a page of the list");
-    assert!(at(Page::Rail) < at(Page::Subscriptions) && at(Page::Subscriptions) < at(Page::Tools), "after the Rail and before the Integrations' first page");
-    assert!(Page::Subscriptions.listed(), "it is a page with a row, not a sheet like Customize");
+    // Mended to the new fact (the calm Accounts page, rule 8): the plans and the accounts are ONE page, so the plans have no row of their own, as the sheet of Customize has none.
+    assert!(!Page::Subscriptions.listed() && Page::Accounts.listed(), "the plans are drawn on the page of the accounts");
+    assert!(!Page::listed_pages().contains(&Page::Subscriptions));
 }
 
 #[test]

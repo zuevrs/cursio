@@ -73,7 +73,7 @@ fn the_reference_has_a_row_of_its_own_for_the_key_with_its_default_and_the_words
     for sentence in said {
         assert!(row.contains(&format!("`{sentence}`")), "the row does not say `{sentence}`: {row}");
     }
-    for word in ["Return", "ten minutes", "plain words", "brought to the front", "this Mac", "Press Return for me when I update an agent", "no update line"] {
+    for word in ["Return", "ten minutes", "plain words", "brought to the front", "this Mac", "Run update lines", "no update line"] {
         assert!(row.contains(word), "the row does not say {word}: {row}");
     }
 }

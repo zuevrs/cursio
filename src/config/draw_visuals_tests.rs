@@ -47,7 +47,7 @@ fn the_pick_of_draw_visuals_writes_one_key_at_the_top_whatever_the_file_has() {
 fn the_reference_tells_draw_visuals() {
     let start = "| `draw_visuals` |";
     let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for draw_visuals");
-    for word in ["`false`", "`visual`", "no network", "no files", "no clipboard", "no cookies", "640 points", "256 KB", "stops answering", "Claude Code and Codex", "`client_prompt`", "Draw visuals in replies"] {
+    for word in ["`false`", "`visual`", "no network", "no files", "no clipboard", "no cookies", "640 points", "256 KB", "stops answering", "Claude Code and Codex", "`client_prompt`", "Draw visuals"] {
         assert!(row.contains(word), "the row of draw_visuals does not say {word}: {row}");
     }
 }

@@ -1,4 +1,6 @@
 //! The Accounts page (b2756, F19): every account of each agent in the order the rotation tries them, with a bar for each window it was told and a way to sign in to it again or out of it.
+//! It is also the page of the plans since the calm Settings: under the card of an agent's plan (`subscriptions_page::plan_cards`) stands the card of its accounts, and what follows is the
+//! three settings of the plans and what the agents used (`plan_foot`), so that one agent is one place and nothing is said on two pages.
 //!
 //! The page is a LOOK at what is there. The accounts, the switch that moves to the next one at a limit and the rotation itself are the Agents page's and the engine's
 //! (`catalogue_page::account_row`, `accounts::rotate_on_limit_with_error_in`); nothing is moved, picked or kept here. What the page adds is the one place where the accounts of an agent stand side by side:
@@ -240,21 +242,47 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The items of the Accounts page: a card for each agent that has an account, or what to do where none has.
+    /// The items of the Accounts page, which is the one page of the agents' plans and accounts (the page of the plans has no row in the list of its own since): for each agent the card of its
+    /// plan (what is used, when it resets) where it has one, and the card of its accounts under it where it has some; then what follows the plans (`plan_foot`: the three settings and what was used).
     pub(super) fn accounts_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let Some(read) = &self.accounts_page.read else {
-            return vec![Item::About(tr!(READING))];
-        };
-        if read.is_empty() {
-            return vec![Item::About(tr!(NONE_YET))];
+        let mut items = Vec::new();
+        if Self::plan_names().is_empty() {
+            items.push(Item::About(tr!(subscriptions_page::NOTHING_TOLD)));
         }
-        read.iter().map(|agent| Item::Card { label: agent.product.name(), words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() }).collect()
+        let mut accounts: Vec<&Agent> = self.accounts_page.read.iter().flatten().collect();
+        for (name, card) in self.plan_cards() {
+            items.push(card);
+            if let Some(at) = accounts.iter().position(|agent| agent.product.name() == name) {
+                let agent = accounts.remove(at);
+                items.push(Item::Card { label: agent.product.name(), words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() });
+            }
+        }
+        for agent in accounts {
+            items.push(Item::Card { label: agent.product.name(), words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() });
+        }
+        match &self.accounts_page.read {
+            None => items.push(Item::About(tr!(READING))),
+            Some(read) if read.is_empty() => items.push(Item::About(tr!(NONE_YET))),
+            Some(_) => {}
+        }
+        items.extend(self.plan_foot(cx));
+        items
     }
 
-    /// What a search looks through on this page, which must be what `searchable(items)` makes of the page's items: the card of each agent that has an account, and nothing while none was read
-    /// or none is there (the lines that say so are not looked through).
+    /// What a search looks through on this page, which must be what `searchable(items)` makes of the page's items: the card of each agent's plan and of its accounts in the order they are drawn,
+    /// the three settings and the Used card (the lines that say nothing was read or none is there are not looked through).
     pub(super) fn accounts_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        self.accounts_page.read.iter().flatten().map(|agent| (agent.product.name(), String::new(), ACCOUNT_WORDS, None)).collect()
+        let mut found = Vec::new();
+        let mut accounts: Vec<&'static str> = self.accounts_page.read.iter().flatten().map(|agent| agent.product.name()).collect();
+        for name in Self::plan_names() {
+            found.push((name, String::new(), subscriptions_page::PLAN_WORDS, None));
+            if let Some(at) = accounts.iter().position(|known| *known == name) {
+                found.push((accounts.remove(at), String::new(), ACCOUNT_WORDS, None));
+            }
+        }
+        found.extend(accounts.into_iter().map(|name| (name, String::new(), ACCOUNT_WORDS, None)));
+        found.extend(self.plan_foot_searchable());
+        found
     }
 
     /// What the page says, for scripts and tests (`describe`): each account in the order listed, with its place, how it stands and the windows it was told.

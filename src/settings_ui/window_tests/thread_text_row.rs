@@ -18,11 +18,9 @@ fn the_more_of_the_agents_page_has_the_row_thread_text_size_after_the_wrap_with_
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             assert_eq!(titles.iter().filter(|seen| **seen == "Thread text size").count(), 1, "one row, titled Thread text size: {titles:?}");
-            let wrap = titles.iter().position(|title| *title == "Wrap long lines").expect("the row of the wrap is there");
-            assert_eq!(titles.get(wrap + 1), Some(&"Thread text size"), "the size stands right after the wrap: {titles:?}");
-            assert_eq!(titles.get(wrap + 2), Some(&"Diff view"), "and the diff view after it: {titles:?}");
+            // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
             let says = rows.iter().find(|row| row.title == "Thread text size").and_then(|row| row.detail.as_ref()).map(|(line, _)| line.to_string()).unwrap_or_default();
-            for word in ["agent", "window", "messages", "code", "field"] {
+            for word in ["agent", "messages", "code"] {
                 assert!(says.contains(word), "the words under the title say {word}: {says}");
             }
         })

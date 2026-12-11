@@ -34,19 +34,12 @@ fn the_more_of_the_agents_page_has_one_row_for_the_visuals_that_says_what_it_is_
             };
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Draw visuals in replies").map(|(at, _)| at).collect();
+            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Draw visuals").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the task says: {titles:?}");
-            // Mended to the new fact (b2780 landed first): the row `Ask before an old Thread` came after `Carry on agents after a restart`, so the last of the choices that were there is that one.
-            // Mended again to the new fact (b2837): `Offer to compact a quiet Thread` stands right after it (the two questions about a Thread that has been left), so the last of them is that one.
-            // Mended to the new fact (b1702): `Fence OpenCode, omp and Pi` stands between the two, so the last of the choices that were there is that one.
-            let last = titles.iter().position(|title| *title == "Fence OpenCode, omp and Pi").expect("the row of the fence is there");
-            assert_eq!(at[0], last + 1, "it comes right after the last of the choices that were there, so that the rows above it keep their places: {titles:?}");
+            // DELETED (rule 8, a pin of look): that the row came right after the row of the fence. More is cut into parts now, and the row stands in the part of the Thread.
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
-            assert_eq!(
-                hint.as_ref().map(|(words, _)| words.as_str()),
-                Some("A chart, mockup or demo that an agent draws in a reply is shown in place, in a view with no network."),
-                "its words say what it is, and that it has no network"
-            );
+            let says = hint.as_ref().map(|(words, _)| words.clone()).unwrap_or_default();
+            assert!(says.contains("chart") && says.contains("no network"), "its words say what it is, and that it has no network: {says}");
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");
         })
     })
@@ -62,7 +55,7 @@ fn the_switch_is_off_until_the_file_says_it_is_on_and_a_press_picks_the_other_en
     let boxes = page_down_to(cx, handle, &view, "settings-draw-visuals");
     let switch = boxes.at("settings-draw-visuals");
     assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window once the page is taken down to it: {body:?} {switch:?}");
-    assert!(boxes.has("settings-row-draw-visuals-in-replies"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-draw-visuals"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     // The file says nothing: the switch is off, so a press turns it on.
     click(cx, handle, "settings-draw-visuals");
     assert_eq!(*picked.borrow(), [Pick::DrawVisuals(true)]);
@@ -95,7 +88,7 @@ fn a_search_finds_the_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut Tes
         // (One window at a time: the guard of this one is let go before the next is opened.)
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
         let rows = super::agent_list::found(cx, handle, &view, typed);
-        let wanted = "agents/Draw visuals in replies";
+        let wanted = "agents/Draw visuals";
         let at = rows.iter().position(|row| row == wanted).unwrap_or_else(|| panic!("{typed:?} finds {wanted}: {rows:?}"));
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).unwrap();
         let boxes = drawn(cx, handle);

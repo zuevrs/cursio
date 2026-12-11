@@ -65,8 +65,10 @@ fn keys_of(change: &Change) -> Vec<String> {
 fn what_each_page_holds(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(Page, Held)> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
+            // The page of the plans has no row in the list since its cards and rows are the Accounts page's (mended to the new fact): the same rows are not on two pages of the settings.
             Page::ALL
                 .into_iter()
+                .filter(|page| *page != Page::Subscriptions)
                 .map(|page| {
                     BUILT.with(|built| built.borrow_mut().clear());
                     let items = view.items(page, window, cx);
@@ -176,7 +178,7 @@ const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
     ),
     (
         Page::Terminal,
-        "Carry on agents after a restart",
+        "Resume agents",
         "link-carry-on-agents",
         Page::Agents,
         "what is done with agents when Cursio opens again is the Agents page's; the Terminal keeps only what a pane's history does",

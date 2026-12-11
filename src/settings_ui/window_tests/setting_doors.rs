@@ -38,7 +38,7 @@ const HEADER: &str = "# The rows of the settings pages that the palette opens Se
 /// MENDED to the new fact (the Quick Terminal, rule 8): the panel's switch lists the seven rows under it, so the way with everything on has `[quick_terminal]` turned on too.
 pub(super) fn everything_on() -> Config {
     Config::parse(
-        "[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[quick_terminal]\nenabled = true\n\n[[machine]]\nname = \"box\"\nhost = \"box.example\"\n",
+        "tell_agents = true\n\n[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[quick_terminal]\nenabled = true\n\n[[machine]]\nname = \"box\"\nhost = \"box.example\"\n",
     )
     .expect("a config with everything on")
 }

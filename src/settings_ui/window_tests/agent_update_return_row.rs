@@ -23,7 +23,7 @@ fn the_switch_is_a_row_of_the_more_of_the_agents_page_is_off_from_the_start_and_
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-agent-update-return");
     assert!(boxes.has("settings-agent-update-return"), "the switch is named for a script: {:?}", boxes.0.keys().filter(|name| name.contains("update")).collect::<Vec<_>>());
-    assert!(boxes.has("settings-row-press-return-for-me-when-i-update-an-agent"), "and so is its row");
+    assert!(boxes.has("settings-row-run-update-lines"), "and so is its row");
     click(cx, handle, "settings-agent-update-return");
     assert_eq!(*picked.borrow(), [Pick::AgentUpdateReturn(true)], "off until it is turned on, so the first press says true");
     let on = Config { agent_update_return: Some(true), ..Config::default() };
@@ -53,11 +53,11 @@ fn the_switch_is_not_dimmed_where_the_look_is_off_because_an_agents_update_is_no
 fn the_row_says_in_one_sentence_what_update_types_and_where_the_switch_adds_return_and_a_search_finds_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (said, words) = detail(cx, &view, more::AGENT_RETURN_TITLE);
-    assert_eq!(more::AGENT_RETURN_TITLE, "Press Return for me when I update an agent");
+    assert_eq!(more::AGENT_RETURN_TITLE, "Run update lines");
     assert_eq!(said, more::AGENT_RETURN_DETAIL);
-    // One sentence in the window's words: no full stop, no `!`, no emoji, the line is typed (the default) and Return is pressed only on this switch.
-    assert!(!said.contains('!') && !said.ends_with('.') && said.is_ascii(), "{said}");
-    assert!(said.contains("on, Cursio also presses Return there, in that tab only"), "{said}");
+    // One sentence in the window's words: no `!`, no emoji, the line is typed (the default) and Return is pressed only on this switch. DELETED (rule 8, a pin of look): that it has no full stop, as the calm rows' lines have one.
+    assert!(!said.contains('!') && said.is_ascii(), "{said}");
+    assert!(said.contains("presses Return") && said.contains("in that tab only"), "{said}");
     for typed in ["return", "enter", "update", "agent", "tab", "automatic", "type"] {
         assert!(words.split_whitespace().any(|word| word == typed), "the row is found by `{typed}`: {words}");
     }

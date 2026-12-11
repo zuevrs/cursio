@@ -1,11 +1,11 @@
-//! The row after `Pin the to-dos at the top` in the More of the Agents page, which says whether a Thread shows the card of the windows that the agent looks at: `Show the windows the agent looks at` (key
+//! The row in the part of the Thread in the More of the Agents page, which says whether a Thread shows the card of the windows that the agent looks at: `Show the windows the agent looks at` (key
 //! `computer_card`). A switch that is on until the file says it is off; it says in a line where the card stands and what off does, picks its own pick on a press, and opens the fold when the file turns
 //! it off. That the search finds it is the lock-step test of `searchable_of`; what a Thread draws is `chat_ui/window_tests/computer_card.rs`. Nothing is started and nothing is written.
 
 use super::*;
 
 #[gpui_kit::test]
-fn the_more_of_the_agents_page_has_the_row_of_the_windows_after_the_two_pin_rows_with_words_that_say_what_off_does(cx: &mut TestAppContext) {
+fn the_more_of_the_agents_page_has_the_row_of_the_windows_with_words_that_say_what_it_is(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -15,11 +15,11 @@ fn the_more_of_the_agents_page_has_the_row_of_the_windows_after_the_two_pin_rows
             };
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            let todos = titles.iter().position(|title| *title == "Pin the to-dos at the top").expect("the row of the to-dos is there");
-            assert_eq!(titles.get(todos + 1), Some(&"Show the windows the agent looks at"), "the windows stand right after the to-dos: {titles:?}");
-            let says = rows.iter().find(|row| row.title == "Show the windows the agent looks at").and_then(|row| row.detail.as_ref()).map(|(line, _)| line.to_string()).unwrap_or_default();
-            // MENDED to the new fact: the sentence no longer says what Off does, the switch shows it.
-            for word in ["card", "window", "Thread"] {
+            // DELETED (rule 8, a pin of look): that the row stood right after the two pin rows. More is cut into parts now, and the row stands in the part of the Thread.
+            assert_eq!(titles.iter().filter(|title| **title == "Computer windows").count(), 1, "one row, titled Computer windows: {titles:?}");
+            let says = rows.iter().find(|row| row.title == "Computer windows").and_then(|row| row.detail.as_ref()).map(|(line, _)| line.to_string()).unwrap_or_default();
+            // MENDED to the new fact: the sentence no longer says what Off does, the switch shows it. DELETED (rule 8, a pin of a word): that it says Thread, which the shorter sentence leaves out.
+            for word in ["card", "window"] {
                 assert!(says.contains(word), "the words under the title say {word}: {says}");
             }
         })
@@ -33,7 +33,7 @@ fn the_switch_is_on_until_the_file_says_it_is_off_and_a_press_picks_the_other_en
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-computer-card");
-    assert!(boxes.has("settings-row-show-the-windows-the-agent-looks-at"), "the row's title is named for the scripts: {:?}", boxes.0.keys().filter(|key| key.contains("windows")).collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-computer-windows"), "the row's title is named for the scripts: {:?}", boxes.0.keys().filter(|key| key.contains("windows")).collect::<Vec<_>>());
     // The file says nothing: it is on, so a press turns it off.
     click(cx, handle, "settings-computer-card");
     assert_eq!(*picked.borrow(), [Pick::ComputerCard(false)]);

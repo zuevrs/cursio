@@ -1,5 +1,5 @@
-//! `Show limits in the tab list` (the second row of the Usage and limits page, `limits_in_list`, b2837): one switch for the line of limits at the foot of the tab list. The row stands under
-//! `Show what is left`, in the same card, before the Used block; a press on it picks the key the other way from what the file says; the page's search finds it by what it is about; and the key is
+//! `Limits under tabs` (the second row of the Usage and limits page, `limits_in_list`, b2837): one switch for the line of limits at the foot of the tab list. The row stands under
+//! `Show what's left`, in the same card, before the Used block; a press on it picks the key the other way from what the file says; the page's search finds it by what it is about; and the key is
 //! on until the file says off. The windows are GPUI's test platform: what an agent tells is the stand-in of `limits::told_in_test`, the answer of the switch is the thread's own, nothing is written.
 
 use super::agent_list::{found, scrolled_to};

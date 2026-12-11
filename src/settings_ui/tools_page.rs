@@ -22,8 +22,10 @@ pub(super) const LEVELS_WORDS: &str = "mcp tools panes browser screen look read 
 
 /// The fold that holds the rest of the page: its name to the scripts is `settings-advanced-tools`, its stop of the Tab key `tools-fold`.
 pub(super) const ADVANCED_TOOLS: &str = "tools";
-const MORE: &str = tr_const!("More");
-const MORE_ABOUT: &str = tr_const!("Pointing at the screen, Claude Code\u{2019}s limits");
+/// The parts of `More`: what is about the browser, what is about pointing at the screen, and the two lines that are about what an agent is told or shows.
+const BROWSER_PART: &str = tr_const!("Browser");
+const SCREEN_PART: &str = tr_const!("Screen");
+const AGENTS_PART: &str = tr_const!("Agents");
 
 /// The size of the mark that every row of the list starts with. Its corner is the one rule of every mark, `Form::of_side`.
 pub(super) const MARK: f32 = 28.0;
@@ -32,6 +34,7 @@ pub(super) const MARK: f32 = 28.0;
 const LEVEL_RING: f32 = 18.0;
 
 /// The words under the pointer row, which says where the key for pointing at the screen is set.
+const POINT_AT: &str = tr_const!("Point at the screen");
 const POINTER_ABOUT: &str = tr_const!("Its key, and talking after the frame, are set on the Shortcuts page");
 const TRY_WORDS: &str = "point screen frame picture region screenshot show agent button";
 
@@ -365,9 +368,8 @@ enum Dot {
 }
 
 impl SettingsView {
-    /// The items of the Tools page: the sentence, the three levels, who has the tools, the browser's card, and the rest behind `More`. The browser's rows were behind `More`, with its status
-    /// row on the page only where something was left to do; they are one card under a head of their own now (b3783), so the status row, which is the first of them, is where the
-    /// rest of the browser is.
+    /// The items of the Tools page: the sentence, the three levels, who has the tools, the browser's status and when its panel opens, and the rest behind `More`: the browser's other rows, pointing at the screen,
+    /// Claude Code's limits and what a Thread tells its agent.
     pub(super) fn tool_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![
             Item::About(tr!(WHAT_IT_IS)),
@@ -378,41 +380,45 @@ impl SettingsView {
                 body: self.tools_list(cx).into_any_element(),
             },
         ];
-        items.extend(self.browser_items(cx));
-        items.push(self.tools_fold(self.tools_more(cx), cx));
+        let (browser, browser_more) = self.browser_items(cx);
+        items.extend(browser);
+        let more = self.tools_more(browser_more, cx);
+        items.push(self.calm_more_stop(calm::MoreFold { id: ADVANCED_TOOLS }, "tools-fold", more, cx));
         items
     }
 
-    /// What `More` holds: the pointer to the key for pointing at the screen and the button to try it, Claude Code's limits, and the switch that says where the agent runs.
-    fn tools_more(&self, cx: &mut Context<Self>) -> Vec<Item> {
+    /// What `More` holds, in three parts: the browser's other rows (`browser`), the key for pointing at the screen and the button to try it, and Claude Code's limits with the switch that says where the agent runs.
+    fn tools_more(&self, browser: Vec<Item>, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
-        let mut items = vec![
-            // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
-            self.pointer(shortcut_name(Shortcut::Region), tr!(POINTER_ABOUT), "link-point-at-the-screen", tr!("Open Shortcuts"), Page::Shortcuts, cx),
-            self.row(
-                tr!("Try it now"),
-                "",
-                TRY_WORDS,
-                named(
-                    widgets::button("region-now", tr!("Point at the screen"), Kind::Secondary, theme)
-                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PointAtScreen))),
-                    || "region-now".to_string(),
-                ),
+        let mut items = vec![calm::part_title(tr!(BROWSER_PART), &theme)];
+        items.extend(browser);
+        items.push(calm::part_title(tr!(SCREEN_PART), &theme));
+        // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
+        items.push(calm::calmed(self.pointer(tr!(POINT_AT), tr!(POINTER_ABOUT), "link-point-at-the-screen", tr!("Open Shortcuts"), Page::Shortcuts, cx)));
+        items.push(calm::calmed(self.row(
+            tr!("Try it now"),
+            "",
+            TRY_WORDS,
+            named(
+                widgets::button("region-now", tr!("Point at the screen"), Kind::Secondary, theme)
+                    .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::PointAtScreen))),
+                || "region-now".to_string(),
             ),
-        ];
-        items.push(self.row_told(
-            tr!("Show Claude Code's limits"),
+        )));
+        items.push(calm::part_title(tr!(AGENTS_PART), &theme));
+        items.push(calm::calmed(self.row_told(
+            tr!(CLAUDE_LIMITS),
             Some(match &self.limits_said {
                 Some(problem) => (SharedString::from(problem.clone()), theme.danger),
                 None => (SharedString::from(tr!(LIMITS_ABOUT)), theme.text_dim),
             }),
             LIMITS_WORDS,
             self.limits_switch(cx),
-        ));
+        )));
         // The last row of `More`: it is a seldom wanted switch, and a row here leaves the page at rest, and the numbers of its cards, as they were.
-        items.push(self.row_told(
+        items.push(self.calm_says(
             tr!(CLIENT_PROMPT),
-            Some((SharedString::from(client_prompt_about()), theme.text_dim)),
+            Some(SharedString::from(client_prompt_about())),
             CLIENT_PROMPT_WORDS,
             self.switch("client-prompt", self.config.client_prompt.is_on(), Pick::ClientPrompt, cx),
         ));
@@ -427,7 +433,7 @@ impl SettingsView {
             Some(problem) => problem.clone(),
             None => tr!(LIMITS_ABOUT).to_string(),
         };
-        // The browser's card stands on the page itself, so its rows are in no fold (b3783).
+        // The browser's status and its panel stand on the page; the rest of its rows are behind `More`.
         let mut rows = vec![
             (tr!(LEVELS_LABEL), String::new(), LEVELS_WORDS, None),
             (page_words::AGENTS_WITH_THE_TOOLS, String::new(), agents_words(), None),
@@ -438,70 +444,27 @@ impl SettingsView {
                 "browser panel auto manual open show agent page web chromium",
                 None,
             ),
-            self.browser_search_searchable(None),
-            self.browser_zoom_searchable(None),
+            self.browser_search_searchable(inside),
+            self.browser_zoom_searchable(inside),
         ];
         if self.browsers_are_listed() {
             rows.push((
                 tr!("Browsers found"),
                 browser_card::FOUND_ABOUT.to_string(),
                 "browser browsers found chrome chromium brave edge arc vivaldi detected installed",
-                None,
+                inside,
             ));
         }
         rows.push((
             tr!("Browser profile"),
             self.browser_reset_line().0,
             "browser reset profile cookies logins sign out clear forget cache stop",
-            None,
+            inside,
         ));
         rows.push((tr!("Try it now"), String::new(), TRY_WORDS, inside));
-        rows.push((tr!("Show Claude Code's limits"), limits_detail, LIMITS_WORDS, inside));
+        rows.push((tr!(CLAUDE_LIMITS), limits_detail, LIMITS_WORDS, inside));
         rows.push((tr!(CLIENT_PROMPT), client_prompt_about(), CLIENT_PROMPT_WORDS, inside));
         rows
-    }
-
-    /// The fold that holds the rest of the page. It is the line that `advanced` is, with a title of its own, and a stop of the Tab key:
-    /// Enter and Space open it and shut it, and the keyboard stays on it.
-    fn tools_fold(&self, items: Vec<Item>, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
-        let open = self.expanded_advanced.contains(ADVANCED_TOOLS);
-        let line = div()
-            .id(SharedString::from(format!("settings-advanced-{ADVANCED_TOOLS}")))
-            .w_full()
-            .flex_none()
-            .min_h(px(crate::scale::row_height(crate::scale::Row::Setting)))
-            .px(px(controls::MD))
-            .py(px(crate::scale::row_pad(crate::scale::Row::Setting)))
-            .flex()
-            .items_center()
-            .gap(px(controls::XL))
-            .cursor_pointer()
-            .eased_hover_press_tone(&theme, Tone::Card)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                flip_advanced(&mut this.expanded_advanced, ADVANCED_TOOLS);
-                cx.notify();
-            }))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(
-                        div()
-                            .text_size(px(controls::SETTING_TITLE))
-                            .line_height(px(TITLE_LINE))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child(tr!(MORE)),
-                    )
-                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(MORE_ABOUT))),
-            )
-            .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim));
-        let header = named(self.row_stop(line, "tools-fold", cx), move || format!("settings-advanced-{ADVANCED_TOOLS}"));
-        Item::Advanced(Advanced { id: ADVANCED_TOOLS, open, header: header.into_any_element(), items })
     }
 
     /// The three levels: three rows, each a choice, each saying what an agent can do and when you would want that. The one that is
@@ -986,32 +949,19 @@ impl SettingsView {
     }
 }
 
-/// What the switch of Claude Code's limits says under its title, and the words that find it.
+/// What the switch of Claude Code's limits is called, what it says under its title, and the words that find it.
+const CLAUDE_LIMITS: &str = tr_const!("Claude Code limits");
 const LIMITS_ABOUT: &str = tr_const!("Shows the 5-hour and weekly limits. Off puts your own status line back");
 const LIMITS_WORDS: &str = "claude code limits usage 5 hour weekly week status line statusline show";
 
 /// The switch of `client_prompt` (b1544): its title, what is under the title, and the words that find it. It says plainly what is sent: each agent is told where
 /// it runs, and which of Cursio's tools it has, when a Thread begins (`client_prompt_about`).
-const CLIENT_PROMPT: &str = tr_const!("Tell a Thread\u{2019}s agent where it runs");
-// The old title (`Tell the agent where it runs`) is among the words, so that a person who knew the row by it still finds it.
-const CLIENT_PROMPT_WORDS: &str = "tell the agent where it runs system prompt paragraph client prompt";
+const CLIENT_PROMPT: &str = tr_const!("Thread briefing");
+// The old titles (`Tell the agent where it runs`, `Tell a Thread\u{2019}s agent where it runs`) are among the words, so that a person who knew the row by one still finds it.
+const CLIENT_PROMPT_WORDS: &str = "tell the agent where it runs tell a thread's agent where it runs briefing system prompt paragraph client prompt";
 
-/// What is under the switch of `client_prompt`: which agents are told how, on the surface that the switch keeps, which is the Thread. It is read from the table of how
-/// each agent is reached there (`vendors::delivery`, `ThreadWay`), so that a card which takes the briefing as its system prompt, or stops taking it, changes the line and
-/// no name is typed here. The agents of a Thread that are not told in the system prompt are told in a note with their first message.
+/// What is under the switch of `client_prompt`: every agent of a Thread is told where it runs and which of Cursio's tools it has when the Thread begins, in its system prompt where its card
+/// takes one (`vendors::delivery`) and in a note with its first message where not; the one line says what is sent and leaves the way to the cards.
 pub(super) fn client_prompt_about() -> String {
-    let carriers: Vec<&str> = VendorId::ALL.into_iter().map(VendorId::spec).filter(|card| card.delivery.takes_the_field()).map(|card| card.display_name).collect();
-    client_prompt_about_of(&carriers)
-}
-
-/// The line for the agents that the table names (`carriers`, by their names) as the ones whose Thread takes the briefing in its system prompt; with none, every agent is
-/// told in the note.
-pub(super) fn client_prompt_about_of(carriers: &[&str]) -> String {
-    if carriers.is_empty() {
-        return tr!("When a Thread begins, each agent is told that it is in Cursio and which of its tools it has, in a note with its first message").to_string();
-    }
-    tr_f!(
-        "When a Thread begins, each agent is told that it is in Cursio and which of its tools it has: in its system prompt for {names}, in a note with its first message for every other agent",
-        names = crate::firstrun::and_list(carriers)
-    )
+    tr!("Tells each agent in a Thread that it is in Cursio and which tools it has").to_string()
 }

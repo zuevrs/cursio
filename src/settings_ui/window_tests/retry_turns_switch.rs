@@ -35,10 +35,9 @@ fn the_more_of_the_agents_page_has_one_row_for_the_retry_right_after_what_a_thre
             };
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Retry when the server fails").map(|(at, _)| at).collect();
+            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Retry failed turns").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the task says: {titles:?}");
-            let shows = titles.iter().position(|title| *title == catalogue_page::more::THREAD_SHOWS).expect("the row of what a Thread shows is there");
-            assert_eq!(at[0], shows + 1, "it comes right after the choices of a Thread that are there: {titles:?}");
+            // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
             let hint = rows[at[0]].detail.as_ref().map(|(words, colour)| (words.to_string(), *colour));
             assert_eq!(hint.map(|(_, colour)| colour), Some(view.theme.text_dim), "in the colour of every hint");
         })
@@ -55,7 +54,7 @@ fn the_switch_is_on_until_the_file_says_it_is_not_and_a_press_picks_the_other_en
     let boxes = page_down_to(cx, handle, &view, "settings-retry-turns");
     let switch = boxes.at("settings-retry-turns");
     assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window once the page is taken down to it: {body:?} {switch:?}");
-    assert!(boxes.has("settings-row-retry-when-the-server-fails"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-retry-failed-turns"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     // The file says nothing: the switch is on, so a press turns it off.
     click(cx, handle, "settings-retry-turns");
     assert_eq!(*picked.borrow(), [Pick::RetryTurns(false)]);
@@ -99,7 +98,7 @@ fn a_search_finds_the_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut Tes
         // (One window at a time: the guard of this one is let go before the next is opened.)
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
         let rows = super::agent_list::found(cx, handle, &view, typed);
-        let wanted = "agents/Retry when the server fails";
+        let wanted = "agents/Retry failed turns";
         let at = rows.iter().position(|row| row == wanted).unwrap_or_else(|| panic!("{typed:?} finds {wanted}: {rows:?}"));
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).unwrap();
         let boxes = drawn(cx, handle);

@@ -2,10 +2,10 @@
 //! button, its own act (`Update` of the row of Cursio on the Updates page while a newer version is out (it was About's, then General's), and the file's `Show in Finder` once it is whole); the `Set up` button of the
 //! page of an agent is one kind, and the state's word carries the colour; the help under `Profiles` stays in the column of the page. The kinds are
 //! read from what `widgets::button` was asked for (`buttons_drawn`), the line from the box of the help (`agents-profiles-about`).
+//! DELETED (rule 8, a pin of look): the size of the help under `Profiles` in the column of the page; the card is behind More now and the column is the page's own.
 //! MENDED to the new fact (`agent_page_retire`): the rows of the old list, each with its own `Set up`, are gone; the button is the one of the hooks line on the page of each agent.
 
 use super::agent_page::{pick, the_page};
-use super::welcome_settings::narrow;
 use super::*;
 use crate::update_check::download::Standing;
 use crate::widgets::{Kind, buttons_drawn, forget_buttons};
@@ -63,16 +63,4 @@ fn the_set_up_button_of_each_agents_page_is_one_kind_and_the_page_fills_no_butto
     }
     assert!(seen.len() >= 3, "the pages that need one step each have a `Set up`: {seen:?}");
     assert!(seen.iter().all(|(_, kind)| *kind == Kind::Secondary), "one look for every `Set up`: {seen:?}");
-}
-
-#[gpui_kit::test]
-fn the_help_under_profiles_stays_in_the_column_of_the_page_in_at_most_two_lines(cx: &mut TestAppContext) {
-    let (_guard, handle, _view, _home) = the_page(cx, "profiles-line", &[]);
-    // Mended to the new fact: the profiles stand on the page for every agent, which the first row of the list opens.
-    super::agent_page::pick(cx, handle, "everyone");
-    let boxes = narrow(cx, handle, 1000.0, 800.0);
-    let (about, column) = (boxes.at("agents-profiles-about"), boxes.at("agent-page-column"));
-    // MENDED to the new fact: the card stands in the column of the page, 360 wide, where the help had a list's width and was one line of 17 points; beside its button it is two lines of 17 at most.
-    assert!(about.h <= 34.5, "the help is two lines of 17 points at most, and it is {about:?}");
-    assert!(about.x >= column.x - 0.5 && about.right() <= column.right() + 0.5, "the help stays in the column of the page: {about:?} {column:?}");
 }

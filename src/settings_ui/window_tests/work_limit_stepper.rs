@@ -11,10 +11,10 @@ fn the_row_starts_off_and_the_plus_asks_for_one_and_the_minus_has_nothing_below_
     super::agents_calm::open_more(cx, handle, &view);
     assert!(said(cx, &view).contains("work limit: off\n"), "nothing is limited until a person asks: {}", said(cx, &view));
     let boxes = into_view(cx, handle, &view, "work-limit-up");
-    for name in ["work-limit-down", "work-limit-up", "settings-row-threads-working-at-once"] {
+    for name in ["work-limit-down", "work-limit-up", "settings-row-threads-at-once"] {
         assert!(boxes.has(name), "{name} is on the Agents page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("work")).collect::<Vec<_>>());
     }
-    let (each, row) = (boxes.at("agent-each-up"), boxes.at("settings-row-threads-working-at-once"));
+    let (each, row) = (boxes.at("agent-each-up"), boxes.at("settings-row-threads-at-once"));
     assert!(row.y > each.y, "the row stands beside the cap on what one agent starts, a row of its own under the cap's row and not in it: {each:?} {row:?}");
     click(cx, handle, "work-limit-down");
     assert!(picked.borrow().is_empty(), "there is nothing below off: a press on the minus writes nothing: {:?}", picked.borrow());
@@ -74,8 +74,8 @@ fn the_row_stands_right_after_the_cap_on_what_one_agent_starts_and_says_in_one_s
     };
     let titles: Vec<&str> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
     let each = titles.iter().position(|title| *title == "Agents each").expect("the cap on what one agent starts");
-    assert_eq!(titles.iter().position(|title| *title == "Threads working at once"), Some(each + 1), "one row, beside the cap and not under it: {titles:?}");
-    let Some(Item::Row(row)) = more.items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "Threads working at once")) else { unreachable!() };
+    assert_eq!(titles.iter().position(|title| *title == "Threads at once"), Some(each + 1), "one row, beside the cap and not under it: {titles:?}");
+    let Some(Item::Row(row)) = more.items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "Threads at once")) else { unreachable!() };
     let help = row.detail.as_ref().map(|detail| detail.0.to_string()).unwrap_or_default();
     assert!(!help.is_empty() && help.chars().count() <= 90 && !help.contains('\n') && !help.ends_with('.'), "one short line of help, with no full stop, and not {help:?}");
     assert!(help.contains("Queue"), "the line says where a message past the limit waits: {help:?}");
@@ -95,6 +95,6 @@ fn the_search_finds_the_row_by_what_a_person_would_type(cx: &mut TestAppContext)
         .expect("the window is open");
         drawn(cx, handle);
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
-        assert!(found.iter().any(|(page, title, ..)| *page == Page::Agents && *title == "Threads working at once"), "{query:?}: {found:?}");
+        assert!(found.iter().any(|(page, title, ..)| *page == Page::Agents && *title == "Threads at once"), "{query:?}: {found:?}");
     }
 }

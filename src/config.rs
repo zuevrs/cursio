@@ -3902,7 +3902,7 @@ pub enum HideCalls {
 }
 
 impl HideCalls {
-    /// The word that the file has for it (`hide_calls = "worked"`); the tests read it back, and no row writes it since the one choice `What a Thread shows` took its place.
+    /// The word that the file has for it (`hide_calls = "worked"`); the tests read it back, and no row writes it since the one choice `Thread detail` took its place.
     #[cfg(test)]
     pub fn word(self) -> &'static str {
         match self {
@@ -5137,11 +5137,11 @@ pub struct Config {
     pub thinking_summaries: bool,
     /// Whether the empty Thread has a quiet line of tips under its field (b3395): one tip of Cursio at a time, in the faintest ink, changing by itself, with a cross that sends it
     /// away. On unless the file says `false`. A Thread that has said something, one that waits for its agent and one that has a state over it never have it, whatever this says.
-    /// Settings, Agents, More has the switch `Show tips in a new Thread`, and the cross of the line writes this key off.
+    /// Settings, Agents, More has the switch `Show tips`, and the cross of the line writes this key off.
     pub show_tips: bool,
     /// Whether the Thread has its status bar (b3559): the chain that says where it works (`folder > branch`, with the dot of the pull request) and the chips of where the work will run (this folder or
     /// a new worktree, this Mac or a Computer), in the foot line under the field, in an empty Thread and in one that has begun. On unless the file says `false`; off leaves the rest of the foot line
-    /// as it is. Settings, Agents, More has the switch `Show the status bar in a Thread`.
+    /// as it is. Settings, Agents, More has the switch `Status bar`.
     pub show_status_bar: bool,
     /// What the plus of the bar, the New Tab key, the first button of the window with no tab open and the first tab of a window with nothing
     /// saved open: `thread` (a new tab is the page of tiles that makes it a Thread of the agent chosen on it, or a Terminal; a split of a Thread opens the page too) or `terminal`
@@ -5149,7 +5149,7 @@ pub struct Config {
     pub new_tab: Option<NewTabOpens>,
     /// Whether a Thread started where no project is (the home folder, or no folder) works in a folder of its own, made for it under the `scratch` folder of the data folder
     /// (`thread_scratch.rs`): the line `Turn into project` in the tab's menu makes it a project, and a Thread that is closed having said nothing takes its empty folder with it. Not said,
-    /// on in a person's own window and off in a window that a script drives and in a unit test. Read it through `scratch_threads`. Settings, Agents, More has the switch `Folder for a Thread with no project`.
+    /// on in a person's own window and off in a window that a script drives and in a unit test. Read it through `scratch_threads`. Settings, Agents, More has the switch `Scratch folder`.
     pub scratch_threads: Option<bool>,
     /// Whether the files of a project are kept as a checkpoint at the start and at the end of every turn of an agent in a pane
     /// (`cursio checkpoint`), so that what a turn did can be seen apart from what the person did, and taken back. Not said, a chat
@@ -5384,7 +5384,7 @@ pub struct Config {
     /// and a profile that cannot be started from here (its agent is not installed) is told, and the agent that a new Thread would take starts
     /// (`workspace::agent_switch::default_profile_start`).
     pub default_profile: Option<String>,
-    /// Whether every bar of a plan's limits says how much is LEFT (`58% left`, the bar as full as what is left) and not how much is used (b2780; the row `Show what is left` of Settings,
+    /// Whether every bar of a plan's limits says how much is LEFT (`58% left`, the bar as full as what is left) and not how much is used (b2780; the row `Show what's left` of Settings,
     /// Subscriptions). Off: the bars say what is used, as they always did. The windows that are told, when they reset and the levels that colour a bar go by what is used either way.
     pub limits_left: bool,
     /// Whether a window of a plan that is 80 per cent used is said once in the Thread of its agent, before the limit is hit (b2780; the row `Warn when a limit is near` of Settings,
@@ -5400,7 +5400,7 @@ pub struct Config {
     /// Whether Archive on a row of the Sessions panel asks first, the same press again putting the session away (the row `Ask before archiving a session` of Settings, General). Off
     /// unless the file says on: archiving says so afterwards, with an Undo.
     pub ask_before_archive: bool,
-    /// Whether the foot of the tab list holds one quiet line of limits for each agent whose plan Cursio reads and that has told how much of it is used (b2837; the row `Show limits in the tab list`
+    /// Whether the foot of the tab list holds one quiet line of limits for each agent whose plan Cursio reads and that has told how much of it is used (b2837; the row `Limits under tabs`
     /// of Settings, Usage and limits): the agent's mark, a thin meter and the two windows that press most, as the line under the field of a Thread has them. Nothing stands there for an agent that
     /// has told nothing. On unless the file says off.
     pub limits_in_list: bool,
@@ -5457,7 +5457,7 @@ pub struct Config {
     /// Off unless the person turns it on: it is a message that nobody typed. A flat key, as `agents_may_focus` is, because the page that holds
     /// its switch tells of limits (`[notifications] limit_reset`) and this does not need banners.
     pub limit_go_on: bool,
-    /// Whether OpenCode, omp and Pi, which have no fence of their own, are started inside one on a Mac (b1702; the row `Fence OpenCode, omp and Pi` of Settings, Agents, under More): the
+    /// Whether OpenCode, omp and Pi, which have no fence of their own, are started inside one on a Mac (b1702; the row `Fence agents` of Settings, Agents, under More): the
     /// program and everything it starts can write only in the project, the git folder of its Worktree, its own folders and the temporary folders, and cannot read `~/.ssh` and the
     /// other folders of keys; the network is not touched (`fence.rs`). Off unless the person turns it on, and read by the computer that starts the agent: a Computer that is not a Mac never
     /// fences. A flat key, as `agents_may_focus` is, because `agents` is the list `[[agents]]` of the person's own agents, which a table `[agents]` cannot also be.
@@ -6308,7 +6308,7 @@ impl Config {
         }
     }
 
-    /// The word of the one choice `What a Thread shows of the work` that reads as the file stands (his A1163d). A `thread_calls` of `quiet`, `no-thinking` or `answers` is that word; else the older keys are
+    /// The word of the one choice `Thread detail` that reads as the file stands (his A1163d). A `thread_calls` of `quiet`, `no-thinking` or `answers` is that word; else the older keys are
     /// read as ever and the nearest word is the one: `answers` for `hide_calls = "answers"`, `quiet` for the calls that are left out in part or in all, `no-thinking` for thoughts that are off while the calls are
     /// grouped, and the way the calls are set otherwise. A file that says more than one word has can say (every call and no thinking) shows the way of the calls, and what it says still holds until the
     /// choice is pressed, which writes the one word and takes the older keys out.
@@ -7092,7 +7092,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether a Thread that you start where no project is (the home folder, or no folder) works in a folder of its own, made for it under the scratch folder of Cursio's
 # data folder, so that nothing it writes lands in your home folder. true (the default in a window of your own) or false. The line "Turn into project" in the menu of
 # the tab makes that folder a project; a Thread that you close having said nothing takes its empty folder with it. A window that a script drives has it off. Settings, Agents, More has
-# the switch Folder for a Thread with no project.
+# the switch Scratch folder.
 # scratch_threads = true
 
 # "title" or "with_model": what a row of a Thread says in the list of the vertical tabs and in the Sessions panel. "title" is its name alone, one
@@ -7151,12 +7151,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # only in the folder of the start (or the git project that holds it), the git folder of its Worktree, their own folders and the temporary
 # folders, and cannot read ~/.ssh, ~/.aws, ~/.gnupg or the keychains. The network stays open, so a push over ssh and a tool that keeps
 # its cache in your home folder can fail. A start is as much as its words ask for, fenced or not. Off: they start as they always did
-# (Settings, Agents, More, "Fence OpenCode, omp and Pi"). Each computer reads its own file, and one that is not a Mac never fences.
+# (Settings, Agents, More, "Fence agents"). Each computer reads its own file, and one that is not a Mac never fences.
 # fence_agents = false
 
 # Whether every bar of a plan's limits says how much is left (58% left, the bar as full as what is left) and not how much is
 # used. The windows, when they reset and the colour of a bar do not change. Off: the bars say what is used (Settings,
-# Subscriptions, "Show what is left").
+# Subscriptions, "Show what's left").
 # limits_left = false
 
 # Whether the Thread of an agent says once, in a plain line, that a window of its plan (the 5 hours, the week or the month) is 80
@@ -7177,12 +7177,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # ask_before_archive = false
 # Whether the foot of the tab list says, in one quiet line for each agent whose plan Cursio reads (Claude Code and Codex), how much
 # of the plan is used: a small meter and the two windows that press most. An agent that has told nothing has no line. Off: the foot
-# is the funnel and the buttons alone (Settings, Usage and limits, "Show limits in the tab list").
+# is the funnel and the buttons alone (Settings, Usage and limits, "Limits under tabs").
 # limits_in_list = true
 
 # Whether a Thread that has been quiet for a while and holds a large part of what its agent can read offers to compact it: one card
 # over the field with Compact and Not now, once each time the Thread goes quiet. Nothing is sent until you press Compact. Off: the
-# Thread never offers (Settings, Agents, More, "Offer to compact a quiet Thread").
+# Thread never offers (Settings, Agents, More, "Offer to compact").
 # offer_compact = true
 
 # The profile that New Thread starts (Settings, Agents, Profiles, "New Thread starts with"): the name of a [[profile]] below, and

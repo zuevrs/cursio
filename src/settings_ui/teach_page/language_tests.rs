@@ -3,8 +3,8 @@
 //! scheme with the files of looks behind it): a counted noun is asked for in the form its count takes (and a number that the code said in words is a digit in Russian, which
 //! its noun agrees with), a sentence with a name in it is one sentence of the table with the name put in, a text kept in a `const` is found by its English text where it is
 //! asked for, and what scripts, the config and the probes know a thing by does not follow the language. With Russian forced the tests read the real `i18n/ru.tsv`, so the rows
-//! they name are the ones that are in it (`{words} agent`, `{words} level`, the sentence of the two caps, `The file of the look {name} is already gone.`, `Off while remote
-//! control is off` and the card of the font of the Terminal).
+//! they name are the ones that are in it (`{words} agent`, `{words} level`, the sentence of the two caps, `The file of the look {name} is already gone.`, the name of the master's row
+//! and the card of the font of the Terminal).
 //!
 //! The two lints at the end are the group's: no name that a machine reads is put behind the language, and every text that a `const` of these files keeps as a key is asked
 //! for through `tr!` wherever the files read it.
@@ -42,14 +42,13 @@ fn a_sentence_with_a_name_in_it_is_one_sentence_of_the_table_and_the_name_is_put
 
 #[test]
 fn a_text_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for() {
-    assert_eq!(SHUT_BY_MASTER, "Off while remote control is off");
-    assert_eq!(focus_words_under(false, true), "Off while remote control is off", "English asks no table");
-    assert_eq!(caps_words_under(false, true, 1, 1), "Off while remote control is off");
+    // Mended to the new fact (rule 8): a row that hangs on a switch is no longer said as `Off while remote control is off`, it is not drawn (`calm::hang_on`), so the words of the
+    // master's row are what is asked for in the table here.
+    assert_eq!(remote_control_words(false), "No agent can start helpers, bring a tab forward or use Cursio's tools");
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    assert_eq!(focus_words_under(false, true), "Выключено, пока выключено удалённое управление");
-    assert_eq!(caps_words_under(false, true, 1, 1), "Выключено, пока выключено удалённое управление");
-    assert_eq!(SHUT_BY_MASTER, "Off while remote control is off", "the const is the key and does not move");
+    assert_eq!(remote_control_words(false), "Ни один агент не может запускать помощников, выводить вкладку вперёд или получать инструменты Cursio");
+    assert_eq!(REMOTE_CONTROL, "Agents control Cursio", "the const is the key and does not move");
 }
 
 #[test]

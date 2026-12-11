@@ -19,36 +19,40 @@ use crate::library_skills;
 pub(super) const SKILL: &str = "cursio";
 /// Title of the switch that toggles `tell_agents` without touching the skill: the second half of what teaching does, named for what
 /// it is and not a second name for the whole.
-const TELL_AGENTS: &str = tr_const!("Note at the start of a session");
+pub(super) const TELL_AGENTS: &str = tr_const!("Start note");
 /// What the row of that switch says under its title, and what the page's search lists it with. The note is said by the hook of an agent
 /// when a session STARTS (`hooks::session_start_note_reply`: a start, a resume or a cleared context), so a session that goes on is not
 /// told again: the last sentence says which sessions a change reaches (Rex: "Changes apply to new agent sessions").
-pub(super) const TELL_AGENTS_ABOUT: &str =
-    tr_const!("Tells the agent where it is and what it can do. The skill stays when this is off. Changes apply to new sessions");
-/// The line that the row of the note adds to its words while the note is off (`fix405`): the switches of its five lines are shut until the note is
-/// on, and this is where a person reads what to do. It is said once, here, and not on each of the five.
-const TURN_ON_FOR_LINES: &str = tr_const!("Turn this on to choose which lines the note says.");
-
-/// What the row of the note says under its title: what the note is, and while it is off the one line above. The row and the search's table say it
-/// with this one function, so that they are kept equal.
-pub(super) fn tell_agents_words(note_on: bool) -> String {
-    if note_on { tr!(TELL_AGENTS_ABOUT).to_string() } else { format!("{}. {}", tr!(TELL_AGENTS_ABOUT), tr!(TURN_ON_FOR_LINES)) }
+pub(super) const TELL_AGENTS_ABOUT: &str = tr_const!("Tells an agent where it is and what it can do. Applies to new sessions.");
+/// What the row of the note says under its title. The five lines of the note are not drawn while it is off (`calm::hang_on`), so the row has one sentence for both.
+pub(super) fn tell_agents_words() -> String {
+    tr!(TELL_AGENTS_ABOUT).to_string()
 }
 /// Title of the switch that asks agents to name their own tab (`agents_name_tabs`, `build105`).
-pub(super) const NAME_TABS: &str = tr_const!("Agents name their tabs");
+pub(super) const NAME_TABS: &str = tr_const!("Agents name tabs");
 /// What a search finds that switch by.
 pub(super) const NAME_TABS_WORDS: &str = "name names naming tab tabs title label rename agents cursio name agents_name_tabs";
 /// Title of the master switch of remote control (`remote_control`, `build105`, t6), and what a search finds it by.
-pub(super) const REMOTE_CONTROL: &str = tr_const!("Let agents control Cursio");
+pub(super) const REMOTE_CONTROL: &str = tr_const!("Agents control Cursio");
 // `Thread` has its capital on purpose (r138): the search lower-cases the keywords (`settings_search::lower`), so a person who types `thread` finds the
 // switch that covers a Thread's tools, and the words test keeps a lower-case `thread` out of the window, so no `words-allow` marker is spent on it.
 pub(super) const REMOTE_CONTROL_WORDS: &str =
     "remote control master switch agents programs allow shut off cap limit focus start tools Thread remote_control";
-/// What the two switches that the master shuts say under their title while it is off; the control at the right of the row says `Off`.
-pub(super) const SHUT_BY_MASTER: &str = tr_const!("Off while remote control is off");
-/// What a search finds the two switches that the master shuts by.
-const START_AGENTS_WORDS: &str = "teach orchestration subagents workers spawn start agents allow cap limit off on";
-const BRING_FRONT_WORDS: &str = "teach tab tabs focus front go note move allow agents bring may_focus";
+/// The row of the switch that lets agents start helpers, and what a search finds it by, and the row of the one that lets them bring a tab forward.
+pub(super) const START_AGENTS: &str = tr_const!("Helpers");
+pub(super) const START_AGENTS_WORDS: &str = "teach orchestration subagents workers spawn start agents allow cap limit off on";
+pub(super) const BRING_FRONT: &str = tr_const!("Bring tab forward");
+pub(super) const BRING_FRONT_WORDS: &str = "teach tab tabs focus front go note move allow agents bring may_focus";
+/// The two caps on agents that start agents: the rows of the stepper of the levels down and of the agents each, and what a search finds them by.
+pub(super) const LEVELS_DOWN: &str = tr_const!("Levels down");
+pub(super) const LEVELS_DOWN_ABOUT: &str = tr_const!("One is an agent and the agents it started");
+pub(super) const LEVELS_DOWN_WORDS: &str = "teach orchestration depth levels nested grandchildren cap limit";
+pub(super) const AGENTS_EACH: &str = tr_const!("Agents each");
+pub(super) const AGENTS_EACH_ABOUT: &str = tr_const!("How many an agent may have at work at once; finished ones are not counted");
+pub(super) const AGENTS_EACH_WORDS: &str = "teach orchestration children each at once cap limit";
+/// The titles of the two parts of the fold More that this file fills: what hangs on the helpers, and the lines of the note.
+const HELPERS_PART: &str = tr_const!("Helpers");
+const NOTE_PART: &str = tr_const!("Note lines");
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
 const EACH: (u32, u32) = (1, 12);
@@ -59,8 +63,9 @@ const WORKING: (u32, u32) = (1, 16);
 pub(super) const WORK_LIMIT_WORDS: &str = "teach threads working work at once limit most concurrent concurrency parallel queue wait max working";
 
 /// The title of the row of the limit on how many Threads work at once, which is no part of the cap on what one agent starts (`Agents each`).
+pub(super) const WORK_LIMIT: &str = tr_const!("Threads at once");
 pub(super) fn work_limit_title() -> &'static str {
-    tr!("Threads working at once")
+    tr!(WORK_LIMIT)
 }
 
 /// What that row says under its title.
@@ -184,23 +189,13 @@ pub(super) fn caps_words(enabled: bool, levels: u32, each: u32) -> String {
     tr_f!("Each agent may have up to {agents} at work, {level} down", agents = agents, level = level)
 }
 
-/// What the row of the master switch says of it, with the switch on and off.
+/// What the row of the master switch says of it, with the switch on and off. While it is off the rows that hang on it (`Helpers`, `Bring tab forward`) are not drawn.
 pub(super) fn remote_control_words(on: bool) -> &'static str {
     if on {
-        tr!("On: the settings below stand as you set them.")
+        tr!("Agents may start helpers, bring a tab forward and use Cursio's tools in a Thread")
     } else {
-        tr!("Off: no agent can start agents, bring a tab to the front, or be given Cursio's tools in a Thread, whatever the settings below say.")
+        tr!("No agent can start helpers, bring a tab forward or use Cursio's tools")
     }
-}
-
-/// The words under `Agents may start agents`: its own, or that the master has shut it (`remote` is the master).
-pub(super) fn caps_words_under(remote: bool, enabled: bool, levels: u32, each: u32) -> String {
-    if remote { caps_words(enabled, levels, each) } else { tr!(SHUT_BY_MASTER).to_string() }
-}
-
-/// The words under `Let agents bring a tab to the front`: its own, or that the master has shut it.
-pub(super) fn focus_words_under(remote: bool, on: bool) -> &'static str {
-    if remote { focus_words(on) } else { tr!(SHUT_BY_MASTER) }
 }
 
 /// What the row of the switch for naming tabs says of it: what agents are asked, with the switch on and off. A name that a person typed is
@@ -226,31 +221,31 @@ pub(super) struct TellLineWords {
 pub(super) fn tell_line_words(line: Line) -> TellLineWords {
     match line {
         Line::Where => TellLineWords {
-            title: tr!("Tell it where it is, in the note"),
+            title: tr!("Where it is"),
             about: tr!("That it is in a Cursio pane, with other agents in the tab"),
             probe: "tell-where",
             search: "tell agents note line where pane tab location tell_where",
         },
         Line::Act => TellLineWords {
-            title: tr!("Tell it how to act"),
+            title: tr!("How to act"),
             about: tr!("When it may start other agents, and the commands for it"),
             probe: "tell-act",
             search: "tell agents note line act how start message worker helper worktree commands tell_act",
         },
         Line::Plugins => TellLineWords {
-            title: tr!("Tell it about plugins"),
+            title: tr!("About plugins"),
             about: tr!("How to write a Cursio plugin"),
             probe: "tell-plugins",
             search: "tell agents note line plugins plugin rust guide tell_plugins",
         },
         Line::Pictures => TellLineWords {
-            title: tr!("Tell it about pictures"),
+            title: tr!("About pictures"),
             about: tr!("That a question it asks can show a picture"),
             probe: "tell-pictures",
             search: "tell agents note line pictures picture image question card tell_pictures",
         },
         Line::Sender => TellLineWords {
-            title: tr!("Tell it who is writing"),
+            title: tr!("Who is writing"),
             about: tr!("That text from another agent is not your word"),
             probe: "tell-sender",
             search: "tell agents note line sender another agent text permission mark tell_sender",
@@ -260,21 +255,9 @@ pub(super) fn tell_line_words(line: Line) -> TellLineWords {
     }
 }
 
-/// The words under the row of a line: what it tells, and while the note is off that it is said when the note is on (the row and the search's
-/// table say it with this one function, so that they are kept equal).
-pub(super) fn tell_line_about(line: Line, note_on: bool) -> String {
-    let words = tell_line_words(line);
-    if note_on { words.about.to_string() } else { tr_f!("{}. Said when the note is on", words.about) }
-}
-
-/// The switch of a line while the note is off (`fix405`): the library's own switch as it is drawn where it cannot be turned (the login item's is
-/// one), in the box that the open one has and under the name that it has, so that a script finds it where it was. It shows the key as the file has
-/// it, takes no Tab stop, and the library keeps it inert and keeps a press from the row. It is no `Switched`, so the row has no press of its own.
-fn shut_switch(probe: &'static str, on: bool) -> impl IntoElement + 'static {
-    named(
-        controls::hit_box(probe, SWITCH).child(Switch::new(SharedString::from(format!("{probe}-switch"))).checked(on).disabled(true)),
-        move || probe.to_string(),
-    )
+/// The words under the row of a line: what it tells. The lines are drawn only while the note is on (`calm::hang_on`).
+pub(super) fn tell_line_about(line: Line) -> &'static str {
+    tell_line_words(line).about
 }
 
 /// What a press on the switch of a line picks: its own key and nothing else.
@@ -299,45 +282,86 @@ pub(super) fn focus_words(on: bool) -> &'static str {
 }
 
 impl SettingsView {
-    /// The rows of the Agents page for this, in two lists. The first is the rows of the card of the page for every agent (`everyone`), what holds for all of them and is changed now and then: the
-    /// switch of the note that an agent is told at the start of a session, whether agents name their tabs, whether they may control Cursio and, under that master, whether they may start agents and
-    /// bring a tab to the front, and where a helper opens and when its tab closes. The second is the rows that stand behind the fold, More: the five lines of that note, each its own switch, and the
-    /// three caps on agents that start agents and on the Threads that work at once. Each row has its control.
+    /// The rows of the Agents page for this, in two lists. The first is the rows of the group of the page for every agent (`everyone`), what holds for all of them and is changed now and then: the
+    /// switch of the note that an agent is told at the start of a session, whether agents name their tabs, whether they may control Cursio and, under that master, whether they may start helpers.
+    /// The second is the parts of the fold More that are about this: the helpers (where one opens and when its tab closes, how many an agent may start, the Threads that work at once, bringing a tab
+    /// forward) and the five lines of the note. A row that hangs on a switch is drawn only while the switch is on (`calm::hang_on`): no row is dimmed.
     pub(super) fn teach_rows(&self, cx: &mut Context<Self>) -> (Vec<Item>, Vec<Item>) {
         let theme = self.theme;
         let orchestration = &self.config.orchestration;
         let (enabled, levels, each) = (orchestration.enabled, orchestration.max_depth, orchestration.max_children);
-        let on = self.switch("agents-may-start", enabled, Pick::AgentsMayStartAgents, cx);
-        let may_focus = self.config.agents_may_focus;
-        let focus_switch = self.switch("agents-may-focus", may_focus, Pick::AgentsMayFocus, cx);
         let remote = self.config.remote_control;
-        let remote_switch = self.switch("remote-control", remote, Pick::RemoteControl, cx);
-        // While the master is off the two switches that it shuts say `Off` and are not pressed: a press would write a key that nothing reads
-        // while it is off (`Config::settled`), and a switch that goes back by itself is a riddle. The master's own press gives them back.
-        let shut = || div().flex_none().text_size(px(13.0)).text_color(theme.text_dim).child(tr!("Off"));
-        let tell_switch = self.switch("tell-agents", self.config.tell_agents, Pick::TellAgents, cx);
+        let note_on = self.config.tell_agents;
         let name_tabs = self.config.agents_name_tabs;
-        let name_tabs_switch = self.switch("agents-name-tabs", name_tabs, Pick::AgentsNameTabs, cx);
-        let levels_stepper = self.stepper_walk(
-            "agent-levels",
-            levels.to_string(),
-            Some(Pick::AgentLevels(levels)),
-            (levels > LEVELS.0).then(|| Pick::AgentLevels(levels - 1)),
-            (levels < LEVELS.1).then(|| Pick::AgentLevels(levels + 1)),
-            Some(number_drag::Walk::new(f64::from(levels), number_drag::Step::whole(1.0), (f64::from(LEVELS.0), f64::from(LEVELS.1)), |count| Pick::AgentLevels(count as u32))),
-            cx,
-        );
-        let each_stepper = self.stepper_walk(
-            "agent-each",
-            each.to_string(),
-            Some(Pick::AgentsEach(each)),
-            (each > EACH.0).then(|| Pick::AgentsEach(each - 1)),
-            (each < EACH.1).then(|| Pick::AgentsEach(each + 1)),
-            Some(number_drag::Walk::new(f64::from(each), number_drag::Step::whole(1.0), (f64::from(EACH.0), f64::from(EACH.1)), |count| Pick::AgentsEach(count as u32))),
-            cx,
-        );
-        // The most Threads that work at once on this computer (`max_working_threads`): off until a person sets a number. It is the count of every Thread of this
-        // computer, a row of its own beside the cap on what one agent starts, and it is not shut by the master switch of the agents that start agents.
+        let told = |words: &'static str| Some(SharedString::from(words));
+        let mut card = vec![
+            self.calm_says(tr!(TELL_AGENTS), Some(SharedString::from(tell_agents_words())), "tell agents hint session start cursio", self.switch("tell-agents", note_on, Pick::TellAgents, cx)),
+            self.calm_says(tr!(NAME_TABS), told(name_tabs_words(name_tabs)), NAME_TABS_WORDS, self.switch("agents-name-tabs", name_tabs, Pick::AgentsNameTabs, cx)),
+            self.calm_says(tr!(REMOTE_CONTROL), told(remote_control_words(remote)), REMOTE_CONTROL_WORDS, self.switch("remote-control", remote, Pick::RemoteControl, cx)),
+        ];
+        // Under the master: whether agents may start helpers. Where the master is off the row is not there (and with it what hangs on the row, in More).
+        card.extend(calm::hang_on(remote, || {
+            vec![self.calm_says(
+                tr!(START_AGENTS),
+                Some(SharedString::from(caps_words(enabled, levels, each))),
+                START_AGENTS_WORDS,
+                self.switch("agents-may-start", enabled, Pick::AgentsMayStartAgents, cx),
+            )]
+        }));
+        let mut more: Vec<Item> = Vec::new();
+        // The helpers: bringing a tab forward hangs on the master; where a helper opens, when its tab closes and the two caps hang on the switch of the helpers. The count of the Threads that work at once is
+        // the count of every Thread of this computer, a row of its own that no switch shuts.
+        let mut helpers: Vec<Item> = calm::hang_on(remote, || {
+            let may_focus = self.config.agents_may_focus;
+            vec![self.calm_says(tr!(BRING_FRONT), Some(SharedString::from(focus_words(may_focus))), BRING_FRONT_WORDS, self.switch("agents-may-focus", may_focus, Pick::AgentsMayFocus, cx))]
+        });
+        helpers.extend(calm::hang_on(remote && enabled, || {
+            let helpers_open = orchestration.helpers_open;
+            let open = self.segments(
+                "helpers-open",
+                &[(tr!("In tabs"), HelpersOpen::Tab), (tr!("Beside the Manager"), HelpersOpen::Beside)],
+                helpers_open,
+                Pick::HelpersOpen,
+                cx,
+            );
+            let helpers_close = orchestration.helpers_close;
+            let close = self.segments(
+                "helpers-close",
+                &[
+                    (tr!("Never"), HelpersClose::Never),
+                    (tr!("After 5 minutes"), HelpersClose::After5),
+                    (tr!("After 30 minutes"), HelpersClose::After30),
+                    (tr!("After an hour"), HelpersClose::After60),
+                ],
+                helpers_close,
+                Pick::HelpersClose,
+                cx,
+            );
+            let levels_stepper = self.stepper_walk(
+                "agent-levels",
+                levels.to_string(),
+                Some(Pick::AgentLevels(levels)),
+                (levels > LEVELS.0).then(|| Pick::AgentLevels(levels - 1)),
+                (levels < LEVELS.1).then(|| Pick::AgentLevels(levels + 1)),
+                Some(number_drag::Walk::new(f64::from(levels), number_drag::Step::whole(1.0), (f64::from(LEVELS.0), f64::from(LEVELS.1)), |count| Pick::AgentLevels(count as u32))),
+                cx,
+            );
+            let each_stepper = self.stepper_walk(
+                "agent-each",
+                each.to_string(),
+                Some(Pick::AgentsEach(each)),
+                (each > EACH.0).then(|| Pick::AgentsEach(each - 1)),
+                (each < EACH.1).then(|| Pick::AgentsEach(each + 1)),
+                Some(number_drag::Walk::new(f64::from(each), number_drag::Step::whole(1.0), (f64::from(EACH.0), f64::from(EACH.1)), |count| Pick::AgentsEach(count as u32))),
+                cx,
+            );
+            vec![
+                self.calm_says(tr!(HELPERS_OPEN), told(helpers_open_words(helpers_open)), HELPERS_OPEN_WORDS, open),
+                self.calm_says(tr!(HELPERS_CLOSE), told(helpers_close_words(helpers_close)), HELPERS_CLOSE_WORDS, close),
+                self.calm_says(tr!(LEVELS_DOWN), told(tr!(LEVELS_DOWN_ABOUT)), LEVELS_DOWN_WORDS, levels_stepper),
+                self.calm_says(tr!(AGENTS_EACH), told(tr!(AGENTS_EACH_ABOUT)), AGENTS_EACH_WORDS, each_stepper),
+            ]
+        }));
         let working = self.config.max_working_threads();
         let working_stepper = self.stepper(
             "work-limit",
@@ -347,114 +371,23 @@ impl SettingsView {
             working.map_or(Some(WORKING.0), |most| (most < WORKING.1).then(|| most + 1)).map(|most| Pick::MostWorking(Some(most))),
             cx,
         );
-        // Where a helper opens (`helpers_open`): in a tab of its own under its Manager's row, or beside the Manager in its tab.
-        let helpers_open = orchestration.helpers_open;
-        let helpers_control = self.segments(
-            "helpers-open",
-            &[(tr!("In tabs"), HelpersOpen::Tab), (tr!("Beside the Manager"), HelpersOpen::Beside)],
-            helpers_open,
-            Pick::HelpersOpen,
-            cx,
-        );
-        // How long the tab of a helper that has finished stays (`helpers_close`): never, or one of three times, which is four words and so a select.
-        let helpers_close = orchestration.helpers_close;
-        let helpers_close_control = self.segments(
-            "helpers-close",
-            &[
-                (tr!("Never"), HelpersClose::Never),
-                (tr!("After 5 minutes"), HelpersClose::After5),
-                (tr!("After 30 minutes"), HelpersClose::After30),
-                (tr!("After an hour"), HelpersClose::After60),
-            ],
-            helpers_close,
-            Pick::HelpersClose,
-            cx,
-        );
-        let card = vec![
-            self.row_told(
-                tr!(TELL_AGENTS),
-                Some((SharedString::from(tell_agents_words(self.config.tell_agents)), theme.text_dim)),
-                "tell agents hint session start cursio",
-                tell_switch,
-            ),
-            self.row_told(
-                tr!(NAME_TABS),
-                Some((SharedString::from(name_tabs_words(name_tabs)), theme.text_dim)),
-                NAME_TABS_WORDS,
-                name_tabs_switch,
-            ),
-            self.row_told(
-                tr!(REMOTE_CONTROL),
-                Some((SharedString::from(remote_control_words(remote)), theme.text_dim)),
-                REMOTE_CONTROL_WORDS,
-                remote_switch,
-            ),
-            if remote {
-                self.row_told(
-                    tr!("Agents may start agents"),
-                    Some((SharedString::from(caps_words(enabled, levels, each)), theme.text_dim)),
-                    START_AGENTS_WORDS,
-                    on,
-                )
-            } else {
-                self.row_told(tr!("Agents may start agents"), Some((SharedString::from(tr!(SHUT_BY_MASTER)), theme.text_dim)), START_AGENTS_WORDS, shut())
-            },
-            if remote {
-                self.row_told(
-                    tr!("Let agents bring a tab to the front"),
-                    Some((SharedString::from(focus_words(may_focus)), theme.text_dim)),
-                    BRING_FRONT_WORDS,
-                    focus_switch,
-                )
-            } else {
-                self.row_told(tr!("Let agents bring a tab to the front"), Some((SharedString::from(tr!(SHUT_BY_MASTER)), theme.text_dim)), BRING_FRONT_WORDS, shut())
-            },
-            self.row_told(
-                tr!(HELPERS_OPEN),
-                Some((SharedString::from(helpers_open_words(helpers_open)), theme.text_dim)),
-                HELPERS_OPEN_WORDS,
-                helpers_control,
-            ),
-            self.row_told(
-                tr!(HELPERS_CLOSE),
-                Some((SharedString::from(helpers_close_words(helpers_close)), theme.text_dim)),
-                HELPERS_CLOSE_WORDS,
-                helpers_close_control,
-            ),
-        ];
-        // The five lines of the note, each its own switch (`build105`, t4): all on is the note as it always was.
-        let mut more: Vec<Item> = Line::SWITCHED.into_iter().map(|line| self.tell_line_row(line, self.config.tell_agents, cx)).collect();
-        more.extend([
-            self.row(
-                tr!("Levels down"),
-                tr!("One is an agent and the agents it started"),
-                "teach orchestration depth levels nested grandchildren cap limit",
-                levels_stepper,
-            ),
-            self.row(
-                tr!("Agents each"),
-                tr!("How many an agent may have at work at once; finished ones are not counted"),
-                "teach orchestration children each at once cap limit",
-                each_stepper,
-            ),
-            self.row(work_limit_title(), work_limit_about(), WORK_LIMIT_WORDS, working_stepper),
-        ]);
+        helpers.push(self.calm_says(tr!(WORK_LIMIT), told(work_limit_about()), WORK_LIMIT_WORDS, working_stepper));
+        more.push(calm::part_title(tr!(HELPERS_PART), &theme));
+        more.extend(helpers);
+        // The five lines of the note, each its own switch (`build105`, t4): all on is the note as it always was. While the note is off no line is said, so none is drawn.
+        let lines = calm::hang_on(note_on, || Line::SWITCHED.into_iter().map(|line| self.tell_line_row(line, cx)).collect());
+        if !lines.is_empty() {
+            more.push(calm::part_title(tr!(NOTE_PART), &theme));
+            more.extend(lines);
+        }
         (card, more)
     }
 
-    /// The row of one of the five lines of the note: a switch under the note's own, saying what the line tells. While the note is off no line
-    /// is said, so the switch is shut (`shut_switch`: a press on it or on the words of the row writes nothing, and it still shows its key as the
-    /// file has it), and the row says that the line is said when the note is on, so a person is not left to wonder why a switch that is on tells
-    /// nothing; the note's own row says what to do (`tell_agents_words`). With the note on the row is as it was.
-    fn tell_line_row(&self, line: Line, note_on: bool, cx: &mut Context<Self>) -> Item {
+    /// The row of one of the five lines of the note: a switch that says what the line tells. It is drawn only while the note is on.
+    fn tell_line_row(&self, line: Line, cx: &mut Context<Self>) -> Item {
         let words = tell_line_words(line);
-        let about = Some((SharedString::from(tell_line_about(line, note_on)), self.theme.text_dim));
-        if note_on {
-            let switch = self.switch(words.probe, self.config.tells(line), tell_line_pick(line), cx);
-            self.row_told(words.title, about, words.search, switch)
-        } else {
-            self.row_told(words.title, about, words.search, shut_switch(words.probe, self.config.tells(line)))
-        }
+        let switch = self.switch(words.probe, self.config.tells(line), tell_line_pick(line), cx);
+        self.calm_says(words.title, Some(SharedString::from(tell_line_about(line))), words.search, switch)
     }
 
     /// What the page says of the note at the start of a session and of the tabs that agents bring forward, for tests.

@@ -28,8 +28,8 @@ pub(in crate::settings_ui) mod stand_in_tests;
 mod leave_logic_tests;
 
 /// The title of the row at the foot of More on the Agents page, what is said under it and the words that find it.
-pub(super) const AGENTS_TITLE: &str = tr_const!("Take Cursio out of all my agents");
-pub(super) const AGENTS_ABOUT: &str = tr_const!("Takes the status, the skill and the tools of Cursio out of every agent that has them, and gives Claude Code its own status line back. It asks first.");
+pub(super) const AGENTS_TITLE: &str = tr_const!("Take Cursio out");
+pub(super) const AGENTS_ABOUT: &str = tr_const!("Removes Cursio's status, skill and tools from every agent. It asks first.");
 pub(super) const AGENTS_WORDS: &str = "take out remove uninstall all every agents hooks skill link tools mcp status line claude undo set up cursio";
 
 /// The same for the row at the foot of the first card of About.
@@ -391,7 +391,7 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.leave_open(Which::Agents, window, cx))),
             || "leave-agents-open".to_string(),
         );
-        self.row(tr!(AGENTS_TITLE), tr!(AGENTS_ABOUT), AGENTS_WORDS, open)
+        self.calm_row(calm::Row::new(AGENTS_TITLE).hint(AGENTS_ABOUT).words(AGENTS_WORDS), open)
     }
 
     /// The row behind `More` on About: the way out of the app, which is what is done with all the rest.

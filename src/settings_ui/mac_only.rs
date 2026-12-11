@@ -119,7 +119,7 @@ const ABSENT: [(Page, &str); 20] = [
     // The Dock is the Mac's: the artwork of the icon that stands in it (`dock_icon.rs`) has nothing to set on Windows, whose icon is the one of the program.
     (Page::General, tr_const!("App icon artwork")),
     // The fence is the Mac's own profile of `sandbox-exec` (`fence.rs`); a Windows computer starts every agent as it always did, so a switch there would change nothing.
-    (Page::Agents, tr_const!("Fence OpenCode, omp and Pi")),
+    (Page::Agents, tr_const!("Fence agents")),
     // The Quick Terminal is a panel of the Mac's own kind (`quick_terminal.rs`: a window of the system that floats over every app and over a full-screen one); a Windows window has none,
     // so its switch and the rows under it (`quick_terminal_rows.rs`) are not drawn there and the search is not given them.
     (Page::Shortcuts, tr_const!("Quick terminal")),

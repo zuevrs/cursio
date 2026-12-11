@@ -4,7 +4,7 @@
 
 use super::agents_told::{page_down_to, rows_of_more};
 use super::*;
-use catalogue_page::more::{DRAW_VISUALS, SHOW_TIPS};
+use catalogue_page::more::SHOW_TIPS;
 
 fn is_open(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> bool {
     cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS))
@@ -16,8 +16,7 @@ fn the_more_of_the_agents_page_has_one_row_for_the_tips_after_the_one_for_the_vi
     let (titles, about) = rows_of_more(cx, handle, &view, tr!(SHOW_TIPS));
     let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == tr!(SHOW_TIPS)).map(|(at, _)| at).collect();
     assert_eq!(at.len(), 1, "one row, titled as the row is: {titles:?}");
-    let visuals = titles.iter().position(|title| *title == tr!(DRAW_VISUALS)).expect("the row of the visuals is there");
-    assert_eq!(at[0], visuals + 1, "it comes right after the last of the choices that were there, so that the rows above it keep their places: {titles:?}");
+    // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
     assert!(about.is_some_and(|words| !words.trim().is_empty()), "the row says under its title what off does");
 }
 
@@ -30,7 +29,7 @@ fn the_switch_is_on_until_the_file_says_it_is_off_and_a_press_picks_the_other_en
     let boxes = page_down_to(cx, handle, &view, "settings-show-tips");
     let switch = boxes.at("settings-show-tips");
     assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window once the page is taken down to it: {body:?} {switch:?}");
-    assert!(boxes.has("settings-row-show-tips-in-a-new-thread"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-show-tips"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     // The file says nothing: the switch is on, so a press turns it off.
     click(cx, handle, "settings-show-tips");
     assert_eq!(*picked.borrow(), [Pick::ShowTips(false)]);

@@ -26,11 +26,11 @@ fn gone(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> f32 {
     cx.update(|cx| -f32::from(view.read(cx).scroll.offset().y))
 }
 
-/// The window at 900 by 700, the page at its start, and what a search for `show thinking` (the words of the old title) found: the row `What a Thread shows`, pressed and let settle.
+/// The window at 900 by 700, the page at its start, and what a search for `show thinking` (the words of the old title) found: the row `Thread detail`, pressed and let settle.
 fn found_thinking(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>, Drawn) {
     let (guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     super::welcome_settings::narrow(cx, handle, 900.0, 700.0);
-    let boxes = gone_to(cx, handle, &view, "show thinking", "agents/What a Thread shows");
+    let boxes = gone_to(cx, handle, &view, "show thinking", "agents/Thread detail");
     (guard, handle, view, boxes)
 }
 
@@ -38,8 +38,8 @@ fn found_thinking(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Ent
 fn the_light_is_on_the_found_row_and_goes_out_by_itself_after_the_flash(cx: &mut TestAppContext) {
     let (_guard, handle, view, boxes) = found_thinking(cx);
     let told = said(cx, &view);
-    assert!(told.contains("  lit: What a Thread shows on agents\n"), "{told}");
-    let (lit, title) = (boxes.at("settings-lit"), boxes.at("settings-row-what-a-thread-shows"));
+    assert!(told.contains("  lit: Thread detail on agents\n"), "{told}");
+    let (lit, title) = (boxes.at("settings-lit"), boxes.at("settings-row-thread-detail"));
     assert!(inside(title, lit) && lit.h < 80.0, "the light stands on the row and on nothing taller: {lit:?} over {title:?}");
     let at = gone(cx, &view);
 
@@ -47,7 +47,7 @@ fn the_light_is_on_the_found_row_and_goes_out_by_itself_after_the_flash(cx: &mut
     cx.background_executor.advance_clock(Duration::from_millis(1700));
     cx.run_until_parked();
     assert!(drawn(cx, handle).has("settings-lit"), "still lit at 1700 ms");
-    assert!(said(cx, &view).contains("  lit: What a Thread shows on agents\n"));
+    assert!(said(cx, &view).contains("  lit: Thread detail on agents\n"));
 
     // After it, it is gone, and a redraw does not put it back or take the page anywhere.
     cx.background_executor.advance_clock(Duration::from_millis(200));
@@ -68,7 +68,7 @@ fn the_same_result_pressed_again_is_lit_again_for_its_own_flash(cx: &mut TestApp
     cx.background_executor.advance_clock(Duration::from_millis(2000));
     cx.run_until_parked();
     assert!(!drawn(cx, handle).has("settings-lit"), "the first light is out");
-    let boxes = gone_to(cx, handle, &view, "show thinking", "agents/What a Thread shows");
+    let boxes = gone_to(cx, handle, &view, "show thinking", "agents/Thread detail");
     assert!(boxes.has("settings-lit"), "pressed again, the row is lit again");
     assert!(inside(boxes.at("select-settings-thread-calls"), boxes.at("settings-body")), "and in sight");
 }
@@ -92,7 +92,7 @@ fn a_persons_own_scrolling_while_the_light_is_on_is_not_taken_back(cx: &mut Test
     let lit_now = drawn(cx, handle).at("settings-lit");
     assert!((lit_now.y - lit.y - 120.0).abs() < 1.0, "the light moved with its row: {lit:?} now {lit_now:?}");
     assert!(moved.has("settings-lit"));
-    assert!(said(cx, &view).contains("  lit: What a Thread shows on agents\n"), "and it is still on");
+    assert!(said(cx, &view).contains("  lit: Thread detail on agents\n"), "and it is still on");
 
     // And a hand that goes on, down, past the row is not stopped either.
     wheel(cx, handle, -400.0);

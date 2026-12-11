@@ -62,7 +62,7 @@ fn in_one(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 }
 
 #[gpui_kit::test]
-fn the_block_has_a_text_area_for_each_ask_with_use_and_reset_under_it_after_the_instructions_and_before_the_checkpoints(cx: &mut TestAppContext) {
+fn the_block_has_a_text_area_for_each_ask_with_use_and_reset_under_it_after_the_instructions(cx: &mut TestAppContext) {
     // Nothing is set, so the fold is shut and none of the block is drawn.
     {
         let (_guard, handle, _view) = settings_window(cx, Page::Agents, &Config::default());
@@ -93,7 +93,7 @@ fn the_block_has_a_text_area_for_each_ask_with_use_and_reset_under_it_after_the_
     assert!(commit_reset.bottom() <= pull.y + 1.0 && pull.bottom() <= pull_use.y + 1.0, "the second ask stands under the first, with its buttons under it: {commit_reset:?} {pull:?} {pull_use:?}");
     assert!(commit.h >= 3.0 * 18.0 && pull.h >= 3.0 * 18.0, "three lines of room to begin with: {commit:?} {pull:?}");
     assert!(boxes.at("custom-instructions-clear").bottom() < title.y, "the block comes after the custom instructions");
-    assert!(pull_use.bottom() < boxes.at("keep-checkpoints").y, "and before the checkpoints, which keep their order");
+    // DELETED (rule 8, a pin of look): that the block came before the checkpoints. More is cut into parts now, and the block stands in the part of the Thread, after Undo's.
 }
 
 #[gpui_kit::test]

@@ -20,28 +20,6 @@ group	terminal	History on disk	3
 group	terminal	New Terminal pane	3
 group	terminal	Pane in front	3
 group	terminal	Spacing and weight	3
-hint	agents	Check spelling while typing	135
-hint	agents	Checkpoint limits	122
-hint	agents	Draw visuals in replies	100
-hint	agents	Fence OpenCode, omp and Pi	151
-hint	agents	Folder for a Thread with no project	128
-hint	agents	Keep a checkpoint at each turn	106
-hint	agents	Let idle tabs sleep	139
-hint	agents	Note at the start of a session	162
-hint	agents	Offer to compact a quiet Thread	115
-hint	agents	Pin the message at the top	101
-hint	agents	Pin the to-dos at the top	120
-hint	agents	Press Return for me when I update an agent	157
-hint	agents	Retry when the server fails	144
-hint	agents	Send a message with	95
-hint	agents	Show the status bar in a Thread	114
-hint	agents	Show the windows the agent looks at	117
-hint	agents	Show tips in a new Thread	99
-hint	agents	Suggest next message	127
-hint	agents	Take Cursio out of all my agents	148
-hint	agents	Thread text size	128
-hint	agents	While the agent works	155
-hint	agents	Wrap long lines	116
 hint	appearance	Idle processes in activity	135
 hint	appearance	Import theme	115
 hint	appearance	Tab icon bounce	101
@@ -57,7 +35,6 @@ hint	shortcuts	Keep the last text in the palette	142
 hint	shortcuts	Key sequence hints	173
 hint	shortcuts	Prefix	99
 hint	shortcuts	Show panes in the palette	117
-hint	subscriptions	Show limits in the tab list	142
 hint	terminal	Anchor the last line while resizing	109
 hint	terminal	Blink interval	92
 hint	terminal	Cursor trail	103
@@ -74,43 +51,6 @@ hint	terminal	Panes stand on	93
 hint	terminal	Re-wrap while resizing	107
 hint	terminal	Show recently used paths	99
 hint	terminal	Tone of the lines	96
-hint	tools	Tell a Thread’s agent where it runs	195
-name	agents	Agents may start agents	4
-name	agents	Agents name their tabs	4
-name	agents	Agents on this computer	4
-name	agents	Carry on agents after a restart	6
-name	agents	Check spelling while typing	4
-name	agents	Cursio in the agent	4
-name	agents	Draw visuals in replies	4
-name	agents	Fence OpenCode, omp and Pi	5
-name	agents	Folder for a Thread with no project	7
-name	agents	How Cursio uses it	4
-name	agents	Keep a checkpoint at each turn	6
-name	agents	Let agents bring a tab to the front	8
-name	agents	Let agents control Cursio	4
-name	agents	Let idle tabs sleep	4
-name	agents	Note at the start of a session	7
-name	agents	Offer to compact a quiet Thread	6
-name	agents	Pin the message at the top	6
-name	agents	Pin the to-dos at the top	6
-name	agents	Press Return for me when I update an agent	9
-name	agents	Retry when the server fails	5
-name	agents	Search the words of Threads	5
-name	agents	Send a message with	4
-name	agents	Send now on a waiting message	6
-name	agents	Show the status bar in a Thread	7
-name	agents	Show the windows the agent looks at	7
-name	agents	Show tips in a new Thread	6
-name	agents	Take Cursio out of all my agents	7
-name	agents	Tell it about pictures	4
-name	agents	Tell it about plugins	4
-name	agents	Tell it how to act	5
-name	agents	Tell it where it is, in the note	8
-name	agents	Tell it who is writing	5
-name	agents	Threads working at once	4
-name	agents	What a Thread shows	4
-name	agents	When I switch agent, carry	5
-name	agents	While the agent works	4
 name	appearance	Each process in a tab	5
 name	appearance	Extended palette in dark themes	5
 name	appearance	Extended palette in light themes	5
@@ -257,8 +197,6 @@ name	shortcuts	Talk after the picture	4
 name	shortcuts	Undo the last archive	4
 name	shortcuts	Zoom in the interface	4
 name	shortcuts	Zoom out the interface	4
-name	subscriptions	Show limits in the tab list	6
-name	subscriptions	Show what is left	4
 name	terminal	Amount of the fade	4
 name	terminal	Anchor the last line while resizing	6
 name	terminal	Ask before pasting several lines	5
@@ -291,9 +229,6 @@ name	terminal	Thickness of the line	4
 name	terminal	Tone of the lines	4
 name	terminal	When a command ends	4
 name	tools	Point at the screen	4
-name	tools	Show Claude Code's limits	4
-name	tools	Tell a Thread’s agent where it runs	7
-rows	agents	-	21
 rows	appearance	-	47
 rows	dictation	-	8
 rows	general	-	13
@@ -302,4 +237,3 @@ rows	places	-	40
 rows	projects	-	12
 rows	shortcuts	-	170
 rows	terminal	-	86
-rows	tools	-	8

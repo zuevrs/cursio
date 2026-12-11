@@ -46,12 +46,14 @@ fn a_door_picks_the_agent_it_was_pressed_for_and_reads_its_files_again_each_time
     assert!(seen.contains("    picked: codex | "), "{seen}");
     assert!(boxes.has("agent-page-frame-starts"), "the page of Codex is drawn: {:?}", names(&boxes));
     assert!(line_of(&seen, "start approval:").starts_with("start approval: Never | "), "{seen}");
-    // The person changed the file since; the door pressed once more is a new look at it, where a press on the row of the list that is picked already is none.
+    // The person changed the file since; the door pressed once more is a new look at it. Mended to the new fact (the calm list): the list is not drawn over the page of an agent, so there is no
+    // press on the row of the agent that is picked; the way back and a press on its line is a new look too, as the door is.
     write_in(&home, ".codex/config.toml", "approval_policy = \"on-request\"\n");
-    click(cx, handle, "agent-page-row-codex");
-    assert!(line_of(&said(cx, &view), "start approval:").starts_with("start approval: Never | "), "the row of the picked agent reads nothing again");
     show(cx, handle, &view, VendorId::Codex);
     assert!(line_of(&said(cx, &view), "start approval:").starts_with("start approval: On request | "), "{}", said(cx, &view));
+    write_in(&home, ".codex/config.toml", "approval_policy = \"never\"\n");
+    pick(cx, handle, "codex");
+    assert!(line_of(&said(cx, &view), "start approval:").starts_with("start approval: Never | "), "{}", said(cx, &view));
 }
 
 #[gpui_kit::test]
@@ -60,7 +62,7 @@ fn opened_from_a_thread_of_the_agent_the_page_says_that_a_thread_that_runs_keeps
     write_in(&home, ".codex/config.toml", "approval_policy = \"never\"\n");
     // From no Thread (the page was opened from Settings itself) the sentence is not said: there is no Thread whose chips could stand against a value.
     let boxes = pick(cx, handle, "claude");
-    assert!(boxes.has("agent-page-starts-note") && !boxes.has("agent-page-starts-kept"), "{:?}", names(&boxes));
+    assert!(!boxes.has("agent-page-starts-note") && !boxes.has("agent-page-starts-kept"), "{:?}", names(&boxes));
     // From a Thread of Claude Code the page says it in a line of its own under the rows.
     let boxes = told_thread(cx, handle, &view, Some(VendorId::Claude));
     assert!(boxes.has("agent-page-starts-kept"), "{:?}", names(&boxes));

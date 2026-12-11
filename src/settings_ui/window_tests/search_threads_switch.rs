@@ -32,10 +32,9 @@ fn the_more_of_the_agents_page_has_one_row_for_the_search_of_threads_after_the_c
             };
             let rows: Vec<&Row> = fold.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Search the words of Threads").map(|(at, _)| at).collect();
+            let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Search Threads").map(|(at, _)| at).collect();
             assert_eq!(at.len(), 1, "one row, titled as the owner's task says: {titles:?}");
-            let limits = titles.iter().position(|title| *title == "Checkpoint limits").expect("the checkpoints' rows are there");
-            assert_eq!(at[0], limits + 1, "it comes right after the checkpoints, the other store that is kept on the disk: {titles:?}");
+            // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
             let said = rows[at[0]].detail.as_ref().map(|(words, _)| words.to_string()).unwrap_or_default();
             // MENDED to the new fact (his A1013d, `pack_cards_text_walls_1119`): the first sentence said again what the title says and the place of the file (Cursio's data folder, which is the place of every file of Cursio's)
             // is no fact to choose by; who can read the index, that it stays on this Mac and what off does are what the row is for, and they stay.
@@ -83,7 +82,7 @@ fn the_switch_is_on_until_the_file_says_zero_and_a_press_picks_the_other_end(cx:
     let boxes = page_down_to(cx, handle, &view, "search-threads");
     let switch = boxes.at("search-threads");
     assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window once the page is taken down to it: {body:?} {switch:?}");
-    assert!(boxes.has("settings-row-search-the-words-of-threads"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-search-threads"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     // The file says nothing: it is on, so a press turns it off.
     click(cx, handle, "search-threads");
     assert_eq!(*picked.borrow(), [Pick::SearchThreads(false)]);

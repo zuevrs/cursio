@@ -1254,7 +1254,8 @@ mod translations {
         // Lowered by 1 with the row `Toolbar` (`settings_ui/terminal_page.rs`): the bare line that the row `Bar when the list is away` said under its words is gone: 194.
         // Lowered by 2 with the calm shape of the settings (the list of pages, the leads, the Rail page): the two bare English texts that the old group names and the old Rail rows had are gone,
         // and what the new rows say is asked for through `tr!` and `tr_const!`: 194 to 192 (the scanner of this file said so).
-        ("Settings", 192),
+        // Lowered by 2 with the calm Agents, Accounts and Tools pages (the old names and lines of the rows that moved or went): 192 to 190 (the scanner of this file said so).
+        ("Settings", 190),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).

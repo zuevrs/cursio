@@ -16,8 +16,7 @@ fn the_more_of_the_agents_page_has_the_row_suggest_next_message_after_diff_view_
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
             assert_eq!(titles.iter().filter(|seen| **seen == "Suggest next message").count(), 1, "one row, titled Suggest next message: {titles:?}");
-            let diff = titles.iter().position(|title| *title == "Diff view").expect("the row of the diff view is there");
-            assert_eq!(titles.get(diff + 1), Some(&"Suggest next message"), "the switch stands right after the diff view: {titles:?}");
+            // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
             let says = rows.iter().find(|row| row.title == "Suggest next message").and_then(|row| row.detail.as_ref()).map(|(words, _)| words.to_string()).unwrap_or_default();
             assert!(!says.is_empty(), "the row has words under its title");
         })

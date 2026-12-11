@@ -33,7 +33,10 @@ pub(super) fn the_page(cx: &mut TestAppContext, profiles: &str) -> (WindowGuard,
             (entry, state)
         })
         .collect();
-    the_list(cx, &config, agents, &home_of("profiles"))
+    let (guard, handle, view) = the_list(cx, &config, agents, &home_of("profiles"));
+    // The card stands behind More, with the other agents of the person's own: the fold is open, as a person who looks for the card has opened it.
+    super::agents_calm::open_more(cx, handle, &view);
+    (guard, handle, view)
 }
 
 /// A control of the card pressed where a script finds it: the page is taken down to it first, as a person scrolls, and then it is pressed.

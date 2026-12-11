@@ -1381,7 +1381,7 @@ impl SettingsView {
             self.row(tr!("Show recently used paths"), tr!(RECENT_PATHS.0), RECENT_PATHS.1, recents),
             // Agents are carried on where agents are set: this page is about what a pane keeps, and says where the rest is.
             self.pointer(
-                tr!("Carry on agents after a restart"),
+                tr!("Resume agents"),
                 tr!("Set on the Agents page"),
                 "link-carry-on-agents",
                 tr!("Open Agents"),

@@ -19,7 +19,8 @@ fn the_column_of_the_page_of_an_agent_takes_what_the_card_leaves_it(cx: &mut Tes
     let (column, has) = (boxes.at("agent-page-column"), boxes.at("agent-page-frame-starts"));
     assert!(column.w >= COLUMN_LEAST - 0.5, "the column of the page is {} wide at {} x {}", column.w, start.width, start.height);
     assert!(column.w <= COLUMN_MOST + 0.5, "and not wider than the widest card leaves: {column:?}");
-    assert!(same(has.w, column.w) && same(has.x, column.x), "the frames have the column of the head: {column:?} {has:?}");
+    // Mended to the new fact: the words of the head stand where the words of a row do, one step in from the edge of the frames, so the head's column is inside the frames' and no wider than they are.
+    assert!(column.x >= has.x - 0.5 && column.right() <= has.right() + 0.5, "the head's column is inside the column of the frames: {column:?} {has:?}");
     // A window that gives less gives the column less, never more than its card has: it stands inside the card.
     let small = narrow(cx, handle, 900.0, 640.0);
     let (card, column) = (small.at("settings-card"), small.at("agent-page-column"));

@@ -17,10 +17,10 @@ fn the_choice_is_a_row_of_more_after_the_sleep_and_says_what_goes_along_and_wher
                 panic!("the page has More");
             };
             let titles: Vec<&str> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
-            let sleep = titles.iter().position(|title| *title == "Let idle tabs sleep").expect("the row of the sleep");
-            let carries: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "When I switch agent, carry").map(|(at, _)| at).collect();
+            let sleep = titles.iter().position(|title| *title == "Idle tabs sleep").expect("the row of the sleep");
+            let carries: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == "Switching agents").map(|(at, _)| at).collect();
             assert_eq!(carries, vec![sleep + 1], "one row, right after the sleep, which keeps the place the other pins give it: {titles:?}");
-            let Some(Item::Row(row)) = more.items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "When I switch agent, carry")) else { unreachable!() };
+            let Some(Item::Row(row)) = more.items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "Switching agents")) else { unreachable!() };
             let words = row.detail.as_ref().map(|(words, _)| words.to_string()).unwrap_or_default();
             // MENDED to the new fact (his A1013d, `pack_cards_text_walls_1119`): the words said again what the three choices beside them say (all of it, a summary, a plan only) and were five lines; they say what the
             // choices do not, what a Summary holds and that the palette's hand-off chooses for one Thread.
@@ -38,7 +38,7 @@ fn a_press_on_a_word_that_is_not_chosen_picks_it_and_the_file_decides_which_is_c
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-switch-carries-summary");
-    assert!(boxes.has("settings-row-when-i-switch-agent--carry"), "the row's title is named for the scripts: {:?}", boxes.0.keys().filter(|name| name.contains("switch")).collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-switching-agents"), "the row's title is named for the scripts: {:?}", boxes.0.keys().filter(|name| name.contains("switch")).collect::<Vec<_>>());
     for word in ["settings-switch-carries-everything", "settings-switch-carries-summary", "settings-switch-carries-plan"] {
         assert!(boxes.has(word), "{word} is drawn: {:?}", boxes.0.keys().filter(|name| name.contains("carries")).collect::<Vec<_>>());
     }

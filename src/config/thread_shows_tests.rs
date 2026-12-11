@@ -124,7 +124,7 @@ fn the_template_and_the_reference_say_the_three_words_and_which_key_wins() {
     }
     let reference = include_str!("../../docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `thread_calls` |")).expect("the reference has the row");
-    for word in ["`quiet`", "`no-thinking`", "`answers`", "wins over", "What a Thread shows"] {
+    for word in ["`quiet`", "`no-thinking`", "`answers`", "wins over", "Thread detail"] {
         assert!(row.contains(word), "the row of thread_calls does not say {word}");
     }
 }

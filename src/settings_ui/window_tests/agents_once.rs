@@ -3,7 +3,7 @@
 //! finds each row, and takes the person to the page that has it. Each window has the files of the agents in a home of the test's own and a list that the test says (`catalogue_stand_in`): nothing of this
 //! computer's agents is read, written or run.
 
-use super::agent_list::scrolled_to;
+use super::agent_list::{back_to_the_list, scrolled_to};
 use super::agent_page::{pick, the_page, the_page_with};
 use super::welcome_settings::narrow;
 use super::*;
@@ -11,17 +11,10 @@ use crate::catalogue::State;
 use crate::welcome::Agent;
 
 /// The rows of the card of the page for every agent, and the words that the person writes for them, by their titles.
-const EVERY_AGENT: [&str; 9] = [
-    "Default agent",
-    "Note at the start of a session",
-    "Agents name their tabs",
-    "Let agents control Cursio",
-    "Agents may start agents",
-    "Let agents bring a tab to the front",
-    "Workers open",
-    "Close finished workers",
-    "Custom instructions",
-];
+const EVERY_AGENT: [&str; 6] = ["Default agent", "Start note", "Agents name tabs", "Agents control Cursio", "Helpers", "Custom instructions"];
+
+/// What holds for every agent and is rarely changed: it stands in the fold More of the page for every agent (what hangs on the helpers, and the agents of the person's own), by title.
+const EVERY_AGENT_IN_MORE: [&str; 5] = ["Bring tab forward", "Workers open", "Close finished workers", "Profiles", "Find an agent"];
 
 /// What the items of the Agents page that stands are: the titles of the rows and blocks on the page itself, the labels of its cards, and for each fold its name and the titles inside it.
 struct Laid {
@@ -58,10 +51,9 @@ fn times(seen: &Laid, title: &str) -> usize {
     seen.on_page.iter().filter(|one| one.as_str() == title).count() + seen.folds.iter().flat_map(|(_, inside)| inside).filter(|one| one.as_str() == title).count()
 }
 
-/// A press on the first row of the list: the page for every agent, drawn.
+/// The page for every agent, drawn: the line back to the list, pressed from the page of an agent (the window opens on it, and then nothing is done).
 fn everyone(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
-    click(cx, handle, "agent-page-row-everyone");
-    drawn(cx, handle)
+    back_to_the_list(cx, handle)
 }
 
 #[gpui_kit::test]
@@ -74,8 +66,9 @@ fn what_holds_for_every_agent_is_one_card_on_the_page_for_every_agent_and_on_no_
         assert_eq!(times(&seen, title), 1, "{title} is on the page for every agent, once: {seen_on:?} {folds:?}", seen_on = seen.on_page, folds = seen.folds);
         assert!(seen.on_page.iter().any(|one| one == title), "{title} is on the page itself and not behind More: {:?}", seen.folds);
     }
-    for card in ["Profiles", "Find an agent"] {
-        assert!(seen.cards.iter().any(|one| one.contains(card)), "{card} is a card of the page for every agent: {:?}", seen.cards);
+    for title in EVERY_AGENT_IN_MORE {
+        assert_eq!(times(&seen, title), 1, "{title} is on the page for every agent, once: {:?} {:?}", seen.on_page, seen.folds);
+        assert!(seen.folds.iter().any(|(id, inside)| *id == ADVANCED_AGENTS && inside.iter().any(|one| one == title)), "{title} is behind More: {:?}", seen.folds);
     }
     // The card of the rows holds eight at the most, which the kit rule allows, and what the person rarely changes is the fold at the end.
     assert!(seen.folds.iter().any(|(id, _)| *id == ADVANCED_AGENTS), "More is the fold of what no agent owns: {:?}", seen.folds);
@@ -83,7 +76,7 @@ fn what_holds_for_every_agent_is_one_card_on_the_page_for_every_agent_and_on_no_
     for agent in Agent::all() {
         pick(cx, handle, agent.spec().key);
         let seen = laid(cx, handle, &view);
-        for title in EVERY_AGENT {
+        for title in EVERY_AGENT.into_iter().chain(EVERY_AGENT_IN_MORE) {
             assert_eq!(times(&seen, title), 0, "{title} is not on the page of {}: {:?} {:?}", agent.title(), seen.on_page, seen.folds);
         }
         assert!(seen.cards.is_empty(), "the cards of the page for every agent are not on the page of {}: {:?}", agent.title(), seen.cards);
@@ -174,15 +167,16 @@ fn the_default_agent_is_one_choice_for_every_agent_and_no_button_on_an_agents_pa
 }
 
 #[gpui_kit::test]
-fn the_row_of_marks_starts_with_the_page_for_every_agent_in_a_wide_window_and_in_a_narrow_one(cx: &mut TestAppContext) {
+fn the_page_for_every_agent_is_the_list_of_the_agents_with_the_card_of_what_holds_for_all_of_them_in_a_wide_window_and_in_a_narrow_one(cx: &mut TestAppContext) {
+    // Mended to the new fact (the calm list): the row of marks that began with the page for every agent is the list, which IS the page for every agent: its lines come first and the card of what
+    // holds for all of them is under it; an agent's page is behind a press on its line. DELETED (rule 8, a pin of look): that the first mark of the row stood before the second along one line.
     let (_guard, handle, view, _home) = the_page(cx, "agents-once-list", &[]);
     let boxes = everyone(cx, handle);
-    assert!(boxes.has("agent-page-row-everyone") && boxes.has("agent-page-row-claude"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("agent-page-row")).collect::<Vec<_>>());
-    assert!(boxes.at("agent-page-row-everyone").x < boxes.at("agent-page-row-claude").x, "the page for every agent is the first of the row");
+    assert!(boxes.has("agent-page-list") && boxes.has("agent-page-row-claude") && !boxes.has("agent-page-back"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("agent-page")).collect::<Vec<_>>());
+    assert!(boxes.at("agent-page-list").y < boxes.at("select-agents-default").y, "the list comes first, the card of what holds for all of them under it");
     let boxes = narrow(cx, handle, 560.0, 900.0);
-    assert!(boxes.has("agent-page-row-everyone") && boxes.has("agent-page-row-claude"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("agent-page-row")).collect::<Vec<_>>());
-    let (first, second) = (boxes.at("agent-page-row-everyone"), boxes.at("agent-page-row-claude"));
-    assert!(first.x < second.x, "the first mark of the row is the page for every agent: {first:?} {second:?}");
+    assert!(boxes.has("agent-page-list") && boxes.has("agent-page-row-claude"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("agent-page")).collect::<Vec<_>>());
+    assert!(boxes.at("agent-page-row-claude").y >= boxes.at("agent-page-list").y, "the line of an agent is in the list");
     let _ = view;
 }
 

@@ -16,11 +16,12 @@ fn the_more_of_the_agents_page_has_the_two_pin_rows_after_suggest_next_message_w
             };
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            let suggest = titles.iter().position(|title| *title == "Suggest next message").expect("the row of the next message is there");
-            assert_eq!(titles.get(suggest + 1), Some(&"Pin the message at the top"), "the message stands right after the next message: {titles:?}");
-            assert_eq!(titles.get(suggest + 2), Some(&"Pin the to-dos at the top"), "and the to-dos under it: {titles:?}");
+            // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
+            for title in ["Pin message", "Pin to-dos"] {
+                assert_eq!(titles.iter().filter(|seen| **seen == title).count(), 1, "one row, titled {title}: {titles:?}");
+            }
             // The word `Off` is no longer pinned: the line says what the card is, and a switch that is off says what it does by being off.
-            for (title, wanted) in [("Pin the message at the top", ["card", "message", "Thread"]), ("Pin the to-dos at the top", ["list", "to-dos", "Thread"])] {
+            for (title, wanted) in [("Pin message", ["card", "message"]), ("Pin to-dos", ["to-dos", "Thread"])] {
                 let says = rows.iter().find(|row| row.title == title).and_then(|row| row.detail.as_ref()).map(|(line, _)| line.to_string()).unwrap_or_default();
                 for word in wanted {
                     assert!(says.contains(word), "{title}: the words under the title say {word}: {says}");
@@ -37,7 +38,7 @@ fn each_switch_is_on_until_the_file_says_it_is_off_and_a_press_picks_the_other_e
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-sticky-todos");
-    for name in ["settings-row-pin-the-message-at-the-top", "settings-row-pin-the-to-dos-at-the-top"] {
+    for name in ["settings-row-pin-message", "settings-row-pin-to-dos"] {
         assert!(boxes.has(name), "the row's title is named for the scripts: {name} in {:?}", boxes.0.keys().filter(|key| key.contains("pin")).collect::<Vec<_>>());
     }
     // The file says nothing: both are on, so a press turns each off, and what it picks is its own.

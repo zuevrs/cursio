@@ -227,56 +227,56 @@ agents	-	Allowed
 agents	-	Files
 agents	-	Program and models
 agents	-	Default agent	preferred, new thread, primary, main agent
-agents	-	Note at the start of a session
-agents	-	Agents name their tabs	titles, tab names, auto title, rename tabs, generated
-agents	-	Let agents control Cursio	mcp, tools, remote control, panes access, automation
-agents	-	Agents may start agents	helpers, subagents, nested, spawn, delegate
-agents	-	Let agents bring a tab to the front
-agents	-	Workers open	helper tabs, where helpers open, new tabs, subagent tabs
-agents	-	Close finished workers
+agents	-	Start note	note at the start of a session
+agents	-	Agents name tabs	titles, tab names, auto title, rename tabs, generated, agents name their tabs
+agents	-	Agents control Cursio	mcp, tools, remote control, panes access, automation, let agents control cursio
+agents	-	Helpers	subagents, nested, spawn, delegate, agents may start agents
 agents	-	Custom instructions	system prompt, rules, preamble, always tell, guidelines
-agents	-	Profiles	accounts, work, personal, multiple accounts, switch account
-agents	-	Find an agent	add agent, registry, install agent, browse, catalogue
-agents	agents	Tell it where it is, in the note
-agents	agents	Tell it how to act
-agents	agents	Tell it about plugins
-agents	agents	Tell it about pictures
-agents	agents	Tell it who is writing
+agents	agents	Bring tab forward	let agents bring a tab to the front
+agents	agents	Workers open	helper tabs, where helpers open, new tabs, subagent tabs
+agents	agents	Close finished workers
 agents	agents	Levels down
 agents	agents	Agents each
-agents	agents	Threads working at once
-agents	agents	Commit and pull request asks
-agents	agents	Keep a checkpoint at each turn
+agents	agents	Threads at once	threads working at once
+agents	agents	Keep checkpoints	keep a checkpoint at each turn
 agents	agents	Checkpoint limits
-agents	agents	Search the words of Threads
-agents	agents	What a Thread shows
-agents	agents	Retry when the server fails
-agents	agents	Let idle tabs sleep
-agents	agents	When I switch agent, carry
-agents	agents	Send a message with	enter, return, cmd enter, send key, newline, submit
-agents	agents	While the agent works	queue, interrupt, steer, follow up, busy
-agents	agents	Send now on a waiting message
+agents	agents	Commit and pull request asks
+agents	agents	Search Threads	search the words of threads
+agents	agents	Thread detail	what a thread shows
+agents	agents	Retry failed turns	retry when the server fails
+agents	agents	Idle tabs sleep	let idle tabs sleep
+agents	agents	Switching agents	when i switch agent, carry
+agents	agents	Send with	enter, return, cmd enter, send key, newline, submit
+agents	agents	While working	queue, interrupt, steer, follow up, busy, while the agent works
+agents	agents	Send now	send now on a waiting message
 agents	agents	Thread width	wide, narrow, column, reading width, max width
 agents	agents	Wrap long lines
 agents	agents	Thread text size	font size, bigger text, zoom, chat text, reading size
 agents	agents	Diff view	unified, split, side by side, changes, patch
 agents	agents	Suggest next message
-agents	agents	Pin the message at the top
-agents	agents	Pin the to-dos at the top
-agents	agents	Show the windows the agent looks at
-agents	agents	Carry on agents after a restart
-agents	agents	Press Return for me when I update an agent
-agents	agents	Draw visuals in replies
-agents	agents	Show tips in a new Thread
-agents	agents	Folder for a Thread with no project
-agents	agents	Show the status bar in a Thread
-agents	agents	Check spelling while typing
+agents	agents	Pin message	pin the message at the top
+agents	agents	Pin to-dos	pin the to-dos at the top
+agents	agents	Computer windows	show the windows the agent looks at
+agents	agents	Resume agents	carry on agents after a restart
+agents	agents	Run update lines	press return for me when i update an agent
+agents	agents	Offer to compact	offer to compact a quiet thread
+agents	agents	Fence agents	fence opencode, omp and pi
+agents	agents	Draw visuals	draw visuals in replies
+agents	agents	Show tips	show tips in a new thread
+agents	agents	Scratch folder	folder for a thread with no project
+agents	agents	Status bar	show the status bar in a thread
+agents	agents	Check spelling	check spelling while typing
 agents	agents	Add an agent…
 agents	agents	Programs to follow
 agents	agents	Agents in the palette
-agents	agents	Offer to compact a quiet Thread
-agents	agents	Fence OpenCode, omp and Pi
-agents	agents	Take Cursio out of all my agents
+agents	agents	Profiles	accounts, work, personal, multiple accounts, switch account
+agents	agents	Find an agent	add agent, registry, install agent, browse, catalogue
+agents	agents	Take Cursio out	take cursio out of all my agents
+agents	agents	Where it is	tell it where it is, in the note
+agents	agents	How to act	tell it how to act
+agents	agents	About plugins	tell it about plugins
+agents	agents	About pictures	tell it about pictures
+agents	agents	Who is writing	tell it who is writing
 rail	-	Show	auto hide, edge, always, never, rail visibility
 rail	-	Side	left, right, edge, dock, which side
 rail	-	Position	middle, drag, move, reset, center
@@ -287,15 +287,15 @@ rail	rail-more	Trackpad taps
 rail	rail-more	Peeks
 tools	-	What agents may do	permissions, access, level, mcp, allow, read only
 tools	-	Threads in Cursio and each agent
-tools	tools	Try it now
 tools	-	Browser	web, chromium, built in browser, page, internet
 tools	-	Open browser panel	show browser, side panel, web view, panel, preview
-tools	-	Browsers found
-tools	-	Browser profile
-tools	tools	Show Claude Code's limits
-tools	tools	Tell a Thread’s agent where it runs
-tools	-	Default zoom
-tools	-	Search engine	google, duckduckgo, address bar, default search, bing
+tools	tools	Search engine	google, duckduckgo, address bar, default search, bing
+tools	tools	Default zoom
+tools	tools	Browsers found
+tools	tools	Browser profile
+tools	tools	Try it now
+tools	tools	Claude Code limits	show claude code's limits
+tools	tools	Thread briefing	tell a thread’s agent where it runs
 computers	-	Your computers	ssh, remote, servers, hosts, machines, boxes
 computers	-	Add a computer	new host, connect, ssh host, remote machine, add server
 computers	-	Name this Mac

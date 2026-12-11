@@ -159,9 +159,13 @@ fn the_page_at_rest_is_the_levels_the_list_and_one_line_for_more_with_nothing_of
     for gone in ["region-now", "link-point-at-the-screen", "claude-limits"] {
         assert!(!boxes.has(gone), "{gone} is drawn while More is shut: {names:?}");
     }
-    // Mended to the new fact (b3783): the browser's rows are a card of their own on the page, with a head, and are drawn with More shut.
-    for card in ["settings-row-browser", "settings-browser-panel-auto", "settings-browser-panel-manual", "settings-row-search-engine", "settings-row-default-zoom", "settings-row-browsers-found", "settings-browser-reset"] {
+    // Mended to the new fact (the calm Tools page): the browser's status and the choice of its panel are a card of their own on the page, with a head; the rows that a person seldom changes (the
+    // engine, the zoom, the browsers found, the profile) are behind More.
+    for card in ["settings-row-browser", "settings-browser-panel-auto", "settings-browser-panel-manual"] {
         assert!(boxes.has(card), "{card} is on the page with More shut: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    }
+    for behind in ["settings-row-search-engine", "settings-row-default-zoom", "settings-row-browsers-found", "settings-browser-reset"] {
+        assert!(!boxes.has(behind), "{behind} is behind More: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
     let headings: Vec<&str> = boxes.0.keys().filter(|name| name.starts_with("settings-header-")).map(|name| name.as_str()).collect();
     assert_eq!(headings, ["settings-header-browser"], "no word over either list, and the head of the browser's card");
@@ -317,24 +321,25 @@ fn more_holds_the_pointing_and_the_limits_the_browser_has_a_card_on_the_page_and
     {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
         let shut = drawn(cx, handle);
-        for name in ["settings-header-browser", "settings-browser-panel-auto", "settings-browser-panel-manual", "settings-browser-reset"] {
+        for name in ["settings-header-browser", "settings-browser-panel-auto", "settings-browser-panel-manual"] {
             assert!(shut.has(name), "{name} is on the page with More shut: {:?}", page_names(&shut));
         }
+        assert!(!shut.has("settings-browser-reset"), "the profile's reset is behind More");
         let boxes = press_on(cx, handle, &view, "settings-advanced-tools");
-        for name in ["link-point-at-the-screen", "region-now", "claude-limits", "client-prompt"] {
+        for name in ["link-point-at-the-screen", "region-now", "claude-limits", "client-prompt", "settings-browser-reset", "select-settings-browser-search"] {
             assert!(boxes.has(name), "{name} is in More: {:?}", page_names(&boxes));
         }
-        // The card has its place after the list and before the line of `More`, which stays at the foot of the page.
+        // The card has its place after the list and before the line of `More`, which stays at the foot of the page, with the browser's other rows under it.
         assert!(boxes.at("settings-header-browser").y > boxes.at("tools-restart-note").y);
-        assert!(boxes.at("settings-advanced-tools").y > boxes.at("settings-browser-reset").y);
+        assert!(boxes.at("settings-advanced-tools").y < boxes.at("settings-browser-reset").y);
     }
 
     // Each row of `More` is found by a word of its own, from the page's search, which says the group it is in; the result opens `More` and the
     // row is drawn where the search went (the rows have the names that scripts read a page's rows by).
     for (typed, title, drawn_as) in [
         ("frame", "Try it now", "region-now"),
-        ("weekly", "Show Claude Code's limits", "claude-limits"),
-        ("where it runs", "Tell a Thread’s agent where it runs", "client-prompt"),
+        ("weekly", "Claude Code limits", "claude-limits"),
+        ("where it runs", "Thread briefing", "client-prompt"),
     ] {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
         assert!(said(cx, &view).contains("more shut"), "{typed}: More is shut when the page opens");
@@ -353,17 +358,22 @@ fn more_holds_the_pointing_and_the_limits_the_browser_has_a_card_on_the_page_and
         }
     }
 
-    // The rows of the browser's card are found too: the search says they are in no fold, and the result leaves `More` as it was and draws the row where the search went.
-    for (typed, title, drawn_as) in [("manual", "Open browser panel", "settings-browser-panel-manual"), ("cookies", "Browser profile", "settings-browser-reset"), ("chromium", "Browsers found", "")] {
+    // The rows of the browser's card are found too: the status and the panel are in no fold and the result leaves `More` as it was; the profile and the browsers found are behind it and the result opens it.
+    for (typed, title, drawn_as, fold) in [
+        ("manual", "Open browser panel", "settings-browser-panel-manual", None),
+        ("cookies", "Browser profile", "settings-browser-reset", Some("tools")),
+        ("chromium", "Browsers found", "", Some("tools")),
+    ] {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
         let hits = found(cx, handle, &view, typed);
         let at = hits
             .iter()
-            .position(|hit| *hit == (Page::Tools, title, None))
+            .position(|hit| *hit == (Page::Tools, title, fold))
             .unwrap_or_else(|| panic!("{typed:?} does not find {title:?} in the browser's card: {hits:?}"));
         cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).expect("the window is open");
         let boxes = drawn(cx, handle);
-        assert!(said(cx, &view).contains("more shut"), "{typed}: the result of a row of the card opens no fold: {}", said(cx, &view));
+        let more = if fold.is_some() { "more open" } else { "more shut" };
+        assert!(said(cx, &view).contains(more), "{typed}: the result of a row of the card leaves More as the row needs it ({more}): {}", said(cx, &view));
         let row = format!("settings-row-{}", crate::probe::slug(title, || title.to_string()));
         assert!(boxes.has(&row), "{typed}: {row} is drawn where the search went: {:?}", page_names(&boxes));
         if !drawn_as.is_empty() {

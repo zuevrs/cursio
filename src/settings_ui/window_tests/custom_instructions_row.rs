@@ -55,7 +55,7 @@ fn the_block_is_on_the_page_for_every_agent_after_what_agents_are_told_and_befor
     assert!(field.bottom() <= count.y + 1.0 && field.bottom() <= used.y + 1.0, "the count and the buttons are under the text area: {field:?} {count:?} {used:?}");
     assert!(count.x < used.x && used.x < reset.x && same(used.y, reset.y), "the count, Use, then Reset, on one line: {count:?} {used:?} {reset:?}");
     assert!(field.h >= 5.0 * 18.0, "five lines of room to begin with: {field:?}");
-    assert!(boxes.at("agents-may-focus").y < title.y, "the block comes after what agents are told");
+    assert!(boxes.at("agents-may-start").y < title.y, "the block comes after what agents are told");
     let reset_bottom = reset.bottom();
     let boxes = super::agents_calm::open_more(cx, handle, &view);
     assert!(reset_bottom < boxes.at("keep-checkpoints").y, "and before the checkpoints, which are behind the fold");

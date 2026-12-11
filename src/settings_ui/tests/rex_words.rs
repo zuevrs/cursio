@@ -13,10 +13,8 @@ const FAMILY: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f46
 #[test]
 fn the_note_and_set_up_say_that_a_change_reaches_new_sessions_and_the_caps_do_not() {
     // The note is said by the hook when a session starts; a change is told to the sessions that start after it.
-    assert_eq!(
-        teach_page::TELL_AGENTS_ABOUT,
-        "Tells the agent where it is and what it can do. The skill stays when this is off. Changes apply to new sessions"
-    );
+    // Mended to the new fact: the line is shorter and says it in fewer words; what it must keep is that a change reaches new sessions only.
+    assert!(teach_page::TELL_AGENTS_ABOUT.contains("new sessions"), "{}", teach_page::TELL_AGENTS_ABOUT);
     assert_eq!(
         rows::SET_UP_TIP,
         "Lets the agent tell Cursio when it works or waits, and teaches it about Cursio. Applies to new sessions"

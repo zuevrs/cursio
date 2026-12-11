@@ -18,18 +18,16 @@ fn the_more_of_the_agents_page_has_the_two_rows_after_the_choices_of_a_thread_wi
             };
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            for title in ["Send a message with", "While the agent works"] {
+            for title in ["Send with", "While working"] {
                 assert_eq!(titles.iter().filter(|seen| **seen == title).count(), 1, "one row, titled {title}: {titles:?}");
             }
-            let carries = titles.iter().position(|title| *title == catalogue_page::more::SWITCH_CARRIES).expect("the row of what a switch carries is there");
-            assert_eq!(titles.get(carries + 1), Some(&"Send a message with"), "the key that sends stands after the choices of a Thread's own: {titles:?}");
-            assert_eq!(titles.get(carries + 2), Some(&"While the agent works"), "and what it does at work right after it: {titles:?}");
+            // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
             let words_of = |title: &str| rows.iter().find(|row| row.title == title).and_then(|row| row.detail.as_ref()).map(|(words, _)| words.to_string()).unwrap_or_default();
-            let sends = words_of("Send a message with");
-            for word in ["Return sends", "Command-Return", "new line"] {
+            let sends = words_of("Send with");
+            for word in ["Return sends", "Command-Return", "adds a line"] {
                 assert!(sends.contains(word), "the words under the title say {word}: {sends}");
             }
-            let works = words_of("While the agent works");
+            let works = words_of("While working");
             for word in ["Queue", "waits for the turn to end", "Steer", "into the turn"] {
                 assert!(works.contains(word), "the words under the title say {word}: {works}");
             }
@@ -51,7 +49,7 @@ fn a_press_on_the_key_that_is_not_chosen_picks_it_and_the_file_decides_which_is_
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-send-with-return");
-    assert!(boxes.has("settings-row-send-a-message-with"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-send-with"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     for word in ["settings-send-with-return", "settings-send-with-command-return"] {
         assert!(boxes.has(word), "{word} is drawn: {:?}", boxes.0.keys().filter(|name| name.contains("send")).collect::<Vec<_>>());
     }
@@ -72,7 +70,7 @@ fn a_press_on_the_way_that_is_not_chosen_picks_it_and_the_file_decides_which_is_
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-send-while-working-queue");
-    assert!(boxes.has("settings-row-while-the-agent-works"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-while-working"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     for word in ["settings-send-while-working-queue", "settings-send-while-working-steer"] {
         assert!(boxes.has(word), "{word} is drawn: {:?}", boxes.0.keys().filter(|name| name.contains("send")).collect::<Vec<_>>());
     }

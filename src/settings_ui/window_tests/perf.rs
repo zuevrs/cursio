@@ -88,7 +88,12 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
                     let items = view.items(page, window, cx);
                     let mut from_items = Vec::new();
                     super::searchable(&items, None, &mut from_items);
-                    let from_table = view.searchable_of(page);
+                    let mut from_table = view.searchable_of(page);
+                    // Mended to the new fact (the calm Agents page): the frames of one agent's page (`Sign in`, `How it starts` ...) are in the table, so that a search finds them and opens the page of an agent,
+                    // but the page that opens with the window is the list of the agents, which draws none of them.
+                    if page == Page::Agents {
+                        from_table.retain(|(title, ..)| !crate::settings_ui::catalogue_page::agent_page::everyone::AGENT_FRAMES.iter().any(|(label, _)| tr!(*label) == *title));
+                    }
                     if from_table.len() != from_items.len() {
                         drifted.push(format!("{which}, {page:?}: the table has {} rows and the page {}", from_table.len(), from_items.len()));
                     }
@@ -138,7 +143,7 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             (Page::Agents, "Custom instructions", None),
             // b1544, mended to the NEW fact: the switch `Tell a Thread’s agent where it runs` (Tools, under More) has `system prompt` among its words and
             // not in its title, so the word finds it, after every row that says it in its title; it is the one row of a fold in this list.
-            (Page::Tools, "Tell a Thread’s agent where it runs", Some("tools")),
+            (Page::Tools, "Thread briefing", Some("tools")),
         ]
     );
 

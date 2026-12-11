@@ -84,7 +84,8 @@ fn every_row(cx: &mut TestAppContext, config: &Config, project: bool) -> Vec<(Pa
     let mut rows: Vec<(Page, &'static str, Option<&'static str>)> = Vec::new();
     let mut known: Vec<&'static str> = Vec::new();
     cx.update(|cx| {
-        for page in Page::ALL {
+        // The plans are on Accounts, beside each agent's accounts: the page of them is no entry of the search, so the rows it holds are the ones that Accounts lists.
+        for page in Page::ALL.into_iter().filter(|page| *page != Page::Subscriptions) {
             let listed = view.read(cx).searchable_of(page);
             for (title, _, _, group) in &listed {
                 if known.contains(title) {
@@ -310,7 +311,8 @@ fn the_walk_sees_rows_under_the_fold_where_the_page_goes_to_the_head_of_the_grou
     for size in [WIDE, NARROW] {
         let walk = walk(cx, &Config::default(), size, false, Which::Pages(&[Page::Agents]));
         eprintln!("the old way, Agents at {size:?}: {} rows, {} in sight, {} not", walk.rows, walk.seen, walk.failed.len());
-        assert!(walk.failed.iter().any(|line| line.starts_with("agents/What a Thread shows: Under(")), "{size:?}: {:?}", walk.failed);
+        // Mended to the new fact: More begins with the part of the helpers now, so the row of what a Thread shows is no longer the first that is under the fold; a row of the page that is, is as good a proof.
+        assert!(walk.failed.iter().any(|line| line.starts_with("agents/") && line.contains(": Under(")), "{size:?}: {:?}", walk.failed);
         assert!(walk.failed.len() >= 5, "{size:?}: the rows of More are out of sight, and not one of them alone: {:?}", walk.failed);
     }
 }

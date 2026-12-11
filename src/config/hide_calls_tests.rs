@@ -39,7 +39,7 @@ fn the_template_says_the_key_in_as_many_words_as_the_default_and_beside_the_choi
     assert!(at("# thread_calls") < at("# hide_calls") && at("# hide_calls") < at("# send_with"), "it stands with the Thread's own choices, after how calls are set");
 }
 
-// Mended to the new fact (his A1163d): Settings has no pick of this key any more; the choice `What a Thread shows` writes `thread_calls` and takes this key out (`thread_shows_tests.rs`).
+// Mended to the new fact (his A1163d): Settings has no pick of this key any more; the choice `Thread detail` writes `thread_calls` and takes this key out (`thread_shows_tests.rs`).
 
 #[test]
 fn the_keys_beside_it_keep_their_own_words() {

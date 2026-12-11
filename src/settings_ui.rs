@@ -609,6 +609,8 @@ impl Page {
     fn listed(self) -> bool {
         match self {
             Page::Customize => false,
+            // The plans are on the Accounts page, beside each agent's accounts; the page of them is no row of the list and no entry of the search.
+            Page::Subscriptions => false,
             Page::Permissions => !mac_only::windows_here(),
             Page::PcSetup => mac_only::windows_here() || crate::pc_setup::stood_in(),
             _ => true,
@@ -1332,6 +1334,9 @@ pub struct SettingsView {
     /// The groups of advanced settings that are open, by their ids: the line of each opens and closes it, a page that holds
     /// something that was set opens its group, and going to what a search found in a group opens it.
     expanded_advanced: HashSet<&'static str>,
+    /// The fold whose line was pressed last and how many presses of a fold there have been: its chevron turns for the time of a turn (`calm::fold_chevron`) and no other does, so a page that
+    /// opens with a fold open draws it still.
+    fold_turned: (&'static str, u32),
     /// The keys of the config that the file leaves out and the program decides (`row_reset::absent_keys`), read again whenever the config is: a row of them has no Reset until its line is written.
     absent: HashSet<String>,
     /// The Library page: what the library holds, its form, and the change that is being looked at.
@@ -1551,6 +1556,7 @@ impl SettingsView {
             swipe_tick: None,
             swipe_seen: String::new(),
             expanded_advanced: HashSet::new(),
+            fold_turned: ("", 0),
             absent: row_reset::absent_keys(config),
             library,
             customize,
@@ -1692,7 +1698,7 @@ impl SettingsView {
 
     /// The Subscriptions page: what each agent says of its plan, and what the agents used (the palette's `Subscriptions`, the `...` menu's line).
     pub fn show_subscriptions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.go(Page::Subscriptions, window, cx);
+        self.go(Page::Accounts, window, cx);
         cx.notify();
     }
 
@@ -1810,7 +1816,7 @@ impl SettingsView {
         if page == Page::Schedules {
             self.look_at_schedules(cx);
         }
-        if page == Page::Subscriptions {
+        if matches!(page, Page::Subscriptions | Page::Accounts) {
             self.subs_read(cx);
         }
         if page == Page::Diagnostics {
@@ -1862,6 +1868,7 @@ impl SettingsView {
         if !flip_advanced(&mut self.expanded_advanced, id) {
             window.focus(&self.focus, cx);
         }
+        self.fold_turned = (id, self.fold_turned.1.wrapping_add(1));
         cx.notify();
     }
 
@@ -1887,7 +1894,8 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(px(controls::XL))
-                .shaped(Form::Control)
+                .when(open, |line| line.shaped_top(Form::Panel))
+                .when(!open, |line| line.shaped(Form::Panel))
                 .cursor_pointer()
                 .eased_hover_press_tone(&theme, Tone::Card)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
@@ -1908,7 +1916,7 @@ impl SettingsView {
                         )
                         .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about)),
                 )
-                .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim)),
+                .child(self.fold_chevron(id, open)),
             move || format!("settings-advanced-{id}"),
         );
         Item::Advanced(Advanced { id, open, header: header.into_any_element(), items })
@@ -3877,9 +3885,11 @@ impl SettingsView {
                 Item::Advanced(group) => {
                     let at = laid.len();
                     // The fold of one agent's page stands in the column that the frames of that page stand in (`COLUMN_MOST`), and not the width of the window: its controls end where theirs do.
-                    let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card))).when(group.id == ADVANCED_AGENT, |card| card.max_w(px(catalogue_page::agent_page::COLUMN_MOST))).child(group.header);
+                    // The fold is ONE plate with its card: its line reaches the card's own edge (no room round it, its corners the card's), so that the tone it takes under the pointer
+                    // and the tone it takes while pressed fill the whole plate and no second, smaller plate stands inside the card with a band of the card's own tone under it.
+                    let card = controls::settings_card(&theme).py_0().mt(px(room_over(last, Laid::Card))).when(group.id == ADVANCED_AGENT, |card| card.max_w(px(catalogue_page::agent_page::COLUMN_MOST))).child(group.header);
                     let card = if group.open {
-                        card.child(self.fill_card(div().w_full().flex().flex_col(), group.items, at))
+                        card.child(self.fill_card(div().w_full().flex().flex_col().pb(px(controls::XS)), group.items, at))
                     } else {
                         card
                     };
@@ -4308,7 +4318,7 @@ impl SettingsView {
                     this.agent_page_for_row(title, window, cx);
                 }
                 // The row is where the pointer says it is: if it is in a fold of that page (the table of the search says which), the
-                // fold is open (the calm Agents page keeps "Carry on agents after a restart" in More).
+                // fold is open (the calm Agents page keeps "Resume agents" in More).
                 let fold = this.searchable_of(page).into_iter().find(|(row, ..)| *row == title).and_then(|(.., group)| group);
                 this.expanded_advanced.extend(fold);
                 window.focus(&this.focus, cx);
@@ -5276,9 +5286,11 @@ impl SettingsView {
                 let orchestration = &self.config.orchestration;
                 let limits = crate::checkpoint::Limits::from_config(&self.config);
                 let (files, size, one) = crate::chat_checkpoint::limit_words(&limits);
-                // The page that opens with the window is the one for every agent (`agent_page::everyone`): its card, what stands under it, and the fold, More (`catalogue_page::more`), which a row says
-                // it is in, so that the search opens it on the hit. The frames of one agent's page are listed here too (`Item::Within`, with no group: a hit on one goes to the page of an agent, which
-                // has the frame and opens its own fold where the frame is behind it).
+                let (remote, note_on) = (self.config.remote_control, self.config.tell_agents);
+                // The page that opens with the window is the list of the agents and, under it, the card for every agent (`agent_page::everyone`). What is rarely changed is behind the fold, More
+                // (`catalogue_page::more`), which a row says it is in, so that the search opens it on the hit. The frames of one agent's page are listed too (`Item::Within`, with no group: a hit
+                // on one goes to the page of an agent, which has the frame and opens its own fold where the frame is behind it). A row that hangs on a switch is listed only while the switch is on,
+                // as the page draws it (`calm::hang_on`).
                 let more = Some(ADVANCED_AGENTS);
                 let mut entries = vec![
                     // The row that stands for the list and the head (a search for an agent or for how it stands finds the page by it).
@@ -5292,93 +5304,87 @@ impl SettingsView {
                         catalogue_page::agent_page::everyone::DEFAULT_AGENT_WORDS,
                         None,
                     ),
-                    (
-                        tr!("Note at the start of a session"),
-                        teach_page::tell_agents_words(self.config.tell_agents),
-                        "tell agents hint session start cursio",
-                        None,
-                    ),
-                    (teach_page::NAME_TABS, teach_page::name_tabs_words(self.config.agents_name_tabs).to_string(), teach_page::NAME_TABS_WORDS, None),
-                    (teach_page::REMOTE_CONTROL, teach_page::remote_control_words(self.config.remote_control).to_string(), teach_page::REMOTE_CONTROL_WORDS, None),
-                    (
-                        tr!("Agents may start agents"),
-                        teach_page::caps_words_under(self.config.remote_control, orchestration.enabled, orchestration.max_depth, orchestration.max_children),
-                        "teach orchestration subagents workers spawn start agents allow cap limit off on",
-                        None,
-                    ),
-                    (
-                        tr!("Let agents bring a tab to the front"),
-                        teach_page::focus_words_under(self.config.remote_control, self.config.agents_may_focus).to_string(),
-                        "teach tab tabs focus front go note move allow agents bring may_focus",
-                        None,
-                    ),
-                    (
-                        teach_page::HELPERS_OPEN,
-                        teach_page::helpers_open_words(orchestration.helpers_open).to_string(),
-                        teach_page::HELPERS_OPEN_WORDS,
-                        None,
-                    ),
-                    (
-                        tr!(teach_page::HELPERS_CLOSE),
-                        teach_page::helpers_close_words(orchestration.helpers_close).to_string(),
-                        teach_page::HELPERS_CLOSE_WORDS,
-                        None,
-                    ),
-                    // What the person tells every agent besides, in their own words: under the card.
-                    (tr!(instructions_row::CUSTOM_INSTRUCTIONS), String::new(), instructions_row::CUSTOM_INSTRUCTIONS_WORDS, None),
-                    (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, None),
-                    (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, None),
+                    (tr!(teach_page::TELL_AGENTS), teach_page::tell_agents_words(), "tell agents hint session start cursio", None),
+                    (tr!(teach_page::NAME_TABS), teach_page::name_tabs_words(self.config.agents_name_tabs).to_string(), teach_page::NAME_TABS_WORDS, None),
+                    (tr!(teach_page::REMOTE_CONTROL), teach_page::remote_control_words(remote).to_string(), teach_page::REMOTE_CONTROL_WORDS, None),
                 ]);
-                // Behind the fold: the five lines of the note (`build105`), rows of the page's own, said by the page's own words, and the three caps.
-                for line in crate::hint::Line::SWITCHED {
-                    let words = teach_page::tell_line_words(line);
-                    entries.push((words.title, teach_page::tell_line_about(line, self.config.tell_agents), words.search, more));
+                if remote {
+                    entries.push((
+                        tr!(teach_page::START_AGENTS),
+                        teach_page::caps_words(orchestration.enabled, orchestration.max_depth, orchestration.max_children),
+                        teach_page::START_AGENTS_WORDS,
+                        None,
+                    ));
+                }
+                // What the person tells every agent besides, in their own words: under the card.
+                entries.push((tr!(instructions_row::CUSTOM_INSTRUCTIONS), String::new(), instructions_row::CUSTOM_INSTRUCTIONS_WORDS, None));
+                // Behind the fold, first the helpers (bringing a tab forward hangs on the master; where a worker opens, when its tab closes and the two caps hang on the switch of the helpers; the
+                // count of the Threads that work at once hangs on nothing), then the lines of the note (while the note is on) and Undo.
+                if remote {
+                    entries.push((tr!(teach_page::BRING_FRONT), teach_page::focus_words(self.config.agents_may_focus).to_string(), teach_page::BRING_FRONT_WORDS, more));
+                }
+                if remote && orchestration.enabled {
+                    entries.extend([
+                        (tr!(teach_page::HELPERS_OPEN), teach_page::helpers_open_words(orchestration.helpers_open).to_string(), teach_page::HELPERS_OPEN_WORDS, more),
+                        (tr!(teach_page::HELPERS_CLOSE), teach_page::helpers_close_words(orchestration.helpers_close).to_string(), teach_page::HELPERS_CLOSE_WORDS, more),
+                        (tr!(teach_page::LEVELS_DOWN), tr!(teach_page::LEVELS_DOWN_ABOUT).to_string(), teach_page::LEVELS_DOWN_WORDS, more),
+                        (tr!(teach_page::AGENTS_EACH), tr!(teach_page::AGENTS_EACH_ABOUT).to_string(), teach_page::AGENTS_EACH_WORDS, more),
+                    ]);
+                }
+                entries.push((teach_page::work_limit_title(), teach_page::work_limit_about().to_string(), teach_page::WORK_LIMIT_WORDS, more));
+                if note_on {
+                    for line in crate::hint::Line::SWITCHED {
+                        let words = teach_page::tell_line_words(line);
+                        entries.push((words.title, teach_page::tell_line_about(line).to_string(), words.search, more));
+                    }
                 }
                 entries.extend([
-                    (tr!("Levels down"), tr!("One is an agent and the agents it started").to_string(), "teach orchestration depth levels nested grandchildren cap limit", more),
-                    (tr!("Agents each"), tr!("How many an agent may have at work at once; finished ones are not counted").to_string(), "teach orchestration children each at once cap limit", more),
-                    (teach_page::work_limit_title(), teach_page::work_limit_about().to_string(), teach_page::WORK_LIMIT_WORDS, more),
-                    (tr!(ask_words::ASK_WORDS), String::new(), ask_words::ASK_WORDS_WORDS, more),
                     (
-                        tr!("Keep a checkpoint at each turn"),
-                        checkpoints_page::CHECKPOINTS_ABOUT.to_string(),
+                        tr!(checkpoints_page::CHECKPOINTS),
+                        tr!(checkpoints_page::CHECKPOINTS_ABOUT).to_string(),
                         "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
                         more,
                     ),
                     (
-                        tr!("Checkpoint limits"),
+                        tr!(checkpoints_page::CHECKPOINT_LIMITS),
                         checkpoints_page::limits_words(&files, &size, &one),
                         "checkpoint limits files megabytes mib size too big large",
                         more,
                     ),
-                    (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
+                    // Mended to the new fact (the calm More): the fold is cut into parts, and the rows stand in the order the page draws them: the Thread (what it shows, its width, its text and its diff, the
+                    // computer's windows, the status bar, the tips and the visuals), the messages (the commit asks, how a message is sent, the next step, the sticky lines, the spelling), the sessions
+                    // (retry, sleep, what a switch carries, the scratch folder, compacting, resuming, the update lines and the fence) and the search of Threads.
                     (tr!(catalogue_page::more::THREAD_SHOWS), catalogue_page::more::thread_shows_says(self.config.thread_shows()).to_string(), catalogue_page::more::THREAD_SHOWS_WORDS, more),
-                    (catalogue_page::more::RETRY_TURNS, catalogue_page::more::RETRY_TURNS_ABOUT.to_string(), catalogue_page::more::RETRY_TURNS_WORDS, more),
-                    (catalogue_page::more::LET_SLEEP, catalogue_page::more::LET_SLEEP_ABOUT.to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),
-                    (catalogue_page::more::SWITCH_CARRIES, catalogue_page::more::SWITCH_CARRIES_ABOUT.to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),
-                    (tr!(catalogue_page::more::SEND_WITH), catalogue_page::more::send_with_about().to_string(), catalogue_page::more::SEND_WITH_WORDS, more),
-                    (tr!(catalogue_page::more::SEND_WHILE_WORKING), tr!(catalogue_page::more::SEND_WHILE_WORKING_ABOUT).to_string(), catalogue_page::more::SEND_WHILE_WORKING_WORDS, more),
-                    (tr!(catalogue_page::more::QUEUE_SEND_NOW), tr!(catalogue_page::more::QUEUE_SEND_NOW_ABOUT).to_string(), catalogue_page::more::QUEUE_SEND_NOW_WORDS, more),
                     (tr!(catalogue_page::more::THREAD_WIDTH), tr!(catalogue_page::more::THREAD_WIDTH_ABOUT).to_string(), catalogue_page::more::THREAD_WIDTH_WORDS, more),
                     (tr!(catalogue_page::more::WRAP_CODE), tr!(catalogue_page::more::WRAP_CODE_ABOUT).to_string(), catalogue_page::more::WRAP_CODE_WORDS, more),
                     (tr!(catalogue_page::more::THREAD_TEXT), tr!(catalogue_page::more::THREAD_TEXT_ABOUT).to_string(), catalogue_page::more::THREAD_TEXT_WORDS, more),
                     (tr!(catalogue_page::more::DIFF_VIEW), tr!(catalogue_page::more::DIFF_VIEW_ABOUT).to_string(), catalogue_page::more::DIFF_VIEW_WORDS, more),
+                    (tr!(catalogue_page::more::COMPUTER_CARD), tr!(catalogue_page::more::COMPUTER_CARD_ABOUT).to_string(), catalogue_page::more::COMPUTER_CARD_WORDS, more),
+                    (tr!(catalogue_page::more::SHOW_STATUS_BAR), tr!(catalogue_page::more::SHOW_STATUS_BAR_ABOUT).to_string(), catalogue_page::more::SHOW_STATUS_BAR_WORDS, more),
+                    (tr!(catalogue_page::more::SHOW_TIPS), tr!(catalogue_page::more::SHOW_TIPS_ABOUT).to_string(), catalogue_page::more::SHOW_TIPS_WORDS, more),
+                    (tr!(catalogue_page::more::DRAW_VISUALS), tr!(catalogue_page::more::DRAW_VISUALS_ABOUT).to_string(), catalogue_page::more::DRAW_VISUALS_WORDS, more),
+                    (tr!(ask_words::ASK_WORDS), String::new(), ask_words::ASK_WORDS_WORDS, more),
+                    (tr!(catalogue_page::more::SEND_WITH), catalogue_page::more::send_with_about().to_string(), catalogue_page::more::SEND_WITH_WORDS, more),
+                    (tr!(catalogue_page::more::SEND_WHILE_WORKING), tr!(catalogue_page::more::SEND_WHILE_WORKING_ABOUT).to_string(), catalogue_page::more::SEND_WHILE_WORKING_WORDS, more),
+                    (tr!(catalogue_page::more::QUEUE_SEND_NOW), tr!(catalogue_page::more::QUEUE_SEND_NOW_ABOUT).to_string(), catalogue_page::more::QUEUE_SEND_NOW_WORDS, more),
                     (tr!(catalogue_page::more::SUGGEST_NEXT), tr!(catalogue_page::more::SUGGEST_NEXT_ABOUT).to_string(), catalogue_page::more::SUGGEST_NEXT_WORDS, more),
                     (tr!(catalogue_page::more::STICKY_PROMPT), tr!(catalogue_page::more::STICKY_PROMPT_ABOUT).to_string(), catalogue_page::more::STICKY_PROMPT_WORDS, more),
                     (tr!(catalogue_page::more::STICKY_TODOS), tr!(catalogue_page::more::STICKY_TODOS_ABOUT).to_string(), catalogue_page::more::STICKY_TODOS_WORDS, more),
-                    (tr!(catalogue_page::more::COMPUTER_CARD), tr!(catalogue_page::more::COMPUTER_CARD_ABOUT).to_string(), catalogue_page::more::COMPUTER_CARD_WORDS, more),
+                    (tr!(catalogue_page::more::SPELL_CHECK), tr!(catalogue_page::more::SPELL_CHECK_ABOUT).to_string(), catalogue_page::more::SPELL_CHECK_WORDS, more),
+                    (catalogue_page::more::RETRY_TURNS, catalogue_page::more::RETRY_TURNS_ABOUT.to_string(), catalogue_page::more::RETRY_TURNS_WORDS, more),
+                    (catalogue_page::more::LET_SLEEP, catalogue_page::more::LET_SLEEP_ABOUT.to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),
+                    (catalogue_page::more::SWITCH_CARRIES, catalogue_page::more::SWITCH_CARRIES_ABOUT.to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),
+                    (tr!(catalogue_page::more::SCRATCH_THREADS), tr!(catalogue_page::more::SCRATCH_THREADS_ABOUT).to_string(), catalogue_page::more::SCRATCH_THREADS_WORDS, more),
+                    (tr!(catalogue_page::more::OFFER_COMPACT), tr!(catalogue_page::more::OFFER_COMPACT_ABOUT).to_string(), catalogue_page::more::OFFER_COMPACT_WORDS, more),
                     (catalogue_page::more::RESUME_AGENTS, catalogue_page::more::RESUME_AGENTS_ABOUT.to_string(), catalogue_page::more::RESUME_AGENTS_WORDS, more),
                     (tr!(catalogue_page::more::AGENT_RETURN_TITLE), tr!(catalogue_page::more::AGENT_RETURN_DETAIL).to_string(), catalogue_page::more::AGENT_RETURN_WORDS, more),
-                    (tr!(catalogue_page::more::OFFER_COMPACT), tr!(catalogue_page::more::OFFER_COMPACT_ABOUT).to_string(), catalogue_page::more::OFFER_COMPACT_WORDS, more),
                     (tr!(catalogue_page::more::FENCE_AGENTS), tr!(catalogue_page::more::FENCE_AGENTS_ABOUT).to_string(), catalogue_page::more::FENCE_AGENTS_WORDS, more),
-                    (tr!(catalogue_page::more::DRAW_VISUALS), tr!(catalogue_page::more::DRAW_VISUALS_ABOUT).to_string(), catalogue_page::more::DRAW_VISUALS_WORDS, more),
-                    (tr!(catalogue_page::more::SHOW_TIPS), tr!(catalogue_page::more::SHOW_TIPS_ABOUT).to_string(), catalogue_page::more::SHOW_TIPS_WORDS, more),
-                    (tr!(catalogue_page::more::SCRATCH_THREADS), tr!(catalogue_page::more::SCRATCH_THREADS_ABOUT).to_string(), catalogue_page::more::SCRATCH_THREADS_WORDS, more),
-                    (tr!(catalogue_page::more::SHOW_STATUS_BAR), tr!(catalogue_page::more::SHOW_STATUS_BAR_ABOUT).to_string(), catalogue_page::more::SHOW_STATUS_BAR_WORDS, more),
-                    (tr!(catalogue_page::more::SPELL_CHECK), tr!(catalogue_page::more::SPELL_CHECK_ABOUT).to_string(), catalogue_page::more::SPELL_CHECK_WORDS, more),
+                    (catalogue_page::more::SEARCH_THREADS, catalogue_page::more::search_threads_about().to_string(), catalogue_page::more::SEARCH_THREADS_WORDS, more),
                     (catalogue_page::more::ADD_AGENT, String::new(), catalogue_page::more::ADD_AGENT_WORDS, more),
                     (catalogue_page::more::PROGRAMS, String::new(), catalogue_page::more::PROGRAMS_WORDS, more),
                     (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
+                    (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, more),
+                    (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, more),
                     (tr!(leave::AGENTS_TITLE), tr!(leave::AGENTS_ABOUT).to_string(), leave::AGENTS_WORDS, more),
                 ]);
                 entries
@@ -5475,7 +5481,8 @@ impl SettingsView {
             group: Option<&'static str>,
         }
         let mut known: Vec<Known> = Vec::new();
-        for page in Page::ALL {
+        // The plans' own page is not looked through: its rows are the Accounts page's, and are found there.
+        for page in Page::ALL.into_iter().filter(|page| *page != Page::Subscriptions) {
             for (title, detail, words, group) in self.searchable_of(page) {
                 if !known.iter().any(|other| other.title == title) {
                     let keywords = format!("{words} {}", rows::synonyms_of(page, title)).trim().to_string();
@@ -6183,8 +6190,7 @@ impl Render for SettingsView {
         // The column of a page is no wider than `calm::PAGE_MOST` (the sheet of Customize has its own card): a wider window leaves the room at both sides, so that a name and its
         // control are never a hand apart. The room goes into the body's padding, which keeps the whole window the page's to scroll.
         let page_width = if narrow { across - 2.0 * MARGIN } else { across - SIDEBAR - 3.0 * MARGIN };
-        // (The page of an agent has its own column, `COLUMN_MOST`, and a head that stands outside the scroller in that column: it keeps it until that page is made on the same shape.)
-        let extra = if self.sheet || self.agent_page_shown(searching) { 0.0 } else { ((page_width - 2.0 * controls::XL - calm::PAGE_MOST) / 2.0).max(0.0).floor() };
+        let extra = if self.sheet { 0.0 } else { ((page_width - 2.0 * controls::XL - calm::PAGE_MOST) / 2.0).max(0.0).floor() };
         let body = div()
             .id("settings-body")
             .track_scroll(&self.scroll)
@@ -6244,8 +6250,7 @@ impl Render for SettingsView {
             .child(head)
             // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
             .children(scope)
-            // Behind the key `agent_page` the list of the agents and the head of the one that is picked stand round the body and do not scroll with it.
-            .child(self.agent_page_around(named(widgets::scrolling(body, &self.scroll).child(head_edge::head_edge(self.scroll.clone(), &theme, narrow || !self.agent_page_shown(searching))), || "settings-body".to_string()), narrow, searching, cx))
+            .child(named(widgets::scrolling(body, &self.scroll).child(head_edge::head_edge(self.scroll.clone(), &theme, true)), || "settings-body".to_string()))
             // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
             .children(if self.page == Page::Schedules && !searching { self.schedule_foot(cx) } else { None })
             .when_some(self.problem.clone(), |column, problem| {

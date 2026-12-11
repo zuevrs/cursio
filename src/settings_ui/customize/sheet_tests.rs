@@ -81,7 +81,8 @@ fn the_nav_has_no_row_for_customize_and_the_old_name_of_the_page_is_an_alias_tha
     // Mended to the new fact (b2449, 9f53aaaf8): the page `Set up this PC` is listed on a Windows PC only and `macOS permissions` is not listed there, so on either computer the table
     // has a slot for a second page that the list does not show, and Customize is still one of the two.
     assert!(!Page::listed_pages().contains(&Page::Customize), "Customize has no row in the list");
-    assert_eq!(Page::listed_pages().len(), Page::ALL.len() - 2, "the list has every page of the table but Customize and the one that this computer does not list");
+    // Mended to the new fact (the plans are on Accounts): Usage and limits has no row either, so the table has a slot for a third page that the list does not show.
+    assert_eq!(Page::listed_pages().len(), Page::ALL.len() - 3, "the list has every page of the table but Customize, Usage and limits and the one that this computer does not list");
     // A press on it opens Customize on Skills, in the place where the page was.
     click(cx, handle, "page-library");
     cx.background_executor.run_until_parked();

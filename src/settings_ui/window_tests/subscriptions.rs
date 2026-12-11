@@ -52,10 +52,11 @@ fn items_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Sett
 fn with_no_plan_told_the_page_says_how_one_comes_to_be_told_and_has_the_used_block_and_no_card_of_a_plan(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("page-subscriptions"), "the page has its row in the list: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    // Mended to the new fact: the plans are on Accounts, beside each agent's accounts, so Usage and limits has no row in the list of pages (it is reached by its old name, by a link and by the Used block's own doors).
+    assert!(!boxes.has("page-subscriptions"), "the page has no row in the list: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("card-subscriptions-claude-code") && !boxes.has("card-subscriptions-codex"), "nobody told a plan: no card of one");
-    // Mended to the new fact (b2780): the one switch of the page, `Show what is left` (a row, so `items_of` says `?`), stands between the way to be told and the Used block.
-    // Mended again to the new fact (b2837): a second switch, `Show limits in the tab list`, stands under it.
+    // Mended to the new fact (b2780): the one switch of the page, `Show what's left` (a row, so `items_of` says `?`), stands between the way to be told and the Used block.
+    // Mended again to the new fact (b2837): a second switch, `Limits under tabs`, stands under it.
     // Mended a third time to the new fact (7f0e17a35): a third row, `Task budget` (what a Task may cost before its agent is stopped), stands under the two switches.
     assert_eq!(
         items_of(cx, handle, &view),

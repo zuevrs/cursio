@@ -166,6 +166,11 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("general-update-word", "the word on the line `Updates` of General that says how Cursio stands (Up to date, Update available): words, not a control; its button is link-updates"),
     ("updates-state-*", "the word of a state in a row of the Updates page (Up to date, Update available, Updating, Failed): words beside the button of its row, not a control"),
     ("updates-checked", "the time of the last check at the top of the Updates page: words beside `Check now`, not a control"),
+    // The calm Agents page and its More: the one word of an agent's state inside its line of the list, the words of the folded line of the agents that are not here, and the quiet title of a part of
+    // a fold. Each is words that the eye reads and the pointer passes: the line of the agent, the toggle `agents-missing-toggle` and the rows under a title take the press. The rule is not loosened for a control.
+    ("agent-list-word-*", "the one word of an agent's state (Ready, Sign in, Not installed) inside its line of the list, which takes the press: words, not a control"),
+    ("agent-list-not-installed", "the words `Not installed: N` of the folded line of the agents that are not here; the toggle `agents-missing-toggle` beside them takes the press"),
+    ("settings-part-*", "the quiet title of a part of a fold (the helpers, Undo, a Thread ...) over the rows that belong together: words, not a control"),
 ];
 
 /// The pages that a person changes things on, as they are drawn with nothing set, by the name that the scripts give them.

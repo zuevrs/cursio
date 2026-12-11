@@ -15,13 +15,13 @@ fn the_more_of_the_agents_page_has_the_row_of_the_spell_check_and_a_press_picks_
                 panic!("the page has More");
             };
             let titles: Vec<&str> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
-            assert!(titles.contains(&"Check spelling while typing"), "the row is in More: {titles:?}");
+            assert!(titles.contains(&"Check spelling"), "the row is in More: {titles:?}");
         })
     })
     .unwrap();
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "settings-spell-check");
-    assert!(boxes.has("settings-row-check-spelling-while-typing"), "the row's title is named for the scripts: {:?}", boxes.0.keys().filter(|key| key.contains("spell")).collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-check-spelling"), "the row's title is named for the scripts: {:?}", boxes.0.keys().filter(|key| key.contains("spell")).collect::<Vec<_>>());
     // The file says nothing: it is off, so a press turns it on.
     click(cx, handle, "settings-spell-check");
     assert_eq!(*picked.borrow(), [Pick::SpellCheck(true)]);

@@ -281,7 +281,9 @@ fn the_best_row_of_a_search_is_the_first_and_so_is_its_page(cx: &mut TestAppCont
     let seen = said(cx, &view);
     let results = seen.lines().find_map(|line| line.trim_start().strip_prefix("results: ")).expect("a search lists what it found");
     let first = results.split(';').next().unwrap_or_default();
-    assert!(first.to_lowercase().contains("thread"), "the first of the results is about threads: {results}");
+    // Mended to the new fact: the titles of the rows of a Thread are short now (`Send now`, `Thread detail`), so the first of the results is the row of a Thread that has the shortest title and not one that says `Thread`;
+    // what stays is that it is a row of the Agents page, where the Threads' rows are, and not of a page that only has the letters.
+    assert!(first.starts_with("agents/"), "the first of the results is a row about Threads: {results}");
     assert!(!results.contains("Compact layout"), "a near miss of a hidden word is not a result: {results}");
 }
 
@@ -291,8 +293,12 @@ fn the_browser_section_picks_when_the_panel_opens_and_asks_twice_before_it_reset
     let (picked, _listening) = listen(cx, &view);
     // Mended to the new fact (b3783): the calm Tools page (build6_settings_pages2) kept the browser's rows inside `More`, which is shut when the page opens, and they are a card of the page now,
     // drawn with `More` shut, so no line is pressed before them.
+    // Mended again (the calm Tools page): the panel's choice stays on the page, and the reset of the profile is one of the rows that a person seldom wants, behind `More`, pressed open here.
+    let rest = drawn(cx, handle);
+    assert!(rest.has("settings-browser-panel-auto") && !rest.has("settings-browser-reset"), "the panel is on the page and the reset is behind More");
+    super::tools_calm::press_on(cx, handle, &view, "settings-advanced-tools");
     let first = drawn(cx, handle);
-    assert!(first.has("settings-browser-reset") && first.has("settings-browser-panel-auto"), "the browser's rows are on the page, with More shut");
+    assert!(first.has("settings-browser-reset") && first.has("settings-browser-panel-auto"), "More is open: both are there");
     // The section is under the levels and the list: the page is taken down to it, as a script would scroll.
     let (body, reset) = (first.at("settings-body"), first.at("settings-browser-reset"));
     cx.update_window(handle, |_, _, cx| {

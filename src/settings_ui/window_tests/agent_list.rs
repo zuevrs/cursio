@@ -33,6 +33,41 @@ pub(super) fn first_agent(cx: &mut TestAppContext, handle: AnyWindowHandle, view
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.agent_page_pick_first(window, cx))).expect("the window is open");
 }
 
+/// The page taken to its top, as a person's scroll does, so that what stands first on it (the line back to the list, on the page of an agent) is in sight.
+pub(super) fn at_the_top(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |root, _, cx| {
+        if let Ok(view) = root.downcast::<SettingsView>() {
+            view.update(cx, |view, cx| {
+                view.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+                cx.notify();
+            });
+        }
+    })
+    .expect("the window is open");
+}
+
+/// Back to the list of the agents from the page of one, where one is open: a press on the line over its head, from the top of the page. Nothing is done where the list stands already. The
+/// list is drawn over the page of no agent only, so this is the way from one agent's page to another's.
+pub(super) fn back_to_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+    if drawn(cx, handle).has("agent-page-back") {
+        at_the_top(cx, handle);
+        // Drawn again at the top, so that the press goes where the line stands now and not where it stood a scroll ago.
+        drawn(cx, handle);
+        click(cx, handle, "agent-page-back");
+    }
+    drawn(cx, handle)
+}
+
+/// The list of the agents with the row of this one in it: the way back from the page of one, and where the agent is not installed and another is here, the line that holds the agents
+/// that are not installed pressed open first (they stand folded under it).
+pub(super) fn the_row_of(cx: &mut TestAppContext, handle: AnyWindowHandle, key: &str) -> Drawn {
+    let boxes = back_to_the_list(cx, handle);
+    if !boxes.has(&format!("agent-page-row-{key}")) && boxes.has("agents-missing-toggle") {
+        click(cx, handle, "agents-missing-toggle");
+    }
+    drawn(cx, handle)
+}
+
 /// The agents put in the page, with their files in `home`. The page of the picked agent is read from the same home (and its project folder) with what a look at the
 /// computer would have found of every agent: all in place, so that a test that wants a fault tells the page its own look (`agents_health::told`).
 pub(super) fn put_in(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, agents: Vec<(Entry, State)>, home: &std::path::Path) {
@@ -236,18 +271,18 @@ pub(super) fn row_of(name: &str) -> String {
 }
 
 #[gpui_kit::test]
-fn the_page_has_one_row_of_marks_with_a_mark_for_each_agent_that_is_here_and_no_other_place_that_speaks_of_agents(cx: &mut TestAppContext) {
-    // the Agents page: one row of marks over the page, a mark for each agent (the mark with its ring), and the page of the picked one under it; what a row used to carry is on that
-    // page, and the note, the caps and the checkpoints are behind More. Mended to the new fact (the row of marks over the page): the marks follow one another along the row, not down a list.
+fn the_page_has_one_list_with_a_line_for_each_agent_that_is_here_and_no_other_place_that_speaks_of_agents(cx: &mut TestAppContext) {
+    // the Agents page: one list, a line for each agent (the mark with its ring, the name, one word of how it stands), and the page of the picked one behind a press on its line; what a row
+    // used to carry is on that page, and the note, the caps and the checkpoints are behind More. Mended to the new fact (the calm list): the lines follow one another down the list.
     let home = home_of("three");
     let config = Config::parse("acp_agents = [\"Claude Code\"]\n").unwrap();
     let agents = entries_named(&["Claude Code", "Codex", "Aider"]);
     let states = [State::Ready, State::NeedsSignIn, State::Found];
     let (_guard, handle, view) = the_list(cx, &config, agents.into_iter().zip(states).collect(), &home);
     let boxes = drawn(cx, handle);
-    // One mark for each agent that has a card, one after another, in the order of the first screen. Aider is no agent of the nine: it has no mark and its facts are in the dump.
+    // One line for each agent that has a card, one under another, in the order of the first screen. Aider is no agent of the nine: it has no line and its facts are in the dump.
     let rows: Vec<Spot> = ["Claude Code", "Codex"].iter().map(|name| boxes.at(&row_of(name))).collect();
-    assert!(rows.windows(2).all(|pair| pair[0].right() <= pair[1].x + 1.0), "the marks follow one another along the row: {rows:?}");
+    assert!(rows.windows(2).all(|pair| pair[0].bottom() <= pair[1].y + 1.0), "the lines follow one another down the list: {rows:?}");
     assert!(!boxes.0.keys().any(|name| name.starts_with("agent-page-row-aider")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     let seen = said(cx, &view);
     assert!(seen.contains("agent claude-code: ready; opens as a thread; set up off\n"), "{seen}");
@@ -280,13 +315,13 @@ fn the_page_has_one_row_of_marks_with_a_mark_for_each_agent_that_is_here_and_no_
     for name in ["settings-header-thread-agents", "settings-header-teach-my-agents-about-cursio", "settings-header-how-they-start", "settings-header-setting-up", "settings-row-set-up-your-agents"] {
         assert!(!boxes.has(name), "{name} is gone");
     }
-    // Mended to the new fact (the page for every agent, the first page of the window): the note, `Agents may start agents` and the tab that an agent brings forward are rows of the card under the
-    // head of that page, and the levels, the number of agents each and the checkpoints are behind its fold More while it is shut.
+    // Mended to the new fact (the page for every agent, the first page of the window): the note and the helpers are rows of the card under the list, and the tab that an agent brings forward, the
+    // levels, the number of agents each and the checkpoints are behind its fold More while it is shut.
     let boxes = drawn(cx, handle);
-    for name in ["tell-agents", "agents-may-start", "agents-may-focus"] {
+    for name in ["tell-agents", "agents-may-start"] {
         assert!(boxes.has(name), "{name} is in the card of the page for every agent");
     }
-    let behind = ["agent-levels-up", "agent-each-up", "keep-checkpoints"];
+    let behind = ["agents-may-focus", "agent-levels-up", "agent-each-up", "keep-checkpoints"];
     for name in behind {
         assert!(!boxes.has(name), "{name} is behind More, which is shut");
     }
@@ -300,9 +335,9 @@ fn the_page_has_one_row_of_marks_with_a_mark_for_each_agent_that_is_here_and_no_
 }
 
 #[gpui_kit::test]
-fn the_row_has_a_mark_for_each_agent_of_the_catalogue_with_three_agents_and_with_nine_and_it_is_as_tall_in_both(cx: &mut TestAppContext) {
-    // MENDED to the new fact (`agent_page_retire`): the old list had a row for each agent that was here and was longer for nine than for three; the row of marks of the page has a mark for each agent
-    // of the catalogue, here or not, in one line, so it is as tall with three agents as with nine.
+fn the_list_has_a_line_for_each_agent_of_the_catalogue_with_three_agents_and_with_nine_one_under_another(cx: &mut TestAppContext) {
+    // MENDED to the new fact (the calm list): the row of marks was one line tall whatever the number of agents; the list has a line for each agent that is here, so it is longer for nine than for
+    // three. DELETED (rule 8, a pin of look): that the row was as tall with three agents as with nine.
     // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
     let names = ["Claude Code", "Codex", "Gemini CLI", "Cursor Agent", "Grok Build", "pi", "OpenCode", "omp", "dsh"];
     let home = home_of("nine");
@@ -311,18 +346,18 @@ fn the_row_has_a_mark_for_each_agent_of_the_catalogue_with_three_agents_and_with
         let agents: Vec<(Entry, State)> = entries_named(&names[..count]).into_iter().map(|entry| (entry, State::Ready)).collect();
         let (_guard, handle, view) = the_list(cx, &Config::default(), agents, &home);
         let boxes = drawn(cx, handle);
-        length.push(boxes.at("agent-page-strip").h);
-        // Every agent of the catalogue has a mark, one after another, and the marks do not lie over one another.
+        length.push(boxes.at("agent-page-list").h);
+        // Every agent of the catalogue has a line, one under another, and the lines do not lie over one another.
         let keys: Vec<&'static str> = cx.update(|cx| view.read(cx).catalogue_entries().iter().filter_map(agents_page::follows).map(|agent| agent.spec().key).collect());
         assert_eq!(keys.len(), count, "a key for each agent that was given: {keys:?}");
         let mut last = f32::MIN;
         for key in keys {
             let at = boxes.at(&format!("agent-page-row-{key}"));
-            assert!(at.x >= last - 1.0, "{key}: the marks go along the row, one after another ({} after {last})", at.x);
-            last = at.right();
+            assert!(at.y >= last - 1.0, "{key}: the lines go down the list, one under another ({} after {last})", at.y);
+            last = at.bottom();
         }
     }
-    assert!(same(length[0], length[1]), "the row is as tall with three agents in the catalogue as with nine: {length:?}");
+    assert!(length[1] > length[0], "the list has more lines with nine agents in the catalogue than with three: {length:?}");
     let _ = std::fs::remove_dir_all(&home);
 }
 
@@ -371,8 +406,8 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
     let on = Config { tell_agents: true, ..Config::default() };
     open_again(cx, handle, &view, &on);
     put_in(cx, handle, &view, agents(), &home);
-    // The window keeps the agent that was picked: the note's switch is on the page for every agent, so that page is picked first.
-    super::agent_page::pick(cx, handle, "everyone");
+    // The window keeps the agent that was picked: the note's switch is on the page for every agent, so the way back to it from the page of the agent is pressed first.
+    back_to_the_list(cx, handle);
     open_more(cx, handle, &view);
     // The page has one line more at its head since build172 (C6), which takes the switch under the fold: it is taken down to, as a script would scroll.
     scrolled_to(cx, handle, &view, "tell-agents");
@@ -459,9 +494,9 @@ fn a_thread_that_is_asked_for_and_is_not_on_this_computer_stays_in_the_list_and_
     let states = [State::Ready, State::NotFound, State::NotFound];
     let (_guard, handle, view) = the_list(cx, &config, agents.into_iter().zip(states).collect(), &home);
     let boxes = drawn(cx, handle);
-    // Gemini was switched on and is not here: it is in the list, and its page has no button to set it up. The list of the page is the first screen's agents, here or not, so Codex, which is
-    // not asked for and is not here, has its row too (MENDED to the new fact: the old list left out an agent that was neither here nor asked for).
-    assert!(boxes.has(&row_of("Gemini CLI")) && boxes.has(&row_of("Codex")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // Gemini was switched on and is not here: it is in the list, and its page has no button to set it up. Codex is not asked for and is not here: it is folded under the line that counts the agents
+    // that are not installed (MENDED to the new fact: the list is what the person has or asked for).
+    assert!(boxes.has(&row_of("Gemini CLI")) && !boxes.has(&row_of("Codex")) && boxes.has("agent-list-not-installed"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     let boxes = open_panel(cx, handle, &view, "gemini-cli");
     assert!(!boxes.has("agent-page-hooks-set-up"), "no step to take for an agent that is not here: {:?}", boxes.0.keys().collect::<Vec<_>>());
     let seen = said(cx, &view);

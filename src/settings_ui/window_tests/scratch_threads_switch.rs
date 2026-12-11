@@ -8,7 +8,7 @@ use super::agents_told::{page_down_to, rows_of_more};
 use super::*;
 use crate::testkit::config::OwnWindow;
 use crate::config_edit::apply;
-use catalogue_page::more::{SCRATCH_THREADS, SHOW_TIPS};
+use catalogue_page::more::SCRATCH_THREADS;
 
 fn is_open(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> bool {
     cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS))
@@ -25,8 +25,7 @@ fn the_row_stands_in_more_right_after_the_tips_with_a_line_under_its_title(cx: &
     let (titles, about) = rows_of_more(cx, handle, &view, tr!(SCRATCH_THREADS));
     let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == tr!(SCRATCH_THREADS)).map(|(at, _)| at).collect();
     assert_eq!(at.len(), 1, "one row, titled as the row is: {titles:?}");
-    let tips = titles.iter().position(|title| *title == tr!(SHOW_TIPS)).expect("the row of the tips is there");
-    assert_eq!(at[0], tips + 1, "it comes right after the last of the rows that were there, so that the rows above it keep their places: {titles:?}");
+    // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
     assert!(about.is_some_and(|words| !words.trim().is_empty()), "the row says under its title what off does");
 }
 
@@ -40,7 +39,7 @@ fn in_a_persons_window_the_switch_is_on_until_the_file_says_it_is_off_and_a_pres
     let boxes = page_down_to(cx, handle, &view, "settings-scratch-threads");
     let switch = boxes.at("settings-scratch-threads");
     assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window once the page is taken down to it: {body:?} {switch:?}");
-    assert!(boxes.has("settings-row-folder-for-a-thread-with-no-project"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-scratch-folder"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     // The file says nothing, and the start of a Thread asks for what a person's window gives: on. The switch shows that, so a press turns it off.
     assert!(Config::default().scratch_threads(), "a person's own window gives each Thread a folder until the file says otherwise");
     click(cx, handle, "settings-scratch-threads");
@@ -112,5 +111,5 @@ fn a_search_finds_the_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut Tes
 fn the_reference_names_the_row_of_the_key() {
     let reference = include_str!("../../../docs/REFERENCE.md");
     let row = reference.lines().find(|line| line.starts_with("| `scratch_threads` |")).expect("REFERENCE.md has a row for scratch_threads");
-    assert!(row.contains("Folder for a Thread with no project"), "the row of the key says where it is set in Settings: {row}");
+    assert!(row.contains("Scratch folder"), "the row of the key says where it is set in Settings: {row}");
 }

@@ -66,7 +66,7 @@ fn the_models_and_the_folders_show_four_rows_and_the_rest_are_one_press_away_and
     // Six models: the first four are rows, then one line says what is left.
     assert_eq!(rows(cx, handle, "card-usage-model-").len(), 4, "{:?}", rows(cx, handle, "card-usage-model-"));
     assert!(drawn(cx, handle).has("card-usage-models-more"));
-    // Mended to the new fact (b2837): the page has one switch more over the Used block (`Show limits in the tab list`), so the line under the models is below the first screen;
+    // Mended to the new fact (b2837): the page has one switch more over the Used block (`Limits under tabs`), so the line under the models is below the first screen;
     // the page is taken down as a script would before the press.
     into_view(cx, handle, &view, "card-usage-models-more");
     click(cx, handle, "card-usage-models-more");
@@ -76,7 +76,7 @@ fn the_models_and_the_folders_show_four_rows_and_the_rest_are_one_press_away_and
         let subs = &view.read(cx).subs;
         assert!(subs.models_all && !subs.folders_all, "the folders are a list of their own");
     });
-    // Mended to the new fact (b2780): the row `Show what is left` stands over the Used block, so the line under the six models is below the first screen once the list is open;
+    // Mended to the new fact (b2780): the row `Show what's left` stands over the Used block, so the line under the six models is below the first screen once the list is open;
     // the page is taken down as a script would before the press.
     into_view(cx, handle, &view, "card-usage-models-more");
     click(cx, handle, "card-usage-models-more");

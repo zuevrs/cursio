@@ -116,7 +116,8 @@ fn the_browsers_found_are_a_row_only_where_there_are_two_to_choose_between_and_t
         cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.look_at_browser(cx))).expect("the window is open");
         (drawn(cx, handle).has("settings-row-browsers-found"), titles(cx).contains(&"Browsers found"))
     };
-    // The Mac of these tests has two browsers and Chrome is the one used: the row is drawn and the search has it.
+    // The Mac of these tests has two browsers and Chrome is the one used: the row is drawn (behind More, which is pressed open first) and the search has it.
+    super::tools_calm::press_on(cx, handle, &view, "settings-advanced-tools");
     let at_rest = drawn(cx, handle);
     assert!(at_rest.has("settings-row-browsers-found") && titles(cx).contains(&"Browsers found"), "two browsers: {:?}", at_rest.0.keys().collect::<Vec<_>>());
     // One browser, the one that is used: the row above names it, so there is nothing to add.

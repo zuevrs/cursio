@@ -4,7 +4,7 @@
 //! size, a colour or a word.
 
 use super::cursor_rows::into_view;
-use super::tools_calm::tools_window;
+use super::tools_calm::{press_on, tools_window};
 use super::*;
 
 /// What the search lists for `typed`: page, title and the fold the row is in.
@@ -25,9 +25,10 @@ fn the_row_stands_after_the_search_engine_in_the_browsers_card_and_its_buttons_w
     let (_guard, handle, view) = tools_window(cx, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     assert!(said(cx, &view).contains("  browser zoom: 100\n"), "the file names no zoom, so a page as it is: {}", said(cx, &view));
-    // Mended to the new fact (b3783): the Browser's rows are a card of the page and no longer behind `More`, so they are drawn with `More` shut.
-    let boxes = drawn(cx, handle);
-    assert!(said(cx, &view).contains("more shut"), "{}", said(cx, &view));
+    // Mended to the new fact (the calm Tools page): the zoom is one of the browser's seldom changed rows, behind `More`, which is shut when the page opens and is pressed open here.
+    let rest = drawn(cx, handle);
+    assert!(said(cx, &view).contains("more shut") && !rest.has("settings-row-default-zoom"), "{}", said(cx, &view));
+    let boxes = press_on(cx, handle, &view, "settings-advanced-tools");
     for name in ["settings-row-default-zoom", "browser-zoom-down", "browser-zoom-up"] {
         assert!(boxes.has(name), "{name} is in the browser's card: {:?}", boxes.0.keys().filter(|name| name.contains("browser") || name.contains("zoom")).collect::<Vec<_>>());
     }
@@ -48,7 +49,8 @@ fn a_button_with_no_step_beyond_it_writes_nothing_and_a_zoom_between_two_steps_g
     let (_guard, handle, view) = tools_window(cx, &config);
     let (picked, _listening) = listen(cx, &view);
     assert!(said(cx, &view).contains("  browser zoom: 300\n"), "{}", said(cx, &view));
-    assert!(said(cx, &view).contains("more shut"), "the row is in the browser's card, which `More` is not over, so a zoom that is not a page as it is opens nothing: {}", said(cx, &view));
+    assert!(said(cx, &view).contains("more shut"), "a zoom that is not a page as it is opens nothing: {}", said(cx, &view));
+    press_on(cx, handle, &view, "settings-advanced-tools");
     into_view(cx, handle, &view, "browser-zoom-up");
     click(cx, handle, "browser-zoom-up");
     assert!(picked.borrow().is_empty(), "nothing is above the largest step: {:?}", picked.borrow());
@@ -60,6 +62,7 @@ fn a_button_with_no_step_beyond_it_writes_nothing_and_a_zoom_between_two_steps_g
     let between = Config::parse("browser_zoom = 130\n").unwrap();
     let (_guard, handle, view) = tools_window(cx, &between);
     let (picked, _listening) = listen(cx, &view);
+    press_on(cx, handle, &view, "settings-advanced-tools");
     into_view(cx, handle, &view, "browser-zoom-up");
     click(cx, handle, "browser-zoom-up");
     click(cx, handle, "browser-zoom-down");
@@ -71,13 +74,13 @@ fn a_search_finds_the_row_in_the_browsers_card_by_the_words_a_person_has_for_it(
     let (_guard, handle, view) = tools_window(cx, &Config::default());
     for typed in ["default zoom", "page zoom", "zoom", "magnify", "bigger pages"] {
         let found = hits(cx, handle, &view, typed);
-        assert!(found.contains(&(Page::Tools, "Default zoom", None)), "{typed:?} does not find the row in the card, which is in no fold: {found:?}");
+        assert!(found.contains(&(Page::Tools, "Default zoom", Some("tools"))), "{typed:?} does not find the row behind More: {found:?}");
     }
     let found = hits(cx, handle, &view, "default zoom");
-    let at = found.iter().position(|hit| *hit == (Page::Tools, "Default zoom", None)).expect("the row is found");
+    let at = found.iter().position(|hit| *hit == (Page::Tools, "Default zoom", Some("tools"))).expect("the row is found");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(at, window, cx))).expect("the window is open");
     let boxes = drawn(cx, handle);
-    assert!(said(cx, &view).contains("more shut"), "the result opens no fold, the row is not in one: {}", said(cx, &view));
+    assert!(said(cx, &view).contains("more open"), "the result opens More, where the row is: {}", said(cx, &view));
     assert!(boxes.has("settings-row-default-zoom"), "the row is drawn where the search went");
 }
 

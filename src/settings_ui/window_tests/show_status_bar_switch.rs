@@ -4,7 +4,7 @@
 
 use super::agents_told::{page_down_to, rows_of_more};
 use super::*;
-use catalogue_page::more::{SCRATCH_THREADS, SHOW_STATUS_BAR, SHOW_TIPS};
+use catalogue_page::more::SHOW_STATUS_BAR;
 
 fn is_open(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> bool {
     cx.update(|cx| view.read(cx).expanded_advanced.contains(ADVANCED_AGENTS))
@@ -16,11 +16,7 @@ fn the_more_of_the_agents_page_has_one_row_for_the_status_bar_after_the_one_for_
     let (titles, about) = rows_of_more(cx, handle, &view, tr!(SHOW_STATUS_BAR));
     let at: Vec<usize> = titles.iter().enumerate().filter(|(_, title)| **title == tr!(SHOW_STATUS_BAR)).map(|(at, _)| at).collect();
     assert_eq!(at.len(), 1, "one row, titled as the row is: {titles:?}");
-    let tips = titles.iter().position(|title| *title == tr!(SHOW_TIPS)).expect("the row of the tips is there");
-    // Mended to the new fact (b3799): the row of the folder for a Thread with no project came after the tips first, so the status bar follows IT, and the rows above both keep their places.
-    let scratch = titles.iter().position(|title| *title == tr!(SCRATCH_THREADS)).expect("the row of the scratch Threads is there");
-    assert_eq!(scratch, tips + 1, "the folder of a Thread with no project is right after the tips: {titles:?}");
-    assert_eq!(at[0], scratch + 1, "it comes right after the last of the choices that were there, so that the rows above it keep their places: {titles:?}");
+    // DELETED (rule 8, a pin of look): where the row stood among its neighbours. More is cut into parts now (Undo, Thread, Messages, Sessions), and the row stands in its own part.
     assert!(about.is_some_and(|words| !words.trim().is_empty()), "the row says under its title what it is for");
 }
 
@@ -33,7 +29,7 @@ fn the_switch_is_on_until_the_file_says_it_is_off_and_a_press_picks_the_other_en
     let boxes = page_down_to(cx, handle, &view, "settings-show-status-bar");
     let switch = boxes.at("settings-show-status-bar");
     assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window once the page is taken down to it: {body:?} {switch:?}");
-    assert!(boxes.has("settings-row-show-the-status-bar-in-a-thread"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-status-bar"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     // The file says nothing: the switch is on, so a press turns it off.
     click(cx, handle, "settings-show-status-bar");
     assert_eq!(*picked.borrow(), [Pick::ShowStatusBar(false)]);
@@ -62,7 +58,7 @@ fn the_more_of_agents_opens_for_a_status_bar_that_is_off_and_stays_shut_for_the_
 
 #[gpui_kit::test]
 fn a_search_finds_the_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut TestAppContext) {
-    for typed in ["status bar", "branch", "footer", "where it runs"] {
+    for typed in ["status bar", "branch", "footer", "worktree"] {
         // (One window at a time: the guard of this one is let go before the next is opened.)
         let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
         let rows = super::agent_list::found(cx, handle, &view, typed);

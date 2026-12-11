@@ -81,7 +81,7 @@ fn the_reference_tells_client_prompt() {
     let start = "| `client_prompt` |";
     let row = REFERENCE.lines().find(|line| line.starts_with(start)).expect("REFERENCE.md has a row for client_prompt");
     // MENDED to the new fact (the one briefing, `pack_agents_one_briefing`): the row said "no other agent is sent anything", and every other agent is now told the same words as a note before the first message.
-    for word in ["`\"on\"`", "`off`", "system prompt", "Claude Code and Codex", "`chat_tools`", "replaces nothing", "every other agent is given the same words", "gone back to", "Tell a Thread’s agent where it runs"] {
+    for word in ["`\"on\"`", "`off`", "system prompt", "Claude Code and Codex", "`chat_tools`", "replaces nothing", "every other agent is given the same words", "gone back to", "Thread briefing"] {
         assert!(row.contains(word), "the row of client_prompt does not say {word}: {row}");
     }
 }

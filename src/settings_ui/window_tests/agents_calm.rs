@@ -3,7 +3,7 @@
 //! card that opened under a row, are gone: what they held is on the page of the agent. Each window has the files of the agents in a home of the test's own and a list that the test
 //! says (`catalogue_stand_in`): nothing of this computer's agents is read, written or run.
 
-use super::agent_list::{entries_named, found, home_of, scrolled_to, the_list};
+use super::agent_list::{back_to_the_list, entries_named, found, home_of, scrolled_to, the_list, the_row_of};
 use super::agent_page::open_agent_more;
 use super::agents::NOT_PRESSED;
 use super::*;
@@ -41,11 +41,12 @@ pub(super) fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: 
 }
 
 /// The page of this agent picked by a press on its row of the list, as a script does, and drawn: what the card that opened under a row held is on this page now. `id` is the catalogue's
-/// id of the agent. Nothing is done when it is picked already.
+/// id of the agent. The list is drawn over the page of no agent only, so from the page of another agent the line back to it is pressed first.
 pub(super) fn open_panel(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, id: &str) -> Drawn {
     let key = cx
         .update(|cx| view.read(cx).catalogue_entries().iter().find(|entry| entry.id == id).and_then(agents_page::follows).map(|agent| agent.spec().key))
         .unwrap_or_else(|| panic!("{id} has a row in the list of the page"));
+    the_row_of(cx, handle, key);
     scrolled_to(cx, handle, view, &format!("agent-page-row-{key}"));
     click(cx, handle, &format!("agent-page-row-{key}"));
     drawn(cx, handle)
@@ -75,13 +76,14 @@ fn mixed(cx: &mut TestAppContext, config: &Config, home: &std::path::Path) -> (W
     the_list(cx, config, agents.into_iter().zip(states).collect(), home)
 }
 
-/// What stands in the card of the page for every agent, by the name each control has: the note that agents are told, and whether they may start agents and bring a tab forward. Mended to the
-/// new fact: they hold for every agent, so they are what the page says first and not behind `More`.
-const IN_CARD: [&str; 3] = ["tell-agents", "agents-may-start", "agents-may-focus"];
+/// What stands in the card of the page for every agent, by the name each control has: the note that agents are told, and whether they may start helpers. Mended to the new fact: they hold for
+/// every agent, so they are what the page says first and not behind `More`.
+const IN_CARD: [&str; 2] = ["tell-agents", "agents-may-start"];
 
-/// What is behind `More`, by the name each control has: the caps, Undo's checkpoints, the thoughts, the restart, an agent of your
+/// What is behind `More`, by the name each control has: the tab that an agent brings forward, the caps, Undo's checkpoints, the thoughts, the restart, an agent of your
 /// own, the programs that are followed and the ones the palette starts.
-const IN_MORE: [&str; 11] = [
+const IN_MORE: [&str; 12] = [
+    "agents-may-focus",
     "agent-levels-up",
     "agent-each-up",
     "keep-checkpoints",
@@ -140,23 +142,20 @@ fn the_carry_choice_is_whole_in_the_page_at_every_width(cx: &mut TestAppContext)
 }
 
 /// Each row that moved behind `More`, by what a person types and the title it is listed under.
-const SEARCHED: [(&str, &str, &str); 8] = [
+const SEARCHED: [(&str, &str, &str); 9] = [
+    ("bring tab", "Bring tab forward", "agents-may-focus"),
     ("levels", "Levels down", "agent-levels-up"),
     ("at once", "Agents each", "agent-each-up"),
-    ("checkpoint", "Keep a checkpoint at each turn", "keep-checkpoints"),
-    ("thinking", "What a Thread shows", "select-settings-thread-calls"),
-    ("carry on", "Carry on agents after a restart", "resume-agents"),
+    ("checkpoint", "Keep checkpoints", "keep-checkpoints"),
+    ("thinking", "Thread detail", "select-settings-thread-calls"),
+    ("carry on", "Resume agents", "resume-agents"),
     ("own agent", "Add an agent\u{2026}", "catalogue-add"),
     ("programs agents follow", "Programs to follow", "program-field"),
     ("palette", "Agents in the palette", "agent-command"),
 ];
 
 /// Each row of the card of the page for every agent, by what a person types and the title it is listed under.
-const SEARCHED_IN_THE_CARD: [(&str, &str, &str); 3] = [
-    ("note at the start", "Note at the start of a session", "tell-agents"),
-    ("subagents", "Agents may start agents", "agents-may-start"),
-    ("bring a tab", "Let agents bring a tab to the front", "agents-may-focus"),
-];
+const SEARCHED_IN_THE_CARD: [(&str, &str, &str); 2] = [("session note", "Start note", "tell-agents"), ("subagents", "Helpers", "agents-may-start")];
 
 #[gpui_kit::test]
 fn a_search_finds_each_row_of_the_card_for_every_agent_and_opens_no_fold_on_the_hit(cx: &mut TestAppContext) {
@@ -277,8 +276,7 @@ fn every_control_of_the_calm_page_is_a_hit_high_or_named_as_not_pressed(cx: &mut
     let misses = crate::controls::under_hit(&[NOT_PRESSED, PAGE_WORDS].concat());
     assert!(misses.is_empty(), "controls of the calm Agents page that are under {} points a side:\n{}", crate::controls::HIT, misses.join("\n"));
     // And the page for every agent as full as it gets: More open.
-    scrolled_to(cx, handle, &view, "agent-page-row-everyone");
-    click(cx, handle, "agent-page-row-everyone");
+    back_to_the_list(cx, handle);
     open_more(cx, handle, &view);
     let named = drawn(cx, handle).0.len();
     assert!(named > 20, "the page for every agent is drawn whole before it is measured: {named}");
@@ -316,7 +314,8 @@ fn the_line_about_other_computers_stands_once_on_the_page_for_every_agent_only_w
     // With a computer in the config, the line is there, under the card, and its button goes to Computers.
     super::agent_list::open_again(cx, handle, &view, &with_a_computer());
     super::agent_list::put_in(cx, handle, &view, entries_named(&["Claude Code", "Goose"]).into_iter().zip([State::Ready, State::NotFound]).collect(), &home);
-    let boxes = drawn(cx, handle);
+    // The line stands behind More (with the agents of the person's own), so More is opened.
+    let boxes = open_more(cx, handle, &view);
     let (card, line) = (boxes.at("select-agents-default"), boxes.at("agents-other-computers"));
     assert!(line.y > card.bottom() - 1.0, "the line about computers is under the card: {card:?} {line:?}");
     assert!(same(line.middle(), boxes.at("agents-open-computers").middle()));
@@ -324,9 +323,7 @@ fn the_line_about_other_computers_stands_once_on_the_page_for_every_agent_only_w
     open_panel(cx, handle, &view, "claude-code");
     let boxes = open_agent_more(cx, handle, &view);
     assert!(!boxes.has("agents-other-computers") && !boxes.has("agents-open-computers"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    scrolled_to(cx, handle, &view, "agent-page-row-everyone");
-    click(cx, handle, "agent-page-row-everyone");
-    drawn(cx, handle);
+    back_to_the_list(cx, handle);
     press_into(cx, handle, &view, "agents-open-computers");
     assert!(said(cx, &view).contains("page: computers\n"), "{}", said(cx, &view));
     let _ = std::fs::remove_dir_all(&home);

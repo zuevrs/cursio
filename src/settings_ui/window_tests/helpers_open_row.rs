@@ -1,6 +1,5 @@
-//! The row `Workers open` on the Agents page, in the card of the page for every agent and above More (`helpers_open`): two choices, In tabs and Beside the Manager, that write
-//! the word of the file and nothing else; the sentence under the title says what the chosen one does; it is there whatever the file says, so no fold opens for it; a search finds the
-//! row by the words a person has.
+//! The row `Workers open` on the Agents page, in the fold More of the page for every agent, under the switch of the helpers it hangs on (`helpers_open`): two choices, In tabs and Beside the Manager,
+//! that write the word of the file and nothing else; the sentence under the title says what the chosen one does; a file that moves it opens the fold; a search finds the row by the words a person has.
 
 use super::cursor_rows::into_view;
 use super::*;
@@ -11,15 +10,14 @@ fn the_row_has_two_choices_and_a_press_on_the_second_writes_beside_and_on_the_fi
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     assert!(said(cx, &view).contains("helpers open: tab\n"), "a helper opens in a tab until the file says otherwise: {}", said(cx, &view));
+    // Mended to the new fact: the row hangs on the helpers and stands in the fold More with the caps under it, so the fold is opened first.
+    super::agents_calm::open_more(cx, handle, &view);
     let boxes = into_view(cx, handle, &view, "helpers-open-beside-the-manager");
     for name in ["helpers-open-in-tabs", "helpers-open-beside-the-manager", "settings-row-workers-open"] {
         assert!(boxes.has(name), "{name} is on the Agents page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("helpers")).collect::<Vec<_>>());
     }
-    // Mended to the new fact: the row holds for every agent, so it is in the card above More and the caps of agents that start agents (which stay behind More) are under it.
-    super::agents_calm::open_more(cx, handle, &view);
-    let boxes = into_view(cx, handle, &view, "helpers-open-beside-the-manager");
     let (caps, row) = (boxes.at("agent-each-up"), boxes.at("settings-row-workers-open"));
-    assert!(row.y < caps.y, "the row is in the card, above the caps that are behind More: {caps:?} {row:?}");
+    assert!(row.y < caps.y, "the row is above the caps, both in More: {caps:?} {row:?}");
     click(cx, handle, "helpers-open-beside-the-manager");
     assert_eq!(*picked.borrow(), [Pick::HelpersOpen(HelpersOpen::Beside)], "a press on a choice writes the word of that choice, and nothing else");
     // One window at a time: the lock of the first is let go before the second is opened.
@@ -27,8 +25,8 @@ fn the_row_has_two_choices_and_a_press_on_the_second_writes_beside_and_on_the_fi
     let beside = Config::parse("[orchestration]\nhelpers_open = \"beside\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &beside);
     let (picked, _listening) = listen(cx, &view);
-    // The row is in the card of the page, so what a person changed is not behind a line they have to find, and no fold is opened for it.
-    assert!(said(cx, &view).contains("helpers open: beside\n") && !said(cx, &view).contains("advanced open"), "{}", said(cx, &view));
+    // The row is in the fold, so what a person changed is not behind a line they have to find: the fold is open when the page is.
+    assert!(said(cx, &view).contains("helpers open: beside\n") && said(cx, &view).contains("advanced open: agents\n"), "{}", said(cx, &view));
     into_view(cx, handle, &view, "helpers-open-in-tabs");
     click(cx, handle, "helpers-open-in-tabs");
     assert_eq!(*picked.borrow(), [Pick::HelpersOpen(HelpersOpen::Tab)]);

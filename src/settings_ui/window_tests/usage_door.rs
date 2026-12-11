@@ -15,16 +15,16 @@ fn program_of(vendor: VendorId) -> String {
 }
 
 #[gpui_kit::test]
-fn the_usage_card_of_an_agent_with_only_a_screen_has_a_door_that_types_that_agent_in_a_new_tab(cx: &mut TestAppContext) {
+fn the_usage_page_has_one_line_for_the_agents_with_only_a_screen_and_its_button_goes_to_the_agents_page_where_each_has_its_door(cx: &mut TestAppContext) {
+    // Mended to the new fact: the plans are one Accounts page and the agents that say what they used on their own screen are ONE line there, not a card with a door for each; the door of each is on its own page.
     let _here = crate::testkit::limits::own_usage::present_in_test(&[VendorId::Droid, VendorId::Gemini]);
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     let boxes = drawn(cx, handle);
-    let cards = || boxes.0.keys().filter(|name| name.starts_with("card-subscriptions")).collect::<Vec<_>>();
-    assert!(boxes.has("card-subscriptions-droid-look") && boxes.has("card-subscriptions-gemini-cli-look"), "each card has the door: {:?}", cards());
-    let (tabs, _listening) = listen_for_tabs(cx, &view);
-    click(cx, handle, "card-subscriptions-droid-look");
-    click(cx, handle, "card-subscriptions-gemini-cli-look");
-    assert_eq!(*tabs.borrow(), [(program_of(VendorId::Droid), false), (program_of(VendorId::Gemini), false)], "the agent is typed in a new tab, for the person to start and ask");
+    let cards = || boxes.0.keys().filter(|name| name.starts_with("card-subscriptions") || name.starts_with("subscriptions-")).collect::<Vec<_>>();
+    assert!(boxes.has("subscriptions-others-open"), "one line with its button: {:?}", cards());
+    assert!(!boxes.has("card-subscriptions-droid-look") && !boxes.has("card-subscriptions-gemini-cli-look"), "no card with a door for each agent: {:?}", cards());
+    click(cx, handle, "subscriptions-others-open");
+    assert!(said(cx, &view).contains("page: agents\n"), "{}", said(cx, &view));
 }
 
 #[gpui_kit::test]

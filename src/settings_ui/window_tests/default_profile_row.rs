@@ -31,7 +31,10 @@ fn the_page(cx: &mut TestAppContext, text: &str) -> (WindowGuard, AnyWindowHandl
             (entry, state)
         })
         .collect();
-    the_list(cx, &config, agents, &home_of("default-profile"))
+    let (guard, handle, view) = the_list(cx, &config, agents, &home_of("default-profile"));
+    // The card stands behind More, with the other agents of the person's own: the fold is open, as a person who looks for the card has opened it.
+    super::agents_calm::open_more(cx, handle, &view);
+    (guard, handle, view)
 }
 
 /// What the page says is the default of a New Thread: the line that `describe` has for it.

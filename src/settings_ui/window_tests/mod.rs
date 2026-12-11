@@ -25,7 +25,6 @@ mod agent_page_has;
 mod agent_page_head;
 mod agent_page_hearing;
 mod agent_page_step_head;
-mod agent_page_row_scroll;
 mod agent_page_never;
 mod agent_page_starts;
 mod agent_page_states;
@@ -531,7 +530,7 @@ mod text_smoothing_row;
 mod default_profile_row;
 // `Rename` and `Remove` on the line of each account of an agent, on the panel of the Agents page.
 mod account_rename_remove;
-// The row `Show what is left` of the Subscriptions page: every bar of a plan says what is left, or what is used.
+// The row `Show what's left` of the Subscriptions page: every bar of a plan says what is left, or what is used.
 mod limits_left_row;
 // The row `Warn when a limit is near` of the Notifications page: the earlier line of a limit, once for each window of a plan.
 mod limit_near_row;
@@ -623,7 +622,7 @@ mod chain_hints_row;
 mod keyboard_reserved;
 // What the Keyboard page says of the keys that run several commands: a card for them, a search that finds it, none of it for a file that has none (b3659).
 mod keyboard_commands;
-// The row `Show limits in the tab list` of the Usage and limits page (b2837): under `Show what is left`, one switch for the line of limits at the foot of the list, found by what it is about.
+// The row `Limits under tabs` of the Usage and limits page (b2837): under `Show what's left`, one switch for the line of limits at the foot of the list, found by what it is about.
 mod limits_in_list_row;
 // The row `Offer to compact a quiet Thread` of the Agents page, behind More (b2837): off until it is turned off, found by what it is about, and what a press picks.
 mod offer_compact_row;

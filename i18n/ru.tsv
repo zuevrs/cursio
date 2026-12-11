@@ -1161,7 +1161,6 @@ Keep a tape of each agent pane	Вести запись каждой панели
 Keeps the last hour of what an agent’s pane printed, up to 64 MB each, so the screen of ten minutes ago can be read back; off deletes the tapes	Хранит последний час того, что вывела панель агента, до 64 МБ на панель, чтобы можно было прочитать экран десятиминутной давности; если выключено, записи удаляются
 Show recently used paths	Показывать недавно использованные пути
 Insert recent path also lists the paths of the commands you ran, not only the folders of your panes	Вставка недавнего пути показывает и пути команд, которые вы запускали, а не только папки ваших панелей
-Carry on agents after a restart	Продолжать агентов после перезапуска
 Set on the Agents page	Задаётся на странице «Агенты»
 Open Agents	Открыть агентов
 New Terminal pane	Новая панель терминала
@@ -1193,15 +1192,11 @@ Programs Cursio follows as agents, besides those it knows	Программы, з
 Add	Добавить
 That is not the name of a program: letters, digits and - _ . + only.	Это не название программы: допустимы только буквы, цифры и знаки «-», «_», «.», «+».
 Programs for the palette	Программы для палитры
-Agents may start agents	Агенты могут запускать агентов
 Levels down	Уровней вниз
 One is an agent and the agents it started	Один уровень — это агент и запущенные им агенты
 Agents each	Агентов у каждого
 How many an agent may have at work at once; finished ones are not counted	Сколько агентов может быть в работе у одного агента одновременно; завершённые не считаются
-Let agents bring a tab to the front	Разрешать агентам выводить вкладку вперёд
-Keep a checkpoint at each turn	Сохранять контрольную точку на каждом ходу
 Checkpoint limits	Пределы контрольных точек
-Note at the start of a session	Заметка в начале сессии
 Show	Показывать
 Hide	Скрывать
 Smart shows it only while Cursio is behind	В умном режиме боковая полоса видна, только пока Cursio позади
@@ -1260,10 +1255,8 @@ A worker it starts may	Воркер, которого он запускает, �
 {what}, at most	{what} — не больше
 Default agent	Агент по умолчанию
 The agent a new Thread starts with. Without one, the first that is ready starts.	Агент, с которого начинается новый Тред. Если он не выбран, начинается первый готовый.
-For every agent	Для всех агентов
 Program and models	Программа и модели
 How Cursio uses it	Как Cursio его использует
-Menu, tools, files and program	Меню, инструменты, файлы и программа
 In its settings file	В файле его настроек
 Sessions in this project	Сессии в этом проекте
 A model id of your own, and models to leave out of the lists	Свой идентификатор модели и модели, которые не нужны в списках
@@ -1360,7 +1353,6 @@ Sure? It leaves the list	Точно? Он уйдёт из списка
 Its manifest or its code changed since you turned it on.	Его манифест или код изменились с тех пор, как вы его включили.
 This plugin is Luau code. It runs inside the Cursio window, with no program of its own, whenever Cursio is open. Turn on only plugins that you wrote or that you trust.	Этот плагин написан на Luau. Он работает внутри окна Cursio, без собственной программы, пока Cursio открыт. Включайте только те плагины, которые написали вы или которым доверяете.
 Its manifest or its code changed since you turned it on. Turn it on again to approve the change.	Его манифест или код изменились с тех пор, как вы его включили. Включите его снова, чтобы одобрить изменение.
-Threads working at once	Одновременно работающие Треды
 On this computer; a message past it waits in its Queue until a Thread stops	На этом компьютере; сообщение сверх лимита ждёт в своей очереди, пока какой-нибудь Тред не остановится
 Close finished workers	Закрывать завершившихся воркеров
 A finished worker's tab stays until you close it	Вкладка завершившегося воркера остаётся, пока вы её не закроете
@@ -1393,16 +1385,10 @@ Agents on another computer are set up from Computers.	Агенты на друг
 # Settings: the Thread rows of the Agents page and the profile card (src/settings_ui/catalogue_page/more.rs, profiles_card.rs, ask_words.rs)
 All	Все
 Answers only	Только ответы
-Send a message with	Отправлять сообщение через
-Enter sends and Shift-Enter begins a new line; or Ctrl-Enter sends and Enter begins one.	Enter отправляет, а Shift-Enter начинает новую строку; или Ctrl-Enter отправляет, а Enter начинает новую строку.
-Return sends and Shift-Return begins a new line; or Command-Return sends and Return begins one.	Return отправляет, а Shift-Return начинает новую строку; или Command-Return отправляет, а Return начинает новую строку.
 Return	Return
 Command-Return	Command-Return
-While the agent works	Пока агент работает
-What the key that sends does with a message. Queue: it waits for the turn to end. Steer: it goes into the turn at once, where the agent takes a message in.	Что клавиша отправки делает с сообщением. «Очередь»: оно ждёт конца хода. «Направить»: оно сразу попадает в ход, если агент принимает сообщения.
 Queue	Очередь
 Steer	Направить
-Send now on a waiting message	«Отправить сейчас» для ожидающего сообщения
 Stop and send ends the turn and goes first. Steer puts the message into the turn.	«Остановить и отправить» завершает ход и идёт первым. «Направить» вставляет сообщение в ход.
 Stop and send	Остановить и отправить
 Thread width	Ширина Треда
@@ -1412,7 +1398,6 @@ Wide	Широко
 Wrap long lines	Переносить длинные строки
 Long lines of code and of a diff wrap to the next line.	Длинные строки кода и изменений переносятся на следующую строку.
 Thread text size	Размер текста Треда
-How big the agent's words are in a Thread, apart from the size of the window. Your messages, code and the field keep their size.	Какого размера слова агента в Треде независимо от размера окна. Ваши сообщения, код и поле сохраняют свой размер.
 Small	Мелко
 Large	Крупно
 Diff view	Вид изменений
@@ -1422,23 +1407,6 @@ Split	Рядом
 Diff focus	Фокус на изменениях
 Detailed	Подробно
 Suggest next message	Предлагать следующее сообщение
-When a turn ends, the empty field shows in gray what the agent thinks you write next. Tab takes it.	Когда ход заканчивается, пустое поле серым показывает то, что агент считает вашим следующим сообщением. Tab принимает его.
-Pin the message at the top	Закреплять сообщение вверху
-While you read an answer, a card at the top of the Thread shows the message it answers.	Пока вы читаете ответ, карточка вверху Треда показывает сообщение, на которое он отвечает.
-Pin the to-dos at the top	Закреплять список дел вверху
-The agent's list of to-dos stays at the top of the Thread, under the message, while you read.	Список дел агента остаётся вверху Треда, под сообщением, пока вы читаете.
-Offer to compact a quiet Thread	Предлагать сжать молчащий Тред
-Fence OpenCode, omp and Pi	Запускать OpenCode, omp и Pi в ограде
-On a Mac they start where they can write only in the project, their own folders and temporary ones; the network stays open and a push over ssh may fail	На Mac они пишут только в проекте, в своих папках и во временных; сеть остаётся открытой, а push по ssh может не пройти
-A Thread that has been quiet for a while and holds a lot offers to compact; nothing is sent until you press Compact	Тред, который давно молчит и вмещает много, предлагает сжаться; ничего не отправляется, пока вы не нажмёте кнопку сжатия
-Draw visuals in replies	Рисовать визуальное в ответах
-A chart, mockup or demo that an agent draws in a reply is shown in place, in a view with no network.	Диаграмма, макет или демо, которые агент рисует в ответе, показываются на месте, в окне без доступа к сети.
-Show tips in a new Thread	Показывать подсказки в новом Треде
-One quiet line under the field of an empty Thread, changing by itself.	Одна тихая строка под полем пустого Треда, которая сама меняется.
-Folder for a Thread with no project	Папка для Треда без проекта
-A Thread started where no project is works in a folder made for it, not in your home folder.	Тред, начатый там, где нет проекта, работает в созданной для него папке, а не в вашей домашней.
-Show the status bar in a Thread	Показывать строку состояния в Треде
-Where the Thread works, the folder and the branch, and where it runs, under the field.	Где работает Тред — папка и ветка — и где он запущен, под полем.
 New Thread starts with	Новый Тред начинается с
 A profile, or the agent used last	Профиль или агент, использованный последним
 Last used	Использованный последним
@@ -1456,10 +1424,6 @@ Close to its limit	Близко к лимиту
 At its limit, back in {time}	На лимите, вернётся через {time}
 At its limit	На лимите
 {name} accounts	Аккаунты {name}
-Show what is left	Показывать остаток
-Every bar says how much of a plan is left, not how much is used	Каждая полоса показывает, сколько осталось от тарифа, а не сколько использовано
-Show limits in the tab list	Показывать лимиты в списке вкладок
-One quiet line at the foot of the list for each agent that has told its plan	Одна тихая строка внизу списка для каждого агента, который сообщил свой тариф
 Antigravity	Antigravity
 Cursor Agent	Cursor Agent
 Guide	Руководство
@@ -1705,7 +1669,6 @@ Get plugins	Получить плагины
 {} found	Найдено: {}
 What macOS lets Cursio do.	Что macOS позволяет Cursio.
 Where plugins may put things, and their limits.	Куда плагины могут что-то поместить, и их пределы.
-Each agent's accounts, in the order tried.	Аккаунты каждого агента, в порядке перебора.
 {n} a second	{n} в секунду
 {n} letter	{n} буква	{n} буквы	{n} букв
 {n} byte	{n} байт	{n} байта	{n} байт
@@ -1761,8 +1724,6 @@ this Mac	этот Mac
 # The card of the windows that the agent looks at while it works with a computer (src/chat_ui/computer_card.rs) and the switch for it in the settings (src/settings_ui/catalogue_page/more.rs)
 Window {number}	Окно {number}
 Open the picture	Открыть картинку
-Show the windows the agent looks at	Показывать окна, на которые смотрит агент
-While the agent uses the computer, a card at the top right of the Thread shows each window it looks at.	Пока агент работает с компьютером, карточка справа вверху в Треде показывает каждое окно, на которое он смотрит.
 # src/workspace/actions.rs
 No long output here	Здесь нет длинного вывода
 No tree here	Здесь нет дерева
@@ -3128,7 +3089,6 @@ Default	По умолчанию
 Unknown	Неизвестно
 Start a Thread of it to list its models	Начните его Тред, чтобы увидеть список его моделей
 A model you pick is given to {agent} when a Thread starts, not saved in its file. A Thread that runs keeps what it began with.	Выбранная вами модель передаётся {agent} при запуске Треда и не сохраняется в его файле. Работающий Тред сохраняет то, с чем начал.
-{agent} gets it when a Thread starts; its files are not touched.	{agent} получит это при запуске Треда; его файлы не затрагиваются.
 # src/agents_health.rs
 It keeps no list of its sessions that Cursio can read: Cursio shows the Threads it began	Он не ведёт список своих сессий, который может прочитать Cursio: Cursio показывает Треды, которые сам начал
 # src/assets/sheet.rs
@@ -3721,7 +3681,6 @@ Signed out of {name}.	Вы вышли из {name}.
 Signing out of {name} failed: {why}	Не удалось выйти из {name}: {why}
 # The budget of a Task (b1721): the row of the Subscriptions page and the card over the field of a Thread whose Task has used it (src/task_budget.rs, chat_ui/budget_guard.rs)
 Task budget	Бюджет задачи
-Stops the agent of a Task when it has cost this much, for agents that say what they cost	Останавливает агента задачи, когда она обошлась в такую сумму; считаются агенты, которые сообщают свою стоимость
 Budget used	Бюджет исчерпан
 {spent} of {allowed}. Sending is paused	{spent} из {allowed}. Отправка приостановлена
 Add {amount}	Добавить {amount}
@@ -3946,8 +3905,6 @@ has new output you have not seen	вывел новое, а вы ещё не см
 There is something in it that you have not looked at.	В ней есть то, что вы ещё не смотрели.
 There is something in it that you have not looked at. Close it again to confirm	В ней есть то, что вы ещё не смотрели. Закройте ещё раз, чтобы подтвердить
 # src/settings_ui/catalogue_page/more.rs, src/chat_ui/view_spell.rs: the lines under the words of the field of a Thread
-Check spelling while typing	Проверять орфографию при вводе
-A wavy line under the words of the field that the system's dictionary does not know. Right click one for the right word.	Волнистая линия под словами поля, которых нет в словаре системы. Правый клик по слову покажет подходящее.
 # src/settings_ui/page_words.rs: the line at the end of the computers page when git is slow
 Git is slow here, often because an antivirus scans project folders. Leave them out of its scans.	Git здесь медленный, часто из-за антивируса, который проверяет папки проектов. Исключите их из проверки.
 Interrupted	Прервано
@@ -4094,7 +4051,6 @@ Only the newest release is checked	Проверяется только самы�
 Checked once Cursio has looked for updates	Проверяется, когда Cursio посмотрит обновления
 The release's list could not be fetched; Cursio asks again tomorrow	Список релиза не удалось получить; Cursio спросит снова завтра
 Press Return for me when I update an agent	Нажимать Return за меня при обновлении агента
-Open in Terminal types an agent's own update line in a new tab; on, Cursio also presses Return there, in that tab only, so that the line runs while you watch	«Открыть в Терминале» вводит строку обновления самого агента в новой вкладке; если включено, Cursio ещё и нажимает там Return, только в этой вкладке, чтобы строка выполнилась у вас на глазах
 Check now	Проверить сейчас
 Another build holds your panes	Другая сборка держит ваши панели
 This server is older than the window; panes keep running.	Сервер старее окна; панели продолжают работать.
@@ -4210,8 +4166,6 @@ Moving to {to}	Переходим на {to}
 Version {version}	Версия {version}
 
 # Settings: src/settings_ui/catalogue_page/more.rs
-Thread lines, caps, restarts and agents of your own	Строки Треда, лимиты, перезапуски и свои агенты
-What a Thread shows	Что показывает Тред
 No thinking or calls; failures and asks stay	Без размышлений и вызовов; остаются сбои и вопросы
 Calls that worked leave; thinking stays	Удавшиеся вызовы уходят; размышления остаются
 Calls as grouped, with no thinking	Вызовы группами, без размышлений
@@ -4220,16 +4174,9 @@ Each call has a line of its own	У каждого вызова своя стро
 Each call a line; edits open to their diff	Строка на вызов; правки открыты до изменений
 Edits and commands open to what they show	Правки и команды открыты вместе с выводом
 No thinking	Без размышлений
-When I switch agent, carry	При смене агента переносить
 Summary includes the changes. The palette's hand-off chooses for one Thread.	Сводка включает изменения. Передача из палитры выбирает для одного Треда.
-Search the words of Threads	Искать по словам Тредов
 The index is a file only you can read; it never leaves this Mac. Off deletes it.	Индекс — файл, который можете читать только вы; он никогда не покидает этот Mac. Если выключено, он удаляется.
 The index is a file only you can read; it never leaves this computer. Off deletes it.	Индекс — файл, который можете читать только вы; он никогда не покидает этот компьютер. Если выключено, он удаляется.
-Retry when the server fails	Повторять при сбое сервера
-A turn that the service failed before the agent did anything is sent again, up to 3 times.	Ход, на котором сервис дал сбой до того, как агент что-либо сделал, отправляется снова — до 3 раз.
-Let idle tabs sleep	Давать простаивающим вкладкам засыпать
-An idle Thread or agent lets go of its program to save memory; your next message brings it back. It also happens sooner when many are idle.	Простаивающий Тред или агент отпускает свою программу, чтобы сэкономить память; ваше следующее сообщение вернёт её. Это случается и раньше, когда простаивающих много.
-Starts each agent back in its session when Cursio reopens	Запускает каждого агента заново в его сессии, когда Cursio открывается снова
 Programs to follow	Программы для отслеживания
 Agents in the palette	Агенты в палитре
 Every call	Каждый вызов
@@ -4263,7 +4210,6 @@ Open in a tab	Открыть во вкладке
 
 # Settings: src/settings_ui/checkpoints_page.rs
 Undo can take back a whole turn. It uses disk space in big projects.	Отмена может вернуть целый ход. В больших проектах она занимает место на диске.
-A project with more than {files}, or more than {size} in all, gets no checkpoints; a file over {one} is left out.	Проект, в котором больше {files} или в сумме больше {size}, остаётся без контрольных точек; файл больше {one} пропускается.
 
 # Settings: src/settings_ui/clean_rows.rs
 Worktree for each new Task	Рабочее дерево для каждой новой задачи
@@ -4621,8 +4567,6 @@ Windows is set to show no transparency (Transparency effects, Battery saver or h
 This version of Windows cannot show the desktop through a window: Classic is used	Эта версия Windows не может показывать рабочий стол сквозь окно: используется «Классический»
 
 # Settings: src/settings_ui/subscriptions_page.rs
-What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents’ own files on this computer; nothing is asked over the network, except that Codex, Antigravity and Cursor Agent are asked through their own programs when you press their refresh signs, and Grok Build and omp when a Thread of theirs is at rest.	Что каждый агент сообщает о своём тарифе: сколько израсходовано в каждом периоде и когда он сбрасывается. Это читается из собственных файлов агентов на этом компьютере; по сети ничего не запрашивается, кроме Codex, Antigravity и Cursor Agent — их спрашивают через их собственные программы, когда вы нажимаете их значки обновления, а также Grok Build и omp — когда их Тред в покое.
-No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once “Show Claude Code’s limits” is on (Tools, under More).	Ни один агент пока не сообщил свой тариф. Codex сообщает его в своих сессиях, а Claude Code — когда включено «Показывать лимиты Claude Code» (Инструменты, в разделе «Ещё»).
 Plan limits are only read on this computer.	Лимиты тарифа читаются только на этом компьютере.
 That computer is not reached just now, so what its agents used is not told.	Тот компьютер сейчас недоступен, поэтому расход его агентов не показан.
 Reading what the agents used.	Читаем, что израсходовали агенты.
@@ -4703,29 +4647,17 @@ Disable	Выключить
 Enable	Включить
 
 # Settings: src/settings_ui/teach_page.rs
-Tells the agent where it is and what it can do. The skill stays when this is off. Changes apply to new sessions	Сообщает агенту, где он находится и что может делать. Навык остаётся, когда это выключено. Изменения применяются к новым сессиям
-Turn this on to choose which lines the note says.	Включите это, чтобы выбрать, какие строки входят в заметку.
-Agents name their tabs	Агенты называют свои вкладки
-Let agents control Cursio	Разрешить агентам управлять Cursio
 Workers open	Воркеры открываются
 Each worker is a tab of its own, listed under its Manager's row	Каждый воркер — отдельная вкладка, указанная под строкой его Менеджера
 The first worker opens beside its Manager, the second under it, and the rest in tabs	Первый воркер открывается рядом со своим Менеджером, второй — под ним, остальные — во вкладках
 Agents may not start other agents	Агентам нельзя запускать других агентов
-On: the settings below stand as you set them.	Включено: настройки ниже действуют так, как вы их задали.
-Off: no agent can start agents, bring a tab to the front, or be given Cursio's tools in a Thread, whatever the settings below say.	Выключено: ни один агент не может запускать агентов, выводить вкладку вперёд или получать инструменты Cursio в Треде — что бы ни говорили настройки ниже.
 On: agents are asked to name their tab in two to four words. A name that you typed stays.	Включено: агентов просят назвать свою вкладку в два–четыре слова. Имя, которое вы ввели, остаётся.
 Off: agents leave the names of your tabs alone. A name that you typed always stays.	Выключено: агенты не трогают названия ваших вкладок. Имя, которое вы ввели, остаётся всегда.
-Tell it where it is, in the note	Сказать, где он находится, в заметке
 That it is in a Cursio pane, with other agents in the tab	Что он в панели Cursio, рядом с другими агентами во вкладке
-Tell it how to act	Сказать, как действовать
 When it may start other agents, and the commands for it	Когда ему можно запускать других агентов и какие для этого есть команды
-Tell it about plugins	Рассказать о плагинах
 How to write a Cursio plugin	Как написать плагин для Cursio
-Tell it about pictures	Рассказать о картинках
 That a question it asks can show a picture	Что вопрос, который он задаёт, может показать картинку
-Tell it who is writing	Сказать, кто пишет
 That text from another agent is not your word	Что текст от другого агента — не ваши слова
-{}. Said when the note is on	{}. Говорится, когда заметка включена
 On: an agent can bring a tab to the front when it asks to.	Включено: агент может вывести вкладку вперёд, когда просит об этом.
 Off: an agent can open a tab, and you get a note with a Go button; it never moves you.	Выключено: агент может открыть вкладку, а вы получаете заметку с кнопкой «Go»; вас он никуда не переносит.
 Beside the Manager	Рядом с Менеджером
@@ -4742,7 +4674,6 @@ It is called {}.	Он называется {}.
 # Settings: src/settings_ui/tools_page.rs
 Tools let an agent use Cursio itself.	Инструменты позволяют агенту пользоваться самим Cursio.
 What agents may do	Что агентам можно
-Pointing at the screen, Claude Code’s limits	Указание на экран, лимиты Claude Code
 Its key, and talking after the frame, are set on the Shortcuts page	Её клавиша и разговор после кадра задаются на странице «Клавиатура»
 Start agents, run commands in panes, use the browser, read project files, start and archive tasks.	Запускать агентов, выполнять команды в панелях, пользоваться браузером, читать файлы проекта, запускать и архивировать задачи.
 Only read: what a pane or the browser shows, and your project’s files.	Только чтение: то, что показывает панель или браузер, и файлы проекта.
@@ -4765,13 +4696,9 @@ At “{}” it could {}.	На уровне «{}» он мог бы: {}.
 It starts {command}.	Он запускает {command}.
 Open Shortcuts	Открыть клавиатуру
 Try it now	Попробовать сейчас
-Show Claude Code's limits	Показывать лимиты Claude Code
 Allow in System Settings	Разрешить в системных настройках
 Take away	Отозвать
 Shows the 5-hour and weekly limits. Off puts your own status line back	Показывает пятичасовой и недельный лимиты. Если выключить, возвращается ваша собственная строка состояния
-Tell a Thread’s agent where it runs	Сказать агенту в Треде, где он работает
-When a Thread begins, each agent is told that it is in Cursio and which of its tools it has: in its system prompt for {names}, in a note with its first message for every other agent	При начале Треда каждый агент узнаёт, что он в Cursio и какие у него есть его инструменты: в системном промпте у {names}, в заметке с первым сообщением у всех остальных агентов
-When a Thread begins, each agent is told that it is in Cursio and which of its tools it has, in a note with its first message	При начале Треда каждый агент узнаёт, что он в Cursio и какие у него есть его инструменты, из заметки с первым сообщением
 
 # Settings: src/settings_ui/trusted_links.rs
 Ask first shows a card with the address; web links and files never ask	«Сначала спросить» показывает карточку с адресом; веб-ссылки и файлы не спрашивают никогда
@@ -7776,7 +7703,6 @@ Resets now	Сбрасывается сейчас
 {window} runs out in {time} at this pace	{window} закончится через {time} при таком темпе
 Used up faster than the time passes	Расходуется быстрее, чем идёт время
 Press the sign to ask {name} for what is left of its quotas.	Нажмите на знак, чтобы спросить у {name}, что осталось от его квот.
-Not read here: use {commands} in {name}'s Terminal.	Здесь не читается: введите {commands} в Терминале {name}.
 # src/io_words.rs
 it is not text that Cursio can read	это не текст, который Cursio может прочитать
 it is a folder, not a file	это папка, а не файл
@@ -8973,8 +8899,6 @@ This Thread	Этот Тред
 Follow the project	Как в проекте
 
 # Settings, Agents and About: the two sheets that take Cursio out (src/settings_ui/leave.rs, b4685), and the steps of `cursio uninstall` that they list (src/uninstall.rs)
-Take Cursio out of all my agents	Убрать Cursio из всех моих агентов
-Takes the status, the skill and the tools of Cursio out of every agent that has them, and gives Claude Code its own status line back. It asks first.	Убирает состояние, навык и инструменты Cursio из каждого агента, у которого они есть, и возвращает Claude Code его собственную строку состояния. Сначала спрашивает.
 Take out…	Убрать…
 Remove…	Удалить…
 Remove Cursio from this Mac	Удалить Cursio с этого Mac
@@ -9768,3 +9692,80 @@ Downloaded	Скачано
 Ready to restart	Готово к перезапуску
 Downloading {version}	Скачиваем {version}
 The newest, {newest}, is known not to work yet	Новейшая, {newest}, пока заведомо не работает
+# Settings: the calm Agents, Tools and Accounts pages (src/settings_ui/agent_page/, teach_page.rs, tools_page.rs, subscriptions_page.rs, accounts_page.rs)
+A Thread started with no project works in a folder made for it, not in your home.	Тред без проекта работает в отдельной папке, а не в вашей домашней.
+A chart, mockup or demo an agent draws in a reply is shown in place, with no network.	График, макет или демо, которые агент рисует в ответе, показываются на месте, без сети.
+A project over {files} or {size} gets none; a file over {one} is left out.	Проект больше {files} или {size} остаётся без точек; файл больше {one} пропускается.
+A quiet Thread that holds a lot offers to compact; nothing is sent till you press it.	Молчащий Тред с большим контекстом предлагает сжаться; пока вы не нажмёте, ничего не отправляется.
+A turn the service failed before the agent began is sent again, up to 3 times.	Ход, который сервис отклонил до начала работы агента, отправляется снова, до 3 раз.
+A wavy line under words the system's dictionary does not know. Right-click for fixes.	Волнистая линия под словами, которых нет в словаре системы. Правый клик покажет исправления.
+About pictures	О картинках
+About plugins	О плагинах
+Agents control Cursio	Агенты управляют Cursio
+Agents may start helpers, bring a tab forward and use Cursio's tools in a Thread	Агенты могут запускать помощников, выводить вкладку вперёд и использовать инструменты Cursio в Треде
+Agents name tabs	Агенты называют вкладки
+An idle Thread lets go of its program to save memory; your next message wakes it.	Простаивающий Тред отпускает свою программу, чтобы сберечь память; ваше следующее сообщение его будит.
+Bars say how much is left, not how much is used	Полосы показывают остаток, а не расход
+Bring tab forward	Выводить вкладку вперёд
+Check spelling	Проверять орфографию
+Claude Code limits	Лимиты Claude Code
+Computer windows	Окна компьютера
+Cursio presses Return after typing an agent's update line, in that tab only.	Cursio нажимает Return после строки обновления агента, только в этой вкладке.
+Draw visuals	Рисовать визуальное
+Enter sends, Shift-Enter adds a line; or Ctrl-Enter sends, Enter adds one.	Enter отправляет, Shift-Enter добавляет строку; или Ctrl-Enter отправляет, Enter добавляет строку.
+Every agent	Каждый агент
+Fence agents	Агенты в ограде
+Helpers	Помощники
+How big the agent's words are in a Thread; your messages and code keep their size.	Размер слов агента в Треде; ваши сообщения и код сохраняют свой размер.
+How to act	Как действовать
+Idle tabs sleep	Простаивающие вкладки засыпают
+Keep checkpoints	Хранить контрольные точки
+Limits under tabs	Лимиты под вкладками
+Messages	Сообщения
+Newer than we tested	Новее, чем мы проверяли
+No agent can start helpers, bring a tab forward or use Cursio's tools	Ни один агент не может запускать помощников, выводить вкладку вперёд или получать инструменты Cursio
+Codex tells its plan in a session; for Claude Code turn on its limits in Tools.	Codex сообщает свой тариф в сессии; для Claude Code включите его лимиты в Инструментах.
+Not installed: {count}	Не установлено: {count}
+Note lines	Строки заметки
+Offer to compact	Предлагать сжать
+One quiet line at the foot of the tab list for each agent with a plan	Одна тихая строка внизу списка вкладок для каждого агента с тарифом
+One quiet line of tips under the field of an empty Thread.	Одна тихая строка подсказок под полем пустого Треда.
+OpenCode, omp and Pi write only in the project and temp folders; the network stays open.	OpenCode, omp и Pi пишут только в папки проекта и временные; сеть остаётся открытой.
+Other agents	Остальные агенты
+Pin message	Закреплять сообщение
+Pin to-dos	Закреплять список дел
+Plans, usage and accounts of your agents.	Тарифы, расход и аккаунты ваших агентов.
+Queue: a message waits for the turn to end. Steer: it goes into the turn at once.	Очередь: сообщение ждёт конца хода. Направить: оно сразу попадает в ход.
+Removes Cursio's status, skill and tools from every agent. It asks first.	Убирает статус, навык и инструменты Cursio у каждого агента. Сначала спросит.
+Resume agents	Возобновлять агентов
+Retry failed turns	Повторять неудачные ходы
+Return sends, Shift-Return adds a line; or Command-Return sends, Return adds one.	Return отправляет, Shift-Return добавляет строку; или Command-Return отправляет, Return добавляет строку.
+Run update lines	Запускать строки обновления
+Scratch folder	Черновая папка
+Screen	Работа с экраном
+Search Threads	Поиск по Тредам
+Send with	Отправлять по
+Show tips	Показывать подсказки
+Show what's left	Показывать остаток
+Skills, servers and rules	Навыки, серверы и правила
+Starts each agent back in its session when Cursio reopens.	При новом запуске Cursio каждый агент возвращается в свою сессию.
+Status bar	Строка состояния
+Stops a Task's agent once it has cost this much (agents that tell their cost)	Останавливает агента Задачи, когда он обошёлся в эту сумму (агенты, которые сообщают стоимость)
+Switching agents	Смена агентов
+Start note	Стартовая заметка
+Tells an agent where it is and what it can do. Applies to new sessions.	Говорит агенту, где он и что умеет. Действует в новых сессиях.
+Tells each agent in a Thread that it is in Cursio and which tools it has	Говорит каждому агенту в Треде, что он в Cursio и какие у него инструменты
+The agent's to-dos stay at the top of the Thread while you read.	Список дел агента остаётся вверху Треда, пока вы читаете.
+Thread briefing	Вводная для Треда
+Thread detail	Детали Треда
+Threads at once	Тредов одновременно
+What each agent says of its plan: how much of each window is used and when it resets. Read from the agents’ own files and programs on this computer.	Что каждый агент говорит о своём тарифе: сколько каждого окна использовано и когда оно сбросится. Читается из собственных файлов и программ агентов на этом компьютере.
+When a turn ends, the empty field shows in gray what you may write next. Tab takes it.	Когда ход кончается, пустое поле серым показывает, что можно написать дальше. Tab принимает.
+Where it is	Где он
+Where the Thread works and runs: the folder, the branch and the computer.	Где Тред работает и запускается: папка, ветка и компьютер.
+While the agent uses the computer, a card at the top right shows each window it sees.	Пока агент работает с компьютером, карточка справа вверху показывает каждое окно, которое он видит.
+While working	Во время работы
+While you read an answer, a card at the top shows the message it answers.	Пока вы читаете ответ, карточка вверху показывает сообщение, на которое он отвечает.
+Who is writing	Кто пишет
+Your agents	Ваши агенты
+{names} say it on their own screens	{names} показывают это на своих экранах

@@ -17,26 +17,30 @@ mod models;
 mod used;
 
 /// The page's one sentence: what the page is, in the words of a person who has never met a limit.
-pub(super) const WHAT_IT_IS: &str = tr_const!("What each agent says of its plan: how much of every window is used and when it resets. It is read from the agents\u{2019} own files on this computer; nothing is asked over the network, except that Codex, Antigravity and Cursor Agent are asked through their own programs when you press their refresh signs, and Grok Build and omp when a Thread of theirs is at rest.");
+pub(super) const WHAT_IT_IS: &str = tr_const!("What each agent says of its plan: how much of each window is used and when it resets. Read from the agents\u{2019} own files and programs on this computer.");
 /// What the page says while no agent has told: how an agent comes to tell.
-pub(super) const NOTHING_TOLD: &str = tr_const!("No agent has told its plan yet. Codex tells it in its sessions, and Claude Code once \u{201c}Show Claude Code\u{2019}s limits\u{201d} is on (Tools, under More).");
+pub(super) const NOTHING_TOLD: &str = tr_const!("Codex tells its plan in a session; for Claude Code turn on its limits in Tools.");
 /// What a search lists the Used card as, and the words that find it.
 pub(super) const USED_LABEL: &str = tr_const!("Used");
 pub(super) const USED_WORDS: &str = "used tokens cost days week month chart models folders paid per use usage spend";
 /// The words that find the cards of the agents.
-const PLAN_WORDS: &str = "subscription plan limits window five hour week month resets usage percent used remaining refresh";
+pub(super) const PLAN_WORDS: &str = "subscription plan limits window five hour week month resets usage percent used remaining refresh";
 /// The row that turns every bar of a plan from what is used to what is left (`limits_left`, b2780): its title, the line under it and the words that find it.
-pub(super) const SHOW_LEFT: &str = tr_const!("Show what is left");
-pub(super) const SHOW_LEFT_ABOUT: &str = tr_const!("Every bar says how much of a plan is left, not how much is used");
+pub(super) const SHOW_LEFT: &str = tr_const!("Show what's left");
+pub(super) const SHOW_LEFT_ABOUT: &str = tr_const!("Bars say how much is left, not how much is used");
 pub(super) const SHOW_LEFT_WORDS: &str = "left remaining used percent bar bars plan limit limits usage quota flip invert show";
 /// The row that puts a line for each plan at the foot of the tab list (`limits_in_list`, b2837): its title, the line under it and the words that find it.
-pub(super) const IN_LIST: &str = tr_const!("Show limits in the tab list");
-pub(super) const IN_LIST_ABOUT: &str = tr_const!("One quiet line at the foot of the list for each agent that has told its plan");
+pub(super) const IN_LIST: &str = tr_const!("Limits under tabs");
+pub(super) const IN_LIST_ABOUT: &str = tr_const!("One quiet line at the foot of the tab list for each agent with a plan");
 pub(super) const IN_LIST_WORDS: &str = "limits limit plan usage bars bar meter foot bottom tab list sidebar quota five hour week month agent show hide";
 /// The row that sets what a Task may cost before its agent is stopped (`task_budget`, b1721): its title, the line under it and the words that find it.
 pub(super) const TASK_BUDGET: &str = tr_const!("Task budget");
-pub(super) const TASK_BUDGET_ABOUT: &str = tr_const!("Stops the agent of a Task when it has cost this much, for agents that say what they cost");
+pub(super) const TASK_BUDGET_ABOUT: &str = tr_const!("Stops a Task's agent once it has cost this much (agents that tell their cost)");
 pub(super) const TASK_BUDGET_WORDS: &str = "task budget cost spend spent limit dollars money price stop agent usage cap maximum";
+/// The one line for the agents that say what they used on their own screens and whose plans nothing here reads (a card for each said the same thing again): who they are, and the door to the page that has each one's own.
+pub(super) const OTHERS: &str = tr_const!("Other agents");
+pub(super) const OTHERS_OPEN: &str = tr_const!("Open Agents");
+pub(super) const OTHERS_WORDS: &str = "other agents own screen usage command stats";
 /// Said under the cards where the window in front is a Computer that is not this one: the plans are read from this computer's agents only.
 pub(super) const HERE_ONLY: &str = tr_const!("Plan limits are only read on this computer.");
 
@@ -118,7 +122,7 @@ impl SettingsView {
     pub(crate) fn set_subscriptions(&mut self, source: spend_read::Source, month: bool, cx: &mut Context<Self>) {
         self.subs.source = source;
         self.subs.month = month;
-        if self.page == Page::Subscriptions {
+        if matches!(self.page, Page::Subscriptions | Page::Accounts) {
             self.subs_read(cx);
         }
         cx.notify();
@@ -169,34 +173,84 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The items of the Subscriptions page: its sentence, a card for each agent that has told, and the Used card.
+    /// The items of the Subscriptions page: its sentence, a card for each agent that has told, and the Used card. The page has no row in the list since the plans moved
+    /// to the Accounts page, which draws the same cards beside each agent's accounts (`accounts_items`); this is what the plans are when they are asked for by themselves.
     pub(super) fn subscription_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![Item::About(tr!(WHAT_IT_IS))];
-        let told = told_agents();
-        if told.is_empty() {
+        if told_agents().is_empty() {
             items.push(Item::About(tr!(NOTHING_TOLD)));
         }
+        items.extend(self.plan_cards().into_iter().map(|(_, card)| card));
+        items.extend(self.plan_foot(cx));
+        items
+    }
+
+    /// The agents that have a card of their plan, in the order the cards are drawn: the ones that told it, then the ones that are asked and have said nothing.
+    pub(super) fn plan_names() -> Vec<&'static str> {
+        let told = told_agents();
         let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
+        told.iter().map(|(name, _)| *name).chain(unasked_agents(&said_names)).collect()
+    }
+
+    /// The card of each agent that told its plan, then of each that waits to be asked, each with the agent's name.
+    pub(super) fn plan_cards(&self) -> Vec<(&'static str, Item)> {
+        let told = told_agents();
+        let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
+        let mut cards: Vec<(&'static str, Item)> = Vec::new();
         for (name, said) in told {
-            items.push(Item::Card { label: name, words: PLAN_WORDS, body: self.plan_card(name, said).into_any_element() });
+            cards.push((name, Item::Card { label: name, words: PLAN_WORDS, body: self.plan_card(name, said).into_any_element() }));
         }
         for name in unasked_agents(&said_names) {
-            items.push(Item::Card { label: name, words: PLAN_WORDS, body: self.unasked_card(name).into_any_element() });
+            cards.push((name, Item::Card { label: name, words: PLAN_WORDS, body: self.unasked_card(name).into_any_element() }));
         }
-        // The agents that say what they used in their own screen and whose plans nothing here reads (b4767): a card that names the command and the way to it. Nothing is read from them or asked of them.
-        for own in limits::own_usage::installed() {
-            items.push(Item::Card { label: own.name, words: PLAN_WORDS, body: self.own_usage_card(&own, cx).into_any_element() });
-        }
+        cards
+    }
+
+    /// What follows the cards of the plans: where the figures are read from, the line for the agents that say it on their own screens, the three settings and the Used card.
+    pub(super) fn plan_foot(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let mut items = Vec::new();
         if self.subs.source.place.is_some() {
             items.push(Item::About(tr!(HERE_ONLY)));
         }
-        // The one switch of the page: the bars of every place that says a plan follow it (`limits::showing_left`), so it stands under the cards it turns and before the Used block, which is tokens.
+        items.extend(self.others_row(cx));
+        items.extend(self.plan_settings(cx));
+        items.push(Item::Card { label: tr!(USED_LABEL), words: USED_WORDS, body: self.used_card(cx).into_any_element() });
+        items
+    }
+
+    /// What a search looks through in `plan_foot`: the three settings and the Used card (the line for the other agents is a pointer, and a pointer is not listed).
+    pub(super) fn plan_foot_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        vec![
+            (tr!(SHOW_LEFT), tr!(SHOW_LEFT_ABOUT).to_string(), SHOW_LEFT_WORDS, None),
+            (tr!(IN_LIST), tr!(IN_LIST_ABOUT).to_string(), IN_LIST_WORDS, None),
+            (tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT).to_string(), TASK_BUDGET_WORDS, None),
+            (tr!(USED_LABEL), String::new(), USED_WORDS, None),
+        ]
+    }
+
+    /// The agents that say what they used on their own screen and whose plans nothing here reads (b4767): ONE line that names them and takes you to the Agents page, where each has the door to its screen
+    /// (a card for each said the same thing four times). Nothing is read from them or asked of them.
+    fn others_row(&self, cx: &mut Context<Self>) -> Option<Item> {
+        let own = limits::own_usage::installed();
+        if own.is_empty() {
+            return None;
+        }
+        let names: Vec<&str> = own.iter().map(|one| one.name).collect();
+        let open = named(
+            widgets::button("subscriptions-others-open", tr!(OTHERS_OPEN), Kind::Quiet, self.theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.go(Page::Agents, window, cx))),
+            || "subscriptions-others-open".to_string(),
+        );
+        let hint = SharedString::from(tr_f!("{names} say it on their own screens", names = names.join(", ")));
+        let Item::Row(row) = self.calm_says(tr!(OTHERS), Some(hint), OTHERS_WORDS, open) else { unreachable!("a calm row is a row") };
+        Some(Item::Pointer(row))
+    }
+
+    /// The three settings of the plans, as calm rows: the bars of every place that says a plan follow the first (`limits::showing_left`), the line at the foot of the tab list says the same bars
+    /// (`workspace/list_limits.rs`) and is turned on and off by the second, and the third is what a Task may cost before its agent is stopped (`task_budget.rs`; off until a person sets a number,
+    /// the stepper goes through `task_budget::STEPS`).
+    pub(super) fn plan_settings(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let left = self.switch("settings-limits-left", self.config.limits_left, Pick::LimitsLeft, cx);
-        items.push(self.row(tr!(SHOW_LEFT), tr!(SHOW_LEFT_ABOUT), SHOW_LEFT_WORDS, left));
-        // The second switch, under the first: the line at the foot of the tab list says the same bars (`workspace/list_limits.rs`), so the row that turns it on and off is on the page of the plans.
         let in_list = self.switch("settings-limits-in-list", self.config.limits_in_list, Pick::LimitsInList, cx);
-        items.push(self.row(tr!(IN_LIST), tr!(IN_LIST_ABOUT), IN_LIST_WORDS, in_list));
-        // The third row of the card: what a Task may cost before its agent is stopped (`task_budget.rs`). Off until a person sets a number; the stepper goes through `task_budget::STEPS`.
         let budget = self.config.task_budget();
         let budget_stepper = self.stepper_walk(
             "task-budget",
@@ -207,16 +261,18 @@ impl SettingsView {
             number_drag::Walk::along([0].into_iter().chain(crate::task_budget::STEPS).map(f64::from).collect(), budget.map_or(0.0, f64::from), |dollars| Pick::TaskBudget((dollars > 0.0).then_some(dollars as u32))),
             cx,
         );
-        items.push(self.row(tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT), TASK_BUDGET_WORDS, budget_stepper));
-        items.push(Item::Card { label: tr!(USED_LABEL), words: USED_WORDS, body: self.used_card(cx).into_any_element() });
-        items
+        vec![
+            self.calm_says(tr!(SHOW_LEFT), Some(SharedString::from(tr!(SHOW_LEFT_ABOUT))), SHOW_LEFT_WORDS, left),
+            self.calm_says(tr!(IN_LIST), Some(SharedString::from(tr!(IN_LIST_ABOUT))), IN_LIST_WORDS, in_list),
+            self.calm_says(tr!(TASK_BUDGET), Some(SharedString::from(tr!(TASK_BUDGET_ABOUT))), TASK_BUDGET_WORDS, budget_stepper),
+        ]
     }
 
     /// What the page says, for scripts and tests (`describe`): each plan that was told, then what the Used block says for the days of the switch, in the lines that the Usage foot's card said
     /// them in (`usage cost: ...`, `usage model: ...`), so that what a script checked of the foot is checked of the page.
     pub(super) fn subscriptions_describe(&self) -> String {
         use std::fmt::Write as _;
-        if self.page != Page::Subscriptions {
+        if !matches!(self.page, Page::Subscriptions | Page::Accounts) {
             return String::new();
         }
         let mut out = String::new();
@@ -263,16 +319,10 @@ impl SettingsView {
         out
     }
 
-    /// What a search looks through on this page: the cards' words.
+    /// What a search looks through on this page: the cards' words, the three settings and the Used card.
     pub(super) fn subscriptions_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let told = told_agents();
-        let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
-        let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> =
-            told.iter().map(|(name, _)| *name).chain(unasked_agents(&said_names)).chain(limits::own_usage::installed().into_iter().map(|own| own.name)).map(|name| (name, String::new(), PLAN_WORDS, None)).collect();
-        found.push((tr!(SHOW_LEFT), tr!(SHOW_LEFT_ABOUT).to_string(), SHOW_LEFT_WORDS, None));
-        found.push((tr!(IN_LIST), tr!(IN_LIST_ABOUT).to_string(), IN_LIST_WORDS, None));
-        found.push((tr!(TASK_BUDGET), tr!(TASK_BUDGET_ABOUT).to_string(), TASK_BUDGET_WORDS, None));
-        found.push((tr!(USED_LABEL), String::new(), USED_WORDS, None));
+        let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> = Self::plan_names().into_iter().map(|name| (name, String::new(), PLAN_WORDS, None)).collect();
+        found.extend(self.plan_foot_searchable());
         found
     }
 
@@ -306,18 +356,6 @@ impl SettingsView {
         let sign = limits_card::sign(&stem, name, ask == limits::Ask::Asking, Tone::Card, theme);
         let mark = crate::welcome_ui::agent_tile(theme, name, card_kit::TILE, None).into_any_element();
         let body = limits_card::unasked(name, &ask, mark, vec![sign], &stem, &theme);
-        controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
-    }
-
-    /// The card of an agent that says what it used in its own screen and whose plan nothing here reads: its head and the line that names the command and the way to the screen (`limits_card::own_word`, b4767).
-    fn own_usage_card(&self, own: &limits::own_usage::OwnUsage, cx: &mut Context<Self>) -> gpui_kit::Div {
-        let theme = self.theme;
-        let stem = format!("card-subscriptions-{}", probe::slug(own.name, || "agent".to_string()));
-        let mark = crate::welcome_ui::agent_tile(theme, own.name, card_kit::TILE, None).into_any_element();
-        // The door: the agent starts in a new tab and the word is said there, as `Manage with /mcp` is on the page of Customize.
-        let typed = format!("/{}", own.first());
-        let door = self.own_screen_door(own.vendor.spec(), &typed, format!("{stem}-look"), tr_f!("Look with {word}", word = typed), Kind::Quiet, cx);
-        let body = limits_card::own_word(own.name, &own.typed(), mark, vec![door], &stem, &theme);
         controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
     }
 

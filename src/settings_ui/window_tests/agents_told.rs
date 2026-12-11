@@ -69,19 +69,19 @@ fn the_switch_for_naming_tabs_is_off_to_begin_with_and_a_press_picks_its_key(cx:
 #[gpui_kit::test]
 fn the_row_of_the_switch_for_naming_tabs_stands_under_the_note_and_says_that_a_typed_name_stays(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let (_, off_words) = rows_of_more(cx, handle, &view, "Agents name their tabs");
+    let (_, off_words) = rows_of_more(cx, handle, &view, "Agents name tabs");
     let card = rows_of_card(cx, handle, &view);
-    let note = card.iter().position(|title| *title == "Note at the start of a session").expect("the row of the note is there");
+    let note = card.iter().position(|title| *title == "Start note").expect("the row of the note is there");
     // Mended to the NEW fact: the row for naming holds for every agent, so it is in the card of the page, right under the note; the five lines of the note are behind More.
-    assert_eq!(card.get(note + 1), Some(&"Agents name their tabs"), "it comes right under the note: {card:?}");
-    assert_eq!(card.iter().filter(|title| **title == "Agents name their tabs").count(), 1, "one row: {card:?}");
+    assert_eq!(card.get(note + 1), Some(&"Agents name tabs"), "it comes right under the note: {card:?}");
+    assert_eq!(card.iter().filter(|title| **title == "Agents name tabs").count(), 1, "one row: {card:?}");
     let off_words = off_words.expect("the row has words under its title");
     assert!(off_words.starts_with("Off:") && off_words.contains("A name that you typed always stays"), "{off_words}");
     drop(_guard);
 
     let on = Config { agents_name_tabs: true, ..Config::default() };
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &on);
-    let (_, on_words) = rows_of_more(cx, handle, &view, "Agents name their tabs");
+    let (_, on_words) = rows_of_more(cx, handle, &view, "Agents name tabs");
     let on_words = on_words.expect("the row has words under its title");
     assert!(on_words.starts_with("On:") && on_words.contains("two to four words") && on_words.contains("A name that you typed stays"), "{on_words}");
 }
@@ -92,22 +92,22 @@ fn the_row_of_the_switch_for_naming_tabs_stands_under_the_note_and_says_that_a_t
 fn the_five_lines_of_the_note_have_a_row_each_under_the_note_and_say_what_the_line_tells(cx: &mut TestAppContext) {
     use crate::hint::Line;
     use crate::settings_ui::teach_page::tell_line_words;
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let (titles, words) = rows_of_more(cx, handle, &view, "Tell it where it is, in the note");
-    assert!(rows_of_card(cx, handle, &view).contains(&"Note at the start of a session"), "the row of the note is there");
-    let rows: Vec<&str> = Line::SWITCHED.iter().map(|line| tell_line_words(*line).title).collect();
-    // Mended to the NEW fact: the note's own row is in the card of the page, and the five rows of its lines are the first of More, in the order of its lines.
-    assert_eq!(&titles[..5], rows.as_slice(), "the five rows begin More, in the order of the lines of the note: {titles:?}");
-    // The note is off: each says so, so that a switch that is on and tells nothing is not a riddle.
-    let words = words.expect("the row has words under its title");
-    assert!(words.starts_with("That it is in a Cursio pane") && words.ends_with("Said when the note is on"), "{words}");
-    drop(_guard);
-
-    // The note is on: the row says what the line tells and no more.
+    // Mended to the NEW fact: the five rows hang on the note and are drawn only while it is on. They are a part of More of their own, one after another in the order of the lines of the note.
     let on = Config { tell_agents: true, ..Config::default() };
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &on);
-    let (_, words) = rows_of_more(cx, handle, &view, "Tell it where it is, in the note");
+    let (titles, words) = rows_of_more(cx, handle, &view, "Where it is");
+    assert!(rows_of_card(cx, handle, &view).contains(&"Start note"), "the row of the note is there");
+    let rows: Vec<&str> = Line::SWITCHED.iter().map(|line| tell_line_words(*line).title).collect();
+    let at = titles.iter().position(|title| *title == rows[0]).expect("the first line of the note has its row");
+    assert_eq!(&titles[at..at + 5], rows.as_slice(), "the five rows are one after another, in the order of the lines of the note: {titles:?}");
+    // The note is on: the row says what the line tells and no more.
     assert_eq!(words.as_deref(), Some("That it is in a Cursio pane, with other agents in the tab"));
+    drop(_guard);
+
+    // The note is off: no line of it is said, so none has a row.
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    let (titles, _) = rows_of_more(cx, handle, &view, "Where it is");
+    assert!(rows.iter().all(|row| !titles.contains(row)), "with the note off none of its five lines has a row: {titles:?}");
 }
 
 #[gpui_kit::test]

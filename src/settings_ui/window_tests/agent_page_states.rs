@@ -44,7 +44,8 @@ fn an_agent_that_is_not_installed_has_the_block_of_how_to_get_it_and_neither_how
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied.as_deref(), Some(entry.how_to_install[0].command.as_str()));
     let (get, column) = (drawn(cx, handle).at("agent-page-frame-get"), boxes.at("agent-page-column"));
-    assert!(same(get.w, column.w) && same(get.x, column.x), "{get:?} {column:?}");
+    // Mended to the new fact: the head's column is one step in from the frames' edge, inside it.
+    assert!(column.x >= get.x - 0.5 && column.right() <= get.right() + 0.5, "{get:?} {column:?}");
 }
 
 #[gpui_kit::test]

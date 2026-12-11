@@ -21,17 +21,17 @@ fn the_choice_is_one_row_of_more_where_the_three_stood_and_says_what_its_words_d
             };
             let rows: Vec<&Row> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            assert_eq!(titles.iter().filter(|title| **title == "What a Thread shows").count(), 1, "one row: {titles:?}");
+            assert_eq!(titles.iter().filter(|title| **title == "Thread detail").count(), 1, "one row: {titles:?}");
             for gone in ["Show thinking", "Calls in a Thread", "Hide calls"] {
                 assert!(!titles.contains(&gone), "{gone} is a word of the one choice, no row of its own: {titles:?}");
             }
-            let words = rows.iter().find(|row| row.title == "What a Thread shows").and_then(|row| row.detail.as_ref()).map(|(words, _)| words.to_string()).unwrap_or_default();
+            let words = rows.iter().find(|row| row.title == "Thread detail").and_then(|row| row.detail.as_ref()).map(|(words, _)| words.to_string()).unwrap_or_default();
             // Mended to the new fact (his A1163d, rule 8): the line under the title says what the word that stands does and not a line about all seven; a file that says nothing stands at the word that
             // `Config::thread_shows` gives it (`Every` in a window of a test, as in one that a script drives; `Grouped` in a person's own).
             assert_eq!(words, crate::settings_ui::catalogue_page::more::thread_shows_says(Config::default().thread_shows()), "under the title, what the word that stands does");
             // The search is given the row in the same place, behind the fold, and the titles of the three rows that are gone are not its own.
             let planned = view.searchable_of(Page::Agents);
-            let at = planned.iter().position(|(title, ..)| *title == "What a Thread shows").expect("the search has the row");
+            let at = planned.iter().position(|(title, ..)| *title == "Thread detail").expect("the search has the row");
             assert_eq!(planned[at].3, Some(ADVANCED_AGENTS), "behind More");
             for gone in ["Show thinking", "Calls in a Thread", "Hide calls"] {
                 assert!(planned.iter().all(|(title, ..)| *title != gone), "the search has no row {gone}");
@@ -48,7 +48,7 @@ fn a_word_taken_from_the_list_of_the_seven_is_picked(cx: &mut TestAppContext) {
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     let boxes = super::thinking_switch::page_down_to(cx, handle, &view, "select-settings-thread-calls");
-    assert!(boxes.has("settings-row-what-a-thread-shows"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-row-thread-detail"), "the row's title is named for the scripts: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("settings-thread-calls-grouped"), "the words are in a list that is shut, and not a track: {:?}", boxes.0.keys().filter(|name| name.contains("thread-calls")).collect::<Vec<_>>());
     let words = [
         ("settings-thread-calls-answers-only", ThreadCalls::Answers),
@@ -114,7 +114,7 @@ fn a_search_for_the_words_of_the_older_rows_finds_the_one_choice_first(cx: &mut 
     let mut wrong = Vec::new();
     for typed in ["show thinking", "calls in a thread", "hide calls", "grouped"] {
         let rows = super::agent_list::found(cx, handle, &view, typed);
-        if rows.first().map(String::as_str) != Some("agents/What a Thread shows") {
+        if rows.first().map(String::as_str) != Some("agents/Thread detail") {
             wrong.push(format!("{typed:?}: {rows:?}"));
         }
     }

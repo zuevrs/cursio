@@ -1,4 +1,4 @@
-//! The two choices about how the lines of a Thread are set, on the Agents page behind More, after the keys of the field: `Thread width` (`Narrow`, `Normal` or `Wide`, the last with
+//! The two choices about how the lines of a Thread are set, on the Agents page behind More, in its part of the Thread: `Thread width` (`Narrow`, `Normal` or `Wide`, the last with
 //! no cap) and `Wrap long lines` (a switch, off until the file says so). One row each with the words that say what it does, a press that picks (`Pick::ThreadWidth`,
 //! `Pick::WrapCode`), and the fold that opens when the file is not as it starts. That the search finds them is the lock-step test of `searchable_of`; what a Thread does with them is
 //! `chat_ui/window_tests/column_look.rs`. Nothing is started and nothing is written.
@@ -7,7 +7,7 @@ use super::*;
 use crate::config::ThreadWidth;
 
 #[gpui_kit::test]
-fn the_more_of_the_agents_page_has_the_two_rows_after_the_keys_of_the_field_with_words_that_say_what_each_does(cx: &mut TestAppContext) {
+fn the_more_of_the_agents_page_has_the_two_rows_with_words_that_say_what_each_does(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
@@ -20,10 +20,7 @@ fn the_more_of_the_agents_page_has_the_two_rows_after_the_keys_of_the_field_with
             for title in ["Thread width", "Wrap long lines"] {
                 assert_eq!(titles.iter().filter(|seen| **seen == title).count(), 1, "one row, titled {title}: {titles:?}");
             }
-            // MENDED to the new fact (`queue_send_now`): the row `Send now on a waiting message` stands between the keys of the field and the width, so the width is counted from it.
-            let keys = titles.iter().position(|title| *title == "Send now on a waiting message").expect("the row of what Send now does is there");
-            assert_eq!(titles.get(keys + 1), Some(&"Thread width"), "the width stands after the keys of the field and what Send now does: {titles:?}");
-            assert_eq!(titles.get(keys + 2), Some(&"Wrap long lines"), "and the wrap right after it: {titles:?}");
+            // DELETED (rule 8, a pin of look): that the width and the wrap stood after the keys of the field. More is cut into parts now (Undo, Thread, Messages, Sessions), and they stand in the part of the Thread.
             let words_of = |title: &str| rows.iter().find(|row| row.title == title).and_then(|row| row.detail.as_ref()).map(|(words, _)| words.to_string()).unwrap_or_default();
             let width = words_of("Thread width");
             for word in ["messages", "field", "Wide", "whole pane"] {

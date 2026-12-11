@@ -49,9 +49,13 @@ pub(in crate::settings_ui) mod allowed;
 #[path = "agent_page/key_rows.rs"]
 mod key_rows;
 
-// The page for every agent, the first entry of the list: what holds for all of them, shown once, under a head of its own.
+// The page for every agent: what holds for all of them, shown once, under the list of the agents.
 #[path = "agent_page/everyone.rs"]
 pub(in crate::settings_ui) mod everyone;
+
+// The list of the agents at the top of that page: a line for each with ONE word of how it stands and, where it is not ready, ONE button.
+#[path = "agent_page/list.rs"]
+pub(in crate::settings_ui) mod list;
 
 /// What the first sentence of the door `Sign in` says (`agent_page_sign_in_first`): that the agent is signed in, that it is not, or that Cursio cannot see it. The word of the probe and of the dump.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -119,18 +123,9 @@ pub(in crate::settings_ui) const FRAME_PROGRAM: (&str, &str) = (
     tr_const!("Program and models"),
     "program flags model id models list typed usage limits stats homepage command run runs show hide about computers another computer",
 );
-/// What the fold of the page of an agent says is in it, under its title.
-pub(in crate::settings_ui) const AGENT_MORE_ABOUT: &str = tr_const!("Menu, tools, files and program");
 
 /// The head over how to get an agent that is not here: a row of the table with the hole `{name}`, kept in a constant so that its English can be filled in by hand (`diagnostics_page::kept_told`).
 const GET_IT: &str = tr_const!("Get {name}");
-/// The row of the agents' marks is drawn as the row of tabs of the first menu of a Thread is (`chat_ui::agent_tabs`: a tab is 32 points tall, its mark 16, two points between two tabs, the lit one
-/// with a line of 2 points under its mark in the ink of the words, and the name on a tip). Here the page that is shown also has a tone behind its mark, the others the tone of a hover.
-const TAB_BOX: f32 = 32.0;
-/// The mark of an agent in the row.
-const TAB_MARK: f32 = 16.0;
-/// The gap between two marks of the row.
-const TAB_GAP: f32 = 2.0;
 /// The mark of an agent in the head.
 const HEAD_MARK: f32 = 36.0;
 /// How wide the words of the head are asked to be before the account and the button go under them: the name, how the agent stands and where it is, side by side with the account's menu
@@ -151,10 +146,8 @@ pub(in crate::settings_ui) struct AgentPage {
     /// The Thread that Settings was opened from: its agent and the chips it holds, so that the rows of that agent say what the Thread uses. What a Thread that runs holds is what
     /// it began with, so this is taken when the window opens and again when a door of a Thread asks for the page of its agent (`Shell::open_agent_settings`), never while the page is open.
     thread: Option<(VendorId, Vec<crate::chat::Setting>)>,
-    /// Where the row of marks over the page is scrolled to: it goes sideways where the window is narrower than its marks.
-    list: ScrollHandle,
-    /// The mark that the row was last taken to, so that the mark of the agent that is picked is brought into view when that agent changes, whoever picked it (a press, a door of a Thread).
-    followed: std::cell::Cell<Option<usize>>,
+    /// Whether the agents that are not installed are listed (`list`): they are folded behind one line while some agent is here, and a person who looks for one opens it.
+    missing_shown: bool,
     _task: Option<Task<()>>,
     /// How many rows the page of the picked agent drew in the two frames that are always open (how it starts, how Cursio stands in it) at the last draw: the rule of the page is six at the most.
     #[cfg(test)]
@@ -408,143 +401,16 @@ impl SettingsView {
         (self.catalogue.agent_page.picked, self.catalogue.agent_page.thread.as_ref().map(|(vendor, _)| *vendor))
     }
 
-    // ---- what stands round the body ------------------------------------------------------------
-
-    /// The row of the agents' marks and the head round the body that scrolls: they do not scroll with it. Where the window is narrow the head is the first thing of the body instead
-    /// (`agent_page_items`) and goes up with it, for a window of 560 points with a pinned head over the page is left with a body of 144; the row of marks, one line tall, stays. Where the page is
-    /// not what the window shows the body is given back as it is.
-    pub(in crate::settings_ui) fn agent_page_around(&self, scroller: impl IntoElement, narrow: bool, searching: bool, cx: &mut Context<Self>) -> AnyElement {
-        let scroller = scroller.into_any_element();
-        if !self.agent_page_shown(searching) {
-            return scroller;
-        }
-        let lines = self.agent_page_lines();
-        if lines.is_empty() {
-            return scroller;
-        }
-        let at = self.agent_page_at(&lines);
-        let theme = self.theme;
-        let strip = self.agent_page_strip(&lines, at, cx);
-        if narrow {
-            return div().flex_1().min_w_0().min_h_0().flex().flex_col().child(strip).child(scroller).into_any_element();
-        }
-        // The head of the page that stands: the agent's, or the one for every agent.
-        let head = match at {
-            Some(at) => {
-                let row = &lines[at];
-                let stand = self.agent_page_known(row).stand();
-                let working = self.row_working(row.entry, &row.line);
-                let step = self.row_step(row.entry, &row.line, stand, working.is_some());
-                self.agent_page_head(row, stand, working, step, true, cx)
-            }
-            None => self.agent_page_head_everyone(true, cx),
-        };
-        let rule = div().flex_none().h(px(1.0)).mx(px(controls::XL)).tone(&theme, Tone::Sunken);
-        div().flex_1().min_w_0().min_h_0().flex().flex_col().child(strip).child(head).child(rule).child(scroller).into_any_element()
-    }
-
     /// What was read for the page of this agent: none until the read is back, and none of another agent's.
     fn agent_page_data(&self, agent: welcome::Agent) -> Option<&Data> {
         self.catalogue.agent_page.read.as_ref().filter(|(vendor, _)| *vendor == agent.id()).map(|(_, data)| data)
     }
 
-    /// The row of marks over the page: the page for every agent first, then each agent's with the ring of how it stands. It is drawn as the row of tabs of the first menu of a Thread is (`TAB_BOX`):
-    /// the mark of the page that stands has a line under it and a tone behind it, and the name of every one is on a tip (the head under the row says the name of the one that stands). The marks are
-    /// one line, and where the window is narrower than they are they go sideways, with the fades at their ends that say it goes on, and the mark of the agent that is picked is brought into view when
-    /// that agent changes.
-    fn agent_page_strip(&self, lines: &[Listed<'_>], at: Option<usize>, cx: &mut Context<Self>) -> AnyElement {
-        let theme = self.theme;
-        // The first mark is the page for every agent, so the mark of the agent at `n` is the child `n + 1` of the row.
-        let place = at.map_or(0, |at| at + 1);
-        let mut marks: Vec<AnyElement> = vec![self.agent_page_mark_everyone(at.is_none(), cx)];
-        marks.extend(lines.iter().enumerate().map(|(ix, row)| {
-            let stand = self.row_stand(row.entry, &row.state, &row.line);
-            let agent = row.agent;
-            let tile = crate::welcome_ui::agent_tile(theme, agent.title(), TAB_MARK, Some(stand));
-            let press = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| this.agent_page_pick(agent, window, cx);
-            self.agent_page_strip_mark(format!("agent-page-row-{}", agent.spec().key), SharedString::from(agent.title()), tile, Some(ix) == at, press, cx)
-        }));
-        let scroll = &self.catalogue.agent_page.list;
-        // A frame that the row has not been laid out in knows no marks to take it to, so the pick waits for the next one.
-        if scroll.bounds().size.width > px(0.0) && self.catalogue.agent_page.followed.replace(Some(place)) != Some(place) {
-            agent_follow(scroll, place);
-        }
-        // The name is on what holds the scroller and not on the scroller: a probe is a child that fills its parent, and in a scroller it goes along with what is scrolled.
-        let held = named(
-            div()
-                .relative()
-                .w_full()
-                .h(px(TAB_BOX))
-                .child(
-                    div()
-                        .id("agent-page-scroll")
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(TAB_GAP))
-                        .overflow_x_scroll()
-                        .track_scroll(scroll)
-                        .children(marks)
-                        // Room at the end for the fade, so that the last mark is clear of it where the row is scrolled to its end.
-                        .child(div().flex_none().w(px(STRIP_FADE)).h_full()),
-                )
-                .child(strip_fades(scroll.clone(), Hsla { a: 1.0, ..design::fill(&theme, Tone::Raised) })),
-            || "agent-page-strip".to_string(),
-        );
-        // The first mark's own air is taken off the room at the left, so that the mark itself stands where the mark of the head does.
-        div().w_full().flex_none().pt(px(controls::SM)).px(px(controls::XL - (TAB_BOX - TAB_MARK) / 2.0)).child(held).into_any_element()
-    }
-
-    /// One mark of the row, whatever it is a mark for: a box of `TAB_BOX` with the mark in it and its name on a tip, and where it is the page that stands a tone behind it and a line under it, flat, in
-    /// the ink of the words, as under the lit tab of the menu of a Thread.
-    fn agent_page_strip_mark(
-        &self,
-        name: String,
-        label: SharedString,
-        tile: Div,
-        picked: bool,
-        press: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let theme = self.theme;
-        named(
-            div()
-                .id(SharedString::from(name.clone()))
-                .relative()
-                .size(px(TAB_BOX))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .shaped(Form::Chip)
-                .cursor_pointer()
-                .when(picked, |mark| mark.selected_tone(&theme, Tone::Raised))
-                // The mark that stands has no tip: the head under the row says its name, and the tip would lie over the second line of that head.
-                .when(!picked, |mark| mark.eased_hover_press_tone(&theme, Tone::Raised).tooltip(widgets::tip_of(label.to_string(), None, theme)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| press(this, window, cx)))
-                .child(tile)
-                .when(picked, |mark| mark.child(div().absolute().bottom_0().left(px(6.0)).right(px(6.0)).h(px(2.0)).bg(theme.text))),
-            move || name,
-        )
-        .into_any_element()
-    }
-
-    /// The one door to Customize: at the right of the head of the page for every agent, which is what holds for all of them and what the sheet customizes for each.
-    fn agent_page_customize(&self, cx: &mut Context<Self>) -> AnyElement {
-        named(
-            widgets::button("agents-customize", tr!("Customize agents\u{2026}"), Kind::Quiet, self.theme)
-                .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenCustomize))),
-            || "agents-customize".to_string(),
-        )
-        .into_any_element()
-    }
-
     // ---- the head -------------------------------------------------------------------------------
 
-    /// The head of the agent: 56 points at the least and as tall as its lines, over the page, with its mark, its name and how it stands in one word, under them where it is and what version, and at the
-    /// right the ONE button, only where the agent cannot be used as it is. Pinned over the body it has the side room of the page (`padded`); as the first thing of a narrow body it has
-    /// the body's own.
-    fn agent_page_head(&self, row: &Listed<'_>, stand: Stand, working: Option<&'static str>, step: Option<Step>, padded: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// The head of the agent, the first thing of its page: the way back to the list of the agents, then 56 points at the least and as tall as its lines, with its mark, its name and how it stands
+    /// in one word, under them where it is and what version, and at the right the ONE button, only where the agent cannot be used as it is.
+    fn agent_page_head(&self, row: &Listed<'_>, stand: Stand, working: Option<&'static str>, step: Option<Step>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let agent = row.agent;
         let program = self.agent_page_data(agent).and_then(|data| data.program.as_ref());
@@ -572,7 +438,7 @@ impl SettingsView {
                         .max_w_full()
                         .min_w_0()
                         .text_color(rows::tone_of(stand, working.is_some(), &theme))
-                        .child(head_word(stand, working, self.agent_page_data(agent).map(|data| &data.status))),
+                        .child(self.agent_page_word(row, stand, working)),
                     || "agent-page-word".to_string(),
                 )),
         );
@@ -600,24 +466,50 @@ impl SettingsView {
         named(
             div()
                 .w_full()
-                .min_h(px(HEAD_HEIGHT))
-                .py(px(controls::XS))
                 .flex_none()
-                .when(padded, |head| head.px(px(controls::XL)))
+                .flex()
+                .flex_col()
+                .child(self.agent_page_back(cx))
+                .child(
+                    div().w_full().min_h(px(HEAD_HEIGHT)).py(px(controls::XS)).px(px(controls::MD)).flex().items_center().child(named(
+                        div()
+                            .w_full()
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::MD))
+                            .child(crate::welcome_ui::agent_tile(theme, agent.title(), HEAD_MARK, Some(stand)))
+                            .child(right),
+                        || "agent-page-column".to_string(),
+                    )),
+                ),
+            || "agent-page-head".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The way back from the page of an agent to the list of them: a quiet line over the head, the chevron and the page's own name. It is the one door out of the page of an agent; the
+    /// Escape key of the window goes back one page, as it does on every page.
+    fn agent_page_back(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        named(
+            div()
+                .id("agent-page-back")
+                .flex_none()
+                .self_start()
+                .h(px(28.0))
+                .px(px(controls::SM))
                 .flex()
                 .items_center()
-                .child(named(
-                    div()
-                        .w_full()
-                        .max_w(px(COLUMN_MOST))
-                        .flex()
-                        .items_center()
-                        .gap(px(controls::MD))
-                        .child(crate::welcome_ui::agent_tile(theme, agent.title(), HEAD_MARK, Some(stand)))
-                        .child(right),
-                    || "agent-page-column".to_string(),
-                )),
-            || "agent-page-head".to_string(),
+                .gap(px(controls::XS))
+                .shaped(Form::Control)
+                .cursor_pointer()
+                .eased_hover_press_tone(&theme, Tone::Raised)
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.agent_page_pick_everyone(window, cx)))
+                .text_size(px(calm::NAME_SIZE))
+                .text_color(theme.text_dim)
+                .child(glyph(assets::CHEVRON_LEFT, controls::ICON, theme.text_dim))
+                .child(tr!("Agents")),
+            || "agent-page-back".to_string(),
         )
         .into_any_element()
     }
@@ -657,17 +549,12 @@ impl SettingsView {
             items.push(Item::Trouble(SharedString::from(problem.clone())));
         }
         let lines = self.agent_page_lines();
-        // Where the window is narrow the head is the first thing of the body (only the row of marks is pinned: `agent_page_around`). It has no label: a search does not list it.
-        let wraps = self.rows_wrap.get() && !self.sheet;
         let Some(at) = self.agent_page_at(&lines) else {
             if lines.is_empty() {
                 // No agent of the first screen is in the catalogue at all (a catalogue that could not be read): the page says so, and the rest stands as it does with agents.
                 items.push(Item::Block { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: self.agent_page_none() });
             } else {
-                if wraps {
-                    items.push(Item::Block { label: "", words: "", body: self.agent_page_head_everyone(false, cx) });
-                }
-                items.push(self.agent_page_list_mark());
+                items.push(self.agent_list(&lines, cx));
             }
             let (card, more) = self.teach_rows(cx);
             items.extend(self.everyone_items(window, card, cx));
@@ -679,12 +566,11 @@ impl SettingsView {
         let row = &lines[at];
         let stand = self.agent_page_known(row).stand();
         let data = self.agent_page_data(row.agent);
-        if wraps {
-            let working = self.row_working(row.entry, &row.line);
-            let step = self.row_step(row.entry, &row.line, stand, working.is_some());
-            items.push(Item::Block { label: "", words: "", body: self.agent_page_head(row, stand, working, step, false, cx) });
-        }
-        // The row of marks and the head are not in the body, so what a search for an agent, for how it stands or for what can be done with it finds is a line of no height at the top of the page.
+        let working = self.row_working(row.entry, &row.line);
+        let step = self.row_step(row.entry, &row.line, stand, working.is_some());
+        // The head is the first thing of the page and goes up with it, as the head of every page does. It has no label: a search does not list it.
+        items.push(Item::Block { label: "", words: "", body: self.agent_page_head(row, stand, working, step, cx) });
+        // What a search for an agent, for how it stands or for what can be done with it finds is a line of no height at the top of the page.
         items.push(self.agent_page_list_mark());
         // What is behind the fold of the page: the groups of what is rarely changed, the same on every agent (`more`).
         let more: Vec<Item>;
@@ -711,7 +597,7 @@ impl SettingsView {
                 }
             }
         }
-        items.push(self.advanced_titled(ADVANCED_AGENT, tr!("More"), tr!(AGENT_MORE_ABOUT), more, cx));
+        items.push(self.calm_more(calm::MoreFold { id: ADVANCED_AGENT }, more, cx));
         items
     }
 
@@ -1096,45 +982,4 @@ fn head_word(stand: Stand, working: Option<&'static str>, status: Option<&crate:
 fn with_a_capital(words: &str) -> String {
     let mut letters = words.chars();
     letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
-}
-
-/// Takes the row of marks to the mark `at` that has just been picked, when it lies before or after the view: to the mark before it or after it (the first two, the page for every agent and the first
-/// agent: to the start), because `scroll_to_item` scrolls the least that shows a child whole and so leaves the mark itself at the very end, under the fade that says the row goes on.
-fn agent_follow(scroll: &ScrollHandle, at: usize) {
-    let (view, moved) = (scroll.bounds(), scroll.offset().x);
-    match scroll.bounds_for_item(at) {
-        Some(mark) if mark.left() + moved < view.left() && at <= 1 => scroll.set_offset(Default::default()),
-        Some(mark) if mark.left() + moved < view.left() => scroll.scroll_to_item(at - 1),
-        Some(mark) if mark.right() + moved > view.right() => scroll.scroll_to_item((at + 1).min(scroll.children_count().saturating_sub(1))),
-        _ => {}
-    }
-}
-
-/// How wide the fade at an end of the row of marks is: a little over one mark, so that the mark it cuts still reads.
-const STRIP_FADE: f32 = 24.0;
-
-/// Fades over the two ends of the row of marks where it goes on, from nothing to the card's own colour, so that the last mark that fits is seen to go on and not to end there (the list of pages
-/// does the same at its top and its foot: `page_list_fades`). They are painted after the row is laid out, in the frame that laid it out: what a view reads of a scroll when it is built is the last frame's.
-fn strip_fades(scroll: ScrollHandle, ground: Hsla) -> AnyElement {
-    gpui_kit::canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let (before, after) = page_list_edges(f32::from(scroll.offset().x), f32::from(scroll.max_offset().x));
-            let clear = Hsla { a: 0.0, ..ground };
-            let band = gpui_kit::size(px(STRIP_FADE).min(bounds.size.width), bounds.size.height);
-            let fade = |from: Hsla, to: Hsla| gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0));
-            if before {
-                window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(bounds.origin, band), fade(ground, clear)));
-            }
-            if after {
-                let origin = gpui_kit::point(bounds.right() - band.width, bounds.origin.y);
-                window.paint_quad(gpui_kit::fill(gpui_kit::Bounds::new(origin, band), fade(clear, ground)));
-            }
-        },
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
-    .into_any_element()
 }

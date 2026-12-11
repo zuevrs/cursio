@@ -410,15 +410,14 @@ pub fn profile_menus(card: Option<VendorId>, models: &[(String, String)], said: 
     menus
 }
 
-/// The words under the rows. Where a row writes in the agent's own file and another gives its word to the start, the one sentence says the second; where no row writes a
-/// file, it says that the files are not touched. None where no row gives a word to the start.
+/// The words under the rows. Where a row writes in the agent's own file and another gives its word to the start, the one sentence says the second and what it means for a Thread
+/// that runs. None otherwise: where no row writes a file the rows say it themselves (where each value is kept), and a sentence that says what is not done is no help.
 pub fn note(card: VendorId, rows: &[Row]) -> Option<String> {
     let title = card.spec().display_name;
     let writes_file = rows.iter().flat_map(|row| &row.controls).any(|control| matches!(control.writes, Writes::File(_)));
     let gives = rows.iter().flat_map(|row| &row.controls).any(|control| matches!(control.writes, Writes::Table(_)));
     match (writes_file, gives) {
         (true, true) => Some(tr_f!("A model you pick is given to {agent} when a Thread starts, not saved in its file. A Thread that runs keeps what it began with.", agent = title)),
-        (false, true) => Some(tr_f!("{agent} gets it when a Thread starts; its files are not touched.", agent = title)),
         _ => None,
     }
 }

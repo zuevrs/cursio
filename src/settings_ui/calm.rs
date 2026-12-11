@@ -14,6 +14,9 @@
 
 use super::*;
 
+/// How long the chevron of a fold takes to turn between down and up: the time of the chevron of the lists that fold in the window's own lists.
+const FOLD_TURN: std::time::Duration = std::time::Duration::from_millis(180);
+
 // ---- the words a row may say ---------------------------------------------------------------------------------------
 
 /// The most words a row's name has. A name that needs more says what the control does and not what the setting is: the hint is where that goes. (The limits that only the lint
@@ -144,13 +147,20 @@ pub(super) struct MoreFold {
 impl MoreFold {
     /// What the line of the fold says: the word and what it holds.
     pub(super) fn label(count: usize) -> String {
-        format!("{} ({count})", tr!("More"))
+        if count == 0 { tr!("More").to_string() } else { format!("{} ({count})", tr!("More")) }
     }
 }
 
 /// How many rows a list of items has: what a fold says it holds.
 pub(super) fn rows_in(items: &[Item]) -> usize {
     items.iter().filter(|item| matches!(item, Item::Row(_) | Item::Pointer(_))).count()
+}
+
+/// The rows that hang on a switch: where the switch is off they are not there. A row that is dimmed asks a person to guess why it does nothing and where the switch is
+/// that wakes it; a row that is not drawn asks nothing, and the switch says what turning it on brings. One rule for every page: a page names the switch and the rows, never
+/// a dimmed copy of them. The rows are made only where they are drawn, and the table of the search takes the same answer, so that a search never goes to a row that is not there.
+pub(super) fn hang_on(on: bool, rows: impl FnOnce() -> Vec<Item>) -> Vec<Item> {
+    if on { rows() } else { Vec::new() }
 }
 
 // ---- the numbers (one set) -----------------------------------------------------------------------------------------
@@ -315,6 +325,40 @@ pub(super) fn group_title(title: &'static str, theme: &Theme) -> Div {
     ))
 }
 
+/// The title of a part of a fold: a quiet word over the rows that belong together, inside the one card that the fold is (a fold has no cards of its own, so a title is how a long
+/// fold stays a few short parts). It is a block with no label (a search does not list it), which the card gives the room of a form over and under; the title takes back most of
+/// the room under it, so that it stands with the rows it names. Its box is known to the scripts as `settings-part-NAME`.
+pub(super) fn part_title(title: &'static str, theme: &Theme) -> Item {
+    let slug = crate::probe::slug(crate::i18n::source(title), || "part".to_string());
+    let body = crate::probe::named(
+        div()
+            .mx(px(controls::MD))
+            .mb(px(-(controls::MD - controls::XS)))
+            .text_size(px(HINT_SIZE))
+            .line_height(px(HINT_LINE))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(theme.text_dim)
+            .child(title),
+        move || format!("settings-part-{slug}"),
+    );
+    Item::Block { label: "", words: "", body: body.into_any_element() }
+}
+
+/// A row that a helper made before the calm rows existed, drawn in the calm shape: the hint is cut to the limit (a status that a program words is not held to it by the page that says
+/// it) and the row is the one family of rows. A page that builds its own rows makes them with `calm_row`.
+pub(super) fn calmed(item: Item) -> Item {
+    let cut = |row: super::Row| super::Row {
+        detail: row.detail.map(|(text, colour)| (SharedString::from(cut_hint(&text)), colour)),
+        calm: true,
+        ..row
+    };
+    match item {
+        Item::Row(row) => Item::Row(cut(row)),
+        Item::Pointer(row) => Item::Pointer(cut(row)),
+        other => other,
+    }
+}
+
 impl SettingsView {
     /// A row of the calm shape: its name and control, and the one line under the name where the name cannot carry it. A row is the same wherever a page puts it.
     pub(super) fn calm_row(&self, row: Row, control: impl IntoElement + 'static) -> Item {
@@ -335,6 +379,15 @@ impl SettingsView {
         }
     }
 
+    /// A calm row whose hint says how the setting stands now (a sentence that changes with it) and not a constant of the page: the same row, the line cut to the limit.
+    pub(super) fn calm_says(&self, name: &'static str, hint: Option<SharedString>, words: &'static str, control: impl IntoElement + 'static) -> Item {
+        let hint = hint.filter(|hint| !hint.is_empty()).map(|hint| (SharedString::from(cut_hint(&hint)), self.theme.text_dim));
+        match self.row_told(tr!(name), hint, words, control) {
+            Item::Row(made) => Item::Row(super::Row { calm: true, ..made }),
+            other => other,
+        }
+    }
+
     /// A group of calm rows under a title of at most two words; a group with no title is the page's one card, which the next item follows without a break.
     pub(super) fn calm_group(&self, group: Group, rows: Vec<Item>) -> Vec<Item> {
         if group.title.is_empty() {
@@ -348,45 +401,71 @@ impl SettingsView {
 
     /// The fold `More` at the foot of a page: the rows behind it, with their number on its line.
     pub(super) fn calm_more(&self, fold: MoreFold, rows: Vec<Item>, cx: &mut Context<Self>) -> Item {
+        self.calm_more_with(fold, None, rows, cx)
+    }
+
+    /// The same for a page whose keyboard walk reaches the line of `More` (`stop` is the name of its stop of the Tab key): Enter and Space open it and shut it, and the keyboard stays on it.
+    pub(super) fn calm_more_stop(&self, fold: MoreFold, stop: &str, rows: Vec<Item>, cx: &mut Context<Self>) -> Item {
+        self.calm_more_with(fold, Some(stop), rows, cx)
+    }
+
+    fn calm_more_with(&self, fold: MoreFold, stop: Option<&str>, rows: Vec<Item>, cx: &mut Context<Self>) -> Item {
         let open = self.expanded_advanced.contains(fold.id);
-        let header = self.calm_more_line(fold, rows_in(&rows), open, cx);
+        let header = self.calm_more_line(fold, rows_in(&rows), open, stop, cx);
         Item::Advanced(Advanced { id: fold.id, open, header, items: rows })
     }
 
+    /// The chevron at the end of the line of a fold: down while it is shut and up while it is open. The fold that was pressed last turns between the two for `FOLD_TURN` (where motion is
+    /// wanted) and ends on the picture that stands for the state; every other fold, and every fold of a page that has just opened, is drawn still.
+    pub(super) fn fold_chevron(&self, id: &'static str, open: bool) -> AnyElement {
+        let theme = self.theme;
+        let (turned, epoch) = self.fold_turned;
+        if turned != id || !widgets::moves() {
+            return glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim).into_any_element();
+        }
+        let key = (ElementId::from(SharedString::from(format!("fold-chevron-{id}"))), epoch.to_string());
+        widgets::eased(true, glyph(assets::CHEVRON_DOWN, controls::ICON, theme.text_dim), key, FOLD_TURN, move |svg, done| {
+            let along = widgets::Tempo::TURN.curve.at(done.clamp(0.0, 1.0));
+            svg.with_transformation(gpui_kit::Transformation::rotate(gpui_kit::percentage(0.5 * if open { along } else { 1.0 - along })))
+        })
+    }
+
     /// The line of a fold: `More (3)` and the chevron that says whether it is open. It is as tall as a row of one line and the press is anywhere on it.
-    fn calm_more_line(&self, fold: MoreFold, count: usize, open: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn calm_more_line(&self, fold: MoreFold, count: usize, open: bool, stop: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let id = fold.id;
-        named(
-            div()
-                .id(SharedString::from(format!("settings-advanced-{id}")))
-                .relative()
-                .w_full()
-                .flex_none()
-                .h(px(row_height(false)))
-                .px(px(controls::MD))
-                .flex()
-                .items_center()
-                .gap(px(controls::MD))
-                .shaped(Form::Control)
-                .cursor_pointer()
-                .eased_hover_press_tone(&theme, Tone::Card)
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
-                .when(open, |line| line.child(div().absolute().bottom_0().left(px(RULE_INSET)).right(px(RULE_INSET)).h(px(1.0)).bg(design::line(&theme, Tone::Card))))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(NAME_SIZE))
-                        .line_height(px(NAME_LINE))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.text_dim)
-                        .child(SharedString::from(MoreFold::label(count))),
-                )
-                .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON, theme.text_dim)),
-            move || format!("settings-advanced-{id}"),
-        )
-        .into_any_element()
+        let line = div()
+            .id(SharedString::from(format!("settings-advanced-{id}")))
+            .relative()
+            .w_full()
+            .flex_none()
+            .h(px(row_height(false)))
+            .px(px(controls::MD))
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .when(open, |line| line.shaped_top(Form::Panel))
+            .when(!open, |line| line.shaped(Form::Panel))
+            .cursor_pointer()
+            .eased_hover_press_tone(&theme, Tone::Card)
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
+            .when(open, |line| line.child(div().absolute().bottom_0().left(px(RULE_INSET)).right(px(RULE_INSET)).h(px(1.0)).bg(design::line(&theme, Tone::Card))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(NAME_SIZE))
+                    .line_height(px(NAME_LINE))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(MoreFold::label(count))),
+            )
+            .child(self.fold_chevron(id, open));
+        let line = match stop {
+            Some(name) => self.row_stop(line, name, cx),
+            None => line,
+        };
+        named(line, move || format!("settings-advanced-{id}")).into_any_element()
     }
 
     /// One setting as a calm row: its name at the left with the hint under it on one line, its control at the right. The row is 36 high, 44 with a hint, and never

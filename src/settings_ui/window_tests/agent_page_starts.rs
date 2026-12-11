@@ -52,12 +52,10 @@ fn the_three_rows_stand_in_the_frame_of_how_it_starts_one_under_another(cx: &mut
         assert!(boxes.has(&format!("select-agent-page-{row}")), "{row} has its menu: {:?}", names(&boxes));
         above = spot.bottom();
     }
-    assert!(same(frame.w, column.w) && same(frame.x, column.x), "{frame:?} {column:?}");
-    // Claude Code writes none of its own file: the one sentence says that a value is given to it when a Thread starts.
-    assert!(boxes.has("agent-page-starts-note"), "{:?}", names(&boxes));
-    let note = boxes.at("agent-page-starts-note");
-    assert!(note.y >= above - 0.5, "the note stands under the rows: {note:?} under {above}, the frame {frame:?}");
-    assert!(seen.contains("    start note: Claude Code gets it when a Thread starts; its files are not touched.\n"), "{seen}");
+    // Mended to the new fact: the head's column is one step in from the frames' edge, inside it.
+    assert!(column.x >= frame.x - 0.5 && column.right() <= frame.right() + 0.5, "{frame:?} {column:?}");
+    // Claude Code writes none of its own file: nothing is said under the rows about files that are not touched.
+    assert!(!boxes.has("agent-page-starts-note") && !seen.contains("start note:"), "{:?}", names(&boxes));
 }
 
 #[gpui_kit::test]

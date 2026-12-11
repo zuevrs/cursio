@@ -142,11 +142,13 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // agent's own Update, so the fold has one row more, 43 -> 44.
     // Mended to the new fact: the seven rows that hold for every agent (the note at the start of a session, the names of tabs, control of Cursio, agents that start agents, a tab to the front, where helpers open and
     // closing finished ones) left this fold for the card at the top of the page for every agent, 44 -> 37; that card is the first of its page and has eight rows.
-    ("Agents", "fold agents", 37, "the fold More holds the lines of the note, the caps of helpers, Undo, Threads, restarts, how many Threads work at once and search, the switch of the visuals, three forms, and the row that takes Cursio out of every agent: the Agents page's own item splits it"),
+    // Mended to the new fact: More is cut into parts by quiet titles (the helpers, the note's lines, Undo, a Thread, messages, sessions and the agents of the person's own), the rows that hang on a switch are not
+    // drawn while it is off, and the row that stood twice is once, so the fold has 34 rows, 37 -> 34.
+    ("Agents", "fold agents", 34, "the fold More holds the lines of the note, the caps of helpers, Undo, Threads, restarts, how many Threads work at once and search, the switch of the visuals, three forms, and the row that takes Cursio out of every agent: the Agents page's own item splits it"),
     // Mended to the new fact (b3783): the Browser's rows (how it stands, the panel, the search engine, the zoom, the browsers found, the profile) left `More` for a card of their own under a head, six rows, and `More` keeps four
     // (the pointer to the key for the screen, `Try it now`, Claude Code's limits and the switch of where the agent runs): both are within the rule, so the line that listed `fold tools` at ten is taken out.
-    // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what is left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row
-    // `Show limits in the tab list` (key `limits_in_list`) stands under it now: the card is two rows, which the rule allows, so the line that listed it is taken out.
+    // New fact (b2780) and mended (b2837): the page had one switch of its own, `Show what's left` (key `limits_left`), alone under the cards of the plans that it turns, and so was a card of one row. The row
+    // `Limits under tabs` (key `limits_in_list`) stands under it now: the card is two rows, which the rule allows, so the line that listed it is taken out.
     // The new fact (the Updates page): General opens with one line, `Updates`, that says in a word how Cursio stands and opens the page where everything that can be updated is; it is a pointer, so it counts as a row, and it
     // stands alone above the head `Startup`. The Software Update card of four rows that stood there is the page `Updates` now.
     ("General", "first", 1, "the one line that points to the Updates page stands alone above the head Startup: it is a way to a page and no setting, and a card of its own would hold nothing else"),

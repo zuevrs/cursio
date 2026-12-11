@@ -6,6 +6,8 @@
 #[cfg(unix)]
 use super::agent_list::{entries_named, home_of, scrolled_to, the_list};
 #[cfg(unix)]
+use super::agents_calm::open_more;
+#[cfg(unix)]
 use super::agent_list::found;
 #[cfg(unix)]
 use super::welcome_settings::narrow;
@@ -95,6 +97,8 @@ fn the_page(cx: &mut TestAppContext, dir: &Path) -> (WindowGuard, AnyWindowHandl
         })
     })
     .expect("the window is open");
+    // The card stands behind More, with the other ways to have an agent of your own: the fold is open, as a person who looks for it has opened it.
+    open_more(cx, handle, &view);
     (guard, handle, view)
 }
 
