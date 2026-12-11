@@ -135,6 +135,7 @@ mod own_log;
 mod allowed_edit_diff;
 mod failures_told;
 mod cache_numbers;
+mod told_once_kept;
 mod client_terminal;
 mod client_terminal_oem;
 mod secret_asks;
@@ -169,6 +170,8 @@ mod devin_terminals;
 mod devin_signed_out;
 // The signed-out first message of ten real programs, frame by frame from `real_signed_out/` (2026-12-08): the card that asks to sign in, with its ways and the agent's own words, for the seven that refuse `session/new`; a Thread that opens ready and a first message that ends as not signed in, for Devin and Claude's adapter.
 mod real_signed_out;
+// The bad days that no real run has recorded (a sign-in or a usage cap said in the middle of a turn, a model that is gone, a helper that is not there), said by a stand-in with the frames of the recordings and of the providers' tables: the turn ends once, as the cause it is, and is not sent again.
+mod bad_day_wires;
 // A read in the shape that the real Devin made over ACP (a `tool_call` of kind `read` titled `Read file`, three updates, no ask): the card needs no way to read its results, and says the row from the file the call named (b5377).
 mod devin_read_turn;
 // How many Threads may work at once: a turn past the limit waits for room, in its Thread's own queue, and begins when a Thread stops.
@@ -1035,6 +1038,8 @@ mod compaction_failed;
 mod picture_apart;
 mod content_blocks;
 mod reused_call_ids;
+// A bare word for a call that this turn never saw begin (the echo of a call of the turn before) draws no card.
+mod echo_of_earlier_call;
 mod ink;
 mod fork_settings;
 mod thread_corners;

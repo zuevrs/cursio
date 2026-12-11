@@ -21,6 +21,8 @@ use std::time::Duration;
 
 // The second start of a recording (`NAME-reopen.jsonl` beside `NAME.jsonl`): the pair that the table runs as a Thread that goes back to its session.
 mod reopen;
+// What the window shows of the calls that an agent never ends, once their turn is over.
+mod left_at_work;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
@@ -49,19 +51,28 @@ const CASES: &[Case] = &[
     Case { name: "antigravity-1.5.14-command-permission-second-prompt", vendor: VendorId::Antigravity, no_row: &[], at_work: &[
         ("T1", "left at work on purpose: this agent ends its turns while a long command goes on and says the end later or at a Stop (`antigravity-1.5.14-background-command-cancel`: `failed` 0.3 s after `end_turn`), and this recording ends 12 s before the `sleep 25` could"),
     ], known: &[] },
-    Case { name: "antigravity-1.5.14-invoke-subagent", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "antigravity-1.5.14-plan-file", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "antigravity-1.5.14-invoke-subagent", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[
+        ("T1", "state", "by design: the wire's `completed` is only the launch of a helper that works apart, so the card is held at work for the helper's own word and the turn after ends it as stopped, never as done (`hermes_antigravity_helpers_held`)"),
+        ("T2", "state", "by design, as T1: the helper that the last turn launched is still held at work when the recording ends"),
+        ("T2", "history", "live, the card of the last turn's helper is at work, as the helper may still run; a session that is loaded has no helper left to wait for and says stopped"),
+    ] },
+    // T1 is the write of the plan into the agent's own folder: the card says it is the plan (`plan_in_file`), and the plan is drawn in its place.
+    Case { name: "antigravity-1.5.14-plan-file", vendor: VendorId::Antigravity, no_row: &["T1"], at_work: &[], known: &[] },
     Case { name: "antigravity-1.5.14-run-and-read-files", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
     Case { name: "antigravity-1.5.14-run-and-schedule", vendor: VendorId::Antigravity, no_row: &[], at_work: &[
         ("T2", "a schedule put apart, left at work on purpose like the command above: the recording ends with the turn, 4 s after the call began, so it does not say whether the agent ever ends it (a real run is owed)"),
     ], known: &[] },
     Case { name: "claude-background-command", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
     Case { name: "codex-2.13.0-background-command", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "codex-2.13.0-command-stopped", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "codex-2.13.0-command-stopped-helper", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "codex-2.13.0-command-stopped", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[
+        ("T1", "history", "live, the row says stopped: the person stopped the turn while the command ran; a session that is loaded has only the agent's own record of it, which says failed with exit 143"),
+    ] },
+    Case { name: "codex-2.13.0-command-stopped-helper", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[
+        ("T1", "history", "as `codex-2.13.0-command-stopped`: the person's Stop is in the live row and not in the agent's record of the command"),
+    ] },
     Case { name: "codex-2.13.0-helper-running-stop", vendor: VendorId::Codex, no_row: &[], at_work: &[
         ("T1", "the turn was stopped while it ran and the agent never said how it ended: the Thread ends such a call with its turn (`ChatLog::settle_tools`), and only a helper that the roster says runs apart is kept"),
-        ("T2", "a helper that runs apart: the agent says its end in the roster (`async_task_state_update`), not on the call, so the call is left to that word"),
+        ("T2", "a shell that the helper put in the background, told by a bare word and by the roster only (`async_task_spawned`, `async_task_state_update`): the agent says the job's end in the roster, never on the call, and nothing ends the call's row: a fault, left turning (see `left_at_work`)"),
     ], known: &[] },
     Case { name: "codex-2.13.0-helper-spawn-wait-close", vendor: VendorId::Codex, no_row: &[], at_work: &[
         ("T1", "the call that began a helper: this agent tells the helper's end in the calls that follow (`wait`, `closeAgent`), not on this one, and the Thread ends the call at the end of its turn (`ChatLog::settle_children`)"),
@@ -69,33 +80,54 @@ const CASES: &[Case] = &[
     Case { name: "cursor-2026-11-25-background-command", vendor: VendorId::Cursor, no_row: &[], at_work: &[], known: &[] },
     Case { name: "cursor-2026-11-25-long-command", vendor: VendorId::Cursor, no_row: &[], at_work: &[], known: &[] },
     Case { name: "devin-3000.14-background-command-cancel", vendor: VendorId::Devin, no_row: &[], at_work: &[
-        ("T1", "a command that this agent leaves running after its turn and after a Stop (`vendors::background`): the roster keeps its row, and the call is left to the agent's own word"),
+        ("T1", "a command that this agent leaves running after its turn and after a Stop (`vendors::background`): the roster keeps the job, the call's row is over with its turn (the window reads it stopped), and a late word of the agent still ends it"),
     ], known: &[] },
     Case { name: "devin-3000.14-background-sleep-and-read-shell", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
     Case { name: "devin-3000.14-goal-complete", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
     Case { name: "devin-3000.14-helper-read", vendor: VendorId::Devin, no_row: &[], at_work: &[
-        ("T3", "a read that the agent never ends (a step of its helper): the window shows a call of a turn that has a footer as stopped (`Tree::state`), and a late word still ends it"),
+        ("T3", "a read that the agent never ends (a step of its helper): the Thread closes it together with the helper's card, so that it reads done once the turn is over"),
     ], known: &[] },
     Case { name: "droid-1.25.0-ask-user-and-read", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-1.25.0-background-command-cancel", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-1.25.0-command-permission-second-prompt", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-1.25.0-helper-task", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "dsh-0.0.1-four-tools", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "dsh-0.0.1-four-tools", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[
+        ("T1", "twice", "a fault: the roster ends the card of the helper in the turn after the one that began it, and the call's own end comes then too; it finds no open row of its turn and `ChatLog` draws a row for it (`tool_at`)"),
+    ] },
     Case { name: "dsh-0.0.1-two-tools", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-background-command-cancel", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-edit-permission", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-read-and-denied-helper", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "gemini-0.68.0-read-permission-cancel", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "gemini-0.68.0-read-permission-cancel", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[
+        ("T2", "state", "the recording holds a second connection (the program was begun again after the Stop) that the replay does not make, so the end that the second connection told is told to a session that the engine does not have"),
+    ] },
     Case { name: "grok-1206-background-command-cancel", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-helper-and-read", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-list-write-read-plan-run", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-question-list-run", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "grok-1206-run-search-edit-read", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "grok-1206-run-search-edit-read", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[
+        // T1 and T4 are calls of the goal helper's own session (S4, not the Thread's): the Thread draws a row for each, and the agent's `completed` word for them never ends it.
+        ("T1", "state", "a fault: a call of the goal helper's session is drawn as a row of the Thread, and the agent's `completed` word for it does not end it; the row stays at work"),
+        ("T1", "output", "the same fault: what the command printed is told with the `completed` word that does not reach the row"),
+        ("T4", "state", "the same fault as T1: the edit's row stays at work after the agent said it was done"),
+        ("T4", "diff", "the same fault as T1: the change is told with the `completed` word that does not reach the row"),
+    ] },
     Case { name: "grok-1206-sleep-second-prompt", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-background-command-cancel", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "hermes-0.23.2-delegate-task", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "hermes-0.23.2-delegate-task", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
+        // The wire's `completed` of `delegate_task` is only the receipt of the launch (`"status": "dispatched", "mode": "background"`: the result comes later as a message of its own), and the card holds such a call for its helper by the turn (`holds_helpers_by_turn`).
+        ("T1", "state", "by design: the card is held at work for the helper's own word, and the turn after ends it as stopped, never as done"),
+        ("T1", "output", "by design: the words of the call are the receipt of the launch, which the card of a helper does not show"),
+        ("T2", "state", "by design, as T1 (a call that hands work to two helpers)"),
+        ("T2", "output", "by design, as T1"),
+        ("T3", "state", "by design, as T1"),
+        ("T3", "output", "by design, as T1"),
+    ] },
     Case { name: "hermes-0.23.2-execute-code-and-read", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "hermes-0.23.2-failed-commands", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "hermes-0.23.2-failed-commands", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
+        ("T4", "output", "the person stopped the turn while the command ran: the row says stopped at once, and the words of the agent's `failed` word that come after it ([Command interrupted], exit 130) are not added"),
+        ("T4", "history", "live, the row says stopped, as the person stopped the turn; a session that is loaded has only the agent's record of the command, which says failed with its words"),
+    ] },
     Case { name: "hermes-0.23.2-search-run-read-write", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
         ("T5", "history", "its row shows the change that the person was asked about while the Thread is live; a session that is loaded has no question to take it from"),
     ] },
@@ -103,8 +135,16 @@ const CASES: &[Case] = &[
     Case { name: "hermes-0.23.2-tool-search", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "opencode-1.19.5-background-command", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
     Case { name: "opencode-1.19.5-long-command", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "opencode-2.x-think-read-other", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "opencode-2.x-think-stop", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2.x-think-read-other", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[
+        ("T1", "state", "by design: the wire's `completed` is only the launch of a helper that works apart, so the card is held at work for the helper's own word and the turn after ends it as stopped (`holds_helpers_by_turn`)"),
+        ("T2", "state", "by design, as T1"),
+        ("T5", "state", "by design, as T1: the helper that the last turn launched is still held at work when the recording ends"),
+        ("T5", "history", "live, the card of the last turn's helper is at work, as the helper may still run; a session that is loaded has no helper left to wait for and says stopped"),
+    ] },
+    Case { name: "opencode-2.x-think-stop", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[
+        ("T1", "state", "by design: a helper that was running when the turn was stopped is held at work for the helper's own word (`holds_helpers_by_turn`)"),
+        ("T1", "history", "live, the card is at work, as the helper may still run; a session that is loaded has no helper left to wait for and says stopped"),
+    ] },
 ];
 
 // ---- the recording
@@ -739,6 +779,54 @@ fn missing_cases() -> Vec<String> {
 fn every_recording_has_a_case_and_every_case_its_recording() {
     let wrong = missing_cases();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Every line that a recording has of the wire is JSON: a line that the replay cannot read is dropped without a word, and with the first lines gone the engine is never started (its `initialize` was never
+/// answered), so the rows that it makes are no rows of a Thread that works. The recorder took a value out where its key looked like a secret and left `<removed>` in its place.
+#[test]
+fn every_line_that_a_recording_has_of_the_wire_is_json() {
+    let mut wrong = Vec::new();
+    for name in recordings() {
+        let text = std::fs::read_to_string(folder().join(format!("{name}.jsonl"))).expect("the recording");
+        for (number, line) in text.lines().filter(|line| !line.trim().is_empty()).enumerate() {
+            let record: Value = serde_json::from_str(line).unwrap_or_else(|error| panic!("{name} line {}: {error}", number + 1));
+            let of_the_wire = matches!(record["d"].as_str(), Some("<") | Some(">"));
+            if of_the_wire && record["line"].as_str().and_then(|text| serde_json::from_str::<Value>(text).ok()).is_none() {
+                wrong.push(format!("{name} line {}: the line of the wire is no JSON", number + 1));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} lines are dropped by the replay:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// An answer that a replay leaves out on purpose: the answer to a setting that the person changed (the replay makes no move of the person's but a message, a Stop and an answer), and the answers of the
+/// second connection of the one recording whose program was begun again after a Stop (the replay does not end the first).
+fn is_left_out_on_purpose(case: &str, left: &str) -> bool {
+    left.starts_with("an answer to session/set_")
+        || (case == "gemini-0.68.0-read-permission-cancel" && (left.starts_with("an answer to initialize number 1,") || left.starts_with("an answer to session/new number 1,")))
+}
+
+/// The replay answers what the engine asks, in the order the recording has it: an answer to a request that the engine never sent is left out, and a Thread whose handshake did not happen has rows
+/// that say nothing of a Thread that works.
+#[test]
+fn a_replay_leaves_out_no_answer_to_a_request_of_the_recording() {
+    let mut wrong = Vec::new();
+    for case in CASES {
+        let steps = steps_of(&read(case.name));
+        let mut live = Rig::new(case.vendor, None);
+        live.run(&steps);
+        let mut back = Rig::new(case.vendor, Some(main_session(&steps)));
+        back.run(&as_history(&steps));
+        for (way, rig) in [("live", &live), ("history", &back)] {
+            wrong.extend(
+                rig.left_out
+                    .iter()
+                    .filter(|left| left.starts_with("an answer to ") && !is_left_out_on_purpose(case.name, left))
+                    .map(|left| format!("{} ({way}): {left}", case.name)),
+            );
+        }
+    }
+    assert!(wrong.is_empty(), "{} answers are left out:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// The agents that are switched on for the Thread and have no recording here.

@@ -17,6 +17,10 @@
 //! A difference is a counterexample of one CLASS (what differs, by name). A window that differs is let go of, and the walk goes on, so that one walk can show several classes. A class
 //! is printed once with its seed and the steps that lead to it, shrunk: a step is dropped while the class stays. A class that was mended is pinned by its steps (the tests below that
 //! name them) and not by its seed, since the walk reads the state and a mend changes the state.
+//!
+//! A few words are told by the program of its own accord and are no part of the conversation (`Once`: what a turn used of the prompt cache, and the three words of a start that is slow: what is
+//! fetched, the seconds, the last line printed). They go through the program's own way of telling (`Engine::told_by_program`), which keeps them as it keeps the usage, so that another window's
+//! asking, which begins the telling again with `Reset` for every window, gives them back to the windows that were there and to the one that asks (`TOLD_ONCE`).
 
 use super::*;
 use crate::chat::ChatLog;
@@ -41,6 +45,8 @@ enum Scenario {
     Unsigned,
     /// A session that is gone back to (`session/load`): the agent tells what was said in it, a piece at a time, and ends the loading when a step says so.
     Resumed,
+    /// An agent that is slow to answer `initialize`: the program is starting, and tells the windows how (what is fetched, the seconds, the last line that was printed) until a step says that the agent is up.
+    Starting,
 }
 
 /// What happens in a step. The words and the numbers are chosen when the step is made, so that a step that is taken out of a walk does not change the others.
@@ -78,7 +84,39 @@ enum Op {
     Heal(usize),
     Deliver(usize),
     Settle,
+    /// The program says one of the things that it says of its own accord and keeps for the windows that ask (`Once`).
+    Once(Once),
+    /// The agent answers `initialize`: its start is over.
+    Up,
 }
+
+/// What the program tells of its own accord, to the windows that are there, and tells again to one that asks (`Engine::window`: the arms that keep them, and `window_resend`). The numbers are
+/// chosen when the step is made, like the words of the others.
+#[derive(Clone, Debug)]
+enum Once {
+    /// What the last turn used of the prompt cache (`Event::Cache`), told before the turn ends.
+    Cache(u64),
+    /// The seconds of the first start of an adapter (`Event::Preparing`).
+    Preparing(u32),
+    /// What that start is about to fetch, in megabytes (`Event::Fetching`).
+    Fetching(u32),
+    /// The line that the agent's program printed last while it starts (`Event::Printing`).
+    Printing(u32),
+}
+
+impl Once {
+    fn event(&self) -> chat::Event {
+        match self {
+            Once::Cache(n) => chat::Event::Cache { read: Some(*n), written: Some(n / 2), input: Some(n + 1), kept_secs: None },
+            Once::Preparing(secs) => chat::Event::Preparing { who: "Fake Agent".to_string(), secs: *secs },
+            Once::Fetching(mb) => chat::Event::Fetching { mb: *mb, whole: mb % 2 == 0 },
+            Once::Printing(n) => chat::Event::Printing { line: Some(format!("syncing {n} packages")) },
+        }
+    }
+}
+
+/// The facts of `project` that the program tells of its own accord, which the walk of a start is about.
+const TOLD_ONCE: [&str; 4] = ["cache", "preparing", "fetching", "printing"];
 
 /// The agent, as facts: it answers what the program asks at once, except its sign-in and a prompt, which it holds until a step says so.
 struct Agent {
@@ -89,6 +127,9 @@ struct Agent {
     /// It takes a session back (`session/load`), and holds the end of it until a step says so.
     resumed: bool,
     held_load: Option<u64>,
+    /// It is slow to start: it holds its answer to `initialize` until a step says so (`Op::Up`), and answers every request after that at once.
+    slow: bool,
+    held_init: Option<u64>,
     told_history: u32,
     /// How many lines of what the program sent it have been read.
     seen: usize,
@@ -110,6 +151,8 @@ impl Agent {
             session: if scenario == Scenario::Resumed { "sess-9" } else { "s1" },
             resumed: scenario == Scenario::Resumed,
             held_load: None,
+            slow: scenario == Scenario::Starting,
+            held_init: None,
             told_history: 0,
             seen: 0,
             held_auth: None,
@@ -165,6 +208,14 @@ impl Agent {
         }
     }
 
+    /// The start is over: it answers `initialize`, and what the program asks after that (`pump`) it answers as an agent that is quick.
+    fn up(&mut self, talk: &mut Talk) {
+        self.slow = false;
+        if let Some(id) = self.held_init.take() {
+            talk.hears(self.hello(id));
+        }
+    }
+
     /// Reads what the program sent since it last looked and answers it: at once, or not at all where the agent holds it.
     fn pump(&mut self, talk: &mut Talk) {
         while self.seen < talk.sent.len() {
@@ -178,6 +229,7 @@ impl Agent {
                         self.cancelled = true;
                     }
                 }
+                ("initialize", Some(id)) if self.slow => self.held_init = Some(id),
                 ("initialize", Some(id)) => talk.hears(self.hello(id)),
                 ("session/new", Some(id)) => {
                     if self.unsigned && !self.signed {
@@ -286,21 +338,22 @@ impl Win {
         Win { name, live, hearing: chat::Hearing::default(), log: ChatLog::default(), writes: VecDeque::new(), up: live, waits: false, muted: false, diverged: false }
     }
 
-    /// What a window does with a word of the program: the same as `Terminal::hear_chat` does with the log.
-    fn hear(&mut self, event: &chat::Event) {
+    /// What a window does with a word of the program: the same as `Terminal::hear_chat` does with the log. Whether it took the word into its log.
+    fn hear(&mut self, event: &chat::Event) -> bool {
         if self.muted {
-            return;
+            return false;
         }
         if self.live {
             self.log.apply(event.clone());
-            return;
+            return true;
         }
         match self.hearing.hear(event) {
-            chat::Next::Skip => {}
+            chat::Next::Skip => false,
             chat::Next::Ask => {
                 self.writes.push_back(chat::Input::Resend);
                 self.waits = true;
                 self.up = false;
+                false
             }
             chat::Next::Take => {
                 if *event == chat::Event::Reset {
@@ -310,6 +363,7 @@ impl Win {
                     self.up = true;
                 }
                 self.log.apply(event.clone());
+                true
             }
         }
     }
@@ -326,7 +380,8 @@ impl Side {
     fn new(scenario: Scenario, live: bool) -> Side {
         let options = match scenario {
             Scenario::Plain => Options { prompt: Some("go".into()), ..chatty() },
-            Scenario::Unsigned => chatty(),
+            // No first message of its own: the row of one that waits for an agent that is not up is told once, to the window that is there (`Event::Early`), by its own rule.
+            Scenario::Unsigned | Scenario::Starting => chatty(),
             Scenario::Resumed => Options { resume: Some("sess-9".into()), ..chatty() },
         };
         let mut side = Side { talk: Talk::new(options), agent: Agent::new(scenario), wins: vec![Win::new(0, live)] };
@@ -380,6 +435,11 @@ impl Side {
                 self.talk.later(Duration::from_secs(*secs));
                 self.talk.ev(Ev::Tick);
             }
+            Op::Once(once) => {
+                let told = self.talk.engine.told_by_program(once.event());
+                self.talk.absorb(told);
+            }
+            Op::Up => self.agent.up(&mut self.talk),
             Op::Stale { .. } | Op::Join | Op::Leave(_) | Op::Cut(_) | Op::Heal(_) | Op::Deliver(_) | Op::Settle => {}
         }
         self.agent.pump(&mut self.talk);
@@ -470,6 +530,11 @@ fn project(log: &ChatLog) -> Vec<(&'static str, String)> {
         ("loading", format!("{:?}", log.loading_total)),
         ("suggestion", format!("{:?}", log.suggestion)),
         ("wait for room", log.work_wait.is_some().to_string()),
+        // The facts that the program tells of its own accord (`TOLD_ONCE`).
+        ("cache", format!("{:?}", log.cache)),
+        ("preparing", format!("{:?}", log.preparing)),
+        ("fetching", format!("{:?}", log.fetching)),
+        ("printing", format!("{:?}", log.printing)),
     ]
 }
 
@@ -581,6 +646,18 @@ impl World {
         if agent.held_load.is_some() {
             table.push((6, Op::History(format!("h{}", rng.below(100)))));
             table.push((2, Op::LoadDone));
+        }
+        // What the program says once: the cache of a turn that is at work, and the words of a start that is not over (an agent that is slow to answer `initialize` has the three of them).
+        if turn {
+            table.push((2, Op::Once(Once::Cache(rng.below(1000) as u64))));
+        }
+        if !log.ready {
+            table.push((2, Op::Once(Once::Printing(rng.below(100) as u32))));
+        }
+        if agent.held_init.is_some() {
+            table.push((2, Op::Once(Once::Preparing(rng.below(60) as u32))));
+            table.push((1, Op::Once(Once::Fetching(rng.below(200) as u32))));
+            table.push((3, Op::Up));
         }
         table.push((2, Op::Tick(1 + rng.below(3) as u64)));
         if self.test.wins.len() < MOST_WINDOWS {
@@ -863,15 +940,25 @@ struct Found {
     hits: usize,
 }
 
+/// The world of each seed of the four shards: the three kinds of agent in turn.
+fn world_of(seed: u64) -> Scenario {
+    match seed % 3 {
+        0 => Scenario::Plain,
+        1 => Scenario::Unsigned,
+        _ => Scenario::Resumed,
+    }
+}
+
 /// The classes of failure of the walks from `from` to `to`, each with the first walk that found it, shrunk.
 fn explore(from: u64, to: u64) -> Vec<Found> {
+    explore_in(from, to, world_of)
+}
+
+/// The same, in the world that `world_of` says for each seed.
+fn explore_in(from: u64, to: u64, world_of: fn(u64) -> Scenario) -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
     for seed in from..to {
-        let scenario = match seed % 3 {
-            0 => Scenario::Plain,
-            1 => Scenario::Unsigned,
-            _ => Scenario::Resumed,
-        };
+        let scenario = world_of(seed);
         let (ops, failures) = walk(scenario, seed);
         let mut seen: Vec<String> = Vec::new();
         for failure in failures {
@@ -1003,4 +1090,45 @@ fn every_window_shows_what_the_live_one_shows_shard_c() {
 #[test]
 fn every_window_shows_what_the_live_one_shows_shard_d() {
     hunt(SHARD * 3, SHARD * 4);
+}
+
+/// The agent that is slow to start, with the windows that come, go and ask while the program tells how it starts.
+#[test]
+fn every_window_shows_what_the_live_one_shows_while_the_agent_starts() {
+    // Only the words that the program tells once are this walk's business: what else the windows differ in is printed by the shards, whose classes are their own.
+    let found: Vec<Found> = explore_in(0, SHARD, |_| Scenario::Starting).into_iter().filter(|one| TOLD_ONCE.iter().any(|fact| one.failure.class == format!("a window shows other {fact} than the live one"))).collect();
+    assert!(found.is_empty(), "{}", report(&found));
+}
+
+/// The three words of a start, told to the window that is there: another window asks for the Thread, and the telling begins with `Reset` for both. The one that was there is not left without
+/// them, and the one that asks has them.
+#[test]
+fn a_window_that_was_told_how_the_agent_starts_keeps_it_when_another_window_asks() {
+    let mut world = World::new(Scenario::Starting);
+    for op in [Op::Once(Once::Fetching(80)), Op::Once(Once::Preparing(4)), Op::Once(Once::Printing(12)), Op::Join, Op::Settle] {
+        world.apply(&op);
+        let found = world.check();
+        assert!(found.is_empty(), "{found:?}");
+    }
+    let kept = &world.test.wins[0].log;
+    assert!(kept.preparing.is_some() && kept.fetching.is_some() && kept.printing.is_some(), "the window that was there has what it was told of the start: {:?} {:?} {:?}", kept.preparing, kept.fetching, kept.printing);
+    // The start ends for every window by the answer of the agent, the ones that kept the words as the ones that did not.
+    world.apply(&Op::Up);
+    let found = world.check();
+    assert!(found.is_empty(), "{found:?}");
+    assert!(world.test.wins.iter().all(|win| win.log.preparing.is_none() && win.log.fetching.is_none() && win.log.printing.is_none()), "the agent is up and no window says it starts");
+    assert!(world.finish().is_empty());
+}
+
+/// What a turn used of the prompt cache is told before the turn ends, to the window that is there: another window that asks does not take it from that one, and has it too.
+#[test]
+fn a_window_that_was_told_the_cache_of_a_turn_keeps_it_when_another_window_asks() {
+    let mut world = World::new(Scenario::Plain);
+    for op in [Op::Once(Once::Cache(900)), Op::Join, Op::Settle] {
+        world.apply(&op);
+        let found = world.check();
+        assert!(found.is_empty(), "{found:?}");
+    }
+    assert!(world.test.wins[0].log.cache.is_some(), "the window that was there still has the cache of the turn");
+    assert!(world.finish().is_empty());
 }

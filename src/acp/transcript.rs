@@ -1854,6 +1854,12 @@ impl Transcript {
         // A call that begins again under the id of one that is there is a call of its own, kept under an id of its own (`call_key`).
         let key = self.call_key(announced, update);
         let id = key.as_str();
+        // A bare word for a call that this turn never saw begin makes no call: it is the echo of a call of the turn before (an agent says again how it stands once the
+        // person's next message has begun another turn), and a word with nothing in it of what the call is could only draw a card called "tool call" in a turn that did
+        // not make the call.
+        if is_bare_word(update) && !self.tools.contains_key(id) {
+            return Vec::new();
+        }
         // A call (and the question that is asked about one: it comes this way too) is drawn after a plan that was sent as a document.
         self.document.close();
         let mut draws = Vec::new();
@@ -2582,6 +2588,21 @@ impl Transcript {
         }
         ended
     }
+}
+
+/// Whether `update` is a bare word for a call: an update of a call (not its beginning, and not the call that a question names, which says no `sessionUpdate`) that
+/// names the call and how it stands and has nothing else in it, no title, kind, input, output, content, place or note of its own.
+fn is_bare_word(update: &Value) -> bool {
+    text(update, "sessionUpdate") == Some("tool_call_update")
+        && update.as_object().is_some_and(|fields| {
+            fields.iter().all(|(key, value)| {
+                matches!(key.as_str(), "sessionUpdate" | "toolCallId" | "status")
+                    || value.is_null()
+                    || value.as_str().is_some_and(str::is_empty)
+                    || value.as_array().is_some_and(Vec::is_empty)
+                    || value.as_object().is_some_and(serde_json::Map::is_empty)
+            })
+        })
 }
 
 /// Whether `update` says that a call began again under the id of `tool`: it is told as the beginning of a call (`tool_call`; the updates of a call and the question

@@ -286,6 +286,15 @@ pub(super) struct Telling {
     recommended: Option<chat::Event>,
     /// The levels of effort that each of the agent's models says it has (`Event::Efforts`): a state of the Thread, told again to a window that comes later.
     efforts: Option<chat::Event>,
+    /// What the last turn used of the prompt cache, as the agent said it at the end of that turn (`Event::Cache`; no part of the conversation): told again to a window that asks for the
+    /// Thread, so that the window that was there when it was said does not lose it to the asking of another, which begins the telling with `Reset` for every window, and a window that
+    /// comes later shows what the first one does. A session that takes the place of this one has none (`open_session`), nor has a program that is begun again.
+    cache: Option<chat::Event>,
+    /// The words of how the agent starts, as they were told last while it does (`Event::Preparing`, `Fetching`, `Printing`): told again, after the `Hello`, to a window that asks while the
+    /// start goes on, for the same reason. What takes them away in a window takes them away here: a `Hello` (all three) and the agent's answer to `initialize` (`Takes`, the first two).
+    preparing: Option<chat::Event>,
+    fetching: Option<chat::Event>,
+    printing: Option<chat::Event>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -1703,6 +1712,15 @@ impl Engine {
 
     // ---- what a window is told
 
+    /// A test says to the window one of the things that the program tells of its own accord (the words of a start, what a turn used of the cache), as its ways of telling do: kept as they
+    /// are kept and told as they are told. What it tells is given back, to be taken in like the rest.
+    #[cfg(test)]
+    pub(super) fn told_by_program(&mut self, event: chat::Event) -> Vec<Out> {
+        let mut out = Vec::new();
+        self.window(&mut out, event);
+        out
+    }
+
     /// Tells a window what happened, and keeps it to tell again to one that
     /// comes later.
     fn window(&mut self, out: &mut Vec<Out>, event: chat::Event) {
@@ -1729,6 +1747,10 @@ impl Engine {
                     self.chat.loading = None;
                 }
                 self.chat.hello = Some(event.clone());
+                // The first `Hello` ends the words of a start in a window (`ChatLog::apply`), and so it does here.
+                self.chat.preparing = None;
+                self.chat.fetching = None;
+                self.chat.printing = None;
             }
             chat::Event::Loading { .. } => self.chat.loading = Some(event.clone()),
             chat::Event::Settings { .. } => self.chat.settings = Some(event.clone()),
@@ -1745,7 +1767,12 @@ impl Engine {
             chat::Event::Suggestion { .. } => self.chat.suggestion = Some(event.clone()),
             chat::Event::Recommended { .. } => self.chat.recommended = Some(event.clone()),
             chat::Event::Efforts { .. } => self.chat.efforts = Some(event.clone()),
-            chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
+            chat::Event::Takes { .. } => {
+                self.chat.takes = Some(event.clone());
+                // The agent has answered `initialize`: the seconds of its first start and what was fetched for it are over, as the window's log takes them away.
+                self.chat.preparing = None;
+                self.chat.fetching = None;
+            }
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
             chat::Event::ReadsHelpers { .. } => self.chat.reads_helpers = Some(event.clone()),
@@ -1771,9 +1798,8 @@ impl Engine {
             chat::Event::BtwTurn { .. } | chat::Event::BtwDelta { .. } | chat::Event::BtwHistory { .. } | chat::Event::BtwRefused { .. } => {}
             // So are the accounts that omp can sign out of.
             chat::Event::LogoutAccounts { .. } => {}
-            // What a turn used of the prompt cache is told to the window that is there when the turn ends and is no part of the conversation: a window that comes later has lived
-            // no turn to read it by, and is told the next at the end of the next turn (`chat_ui::cache_hint`).
-            chat::Event::Cache { .. } => {}
+            // What a turn used of the prompt cache is no part of the conversation: it is kept as the usage is, for the window that asks for the Thread (`window_resend`), and the next turn says it again.
+            chat::Event::Cache { .. } => self.chat.cache = Some(event.clone()),
             // How many Threads work while a message waits for room is of the moment: a window that comes later is told it by `room_told`, and the replay of the
             // Thread has no row for it.
             chat::Event::WorkWait { .. } => {}
@@ -1791,11 +1817,12 @@ impl Engine {
             chat::Event::Reset | chat::Event::Login { .. } | chat::Event::OpenUrl { .. } | chat::Event::Preview { .. } | chat::Event::PreviewKept | chat::Event::Early { .. } => {}
             // Where the agent is signing itself in is told to the window that is there, as a sign-in at the terminal is: a window that comes later is not told of one that is over.
             chat::Event::SignInByAgent { .. } => {}
-            // The seconds of a launcher that fetches the agent are a live count and no part of the conversation (`fetching_tick`): a window that
-            // comes later is told the next second, and has no use for the one that was.
-            chat::Event::Preparing { .. } | chat::Event::Fetching { .. } => {}
-            // The line the agent printed last while it starts is of the wait and no part of the conversation (`printing_tick`): a window that comes later is told the next one.
-            chat::Event::Printing { .. } => {}
+            // The seconds of a launcher that fetches the agent, what it fetches and the line the agent printed last while it starts are of the wait and no part of the conversation
+            // (`fetching_tick`, `printing_tick`): they are kept while the start goes on, so that a window that asks for the Thread is told them again with it, and a window that was there
+            // does not lose them to its asking.
+            chat::Event::Preparing { .. } => self.chat.preparing = Some(event.clone()),
+            chat::Event::Fetching { .. } => self.chat.fetching = Some(event.clone()),
+            chat::Event::Printing { line } => self.chat.printing = line.as_ref().filter(|line| !line.trim().is_empty()).map(|_| event.clone()),
             // The work of a compaction that no turn holds is over: what a window that comes later is told of it goes too, and it is no row of the Thread.
             chat::Event::WorkOver => self.chat.working = None,
             // What a Stop gives back of the messages that waited goes into the field of the window that is there, once, and the field keeps it with the rest of the draft. A window that
@@ -1940,6 +1967,10 @@ impl Engine {
         if let Some(loading) = self.chat.loading.clone() {
             out.push(Out::Chat(loading));
         }
+        // After the `Hello`, which takes the words of a start away: a start that goes on is told again to every window, the one that asks and the ones that were there.
+        for start in [self.chat.preparing.clone(), self.chat.fetching.clone(), self.chat.printing.clone()].into_iter().flatten() {
+            out.push(Out::Chat(start));
+        }
         if let Some(settings) = self.chat.settings.clone() {
             out.push(Out::Chat(settings));
         }
@@ -1954,6 +1985,9 @@ impl Engine {
         }
         if let Some(usage) = self.chat.usage.clone() {
             out.push(Out::Chat(usage));
+        }
+        if let Some(cache) = self.chat.cache.clone() {
+            out.push(Out::Chat(cache));
         }
         if let Some(stats) = self.chat.stats.clone() {
             out.push(Out::Chat(stats));
