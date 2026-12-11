@@ -624,6 +624,8 @@ pub(crate) fn bind_keys(cx: &mut gpui_kit::App) {
 /// component library's own keys are bound before this, and the bindings that come first are what the keymap counts as the library's.
 pub(crate) fn bind_keys_with(cx: &mut gpui_kit::App, keys: &config::KeysConfig) {
     crate::keymap::live::remember(keys);
+    // The first to see a press: a key that is held is told from a hand's second press before any other interceptor or binding hears it (`key_repeat.rs`).
+    crate::key_repeat::install(cx);
     // The prefix and the key after it are heard before the keymap (`keymap/listen.rs`); a window with no prefix set pays one comparison a press.
     crate::keymap::listen::install(cx);
     // The keys that reach any window are counted for the diary that `Copy Recent Events` puts on the clipboard.

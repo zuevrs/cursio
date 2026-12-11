@@ -414,8 +414,9 @@ impl ChatView {
     /// The quiet chip after the chain, as Cursor's foot has it (the owner's A959, P1): the picture of a laptop (of a computer where the Thread runs on one), `This Mac` (or the
     /// Computer's own name) and a caret, in the one ink of the chips of the line (`field::foot_ink`), 24 high, and drawn on a Thread on this Mac too. A press, or Return or Space
     /// with the keyboard on it, opens the list of places under it (`ChatEvent::PlaceMenu`, the list that the row over the field of an empty Thread has: this Mac, each Computer, and
-    /// the way to add one). It stands where the chain does, in the room that the chain and the chip of the isolation leave when their words are whole, and is not drawn where there is
-    /// none (`slots::plan_with_bare`).
+    /// the way to add one). It stands where the chain does, in the room that the chain and the chip of the isolation leave when their words are whole, and where they leave less it is its
+    /// picture and the caret alone (`Entry::compact`, `slots::replanned_with_place_picture`: a chip that was dropped with no sign left a person in Russian at 900 points with the Files panel
+    /// open with no way to see where the Thread runs, where the English line kept it); it is not drawn where there is no room even for that (`slots::plan_with_bare`).
     pub(super) fn place_entry(&mut self, cx: &mut Context<Self>) -> Option<slots::Entry> {
         if self.where_chain(cx).is_none() {
             forget_named("chat-place");
@@ -425,38 +426,41 @@ impl ChatView {
         let foot = field::foot_ink(theme);
         let (picture, words) = self.place_words();
         let said = self.pills.branch.place_at.clone();
-        let seen = said.clone();
         let view = cx.entity().downgrade();
         let handle = self.stop_handle("chat-place", cx);
-        let name = named(field::foot_words(SharedString::from(words)).min_w_0().truncate(), || "chat-place-words".to_string());
-        let chip = div()
-            .id("chat-place-chip")
-            .group(field::FOOT_GROUP)
-            .relative()
-            .flex_none()
-            .h(px(field::FOOT_CHIP))
-            .px(px(S2))
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            // The small corner of the ladder, as the chain's chips have it (the chip is 20 high).
-            .shaped(Form::Chip)
-            // The one size of the words of the line is set on the words (`field::foot_words`), as the chain has them.
-            .text_xs()
-            .text_color(foot.rest)
-            .cursor_pointer()
-            .hover(|style| style.text_color(foot.pointed))
-            // No tip: one that is on its way when the list under the chip opens is not taken back by GPUI (`newroom::room_picker` has none either), and the caret says what the chip is.
-            .on_click(move |event: &ClickEvent, _, cx| {
-                // The list hangs from the foot of the chip as the last frame laid it out, whether it was pressed with the mouse or with a key.
-                let at = seen.get().map_or(event.position(), |bounds| bounds.bottom_left() + gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(2.0)));
-                view.update(cx, |_, cx| cx.emit(ChatEvent::PlaceMenu(at))).ok();
-            })
-            .child(gpui_kit::canvas(move |bounds, _, _| said.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-            .child(field::foot_mark(picture, "chat-place-mark", theme))
-            .child(name)
-            .child(named(div().flex_none().child(field::foot_picture(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme)), || "chat-place-caret".to_string()));
-        let chip = named(crate::controls::key_stop(chip, &handle, "chat-place", &theme), || "chat-place".to_string());
-        Some(slots::Entry::new(slots::Slot::Place, chip.into_any_element()))
+        // The chip with its words, and the same with its picture and caret alone: one is drawn, the other is dropped (`Entry::compact`).
+        let chip_of = |words: Option<&str>| {
+            let (said, seen, view) = (said.clone(), said.clone(), view.clone());
+            let name = words.map(|words| named(field::foot_words(SharedString::from(words.to_string())).min_w_0().truncate(), || "chat-place-words".to_string()));
+            let chip = div()
+                .id("chat-place-chip")
+                .group(field::FOOT_GROUP)
+                .relative()
+                .flex_none()
+                .h(px(field::FOOT_CHIP))
+                .px(px(S2))
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                // The small corner of the ladder, as the chain's chips have it (the chip is 20 high).
+                .shaped(Form::Chip)
+                // The one size of the words of the line is set on the words (`field::foot_words`), as the chain has them.
+                .text_xs()
+                .text_color(foot.rest)
+                .cursor_pointer()
+                .hover(|style| style.text_color(foot.pointed))
+                // No tip: one that is on its way when the list under the chip opens is not taken back by GPUI (`newroom::room_picker` has none either), and the caret says what the chip is.
+                .on_click(move |event: &ClickEvent, _, cx| {
+                    // The list hangs from the foot of the chip as the last frame laid it out, whether it was pressed with the mouse or with a key.
+                    let at = seen.get().map_or(event.position(), |bounds| bounds.bottom_left() + gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(2.0)));
+                    view.update(cx, |_, cx| cx.emit(ChatEvent::PlaceMenu(at))).ok();
+                })
+                .child(gpui_kit::canvas(move |bounds, _, _| said.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                .child(field::foot_mark(picture, "chat-place-mark", theme))
+                .children(name)
+                .child(named(div().flex_none().child(field::foot_picture(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme)), || "chat-place-caret".to_string()));
+            named(crate::controls::key_stop(chip, &handle, "chat-place", &theme), || "chat-place".to_string()).into_any_element()
+        };
+        Some(slots::Entry::new(slots::Slot::Place, chip_of(Some(&words))).compact(chip_of(None)))
     }
 }

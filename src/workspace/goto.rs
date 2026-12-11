@@ -642,11 +642,14 @@ fn cd_then(folder: &Path, command: &str) -> Option<String> {
     Some(format!("{}\r", form.and_then(&enter, command)))
 }
 
-/// The last lines of what a screen shows, as words to find its tab by: what was run and what it said.
+/// How many characters of a line of a screen are kept to find its tab by.
+const MOST_LINE: usize = 120;
+
+/// The last lines of what a screen shows, as words to find its tab by: what was run and what it said. A line is cut between whole clusters.
 pub(super) fn last_lines(screen: &str, count: usize) -> String {
     let lines: Vec<&str> = screen.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
     let from = lines.len().saturating_sub(count);
-    lines[from..].iter().map(|line| line.chars().take(120).collect::<String>()).collect::<Vec<_>>().join(" ")
+    lines[from..].iter().map(|line| crate::graphemes::head(line, MOST_LINE)).collect::<Vec<_>>().join(" ")
 }
 
 #[cfg(test)]
@@ -661,6 +664,13 @@ mod tests {
         assert_eq!(last_lines("", 2), "");
         let long = "x".repeat(500);
         assert_eq!(last_lines(&long, 1).len(), 120);
+    }
+
+    #[test]
+    fn a_long_line_of_a_screen_is_cut_between_whole_clusters() {
+        crate::testkit::hostile::each_cluster_at_the_cut(MOST_LINE, "tail", |what, line, kept| {
+            assert_eq!(last_lines(line, 1), kept, "{what}, {} letters in", line.chars().count());
+        });
     }
 
     #[cfg(unix)]

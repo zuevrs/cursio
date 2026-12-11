@@ -12,7 +12,8 @@
 //! its top left, its name at its bottom left, and at its top right what it waits for (`Sign in`; an agent that is ready says nothing there, and has no tip: b4680), or the key of
 //! the Terminal. A cell is seen at rest (its fill and its hairline are held to a contrast over the pane by the tests); the lit cell, the agent that a new tab would take
 //! (`agent_for_new_thread`), has the quiet fill of a chosen choice and is the one that Return starts; the ring of the keyboard is drawn only on a cell that a key has moved it to, or
-//! that the Tab key came to, and never on a cell that nobody chose.
+//! that the Tab key came to, and never on a cell that nobody chose. The fill is the look of the cell that Return would start, so an arrow that moves the ring moves the fill with it
+//! (`chosen_drawn`): two cells never look chosen at once.
 //!
 //! The page is a view of its own, so that the places that show it have ONE implementation: a Thread that is a page (`ChatView::set_page`: the tab the plus, the key
 //! and the menu make, the first tab of a window, and the new pane of a split of a Thread) and the window with no tab at all (`Workspace::render_empty`). Each says
@@ -491,6 +492,12 @@ impl StartPage {
         self.ring.as_ref().filter(|_| keyboard).and_then(|id| current.tiles.iter().position(|tile| &tile.id == id))
     }
 
+    /// The tile that has the look of a chosen choice (the quiet fill) in a frame: the one that Return would start. That is the lit tile until a key has moved the ring, and the ringed one after,
+    /// so that the fill does not stay behind on the lit tile while the ring and Return are on another: two tiles that look chosen at once, one of them not what Return does.
+    fn chosen_drawn(&self, current: &Current, keyboard: bool) -> Option<usize> {
+        self.ring_drawn(current, keyboard).or_else(|| current.lit())
+    }
+
     /// Whether there is a tile to choose: a page with none is no page, and its host takes it away.
     pub(crate) fn has_tiles(&self, cx: &App) -> bool {
         self.current(cx).is_some()
@@ -812,22 +819,22 @@ fn corner_element(tile: &Tile, fill: gpui_kit::Hsla, theme: Theme) -> Option<Any
 }
 
 /// One cell: its mark at the top left, what the agent waits for at the top right (nothing, where it is ready) and its name at the bottom left. At rest it has the fill of a card and its hairline, so that it is a cell on the
-/// pane; the lit one has the quiet fill of a chosen choice, the pointer's wash is for the others, and the ring of the keyboard is for the one that a key has moved it to. Each is a stop of
-/// the Tab key. One that waits says in its tip why; one that is ready has no tip, but for the name that its cell cuts.
-fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, ringed: bool, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
+/// pane; the chosen one (`StartPage::chosen_drawn`: the lit one, or the one that the ring was moved to) has the quiet fill of a chosen choice, the pointer's wash is for the others, and the ring of the
+/// keyboard is for the one that a key has moved it to. Each is a stop of the Tab key. One that waits says in its tip why; one that is ready has no tip, but for the name that its cell cuts.
+fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, chosen: bool, ringed: bool, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
     let Setting { theme, menu_open } = setting;
     let probe = format!("{TILE_PREFIX}{}", tile.id);
     // A name that the cell may cut is told by the first row of its tip.
     let shows_name = tile.name.chars().count() <= NAME_FITS;
-    let ink = if tile.lit { theme.text } else { dim(theme) };
+    let ink = if chosen { theme.text } else { dim(theme) };
     // A cell is a card on the pane with the one hairline edge that every surface of the ladder has (a cell at rest is a cell on a pane that is nearly its own colour: the tests hold its
     // fill to 1.10 : 1 and its hairline to 1.25 : 1 over the pane); the lit one has the quiet fill of a chosen choice and its hairline is read off that fill.
     let rest = design::fill(&theme, Tone::Card);
-    let fill = if tile.lit { design::selected(&theme, Tone::Card) } else { rest };
+    let fill = if chosen { design::selected(&theme, Tone::Card) } else { rest };
     // The holder of the mark is the quiet tile, a square one step off a resting cell. The lit cell is filled as light as that tile, so there the holder is kept off the cell as far as it
     // stands off a resting one (`Painted::off`), and the mark does not stand bare.
     let holder = |tint: widgets::Tint, face: widgets::Face| {
-        if tile.lit { widgets::brand_tile_off(MARK, tint, face, fill, rest, theme) } else { widgets::disc(MARK, tint, face, None, theme) }
+        if chosen { widgets::brand_tile_off(MARK, tint, face, fill, rest, theme) } else { widgets::disc(MARK, tint, face, None, theme) }
     };
     let mark = if tile.shell {
         let shell = crate::mark::head_tile(None, None);
@@ -861,8 +868,8 @@ fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, ringed: b
         .text_color(ink)
         .child(top)
         .child(name.when(tile.dim, |this| this.opacity(DIM)))
-        .when(tile.lit, |this| this.cursor_default())
-        .when(!tile.lit, |this| this.cursor_pointer().hover(move |style| style.bg(over)).active(move |style| style.bg(down)))
+        .when(chosen, |this| this.cursor_default())
+        .when(!chosen, |this| this.cursor_pointer().hover(move |style| style.bg(over)).active(move |style| style.bg(down)))
         .when(ringed, |this| this.shadow(design::focus_ring(&theme)))
         .on_click(move |event, _, cx| {
             let alt = event.modifiers().alt;
@@ -915,10 +922,13 @@ impl Render for StartPage {
         let chips = (self.sources.chips)(cx);
         let (form, count) = current.as_ref().map_or((form_of(pane, tall, self.around, 0), 0), |current| (current.form, current.tiles.len()));
         let ringed = current.as_ref().and_then(|current| self.ring_drawn(current, keyboard));
+        let chosen = current.as_ref().and_then(|current| self.chosen_drawn(current, keyboard));
         let cells: Vec<AnyElement> = current
             .iter()
             .flat_map(|current| current.tiles.iter().enumerate())
-            .map(|(ix, tile)| tile_element(ix, tile, cell_wide(form), Setting { theme, menu_open }, ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me))
+            .map(|(ix, tile)| {
+                tile_element(ix, tile, cell_wide(form), Setting { theme, menu_open }, chosen == Some(ix), ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me)
+            })
             .collect();
         // The cells stand in rows of `per_row`, every row from the grid's left edge and the last one holding what is left: one grid of equal columns, and no row is centred on its own.
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -1062,6 +1072,14 @@ impl ChatView {
         let page = self.page.as_ref()?.page.read(cx);
         let current = page.current(cx)?;
         page.ring_drawn(&current, self.focus.is_focused(window)).map(|at| current.tiles[at].id.clone())
+    }
+
+    /// The id of the tile that has the look of a chosen choice in a frame (`StartPage::chosen_drawn`): what a test of the look reads, where a script's report says only which tile is lit.
+    #[cfg(test)]
+    pub(crate) fn page_chosen(&self, window: &Window, cx: &App) -> Option<String> {
+        let page = self.page.as_ref()?.page.read(cx);
+        let current = page.current(cx)?;
+        page.chosen_drawn(&current, self.focus.is_focused(window)).map(|at| current.tiles[at].id.clone())
     }
 
     /// Words typed (or put in by an input method) while the Thread is a page: they start the conversation with the agent that has the ring. Whether the page took them: it

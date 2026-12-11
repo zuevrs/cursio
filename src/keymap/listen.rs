@@ -313,7 +313,8 @@ fn give_back(handle: AnyWindowHandle, todos: Vec<Todo>, cx: &mut App) {
                     match todo {
                         Todo::Press(keystroke) => {
                             let _giving = GivingBack::begin();
-                            window.dispatch_keystroke(keystroke, cx);
+                            // The chord was pressed once, and let go of once: its being given back is no second press of a key that is held (`key_repeat.rs`).
+                            crate::key_repeat::synthetic(|| window.dispatch_keystroke(keystroke, cx));
                         }
                         Todo::Run(row) => window.dispatch_action(row.action(), cx),
                     }

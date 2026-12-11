@@ -625,7 +625,7 @@ pub fn quote(words: &str) -> String {
     // The field is not made for a megabyte: what is left out is said in a line of the quote.
     let left = words.lines().skip(MOST_QUOTED).count();
     if left > 0 {
-        lines.push(tr_f!("> (and {left} more lines, not quoted)", left = left));
+        lines.push(tr_n!(left, "> (and {n} more line, not quoted)", "> (and {n} more lines, not quoted)"));
     }
     format!("{}\n\n", lines.join("\n"))
 }
@@ -1029,6 +1029,18 @@ mod tests {
         assert!(quoted.ends_with(&format!("> (and {} more lines, not quoted)\n\n", 25_000 - MOST_QUOTED)), "{:?}", &quoted[quoted.len() - 60..]);
         // One that fits is quoted whole, without that line.
         assert_eq!(quote(&"x\n".repeat(MOST_QUOTED)).lines().count(), MOST_QUOTED + 1);
+    }
+
+    #[test]
+    fn the_line_of_a_quote_that_left_lines_out_counts_them_in_the_number_they_take() {
+        let left = |extra: usize| quote(&"x\n".repeat(MOST_QUOTED + extra)).trim_end().lines().last().map(str::to_string).unwrap_or_default();
+        assert_eq!(left(1), "> (and 1 more line, not quoted)");
+        assert_eq!(left(2), "> (and 2 more lines, not quoted)");
+        let _russian = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        assert_eq!(left(1), "> (и ещё 1 строка, не процитирована)");
+        assert_eq!(left(3), "> (и ещё 3 строки, не процитированы)");
+        assert_eq!(left(5), "> (и ещё 5 строк, не процитированы)");
+        assert_eq!(left(21), "> (и ещё 21 строка, не процитирована)");
     }
 
     fn turns(count: usize) -> Vec<Item> {

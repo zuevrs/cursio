@@ -1184,9 +1184,10 @@ pub fn outline(nodes: &[Value], title: &str, url: &str, most: usize) -> Outline 
     let mut text = format!("page \"{}\" {}\n", shorten(&squash(title), 120), shown_address(url));
     for (kept, line) in walk.lines.iter().enumerate() {
         if text.len() + line.len() + 1 > most && kept > 0 {
+            let more = walk.lines.len() - kept;
             text.push_str(&format!(
-                "\u{2026} {} more lines (see them with --max)\n",
-                walk.lines.len() - kept
+                "\u{2026} {more} more line{} (see them with --max)\n",
+                if more == 1 { "" } else { "s" }
             ));
             break;
         }
@@ -2155,7 +2156,8 @@ impl Host {
                     }
             }
         }
-        Ok(format!("typed {} characters in [{number}]{}", text.chars().count(), if enter { ", and pressed Enter" } else { "" }))
+        let typed = text.chars().count();
+        Ok(format!("typed {typed} character{} in [{number}]{}", if typed == 1 { "" } else { "s" }, if enter { ", and pressed Enter" } else { "" }))
     }
 
     fn select(&self, number: usize, value: &str) -> Result<String, String> {

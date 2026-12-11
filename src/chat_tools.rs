@@ -1394,6 +1394,12 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
     Ok(candidate)
 }
 
+/// What a person is told where a change cannot be put on a file or taken off it because the file is no longer as the change found it: what happened (the file was written to after the
+/// turn), what became of it (nothing was done to it) and where to see it. It said a conflict in a hunk and the lines that did not match, in red, and no way on (the words of the undo of a turn).
+fn file_changed_words(path_display: &str) -> String {
+    tr_f!("{path_display} changed after this turn, so it was left as it is. Look at it in the Changes panel.", path_display = path_display)
+}
+
 /// Computes the updated file contents after applying (`reverse = false`) or reverting (`reverse = true`) `hunk` on `content`.
 /// Returns an error if the hunk's expected lines do not match `content` (conflict check).
 pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHunk, reverse: bool) -> Result<String, String> {
@@ -1432,16 +1438,16 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
             }
             return Ok(format!("{mark}{out}"));
         }
-        return Err(tr_f!("Conflict in {path_display}: file on disk is not empty", path_display = path_display));
+        return Err(file_changed_words(path_display));
     }
     if expected.len() > file_lines.len() {
-        return Err(tr_f!("Conflict in {path_display}: file on disk has fewer lines than expected by hunk", path_display = path_display));
+        return Err(file_changed_words(path_display));
     }
     let matches = first_two_places(&file_lines, &expected);
     let pos = match matches.as_slice() {
         [only] => *only,
-        [] => return Err(tr_f!("Conflict in {path_display}: hunk lines no longer match file on disk", path_display = path_display)),
-        _ => return Err(tr_f!("Conflict in {path_display}: hunk matches multiple locations ambiguously", path_display = path_display)),
+        [] => return Err(file_changed_words(path_display)),
+        _ => return Err(tr_f!("The change in {path_display} fits more than one place in it, so it was left as it is. Look at it in the Changes panel.", path_display = path_display)),
     };
     // Every line goes on with the end that it had, so that a file whose line ends are mixed is not made a file whose every line changed: the lines of the file that the hunk does not touch are
     // taken over as they are, and the lines that it puts in take the ends of the lines they stand in the place of (`put_in`).

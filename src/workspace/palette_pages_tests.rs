@@ -11,7 +11,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window of three tabs, the first in front, with the app's keys.
-fn open(cx: &mut TestAppContext) -> Scene {
+pub(super) fn open(cx: &mut TestAppContext) -> Scene {
     let (guard, handle, view) = window(cx, |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
@@ -32,7 +32,7 @@ fn typing(words: &str) -> String {
 }
 
 /// Whether the front page is the one search, what is typed in it, the row that is lit there, how many pages stand behind it, and whether there is a page at all.
-fn standing(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (bool, String, usize, usize, bool) {
+pub(super) fn standing(cx: &mut TestAppContext, view: &Entity<Workspace>) -> (bool, String, usize, usize, bool) {
     cx.update(|cx| {
         let ws = view.read(cx);
         let front = ws.palette.as_ref().map(|palette| palette.read(cx));
@@ -48,12 +48,12 @@ fn pick(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspac
 }
 
 /// The front page is the picker of looks, which the command `Change theme...` opens.
-fn is_picker(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
+pub(super) fn is_picker(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
     cx.update(|cx| view.read(cx).palette.as_ref().is_some_and(|palette| palette.read(cx).is_themes()))
 }
 
 /// The search with `words` typed and the row after the first lit, then the command that opens the picker of looks picked in it.
-fn into_the_picker(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, words: &str) -> (String, usize) {
+pub(super) fn into_the_picker(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, words: &str) -> (String, usize) {
     press(cx, handle, "cmd-p");
     press(cx, handle, &typing(words));
     press(cx, handle, "down");

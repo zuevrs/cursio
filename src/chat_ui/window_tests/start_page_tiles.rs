@@ -579,16 +579,20 @@ fn a_ready_agent_says_nothing_in_its_corner_and_one_that_waits_for_a_sign_in_say
 fn no_ring_is_drawn_on_a_cell_that_nobody_chose_and_the_ring_follows_the_keys_and_goes_with_the_keyboard(cx: &mut TestAppContext) {
     let (_guard, handle, view, _) = page_window(cx, the_list(), 900.0, 700.0);
     let drawn_ring = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| view.read(cx).page_ring(window, cx)).unwrap();
+    let drawn_chosen = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| view.read(cx).page_chosen(window, cx)).unwrap();
     // The page has opened with the keyboard on it and no key pressed: the lit cell is lit and Return would start it (the report says `ring` of it), but nothing is ringed: a ring on a
     // cell that nobody chose was 5.4 : 1 against the pane and the loudest thing on the page.
     page_has_the_keyboard(cx, handle, &view);
     assert_eq!(cx.update(|cx| report(&view, cx)).as_deref(), Some("chips 4 hint | claude-code lit ring | codex | opencode dim | terminal"), "Return starts the lit cell");
     assert_eq!(drawn_ring(cx), None, "and no ring is drawn on it");
-    // An arrow chooses: the ring is on the cell the key moved it to, and follows the keys.
+    assert_eq!(drawn_chosen(cx).as_deref(), Some("claude-code"), "the lit cell has the look of a chosen one");
+    // An arrow chooses: the ring is on the cell the key moved it to, and follows the keys. The look of a chosen cell goes with it: Return starts that cell, and no other looks chosen.
     cx.simulate_keystrokes(handle, "right");
     assert_eq!(drawn_ring(cx).as_deref(), Some("codex"), "the ring is on the cell that the arrow chose");
+    assert_eq!(drawn_chosen(cx).as_deref(), Some("codex"), "and so is the look of a chosen cell: not on the lit one as well");
     cx.simulate_keystrokes(handle, "left left");
     assert_eq!(drawn_ring(cx).as_deref(), Some("terminal"), "and the keys go round: left from the first is the last");
+    assert_eq!(drawn_chosen(cx).as_deref(), Some("terminal"));
     // The keyboard goes elsewhere (the Thread is not the pane that has it): the cell is still the one Return would start, once the keyboard is back, and no ring is drawn meanwhile.
     cx.update_window(handle, |_, window, cx| {
         let nowhere = cx.focus_handle();
@@ -597,6 +601,7 @@ fn no_ring_is_drawn_on_a_cell_that_nobody_chose_and_the_ring_follows_the_keys_an
     })
     .unwrap();
     assert_eq!(drawn_ring(cx), None, "a page that has no keyboard has no ring");
+    assert_eq!(drawn_chosen(cx).as_deref(), Some("claude-code"), "and no key to start a cell with: the lit one looks chosen again");
     // The keyboard is back on the page: the ring is where the keys left it.
     page_has_the_keyboard(cx, handle, &view);
     assert_eq!(drawn_ring(cx).as_deref(), Some("terminal"), "the keys left it on the Terminal");

@@ -678,11 +678,13 @@ pub fn look(dir: &Path) -> Result<Project, String> {
     let every: Vec<String> = ask(&top, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/heads"])
         .map(|text| text.lines().map(str::to_string).filter(|name| !name.is_empty()).collect())
         .unwrap_or_default();
-    // What `origin` has that no branch here is called: `origin/HEAD` is the remote's pointer to its default, and no branch.
-    let remote_branches = ask(&top, &["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/remotes/origin"])
+    // What the remote has that no branch here is called: its `HEAD` is the remote's pointer to its default, and no branch.
+    let remote = remote_name(&top);
+    let under = format!("refs/remotes/{remote}/");
+    let remote_branches = ask(&top, &["for-each-ref", "--sort=-committerdate", "--format=%(refname)", &format!("refs/remotes/{remote}")])
         .map(|text| {
             text.lines()
-                .filter_map(|name| name.strip_prefix("origin/"))
+                .filter_map(|name| name.strip_prefix(under.as_str()))
                 .filter(|name| !name.is_empty() && *name != "HEAD" && !every.iter().any(|here| here == name))
                 .map(str::to_string)
                 .take(MOST_BRANCHES)
@@ -752,6 +754,12 @@ pub struct Plan {
     pub cow: bool,
 }
 
+/// The remote that the branches of a task come from and are counted against: the project's own, whatever it is called (`origin` where there is one, else the only one the project has: `gitops::primary_remote`),
+/// and `origin` where there is none, so that the refs of one that is not set up are still read.
+fn remote_name(top: &Path) -> String {
+    crate::gitops::primary_remote(top).unwrap_or_else(|| "origin".to_string())
+}
+
 /// Whether a word that was typed can be passed to git as a name of something: it must not be taken for an option.
 fn plain(word: &str) -> bool {
     !word.is_empty() && !word.starts_with('-') && !word.contains(['\0', '\n', '\r'])
@@ -766,7 +774,7 @@ fn plain(word: &str) -> bool {
 /// branch that only the remote has is taken from there.
 fn start_of(top: &Path, base: &str) -> Option<(String, String)> {
     let commit_of = |rev: &str| ask(top, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]).ok().filter(|commit| !commit.is_empty());
-    let remote = format!("origin/{base}");
+    let remote = format!("{}/{base}", remote_name(top));
     let theirs = commit_of(&remote);
     let Some(mine) = commit_of(base) else {
         return theirs.map(|commit| (remote, commit));
@@ -810,12 +818,13 @@ pub fn plan_on(project: &Project, name: &str, on: &str, base: Option<&str>, opti
     if !plain(on) || !says_yes(&project.top, &["check-ref-format", &format!("refs/heads/{on}")])? {
         return Err(tr_f!("git does not take {name} as the name of a branch", name = format!("{on:?}")));
     }
+    let remote = remote_name(&project.top);
     let start = if says_yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/heads/{on}")])? {
         Start::Existing
-    } else if says_yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/origin/{on}")])? {
+    } else if says_yes(&project.top, &["show-ref", "--verify", "--quiet", &format!("refs/remotes/{remote}/{on}")])? {
         Start::Remote
     } else {
-        return Err(tr_f!("there is no branch called {on}, here or at origin", on = on));
+        return Err(tr_f!("there is no branch called {on}, here or at {remote}", on = on, remote = remote));
     };
     if let Some(holder) = list(&project.top)?.into_iter().find(|entry| entry.branch.as_deref() == Some(on)) {
         return Err(tr_f!("{on} is checked out in {folder} already: git keeps a branch in one folder at a time", on = on, folder = holder.path.display()));
@@ -1025,7 +1034,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
     // Git is given the folder in the spelling it takes: the long one of Windows (`\\?\C:\...`) that a folder that was read from the disk has is
     // taken by it for a remote, or it cannot make the folders under it.
     let path = crate::os_fs::plain(&plan.path).to_string_lossy().into_owned();
-    let remote = format!("origin/{}", plan.branch);
+    let remote = format!("{}/{}", remote_name(&plan.project.top), plan.branch);
     let args: Vec<&str> = match plan.start {
         Start::New => vec!["worktree", "add", "-b", &plan.branch, "--", &path, &plan.base_commit],
         // The branch is there: the folder is made on it as it is, and nothing is made of a branch.
@@ -1921,7 +1930,7 @@ pub fn state_of(entry: &Entry, main: &Entry) -> State {
         .clone()
         .filter(|base| plain(base))
         .and_then(|base| {
-            [base.clone(), format!("origin/{base}")]
+            [base.clone(), format!("{}/{base}", remote_name(&main.path))]
                 .into_iter()
                 .find(|rev| yes(&main.path, &["rev-parse", "--verify", "--quiet", &format!("{rev}^{{commit}}")]))
         })
@@ -2588,7 +2597,11 @@ fn new_task_in(config: &Config, rest: &[String]) -> Result<i32, String> {
     said.push(match plan.start {
         Start::New => tr_f!("branch  {} (from {} at {})", made.branch, plan.base, &plan.base_commit[..plan.base_commit.len().min(9)]),
         Start::Existing => tr_f!("branch  {branch} (the branch that was there, as it is; archiving keeps it)", branch = made.branch),
-        Start::Remote => tr_f!("branch  {branch} (made here where origin/{branch} is, and following it)", branch = made.branch),
+        Start::Remote => tr_f!(
+            "branch  {branch} (made here where {remote}/{branch} is, and following it)",
+            branch = made.branch,
+            remote = remote_name(&plan.project.top)
+        ),
     });
     if !made.carried.copied.is_empty() {
         said.push(tr_f!("copied  {}", made.carried.copied.join(", ")));

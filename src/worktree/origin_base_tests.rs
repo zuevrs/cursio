@@ -181,3 +181,28 @@ fn a_task_that_was_marked_with_the_bare_name_of_an_origin_only_base_counts_again
     assert_eq!((fresh.changed, fresh.ahead, fresh.alone, fresh.merged), (0, 0, 0, true), "{fresh:?}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_remote_that_is_not_called_origin_is_the_projects_remote_all_the_same() {
+    let Some((dir, top)) = repository("remote-up") else { return };
+    git_ok(&top, &["remote", "add", "origin", "https://example.invalid/app.git"]);
+    let theirs = only_the_remote_has_feature(&top);
+    git_ok(&top, &["remote", "rename", "origin", "up"]);
+    let project = look(&top).unwrap();
+    assert_eq!(project.remote_branches, ["feature/x"], "the branch that only the remote has is listed, as `origin`'s would be");
+    let said = plan_on(&project, "nope", "no-such-branch", None, &Options::default()).unwrap_err();
+    assert_eq!(said, "there is no branch called no-such-branch, here or at up");
+    // A Task that begins at that branch is called by the name that git finds again, and is counted against it.
+    let plan = planned(&top, Some("feature/x"));
+    assert_eq!((plan.base.as_str(), plan.base_commit.as_str()), ("up/feature/x", theirs.as_str()));
+    make(&plan, false).unwrap();
+    let fresh = standing(&top);
+    assert_eq!(fresh.base, "up/feature/x", "{fresh:?}");
+    // And one is made on the branch itself, which is made here where the remote's is and follows it.
+    let on = plan_on(&look(&top).unwrap(), "on-up", "feature/x", None, &Options::default()).unwrap();
+    assert_eq!(on.start, Start::Remote);
+    let made = make(&on, false).unwrap();
+    assert_eq!(git_ok(&made.path, &["rev-parse", "HEAD"]), theirs);
+    assert_eq!(git_ok(&made.path, &["rev-parse", "--abbrev-ref", "feature/x@{upstream}"]), "up/feature/x");
+    let _ = fs::remove_dir_all(&dir);
+}

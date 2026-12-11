@@ -648,7 +648,8 @@ impl Workspace {
         let this = cx.entity().downgrade();
         self.notices.escape = Some(cx.intercept_keystrokes(move |event, window, cx| {
             let keystroke = &event.keystroke;
-            if keystroke.key != "escape" || keystroke.modifiers.modified() || window.window_handle() != mine {
+            // A held Escape puts away what is on top and not the line under it (`key_repeat.rs`).
+            if keystroke.key != "escape" || keystroke.modifiers.modified() || window.window_handle() != mine || crate::key_repeat::repeats(window, keystroke) {
                 return;
             }
             if this.update(cx, |this, cx| this.notice_escaped(window, cx)).unwrap_or(false) {

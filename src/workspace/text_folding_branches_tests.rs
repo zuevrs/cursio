@@ -5,7 +5,7 @@ use super::*;
 use crate::testkit::text_folding_pairs::{self as pairs, Outcome, Pair};
 
 fn branch(name: &str) -> gitops::BranchRef {
-    gitops::BranchRef { name: name.into(), current: false, remote: false, upstream: None, ahead: 0, behind: 0, oid: "a".into(), subject: String::new(), time: 0 }
+    gitops::BranchRef { name: name.into(), current: false, remote: false, upstream: None, ahead: 0, behind: 0, oid: "a".into(), subject: String::new(), time: 0, past_remote: None }
 }
 
 fn in_branches(pair: &Pair) -> Outcome {

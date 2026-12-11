@@ -316,6 +316,16 @@ impl Offer {
         }
     }
 
+    /// The small tag as the list shows it: `badge`, but the PICKED row of a command of the window's own says what choosing it does where its tag was. The tag of `/model` is the model's name and
+    /// how much it thinks (`gpt-5.4 · Medium`), which the model chip of the Thread's bar says already, and beside it the sentence of the picked row was cut to `Switch m…` in the
+    /// small popover. The tag is back as soon as the pick moves on.
+    pub fn badge_shown(&self, picked: bool) -> Option<&str> {
+        match self {
+            Offer::Builtin(_) if picked && !self.note().is_empty() => None,
+            _ => self.badge(),
+        }
+    }
+
     /// Where the row came from, for its tip: a skill is the Library's, and a command is the agent's unless `window` says it is one of the window's own. A door of the window is a row of the
     /// shape of the agent's commands (`slash_doors::woven`), and the list that goes with the rows says which are doors: the origin is in the shape of the row and in that list, and nowhere
     /// else. What is not a command has no source to say, and nor has a row of the window's own.

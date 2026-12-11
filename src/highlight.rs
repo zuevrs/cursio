@@ -33,6 +33,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 mod code;
 mod data;
+mod hunk;
 mod ini;
 mod markup;
 mod tex;
@@ -49,9 +50,13 @@ mod span_cache_tests;
 // A line of odd spaces is read in linear time, in every language.
 #[cfg(test)]
 mod hostile_tests;
+// A removed line that begins with `-- ` is a change in a hunk and no name of a file.
+#[cfg(test)]
+mod hunk_tests;
 
 #[cfg(feature = "gui")]
 pub use colors::{Palette, palette_on};
+pub use hunk::{Line as DiffLine, Reader as DiffReader};
 
 /// A text longer than this is left plain: the lexers are linear, but a block of this size is a log or a dump, and what colour
 /// does for it is not worth the lines that it makes.
@@ -259,6 +264,8 @@ pub(crate) enum State {
     Css(markup::Css),
     /// In a fence of a Markdown text, and the lexer of what is in it.
     Md(Option<Box<data::Fence>>),
+    /// In a hunk of a diff, which still holds lines on each side (`hunk`).
+    Hunk(hunk::Reader),
 }
 
 /// Lays spans end to end: whatever a lexer puts, in order, comes out as a tiling of the line, with the gaps `Plain` and
@@ -511,7 +518,7 @@ impl Highlighter {
             Lang::Toml => data::toml(line, state, &mut tiler),
             Lang::Console => data::console(line, state, &mut tiler),
             Lang::Dockerfile => data::dockerfile(line, state, &mut tiler),
-            Lang::Diff => data::diff(line, &mut tiler),
+            Lang::Diff => data::diff(line, state, &mut tiler),
             Lang::Markdown => data::markdown(line, state, &mut tiler),
             Lang::Html => markup::html(line, state, &mut tiler),
             Lang::Css => markup::css(line, state, &mut tiler),

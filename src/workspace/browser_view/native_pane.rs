@@ -812,7 +812,8 @@ impl Workspace {
             // A press that runs nothing is told in the log: the page was not given the key either, so the keymap and what the table says would disagree.
             #[cfg(windows)]
             web::Event::Chord(stroke) => cx.defer_in(window, move |_, window, cx| {
-                if !window.dispatch_keystroke(Self::keystroke_of(&stroke), cx) {
+                // The page held the key and the window never heard it: it is no press of a hand to the window, and no key stays down for it (`key_repeat.rs`).
+                if !crate::key_repeat::synthetic(|| window.dispatch_keystroke(Self::keystroke_of(&stroke), cx)) {
                     warn!("a key that was kept from the page ran nothing in the window: {stroke:?}");
                 }
             }),

@@ -393,6 +393,9 @@ mod jump_button;
 // What a view does with the keyboard when it is let go while a field of it has it (`Field` and the Thread's views take it from here).
 #[cfg(feature = "gui")]
 mod keyboard_let_go;
+// A key that is held down is sent again and again: what Escape and the keys that turn a surface on and off do with a repeat (`key_repeat.rs`).
+#[cfg(feature = "gui")]
+mod key_repeat;
 #[cfg(feature = "gui")]
 mod keymap;
 #[cfg(feature = "gui")]

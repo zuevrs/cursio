@@ -2146,6 +2146,7 @@ Find in this change	Найти в этом изменении
 # src/workspace/peek/kit.rs
 line {number}	строка {number}
 old line {number}	старая строка {number}
+sent · {time}	отправлено · {time}
 sent to {who} · {time}	отправлено {who} · {time}
 edited, not sent	изменено, не отправлено
 Your note	Ваша заметка
@@ -2740,12 +2741,12 @@ git lists more than {most} files that are not its own: {FILE} looked at the firs
 # src/worktree.rs
 a program holds a file in it: close that program and archive the task again	какая-то программа держит в нём файл: закройте её и архивируйте задачу снова
 git does not take {name} as the name of a branch	git не принимает {name} как имя ветки
-there is no branch called {on}, here or at origin	нет ветки с именем {on} ни здесь, ни в origin
+there is no branch called {on}, here or at {remote}	нет ветки с именем {on} ни здесь, ни в {remote}
 {on} is checked out in {folder} already: git keeps a branch in one folder at a time	{on} уже извлечена в {folder}: git позволяет держать ветку только в одной папке
 its changes could not be checked	не удалось проверить его изменения
 --on takes a branch that is there already: --base and --branch name a new one	--on принимает уже существующую ветку: --base и --branch задают новую
 branch  {branch} (the branch that was there, as it is; archiving keeps it)	ветка   {branch} (уже существующая ветка как есть; при архивации она сохраняется)
-branch  {branch} (made here where origin/{branch} is, and following it)	ветка   {branch} (создана здесь в точке origin/{branch} и следует за ней)
+branch  {branch} (made here where {remote}/{branch} is, and following it)	ветка   {branch} (создана здесь в точке {remote}/{branch} и следует за ней)
 # src/chat_ui/family_bar.rs
 Answer…	Ответить…
 Close {n} done. It stays on the Board, with Bring back.	Закрыть {n} завершённого агента. Он останется на Доске: там есть «Вернуть».	Закрыть {n} завершённых агента. Они останутся на Доске: там есть «Вернуть».	Закрыть {n} завершённых агентов. Они останутся на Доске: там есть «Вернуть».
@@ -6363,7 +6364,7 @@ Review with…	Проверить с помощью…
 Branch a new Thread seeded up to this turn	Ответвить новый Тред, заполненный до этого хода
 Ask the agent to stop, and say this first. The others stay queued	Попросить агента остановиться и сначала сказать это. Остальные остаются в очереди
 Another agent reads this turn, and only reads	Другой агент читает этот ход, и только читает
-> (and {left} more lines, not quoted)	> (и ещё строк: {left}, не процитированы)
+> (and {n} more line, not quoted)	> (и ещё {n} строка, не процитирована)	> (и ещё {n} строки, не процитированы)	> (и ещё {n} строк, не процитированы)
 Show {} earlier ({} more)	Показать более ранние: {} (осталось ещё {})
 Show {} earlier	Показать более ранние: {}
 This error has no request ID	У этой ошибки нет ID запроса
@@ -6484,10 +6485,8 @@ No folder for hunk path	Нет папки для пути фрагмента
 Refused symlink path: {raw}	Отказ: путь через символическую ссылку: {raw}
 Resolving the folder failed: {}	Не удалось определить папку: {}
 Reading {raw} failed: {}	Не удалось прочитать {raw}: {}
-Conflict in {path_display}: file on disk is not empty	Конфликт в {path_display}: файл на диске не пуст
-Conflict in {path_display}: file on disk has fewer lines than expected by hunk	Конфликт в {path_display}: в файле на диске меньше строк, чем ожидает фрагмент
-Conflict in {path_display}: hunk lines no longer match file on disk	Конфликт в {path_display}: строки фрагмента больше не совпадают с файлом на диске
-Conflict in {path_display}: hunk matches multiple locations ambiguously	Конфликт в {path_display}: фрагмент неоднозначно подходит к нескольким местам
+{path_display} changed after this turn, so it was left as it is. Look at it in the Changes panel.	{path_display} изменился после этого хода, поэтому остался как есть. Посмотрите его на панели «Изменения».
+The change in {path_display} fits more than one place in it, so it was left as it is. Look at it in the Changes panel.	Изменение в {path_display} подходит к нескольким местам в нём, поэтому файл остался как есть. Посмотрите его на панели «Изменения».
 Conflict in {path_display}: a line of this change is too long to be kept whole, so the file is left as it is	Конфликт в {path_display}: строка этого изменения слишком длинная, чтобы сохранить её целиком, поэтому файл оставлен как есть
 No file path associated with hunk	С фрагментом не связан путь к файлу
 Reading {raw_path} failed: {}	Не удалось прочитать {raw_path}: {}

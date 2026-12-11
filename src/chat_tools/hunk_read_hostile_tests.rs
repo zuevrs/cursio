@@ -69,7 +69,8 @@ fn a_hunk_that_is_nearly_a_file_of_one_line_repeated_is_told_not_to_fit_or_to_fi
     let one = patch_content_with_hunk(&format!("{file}b\n"), "a.txt", &ends_in_another, false);
     let cpu = thread_cpu_time().saturating_sub(begun);
     assert!(cpu < MOST, "{cpu:?} for two hunks of a hundred thousand lines against two hundred thousand");
-    assert!(none.unwrap_err().contains("no longer match"), "the file has no `b` to take out");
+    // The words of the refusal are not pinned (they are the person's to read and were reworded); that a file with no `b` to take out is refused is.
+    assert!(none.is_err(), "the file has no `b` to take out");
     let put = one.expect("the one place where the hunk fits");
     assert_eq!(put.len(), file.len() + 2, "a line of one byte is made another");
     assert!(put.ends_with("a\nc\n") && put.starts_with("a\na\n"));

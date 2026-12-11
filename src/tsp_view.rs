@@ -986,6 +986,8 @@ impl Ctx<'_> {
         let (shown, left) = cut(text, MOST_LINES);
         let ground = design::fill(&theme, well);
         let (added, removed) = (theme.diff_fill(ground, true, 0.16), theme.diff_fill(ground, false, 0.16));
+        // The lines are read as the code blocks read them: a line that a hunk still holds is a change, though a removed `-- note` reads `--- note`.
+        let mut reader = highlight::DiffReader::default();
         div()
             .w_full()
             .min_w_0()
@@ -997,10 +999,10 @@ impl Ctx<'_> {
             .font_family(self.mono.clone())
             .text_size(px(CODE))
             .children(shown.split('\n').map(|line| {
-                let (fill, ink) = match line.chars().next() {
-                    Some('+') if !line.starts_with("+++") => (Some(added), theme.text),
-                    Some('-') if !line.starts_with("---") => (Some(removed), theme.text),
-                    Some('@') => (None, theme.text),
+                let (fill, ink) = match reader.read(line) {
+                    highlight::DiffLine::Added => (Some(added), theme.text),
+                    highlight::DiffLine::Removed => (Some(removed), theme.text),
+                    highlight::DiffLine::Hunk => (None, theme.text),
                     _ => (None, theme.text_dim),
                 };
                 div()

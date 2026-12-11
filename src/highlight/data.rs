@@ -2,6 +2,7 @@
 //! a diff and Markdown. What they share is the helpers that put a string with its escapes in it and tell a number from a word.
 
 use super::code;
+use super::hunk::{Line, Reader};
 use super::{Highlighter, Kind, Lang, State, Tiler};
 
 /// YAML's memory: the indentation of the key whose value is a block scalar (`|` or `>`), whose lines are a string.
@@ -524,27 +525,26 @@ pub(super) fn dockerfile(line: &str, state: &mut State, t: &mut Tiler) {
 // ---- a diff ---------------------------------------------------------------------------------------
 
 /// A diff, a line at a time: a line that was added, one that was taken away, the heads of files and hunks. What a line says is
-/// not read as code (the viewer that has the file's language may read it by itself, with a `Highlighter` of its own).
-pub(super) fn diff(line: &str, t: &mut Tiler) {
+/// not read as code (the viewer that has the file's language may read it by itself, with a `Highlighter` of its own). The head of a
+/// hunk says how many lines the hunk has, so a line that it still owes is a change whatever it begins with (`hunk`).
+pub(super) fn diff(line: &str, state: &mut State, t: &mut Tiler) {
     let len = line.len();
-    let kind = if line.starts_with("+++ ") || line.starts_with("--- ") {
-        Kind::Attribute
-    } else if ["diff ", "index ", "new file", "deleted file", "similarity ", "rename ", "old mode", "new mode", "Binary files"].iter().any(|head| line.starts_with(head)) {
-        Kind::Comment
-    } else if let Some(rest) = line.strip_prefix("@@") {
-        // The ranges are the head; what follows is the line of the code that the hunk is in.
-        let end = rest.find("@@").map_or(len, |found| found + 4);
-        t.put(0, end, Kind::Tag);
-        return;
-    } else if line.starts_with('+') {
-        Kind::Added
-    } else if line.starts_with('-') {
-        Kind::Removed
-    } else if line.starts_with('\\') {
-        Kind::Comment
-    } else {
-        Kind::Plain
+    let mut reader = if let State::Hunk(reader) = &*state { *reader } else { Reader::default() };
+    let kind = match reader.read(line) {
+        Line::Names => Kind::Attribute,
+        Line::Meta | Line::Note => Kind::Comment,
+        Line::Hunk => {
+            // The ranges are the head; what follows is the line of the code that the hunk is in.
+            let end = line.strip_prefix("@@").and_then(|rest| rest.find("@@")).map_or(len, |found| found + 4);
+            t.put(0, end, Kind::Tag);
+            *state = if reader.open() { State::Hunk(reader) } else { State::Code };
+            return;
+        }
+        Line::Added => Kind::Added,
+        Line::Removed => Kind::Removed,
+        Line::Context => Kind::Plain,
     };
+    *state = if reader.open() { State::Hunk(reader) } else { State::Code };
     t.put(0, len, kind);
 }
 

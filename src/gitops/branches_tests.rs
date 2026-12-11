@@ -213,6 +213,74 @@ fn the_default_branch_is_the_one_the_remote_says_before_main() {
 }
 
 #[test]
+fn the_default_branch_is_read_from_the_only_remote_whatever_it_is_called() {
+    let Some(place) = Place::new("br_up_head") else { return };
+    let repo = start(&place, "p");
+    place.git(&repo, &["branch", "develop"]);
+    with_remote(&place, &repo, &["develop"]);
+    place.git(&repo, &["remote", "set-head", "origin", "develop"]);
+    place.git(&repo, &["remote", "rename", "origin", "up"]);
+    let found = branches::cleanup(&repo).unwrap();
+    assert_eq!(found.default.as_deref(), Some("develop"), "the head of `up` says so, as the head of `origin` would");
+    assert!(found.left_alone.iter().any(|alone| alone.name == "develop" && alone.why == Why::Default));
+}
+
+#[test]
+fn a_default_branch_that_only_the_remote_has_is_what_merged_is_read_against_whatever_the_remote_is_called() {
+    let Some(place) = Place::new("br_up_trunk") else { return };
+    let repo = start(&place, "p");
+    merged(&place, &repo, "done");
+    side(&place, &repo, "busy");
+    let remote = place.init("up.git", true);
+    place.git(&repo, &["remote", "add", "up", &remote.display().to_string()]);
+    place.git(&repo, &["push", "-q", "up", "main:trunk"]);
+    place.git(&repo, &["remote", "set-head", "up", "trunk"]);
+    // No branch of the project is called `trunk`, `main` or `master`: the default is the remote's.
+    place.git(&repo, &["branch", "-m", "main", "work"]);
+    let found = branches::cleanup(&repo).unwrap();
+    assert_eq!(found.default.as_deref(), Some("trunk"));
+    assert_eq!(names(&found), ["done"], "done is in trunk and busy has a commit that trunk has not");
+}
+
+#[test]
+fn a_remote_with_a_slash_in_its_name_is_cut_where_its_name_ends_and_its_own_head_is_no_branch() {
+    let Some(place) = Place::new("br_slash_remote") else { return };
+    let repo = start(&place, "p");
+    let remote = place.init("team-origin.git", true);
+    let added = place.raw(&repo, &["remote", "add", "team/origin", &remote.display().to_string()]);
+    if !added.status.success() {
+        println!("SKIPPED: this git does not take a slash in the name of a remote: {}", String::from_utf8_lossy(&added.stderr).trim());
+        return;
+    }
+    place.git(&repo, &["push", "-q", "team/origin", "main:main"]);
+    place.git(&repo, &["remote", "set-head", "team/origin", "main"]);
+    let found = super::branches(&repo).unwrap();
+    let theirs: Vec<(&str, &str)> = found.iter().filter(|branch| branch.remote).map(|branch| (branch.name.as_str(), branch.switch_name())).collect();
+    assert_eq!(theirs, [("team/origin/main", "main")], "{found:?}");
+}
+
+#[test]
+fn a_remotes_branch_is_cut_by_the_longest_remote_name_that_begins_it() {
+    let remotes: Vec<String> = ["team", "team/origin", "up"].iter().map(|name| name.to_string()).collect();
+    for (name, want) in [
+        ("team/origin/main", Some("main")),
+        ("team/main", Some("main")),
+        ("team/origin2/x", Some("origin2/x")),
+        ("up/feature/x", Some("feature/x")),
+        ("other/main", None),
+        ("up", None),
+        ("upx/y", None),
+    ] {
+        assert_eq!(past_remote(name, &remotes).as_deref(), want, "{name}");
+    }
+    // Where the remotes were not asked, or a server from before the field sent the branch, the name is cut at its first slash.
+    let old = r#"{"name":"origin/feature/x","current":false,"remote":true,"upstream":null,"ahead":0,"behind":0,"oid":"a","subject":"","time":0}"#;
+    let branch: BranchRef = serde_json::from_str(old).unwrap();
+    assert_eq!((branch.past_remote.as_deref(), branch.switch_name()), (None, "feature/x"));
+    assert_eq!(BranchRef { past_remote: Some("main".into()), name: "team/origin/main".into(), ..branch }.switch_name(), "main");
+}
+
+#[test]
 fn a_dry_run_changes_nothing_and_names_what_would_go() {
     let Some(place) = Place::new("br_dry") else { return };
     let repo = start(&place, "p");

@@ -42,7 +42,7 @@ fn a_paragraph_that_was_rewritten_is_refused_as_a_line_that_is_too_long_and_not_
     for reverse in [true, false] {
         let error = patch_content_with_hunk("one\nwhatever it is now\nthree\n", "a.rs", &rewritten, reverse).unwrap_err();
         assert!(error.contains("too long"), "reverse {reverse}: {error}");
-        assert!(!error.contains("no longer match"), "reverse {reverse}: {error}");
+        assert!(!error.contains("changed after this turn"), "reverse {reverse}: {error}");
     }
     // A line of the context that is held cut is the same: it cannot be looked for either.
     let beside = hunk(&[Detail::Same(cut_line()), Detail::Removed("two".into()), Detail::Added("TWO".into())]);

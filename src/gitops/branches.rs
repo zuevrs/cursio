@@ -157,12 +157,15 @@ struct Default {
     reference: String,
 }
 
-/// The default branch: the one the remote says (`origin/HEAD`), else `main`, else `master`; read from the project's own branch when it has
-/// one, else from `origin`'s. None where there is none of these.
+/// The default branch: the one the remote says (its `HEAD`), else `main`, else `master`; read from the project's own branch when it has
+/// one, else from the remote's. The remote is `origin`, or the only one the project has, whatever it is called (`primary_remote`; `origin` still where the refs of one are there with no remote
+/// set up). None where there is none of these.
 fn default_branch(root: &Path, locals: &[Local]) -> Option<Default> {
+    let remote = primary_remote(root).unwrap_or_else(|| "origin".to_string());
+    let under = format!("refs/remotes/{remote}/");
     let mut names = Vec::new();
-    if let Ok(ran) = git_ok(root, &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], QUICK, true, None)
-        && let Some(name) = ran.out().trim().strip_prefix("refs/remotes/origin/")
+    if let Ok(ran) = git_ok(root, &["symbolic-ref", "--quiet", &format!("{under}HEAD")], QUICK, true, None)
+        && let Some(name) = ran.out().trim().strip_prefix(under.as_str())
         && branch_name(name)
     {
         names.push(name.to_string());
@@ -176,9 +179,9 @@ fn default_branch(root: &Path, locals: &[Local]) -> Option<Default> {
         if locals.iter().any(|local| local.name == name) {
             return Some(Default { reference: format!("refs/heads/{name}"), name });
         }
-        let remote = format!("refs/remotes/origin/{name}");
-        if git_ok(root, &["rev-parse", "--verify", "--quiet", &remote], QUICK, true, None).is_ok() {
-            return Some(Default { name, reference: remote });
+        let reference = format!("{under}{name}");
+        if git_ok(root, &["rev-parse", "--verify", "--quiet", &reference], QUICK, true, None).is_ok() {
+            return Some(Default { name, reference });
         }
     }
     None

@@ -375,7 +375,8 @@ fn show(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> D
                 said.line(json!({ "name": skill.name, "description": skill.description, "files": skill.files, "bytes": skill.bytes, "agents": agents, "folder": path_json(&library.skill_dir(&name)) }).to_string());
             } else {
                 said.line(format!("skill {}: {}", skill.name, skill.description));
-                said.line(format!("{} files, {} bytes, in {}", skill.files, skill.bytes, library.skill_dir(&name).display()));
+                let (files, bytes) = (if skill.files == 1 { "file" } else { "files" }, if skill.bytes == 1 { "byte" } else { "bytes" });
+                said.line(format!("{} {files}, {} {bytes}, in {}", skill.files, skill.bytes, library.skill_dir(&name).display()));
                 said.line(chips_text(&chips));
             }
         }
@@ -763,6 +764,19 @@ mod tests {
         let (_, out, _) = run(&library, &folders, "list --json");
         let all: Value = serde_json::from_str(out.trim()).unwrap();
         assert_eq!((all["prompts"].as_array().unwrap().len(), all["skills"].as_array().unwrap().len(), all["servers"].as_array().unwrap().len()), (0, 0, 0));
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_skill_of_one_file_says_one_file_and_one_of_two_says_two() {
+        let (home, folders, library) = fixture("one_file");
+        assert_eq!(run(&library, &folders, "add skill pdf --text Steps --description 'Make a PDF'").0, 0);
+        let (code, out, err) = run(&library, &folders, "show skill pdf");
+        assert_eq!((code, err.as_str()), (0, ""), "{out}");
+        assert!(out.contains("1 file, ") && !out.contains("1 files"), "{out}");
+        std::fs::write(library.skill_dir("pdf").join("notes.md"), "a second file\n").unwrap();
+        let (_, out, _) = run(&library, &folders, "show skill pdf");
+        assert!(out.contains("2 files, "), "{out}");
         let _ = std::fs::remove_dir_all(&home);
     }
 

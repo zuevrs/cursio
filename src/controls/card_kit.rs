@@ -20,7 +20,7 @@ use crate::scale::{self, px};
 use crate::theme::Theme;
 use crate::workspace::glyph;
 use gpui_kit::prelude::FluentBuilder as _;
-use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
+use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, Window, div};
 
 /// The first line of a row: its size and its line, medium, in the text's own ink.
 pub const TITLE: f32 = 13.0;
@@ -81,6 +81,13 @@ impl Lead {
 pub fn row_height(note_lines: f32, plate: bool) -> f32 {
     let words = 2.0 * PAD_Y + TITLE_LINE + note_lines * NOTE_LINE;
     if plate { words.max(scale::row_height(scale::Row::Listed)) } else { words }
+}
+
+/// How wide `text` is as the quiet line sets it, in design points.
+fn note_width(window: &Window, text: &str) -> f32 {
+    let run = window.text_style().to_run(text.len());
+    let line = window.text_system().shape_line(SharedString::from(text.to_string()), px(NOTE), &[run], None);
+    scale::design(f32::from(line.width))
 }
 
 /// A row: the lead, the title, the quiet line under it where there is one, and the trailing slot (a button, a check, a word). It draws no fill and no hover (a menu's item has
@@ -201,6 +208,18 @@ impl Row {
     /// The quiet line is cut after this many lines, with an ellipsis (what an agent said last).
     pub fn note_lines(mut self, lines: usize) -> Self {
         self.note_lines = Some(lines);
+        self
+    }
+
+    /// A quiet line of ONE line that is wider than the room `note_max` leaves it ends at a WORD with the ellipsis, as `window` measures it, where the layout's own cut would end it at a letter
+    /// (`pre-approv…`, `changing a…`). The row's height stays what one line makes; a line that fits, a row with no `note_max` and a first word that is wider than the room are left to the layout.
+    pub fn note_at_a_word(mut self, window: &Window) -> Self {
+        let (Some(note), Some(most), Some(1)) = (self.note.as_ref(), self.note_max, self.note_lines) else { return self };
+        // A point less than the layout has, for the half point that a measure and a layout may differ by.
+        let room = most - self.lead.width().map_or(0.0, |width| width + GAP) - 1.0;
+        if let Some(cut) = crate::graphemes::words_to_fit(note, |text| note_width(window, text) <= room) {
+            self.note = Some(cut.into());
+        }
         self
     }
 

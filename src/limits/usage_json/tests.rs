@@ -104,6 +104,20 @@ fn a_share_is_read_from_the_fields_that_name_it_and_from_used_or_remaining_again
 }
 
 #[test]
+fn an_account_past_its_limit_is_all_used_and_keeps_its_row() {
+    let at = |amount: Value| {
+        let one = json!({"window": {"durationMs": 18_000_000, "resetsAt": (NOW + 600) * 1000}, "amount": amount});
+        told(Style::Omp, &omp(vec![report("anthropic", vec![one])])).ok().and_then(|found| used_of_window(found.five_hour)).map(|(used, _)| used)
+    };
+    assert_eq!(at(json!({"used": 250, "limit": 200})), Some(100.0), "used past the limit");
+    assert_eq!(at(json!({"remaining": -50, "limit": 200})), Some(100.0), "remaining below nothing is the same overage");
+    assert_eq!(at(json!({"used": 200, "limit": 200})), Some(100.0), "at the limit is all used as well");
+    assert_eq!(at(json!({"used": 1e30, "limit": 200})), Some(100.0), "however far past it");
+    assert_eq!(at(json!({"used": -50, "limit": 200})), None, "a figure below nothing is still no share");
+    // A fraction or a percentage that names itself and is out of range stays out (pinned by the test above), as it may be a unit that is read wrong.
+}
+
+#[test]
 fn a_reset_is_a_time_in_seconds_or_milliseconds_or_a_date_or_the_time_that_is_left() {
     let at = |window: Value| {
         let one = json!({"amount": {"usedFraction": 0.5}, "window": window});

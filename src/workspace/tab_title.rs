@@ -5,7 +5,9 @@
 //! gradient of two see-through tones (`design::picked_pill`), the one under the pointer is a wash that comes and goes (`controls::lit_on`), and on the Glass nothing under it is solid, so a
 //! veil could not be told from the fill it lies on and showed as a patch in the moments between. The letters carry the fade themselves: each one that stands in the last stretch of the room
 //! is drawn the less clear the nearer the end it is, which is the same on every fill and in every state. How much room the words have is known only to the layout, so the line measures itself
-//! in the frame that draws it, and nothing is a frame late. It keeps the whole words (the tab's tip and card say them); only what is drawn is faded.
+//! in the frame that draws it, and nothing is a frame late. It keeps the whole words (the tab's tip and card say them); only what is drawn is faded. A name that ends in a number
+//! (`Claude Code 2`) keeps the number whole at its end and fades the letters before it (`number_tail`): in a strip of twelve tabs the room of each is a few letters, and the end is
+//! the only part of the name that tells one tab of an agent from another.
 
 use super::*;
 use crate::design::motion::{Curve, SLOWER};
@@ -59,17 +61,49 @@ fn line_height(window: &Window, size: f32) -> Pixels {
     style.line_height_in_pixels(window.rem_size())
 }
 
+/// How many bytes at the end of `name` are a number that tells tabs of one name apart: the last word when it is only digits (`2`, `12`, `#3` or `(4)` too), with the space before it, so that
+/// `Claude Code 2` has ` 2`. None (0) where the name does not end so, or where the number is all there is of it, since there is nothing to keep it apart from.
+pub(super) fn number_tail(name: &str) -> usize {
+    let trimmed = name.trim_end();
+    let Some((head, last)) = trimmed.rsplit_once(char::is_whitespace) else { return 0 };
+    let digits = last.trim_start_matches('#').trim_start_matches('(').trim_end_matches(')');
+    let is_number = !digits.is_empty() && digits.chars().all(|letter| letter.is_ascii_digit());
+    if !is_number || head.trim().is_empty() {
+        return 0;
+    }
+    // The space that stood before the word, and any other white space after it that the name ends in, belong to the tail: the line is drawn as the name is.
+    name.len() - head.trim_end().len()
+}
+
+/// The clearness of the letters of the head of a name whose tail stays whole at the end of the line: `ends` is where each letter of the head ENDS and `head_width` how wide the head is, in points,
+/// in a line that has `room` and a tail `tail_width` wide. The head has the room that the tail leaves; the letters that room cannot hold are not drawn at all (the tail follows the last that
+/// is), and the last that are drawn fade as the end of any line does (`clearness`). One value for each letter that is drawn.
+pub(super) fn head_before_tail(ends: &[f32], head_width: f32, room: f32, tail_width: f32) -> Vec<f32> {
+    let head_room = (room - tail_width).max(0.0);
+    let clear = clearness(ends, head_width, head_room);
+    let drawn = clear.iter().take_while(|clear| **clear > 0.0).count();
+    clear[..drawn].to_vec()
+}
+
 /// One piece of the line: words on one line that fade out where they have not the room, instead of ending with an ellipsis.
 struct FadedLine {
     words: SharedString,
     size: f32,
     weight: FontWeight,
     ink: Hsla,
+    /// Whether a number that ends the words stays whole at the end where the line is cut (`number_tail`): the name of a tab does, a folder after it does not.
+    keep_number: bool,
 }
 
 impl FadedLine {
     fn new(words: SharedString, size: f32, weight: FontWeight, ink: Hsla) -> Self {
-        FadedLine { words, size, weight, ink }
+        FadedLine { words, size, weight, ink, keep_number: false }
+    }
+
+    /// The same line where a number that ends it stays whole at the end when the line is cut (`number_tail`).
+    fn keeping_number(mut self) -> Self {
+        self.keep_number = true;
+        self
     }
 
     /// A stretch of `len` bytes of the words in this clearness of the ink.
@@ -82,7 +116,37 @@ impl FadedLine {
     }
 
     fn shaped(&self, window: &Window, runs: &[TextRun]) -> ShapedLine {
-        window.text_system().shape_line(self.words.clone(), px(self.size), runs, None)
+        self.shaped_words(window, self.words.clone(), runs)
+    }
+
+    fn shaped_words(&self, window: &Window, words: SharedString, runs: &[TextRun]) -> ShapedLine {
+        window.text_system().shape_line(words, px(self.size), runs, None)
+    }
+
+    /// The line cut so that the number that ends its words stays whole: the letters before it that the room leaves are drawn (the last of them fading), then the number. `room` and the widths
+    /// are in points of the design; `whole` is the line as it would be drawn with no cut. None where the words have no number at their end or no letter would be left of them.
+    fn with_number(&self, window: &Window, whole: &ShapedLine, room: f32) -> Option<ShapedLine> {
+        let tail = number_tail(&self.words);
+        if tail == 0 {
+            return None;
+        }
+        let head_len = self.words.len() - tail;
+        let head = &self.words[..head_len];
+        let design_x = |at: usize| crate::scale::design(f32::from(whole.x_for_index(at)));
+        let head_width = design_x(head_len);
+        let tail_width = crate::scale::design(f32::from(whole.width)) - head_width;
+        let letters: Vec<(usize, &str)> = crate::graphemes::clusters(head).collect();
+        let ends: Vec<f32> = (0..letters.len()).map(|at| design_x(letters.get(at + 1).map_or(head_len, |(next, _)| *next))).collect();
+        let clear = head_before_tail(&ends, head_width, room, tail_width);
+        let mut lens: Vec<usize> = letters[..clear.len()].iter().map(|(_, letter)| letter.len()).collect();
+        let drawn: usize = lens.iter().sum();
+        // Where none of the head has room, the number stands alone and not after a space.
+        let number = if drawn == 0 { self.words[head_len..].trim_start() } else { &self.words[head_len..] };
+        let mut clear = clear;
+        lens.push(number.len());
+        clear.push(1.0);
+        let runs: Vec<TextRun> = stretches(&lens, &clear).into_iter().map(|(len, clear)| self.run(window, len, clear)).collect();
+        Some(self.shaped_words(window, SharedString::from(format!("{}{number}", &head[..drawn])), &runs))
     }
 }
 
@@ -127,6 +191,11 @@ impl Element for FadedLine {
         let (room, width) = (crate::scale::design(f32::from(bounds.size.width)), crate::scale::design(f32::from(whole.width)));
         if width <= room + SLACK {
             return whole;
+        }
+        if self.keep_number
+            && let Some(kept) = self.with_number(window, &whole, room)
+        {
+            return kept;
         }
         let letters: Vec<(usize, &str)> = crate::graphemes::clusters(&self.words).collect();
         // Where each whole letter (a cluster of `graphemes`: a letter with its accents, a flag, a family of emoji) ENDS: a letter is faded by its right edge, so none is cut by the edge of the room.
@@ -272,7 +341,7 @@ pub(super) fn title(
         .whitespace_nowrap()
         .text_size(px(size))
         .child(probe::named(
-            div().min_w_0().flex_shrink(1.0).overflow_hidden().child(FadedLine::new(name, size, weight, ink)),
+            div().min_w_0().flex_shrink(1.0).overflow_hidden().child(FadedLine::new(name, size, weight, ink).keeping_number()),
             move || format!("{prefix}-name-{ix}"),
         ))
         .when_some(rest, |this, (words, ink)| {
@@ -389,6 +458,35 @@ mod tests {
         assert_eq!(remember(&mut list, &long, start), None, "the list said other words from the first: that is no change of its own");
         assert_eq!(remember(&mut list, &long, start + Duration::from_millis(10)), None, "and the strip's words do not touch it");
         assert_eq!(remember(&mut strip, &short, start + Duration::from_millis(10)), None);
+    }
+
+    #[test]
+    fn a_number_that_ends_a_name_is_the_part_of_it_that_is_kept() {
+        assert_eq!(number_tail("Claude Code 2"), " 2".len());
+        assert_eq!(number_tail("Claude Code 12"), " 12".len());
+        assert_eq!(number_tail("Claude Code #3"), " #3".len());
+        assert_eq!(number_tail("Fix the tests (4)"), " (4)".len());
+        assert_eq!(number_tail("Claude Code 2 "), " 2 ".len(), "what trails the number is the number's");
+        for name in ["Claude Code", "2", "  7", "", "Claude2", "Claude 2b", "Version 2.1", "Fix 2 tests"] {
+            assert_eq!(number_tail(name), 0, "{name:?} has no number to keep");
+        }
+    }
+
+    #[test]
+    fn a_name_that_is_cut_keeps_its_number_whole_and_fades_the_letters_before_it_in_the_room_that_is_left() {
+        // Letters 7 points wide: `Claude Code` is eleven of them and ` 2` two more, in a room of 60.
+        let ends = ends(11);
+        let clear = head_before_tail(&ends, 77.0, 60.0, 14.0);
+        assert!(!clear.is_empty() && clear.len() < 11, "some letters of the head are drawn and not all: {clear:?}");
+        assert!(clear.iter().all(|clear| *clear > 0.0), "and each of them is seen: {clear:?}");
+        assert!(clear.windows(2).all(|pair| pair[0] >= pair[1]), "the nearer the number, the less clear: {clear:?}");
+        let drawn = clear.len() as f32 * 7.0;
+        assert!(drawn + 14.0 <= 60.0, "the letters that are drawn and the number are no wider than the room: {drawn}");
+        // A name that needs no cut is no business of this: the whole line is whole.
+        assert_eq!(head_before_tail(&ends, 77.0, 200.0, 14.0), vec![1.0; 11]);
+        // A room that the number takes whole leaves no letter of the head: the number stands alone.
+        assert_eq!(head_before_tail(&ends, 77.0, 14.0, 14.0), Vec::<f32>::new());
+        assert_eq!(head_before_tail(&ends, 77.0, 5.0, 14.0), Vec::<f32>::new(), "and where it is more than the room, the head has none either");
     }
 
     #[test]

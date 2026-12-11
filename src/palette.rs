@@ -4525,7 +4525,10 @@ impl Palette {
             }
             let held = &key.modifiers;
             // A mode is a chip and not a character of the field: Backspace in a field with nothing in it takes the mode off, and the key that takes a whole line takes the words and the mode with it.
-            if key.key == "backspace" && (command_key::alone(held) || !held.modified()) {
+            // A key that is held down repeats, and a repeat is not a second press: holding Backspace to clear a long line empties the field, and the repeats that follow do not take the mode off or leave the
+            // page it was typed on (`key_repeat.rs`). The key is still the field's, which has nothing left to take.
+            let repeat = key.key == "backspace" && crate::key_repeat::repeats(window, key);
+            if key.key == "backspace" && !repeat && (command_key::alone(held) || !held.modified()) {
                 let whole = held.modified();
                 if this.update(cx, |palette, cx| palette.mode_left(whole, window, cx)).unwrap_or(false) {
                     cx.stop_propagation();

@@ -144,8 +144,11 @@ fn the_card_of_a_note_says_its_line_and_how_it_stands_with_the_agent() {
     note.hand_over("Alpha", std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000));
     let facts = kit::note_facts(&note);
     assert_eq!(facts.mood, kit::Mood::Sent);
-    assert!(facts.state.starts_with("sent to Alpha · "), "to whom: {}", facts.state);
-    assert_eq!(facts.state.chars().count(), "sent to Alpha · 16:02".chars().count(), "and when, as hours and minutes: {}", facts.state);
+    // The head line of the card says that it went and when, in a few words (it cut `sent to Clau…` before); to whom is the tip's.
+    assert!(facts.state.starts_with("sent · "), "it went: {}", facts.state);
+    assert_eq!(facts.state.chars().count(), "sent · 16:02".chars().count(), "and when, as hours and minutes: {}", facts.state);
+    assert!(facts.state_whole.starts_with("sent to Alpha · "), "to whom, in the tip: {}", facts.state_whole);
+    assert!(facts.state_whole.ends_with(&facts.state["sent · ".len()..]), "at the same time: {}", facts.state_whole);
 
     note.rewrite("Add the build command, and the test one.".to_string());
     let facts = kit::note_facts(&note);

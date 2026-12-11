@@ -40,3 +40,22 @@ fn a_name_that_is_no_branch_here_or_not_a_branch_name_or_a_folder_that_is_no_rep
     }
     assert_eq!(base_tip(&place.dir.join("not-there"), "main"), None);
 }
+
+#[test]
+fn the_base_is_read_from_the_only_remote_whatever_it_is_called() {
+    let Some(place) = Place::new("base_tip_up") else { return };
+    let repo = place.repo("p");
+    place.write(&repo, "a.txt", "one\n");
+    let start = place.save(&repo, "Start");
+    place.write(&repo, "a.txt", "two\n");
+    let second = place.save(&repo, "Second");
+    let remote = place.init("up.git", true);
+    place.git(&repo, &["remote", "add", "up", &remote.display().to_string()]);
+    // What the last fetch left of the remote's `main`: a commit before the project's own.
+    place.git(&repo, &["update-ref", "refs/remotes/up/main", &start]);
+    assert_eq!(base_tip(&repo, "main"), Some(start), "the one remote's branch, though the remote is not called origin");
+    // With two remotes and neither of them `origin`, nothing says which is the project's own: the project's branch is the base.
+    let other = place.init("other.git", true);
+    place.git(&repo, &["remote", "add", "other", &other.display().to_string()]);
+    assert_eq!(base_tip(&repo, "main"), Some(second));
+}

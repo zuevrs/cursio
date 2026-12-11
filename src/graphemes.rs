@@ -144,6 +144,27 @@ pub fn middle_to_fit(name: &str, fits: impl Fn(&str) -> bool) -> String {
     best
 }
 
+/// The longest start of `text` that ends where a WORD ends and, with the ellipsis after it, `fits`: what a line of words says when it has less room than it needs and
+/// must not leave half a word (`pre-approv…`) behind. The text itself when it fits. None where no cut at the end of a word fits (the first word is wider than the room, or
+/// the text is one word), and the caller keeps what its layout does at a letter. The mark stands right after the last word: a comma or a colon that ended it is dropped, and so is a dash
+/// that stood alone after it, and the caller measures (`fits` is asked with the mark in), since a count of chars is not a width.
+pub fn words_to_fit(text: &str, fits: impl Fn(&str) -> bool) -> Option<String> {
+    if fits(text) {
+        return Some(text.to_string());
+    }
+    let mut ends: Vec<usize> = text
+        .char_indices()
+        .filter(|(at, letter)| letter.is_whitespace() && is_edge(text, *at) && text[..*at].chars().next_back().is_some_and(|before| !before.is_whitespace()))
+        .map(|(at, _)| at)
+        .collect();
+    ends.reverse();
+    ends.into_iter().find_map(|end| {
+        let start = text[..end].trim_end_matches(|letter: char| letter.is_whitespace() || matches!(letter, ',' | ';' | ':' | '-' | '\u{2013}' | '\u{2014}'));
+        let cut = format!("{start}{MIDDLE_MARK}");
+        (!start.is_empty() && fits(&cut)).then_some(cut)
+    })
+}
+
 /// What stays of `name` when it is cut to `most` chars (the ellipsis is one of them): its start, and its end with the extension. None when the
 /// name needs no cut.
 fn kept(name: &str, most: usize) -> Option<(&str, &str)> {
@@ -242,6 +263,8 @@ pub fn clusters(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 #[cfg(test)]
 mod middle_tests;
+#[cfg(test)]
+mod words_to_fit_tests;
 #[cfg(test)]
 mod text_folding_tests;
 #[cfg(test)]

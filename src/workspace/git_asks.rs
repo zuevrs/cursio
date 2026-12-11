@@ -341,7 +341,7 @@ pub(super) fn hand_off_request(item: &gitops::Item, nonce: &str) -> String {
 /// dashes: a title that makes no such word leaves the number alone.
 pub(super) fn branch_for(item: &gitops::Item) -> String {
     let word = if item.kind == gitops::ItemKind::Issue { "issue" } else { "pull" };
-    let title: String = item.title.chars().take(MOST_TITLE).collect();
+    let (title, _) = clip(&item.title, MOST_TITLE);
     let words = if title.chars().any(|ch| ch.is_ascii_alphanumeric()) { crate::worktree::name_for(&title, |_| false) } else { String::new() };
     let ascii: String = words.chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' }).collect();
     let slug = ascii.split('-').filter(|part| !part.is_empty()).collect::<Vec<_>>().join("-");
@@ -851,6 +851,15 @@ mod tests {
         assert_eq!(clip("\u{e9}\u{e9}\u{e9}", 2), ("\u{e9}\u{e9}".to_string(), true), "a cut is between characters");
         assert_eq!(nonce().len(), 8);
         assert_ne!(nonce(), nonce(), "a marker that differs from one call to the next");
+    }
+
+    #[test]
+    fn a_title_that_is_cut_for_the_branch_is_cut_between_whole_clusters() {
+        crate::testkit::hostile::each_cluster_at_the_cut(MOST_TITLE, " tail", |what, line, kept| {
+            let name = |title: &str| branch_for(&item(gitops::ItemKind::Issue, 9, title, ""));
+            assert_eq!(name(line), name(kept), "{what}");
+            assert!(crate::worktree::tidy_name(&name(line)).is_ok(), "{what}");
+        });
     }
 
     #[test]

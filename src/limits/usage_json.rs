@@ -162,10 +162,13 @@ fn share_in(at: &Value) -> Option<f32> {
         return percent(100.0 - left);
     }
     let limit = number(first(at, &["limit"])).filter(|limit| *limit > 0.0)?;
+    // Counted against a limit, an account that is past it (used 250 of 200, or remaining -50 of 200) is all used: it is the account that most needs its row, so a share above a hundred is
+    // read as a hundred and not refused. A figure below nothing is still no share, as it is for the fractions and percentages that name themselves.
+    let against = |share: f64| (share >= -0.5).then(|| share.clamp(0.0, 100.0) as f32);
     if let Some(used) = number(first(at, &["used"])) {
-        return percent(used / limit * 100.0);
+        return against(used / limit * 100.0);
     }
-    number(first(at, &["remaining"])).and_then(|left| percent((limit - left) / limit * 100.0))
+    number(first(at, &["remaining"])).and_then(|left| against((limit - left) / limit * 100.0))
 }
 
 /// When a quota resets, in Unix seconds: a time (`resetsAt`, epoch seconds or milliseconds, or a date and time) or the time that is left (`resetInMs`, `resetsInSeconds`). A time that no calendar holds is none.

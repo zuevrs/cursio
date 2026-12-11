@@ -68,3 +68,16 @@ fn the_facts_of_a_row_are_said_by_every_row() {
     assert_eq!(Offer::File("src/very/long/path/parser.rs".to_string()).note_shown(false), "src/very/long/path");
     assert_eq!(Offer::File("README.md".to_string()).note_shown(false), "");
 }
+
+#[test]
+fn the_picked_row_of_a_command_of_the_windows_own_says_what_it_does_where_the_tag_of_its_value_was() {
+    let model = Offer::Builtin(Own { which: Builtin::Model, name: "model", now: Some("claude-opus-4.5 \u{b7} Extra high".to_string()) });
+    assert_eq!(model.badge_shown(false), Some("claude-opus-4.5 \u{b7} Extra high"), "where it stands is the tag of the row while the row is not picked");
+    assert_eq!(model.badge_shown(true), None, "and the sentence has the room of the tag on the picked row");
+    assert!(!model.note_shown(true).is_empty(), "which is the sentence that the picked row says");
+    // What is not a command of the window's own keeps the tag it has, picked or not.
+    let tidy = skill("Put the folder in order");
+    assert_eq!((tidy.badge_shown(false), tidy.badge_shown(true)), (Some("Claude"), Some("Claude")));
+    let current = Offer::Pick(Pick { id: "model".to_string(), value: "m1".to_string(), title: "M1".to_string(), note: String::new(), current: true, what: "Model" });
+    assert_eq!(current.badge_shown(true), current.badge(), "the value that is on says so whether it is picked or not");
+}

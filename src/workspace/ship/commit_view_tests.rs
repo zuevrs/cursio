@@ -5,7 +5,7 @@ use super::*;
 const OID: &str = "0123456789abcdef0123456789abcdef01234567";
 
 fn branch(name: &str, remote: bool, current: bool) -> gitops::BranchRef {
-    gitops::BranchRef { name: name.into(), current, remote, upstream: None, ahead: 0, behind: 0, oid: "a".into(), subject: String::new(), time: 0 }
+    gitops::BranchRef { name: name.into(), current, remote, upstream: None, ahead: 0, behind: 0, oid: "a".into(), subject: String::new(), time: 0, past_remote: None }
 }
 
 #[test]

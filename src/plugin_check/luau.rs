@@ -149,7 +149,8 @@ pub(super) fn run(manifest: &PluginManifest, dir: &Path, ask: Option<&Ask>, repo
             let printed = vm.log();
             report.printed = printed.iter().take(PRINTED_LINES).map(|line| say(line)).collect();
             if printed.len() > PRINTED_LINES {
-                report.printed.push(format!("and {} more lines", printed.len() - PRINTED_LINES));
+                let more = printed.len() - PRINTED_LINES;
+                report.printed.push(format!("and {more} more line{}", if more == 1 { "" } else { "s" }));
             }
             true
         }

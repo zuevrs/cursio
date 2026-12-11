@@ -885,8 +885,10 @@ pub fn url_snapshot(url: &str, body: &[u8]) -> Result<Snapshot, String> {
     if page.text.is_empty() && page.title.is_empty() && page.description.is_empty() {
         return Err(tr!("the page has no words in it (it may be one that its scripts make)").to_string());
     }
-    let mut text: String = page.text.chars().take(MOST_PAGE_TEXT).collect();
-    if page.text.chars().count() > MOST_PAGE_TEXT {
+    // Cut between whole clusters, so that a flag or a family of emoji at the cut is kept whole or left out.
+    let kept = crate::graphemes::head(&page.text, MOST_PAGE_TEXT);
+    let mut text = kept.to_string();
+    if kept.len() < page.text.len() {
         text.push_str("\n\n... the page goes on: it was cut here");
     }
     let name = if page.title.is_empty() { host_of(url).to_string() } else { page.title.clone() };

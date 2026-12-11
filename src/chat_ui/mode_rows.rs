@@ -72,8 +72,9 @@ pub(super) fn note_most(menu_max: f32, room: Option<f32>) -> f32 {
 /// it the agent's own words for it on ONE line, cut with an ellipsis where they are longer (`card_kit::Row::note_lines`: the rule of the menus of the reference, a description that is
 /// never a second line of the row nor hangs under the picture). `most` is the widest the row may be, which the menu takes from its longest note. The parts are named `chat-menu-{stem}`
 /// `-dot` (the lead), `-title` and `-note`. Every menu of this kind builds its rows with this, and `row_height` counts them.
-pub(super) fn menu_row(lead: Lead, title: SharedString, note: SharedString, stem: &str, most: f32) -> card_kit::Row {
-    card_kit::Row::new(lead, title).note(note).note_lines(1).note_max(most).parts(stem).lead_part("dot")
+pub(super) fn menu_row(window: &Window, lead: Lead, title: SharedString, note: SharedString, stem: &str, most: f32) -> card_kit::Row {
+    // The note that is longer than its room ends at a word (`note_at_a_word`), not in the middle of one: `window` measures it.
+    card_kit::Row::new(lead, title).note(note).note_lines(1).note_max(most).note_at_a_word(window).parts(stem).lead_part("dot")
 }
 
 /// How tall a row of `menu_row` is, said from its note before the menu opens (`newroom::menus`): the room round the name's line, and a second line where there is a note, which is one
@@ -91,9 +92,9 @@ pub(super) fn mode_row_element(id: &str, row: &chat_options::ModeRow, look: Mode
     let kind = kind_of(look, id, &row.value).unwrap_or(ModeKind::Other);
     let value = row.value.clone();
     let (title, note) = (SharedString::from(row.title.clone()), SharedString::from(row.note.clone()));
-    move |_, _| {
+    move |window, _| {
         let theme = live.get();
-        let body = menu_row(lead_of(kind, &value, &title, theme), title.clone(), note.clone(), &stem, note_most(MODE_MENU_MAX, room)).build(&theme);
+        let body = menu_row(window, lead_of(kind, &value, &title, theme), title.clone(), note.clone(), &stem, note_most(MODE_MENU_MAX, room)).build(&theme);
         named(body, {
             let key = key.clone();
             move || key.clone()
@@ -114,9 +115,9 @@ pub(super) fn value_row_element(id: &str, value: &str, title: &str, note: Option
     let stem = format!("chat-menu-{}-{}", id, crate::probe::slug(value, || "value".to_string()));
     let kind = look.other_kind(id, value).unwrap_or(ModeKind::Other);
     let (value, title, note) = (value.to_string(), SharedString::from(title.to_string()), note.map(SharedString::from));
-    move |_, _| {
+    move |window, _| {
         let theme = live.get();
-        let row = menu_row(lead_of(kind, &value, &title, theme), title.clone(), note.clone().unwrap_or_default(), &stem, note_most(OTHER_MENU_MAX, room));
+        let row = menu_row(window, lead_of(kind, &value, &title, theme), title.clone(), note.clone().unwrap_or_default(), &stem, note_most(OTHER_MENU_MAX, room));
         named(row.build(&theme), {
             let key = key.clone();
             move || key.clone()

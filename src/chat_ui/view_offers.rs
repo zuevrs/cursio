@@ -1038,7 +1038,7 @@ impl ChatView {
                     .child(name_box)
                     // Whose a skill is: Claude, Cursor, Codex, omp or the project's: a small word, as the folder of a file is, and no pill of its own. A command of the agent's own screen says what
                     // choosing it does on the chosen row only: the heading of its group says the rest, and six rows that say it each would be a column of the same words.
-                    .children(offer.badge().filter(|_| chosen || !matches!(offer, Offer::TerminalOnly(_))).map(|badge| div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(badge.to_string()))))
+                    .children(offer.badge_shown(chosen).filter(|_| chosen || !matches!(offer, Offer::TerminalOnly(_))).map(|badge| div().flex_none().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(badge.to_string()))))
                     .children(tail)
                     .when(!thread, |this| {
                         this.child(div().flex_1().min_w_0().truncate().text_size(px(META)).text_color(dim(theme)).child(SharedString::from(note)))

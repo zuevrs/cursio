@@ -2024,8 +2024,9 @@ pub fn base_tip(root: &Path, base: &str) -> Option<Oid> {
     if !branch_name(base) {
         return None;
     }
-    // Each is given whole, so that a tag of the same name is never read for the branch (`base_ref`).
-    [format!("refs/remotes/origin/{base}"), format!("refs/heads/{base}")].into_iter().find_map(|full| {
+    // Each is given whole, so that a tag of the same name is never read for the branch (`base_ref`). The remote is the project's own, whatever it is called (`primary_remote`).
+    let remote = primary_remote(root).unwrap_or_else(|| "origin".to_string());
+    [format!("refs/remotes/{remote}/{base}"), format!("refs/heads/{base}")].into_iter().find_map(|full| {
         let ran = git(root, &["rev-parse", "--verify", "--quiet", &format!("{full}^{{commit}}")], QUICK, true, None).ok().filter(Ran::ok)?;
         Some(ran.out().trim().to_string()).filter(|oid| graph::is_oid(oid))
     })
@@ -2126,12 +2127,28 @@ fn remote_of(root: &Path, branch: &str) -> Result<String, Error> {
         return Ok(remote);
     }
     let ran = git_ok(root, &["remote"], QUICK, true, None)?;
-    let remotes: Vec<String> = ran.out().lines().map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect();
-    match remotes.as_slice() {
-        [only] => Ok(only.clone()),
-        _ if remotes.iter().any(|remote| remote == "origin") => Ok("origin".to_string()),
-        _ => Err(Error::NoRemote),
+    pick_remote(&remote_names(&ran.out())).ok_or(Error::NoRemote)
+}
+
+/// The names of the remotes, as `git remote` lists them.
+fn remote_names(said: &str) -> Vec<String> {
+    said.lines().map(|line| line.trim().to_string()).filter(|line| !line.is_empty()).collect()
+}
+
+/// The one of these remotes that stands for the project's own when nothing names one: the only one there is, else `origin`; none where there are several and none is `origin`, or none at all.
+fn pick_remote(remotes: &[String]) -> Option<String> {
+    match remotes {
+        [only] => Some(only.clone()),
+        _ if remotes.iter().any(|remote| remote == "origin") => Some("origin".to_string()),
+        _ => None,
     }
+}
+
+/// The remote that stands for the project's own, whatever it is called: the one a project has when it has one (a clone of a fork whose remote is `upstream` or `github`), else `origin`. What the
+/// project's default branch is and what its branches are counted against is read from this one (`remote_of` ends the same way).
+pub(crate) fn primary_remote(root: &Path) -> Option<String> {
+    let ran = git_ok(root, &["remote"], QUICK, true, None).ok()?;
+    pick_remote(&remote_names(&ran.out()))
 }
 
 /// The words of a push. The remote's name is the project's own config's (`branch.NAME.remote`), and a name that begins with a
@@ -2242,13 +2259,30 @@ pub struct BranchRef {
     pub oid: Oid,
     pub subject: String,
     pub time: i64,
+    /// For a remote's, the name past the remote's own, cut by the names that `git remote` lists (`main` for `team/origin/main`, whose remote is called `team/origin`). None where the remotes were not asked
+    /// (`parse_branches` alone), and in what a server from before this field sent: `switch_name` then cuts at the first slash, which is right for a remote whose name has none.
+    #[serde(default)]
+    pub past_remote: Option<String>,
 }
 
 impl BranchRef {
     /// What `switch` is told to go to this branch: its own name, and for a remote's, the name past the remote's.
     pub fn switch_name(&self) -> &str {
-        if self.remote { self.name.split_once('/').map_or(&self.name, |(_, name)| name) } else { &self.name }
+        if !self.remote {
+            return &self.name;
+        }
+        self.past_remote.as_deref().unwrap_or_else(|| self.name.split_once('/').map_or(&self.name, |(_, name)| name))
     }
+}
+
+/// What a remote's branch is called past the remote's own name, where the name is one of `remotes` and a slash is after it: the longest of them wins, since a remote may have a slash in its name
+/// (`team/origin`) and another be a part of it (`team`).
+fn past_remote(name: &str, remotes: &[String]) -> Option<String> {
+    remotes
+        .iter()
+        .filter(|remote| name.strip_prefix(remote.as_str()).is_some_and(|rest| rest.starts_with('/')))
+        .max_by_key(|remote| remote.len())
+        .map(|remote| name[remote.len() + 1..].to_string())
 }
 
 /// How far a branch is from what it follows, as git's `%(upstream:track)` says it: `ahead 2, behind 1`.
@@ -2296,16 +2330,27 @@ pub fn parse_branches(said: &str) -> Vec<BranchRef> {
             oid: oid.to_string(),
             subject: subject.to_string(),
             time: time.parse().unwrap_or(0),
+            past_remote: None,
         });
     }
     found
 }
 
-/// The branches of the project, the newest first, and then those that remotes have.
+/// The branches of the project, the newest first, and then those that remotes have. A remote's are cut by the names of the remotes that `git remote` lists, so that a remote with a slash in its name
+/// (`team/origin`) is told from the branch `origin/main` of one called `team` (`past_remote`), and the `HEAD` of such a remote is no branch.
 pub fn branches(root: &Path) -> Result<Vec<BranchRef>, Error> {
     let format = "--format=%(HEAD)%1f%(refname)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track,nobracket)%1f%(objectname)%1f%(committerdate:unix)%1f%(contents:subject)%1e";
     let ran = git_ok(root, &["for-each-ref", "--sort=-committerdate", format, "refs/heads", "refs/remotes"], QUICK, true, None)?;
     let mut found = parse_branches(&ran.out());
+    if found.iter().any(|branch| branch.remote) {
+        // A failed ask leaves each name to be cut at its first slash, as it was.
+        let remotes = git_ok(root, &["remote"], QUICK, true, None).map(|ran| remote_names(&ran.out())).unwrap_or_default();
+        for branch in found.iter_mut().filter(|branch| branch.remote) {
+            branch.past_remote = past_remote(&branch.name, &remotes);
+        }
+        // The `HEAD` of a remote whose name has a slash is told by its short name, which is the remote's own name (`team/origin`) or the branch `HEAD` past it: a branch has a name past the remote's.
+        found.retain(|branch| !(branch.remote && (branch.past_remote.as_deref() == Some("HEAD") || remotes.contains(&branch.name))));
+    }
     // Stable: those of the project first, each in the order of its dates.
     found.sort_by_key(|branch| branch.remote);
     Ok(found)

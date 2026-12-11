@@ -83,6 +83,8 @@ const WINDOW: &[&str] = &[
     "highlight", "host_gui", "hud", "import_ui", "jump_button",
     // What a view does with the keyboard when it is let go while one of its fields has it: it asks the window's own focus state (`gpui_kit`), and is built only with a window.
     "keyboard_let_go",
+    // What the window does with a key that is held down: it reads the window's own key events (`gpui_kit`), and is built only with a window.
+    "key_repeat",
     "keymap", "keys", "launch_reveal", "lines", "links",
     "list_memory", "logging", "luau_window", "mac_install", "machines", "macos", "mark", "model_line", "mouse",
     "notices", "notify", "open_paths", "os_identity", "os_recycle", "os_sound", "os_taskbar", "palette", "panel",

@@ -302,10 +302,10 @@ fn level_element(option: &str, row: &LevelRow, room: Option<f32>, live: LiveThem
     let key = format!("chat-setting-{option}-{slug}");
     let stem = format!("chat-menu-{option}-{slug}");
     let level = row.level;
-    move |_, _| {
+    move |window, _| {
         let theme = live.get();
         let ink = if level == Level::Full { theme.warn } else { theme.text_dim };
-        let body = mode_rows::menu_row(Lead::Glyph(level.picture(), ink), level.word().into(), level.allows().into(), &stem, mode_rows::note_most(MENU_MAX, room)).build(&theme);
+        let body = mode_rows::menu_row(window, Lead::Glyph(level.picture(), ink), level.word().into(), level.allows().into(), &stem, mode_rows::note_most(MENU_MAX, room)).build(&theme);
         named(body, {
             let key = key.clone();
             move || key.clone()
@@ -320,10 +320,10 @@ fn plan_element(switch: &PlanSwitch, room: Option<f32>, live: LiveTheme) -> impl
     let key = format!("chat-setting-{}-{slug}", switch.option);
     let stem = format!("chat-menu-{}-{slug}", switch.option);
     let on = switch.on;
-    move |_, _| {
+    move |window, _| {
         let theme = live.get();
         let track = named(switch_look(on, theme), || "chat-access-plan-track".to_string());
-        let body = mode_rows::menu_row(Lead::Glyph(assets::LIST, theme.text_dim), tr!("Plan").into(), tr!(PLAN_WORDS).into(), &stem, mode_rows::note_most(MENU_MAX, room) - SWITCH_W - S2).tail(track).build(&theme);
+        let body = mode_rows::menu_row(window, Lead::Glyph(assets::LIST, theme.text_dim), tr!("Plan").into(), tr!(PLAN_WORDS).into(), &stem, mode_rows::note_most(MENU_MAX, room) - SWITCH_W - S2).tail(track).build(&theme);
         named(body, {
             let key = key.clone();
             move || key.clone()

@@ -502,7 +502,7 @@ impl Imported {
             ));
         }
         if let Some(lines_kept) = self.scrollback {
-            lines.push(("Scrollback", format!("{} lines", grouped(lines_kept))));
+            lines.push(("Scrollback", format!("{} line{}", grouped(lines_kept), if lines_kept == 1 { "" } else { "s" })));
         }
         if let Some(key) = self.option_key {
             lines.push((

@@ -21,6 +21,15 @@ fn a_patch_is_clipped_at_the_end_of_a_line_before_so_many_bytes_whatever_it_is_w
 }
 
 #[test]
+fn the_text_of_a_page_is_cut_between_whole_clusters_and_says_it_was_cut() {
+    hostile::each_cluster_at_the_cut(MOST_PAGE_TEXT, " and the rest of the page", |what, line, kept| {
+        let text = url_snapshot("https://example.com/notes.txt", line.as_bytes()).unwrap().text;
+        let end: String = text.chars().rev().take(80).collect::<Vec<_>>().into_iter().rev().collect();
+        assert!(text.ends_with(&format!("\n{kept}\n\n... the page goes on: it was cut here\n")), "{what}: ends {end:?}");
+    });
+}
+
+#[test]
 fn a_page_with_words_in_any_script_is_its_text_and_never_a_panic() {
     let page = "<html><head><title>Title</title><meta name=\"description\" content=\"About it\"></head><body><h1>Heading</h1><p>One &amp; two &#1087; <a href=\"/x?a=b\">link</a></p><ul><li>item</li></ul><script>var a = '<b>';</script><!-- note --></body></html>";
     hostile::each_splice(page, |html| {

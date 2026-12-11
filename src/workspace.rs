@@ -1975,6 +1975,9 @@ mod palette_pages_tests;
 // The palette lists `Close other tabs` and `Close tabs to the right` only where a press would close a tab, as the menu of a tab does.
 #[cfg(all(test, feature = "offscreen"))]
 mod palette_close_tabs_tests;
+// A key that is held down is sent again and again: a held Escape, Backspace and key of the palette do what one press does and no more (`key_repeat.rs`).
+#[cfg(test)]
+mod held_keys_tests;
 // Whether a tab is asleep, asked once for every list that shows tabs (b5420).
 mod tab_rest;
 // `Move floating pane to the next corner`: one corner clockwise for the float that has the keyboard, a swap with the float that stood there.
@@ -3957,6 +3960,10 @@ impl Render for Workspace {
             .on_mouse_down(MouseButton::Navigate(gpui_kit::NavigationDirection::Forward), cx.listener(|this, _: &gpui_kit::MouseDownEvent, window, cx| this.nav_go(true, window, cx)))
             // Every press of a mouse button in the window is heard by a child that draws nothing: the update that goes by itself waits until the person has left the keys and the mouse alone for a few minutes (`update_window::hear_the_clicks`).
             .child(update_window::hear_the_clicks())
+            // The first listener of the window, for the keys that are held down and let go of: a held Escape goes no further than here, and the table that tells a held key from a second press is kept
+            // (`key_repeat.rs`). It is called also when an interceptor has taken the press.
+            .capture_key_down(|event, window, cx| crate::key_repeat::heard(event, window, cx))
+            .capture_key_up(|event, window, _| crate::key_repeat::released(window, &event.keystroke))
             // A key typed while a float is over the pane that has the keyboard: the float turns see-through over where the person types.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 this.float_key(cx);

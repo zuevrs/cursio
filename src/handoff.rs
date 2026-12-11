@@ -465,7 +465,7 @@ fn fit(limit: usize, render: impl Fn(&Level) -> String) -> String {
     let head = crate::graphemes::head(&text, room);
     let mut text = format!("{head}{mark}");
     if text.chars().count() > limit {
-        text = text.chars().take(limit).collect();
+        text = crate::graphemes::head(&text, limit).to_string();
     }
     text
 }
@@ -1550,6 +1550,20 @@ mod tests {
         assert!(text.contains("9996. message number 9996"), "{text}");
         assert!(text.contains("10000. message number 10000"), "the messages keep their own numbers: {text}");
         assert!(text.contains("## Left out to fit") && text.contains("9994 of the person's 10000 messages"), "{text}");
+    }
+
+    #[test]
+    fn a_brief_that_is_cut_to_its_limit_is_cut_between_whole_clusters() {
+        let limit = 200;
+        let mark = format!("\n\n[cut: the rest of the brief did not fit in {limit} characters]");
+        let room = limit - mark.chars().count();
+        crate::testkit::hostile::each_cluster_at_the_cut(room, " and the rest of it", |what, line, kept| {
+            // The text is more than the limit at every level, so the head of the least is what is left.
+            let text = fit(limit, |_| format!("{line}{}", "y".repeat(limit)));
+            assert_eq!(text, format!("{kept}{mark}"), "{what}");
+        });
+        // A limit that holds not even the mark cuts the mark itself, and the count is still the limit's.
+        assert_eq!(fit(20, |_| "z".repeat(500)).chars().count(), 20);
     }
 
     #[test]

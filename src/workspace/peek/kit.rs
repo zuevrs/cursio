@@ -57,8 +57,11 @@ pub(super) struct NoteFacts {
     /// Where it is, `line 5`; nothing where the line is not known.
     pub(super) place: String,
     pub(super) mood: Mood,
-    /// How it stands: `sent to Alpha · 16:02`, `edited, not sent`; nothing for a note that is new.
+    /// How it stands on the head line of the card: `sent · 16:02`, `edited, not sent`; nothing for a note that is new. It does not say to whom: the line is short, and a name that
+    /// the line cut in the middle (`sent to Clau…`) told less than none (the bar above says the review went).
     pub(super) state: String,
+    /// The same with the name of the agent it went to, `sent to Alpha · 16:02`, for the tip of the state; nothing where the state says it all.
+    pub(super) state_whole: String,
 }
 
 /// The hours and minutes of a moment where the person is (`16:02`), as a card says when a note went.
@@ -75,12 +78,14 @@ pub(super) fn note_facts(comment: &diff::Comment) -> NoteFacts {
         Some((number, true)) => tr_f!("old line {number}", number = number),
         None => String::new(),
     };
-    let (mood, state) = match &comment.sent {
-        diff::Sent::Not => (Mood::New, String::new()),
-        diff::Sent::To { who, at } => (Mood::Sent, tr_f!("sent to {who} · {time}", who = who, time = clock_of(*at))),
-        diff::Sent::Edited => (Mood::Edited, tr!("edited, not sent").to_string()),
+    let (mood, state, state_whole) = match &comment.sent {
+        diff::Sent::Not => (Mood::New, String::new(), String::new()),
+        diff::Sent::To { who, at } => {
+            (Mood::Sent, tr_f!("sent · {time}", time = clock_of(*at)), tr_f!("sent to {who} · {time}", who = who, time = clock_of(*at)))
+        }
+        diff::Sent::Edited => (Mood::Edited, tr!("edited, not sent").to_string(), String::new()),
     };
-    NoteFacts { words: comment.said.clone(), place, mood, state }
+    NoteFacts { words: comment.said.clone(), place, mood, state, state_whole }
 }
 
 /// A note that was put down, as a card under its line (b2081, N26): that it is yours and where, how it stands with the agent (a dot, and in
@@ -110,7 +115,14 @@ pub(super) fn note_row(
         .children(dot.map(|colour| widgets::dot(colour, 6.0)))
         .child(div().flex_none().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Your note")))
         .children((!facts.place.is_empty()).then(|| div().flex_none().text_color(theme.text_faint).child(SharedString::from(facts.place.clone()))))
-        .children((!facts.state.is_empty()).then(|| div().min_w_0().truncate().text_color(ink).child(SharedString::from(facts.state.clone()))))
+        .children((!facts.state.is_empty()).then(|| {
+            let state = div().id(("peek-comment-state", ix)).min_w_0().truncate().text_color(ink).child(SharedString::from(facts.state.clone()));
+            // The name of the agent that got the note is what the head line gave up for room: it is in the tip.
+            match facts.state_whole.is_empty() {
+                true => state,
+                false => state.tooltip(widgets::tip_of(facts.state_whole.clone(), None, theme)),
+            }
+        }))
         .child(div().flex_1())
         .child(probe::named(
             small_button(("peek-comment-edit", ix), tr!("Edit"), false, theme).tooltip(widgets::tip(tr!("Write the words over"), None, None, theme)).on_click(edit),

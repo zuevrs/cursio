@@ -99,7 +99,8 @@ impl Workspace {
         let carrier = cx.entity().downgrade();
         let mine = window.window_handle();
         subscriptions.push(cx.intercept_keystrokes(move |event, window, cx| {
-            if event.keystroke.key != "escape" {
+            // A held Escape puts away one thing, as one press does: the repeats of it are nobody's (`key_repeat.rs`).
+            if event.keystroke.key != "escape" || crate::key_repeat::repeats(window, &event.keystroke) {
                 return;
             }
             let carried = carrier

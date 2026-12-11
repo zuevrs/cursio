@@ -6133,6 +6133,9 @@ impl Render for SettingsView {
             // A press in the window takes the keyboard back from what it was in (a field, a list of pages), as a press inside the card of the sheet does: a click on a name or on the
             // ground is a click on the page, and the keys that follow are the page's. What it points at has taken its own press first.
             .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| window.focus(&this.focus, cx)))
+            // The first listener of the window, for the keys that are held down and let go of (`key_repeat.rs`).
+            .capture_key_down(|event, window, cx| crate::key_repeat::heard(event, window, cx))
+            .capture_key_up(|event, window, _| crate::key_repeat::released(window, &event.keystroke))
             // While a shortcut is recorded every key is for it, and no
             // action of the app takes the key before it is seen.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {

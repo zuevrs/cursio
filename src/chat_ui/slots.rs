@@ -341,6 +341,20 @@ pub(super) fn replanned_with_picture(plan: Plan, width: f32, items: &[Item], bar
     if second.chain.is_none() && second.rows.iter().any(|row| row.contains(&Slot::Where)) { (second, true) } else { (plan, false) }
 }
 
+/// A plan in which the place the Thread runs at, which had no room for its words and so was not drawn, is made again for its picture alone (`Entry::compact` of the place in
+/// `branch_chip::place_entry`, `picture` points wide). A place that is not drawn says nothing of where the Thread runs, and in a language whose words for the other chips are longer
+/// (Russian at 900 points with the Files panel open) the line lost it where the English one kept it. The picture stands only where it takes nothing else out of the row: the chain, the
+/// model and what is behind the overflow are what the plan had. The plan that is drawn, and whether it is the picture's.
+pub(super) fn replanned_with_place_picture(plan: Plan, width: f32, items: &[Item], bare: Option<f32>, picture: f32) -> (Plan, bool) {
+    let placed = |plan: &Plan| plan.rows.iter().any(|row| row.contains(&Slot::Place));
+    if placed(&plan) || !items.iter().any(|item| item.slot == Slot::Place) {
+        return (plan, false);
+    }
+    let again: Vec<Item> = items.iter().map(|item| if item.slot == Slot::Place { Item { slot: item.slot, width: picture } } else { *item }).collect();
+    let second = plan_with_bare(width, &again, bare);
+    if placed(&second) && second.behind == plan.behind && second.model == plan.model && second.bare == plan.bare && second.chain == plan.chain { (second, true) } else { (plan, false) }
+}
+
 /// How wide the one row of a plan is, the controls as wide as the plan makes them (the model cut or without its word, the chain cut) with the gaps between them.
 fn row_width(plan: &Plan, items: &[Item], bare: Option<f32>) -> f32 {
     let wide = |slot: Slot| items.iter().find(|item| item.slot == slot).map_or(0.0, |item| item.width);
@@ -845,6 +859,12 @@ impl Element for Bar {
             Some(picture) => replanned_with_picture(plan, width, &planned, bare, picture),
             None => (plan, false),
         };
+        // The place that has no room for its words and has for its picture says the picture alone (`replanned_with_place_picture`).
+        let place_picture = at(Slot::Place).and_then(|ix| self.entries[ix].compact.as_mut()).map(|picture| f32::from(picture.layout_as_root(natural, window, cx).width) / factor);
+        let (plan, picture_place) = match place_picture {
+            Some(picture) => replanned_with_place_picture(plan, width, &planned, bare, picture),
+            None => (plan, false),
+        };
         *self.behind.borrow_mut() = plan.behind.clone();
         self.remember(Measured { width, items: items.clone(), bare, short, chain: plan.rows.iter().any(|row| row.contains(&Slot::Where)) }, window);
         // The chip of the model that says less where the words of the field need the room, or more of its name where the row has room for it (`one_row`, `stacked_forms`).
@@ -884,6 +904,14 @@ impl Element for Bar {
         // The chain that has its picture alone, where the plan was made for the picture, is drawn as the picture.
         if picture_chain
             && let Some(ix) = at(Slot::Where)
+            && let Some(picture) = self.entries[ix].compact.take()
+        {
+            self.entries[ix].element = picture;
+            sizes[ix] = self.entries[ix].element.layout_as_root(natural, window, cx);
+        }
+        // The place that has its picture alone, where the plan was made for the picture, is drawn as the picture.
+        if picture_place
+            && let Some(ix) = at(Slot::Place)
             && let Some(picture) = self.entries[ix].compact.take()
         {
             self.entries[ix].element = picture;

@@ -3322,7 +3322,7 @@ mod tests {
     }
 
     fn remote_branch(name: &str) -> gitops::BranchRef {
-        gitops::BranchRef { name: name.into(), current: false, remote: true, upstream: None, ahead: 0, behind: 0, oid: "a".into(), subject: String::new(), time: 0 }
+        gitops::BranchRef { name: name.into(), current: false, remote: true, upstream: None, ahead: 0, behind: 0, oid: "a".into(), subject: String::new(), time: 0, past_remote: None }
     }
 
     #[test]
