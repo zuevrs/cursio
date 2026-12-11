@@ -581,6 +581,54 @@ impl ChatView {
         let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
     }
 
+    /// What the field tells of a change, and what is read again where the library told nobody (`composer_settle`, `composer_let_go`): the field is empty or not, the draft is to be
+    /// kept and the menu of what is written (`/`, `@`) follows the word at the caret.
+    pub(super) fn composer_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A letter typed is the last step now: Undo takes it back, and not the chip that was taken off before it.
+        self.detached = None;
+        let empty = self.composer.read(cx).value().trim().is_empty();
+        if empty != self.empty {
+            // A first letter put away what the agent predicted (it is not shown again for the same prediction, though the field is emptied again), and the field says
+            // its ordinary words (`address`).
+            self.suggestion_typed_over(cx);
+            self.empty = empty;
+            self.address(window, cx);
+            cx.notify();
+        }
+        self.draft_edited = true;
+        // The Backspace that empties the field and the repeat of that same held key are one thing and not two (`take_back_chip`).
+        self.last_typed = Some(widgets::now());
+        self.draft_touch(cx);
+        self.offer(cx);
+    }
+
+    /// Whether the input method has letters marked in the field, as the field last told of a step (`composing`): every step of a composition draws the field again, and the end of one
+    /// that the system lets go of does not.
+    pub(super) fn composing_follows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.composing.set(self.composer.update(cx, |input, cx| input.marked_text_range(window, cx)).is_some());
+    }
+
+    /// A composition that the system let go of (`unmarkText`: a switch of input source, a click away) leaves its letters in the field and tells nobody, so that the field would be
+    /// called empty, the draft would not be kept and the menu would not see the word until the next letter: Escape stops the turn over an empty field, as it should not over letters.
+    /// They are read as the change they are before the key that comes after is dealt with, while the keyboard is in the field and no letters are marked any more.
+    pub(super) fn composer_settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.composing.get() || !self.focus.is_focused(window) {
+            return;
+        }
+        if self.composer.update(cx, |input, cx| input.marked_text_range(window, cx)).is_some() {
+            return;
+        }
+        self.composing.set(false);
+        self.composer_changed(window, cx);
+    }
+
+    /// The keyboard left the field in the middle of a composition: the letters stay in the field as they are, and are read as the change they are.
+    pub(super) fn composer_let_go(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.composing.replace(false) {
+            self.composer_changed(window, cx);
+        }
+    }
+
     pub(super) fn draft_touch(&mut self, cx: &mut Context<Self>) {
         if self.draft_task.is_some() {
             return;

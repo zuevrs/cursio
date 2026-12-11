@@ -1480,6 +1480,9 @@ pub struct ChatView {
     arrived: HashMap<usize, (u64, Instant)>,
     /// Whether there is nothing written yet.
     empty: bool,
+    /// Whether the input method had letters marked in the field when the field last told of a step: a composition that it lets go of tells nobody, so the field is read again when the next
+    /// key comes and when the keyboard leaves it (`composer_settle`). Shared with the listener of the keys, which asks no Thread anything while it is false.
+    composing: std::rc::Rc<std::cell::Cell<bool>>,
     /// Whether the ring was shown round the field (it has the keyboard, and the keyboard is what was used last: `field::ring_shown`), and
     /// how many times that changed: the ring fades from one state to the other, once for each change (see `widgets::eased`). The same
     /// for the send button, which is lit when there is something to send.
@@ -2164,6 +2167,7 @@ impl ChatView {
             .chat()
             .filter(|log| log.ready || !log.items.is_empty())
             .map(|log| log.items.len());
+        let composing = std::rc::Rc::new(std::cell::Cell::new(false));
         let subscriptions = vec![
             ask_typing,
             cx.subscribe(&states, |_, _, way: &Way, cx| {
@@ -2191,25 +2195,13 @@ impl ChatView {
                 }
                 InputEvent::Change => {
                     crate::diary::edit_reached();
-                    // A letter typed is the last step now: Undo takes it back, and not the chip that was taken off before it.
-                    this.detached = None;
-                    let empty = this.composer.read(cx).value().trim().is_empty();
-                    if empty != this.empty {
-                        // A first letter put away what the agent predicted (it is not shown again for the same prediction, though the field is emptied again), and the field says
-                        // its ordinary words (`address`).
-                        this.suggestion_typed_over(cx);
-                        this.empty = empty;
-                        this.address(window, cx);
-                        cx.notify();
-                    }
-                    this.draft_edited = true;
-                    // The Backspace that empties the field and the repeat of that same held key are one thing and not two (`take_back_chip`).
-                    this.last_typed = Some(widgets::now());
-                    this.draft_touch(cx);
-                    this.offer(cx);
+                    this.composer_changed(window, cx);
                 }
                 InputEvent::Focus => cx.emit(ChatEvent::Focused),
-                InputEvent::Blur => this.draft_save_now(cx),
+                InputEvent::Blur => {
+                    this.composer_let_go(window, cx);
+                    this.draft_save_now(cx)
+                }
                 _ => {}
             }),
             // What the program tells, and what the pane does, change what is shown.
@@ -2252,7 +2244,19 @@ impl ChatView {
                 })
             },
             // The words that are selected in the field, and whether the keyboard is in it, are what the bar over them follows (`view_format.rs`).
-            cx.observe_in(&composer, window, |this, _, window, cx| this.format_follows(window, cx)),
+            cx.observe_in(&composer, window, |this, _, window, cx| {
+                this.format_follows(window, cx);
+                this.composing_follows(window, cx);
+            }),
+            // A composition that the system lets go of tells nobody (`unmarkText`): its letters are read as the change they are before the key that comes after is dealt with (`composer_settle`).
+            {
+                let (this, composing) = (cx.weak_entity(), composing.clone());
+                cx.intercept_keystrokes(move |_, window, cx| {
+                    if composing.get() {
+                        this.update(cx, |view, cx| view.composer_settle(window, cx)).ok();
+                    }
+                })
+            },
             // A window that is covered or minimised is paced for nobody: the answer that is being written lets go of its pace (`reveal`).
             {
                 let this = cx.weak_entity();
@@ -2302,6 +2306,7 @@ impl ChatView {
             started_source: None,
             arrived: HashMap::new(),
             empty: true,
+            composing,
             ring: (false, 0),
             morph: Morph::default(),
             says: String::new(),

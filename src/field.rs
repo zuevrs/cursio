@@ -7,12 +7,14 @@
 
 use crate::whole_letters::WholeLetters as _;
 use crate::theme::Theme;
+use std::cell::Cell;
+use std::rc::Rc;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
-    AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window, div, };
+    AppContext as _, Context, Entity, EntityInputHandler as _, EventEmitter, FocusHandle, Focusable as _,
+    InteractiveElement, IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Window, div, };
 
 pub enum FieldEvent {
     /// The text is different.
@@ -35,9 +37,13 @@ pub struct Field {
     font_size: f32,
     /// The rest of the word that is being typed, drawn dimmed after the caret while the caret stands at the end of the text (`set_ghost`); Right takes it (`take_ghost`).
     ghost: Option<SharedString>,
+    /// Whether letters were marked in the line when it last told of a step. Shared with the listener of the keys (`_keys`), which asks the line nothing while it is false.
+    composing: Rc<Cell<bool>>,
     _changes: Subscription,
     /// The line is drawn again when the caret moves, so that the dimmed rest goes where the caret is anywhere but at the end of the text.
     _caret: Subscription,
+    /// The keys are heard before they are dealt with, so that letters that an input method let go of with no change told are read first (`settle`).
+    _keys: Subscription,
 }
 
 impl Field {
@@ -72,7 +78,25 @@ impl Field {
                 this.changed(cx);
             }
         });
-        let caret = cx.observe(&input, |_, _, cx| cx.notify());
+        // Whether letters were marked in the line when it last told of a step: every step of a composition draws the line again, and the end of one that the system lets go of does not.
+        let composing = Rc::new(Cell::new(false));
+        let caret = {
+            let composing = composing.clone();
+            cx.observe_in(&input, window, move |_, input, window, cx| {
+                composing.set(input.update(cx, |input, cx| input.marked_text_range(window, cx)).is_some());
+                cx.notify();
+            })
+        };
+        // A composition that the system lets go of (a switch of input source, a click away) tells nobody either: the line is read again when the next key comes (`settle`). Nothing is asked of
+        // the line by a key while no composition was seen in it.
+        let keys = {
+            let (this, composing) = (cx.weak_entity(), composing.clone());
+            cx.intercept_keystrokes(move |_, window, cx| {
+                if composing.get() {
+                    this.update(cx, |field, cx| field.settle(window, cx)).ok();
+                }
+            })
+        };
         // A line that is let go while it has the keyboard is not left in the window as the place of it (`keyboard_let_go`): every line of text of the window is covered here.
         crate::keyboard_let_go::forget_when_let_go(window, cx, |field: &Field, window, _| field.focus.is_focused(window));
         Field {
@@ -82,8 +106,10 @@ impl Field {
             theme,
             font_size,
             ghost: None,
+            composing,
             _changes: changes,
             _caret: caret,
+            _keys: keys,
         }
     }
 
@@ -99,6 +125,24 @@ impl Field {
             cx.emit(FieldEvent::Changed);
         }
         cx.notify();
+    }
+
+    /// A composition that the system let go of (`unmarkText`: a switch of input source, a click away) leaves its letters in the line as the text they are, and the library tells nobody.
+    /// The line is read again when a key comes after, before the key is dealt with, so that whoever holds the line has the letters when the key asks for them. Not while a composition goes
+    /// on: its letters are not what the line says before a word is picked.
+    fn settle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.focus.is_focused(window) || self.marked(window, cx) {
+            return;
+        }
+        self.composing.set(false);
+        if self.input.read(cx).value().as_ref() != self.text {
+            self.changed(cx);
+        }
+    }
+
+    /// Whether the input method has letters marked in the line: they are in it, and are not yet what it says.
+    fn marked(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.input.update(cx, |input, cx| input.marked_text_range(window, cx)).is_some()
     }
 
     /// What the field says while it is empty.
@@ -166,9 +210,16 @@ impl Field {
         }
     }
 
-    /// The offered rest of the word is typed, as if it had been by hand: the change is told as any is. True when there was one to take (the caret at the end of the text, nothing selected).
+    /// The rest of the word that is offered, where it is drawn and where it can be taken: with the caret at the end of the text, and while no letters are marked. Marked letters are in the
+    /// line and not yet in its text, which the rest is drawn after, so it would lie over them.
+    fn ghost_now(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<SharedString> {
+        let tail = self.ghost.clone().filter(|_| self.caret_at_end(cx))?;
+        (!self.marked(window, cx)).then_some(tail)
+    }
+
+    /// The offered rest of the word is typed, as if it had been by hand: the change is told as any is. True when there was one to take (the caret at the end of the text, nothing selected, no letters marked).
     pub fn take_ghost(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let Some(tail) = self.ghost.clone().filter(|_| self.caret_at_end(cx)) else {
+        let Some(tail) = self.ghost_now(window, cx) else {
             return false;
         };
         self.ghost = None;
@@ -198,10 +249,10 @@ fn clean(text: &str) -> String {
 }
 
 impl Render for Field {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let size = px(self.font_size);
-        let ghost = self.ghost.clone().filter(|_| self.caret_at_end(cx));
+        let ghost = self.ghost_now(window, cx);
         div()
             .relative()
             .flex()

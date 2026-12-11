@@ -132,6 +132,64 @@ fn a_line_that_loses_the_keyboard_in_the_middle_of_a_composition_tells_the_lette
     assert_eq!(told.borrow().last().map(String::as_str), Some("ab ni"), "the change was told: {:?}", told.borrow());
 }
 
+/// The system lets go of the composition: what was marked stays in the line as the letters it is, and the library tells nobody.
+fn let_go(cx: &mut TestAppContext, handle: AnyWindowHandle, line: &Entity<Field>) {
+    cx.update_window(handle, |_, window, cx| {
+        let input = line.read(cx).input.clone();
+        input.update(cx, |input, cx| input.unmark_text(window, cx));
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+fn a_composition_the_system_let_go_of_is_told_before_the_key_that_comes_after_is_dealt_with(cx: &mut TestAppContext) {
+    let (_guard, handle, line, told) = line_window(cx);
+    typed(cx, handle, &line, "ab ");
+    mark(cx, handle, &line, "ni");
+    let_go(cx, handle, &line);
+    assert_eq!(shown(cx, handle, &line), ("ab ni".to_string(), false), "the letters stay in the line and are no longer marked");
+    // A key that comes after, one that the line does not write with: whoever holds the line reads the letters when the key asks for them.
+    press_keys(cx, handle, "left");
+    assert_eq!(text_of(cx, &line), "ab ni", "the line says what is in it");
+    assert_eq!(*told.borrow(), ["ab ", "ab ni"], "and told the letters once, as the change they are");
+    press_keys(cx, handle, "right");
+    assert_eq!(told.borrow().len(), 2, "a line that has been read says nothing more of the next key: {:?}", told.borrow());
+}
+
+#[gpui_kit::test]
+fn letters_that_are_still_marked_are_not_told_by_a_key_that_comes(cx: &mut TestAppContext) {
+    let (_guard, handle, line, told) = line_window(cx);
+    typed(cx, handle, &line, "ab ");
+    mark(cx, handle, &line, "ni");
+    cx.update_window(handle, |_, window, cx| line.update(cx, |line, cx| line.settle(window, cx))).expect("the window is open");
+    assert_eq!(text_of(cx, &line), "ab ", "the letters of a composition are not the line's text before a word is picked");
+    assert_eq!(*told.borrow(), ["ab "], "and nothing was told of them: {:?}", told.borrow());
+}
+
+/// Where the rest of the word that is offered would be drawn now, in the line's own words.
+fn ghost_of(cx: &mut TestAppContext, handle: AnyWindowHandle, line: &Entity<Field>) -> Option<String> {
+    cx.update_window(handle, |_, window, cx| line.update(cx, |line, cx| line.ghost_now(window, cx)))
+        .expect("the window is open")
+        .map(|tail| tail.to_string())
+}
+
+#[gpui_kit::test]
+fn the_rest_of_a_word_that_is_offered_is_not_drawn_over_letters_that_are_marked(cx: &mut TestAppContext) {
+    let (_guard, handle, line, _told) = line_window(cx);
+    typed(cx, handle, &line, "ab");
+    cx.update_window(handle, |_, _, cx| line.update(cx, |line, cx| line.set_ghost(Some("cd".to_string()), cx))).expect("the window is open");
+    assert_eq!(ghost_of(cx, handle, &line), Some("cd".to_string()), "the rest stands after the caret while nothing is marked");
+    mark(cx, handle, &line, "ni");
+    assert_eq!(ghost_of(cx, handle, &line), None, "letters are marked: the rest would lie over them");
+    let taken = cx.update_window(handle, |_, window, cx| line.update(cx, |line, cx| line.take_ghost(window, cx))).expect("the window is open");
+    assert!(!taken, "and Right does not take what is not shown");
+    assert_eq!(shown(cx, handle, &line), ("abni".to_string(), true), "the line is as it was");
+    pick(cx, handle, &line, "\u{4f60}\u{597d}");
+    cx.update_window(handle, |_, _, cx| line.update(cx, |line, cx| line.set_ghost(Some("ef".to_string()), cx))).expect("the window is open");
+    assert_eq!(ghost_of(cx, handle, &line), Some("ef".to_string()), "a word that is picked ends the composition, and the rest that is offered next is drawn again");
+}
+
 #[gpui_kit::test]
 fn a_composition_takes_the_place_of_what_is_selected(cx: &mut TestAppContext) {
     let (_guard, handle, line, _told) = line_window(cx);
