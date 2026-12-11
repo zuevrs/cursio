@@ -15,7 +15,9 @@
 
 use super::SPEC;
 use crate::chat::Setting;
+use crate::vendors::draft_frame::DraftFrame;
 use crate::vendors::model_list::{ModelList, Parse};
+use crate::vendors::session_facts::ForkOnScreen;
 use crate::vendors::session_picks::{ModeFlag, SessionPicks};
 use crate::vendors::{VendorId, VendorSpec};
 use std::path::{Path, PathBuf};
@@ -74,6 +76,13 @@ pub struct Words {
     /// The command of its own program that its help names for listing the models and that Cursio never ran (`MenuNotes::list_command`): said by the tab only where no list is read, which is
     /// where this is set.
     pub list_command: Option<&'static str>,
+    /// How the program's own screen forks a session (`handoff::fork_route`): the unified program has `--fork-session` beside `--resume` in its help, the flag that Grok's card has held since 1.0.89, and
+    /// Cursor's own program has no word that anything read for it (`No`). Its handshake says it does not fork over ACP, so a Thread of either forks from a brief and this is the way of the
+    /// program's own screen and of the row of a session that is over.
+    pub fork: ForkOnScreen,
+    /// How the program's own screen draws the box that holds what is typed and not sent (`VendorSpec::draft_frame`). The unified program is Grok's own screen under either name, so Grok's frame reads it
+    /// (`?`: that frame was read on the real screens of Grok 1.0.89 only, and a capture of the 2.x screen is owed); Cursor's own draws `→ words` with no box at all, which no frame of a box can read.
+    pub draft_frame: Option<&'static DraftFrame>,
 }
 
 /// Cursor's own program. `--mode <plan|ask>` is in its help (the agent's own mode is the default), and `cursor-agent --list-models` lists the models and exits (its own `--help`); a session made over ACP
@@ -82,6 +91,8 @@ pub const LEGACY: Words = Words {
     mode: ModeFlag { flag: "--mode", words: &[("plan", "plan"), ("ask", "ask")], any_word: false },
     model_list: ModelList::Command { argv: &["--list-models"], parse: Parse::IdDashName },
     list_command: None,
+    fork: ForkOnScreen::No,
+    draft_frame: None,
 };
 
 /// The unified Grok CLI, from its `--help` of 2.0.9: no `--mode`, but `--permission-mode <default|acceptEdits|auto|dontAsk|bypassPermissions|plan>`, of which only `plan` is a mode of a Thread that
@@ -93,6 +104,8 @@ pub const UNIFIED: Words = Words {
         why: "its help (2.0.9) names a subcommand `models` and no `--list-models`, and what `models` prints was never read, so nothing reads it; the models are those that a Thread's `session/new` says",
     },
     list_command: Some("cursor-agent models"),
+    fork: ForkOnScreen::ResumeFlag(&["--resume", "{id}", "--fork-session"]),
+    draft_frame: Some(&crate::vendors::grok::DRAFT_FRAME),
 };
 
 /// The ways of the sign-in of the unified program whose page ends in a code to paste (the `grok.com` of Grok 1.0.89's real `initialize`, `acp/tests/grok_real_wire.rs`; the real one of 2.0.9 was
@@ -116,6 +129,23 @@ impl VendorSpec {
             return here().words().model_list;
         }
         self.model_list
+    }
+
+    /// How this agent's own screen forks a session: the card's, but where the card is Cursor Agent's and says Cursor's own (no word for it), that of the program on this computer (`here`).
+    pub fn fork_here(&self) -> ForkOnScreen {
+        if self.id == VendorId::Cursor && self.session.fork == LEGACY.fork {
+            return here().words().fork;
+        }
+        self.session.fork
+    }
+
+    /// How this agent's own screen draws the box of what is typed and not sent: the card's, but where the card is Cursor Agent's and has no frame (Cursor's own program draws none), that of the program on
+    /// this computer (`here`).
+    pub fn draft_frame_here(&self) -> Option<&'static DraftFrame> {
+        if self.id == VendorId::Cursor && self.draft_frame == LEGACY.draft_frame {
+            return here().words().draft_frame;
+        }
+        self.draft_frame
     }
 
     /// Whether `Sign in` of a Thread for the way `way` (an id from `initialize`) runs the card's own line at the terminal of the pane: the card's route (`sign_in_route`), and for Cursor Agent the ways
@@ -308,3 +338,7 @@ mod tests;
 #[cfg(test)]
 #[path = "kind_fold_tests.rs"]
 mod fold_tests;
+
+#[cfg(test)]
+#[path = "kind_fork_frame_tests.rs"]
+mod fork_frame_tests;

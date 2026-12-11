@@ -837,7 +837,7 @@ pub struct VendorSpec {
     /// its mark, the rows that are no words (rules, hint lines, a placeholder) and what says the screen is not at its box. The switch to the Thread reads
     /// the words out of the screen with it, and only where the whole frame is there; a diagnostic that asks where an agent's prompt is (`server_prompt`)
     /// finds the box by the same frames. None where nobody has written the frame: nothing is read from that agent's screen. Every card has one but Cursor
-    /// Agent's (the reason is beside its `None`) and dsh's (its screen is a profile that only exists where a person made it, and none was captured). Claude Code, Codex, omp and OpenCode were read on their real screens
+    /// Agent's (the reason is beside its `None`; the unified program that the name can be now is read by Grok's frame, `draft_frame_here`) and dsh's (its screen is a profile that only exists where a person made it, and none was captured). Claude Code, Codex, omp and OpenCode were read on their real screens
     /// of 2026-11-05, Droid, Grok, Gemini CLI, Devin, Antigravity, Hermes Agent and pi on those of 2026-12-04. A card is `ghost` where the screen's text cannot say
     /// which words are the person's (omp completes the word being typed in a dim colour, Hermes Agent shows an example sentence, pi has no mark), so it is read only
     /// with the cursor.
@@ -1349,8 +1349,9 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
-    /// Whether this agent asks its own questions in a way that the Thread shows (ACP's `elicitation/create`), so that Cursio's tool that asks the person is not given to it although its card says it
-    /// has none (`lacks_question_tool` is the fact of the line that the card was written for). `initialize` is what the agent answered to `initialize`. `false` is the default.
+    /// Whether this agent asks its own questions in a way that the Thread shows (ACP's `elicitation/create`, or a request of its own that the card reads), so that Cursio's tool that asks the person is not given
+    /// to it although its card says it has none (`lacks_question_tool` is the fact of the line that the card was written for). `initialize` is what the agent answered to `initialize`, or the card asks the
+    /// program that is on the computer where that answer does not tell the lines apart (Cursor Agent). `false` is the default.
     fn asks_by_itself(&self, _initialize: &serde_json::Value) -> bool {
         false
     }
@@ -1920,6 +1921,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// when its turn ends, as it always was.
     fn helper_over_by(&self, _title: &str, _input: Option<&serde_json::Value>) -> bool {
         false
+    }
+
+    /// The flags of the line that a Thread starts this agent with that a program of an earlier day does not know. A start that ends before the program is up, having printed in a parser's words that it does
+    /// not know one of them, is begun once more without that flag (`Engine::unknown_flag_of`), so a person who keeps an older program (an updater that is turned off keeps it) opens the Thread as before.
+    /// Only a flag that asks for nothing the Thread needs is named here: one that only keeps the Thread apart from something that the older program does not have. The default names none, and then a
+    /// program that does not know a word of the line ends the start, which the window says is too old.
+    fn flags_an_older_program_lacks(&self) -> &'static [&'static str] {
+        &[]
     }
 }
 

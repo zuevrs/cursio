@@ -145,12 +145,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     // address). The address is the one way in that leads back to the Thread, and the question tool is only there. This line and the one under it
     // are one change (`tools_door_tests`): if a real Cursor ever refuses the address in `session/new`, both go back to `Stdio` and `false` together.
     tools_door: super::ToolsDoor::Http,
-    // Four real turns of 2026-11-19 (in its default mode and in `plan`, with Cursio's tools off and on) asked it for a question with three ticks and a
-    // line of the person's own: in every mode it said that `AskQuestion` "isn't available in this session (not in the cursor toolset)" and asked in a
-    // paragraph of its reply, never with a card, and where Cursio's tools were on its model looked for Cursio's `ask_user_question` and the call was
+    // Cursor's own older program: four real turns of 2026-11-19 (in its default mode and in `plan`, with Cursio's tools off and on) asked it for a question
+    // with three ticks and a line of the person's own: in every mode it said that `AskQuestion` "isn't available in this session (not in the cursor toolset)"
+    // and asked in a paragraph of its reply, never with a card, and where Cursio's tools were on its model looked for Cursio's `ask_user_question` and the call was
     // "not found", because this card gave it none. So it has no question tool in ANY mode (`question_tool_in_one_mode` stays `None`: the words of
-    // Cursio's tool name no mode) and Cursio gives it its own, as for dsh and Codex. The path of its own `cursor/ask_question` (`handle_custom_rpc`
-    // below) is left as it was: a later Cursor that sends it still has its cards.
+    // Cursio's tool name no mode) and Cursio gives it its own, as for dsh and Codex. The unified program has its own (the real run of 2026-12-11), and the
+    // quirk `asks_by_itself` says so for the computer that has it, so that its model hears of ONE question tool: this flag is for the program that has none.
+    // The path of its own `cursor/ask_question` (`handle_custom_rpc` below) is the program's way of asking and has its cards.
     lacks_question_tool: true,
     install: &[super::first_hour::InstallWay { label: "curl", line: "curl https://cursor.com/install -fsS | bash", note: "" }],
     sign_in: "cursor-agent login",
@@ -169,6 +170,8 @@ pub const SPEC: VendorSpec = VendorSpec {
         // Cursor Agent's `--resume` takes the id of the chat, which is the session its ACP server lists.
         resume_words: &["cursor-agent", "--resume"],
         format: None,
+        // Cursor's own program has no word that forks on its screen. The unified one has `--fork-session` beside `--resume` (its help), which is `kind::UNIFIED`'s, and the route of a fork asks the
+        // kind that is on the computer (`VendorSpec::fork_here`), so this stays what the older program says.
         fork: super::session_facts::ForkOnScreen::No,
         native_source: Some(crate::library::NativeSource::Cursor),
         wire: "cursor",
@@ -184,8 +187,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     refuses_programs: false,
     client_terminal: false,
     outer_session_env: &[],
-    // No frame, on purpose: Cursor Agent 2026.11.05's mark `→` stands after a margin of two columns, the two rows under its box have no word to know them
-    // by, and its cursor is hidden and parked at the left of a row under the box (`real_screens_tests::CURSOR_WHY`, looked at on the captures of 2026-11-05).
+    // No frame, on purpose, for Cursor's own program: Cursor Agent 2026.11.05's mark `→` stands after a margin of two columns, the two rows under its box have no word to know them
+    // by, and its cursor is hidden and parked at the left of a row under the box (`real_screens_tests::CURSOR_WHY`, looked at on the captures of 2026-11-05). The unified program's screen is Grok's,
+    // and Grok's frame reads it (`kind::UNIFIED`): a place that reads the box asks the kind that is on the computer (`VendorSpec::draft_frame_here`), so this stays what the older program says.
     draft_frame: None,
     // Named by Cursor Agent's own `--help` (`-v, --version`). It prints the build as `2026.11.05-86047df`, which the check reads for the row.
     // Cursor's own program prints a build named by its day (`2026.12.02-5c6ebdc`); on a computer that Grok Build's updater has run on the name `cursor-agent` is the unified Grok CLI, one program with `agent` and
@@ -225,9 +229,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // asks the kind that is on the computer (`VendorSpec::model_list_here`).
     model_list: kind::LEGACY.model_list,
     // The commands of Cursor Agent's own screen, but `/ask`, which the window's own command answers first (it switches the ask mode, `chat_offer::ask_switch`), and `/btw`, which the
-    // window's own side answers first (`Builtin::Side`). It advertises `copy-request-id` and no other, so a Thread has none of these. `compact` is one of them though its screen has no
+    // window's own side answers first (`Builtin::Side`). Cursor's own program advertises `copy-request-id` and no other, so a Thread of it has none of these. `compact` is one of them though its screen has no
     // command of that name: it looks a typed name up by a command's id or by the other names the command answers to, and `summarize` answers to `compress` and `compact`, so
-    // `/compact` runs the summary there and is no words for its model (its Thread has nothing that compacts).
+    // `/compact` runs the summary there and is no words for its model (its Thread has nothing that compacts). The unified program lists `compact` and `context` among the 75 commands that it advertises, and a
+    // name that the agent says it has is the agent's (`Talk::has`), so on that program the entry is shadowed: `/compact` goes to it as words and the Thread says the compaction itself
+    // (`compaction_without_frames`). The entry stays for the older program, which says nothing of it.
     // The other names that these answer to on its screen (`boostedAlts` of its bundle: the registry finds a command by its id or by any of them, so `/whoami` and
     // `/compress` are commands there and, typed as words, went to the model: b2598) are listed after them, under `The aliases`.
     screen_only: &[
@@ -995,6 +1001,23 @@ impl VendorAcpQuirks for CursorQuirks {
         let ran = trimmed_word(Some(meta), "modelId").or(model.map(str::trim).filter(|chosen| !chosen.is_empty()))?;
         let size = windows.iter().find(|(id, _)| id.as_str() == ran).map(|(_, size)| *size)?;
         (used <= size).then(|| json!({"sessionUpdate": "usage_update", "used": used, "size": size}))
+    }
+
+    /// SEEN on the unified program (the real run of 2026-12-11, `--tools all`): its model has a question tool of its own, which the program puts to the person as a request that this card reads
+    /// (`handle_custom_rpc`: a card with its rows and a free line, and the answer reached the agent), and Cursio's own `ask_user_question` was offered beside it, so the model heard of two. Where the program on
+    /// this computer is the unified one (`kind::here`) the Thread is given none of ours (`thread_asker`, the briefing and the note of an agent that asks in words), as for OpenCode 2. Cursor's own older program
+    /// had none in any mode (`lacks_question_tool`) and is given ours as it was. Nothing of the answer to `initialize` tells the two apart that was recorded, so it is the kind that decides; while the kind
+    /// is not known yet (the first Thread on a computer) it is the older program, which is the way that works as it did.
+    fn asks_by_itself(&self, _initialize: &Value) -> bool {
+        kind::here().is_unified()
+    }
+
+    /// SEEN on the unified program (the real run of 2026-12-11, `/compact` sent as a prompt after a chain of 121 rows): the turn took 20 seconds and the program sent a `checkpoint` and no word, no status
+    /// and no figure of what it did, and the next prompt went on with the context as it was told. It lists the command among its 75 (`compact`), so the Thread tells it the words; the Thread puts the live
+    /// line for that time and says the end as one note, without an amount (the answer says none: its `totalTokens` reads 0). Cursor's own older program has no such command over its protocol, and its screen
+    /// takes the typed name (`screen_only`), so no prompt of the name reaches it.
+    fn compaction_without_frames(&self) -> Option<&'static str> {
+        Some("compact")
     }
 
     /// A Stop of one helper of the unified program: its own screen stops a helper with Ctrl+C, and the helper is a session of its own on the connection, so ACP's `session/cancel` for that session is the

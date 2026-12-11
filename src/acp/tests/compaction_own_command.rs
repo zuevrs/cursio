@@ -79,9 +79,33 @@ fn antigravity_compact_has_the_live_line_and_ends_with_one_note_though_it_says_n
     assert!(said_words(&told).is_empty(), "{told:?}");
 }
 
+/// The unified program, which Cursor Agent's card and Grok's both run (the real runs of 2026-12-11, `/compact` sent as a prompt: 20 seconds, then done, with a `checkpoint` of the files and no word, no status and no
+/// figure; the ring read 28292 and then 0, and the next prompt went on). The frames here follow that: none while it compacts. No real agent is run.
+#[test]
+fn the_unified_program_has_the_live_line_and_ends_with_one_note_though_it_says_only_a_checkpoint() {
+    for vendor in [VendorId::Cursor, VendorId::Grok] {
+        let mut talk = thread_up(vendor);
+        let told = types(&mut talk, "/compact");
+        assert_eq!(live_line(&told).as_deref(), Some(COMPACTING), "{vendor:?}: the line is put when the command is typed: {told:?}");
+        // 20 seconds with no frame, and the line is still the one that was put.
+        talk.later(Duration::from_secs(20));
+        talk.ev(Ev::Tick);
+        let still = talk.heard();
+        assert!(live_line(&still).is_none_or(|line| line == COMPACTING), "{vendor:?}: nothing took the line away: {still:?}");
+        assert!(said_words(&still).is_empty(), "{vendor:?}: nothing is said before the end: {still:?}");
+        let told = ends(&mut talk, "end_turn");
+        assert_eq!(notes(&told), ["Context compacted"], "{vendor:?}: the end is said though no word came, and with no amount, for the program says none: {told:?}");
+        assert!(said_words(&told).is_empty(), "{vendor:?}: {told:?}");
+        assert!(told.iter().any(|event| matches!(event, chat::Event::Done { .. })), "{vendor:?}: the turn ended: {told:?}");
+        // The next prompt goes on as any turn does: the line of the compaction is not carried over to it.
+        let told = types(&mut talk, "go on");
+        assert_ne!(live_line(&told).as_deref(), Some(COMPACTING), "{vendor:?}: {told:?}");
+    }
+}
+
 #[test]
 fn a_compaction_that_was_stopped_is_not_said_to_be_done() {
-    for (vendor, command) in [(VendorId::Hermes, "/compress"), (VendorId::Antigravity, "/compact")] {
+    for (vendor, command) in [(VendorId::Hermes, "/compress"), (VendorId::Antigravity, "/compact"), (VendorId::Cursor, "/compact"), (VendorId::Grok, "/compact")] {
         let mut talk = thread_up(vendor);
         types(&mut talk, command);
         let told = ends(&mut talk, "cancelled");
@@ -110,6 +134,9 @@ fn only_the_card_s_own_command_has_the_line_and_no_other_word_or_card() {
         (VendorId::Antigravity, "/compress"),
         (VendorId::Gemini, "/compress"),
         (VendorId::Gemini, "/compact"),
+        (VendorId::Cursor, "/compactor now"),
+        (VendorId::Grok, "/compress"),
+        (VendorId::Grok, "compact"),
     ] {
         let mut talk = thread_up(vendor);
         let told = types(&mut talk, command);
@@ -125,9 +152,10 @@ fn only_the_card_s_own_command_has_the_line_and_no_other_word_or_card() {
 fn the_command_that_a_card_names_is_what_its_real_run_typed_and_no_other_card_names_one() {
     for vendor in VendorId::ALL {
         let named = vendor.spec().acp_quirks.compaction_without_frames();
+        // Mended to the new fact: the unified program that Cursor Agent's card and Grok's both run says only a checkpoint while it compacts (the real runs of 2026-12-11), so both cards name `/compact` too.
         let wanted = match vendor {
             VendorId::Hermes => Some("compress"),
-            VendorId::Antigravity => Some("compact"),
+            VendorId::Antigravity | VendorId::Cursor | VendorId::Grok => Some("compact"),
             _ => None,
         };
         assert_eq!(named, wanted, "{vendor:?}");

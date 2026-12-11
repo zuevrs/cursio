@@ -85,9 +85,10 @@ fn every_word_of_gemini_clis_page_is_said_where_it_is_or_answered_by_the_window_
     walk_the_page(VendorId::Gemini, GEMINI_SCREEN, GEMINI_WINDOW);
 }
 
-/// Grok's page (`grok_docs_commands`): its table's names and aliases. `m` and `t` are the short names of `/model` and `/theme` on its screen; the Thread has neither command.
+/// Grok's page (`grok_docs_commands`): its table's names and aliases. `m` and `t` are the short names of `/model` and `/theme` on its screen; the Thread has neither command. `compact` is on the page
+/// too and is not here: the program lists it among the commands that it advertises and runs it as a prompt, so the card no longer lists it (`groks_compact_is_the_agents_...` below).
 const GROK_SCREEN: &[&str] = &[
-    "dashboard", "agents-dashboard", "sessions", "compact", "context", "session-info", "info", "rewind", "copy", "export", "quit", "exit", "home", "welcome", "delete", "rename", "title", "m",
+    "dashboard", "agents-dashboard", "sessions", "context", "session-info", "info", "rewind", "copy", "export", "quit", "exit", "home", "welcome", "delete", "rename", "title", "m",
     "context-window", "always-approve", "auto", "multiline", "ml", "history", "compact-mode", "vim-mode", "edit-prompt", "minimal", "fullscreen", "full", "view-plan", "show-plan", "plan-view",
     "memory", "mem", "flush", "dream", "remember", "marketplace", "skills", "imagine", "imagine-video", "loop", "goal", "deep-research", "workflow", "workflows", "t", "feedback", "mcps",
     "terminal-setup", "terminal-check", "terminal-info", "release-notes", "changelog", "docs", "howto", "guides", "tutorial", "tour", "onboarding", "import-claude", "config-agents", "agents",
@@ -100,4 +101,22 @@ fn every_word_of_groks_page_is_said_where_it_is_or_answered_by_the_window_and_no
     // Mended to the new fact: the card lists the nine names of `GROK_ADDED` after the names of the page, so the walk takes both as what the card lists.
     let card_list: Vec<&'static str> = GROK_SCREEN.iter().chain(&GROK_ADDED).copied().collect();
     walk_the_page(VendorId::Grok, &card_list, GROK_WINDOW);
+}
+
+/// Mended to the new fact: Grok's `/compact` is a command of the program over its protocol (its `available_commands_update` has it, with no words after it) and it runs when it is sent as a prompt (the real run of
+/// 2026-12-11: 20 seconds and done), so the card does not list it as a command of the screen alone. A typed `/compact` is the agent's whether its list has come or not, and the Thread says the compaction itself
+/// (`acp::tests::compaction_own_command`).
+#[test]
+fn groks_compact_is_the_agents_the_card_does_not_list_it_and_a_typed_one_goes_to_the_program_with_its_list_or_without() {
+    let card = VendorId::Grok.spec();
+    assert!(!card.screen_only.contains(&"compact"), "the card lists no `/compact`");
+    for advertised in [&[][..], &["compact"][..]] {
+        let talk = thread_of(card, advertised);
+        for text in typed_forms("compact") {
+            assert_eq!(said(&talk, &[], &text), Said::Agent, "{text:?} with {advertised:?}: it is words for the program, which runs it");
+        }
+        assert_eq!(said(&talk, &[], "/compact keep the tests"), Said::Agent, "{advertised:?}");
+    }
+    // The program that says it has it is one that compacts when it is told, and the row of the ring's menu names it.
+    assert_eq!(thread_of(card, &["compact"]).compact_word(), Some("compact"));
 }

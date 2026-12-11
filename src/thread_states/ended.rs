@@ -9,6 +9,7 @@
 //! from what the engine said, and the rest is the band.
 
 use super::*;
+use crate::acp::names_an_unknown_word;
 use crate::adapters::Reason;
 use crate::welcome::Agent;
 
@@ -503,19 +504,6 @@ fn not_ready_in(log: &ChatLog, command: Option<&str>) -> Option<Reason> {
         .or_else(|| usage_error_in(log, command).then_some(Reason::OldProgram))
 }
 
-/// Whether `lower`, a line in lower case, says in the words of one of the usual command-line parsers that a word of the line is not one that it knows: clap (`unrecognized subcommand 'acp'`,
-/// `unexpected argument '--acp' found`), commander (`unknown option '--acp'`, `unknown command 'acp'`), argparse (`invalid choice: 'acp'`), yargs (`Unknown arguments: acp`), cobra (`unknown
-/// command "acp"`, `unknown flag: --acp`) and Go's `flag` (`flag provided but not defined: -acp`). They are a parser's and no agent's, so a line that has one of them says nothing until it also
-/// names a word of the start line (`names_an_unknown_word`).
-fn says_unknown_word(lower: &str) -> bool {
-    lower.contains("unexpected argument")
-        || lower.contains("invalid choice")
-        || lower.contains("no such option")
-        || lower.contains("no such command")
-        || lower.contains("flag provided but not defined")
-        || ["unknown", "unrecognized"].iter().any(|how| ["option", "argument", "command", "subcommand", "flag"].iter().any(|what| lower.contains(&format!("{how} {what}"))))
-}
-
 /// Whether a program of a card that was started with the card's OWN line ended before it was up having told, in a parser's words, that it does not know a word of that line: it is older than
 /// the Thread's start, which asks for a subcommand or a flag (`acp`, `--acp`, `--mode rpc`) that a program of an earlier day does not have. Only the card's own line is read: a line that a person
 /// wrote has words of their own, and a program that does not know them is theirs to mend. An adapter agent is left to npm's words (`reason_npm_gave`) and the protocol's (`says_too_old_program`).
@@ -544,12 +532,6 @@ fn usage_error_in(log: &ChatLog, command: Option<&str>) -> bool {
 fn printed_lines(text: &str) -> impl Iterator<Item = &str> {
     let printed = text.split_once("the first it printed was: ").or_else(|| text.split_once("the last it printed was: ")).map_or(text, |(_, printed)| printed);
     printed.lines()
-}
-
-/// Whether `line` says in a parser's words (`says_unknown_word`) that it does not know one of `words`, the words of a start line with their dashes off, as a whole word and not a piece of another.
-fn names_an_unknown_word(line: &str, words: &[String]) -> bool {
-    let lower = line.to_lowercase();
-    says_unknown_word(&lower) && lower.split(|ch: char| !(ch.is_alphanumeric() || ch == '-')).any(|token| words.iter().any(|word| token.trim_start_matches('-') == word))
 }
 
 /// The page of Agents as the way after `Try again` for a start that ended because the program is too old for the Thread (`Reason::OldProgram`) and has no line of its own to update it

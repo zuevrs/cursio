@@ -1144,7 +1144,7 @@ impl Workspace {
     /// the words where the person's end). None for any other agent, a screen that shows a menu, a card or a turn, a pane that is scrolled back, and a
     /// box with no words of the person's in it.
     fn words_in_agents_box(&self, id: PaneId, product: sessions::Product, cx: &gpui_kit::App) -> Option<String> {
-        let frame = product.spec().draft_frame?;
+        let frame = product.spec().draft_frame_here()?;
         let terminal = self.panes.get(&id)?.terminal.read(cx);
         let (screen, cursor) = terminal.screen_and_cursor_at_rest()?;
         crate::vendors::draft_frame::read_at(frame, &screen, usize::from(terminal.dimensions().0), Some(cursor))

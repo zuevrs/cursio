@@ -233,6 +233,28 @@ impl Engine {
         self.first_printed.iter().chain(self.log.iter()).find_map(|line| omp_bun::too_old(line))
     }
 
+    /// The flag of the line `command` that the program named, in a parser's words and before its session began, as one that it does not know, where it is a flag that the card says an older program lacks
+    /// (`VendorAcpQuirks::flags_an_older_program_lacks`). The start is then begun once more without it (`cli::unknown_flag_falls_back`), so a program that is older than the Thread's line opens as it did.
+    /// None where the program said nothing of the kind, said it of another word (a word of the person's own line is theirs to mend), or where the card names none.
+    pub(crate) fn unknown_flag_of(&self, command: &[String]) -> Option<String> {
+        if !self.before_session() {
+            return None;
+        }
+        let card = self.vendor()?;
+        card.acp_quirks
+            .flags_an_older_program_lacks()
+            .iter()
+            .find(|flag| command.iter().any(|word| word == *flag) && self.first_printed.iter().chain(self.log.iter()).any(|line| crate::acp::usage_words::names_an_unknown_flag(line, flag)))
+            .map(|flag| (*flag).to_string())
+    }
+
+    /// `restart_start` for a program that is run from now on by `configured`, the line that the Thread was given without a flag that the program does not know (`unknown_flag_of`). Nothing is said of it:
+    /// the older program has nothing that the flag was there to keep the Thread apart from.
+    pub(crate) fn restart_without_flag(&mut self, configured: Vec<String>) -> Vec<Out> {
+        self.opts.command = configured;
+        self.restart_start()
+    }
+
     /// The words that end a Thread whose agent said that the Bun that runs it is too old: the least version, the one that was found and the way. None where it did not say so.
     pub(super) fn bun_upgrade_words(&self) -> Option<String> {
         let old = self.bun_too_old()?;

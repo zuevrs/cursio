@@ -74,6 +74,8 @@ pub(crate) mod warm;
 mod wire;
 mod write;
 mod unknown_tool;
+// A command-line parser's words for a flag or a word of the line that it does not know: the engine starts a program again without a flag that an older one lacks, and the window says that a program is too old.
+mod usage_words;
 #[cfg(any(test, feature = "offscreen"))]
 pub(crate) mod strict;
 // The models of an agent read over a connection of its own, with no Thread (`models_probe`, build322): what the first menu's tab of another agent lists.
@@ -132,6 +134,9 @@ pub(crate) use self::engine::command_groups;
 // What a failed load says when another program has the session open, which the words of a Thread's failure read too (`thread_states::is_in_use`); the session server, which has no window, does not.
 #[allow(unused_imports)]
 pub(crate) use self::engine::HELD_SESSION_PHRASES;
+// What a parser says of a word that it does not know, read by the window's account of a start that ended (`thread_states::ended`); the session server, which has no window, does not.
+#[allow(unused_imports)]
+pub(crate) use self::usage_words::names_an_unknown_word;
 #[cfg(test)]
 pub(crate) use self::engine::{Engine, Ev, learned_settings};
 pub use self::list::{Listed, NO_LIST, list_within, seconds_of, usable_id};

@@ -1394,8 +1394,9 @@ pub enum Route {
 /// - Codex: `codex fork ID`, in its own screen; a chat of it only if it says it can.
 /// - omp: over ACP (`session/fork`, which it states), in a chat. Its own screen has no flag for it (it has `--resume` and `--continue`).
 /// - pi: `pi --fork ID` on its own screen (its card), and in a chat over its own protocol, where its bridge answers `session/fork` with pi's `clone`.
-/// - Cursor Agent, OpenCode: nothing that is known of their own screens; a chat of them forks if it says it can, and the row of a
-///   session that is over has no Fork for them.
+/// - Cursor Agent: where the program on this computer is the unified one (`vendors::cursor::kind`), `--resume ID --fork-session` in its own screen, which its help lists beside `--resume`; its handshake
+///   says it does not fork over ACP, so a chat of it forks from a brief. Cursor's own older program has no such word.
+/// - OpenCode: nothing that is known of its own screen; a chat of it forks if it says it can, and the row of a session that is over has no Fork for it.
 pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Option<Route> {
     // Only an id that the agent could have written is put in a command (see `Product::resume`).
     product.resume(id)?;
@@ -1404,7 +1405,7 @@ pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Opt
         None => {
             // The words of the card, with the session where `{id}` stands.
             let with_id = |words: &[&str]| -> Vec<String> { words.iter().map(|word| if *word == "{id}" { id.to_string() } else { word.to_string() }).collect() };
-            match product.spec().session.fork {
+            match product.spec().fork_here() {
                 ForkOnScreen::ResumeFlag(words) => Some(Route::ResumeFlag(with_id(words))),
                 ForkOnScreen::Subcommand(words) => Some(Route::Subcommand(with_id(words))),
                 ForkOnScreen::Acp => Some(Route::AcpFork),

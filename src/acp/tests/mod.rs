@@ -18,6 +18,8 @@ mod cursor_unified_background_helper;
 // What a helper of the unified Cursor Agent says and thinks is rows of its card, by the call that its brief names.
 mod helper_words_cursor;
 mod cursor_unified_context;
+mod cursor_unified_asks;
+mod start_without_unknown_flag;
 mod dead_ends;
 mod hostile;
 // A line of JavaScript's JSON that holds half of a letter in a string is read, with the replacement character in the place of the half.

@@ -1779,6 +1779,17 @@ pub(super) fn omp_falls_back(omp_rpc: bool, ev: &Ev, engine: &Engine) -> bool {
     omp_rpc && matches!(ev, Ev::Gone(_)) && engine.before_session() && !engine.omp_lacks_session() && engine.bun_too_old().is_none()
 }
 
+/// The flag that an ended start named as one the program does not know, where the card says that an older program lacks it and the line has it (`Engine::unknown_flag_of`): the start is begun once more
+/// without that flag, the same agent in the same Thread, and the person is asked for nothing. The line that has no such flag is the one that runs next, so each flag is dropped once.
+pub(super) fn unknown_flag_falls_back(ev: &Ev, engine: &Engine, command: &[String]) -> Option<String> {
+    if matches!(ev, Ev::Gone(_)) { engine.unknown_flag_of(command) } else { None }
+}
+
+/// `line` without the word `flag`: the line that a start is begun with once more (`unknown_flag_falls_back`).
+pub(super) fn without_flag(line: &[String], flag: &str) -> Vec<String> {
+    line.iter().filter(|word| word.as_str() != flag).cloned().collect()
+}
+
 fn run(mut options: Options) -> i32 {
     // What this start notes for the clock of the window (`switch_timeline`): the time is counted from here.
     let begun = Instant::now();
@@ -2263,6 +2274,32 @@ fn run(mut options: Options) -> i32 {
                 let _ = tx.send(pending_ev);
             }
             outs = if next.rpc { engine.fallback_to_omp_plain(next.configured) } else { engine.fallback_to_omp_acp(next.configured) };
+            continue;
+        }
+        // A program that is older than the Thread's line ended before it was up, naming in a parser's words a flag that its card says an older program lacks (`flags_an_older_program_lacks`): it is
+        // started once more without that flag, the same agent in the same Thread, so a person who keeps an older version opens it as before. The line that has no such flag is the one that
+        // runs next, so each flag is dropped once; a start that cannot be made again goes on to the end below, which says that the program is too old.
+        if let Some(flag) = unknown_flag_falls_back(&ev, &engine, &command)
+            && let Ok(fresh) = start_agent_mode(&without_flag(&command, &flag), &cwd, &tx, &backlog, omp_rpc)
+        {
+            command = without_flag(&command, &flag);
+            configured = without_flag(&configured, &flag);
+            AGENT.store(fresh.pid, Ordering::Relaxed);
+            engine.began_with(fresh.account.clone());
+            if let Some(old) = agent.replace(fresh) {
+                old.retire();
+            }
+            let mut kept = Vec::new();
+            while let Ok(pending_ev) = rx.try_recv() {
+                backlog.taken(&pending_ev);
+                if matches!(pending_ev, Ev::Key(_) | Ev::Said(_) | Ev::Resize(_) | Ev::InputEnd) {
+                    kept.push(pending_ev);
+                }
+            }
+            for pending_ev in kept {
+                let _ = tx.send(pending_ev);
+            }
+            outs = engine.restart_without_flag(configured.clone());
             continue;
         }
         // An adapter that was started from its folder and ended before it answered `initialize` is not trusted again: the line that was

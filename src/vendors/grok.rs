@@ -160,6 +160,20 @@ impl VendorAcpQuirks for GrokQuirks {
     fn is_scheduled_turn(&self, description: &str) -> bool {
         description.starts_with(LOOP_WORDS)
     }
+
+    /// SEEN on the program that is Grok's and Cursor Agent's both (the real run of 2026-12-11, `/compact` sent as a prompt over ACP): 20 seconds, then done, with a `checkpoint` and no word and no figure of what it
+    /// did; the next prompt went on. It advertises the command (`compact`), so the card does not list it as a command of the screen alone. The Thread puts the live line for that time and says the end as one note,
+    /// with no amount: the program says none.
+    fn compaction_without_frames(&self) -> Option<&'static str> {
+        Some("compact")
+    }
+
+    /// `--no-leader` joined the Thread's line with the help of 1.0.106 (`Start a new agent even when config enables leader mode`): it keeps the Thread's own agent apart from a process that the person's screen
+    /// shares, and asks for nothing the Thread needs. A Grok that is older and kept so (`--no-auto-update` leaves a person on the version they have) ends the start with `unexpected argument`, and the Thread
+    /// starts it once more without the flag; an older program has no leader mode that a flag would be needed against.
+    fn flags_an_older_program_lacks(&self) -> &'static [&'static str] {
+        &["--no-leader"]
+    }
 }
 
 /// A read whose title is `Read ` and the file in code marks, said as `Read` and the file. SEEN on 1.0.89 (the real read of `notes.txt`): the first mention of the call names it `read_file` and the row begins as
@@ -921,14 +935,15 @@ pub const SPEC: VendorSpec = VendorSpec {
     model_list: super::model_list::ModelList::Initialize,
     // The commands of Grok CLI's own screen, from the table of its docs page of commands (as a study saved it: the names and the aliases that sit beside them, in the page's order), but the ones that the
     // window answers first (`/new`, `/clear`, `/fork`, `/undo`, `/model`, `/effort`, `/plan`, `/btw`, ...) and the names of the common list (`chat_offer::TERMINAL_ONLY`: `/settings`, `/hooks`,
-    // `/plugins`, `/resume`, `/theme`, ...). `/compact` is one of them: the window says a typed `/compact` to the agent as words, so where the agent does not say it has a command of that name the
-    // one that is meant is its screen's, as for Cursor Agent. `/m` and `/t` are the short names of its `/model` and `/theme` on its screen, which a Thread has neither of. The page is the docs and not
+    // `/plugins`, `/resume`, `/theme`, ...). `/compact` is NOT one of them any more: the program says it has the command (its `available_commands_update` lists `compact`) and it runs when it is sent as a
+    // prompt (the real run of 2026-12-11), so a typed `/compact` goes to the agent as words and the Thread says the compaction itself (`compaction_without_frames`). `/m` and `/t` are the short names of its
+    // `/model` and `/theme` on its screen, which a Thread has neither of. The page is the docs and not
     // a run of the installed program (the names that its live `available_commands_update` gives are owed), so a name that its version lacks is a door to a screen that does not have it, which is quiet,
     // and a name that it says it has stays the agent's (`Talk::has`). `chat_offer::four_pages_tests` walks the page word by word. The nine at the end of the list (`auto-review`, `connectors`,
     // `create-workflow`, `density`, `queue`, `resume-claude`, `resume-codex`, `share`, `transcript`) are names of its table that the first reading of the page missed: they are on no list of the window
     // and not among what the program advertises over its protocol (`grok_read.jsonl`), so a typed one was words for the model and billed as a turn. `chat_offer::grok_antigravity_screen_tests` has each.
     screen_only: &[
-        "dashboard", "agents-dashboard", "sessions", "compact", "context", "session-info", "info", "rewind", "copy", "export", "quit", "exit", "home", "welcome", "delete",
+        "dashboard", "agents-dashboard", "sessions", "context", "session-info", "info", "rewind", "copy", "export", "quit", "exit", "home", "welcome", "delete",
         "rename", "title", "m", "context-window", "always-approve", "auto", "multiline", "ml", "history", "compact-mode", "vim-mode", "edit-prompt", "minimal",
         "fullscreen", "full", "view-plan", "show-plan", "plan-view", "memory", "mem", "flush", "dream", "remember", "marketplace", "skills", "imagine", "imagine-video",
         "loop", "goal", "deep-research", "workflow", "workflows", "t", "feedback", "mcps", "terminal-setup", "terminal-check", "terminal-info", "release-notes",
