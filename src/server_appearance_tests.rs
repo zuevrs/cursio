@@ -182,6 +182,26 @@ fn a_program_that_asks_for_the_colours_is_answered_with_the_ground_the_programs_
 }
 
 #[test]
+fn a_program_that_asks_whether_the_colour_mode_is_there_is_told_it_is_set_or_reset_before_any_window_has_spoken() {
+    let server = Server::new_test_server();
+    let input = server.add_test_shell(7);
+    let pane = server.pane(7).expect("the pane");
+    let ask = |server: &Arc<Server>, text: &str| {
+        server.print_test_pane(7, text);
+        answer(server, &pane, &mut lock(&pane.inner));
+    };
+    // No window has sent a palette: no colours are known and nothing is made up for the program, but the mode is there, and the emulator's own `not recognised` is not sent beside the answer.
+    ask(&server, "\x1b[?2031$p");
+    assert_eq!(input.try_recv().expect("the answer"), b"\x1b[?2031;2$y");
+    assert!(input.try_recv().is_err(), "one answer to one question");
+    ask(&server, "\x1b[?2031h\x1b[?2031$p");
+    assert_eq!(input.try_recv().expect("set by the program"), b"\x1b[?2031;1$y");
+    ask(&server, "\x1b[?2031l\x1b[?2031$p");
+    assert_eq!(input.try_recv().expect("and reset again"), b"\x1b[?2031;2$y");
+    assert!(input.try_recv().is_err());
+}
+
+#[test]
 fn a_pane_is_told_when_the_background_of_a_palette_that_says_no_ground_turns() {
     let server = Server::new_test_server();
     let (window, _heard) = connection(1, true);

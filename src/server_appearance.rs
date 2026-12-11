@@ -8,7 +8,8 @@
 //! its conversation), and a command line is no window.
 //!
 //! The programs are told the same ground in their own words. One that asks to be told when the colours turn (`CSI ? 2031 h`, which pi sends at its start) is told when that ground changes (`CSI ? 997 ; 1 n`
-//! for a dark one and `2 n` for a light one), one that asks for the colours as they are (`CSI ? 996 n`) is answered from it (`osc::Taps::ground`), and one that starts here is given `COLORFGBG` for it.
+//! for a dark one and `2 n` for a light one), one that asks for the colours as they are (`CSI ? 996 n`) is answered from it (`osc::Taps::ground`), and one that starts here is given `COLORFGBG` for it. One that
+//! asks whether the mode is there at all (`CSI ? 2031 $ p`, which opencode sends at its start) is told so whether a window has spoken or not: set (`;1$y`) or reset (`;2$y`), never `not recognised`.
 
 use super::*;
 

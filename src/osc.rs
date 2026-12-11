@@ -185,6 +185,8 @@ enum Ask {
     Apc,
     /// In one, after an Escape.
     ApcEscape,
+    /// After `CSI ? numbers $`: a `p` here makes it the question for a mode (`Private::asks`).
+    Dollar,
 }
 
 mod guard;
@@ -217,6 +219,8 @@ pub enum Tap {
     SchemeNotices { on: bool },
     /// `CSI ? 996 n`: a program asks whether the colours of the terminal are dark or light now.
     SchemeQuestion,
+    /// `CSI ? 2031 $ p`: a program asks whether the mode above is set (the question for a mode, DECRQM), to learn whether the terminal has it at all (opencode asks it at its start, with the questions for other modes).
+    SchemeModeQuestion,
 }
 
 /// The mode that asks to be told when the colours turn from dark to light (the colour palette update notifications that Contour made up and kitty, foot and Ghostty took).
@@ -228,6 +232,12 @@ const SCHEME_QUESTION: u32 = 996;
 /// and `CSI ? 997 ; 2 n` for a light one.
 pub fn scheme_report(dark: bool) -> String {
     format!("\x1b[?997;{}n", if dark { 1 } else { 2 })
+}
+
+/// What the terminal says to a program that asked whether the mode that tells it when the colours turn is set (`CSI ? 2031 $ p`): `CSI ? 2031 ; 1 $ y` where the program set it and `CSI ? 2031 ; 2 $ y` where
+/// it did not. The emulator underneath says `CSI ? 2031 ; 0 $ y` of a mode it does not know, which tells a program that the mode is not there.
+pub fn scheme_mode_report(set: bool) -> String {
+    format!("\x1b[?{SCHEME_MODE};{}$y", if set { 1 } else { 2 })
 }
 
 /// How many numbers of one private sequence are kept: a program sets a few modes in one sequence, never dozens.
@@ -288,6 +298,12 @@ impl Private {
             b'n' if numbers == [SCHEME_QUESTION] => Some(Tap::SchemeQuestion),
             _ => None,
         }
+    }
+
+    /// What the sequence says that ended with `$ p` (the question for a mode), once its `$` has kept the last number: the one mode that this scanner keeps and no other, asked alone. The emulator answers the
+    /// question for every other mode itself.
+    fn asks(&self) -> Option<Tap> {
+        (!self.spoilt && self.numbers[..self.count] == [SCHEME_MODE]).then_some(Tap::SchemeModeQuestion)
     }
 }
 
@@ -509,9 +525,20 @@ impl Taps {
                     self.private.next();
                     Ask::Private
                 }
-                // The end of the sequence: a letter between `@` and `~`. Anything between the numbers and it (`$` of a mode's question, a space) or a control is none of the two that are read.
+                // The end of the sequence: a letter between `@` and `~`. Anything between the numbers and it (a space) or a control is none of the three that are read.
                 (Ask::Private, b'@'..=b'~') => {
                     if let Some(tap) = self.private.says(byte) {
+                        found.push((at, tap));
+                    }
+                    Ask::Ground
+                }
+                // The `$` of the question for a mode: the last number is kept and the letter after it says whether this is that question. Any other letter, or a second `$`, ends it as none.
+                (Ask::Private, b'$') => {
+                    self.private.next();
+                    Ask::Dollar
+                }
+                (Ask::Dollar, b'p') => {
+                    if let Some(tap) = self.private.asks() {
                         found.push((at, tap));
                     }
                     Ask::Ground
@@ -752,7 +779,17 @@ pub fn advance<L: EventListener>(
 ) {
     let mut from = 0;
     for (end, tap) in taps.hear(bytes) {
-        advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &mut taps.repainting, &bytes[from..end]);
+        // The emulator answers the question for a mode that it does not know with `not recognised`, which is false of the mode that this scanner keeps (`SCHEME_MODE`) and which a program reads as a terminal
+        // that has no such mode. So the question is given to it as a sequence that was cancelled (`CAN` ends it, draws nothing and leaves the emulator where it was before the sequence), and the answer is
+        // this scanner's own, in the place of the question, below.
+        let asks_mode = matches!(tap, Tap::SchemeModeQuestion);
+        let given = if asks_mode { end - 1 } else { end };
+        if given > from {
+            advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &mut taps.repainting, &bytes[from..given]);
+        }
+        if asks_mode {
+            advance_guarded(parser, term, &mut taps.guard, &mut taps.letter, &mut taps.repainting, &[CAN]);
+        }
         from = end;
         match tap {
             Tap::Version => {
@@ -831,6 +868,14 @@ pub fn advance<L: EventListener>(
                     && taps.asked.allow(taps.instant())
                 {
                     replies.send_event(PtyEvent::PtyWrite(scheme_report(dark)));
+                }
+            }
+            // Answered in order, and paced as the question above is. The mode is Cursio's whether or not the colours are known yet (the server tells them when they come), so it is answered where they are not.
+            Tap::SchemeModeQuestion => {
+                if let Some(replies) = replies
+                    && taps.asked.allow(taps.instant())
+                {
+                    replies.send_event(PtyEvent::PtyWrite(scheme_mode_report(taps.scheme_notices)));
                 }
             }
             Tap::Completions { line, candidates } => {
