@@ -291,10 +291,23 @@ impl VendorAcpQuirks for HermesQuirks {
 
     /// SEEN on 0.23.6 (the real wire of 2026-12-06, `traces/hermes/hermes_helper.jsonl`, three delegations): the call that hands work to helpers is answered at once as `dispatched` in the `background`, with the ids of the
     /// helpers, and nothing after it names them: their report comes as a message of the agent's own, after its turn is over (`starts_own_turns`), and says nothing of which helper it is. So no frame says that a helper is at work
-    /// or that it ended, and the roster keeps a helper at work through the turn that launched it and the turn after it and closes it at the end of that one, as stopped, for nobody said that it ended. Not seen: whether a
-    /// Stop of the agent ends its helpers; the card says that it does, as it does for an agent that was not seen to leave them.
+    /// or that it ended, and the roster keeps a helper at work through the turn that launched it and the turn after it and closes it at the end of that one, as stopped, for nobody said that it ended. A Stop does not
+    /// close it: see `stop_leaves_helpers`.
     fn holds_helpers_by_turn(&self) -> bool {
         true
+    }
+
+    /// SEEN on a real run of 2026-12-11 (a helper that ran `sleep 70`; the Stop was pressed while it worked and no turn was at work): the roster closed the helper as stopped at once, and its command lived 20 to 45 seconds
+    /// more. Nothing says that a Stop ends such a helper, and the agent's own documents say that the Stop of a turn (`session/cancel`) leaves the delegations that it handed to the background running and that its `/stop` ends
+    /// them. So the roster keeps the helper at work through a Stop, with a note under the Stop that says so, and the end of the next turn that goes well closes it, as stopped (`holds_helpers_by_turn`): a row that says that
+    /// nothing runs while the command lives is a claim that nothing backs.
+    fn stop_leaves_helpers(&self) -> bool {
+        true
+    }
+
+    /// What the Thread says under a Stop that left helpers at work. It names no way to end them: `/stop` is documented to, and was not seen to end a helper over ACP.
+    fn stop_leaves_helpers_note(&self, count: usize) -> Option<String> {
+        Some(if count == 1 { "The helper goes on.".to_string() } else { format!("{count} helpers go on.") })
     }
 
     /// SEEN on 0.23.6 (2026-12-05, its own `gateway.log` beside the Thread's timeline): a start of a Thread took 47.5 s, 6.7 s of them to answer `initialize` and then about 34 s for the gateway that every screen and Thread of one

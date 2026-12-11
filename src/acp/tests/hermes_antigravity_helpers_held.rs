@@ -190,9 +190,11 @@ fn a_helper_that_nothing_ended_is_stopped_at_the_end_of_the_turn_after_the_one_t
     }
 }
 
+// Mended to the new fact: Hermes Agent was seen to leave its helper at work after a Stop (a real run of 2026-12-11, its card says `stop_leaves_helpers`), so this is the Stop of an agent that was not seen to, Antigravity's alone;
+// the two tests after it are Hermes Agent's.
 #[test]
 fn a_stop_closes_the_helper_at_once_as_stopped_for_an_agent_that_was_not_seen_to_leave_its_helpers() {
-    for launch in both() {
+    for launch in both().into_iter().filter(|launch| launch.vendor != VendorId::Hermes) {
         let name = format!("{:?}", launch.vendor);
         let mut talk = at_work(launch.vendor);
         let mut told = (launch.frames)(&mut talk);
@@ -204,6 +206,58 @@ fn a_stop_closes_the_helper_at_once_as_stopped_for_an_agent_that_was_not_seen_to
         assert_eq!(roster_of(&told, launch.helper), Some((AgentStatus::Aborted, true)), "[{name}] {told:?}");
         assert_eq!(background(&talk), None, "[{name}] {:?}", talk.told);
     }
+}
+
+/// The words of the notes that the Thread was told and that are no failure.
+fn plain_notes(told: &[chat::Event]) -> Vec<String> {
+    told.iter().filter_map(|event| if let chat::Event::Note { text, bad: false } = event { Some(text.clone()) } else { None }).collect()
+}
+
+/// Whether the window was told, in any list of the roster, that the helper `id` was over.
+fn told_over(told: &[chat::Event], id: &str) -> bool {
+    told.iter().any(|event| matches!(event, chat::Event::Subagents { items } if items.iter().any(|item| item.id == id && item.status.is_over())))
+}
+
+#[test]
+fn a_stop_ends_the_turn_and_not_the_helper_of_hermes_and_the_note_under_it_says_so() {
+    let mut talk = at_work(VendorId::Hermes);
+    let mut told = hermes_launch(&mut talk);
+    talk.says(chat::Input::Cancel);
+    told.extend(talk.heard());
+    ends_turn(&mut talk, "cancelled");
+    told.extend(talk.heard());
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, .. })), "{told:?}");
+    let note = VendorId::Hermes.spec().acp_quirks.stop_leaves_helpers_note(1).expect("the card says what the Thread tells under such a Stop");
+    assert_eq!(plain_notes(&told), [note], "one note under the Stop says that the helper goes on: {told:?}");
+    assert!(!told_over(&told, HERMES_CHILD), "the Stop did not end the helper, so its row is not told as over: {told:?}");
+    assert_eq!(roster_of(&told, HERMES_CHILD), Some((AgentStatus::Running, true)), "{told:?}");
+    assert_eq!(background(&talk), Some(1), "the agent is done for now and its helper goes on: {:?}", talk.told);
+    // The call that handed the work over goes on with its helper, as the Thread draws it.
+    let mut log = chat::ChatLog::default();
+    log.apply(chat::Event::Hello { who: "Hermes Agent".into(), cwd: "/work".into(), ready: true, session: None });
+    for event in told {
+        log.apply(event);
+    }
+    assert_eq!(log.going_on, [HERMES_CALL.to_string()]);
+    // The turn that the next message begins ends with the helper's end still unsaid: it is closed there, as stopped and never as done.
+    says_again(&mut talk);
+    ends_the_turn(&mut talk);
+    let after = talk.heard();
+    assert_eq!(roster_of(&after, HERMES_CHILD), Some((AgentStatus::Aborted, true)), "{after:?}");
+    assert_eq!(background(&talk), None, "{:?}", talk.told);
+}
+
+#[test]
+fn a_stop_with_no_turn_at_work_leaves_the_helper_of_hermes_at_work_too() {
+    // The real run that showed it: the turn that handed the work over ended by itself, the helper went on apart from it, and a Stop pressed then was sent to nobody.
+    let mut talk = at_work(VendorId::Hermes);
+    hermes_launch(&mut talk);
+    ends_the_turn(&mut talk);
+    talk.heard();
+    talk.says(chat::Input::Cancel);
+    let told = talk.heard();
+    assert!(!told_over(&told, HERMES_CHILD), "nothing says that the Stop ended the helper: {told:?}");
+    assert_eq!(background(&talk), Some(1), "{:?}", talk.told);
 }
 
 #[test]

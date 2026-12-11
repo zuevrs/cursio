@@ -177,6 +177,9 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "commands_end_only_by_cancel",
             // Mended to the new fact: `holds_helpers_by_turn` says that the answer `dispatched` in the `background` of a delegation is a helper at work that nothing later ends, so the turns close it (`helper_frame` reads the launch).
             "holds_helpers_by_turn",
+            // Mended to the new fact (a real run of 2026-12-11): `stop_leaves_helpers` and its note say that a Stop leaves a helper at work, as the agent's own documents say, so the roster does not close it as stopped while its command lives.
+            "stop_leaves_helpers",
+            "stop_leaves_helpers_note",
             // Mended to the new fact: `tool_search` names the tool through which it looks up the tools of a server (it keeps them out of its own list and reads no `instructions`), so the words of its Thread say how to find the one that starts an agent.
             "tool_search",
             // Mended to the new fact (the real runs of 2026-12-09): `background_given_up_note` says that a command that its terminal tool put in the background, whose end nothing says and whose program no look finds, is given up when the next turn begins, as stopped, with a note that it is not known to run.

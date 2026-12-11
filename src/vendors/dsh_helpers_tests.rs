@@ -105,15 +105,19 @@ fn a_helper_that_no_answer_ended_is_closed_by_the_turns_and_the_cards_of_other_a
     }
 }
 
+// Mended to the new fact: Hermes Agent was seen to leave its helper at work after a Stop as well (a real run of 2026-12-11), so two cards say it where one did. Its note counts the helpers and names no way to end them.
 #[test]
-fn only_dsh_says_that_its_stop_leaves_its_helpers_at_work_and_the_note_under_the_stop_counts_them() {
+fn only_dsh_and_hermes_say_that_their_stop_leaves_their_helpers_at_work_and_the_note_under_the_stop_counts_them() {
     let leaving: Vec<VendorId> = VendorId::ALL.iter().copied().filter(|id| id.spec().acp_quirks.stop_leaves_helpers()).collect();
-    assert_eq!(leaving, [VendorId::Dsh]);
+    assert_eq!(leaving, [VendorId::Dsh, VendorId::Hermes]);
     let card = VendorId::Dsh.spec().acp_quirks;
     assert_eq!(card.stop_leaves_helpers_note(1).as_deref(), Some("The helper goes on. Ask dsh to end it."));
     assert_eq!(card.stop_leaves_helpers_note(3).as_deref(), Some("3 helpers go on. Ask dsh to end them."));
+    let hermes = VendorId::Hermes.spec().acp_quirks;
+    assert!(hermes.stop_leaves_helpers_note(1).is_some_and(|words| !words.contains("Ask")), "no way to end a helper was seen");
+    assert!(hermes.stop_leaves_helpers_note(3).is_some_and(|words| words.contains('3') && !words.contains("Ask")));
     // A card that does not say it has no note, whatever the count.
-    for vendor in VendorId::ALL.iter().copied().filter(|id| *id != VendorId::Dsh) {
+    for vendor in VendorId::ALL.iter().copied().filter(|id| ![VendorId::Dsh, VendorId::Hermes].contains(id)) {
         assert_eq!(vendor.spec().acp_quirks.stop_leaves_helpers_note(2), None, "{vendor:?}");
     }
 }
