@@ -440,7 +440,15 @@ fn ss3_key(last: char, param: u8) -> String {
 /// terminal should still send Ctrl-C, so a Cyrillic key is mapped to the
 /// Latin key in the same place on the keyboard.
 fn latin_for_cyrillic(ch: char) -> Option<char> {
-    Some(match ch.to_lowercase().next()? {
+    latin_for_cyrillic_on(ch, active_layout)
+}
+
+/// `latin_for_cyrillic`, with `layout` as the way to ask which layout is active. The letters of the Russian layout are the same on every layout that has them, so they never ask;
+/// the three that only the Ukrainian layout has stand on keys that the Russian layout gives to other letters, and the Belarusian layout puts one of them (`і`) on another key
+/// again, so a table of letters alone cannot say which key they are, and the layout is asked for them.
+fn latin_for_cyrillic_on(ch: char, layout: impl FnOnce() -> Option<String>) -> Option<char> {
+    let lower = ch.to_lowercase().next()?;
+    Some(match lower {
         'й' => 'q',
         'ц' => 'w',
         'у' => 'e',
@@ -474,8 +482,62 @@ fn latin_for_cyrillic(ch: char) -> Option<char> {
         'б' => ',',
         'ю' => '.',
         'ё' => '`',
+        'і' | 'ї' | 'є' => return ukrainian_key(lower, layout().as_deref()),
         _ => return None,
     })
+}
+
+/// The key of a letter that the Ukrainian layout has and the Russian one does not (`і` where the Russian layout has `ы`, `ї` where it has `ъ`, `є` where it has `э`), when the layout
+/// named `id` (`com.apple.keylayout.Ukrainian`, `com.apple.keylayout.Ukrainian-PC`) is the one that is active. On any other layout, or with none known, the letter is not told as a key.
+fn ukrainian_key(letter: char, id: Option<&str>) -> Option<char> {
+    id.filter(|id| id.contains("Ukrainian"))?;
+    match letter {
+        'і' => Some('s'),
+        'ї' => Some(']'),
+        'є' => Some('\''),
+        _ => None,
+    }
+}
+
+/// The identifier of the keyboard layout that is active now (`com.apple.keylayout.Russian`), from the Text Input Sources of the system. Only the main thread may ask them (a call from any other
+/// aborts the program), so another thread gets no answer, as does a test, which runs on another thread, and a system that has no such call.
+#[cfg(all(target_os = "macos", not(test)))]
+fn active_layout() -> Option<String> {
+    use std::ffi::{CStr, c_char, c_void};
+    #[link(name = "Carbon", kind = "framework")]
+    unsafe extern "C" {
+        fn TISCopyCurrentKeyboardInputSource() -> *const c_void;
+        fn TISGetInputSourceProperty(source: *const c_void, key: *const c_void) -> *const c_void;
+        static kTISPropertyInputSourceID: *const c_void;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringGetCString(string: *const c_void, buffer: *mut c_char, size: isize, encoding: u32) -> u8;
+        fn CFRelease(value: *const c_void);
+    }
+    const UTF8: u32 = 0x0800_0100;
+    // SAFETY: only the main thread gets here; the source is owned by this function (a Copy) and released once; the identifier is borrowed from it, copied into the buffer, which the call
+    // ends with a zero byte whatever it holds, and read before the release.
+    unsafe {
+        if libc::pthread_main_np() == 0 {
+            return None;
+        }
+        let source = TISCopyCurrentKeyboardInputSource();
+        if source.is_null() {
+            return None;
+        }
+        let id = TISGetInputSourceProperty(source, kTISPropertyInputSourceID);
+        let mut buffer = [0 as c_char; 256];
+        let told = !id.is_null() && CFStringGetCString(id, buffer.as_mut_ptr(), buffer.len() as isize, UTF8) != 0;
+        let layout = told.then(|| CStr::from_ptr(buffer.as_ptr()).to_string_lossy().into_owned());
+        CFRelease(source);
+        layout
+    }
+}
+
+#[cfg(not(all(target_os = "macos", not(test))))]
+fn active_layout() -> Option<String> {
+    None
 }
 
 /// Which Option keys are down, by side. GPUI's keystroke says only that Option is held; the system's own event says which one.
@@ -801,6 +863,9 @@ mod word_tests;
 
 #[cfg(test)]
 mod agents_tests;
+
+#[cfg(test)]
+mod layout_tests;
 
 // What a Control-C is told as after a program that died with its keyboard flags on: the emulator of `osc` and the encoding of a key here, read together.
 #[cfg(all(test, feature = "gui"))]
