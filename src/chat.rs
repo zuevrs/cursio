@@ -2899,7 +2899,7 @@ impl ChatLog {
                     (false, false) => ToolState::Failed,
                 };
                 let mut words_of = None;
-                match self.tool_mut(&id) {
+                match self.tool_ending_mut(&id) {
                     Some(tool) => {
                         if !title.trim().is_empty()
                             && (tool.title.trim().is_empty()
@@ -3910,6 +3910,30 @@ impl ChatLog {
         }
     }
 
+    /// The tool that the end of a call is told of: the one of `tool_mut`, and failing that the card of a helper from a turn before, whose end its call tells in a later turn when the helper ran apart. The roster
+    /// may have closed that card already (`settle_calls_of_jobs`), and an end that found no row of its own turn would draw the helper's card a second time.
+    fn tool_ending_mut(&mut self, id: &str) -> Option<&mut Tool> {
+        let idx = match self.tool_at(id) {
+            Some(at) => Some(at),
+            // A row of a turn that is over is changed, so what was kept of the rows from it on is looked at again.
+            None => self.helper_card_before(id).inspect(|&at| self.touch(at)),
+        };
+        if let Some(at) = idx {
+            self.scans.calm_to = self.scans.calm_to.min(at);
+        }
+        match idx.and_then(|at| self.items.get_mut(at)) {
+            Some(Item::Tool(tool)) => Some(tool),
+            _ => None,
+        }
+    }
+
+    /// The place of the last card that bears this id and is a helper's, in a turn before: one that starts a child, or that the roster names as the call of a helper. The places that `tool_at` kept are up to date once it has looked.
+    fn helper_card_before(&self, id: &str) -> Option<usize> {
+        let at = self.scans.tool_places.get(id)?.last().copied()?;
+        let named = || self.subagents.iter().any(|sub| sub.parent_call.as_deref() == Some(id));
+        matches!(self.items.get(at), Some(Item::Tool(tool)) if tool.id == id && (tool.starts_child() || named())).then_some(at)
+    }
+
     /// The most bytes of its own words that the card of one helper keeps (the lines of the rows of `HELPER_TEXT`, `HELPER_THOUGHT`, `HELPER_NOTE` and
     /// `HELPER_READ`): a helper that talks for ever must not be what the Thread's memory goes to.
     const MOST_HELPER_WORDS: usize = 64 << 10;
@@ -4541,6 +4565,8 @@ mod turn_rule_tests;
 mod subagent_end_tests;
 #[cfg(test)]
 mod replayed_calls_tests;
+#[cfg(test)]
+mod helper_end_in_a_later_turn_tests;
 #[cfg(test)]
 mod instruction_note_tests;
 #[cfg(test)]
