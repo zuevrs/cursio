@@ -172,7 +172,7 @@ mod antigravity_plan;
 mod devin_terminals;
 // A signed-out Devin of 2026-11-21 refused `session/new` with the code -32000 and `Authentication failed:`: the Thread asks to sign in, or ends in one line when nobody is there to ask. (The Devin of 2026-12-08 answers `session/new` and refuses the first message: `real_signed_out`.)
 mod devin_signed_out;
-// The signed-out first message of ten real programs, frame by frame from `real_signed_out/` (2026-12-08): the card that asks to sign in, with its ways and the agent's own words, for the seven that refuse `session/new`; a Thread that opens ready and a first message that ends as not signed in, for Devin and Claude's adapter.
+// The signed-out first message of twelve real programs, frame by frame from `real_signed_out/` (2026-12-08 to 2026-12-11): the card that asks to sign in, with its ways and the agent's own words, for the seven that refuse `session/new`; a Thread that opens ready and a first message that ends as not signed in, for Devin, Claude's adapter and omp; and, for OpenCode, the refusal of its provider with the agent's own sentence.
 mod real_signed_out;
 // The bad days that no real run has recorded (a sign-in or a usage cap said in the middle of a turn, a model that is gone, a helper that is not there), said by a stand-in with the frames of the recordings and of the providers' tables: the turn ends once, as the cause it is, and is not sent again.
 mod bad_day_wires;

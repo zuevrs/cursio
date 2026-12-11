@@ -1540,6 +1540,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// The agent's own sentence, where a failed prompt is the agent's PROVIDER refusing the request and the agent says so in a field of the error (`data`; `said` is the failure's words, `Failure::said`). The
+    /// engine then ends the turn as it ends one that the agent's own log gave away (`own_log::told`), so that the Thread says the sentence whole and offers the two ways out of a refusal (another model, another
+    /// agent), where the words of a limit would have read as a plan that the person is told to check. `None` where the card knows no such failure, which is every agent but one.
+    fn provider_refusal(&self, _data: &serde_json::Value, _said: &str) -> Option<String> {
+        None
+    }
+
     /// The lines that the agent's adapter says of its start, in its answer to `session/new` (pi-acp's `_meta.piAcp.startupInfo`: its version, the
     /// context files and the skills it loaded). The adapter says the same lines once more as a plain `agent_message_chunk` a moment after
     /// the answer, so that the first thing the Thread showed as the agent's words was a page of its start (b745): the engine keeps what this

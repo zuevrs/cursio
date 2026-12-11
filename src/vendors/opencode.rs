@@ -472,6 +472,19 @@ impl VendorAcpQuirks for OpenCodeQuirks {
         Some(&OWN_LOG)
     }
 
+    /// SEEN with a real OpenCode 2.4.5 on 2026-12-11 (`acp/tests/real_signed_out/opencode-2.4.5.json`): with no provider set up it opens a Thread and takes the first message, and when the allowance of its free model is used
+    /// up it says so on the wire now, as the error -32603 `Internal error: Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.` with `data` `{service: session, errorName:
+    /// provider.free-limit, status: 429, retryAfterMs: 15535000}`. That is the refusal that its log used to be the only place of (`own_log`): the sentence is the agent's own and says what to do, so it is given as it stands,
+    /// without the name of the code that the protocol puts in front. Any other `errorName` is none that was seen, and is read as every failure is.
+    fn provider_refusal(&self, data: &Value, said: &str) -> Option<String> {
+        if data.get("errorName").and_then(Value::as_str) != Some("provider.free-limit") {
+            return None;
+        }
+        let words = said.trim();
+        let words = words.strip_prefix("Internal error:").unwrap_or(words).trim();
+        (!words.is_empty()).then(|| words.to_string())
+    }
+
     /// Found with a real OpenCode on 2026-12-09: `opencode-pty`, the manager of the terminals of its commands (`own_programs`), which it starts when a command first goes to the background and keeps to the end of the session.
     fn own_programs(&self) -> &'static [&'static str] {
         &["opencode-pty"]

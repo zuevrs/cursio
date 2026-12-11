@@ -1,10 +1,11 @@
-//! What the Thread does with an agent that is signed out, from the frames that eleven real programs sent on 2026-12-08 and 2026-12-09 (`real_signed_out/*.json`). Each program was started in an empty home with
+//! What the Thread does with an agent that is signed out, from the frames that twelve real programs sent on 2026-12-08, 2026-12-09 and 2026-12-11 (`real_signed_out/*.json`). Each program was started in an empty home with
 //! nothing that signs it in, and asked over ACP by a bare client: `initialize`, `session/new` and, where that was answered, one first message. A file holds what the client asked and what the
 //! program sent, in order, and says what was scrubbed or left out; nothing else is changed. What is read off the frames is the Thread's side and never a look:
 //!  - the seven that refuse `session/new` (Gemini CLI, Grok, Droid, Antigravity, the adapters of Codex and of pi, Hermes Agent): the card that asks to sign in, with its question, the ways in the
 //!    agent's own names, what each of them does (`Shape::ways`) and the agent's own words under it, and where a way goes to the terminal what choosing it runs;
-//!  - the four that answer `session/new` and refuse the first message (Devin on two versions, the adapter of Claude Code, omp): a Thread that opens ready and asks nobody anything, and a first
-//!    message that ends as `not signed in` and carries the action that signs in.
+//!  - the five that answer `session/new` and refuse the first message (Devin on two versions, the adapter of Claude Code, omp, OpenCode): a Thread that opens ready and asks nobody anything, and a first
+//!    message that ends as `not signed in` and carries the action that signs in; for OpenCode, whose refusal is the allowance of its free model used up (and not a sign-in), as a refusal of its provider in the
+//!    agent's own sentence with the two ways out of one (another model, another agent).
 //!
 //! The probe was a bare client. It did not say what a Thread says (that it takes a sign-in at a terminal), so what a program lists only for such a client is not in these files: the card
 //! in a window had one way more for Antigravity (five) and for Codex (three) than the four and two that are listed here. The pairing code in Droid's words is masked in the recording. Devin's older
@@ -12,7 +13,7 @@
 
 use super::dialect_helpers::{ready, say, thread_of};
 use super::*;
-use crate::thread_states::{Action, plain_error, words};
+use crate::thread_states::{Action, plain_error, plain_error_for, words};
 use crate::vendors::VendorId;
 
 const GEMINI: &str = include_str!("real_signed_out/gemini-0.72.1.json");
@@ -26,9 +27,10 @@ const DEVIN_OLDER: &str = include_str!("real_signed_out/devin-3000.14.30821.json
 const DEVIN_NEWER: &str = include_str!("real_signed_out/devin-3000.16.16.json");
 const CLAUDE: &str = include_str!("real_signed_out/claude-adapter-0.115.1.json");
 const OMP: &str = include_str!("real_signed_out/omp-19.4.9.json");
+const OPENCODE: &str = include_str!("real_signed_out/opencode-2.4.5.json");
 
 /// Every recording, with the card of the agent it is of.
-const ALL: [(&str, VendorId); 11] = [
+const ALL: [(&str, VendorId); 12] = [
     (GEMINI, VendorId::Gemini),
     (GROK, VendorId::Grok),
     (DROID, VendorId::Droid),
@@ -40,6 +42,7 @@ const ALL: [(&str, VendorId); 11] = [
     (DEVIN_NEWER, VendorId::Devin),
     (CLAUDE, VendorId::Claude),
     (OMP, VendorId::Omp),
+    (OPENCODE, VendorId::OpenCode),
 ];
 
 /// One recording: the frames in order, each with whether the program sent it (the others are what the probe asked).
@@ -343,4 +346,54 @@ fn a_signed_out_omp_opens_ready_and_its_first_message_ends_as_not_signed_in_with
     let plain = plain_error(&said);
     assert_eq!((plain.line.as_str(), plain.action.clone()), (words::NOT_SIGNED_IN, Some(Action::SignIn)), "{plain:?}");
     assert_eq!(talk.exit, None, "the Thread stays, for a person to sign in");
+}
+
+/// The time that the window's reading of a failure is asked at: a refusal of a provider has no time in it.
+const NOW: i64 = 1_760_000_000;
+
+/// The words that OpenCode 2.4.5 gave in the error that refused the first message, and what the Thread ends the turn with: its sentence as it stands, in the name of the agent whose provider refused it.
+const OPENCODE_SENTENCE: &str = "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.";
+
+#[test]
+fn a_signed_out_opencode_opens_ready_and_its_first_message_ends_as_the_refusal_of_its_provider_in_the_agents_own_sentence_with_the_ways_out_of_a_refusal() {
+    let real = Real::of(VendorId::OpenCode, OPENCODE);
+    let (talk, opened, ended) = first_message(&real);
+    // The session was answered (the free model `big-pickle` and two modes), so the Thread is ready and nobody is asked: the one way in that it lists, `opencode auth login`, is not put before a message.
+    assert!(ready(&opened), "{opened:?}");
+    assert!(!opened.iter().any(|event| matches!(event, chat::Event::Ask { .. })), "nobody is asked before a message: {opened:?}");
+    // The first message is refused with -32603 and `Internal error: Free usage limit reached. ...`, `errorName` `provider.free-limit`, status 429. That is the allowance of the free model used up, and no want of a
+    // sign-in: the turn ends as the refusal of the agent's provider with the sentence that the agent said, and not as the words of the code, nor as a plan that a person with no plan is told to check.
+    let (how, said) = the_end(&ended);
+    assert_eq!(how, chat::How::Failed, "{said}");
+    assert_eq!(said, format!("it failed: OpenCode's provider refused it: {OPENCODE_SENTENCE}"));
+    assert!(!said.contains("Internal error"), "the name of the code is no part of what a person reads: {said}");
+    // The window reads it as such a refusal: the agent's whole sentence is the line, with nothing behind `more`, and the ways out are another model and the agent that is ready.
+    let plain = plain_error_for(&said, None, Some(VendorId::Codex), NOW);
+    assert_eq!(plain.line, format!("OpenCode's provider refused it: {}", OPENCODE_SENTENCE.trim_end_matches('.')));
+    assert_eq!((plain.action.clone(), plain.also.clone()), (Some(Action::SwitchModel), Some(Action::ContinueWith(VendorId::Codex))), "{plain:?}");
+    assert!(plain.details.is_empty(), "{plain:?}");
+    assert!(!plain.line.contains("Plan limit"), "{}", plain.line);
+    assert_eq!(talk.exit, None, "the Thread stays, for a person to choose a way out");
+}
+
+#[test]
+fn only_the_refusal_that_opencode_names_by_the_field_of_its_error_is_told_as_one_of_its_provider_and_every_other_failure_is_read_as_it_always_was() {
+    let card = VendorId::OpenCode.spec().acp_quirks;
+    let said = format!("Internal error: {OPENCODE_SENTENCE}");
+    let free = json!({"service": "session", "errorName": "provider.free-limit", "status": 429, "retryAfterMs": 15_535_000});
+    // The name of the code that stands in front of the sentence is left out, and the sentence is not changed; where it has no such name, it is whole.
+    assert_eq!(card.provider_refusal(&free, &said).as_deref(), Some(OPENCODE_SENTENCE));
+    assert_eq!(card.provider_refusal(&free, OPENCODE_SENTENCE).as_deref(), Some(OPENCODE_SENTENCE));
+    // What the agent adds behind the sentence (`Failure::said`) stays with it.
+    assert_eq!(card.provider_refusal(&free, &format!("{said} (try later)")).as_deref(), Some(format!("{OPENCODE_SENTENCE} (try later)").as_str()));
+    // No other name of an error was seen, no field at all is none, and a refusal that has no words is no sentence to give.
+    assert_eq!(card.provider_refusal(&json!({"errorName": "provider.other"}), &said), None);
+    assert_eq!(card.provider_refusal(&json!({"status": 429}), &said), None);
+    assert_eq!(card.provider_refusal(&json!({"errorName": 7}), &said), None);
+    assert_eq!(card.provider_refusal(&free, "Internal error:"), None);
+    assert_eq!(card.provider_refusal(&free, "  "), None);
+    // The card of no other agent knows such a failure, whatever its data says.
+    for id in VendorId::ALL.into_iter().filter(|id| *id != VendorId::OpenCode) {
+        assert_eq!(id.spec().acp_quirks.provider_refusal(&free, &said), None, "{id:?}");
+    }
 }

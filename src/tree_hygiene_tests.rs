@@ -33,7 +33,7 @@ fn strangers_read(path: &str) -> bool {
 /// The folders that hold recordings of what real agents wrote, byte for byte (a scrub of a recording takes out a person's paths and secrets and nothing else). The name that an agent gives the file of
 /// rules that it reads is the agent's own word for its own file, and the recordings of more agents come with every pack that tests one, so it is not counted there: a recording is read for the other
 /// four words only, and a note that stands beside one (`.md`) is read like any text.
-const RECORDINGS: &[&str] = &["src/acp/tests/captures/", "src/acp/tests/wires/", "src/vendors/real_screens/", "src/vendors/traces/"];
+const RECORDINGS: &[&str] = &["src/acp/tests/captures/", "src/acp/tests/real_signed_out/", "src/acp/tests/wires/", "src/vendors/real_screens/", "src/vendors/traces/"];
 
 /// Whether `path` is a recording (`RECORDINGS`).
 fn is_a_recording(path: &str) -> bool {

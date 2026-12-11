@@ -29,7 +29,24 @@ impl Engine {
         let tries_over = std::mem::take(&mut self.adapter.tries_over);
         let result = self.failure_said_as_answer(result);
         let result = self.failure_named_by_answer(result);
+        let result = self.failure_refused_by_provider(result);
         if tries_over { self.tries_ran_out(result) } else { result }
+    }
+
+    /// A turn that failed as the agent's provider refusing the request, in a field that its card reads (`VendorAcpQuirks::provider_refusal`: OpenCode 2.4.5's `provider.free-limit`), fails with the agent's own
+    /// sentence told as the words of its log were (`own_log::told`), so that the Thread says it whole with the ways out of a refusal, and not as a plan limit with the code's name in front of it. The agent's name is
+    /// the card's, as the log's words have it. Every result that is not such a failure is given back as it was.
+    fn failure_refused_by_provider(&self, result: Result<Value, Failure>) -> Result<Value, Failure> {
+        let Err(failure) = &result else {
+            return result;
+        };
+        let Some(card) = self.vendor() else {
+            return result;
+        };
+        let Some(words) = failure.data.as_ref().and_then(|data| card.acp_quirks.provider_refusal(data, &failure.said())) else {
+            return result;
+        };
+        Err(Failure { code: failure.code, message: crate::vendors::own_log::told(card.display_name, &words), data: None })
     }
 
     /// A turn that failed in words that name no cause, after the agent said the cause as its answer (`VendorAcpQuirks::failure_named_in_answer`: Hermes Agent with no provider says so and then fails the prompt as
