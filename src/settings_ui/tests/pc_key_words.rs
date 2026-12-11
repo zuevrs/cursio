@@ -2,18 +2,19 @@
 //! before, and a PC the words on its caps, and never the Windows key, which the system keeps for itself.
 
 use super::*;
-use keyboard_page::recording_words_as;
+use keyboard_page::{recording_words, taps_tip_as};
 use new_tab_row::other_key_as;
 
 #[test]
 fn a_recording_tells_a_mac_its_four_glyphs_as_it_always_did_and_a_pc_the_words_of_the_three_keys_it_can_hold() {
-    // The wording of the sentence is not pinned: only which keys it names for each system, and that Backspace is told where a key can be taken away.
+    // MENDED to the new fact: the keys that can be tapped twice are told by the tip of the box that waits for keys (`taps_tip_as`) and no longer by a clause of the line under the row,
+    // which says what ends the recording. The wording is not pinned: only which keys the tip names for each system, and that Backspace is told where a key can be taken away.
     let glyphs = "\u{2318}, \u{2325}, \u{2303} or \u{21e7}";
-    let (mac, mac_over, pc, pc_over) = (recording_words_as(false, false), recording_words_as(false, true), recording_words_as(true, false), recording_words_as(true, true));
-    assert!(mac.contains(glyphs) && !mac.contains("Backspace"), "{mac}");
-    assert!(mac_over.contains(glyphs) && mac_over.contains("Backspace"), "{mac_over}");
-    assert!(pc.contains("Alt, Ctrl or Shift") && !pc.contains("Backspace") && !pc.contains('\u{2318}'), "{pc}");
-    assert!(pc_over.contains("Alt, Ctrl or Shift") && pc_over.contains("Backspace") && !pc_over.contains('\u{2318}'), "{pc_over}");
+    let (mac, pc) = (taps_tip_as(false), taps_tip_as(true));
+    assert!(mac.contains(glyphs), "{mac}");
+    assert!(pc.contains("Alt, Ctrl or Shift") && !pc.contains('\u{2318}'), "{pc}");
+    let (plain, over) = (recording_words(false), recording_words(true));
+    assert!(!plain.contains("Backspace") && over.contains("Backspace"), "{plain} / {over}");
 }
 
 #[test]

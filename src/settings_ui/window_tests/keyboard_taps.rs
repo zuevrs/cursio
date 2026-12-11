@@ -187,13 +187,16 @@ fn a_double_tap_is_not_a_choice_for_the_prefix_and_the_key_after_it(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-fn the_words_under_a_recording_say_that_a_modifier_can_be_tapped_twice(cx: &mut TestAppContext) {
+fn the_words_under_a_recording_say_what_ends_it_and_the_tip_of_its_box_says_that_a_modifier_can_be_tapped_twice(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &Config::default());
     plus(cx, handle, &view, "new-tab");
     let words = view.read_with(cx, |view, _| view.key_detail(crate::keymap::table::row_of("new-tab").unwrap()).map(|(text, _)| text.to_string()));
     let words = words.expect("a recording says what to press");
-    // The pin of `Esc leaves it as it is` is DELETED (a word of the window, rule 8): what stays is that the words say which keys can be tapped twice.
-    assert!(words.contains("tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice"), "{words}");
+    // MENDED to the new fact: the line under the row says what ends the recording, in one line, and the keys that can be tapped twice are the tip of the box (`taps_tip_as`).
+    // The pin of `Esc leaves it as it is` is DELETED (a word of the window, rule 8): what stays is that the box says which keys can be tapped twice.
+    assert!(words.contains("Esc"), "{words}");
+    let tip = crate::settings_ui::keyboard_page::taps_tip_as(false);
+    assert!(tip.contains("tap \u{2318}, \u{2325}, \u{2303} or \u{21e7} twice"), "{tip}");
 }
 
 #[gpui_kit::test]

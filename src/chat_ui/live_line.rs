@@ -845,9 +845,8 @@ pub(super) struct Laid {
     pub quiet: bool,
 }
 
-/// The room under the last row that the line keeps, and the move it makes between none and `ROOM`: as the room of the rest, so that where
-/// the rest keeps a room that is larger the line costs nothing, and in a pane that keeps none the end rises once when the line comes and
-/// falls once when it goes, over `Tempo::LEAVE`.
+/// The room under the last row that the line keeps, and the move it makes between none and `ROOM`: where the Thread itself leaves room under its end (a short Thread in a tall
+/// pane) the line costs nothing, and in every pane that the Thread fills the end rises once by `ROOM` when the line comes and falls once when it goes, over `Tempo::LEAVE`.
 #[derive(Default)]
 struct Reserve {
     to: f32,

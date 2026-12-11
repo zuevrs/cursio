@@ -796,8 +796,9 @@ Keep palette text	Помнить текст палитры
 Panes in palette	Панели в палитре
 Each pane of a tab that has several gets a row in the palette, to go straight to it	У каждой панели вкладки, где их несколько, есть строка в палитре: по ней можно сразу перейти к панели
 {} or {last}	{} или {last}
-Press the keys, or tap {taps} twice. Esc cancels, Backspace removes.	Нажмите клавиши или дважды нажмите {taps}. Esc — отмена, Backspace — убрать.
-Press the keys, or tap {taps} twice. Esc cancels.	Нажмите клавиши или дважды нажмите {taps}. Esc — отмена.
+Press the keys. Esc cancels, Backspace removes.	Нажмите клавиши. Esc — отмена, Backspace — убрать.
+Press the keys. Esc cancels.	Нажмите клавиши. Esc — отмена.
+Or tap {taps} twice	Или дважды нажмите {taps}
 Fixed: this key is not changed here	Закреплено: эту клавишу здесь не меняют
 Restore all defaults	Вернуть все значения по умолчанию
 another command	другая команда

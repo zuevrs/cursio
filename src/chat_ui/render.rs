@@ -526,8 +526,8 @@ impl ChatView {
             crate::probe::forget_exact("chat-prompt-next");
             self.say_the_ways(cx);
         }
-        // The line after the last row that says what the agent does now, and the room that it keeps under the row where the rest keeps none (see
-        // `live_line`). A frame is asked for while it comes, changes its words or moves the room, unless the clock is stepped by hand.
+        // The line after the last row that says what the agent does now, and the room that it keeps under the last row: the end of a Thread that fills the pane rises by it once
+        // when the line comes (see `live_line`). A frame is asked for while it comes, changes its words or moves the room, unless the clock is stepped by hand.
         // The card of the wait for a session says nothing for its first `quiet_start::LOADING_AFTER` (build240): the frame that draws it is asked for when that
         // is over. The line of a start has its own wait (`live_line::START_AFTER`), counted from the beginning of the start (`began_ago`), and the room and the
         // pill that need that line to have come (`line_up`) come with it.

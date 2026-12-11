@@ -216,22 +216,20 @@ const PANES_TITLE: &str = tr_const!("Panes in palette");
 const PANES_ABOUT: &str = tr_const!("Each pane of a tab that has several gets a row in the palette, to go straight to it");
 const PANES_WORDS: &str = "keyboard shortcuts command palette search one search go to anything panes pane split tab tabs list rows show";
 
-/// What a recording says under the row: the keys, or a modifier tapped twice, and with `over` that Backspace takes the key away. A modifier is named as the keys of the system say it
-/// (`Tap::glyph`: a Mac's four glyphs, and on a PC the words on its caps), and on a PC the Windows key is not among them: the system keeps it and a tap of it never reaches the page.
-fn recording_words(over: bool) -> String {
-    recording_words_as(crate::keymap::windows::windows_keys(), over)
+/// What a recording says under the row: what to press, and with `over` that Backspace takes the key away. It is kept to one line at the widths of the page; that a modifier can be
+/// tapped twice is the tip of the box that waits for keys (`taps_tip_as`).
+pub(super) fn recording_words(over: bool) -> String {
+    if over { tr!("Press the keys. Esc cancels, Backspace removes.").to_string() } else { tr!("Press the keys. Esc cancels.").to_string() }
 }
 
-/// `recording_words` for a window of a PC (`pc`) or not, so that one test says both.
-pub(super) fn recording_words_as(pc: bool, over: bool) -> String {
+/// What the box that waits for keys says while the pointer rests on it: a modifier can be tapped twice instead, for a window of a PC (`pc`) or not, so that one test says both. A modifier is
+/// named as the keys of the system say it (`Tap::glyph`: a Mac's four glyphs, and on a PC the words on its caps), and on a PC the Windows key is not among them: the system keeps it and a
+/// tap of it never reaches the page.
+pub(super) fn taps_tip_as(pc: bool) -> String {
     let named: Vec<String> = Tap::ALL.into_iter().filter(|tap| !(pc && *tap == Tap::Cmd)).map(|tap| tap.glyph_as(pc)).collect();
     let Some((last, first)) = named.split_last() else { return String::new() };
     let taps = tr_f!("{} or {last}", first.join(", "), last = last);
-    if over {
-        tr_f!("Press the keys, or tap {taps} twice. Esc cancels, Backspace removes.", taps = taps)
-    } else {
-        tr_f!("Press the keys, or tap {taps} twice. Esc cancels.", taps = taps)
-    }
+    tr_f!("Or tap {taps} twice", taps = taps)
 }
 
 /// What a command says under its name when its keys cannot be changed here.
@@ -490,6 +488,7 @@ impl SettingsView {
             .relative()
             .child(tr!("Press the keys\u{2026}"))
             .children(self.bring_mark(&format!("key-recording-{id}")))
+            .tooltip(widgets::tip_of(taps_tip_as(crate::keymap::windows::windows_keys()), None, theme))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_stop(cx)));
         named(well, move || format!("key-recording-{id}")).into_any_element()
     }
