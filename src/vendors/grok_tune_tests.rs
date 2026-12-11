@@ -20,11 +20,12 @@ fn a_thread_of_grok_is_started_with_no_update_check_and_its_own_screen_is_not() 
     let grok = entry();
     // The screen is the program a person types: it updates as that person chose, so its line is the plain `grok`.
     assert_eq!(grok.command, "grok");
-    // The headless page says that a start for automation passes `--no-auto-update`: a background check for an update can stall the start.
+    // The headless page says that a start for automation passes `--no-auto-update`: a background check for an update can stall the start. Mended to the new fact (a deliberate change of the card): the
+    // line of a Thread also says `--no-leader` after `agent`, so that a Thread is never attached to the process that a person's own screen shares when their config turns leader mode on.
     let thread = grok.twin.as_deref().and_then(crate::agents::acp_command_of).expect("Grok has a Thread");
-    assert_eq!(thread, "grok --no-auto-update agent stdio");
-    assert_eq!(crate::agents::chat_command_of("Grok"), Some("grok --no-auto-update agent stdio"));
-    // The flag goes between the program and its subcommand, and the program that has to be installed is still `grok`.
+    assert_eq!(thread, "grok --no-auto-update agent --no-leader stdio");
+    assert_eq!(crate::agents::chat_command_of("Grok"), Some("grok --no-auto-update agent --no-leader stdio"));
+    // The first flag goes between the program and its subcommand, the second after it, and the program that has to be installed is still `grok`.
     assert_eq!(crate::agents::needs_over_acp("Grok"), Some("grok"));
 }
 
@@ -103,6 +104,31 @@ fn the_power_table_reads_a_start_of_grok_with_always_approve_as_full_and_a_plain
     }
     // And a helper that is started with the flag is held to a Manager of another card that has less.
     assert!(verdict(asked_by("grok --always-approve"), "helper", Some(words("claude --permission-mode plan").as_slice())).is_err(), "a helper of this start under a Manager in plan mode");
+}
+
+/// `--no-leader` is on the line of every Thread of Grok. It only starts the Thread's own agent apart from a process that a person's own screen shares, so a line with it asks for no more than the same
+/// line without it, in every reading of the table, and a helper started with it is held to its Manager exactly as one without it is.
+#[test]
+fn a_thread_of_grok_started_with_the_no_leader_flag_asks_for_no_more_than_one_started_without_it() {
+    use super::power::{Level, asked_by, level_by, level_of, verdict};
+    let words = |line: &str| line.split_whitespace().map(str::to_string).collect::<Vec<String>>();
+    let thread = grok().default_acp_command.expect("a Thread of Grok has a line");
+    assert!(thread.contains(" agent --no-leader stdio"), "the flag stands on the subcommand: {thread}");
+    let without = thread.replace(" --no-leader", "");
+    assert_ne!(without, thread, "the line without the flag is another line");
+    for extra in ["", " --always-approve", " --sandbox read-only", " --permission-mode plan"] {
+        let (with, plain) = (format!("{thread}{extra}"), format!("{without}{extra}"));
+        assert_eq!(asked_by(&with), asked_by(&plain), "what the start asks for: {extra:?}");
+        assert_eq!(level_by(&with), level_by(&plain), "what the start lets it do: {extra:?}");
+        assert_eq!(level_of(&words(&with)), level_of(&words(&plain)), "a Manager that is read from it: {extra:?}");
+    }
+    assert_eq!(asked_by(thread), Level::Safe, "a plain Thread asks for nothing");
+    // A helper of the line is let by a plain Grok and held to it when it asks for more, flag or none.
+    let manager = words("grok");
+    assert_eq!(verdict(asked_by(thread), "helper", Some(manager.as_slice())), Ok(()));
+    for line in [format!("{thread} --always-approve"), format!("{without} --always-approve")] {
+        assert!(verdict(asked_by(&line), "helper", Some(manager.as_slice())).is_err(), "{line}");
+    }
 }
 
 #[test]
@@ -188,7 +214,8 @@ fn grok_is_a_product_to_go_back_to_by_what_it_says_when_it_is_asked_and_the_word
     }
     // And as a Thread, the line that the card gives it, with `--no-auto-update` where its page says it goes, and `--resume` before the `--`.
     // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
-    assert_eq!(Product::Grok.chat(Some(ID)), Some(format!("\"$CURSIO_BIN\" acp --name \"Grok Build\" --resume {ID} -- grok --no-auto-update agent stdio")));
+    // Mended to the new fact (a deliberate change of the card): the line also has `--no-leader` after `agent`.
+    assert_eq!(Product::Grok.chat(Some(ID)), Some(format!("\"$CURSIO_BIN\" acp --name \"Grok Build\" --resume {ID} -- grok --no-auto-update agent --no-leader stdio")));
     // Mended to the NEW fact (pack_grok_real_look_card_m, rule 8): the page did not show `--fork-session` WITH `--resume`, so no words forked a session in its screen. The real help of 1.0.89 does
     // (`--fork-session  When resuming, create a new session ID instead of reusing the original`), so the screen forks as Claude Code's does. Nothing but the id is typed after `--resume`: an id that
     // begins with a dash would be read as a flag of Grok, and one with a space in it is no id.

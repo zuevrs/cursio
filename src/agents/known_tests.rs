@@ -81,7 +81,8 @@ const OLD_KNOWN: &[(&str, &str)] = &[
     // Mended to a deliberate change (2026-11-19): a Thread of Grok is started with `--no-auto-update`, as Grok's headless page says a program that drives it
     // should (a check for a newer version in the background can stall the start). Its own screen, the row above, is still the plain `grok`.
     // Mended to the new fact: the card of Grok is called Grok Build since it is one program with Cursor Agent (`vendors/grok.rs`).
-    ("Grok Build (ACP)", acp!("Grok Build", "grok --no-auto-update agent stdio")),
+    // Mended to a deliberate change (2026-12-11): the line of a Thread also has `--no-leader` after `agent`, so that it is never attached to the process that a person's own screen shares.
+    ("Grok Build (ACP)", acp!("Grok Build", "grok --no-auto-update agent --no-leader stdio")),
     ("Hermes Agent (ACP)", acp!("Hermes Agent", "hermes acp")),
     ("Droid (ACP)", acp!("Droid", "droid exec --output-format acp-daemon")),
     ("Goose (ACP)", acp!("Goose", "goose acp")),

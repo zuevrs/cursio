@@ -60,7 +60,8 @@ fn the_model_of_a_thread_goes_to_its_screen_as_the_flag_of_the_top_level_command
     assert_eq!(Product::Grok.terminal_with(None, &[pick("model", "model", "a;b")]).as_deref(), Some("grok --model 'a;b'"));
     // The line of a Thread has no model flag, whatever was picked: `grok agent stdio` takes none.
     let chat = Product::Grok.chat(Some(SEEN_ID)).expect("a Thread of Grok has a line");
-    assert!(chat.ends_with("-- grok --no-auto-update agent stdio") && !chat.contains("--model") && !chat.contains(" -m "), "{chat}");
+    // Mended to the new fact (a deliberate change of the card): the line also has `--no-leader` after `agent`.
+    assert!(chat.ends_with("-- grok --no-auto-update agent --no-leader stdio") && !chat.contains("--model") && !chat.contains(" -m "), "{chat}");
 }
 
 /// SEEN in `help.txt`: `--reasoning-effort <EFFORT>  Reasoning effort for reasoning models [aliases: --effort]`. The help lists no level, and the one `session/new` that was seen
@@ -121,6 +122,8 @@ fn a_plain_start_the_line_of_a_thread_and_the_words_that_only_narrow_ask_for_not
     for line in [
         "grok",
         "grok --no-auto-update agent stdio",
+        // The line of a Thread since `--no-leader` joined it: the flag keeps the Thread's agent apart from a process that a person's own screen shares and asks for nothing.
+        "grok --no-auto-update agent --no-leader stdio",
         "grok --permission-mode default",
         "grok --permission-mode plan",
         "grok --sandbox workspace",
@@ -162,9 +165,10 @@ fn the_table_says_what_a_plain_start_is_at_least_and_that_the_default_mode_is_no
 fn every_word_of_the_table_says_where_it_was_read() {
     assert!(!grok().power.words.is_empty());
     for word in grok().power.words {
-        // Mended to the new fact: the words that the 2.x program adds say the help of 2.0.9 as the place they were read in, as the Cursor card's rows for the same program do.
+        // Mended to the new fact: the words that the 2.x program adds say the help of 2.0.9 as the place they were read in, as the Cursor card's rows for the same program do, and the flag of a
+        // Thread's start (`--no-leader`) says the help of `grok agent` of 1.0.106, where it was read.
         assert!(
-            word.why.contains("1.0.89") || word.why.contains("2.0.9") || word.why.contains("22-permissions-and-safety.md") || word.why.contains("18-sandbox.md"),
+            word.why.contains("1.0.89") || word.why.contains("1.0.106") || word.why.contains("2.0.9") || word.why.contains("22-permissions-and-safety.md") || word.why.contains("18-sandbox.md"),
             "a fact says where it was read: {word:?}"
         );
     }

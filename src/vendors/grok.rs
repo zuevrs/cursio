@@ -1,4 +1,4 @@
-//! Vendor specification for Grok Build (`grok`; a Thread runs `grok --no-auto-update agent stdio`).
+//! Vendor specification for Grok Build (`grok`; a Thread runs `grok --no-auto-update agent --no-leader stdio`).
 //!
 //! SEEN AND PAGE. Grok Build 1.0.89 was run for real once (a check of 2026-11-21: a private home, a placeholder key and a local bridge in place of xAI's API, so the models are the router's; the records are outside the repository, in
 //! `agents_here/grok/` of the run folders: `FACTS.md`, `help.txt`, `hooks_seen/`, `hooks_seen_acp/`, `acp_*_full.json`, `acp_hooks.json`, the screens, and the program's own 28-page guide in `docs/user-guide/`).
@@ -652,6 +652,12 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             level: super::power::Level::Safe,
             why: "not raised: its help (1.0.89) names `--sandbox <PROFILE>`, and `18-sandbox.md` says that sandbox mode is off by default and a profile narrows what the agent can reach, so no profile asks for more",
         },
+        super::power::PowerWord {
+            flags: &["--no-leader"],
+            value: None,
+            level: super::power::Level::Safe,
+            why: "not raised: the help of `grok agent` (1.0.106) names `--no-leader  Start a new agent even when config enables leader mode`; it only keeps the Thread's agent apart from a process that the person's own screen may share, and lets it do nothing more",
+        },
     ],
     mode_power: &[],
     bare: None,
@@ -716,8 +722,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     binaries: &["grok", "gork"],
     aliases: &["grok-build"],
     // Grok's headless page says that a program which drives it passes `--no-auto-update` (or sets `[cli] auto_update = false` in its config), or a background
-    // check for a newer version can stall the start. The flag stands on the Thread's line only: the agent's own screen is the person's own `grok`.
-    default_acp_command: Some("grok --no-auto-update agent stdio"),
+    // check for a newer version can stall the start. And `--no-leader` after `agent` (its help of 1.0.106: `Start a new agent even when config enables leader mode`): leader mode is opt-in
+    // (`[cli] use_leader = true` in `~/.grok/config.toml`) and attaches `agent stdio` to a process that the person's own screen shares, which can be wedged, and the Thread then waits in silence
+    // with nothing to say why; the clients that drive Grok over ACP start it this way. A program older than the flag says that it does not know it, and the Thread's card for a start that ended
+    // that way (`thread_states::ended`) reads the words of this line. The flags stand on the Thread's line only: the agent's own screen is the person's own `grok`.
+    default_acp_command: Some("grok --no-auto-update agent --no-leader stdio"),
     starts_as_thread: false,
     requires_base_binary_on_path: false,
     // SEEN, 1.0.89, in its real help: `Usage: grok [OPTIONS] [PROMPT] [COMMAND]` with `[PROMPT]  Initial prompt for the interactive session`, so the first words of a start are the last argument of its

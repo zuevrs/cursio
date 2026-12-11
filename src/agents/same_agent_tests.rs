@@ -20,7 +20,8 @@ fn a_lookup_by_the_name_of_the_list_takes_the_old_name_as_it_takes_the_new_one()
         assert_eq!(needs_over_acp(name), needs_over_acp("Grok Build"), "{name}");
     }
     assert_eq!(needs_over_acp("Grok Build"), Some("grok"));
-    assert!(chat_command_of("Grok Build").is_some_and(|command| command.contains("agent stdio")), "{:?}", chat_command_of("Grok Build"));
+    // Mended to the new fact: the line of a Thread has `--no-leader` between `agent` and `stdio`.
+    assert!(chat_command_of("Grok Build").is_some_and(|command| command.contains("agent --no-leader stdio")), "{:?}", chat_command_of("Grok Build"));
     assert_eq!(chat_command_of("Grok Test"), None, "an agent of the person's own that is called like it is another one");
 }
 

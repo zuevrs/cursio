@@ -63,8 +63,8 @@ fn up() -> Talk {
 
 #[test]
 fn a_thread_of_grok_is_started_with_the_line_of_its_card_has_no_agent_info_and_is_ready_with_the_model_and_the_level_of_its_options() {
-    // The line of the card, with the flag that the headless page gives to a program that drives Grok.
-    assert_eq!(grok().command, ["grok", "--no-auto-update", "agent", "stdio"]);
+    // The line of the card, with the flag that the headless page gives to a program that drives Grok and the one that keeps the Thread's agent apart from a shared process (mended to the new fact).
+    assert_eq!(grok().command, ["grok", "--no-auto-update", "agent", "--no-leader", "stdio"]);
     let mut talk = Talk::new(grok());
     talk.ev(Ev::Start);
     talk.hears(hello(1));

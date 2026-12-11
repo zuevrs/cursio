@@ -458,7 +458,7 @@ fn the_cards_that_have_no_flag_of_power_in_their_help_say_so_and_pi_is_full_by_w
         assert_eq!(asks(line), Level::Unknown, "{line}");
     }
     // The flag of a Thread's start (its headless page: no check for a newer version in the background) is no word of power.
-    for (line, asked) in [("grok --yolo --dangerously-skip-permissions", Level::Full), ("grok agent stdio", Level::Safe), ("grok --no-auto-update agent stdio", Level::Safe)] {
+    for (line, asked) in [("grok --yolo --dangerously-skip-permissions", Level::Full), ("grok agent stdio", Level::Safe), ("grok --no-auto-update agent stdio", Level::Safe), ("grok --no-auto-update agent --no-leader stdio", Level::Safe)] {
         assert_eq!(asks(line), asked, "{line}");
     }
     assert_eq!(level(&["dsh", "--profile", "web"]), Some(Level::Unknown));
@@ -485,9 +485,9 @@ fn every_fact_of_geminis_table_says_which_real_help_it_was_read_off_and_groks_sa
         assert!(!word.why.contains("not seen on a real help"), "gemini: its help was seen: {word:?}");
         assert!(word.why.contains("0.68.0") && word.why.contains("read on 2026-11-21"), "gemini: a row says which help it was read off, and when: {word:?}");
     }
-    // Mended to the NEW fact (pack_grok_real_look_card_m): the help of Grok WAS seen (1.0.89, run once on 2026-11-21), so its card has words, and each says which help or page it was read in (`grok_real_card_tests.rs` holds the words themselves); the rows of the unified program (2.0.9) say that version.
+    // Mended to the NEW fact (pack_grok_real_look_card_m): the help of Grok WAS seen (1.0.89, run once on 2026-11-21), so its card has words, and each says which help or page it was read in (`grok_real_card_tests.rs` holds the words themselves); the rows of the unified program (2.0.9) say that version, and the flag of a Thread's start (`--no-leader`) says the help of `grok agent` of 1.0.106.
     assert!(VendorId::Grok.spec().power.is_known());
-    assert!(VendorId::Grok.spec().power.words.iter().all(|word| word.why.contains("1.0.89") || word.why.contains("2.0.9") || word.why.contains(".md")), "a fact that a real help or a page gave says which");
+    assert!(VendorId::Grok.spec().power.words.iter().all(|word| word.why.contains("1.0.89") || word.why.contains("1.0.106") || word.why.contains("2.0.9") || word.why.contains(".md")), "a fact that a real help or a page gave says which");
     // The cards that WERE read from a help of their own say where: the file that the help is kept in, and the day.
     for vendor in [VendorId::Claude, VendorId::Codex, VendorId::Cursor, VendorId::Omp, VendorId::OpenCode] {
         let table = vendor.spec().power;
