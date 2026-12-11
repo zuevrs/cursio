@@ -827,6 +827,8 @@ mod list_continue;
 mod backspace_at_start;
 // A mention chosen from the list of an `@` is one chip in the words with the same words in it: the caret takes it whole, one Backspace or its x takes it out, the card of the file stays (b3282).
 mod chips_in_the_words;
+// A double click in the field takes the word under the pointer whole, in a Greek, Hebrew, Arabic or Armenian word as in a Latin one.
+mod double_click_word;
 // A command or a skill chosen from the list of a `/` is one chip with a slash before its name and the same words in it; the window's own commands act at once and leave none (b3283).
 mod command_chip;
 mod isolation_existing;

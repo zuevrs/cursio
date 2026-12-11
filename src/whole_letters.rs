@@ -4,9 +4,13 @@
 //! field does with it (the undo's steps, the scroll, a selection that is taken) stays what it was: the letter is selected first where it is made of several chars, and Backspace and Delete
 //! take what is selected as they always do. Left and Right put the caret where the letter ends, and the field does not move it again. Where the letter is one char (every letter of
 //! nearly every text, Russian included), where something is selected, or where an input method is making up a word, nothing here acts and the field's own key does all of it.
+//!
+//! A double click goes by whole words in the same way. The editing library counts the letters of the Latin and the Cyrillic alphabets as the letters of a word and nothing else, so a double
+//! click on a Greek, Hebrew, Arabic or Armenian word took one letter of it. The field's own click runs first and takes what it knows; the same press then widens that to the whole word
+//! (`word_around`) where the letters on both sides are the letters of a script that puts spaces between its words, and leaves it alone everywhere else.
 
 use gpui_kit::component::input::{Backspace, Delete, InputState, MoveLeft, MoveRight, TextareaState};
-use gpui_kit::{App, Entity, EntityInputHandler as _, InteractiveElement, Window};
+use gpui_kit::{App, Entity, EntityInputHandler as _, InteractiveElement, MouseButton, MouseDownEvent, Window};
 use std::ops::Range;
 use unicode_segmentation::GraphemeCursor;
 
@@ -54,12 +58,27 @@ macro_rules! whole_letters_for {
                     cx.stop_propagation();
                 }
             }
-            let (back, forward, left, right) = (state.clone(), state.clone(), state.clone(), state.clone());
+            /// The second press of a double click, when the field has taken the word at the pointer: the word is widened where the field's own click knew only a part of it.
+            fn widen(state: &Entity<$state>, event: &MouseDownEvent, cx: &mut App) {
+                if event.click_count != 2 {
+                    return;
+                }
+                let (text, taken) = {
+                    let field = state.read(cx);
+                    (field.value(), field.selected_range())
+                };
+                if let Some(word) = word_around(&text, &taken) {
+                    state.update(cx, |field, cx| field.set_selected_range(word, cx));
+                }
+            }
+            let (back, forward, left, right, double) = (state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
             element
                 .capture_action(move |_: &Backspace, window, cx| take(&back, true, window, cx))
                 .capture_action(move |_: &Delete, window, cx| take(&forward, false, window, cx))
                 .capture_action(move |_: &MoveLeft, window, cx| step(&left, true, window, cx))
                 .capture_action(move |_: &MoveRight, window, cx| step(&right, false, window, cx))
+                // The bubbling phase runs the field's own handler, which is deeper in the element tree, first.
+                .on_mouse_down(MouseButton::Left, move |event, _, cx| widen(&double, event, cx))
         }
     };
 }
@@ -110,7 +129,32 @@ fn whole_letter(text: &str, caret: usize, back: bool) -> Option<Range<usize>> {
     text.get(letter.clone())?.chars().nth(1).is_some().then_some(letter)
 }
 
+/// A char of a word: a letter or a digit of a script that puts spaces between its words, an underscore, a mark that sits on a letter (what the editing library knows of Latin accents, and the
+/// joiners that Persian and the scripts of India write inside a word). A letter of a script that runs on without spaces (Chinese, Japanese, Thai, Lao, Tibetan, Myanmar, Khmer) is not one: a
+/// double click there takes the one letter that it took before, and not the whole line up to the next stop.
+fn in_a_word(c: char) -> bool {
+    let runs_on = matches!(
+        c,
+        '\u{0E00}'..='\u{109F}' | '\u{1780}'..='\u{17FF}' | '\u{2E80}'..='\u{312F}' | '\u{31C0}'..='\u{9FFF}' | '\u{A000}'..='\u{A4CF}' | '\u{F900}'..='\u{FAFF}' | '\u{FF66}'..='\u{FF9F}' | '\u{20000}'..='\u{3FFFF}'
+    );
+    (c == '_' || c.is_alphanumeric() || matches!(c, '\u{0300}'..='\u{036F}' | '\u{200C}' | '\u{200D}')) && !runs_on
+}
+
+/// The word that the field's own double click took (`taken`, bytes of `text`), widened to the whole run of letters that it stands in: `None` where it took no letter, where the word is no longer
+/// than what was taken (every Latin and Cyrillic word, which the field knows), and where there is nothing taken. What the field took is never made smaller.
+fn word_around(text: &str, taken: &Range<usize>) -> Option<Range<usize>> {
+    if taken.is_empty() || !text.get(taken.start..)?.chars().next().is_some_and(in_a_word) {
+        return None;
+    }
+    let start = text[..taken.start].char_indices().rev().take_while(|&(_, c)| in_a_word(c)).last().map_or(taken.start, |(at, _)| at);
+    let end = taken.start + text[taken.start..].char_indices().find(|&(_, c)| !in_a_word(c)).map_or(text.len() - taken.start, |(at, _)| at);
+    let word = start.min(taken.start)..end.max(taken.end);
+    (word != *taken).then_some(word)
+}
+
 #[cfg(test)]
 mod every_field_tests;
 #[cfg(test)]
 mod whole_letter_tests;
+#[cfg(test)]
+mod whole_word_tests;
