@@ -584,6 +584,8 @@ impl ChatView {
         // How far the strip on the field's top edge lifts the way back to the latest over where it stands without one: told below, once the strip is known, and read when the
         // pill is drawn, which is after this.
         let strip_reach: std::rc::Rc<std::cell::Cell<f32>> = Default::default();
+        // Words that are selected here hold the list where it stands (`selection_holds_the_list`).
+        let holds = self.selection_holds_the_list(window, cx);
         let rows = {
             let pill_reach = strip_reach.clone();
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
@@ -677,6 +679,7 @@ impl ChatView {
             .jump_button(self.pill_in_this_frame(cx))
             // A reader whom a small turn of the wheel left a few points short of the end is taken back to it once his hand is still (`takes_the_end_back`).
             .with_idle_relatch()
+            .with_hold(holds)
             .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), rise })
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.

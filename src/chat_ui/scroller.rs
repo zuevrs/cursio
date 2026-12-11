@@ -534,6 +534,17 @@ impl MessageScrollerState {
         true
     }
 
+    /// Before a frame is laid out: while words of the Thread are selected and the Thread says so (`with_hold`), the list does not follow its end in this frame. The window keeps the two ends of
+    /// a selection only while the rows that have them are drawn, so an answer that is written, which takes the end of the list and with it the rows of an older answer out of sight in a few
+    /// frames, would take the selection too. The list stands where it is until the selection is let go (a copy, a quote, Escape, a press elsewhere), and the way back to the latest is the
+    /// pill's, as it is for a reader who went up. True while it holds.
+    fn keep_selected(&mut self, hold: bool) -> bool {
+        if hold {
+            self.list_state.pause_following_tail();
+        }
+        hold
+    }
+
     /// Before a frame is laid out: a list that does not follow its end but stands within `RETAKE` points of it, and that no hand has touched for `IDLE`, follows it again (`takes_the_end_back`),
     /// so that what the frame that is being laid out has grown at the end is followed too. `busy` is a move of the wheel or a key that is on its way, which has the list; `allowed` is
     /// whether this list takes its end back by itself (`with_idle_relatch`), and a press that holds the list (`press`) keeps it too. True when the end was taken.
@@ -1125,6 +1136,8 @@ pub struct MessageScroller {
     reader_name: Option<SharedString>,
     /// Whether a list that stands within `RETAKE` points of its end, with no hand on it for `IDLE`, takes the end back in this frame (`with_idle_relatch`, `MessageScrollerState::relatch`).
     relatch: bool,
+    /// Whether the list stands where it is, and does not follow its end, while it is said so (`with_hold`, `MessageScrollerState::keep_selected`).
+    hold: bool,
     /// What the rows say to the page that is held (`with_page`); none: the rows are laid out as they are.
     page: Option<Rc<page::Shared>>,
 }
@@ -1152,6 +1165,7 @@ impl MessageScroller {
             slow_kind: None,
             reader_name: None,
             relatch: false,
+            hold: false,
             page: None,
         }
     }
@@ -1165,6 +1179,12 @@ impl MessageScroller {
     /// The list takes its end back by itself when a hand left it a few points short of it and has been off it for `IDLE` (`takes_the_end_back`).
     pub fn with_idle_relatch(mut self) -> Self {
         self.relatch = true;
+        self
+    }
+
+    /// The list does not follow its end in a frame for which `hold` is true (words of it are selected: `MessageScrollerState::keep_selected`).
+    pub fn with_hold(mut self, hold: bool) -> Self {
+        self.hold = hold;
         self
     }
 
@@ -1250,14 +1270,17 @@ impl RenderOnce for MessageScroller {
         let kind = self.kind;
         let slow_kind = self.slow_kind;
         let idle_relatch = self.relatch;
+        let hold = self.hold;
         let (more, sight) = self.state.update(cx, |state, cx| {
             state.padding = padding;
             state.blank = blank;
             let more = state.wheel_frame(crate::widgets::now());
             // A press on a row holds the list off its end while the row moves (`press`), before the list is read: the layout that ended the frame before may have taken the end again.
             let held = state.keep_held(crate::widgets::now());
+            // Words that are selected keep it off the end too (`keep_selected`): no frame is asked for them, and the list does not take the end back (`relatch`) while they are.
+            let selected = state.keep_selected(hold);
             // A list that a hand left a few points short of its end and has not touched since takes the end back before it is laid out, so that what has grown at the end in this frame is followed.
-            state.relatch(crate::widgets::now(), more || held, idle_relatch);
+            state.relatch(crate::widgets::now(), more || held || selected, idle_relatch);
             // The rows in sight as the last frame laid them out, moved by what the hand gave since: a page that jumped is told to the record (`scroll_jumps`), with the kind of its row.
             state.jumps.look(&state.list_state, padding, &root_id, &|row| kind.as_ref().map_or("other", |kind| kind(row, cx)));
             state.keep_fresh(crate::widgets::now());

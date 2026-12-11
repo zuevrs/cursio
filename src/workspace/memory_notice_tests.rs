@@ -34,6 +34,22 @@ fn a_pane_that_has_gone_owes_the_allocator_a_call_once_nothing_has_gone_for_ten_
 }
 
 #[test]
+fn a_field_that_held_a_very_long_message_and_was_emptied_owes_the_allocator_a_call_as_a_pane_that_has_gone_does() {
+    let mut giving = Giving::default();
+    let start = Instant::now();
+    assert!(!giving.look(start, panes(&[1])), "the first look only learns which panes there are");
+    crate::chat_ui::field_freed::emptied(crate::chat_ui::field_freed::BIG);
+    assert!(!giving.look(start + secs(2), panes(&[1])), "it is not asked in the moment that the field is emptied: its pages are still being freed");
+    assert!(!giving.look(start + secs(11), panes(&[1])), "nine seconds after the look that took the telling are not ten");
+    assert!(giving.look(start + secs(13), panes(&[1])), "ten seconds after it");
+    assert!(!giving.look(start + secs(30), panes(&[1])), "and once");
+    // A field of a few lines says nothing to the window.
+    crate::chat_ui::field_freed::emptied(40);
+    assert!(!giving.look(start + secs(50), panes(&[1])));
+    assert!(!giving.look(start + secs(70), panes(&[1])), "nothing is owed for it");
+}
+
+#[test]
 fn a_pane_that_another_takes_the_place_of_has_gone_all_the_same() {
     // A new Thread in a pane's place, the other form of an agent and a restart each make a pane with a number of its own and end the old one: the numbers change by one out and one in.
     let mut giving = Giving::default();

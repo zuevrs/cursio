@@ -60,6 +60,7 @@ mod far_path;
 mod firstrun;
 mod flavour;
 mod fold;
+mod code_fence;
 mod fuzzy;
 mod font_cells;
 mod font_face;

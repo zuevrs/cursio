@@ -576,6 +576,10 @@ mod omp_logout_sheet;
 mod silent_busy;
 mod family_starting;
 mod hostile_third;
+// What one very long message holds in the field and in the Thread, step by step: a measure to read, run alone.
+mod long_message_memory;
+// Where a selection over several rows is lost: a measure to read, run alone.
+mod selection_over_rows;
 mod run_block;
 mod at_git;
 mod at_agents;

@@ -83,21 +83,36 @@ fn the_pairs_are_found_as_they_were_where_the_words_stand_by_themselves() {
 
 #[test]
 fn the_pairs_are_found_as_they_were_where_the_words_are_a_pattern() {
-    let golden = "YYY--Y---Y--Y--YYY--Y-YYYYYYY--Y--Y---YY-Y-YY-YYYYYYY--YY--";
+    // MENDED to the new fact: a pattern reads the text in the one form, as the words do (`a_pattern_reads_a_letter_and_its_mark_apart_as_the_one_letter`), so the six pairs that are the
+    // same letters written two ways (a short i, stacked marks, jamo and syllables) are found, as a person expects; they leave the list of the pairs where the reader and the surface differ.
+    let golden = "YYY--YYY-Y--Y--YYY--Y-YYYYYYYYYYYYY---YY-Y-YY-YYYYYYY--YY--";
     let deviations = [
-        "ru_short_i_two_in_text",
-        "ru_short_i_two_in_query",
         "tr_dotted_capital_for_i",
         "tr_i_for_dotted_capital",
-        "vi_stacked_apart_in_text",
-        "vi_stacked_apart_in_query",
-        "ko_jamo_query_for_syllables",
-        "ko_syllable_query_for_jamo",
         "flag_across_two_flags",
         "zero_width_space_in_a_word",
         "no_break_space_typed_as_space",
     ];
     pairs::run("find kit, a pattern", golden, &deviations, |pair| found(PATTERN, pair));
+}
+
+/// A pattern reads the text in the one form, as the other three ways do: the letter written as a letter and its mark apart is one character to `.`, and a pattern that is typed with the mark apart
+/// finds the letter written as one. Before, the pattern read the text as it was written, so `^caf.$` did not find `cafe` with its accent apart and plain words did.
+#[test]
+fn a_pattern_reads_a_letter_and_its_mark_apart_as_the_one_letter() {
+    let apart = "cafe\u{301}";
+    let one = "caf\u{e9}";
+    let whole_word = Options { word: true, regex: true, ..Options::default() };
+    for options in [PATTERN, whole_word] {
+        assert!(Matcher::new("^caf.$", options).says(apart), "{options:?}: the letter and its accent are one character to the dot");
+        assert!(Matcher::new("^caf.$", options).says(one), "{options:?}: and as one character they are one still");
+        assert!(Matcher::new("^caf\u{e9}$", options).says(apart), "{options:?}: the pattern writes the letter as one and the text writes it apart");
+        assert!(Matcher::new("^cafe\u{301}$", options).says(one), "{options:?}: the pattern writes it apart and the text writes it as one");
+        assert!(!Matcher::new("^cafe$", options).says(apart), "{options:?}: `cafe` is not `cafe` with an accent");
+    }
+    assert!(Matcher::new("caf", PATTERN).says(apart), "the letters before the one with its mark are found as they were");
+    // The places are read from the text as it was written, as under the other ways: a text that says the words and has no place for them is lit as a whole line.
+    assert!(Matcher::new("^caf.$", PATTERN).spans(apart).is_empty());
 }
 
 /// A sigma that ends a word is the one that a capital of it makes small at the end of a word and not elsewhere: the words `οδος` say `ΟΔΟΣ`, and the places are the letters of that word.

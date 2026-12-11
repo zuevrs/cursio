@@ -1324,7 +1324,10 @@ impl ChatView {
         self.edit_session = None;
         self.recall.let_go();
         self.draft_task = None;
+        let held = self.composer.read(cx).value().len();
         self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+        // A very long message that was in the field is freed now, and the window asks the allocator for its pages a little after (`field_freed`).
+        super::field_freed::emptied(held);
         self.empty = true;
         self.draft_save_now(cx);
         self.draft_edited = false;

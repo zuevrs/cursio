@@ -78,6 +78,11 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static COUNTING: Counting = Counting;
 
+/// What this thread holds now, in bytes: what it has asked the allocator for and not given back. A difference of two readings is what the work between them kept.
+pub fn held_now() -> isize {
+    HELD.with(Cell::get)
+}
+
 /// What `work` gave, and the most that it held at once above what this thread held when it began, in bytes.
 pub fn peak_of<T>(work: impl FnOnce() -> T) -> (T, usize) {
     let began = HELD.with(Cell::get);

@@ -3,7 +3,8 @@
 //!
 //! A pane that is closed, or replaced by another (a new Thread in its place, the other form of an agent, a restart), frees its rows a piece at a time, and the allocator keeps the pieces
 //! for the lines to come: the program looks no smaller until it is asked (`memory::give_back`). The window looks at its panes every second (`tune_history`), sees which are gone, and asks
-//! ten seconds after the last of a burst (`GiveBackSoon`), whichever way a pane went and with a call in none of those ways.
+//! ten seconds after the last of a burst (`GiveBackSoon`), whichever way a pane went and with a call in none of those ways. The field of a Thread that held a very long message and was
+//! emptied (the message was sent) is told to it the same way (`chat_ui::field_freed`).
 //!
 //! When the system says it is short, what comes back by itself the next time it is wanted is let go of at once, as far as the level goes (`Pressure::answer`): the history of the terminals
 //! that are out of view (the server has it, and it is asked for when their tab is shown), the system's web view of a Browser that is not in front (its pages open again at their addresses
@@ -39,7 +40,9 @@ impl Giving {
     /// The panes that there are at `now`. True when the allocator is owed a call: panes have gone since the last look and nothing has gone for the quiet wait (or for as long as the longest wait
     /// allows, where panes keep going), and the call is asked for once.
     pub(super) fn look(&mut self, now: Instant, present: HashSet<PaneId>) -> bool {
-        if self.known.iter().any(|id| !present.contains(id)) {
+        // A field of a Thread that held a very long message and was emptied has freed as much as a pane does, and is told the same way (`chat_ui::field_freed`).
+        let emptied = crate::chat_ui::field_freed::take();
+        if self.known.iter().any(|id| !present.contains(id)) || emptied {
             self.soon.something_went(now);
         }
         self.known = present;

@@ -4,7 +4,7 @@
 use super::*;
 
 fn pick(text: &str, anchor: usize, cursor: usize) -> HisPick {
-    HisPick { ix: 0, text: text.to_string().into(), anchor, cursor, held: false }
+    HisPick::new(0, text.to_string().into(), anchor, cursor, false)
 }
 
 #[test]
@@ -70,4 +70,61 @@ fn a_pick_is_in_a_message_of_his_that_still_ends_in_its_words_and_in_no_other_th
     assert!(!held.is_in(Some(&said_by_him("run the tests"))), "another message of his at that place");
     assert!(!held.is_in(Some(&Item::Said("fix the build".into()))), "what the agent said is not a message of his");
     assert!(!held.is_in(None), "nothing at that place");
+}
+
+/// What `range` was before the edges were kept: a look back from the earlier end and a look forward from the later one, one place at a time.
+fn range_by_looking_at_each_place(text: &str, anchor: usize, cursor: usize) -> Range<usize> {
+    let (from, to) = (anchor.min(cursor).min(text.len()), anchor.max(cursor).min(text.len()));
+    if from == to {
+        let at = (0..=from).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0);
+        return at..at;
+    }
+    let from = (0..=from).rev().find(|at| crate::graphemes::is_edge(text, *at)).unwrap_or(0);
+    let to = (to..=text.len()).find(|at| crate::graphemes::is_edge(text, *at)).unwrap_or(text.len());
+    from..to
+}
+
+#[test]
+fn the_edges_that_are_read_once_are_the_edges_that_were_found_one_place_at_a_time() {
+    let texts = [
+        "",
+        "plain words",
+        "two\r\nlines\r\n\r\n",
+        "\r\n",
+        "cafe\u{301} au lait \u{e9}\u{301}\u{323}",
+        "a\u{1f1f7}\u{1f1fa}\u{1f1e9}b",
+        "hi \u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} yo \u{200d}",
+        "\u{928}\u{92e}\u{938}\u{94d}\u{924}\u{947} \u{926}\u{941}\u{928}\u{93f}\u{92f}\u{93e}",
+        "\u{65e5}\u{672c}\u{8a9e} and \u{1f1f7}\u{1f1fa}\u{1f1fa}",
+    ];
+    for text in texts {
+        for anchor in 0..=text.len() + 1 {
+            for cursor in 0..=text.len() + 1 {
+                // One pick for each pair, and the same pick asked twice: the second answer comes from what the first one kept.
+                let held = pick(text, anchor, cursor);
+                let wanted = range_by_looking_at_each_place(text, anchor, cursor);
+                assert_eq!(held.range(), wanted, "{text:?} from {anchor} to {cursor}");
+                assert_eq!(held.range(), wanted, "{text:?} from {anchor} to {cursor}, asked again");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_drag_over_a_message_of_a_megabyte_of_joined_emoji_reads_the_message_once() {
+    // One family of emoji that never ends: a man, a joiner, a man, a joiner, to the last man. It is a single letter to the pointer.
+    let chain = format!("{}\u{1f468}", "\u{1f468}\u{200d}".repeat(150_000));
+    assert!(chain.len() > 1_000_000);
+    let started = std::time::Instant::now();
+    let mut held = pick(&chain, chain.len() / 2, chain.len() / 2);
+    for step in 1..=3_000 {
+        // The pointer moves over the message; the whole of it is one letter, so wherever it is the selection is all of it (at step 0 the pointer has not moved: nothing is selected).
+        held.cursor = chain.len() / 2 + 7 * step;
+        assert_eq!(held.range(), 0..chain.len(), "the pointer at step {step}");
+    }
+    assert!(held.words().len() == chain.len(), "what is copied is the whole letter");
+    let spent = started.elapsed();
+    // Looking at each place back to the start of the family was a pass over the message for every answer (about 5 ms each at this size, as the old loop timed on its own: 3,000 answers took some
+    // fifteen seconds), and the drag asks at every move and every paint; the edges that are read once make the same 3,000 answers one pass and 3,000 searches.
+    assert!(spent < crate::testkit::slack_for(std::time::Duration::from_secs(1)), "3,000 answers over a megabyte took {spent:?}");
 }

@@ -657,26 +657,15 @@ pub(super) fn build_rows_range(
     out
 }
 
-/// The fence that a line opens, and the language it names: three or more backticks or tildes, with spaces before them.
+/// The fence that a line opens, and the language it names: three or more backticks or tildes, with spaces before them (`code_fence::open`, the rule that what is copied and what is exported read too).
 pub(super) fn fence_open(line: &str) -> Option<(String, String)> {
-    let line = line.trim_start_matches(' ');
-    let mark = line.chars().next().filter(|ch| matches!(ch, '`' | '~'))?;
-    let length = line.chars().take_while(|ch| *ch == mark).count();
-    if length < 3 {
-        return None;
-    }
-    let rest = &line[length..];
-    // A backtick fence has no backtick in what it says of the language (that would be a span of code on a line).
-    if mark == '`' && rest.contains('`') {
-        return None;
-    }
-    Some((mark.to_string().repeat(length), rest.split_whitespace().next().unwrap_or_default().to_string()))
+    let fence = crate::code_fence::open(line)?;
+    Some((fence.mark.to_string().repeat(fence.size), fence.rest.split_whitespace().next().unwrap_or_default().to_string()))
 }
 
-/// Whether the line ends the block of code that the fence opened: the same mark, at least as many, and nothing after it.
+/// Whether the line ends the block of code that the fence opened: the same mark, at least as many, and nothing after it (`code_fence::closes`).
 pub(super) fn fence_close(line: &str, fence: &str) -> bool {
-    let line = line.trim();
-    !line.is_empty() && line.len() >= fence.len() && line.chars().all(|ch| fence.starts_with(ch))
+    fence.chars().next().is_some_and(|mark| crate::code_fence::closes(line, mark, fence.len()))
 }
 
 /// The level and the words of a heading that stands on a line (`## Words`), without the hashes at either end.

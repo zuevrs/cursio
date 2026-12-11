@@ -25,6 +25,17 @@ struct CachedSaidPlain {
     plain: Arc<str>,
 }
 
+/// What an item said of the words at the last pass over the conversation, and the signature (`item_sig`) that it had then: an item that has the same signature now says the same, and is not read again
+/// when the conversation grows under an open bar (`Find::refresh`).
+#[derive(Clone, Copy, Debug)]
+struct Verdict {
+    sig: u64,
+    says: bool,
+}
+
+/// The signature of an item that the pass left out (`Find::leaves_out`): no real signature is this one.
+const LEFT_OUT: u64 = 0;
+
 /// The find of a chat: whether its bar is open, what is looked for, the items that say it and the one that is looked at.
 #[derive(Debug, Default)]
 pub struct Find {
@@ -61,6 +72,9 @@ pub struct Find {
     skip_calls: HideCalls,
     /// How many of the first items were told again from a session (`ChatLog::history`): the turns that the permissions are paired in are cut by it as the rows are (`PermissionPairs::of_told`).
     history: usize,
+    /// What each item said at the last pass that read them all, by their place among the items: for the words, the switches and the other facts that pass was made under, and for no others (they are let go of
+    /// where those change). Empty after a pass that narrowed from the matches of shorter words, which did not read them all.
+    verdicts: Vec<Verdict>,
 }
 
 impl Find {
@@ -117,7 +131,7 @@ impl Find {
     pub fn turn(&mut self, switch: Switch, items: &[Item]) {
         self.options = switch.flipped(self.options);
         self.matcher = Matcher::new(&self.query, self.options);
-        self.last_needle.clear();
+        self.forget_passes();
         if self.open {
             self.look(items);
         }
@@ -141,7 +155,7 @@ impl Find {
             return;
         }
         self.skip_thoughts = left_out;
-        self.last_needle.clear();
+        self.forget_passes();
         if self.open {
             self.look(items);
         }
@@ -154,7 +168,7 @@ impl Find {
             return;
         }
         self.skip_calls = hide;
-        self.last_needle.clear();
+        self.forget_passes();
         if self.open {
             self.look(items);
         }
@@ -167,7 +181,7 @@ impl Find {
             return;
         }
         self.history = history;
-        self.last_needle.clear();
+        self.forget_passes();
         if self.open {
             self.look(items);
         }
@@ -186,9 +200,16 @@ impl Find {
         self.said_by_hash.clear();
         self.said_by_hash.shrink_to_fit();
         self.last_needle.clear();
+        self.verdicts = Vec::new();
         self.last_items_len = 0;
         self.last_first_sig = None;
         self.last_tail_sig = None;
+    }
+
+    /// What the last pass read is no ground for the next: the words, the switches or what is left out are not what they were.
+    fn forget_passes(&mut self) {
+        self.last_needle.clear();
+        self.verdicts.clear();
     }
 
     /// What is looked for is another. The match that was looked at stays the one that is looked at while it still says the words, so that
@@ -196,12 +217,15 @@ impl Find {
     pub fn ask(&mut self, items: &[Item], query: &str) {
         self.query = query.to_string();
         self.matcher = Matcher::new(&self.query, self.options);
+        self.verdicts.clear();
         self.look(items);
     }
 
-    /// The conversation grew or changed under the bar: the matches are looked for again, and the one that is looked at stays on its item. Every item is read again and nothing is narrowed from
-    /// the last pass: a call that ends after a later one has begun, a question that is answered, or a call that a later one pairs with changes an item in the middle of the list while the first
-    /// and the last are as they were, and a pass that trusted what it had would keep the old verdict of that item (a word in the output that came late was never found).
+    /// The conversation grew or changed under the bar: the matches are looked for again, and the one that is looked at stays on its item. Nothing is narrowed from the last pass: a call that ends
+    /// after a later one has begun, a question that is answered, or a call that a later one pairs with changes an item in the middle of the list while the first and the last are as they were,
+    /// and a pass that trusted its matches would keep the old verdict of that item (a word in the output that came late was never found). Each item is looked at again, and read again where it is
+    /// not what it was: its signature is another (`item_sig`), or it is one whose verdict stands on the items round it (a question, `Verdict`). So a chunk of an answer that is being said costs the
+    /// reading of that answer and a look at the others, and not the reading of a conversation of twenty thousand rows (b6031: a hundred milliseconds for each chunk).
     pub fn refresh(&mut self, items: &[Item]) {
         if self.open {
             self.last_needle.clear();
@@ -265,14 +289,21 @@ impl Find {
                 }
             }
             self.matches = next;
+            // This pass did not read every item: what it knows of the others is only that they did not say the shorter words.
+            self.verdicts.clear();
         } else {
+            let before = std::mem::take(&mut self.verdicts);
+            let mut verdicts = Vec::with_capacity(items.len());
             let mut next = Vec::new();
             for (at, item) in items.iter().enumerate() {
-                if self.item_matches(at, item, items, &pairs, &matcher) {
+                let verdict = self.read(at, item, items, &pairs, &matcher, before.get(at));
+                if verdict.says {
                     next.push(at);
                 }
+                verdicts.push(verdict);
             }
             self.matches = next;
+            self.verdicts = verdicts;
         }
         self.last_needle = needle;
         self.last_options = self.options;
@@ -299,6 +330,32 @@ impl Find {
         &self.said_plain[at].as_ref().unwrap().plain
     }
 
+    /// What the item at `at` says of the words, as it was said by the pass before (`before`) when it is the same item: its signature is the one that it had then, and what it says does not stand on the
+    /// items round it. An item that the Thread does not show is left out before that is asked, each time: whether it is shown stands on the items round it.
+    fn read(&mut self, at: usize, item: &Item, items: &[Item], pairs: &super::govern::PermissionPairs, matcher: &Matcher, before: Option<&Verdict>) -> Verdict {
+        if self.leaves_out(at, item, items, pairs) {
+            return Verdict { sig: LEFT_OUT, says: false };
+        }
+        let sig = item_sig(item);
+        match before {
+            // A question says what its answer and the call near it say, and a permission that the rows hide says nothing: its verdict stands on the items round it.
+            Some(before) if before.sig == sig && !matches!(item, Item::Ask(_)) => *before,
+            _ => Verdict { sig, says: self.content_says(at, item, items, pairs, matcher) },
+        }
+    }
+
+    /// Whether the Thread leaves the item out of its rows, so that it is not looked in: it stands on the items round it, and on what the Thread hides.
+    fn leaves_out(&self, at: usize, item: &Item, items: &[Item], pairs: &super::govern::PermissionPairs) -> bool {
+        // The first message of a Thread that went on with another agent is a card of the window's, not words of the person's.
+        if matches!(item, Item::User { .. }) && super::carried::is_card(items, at) {
+            return true;
+        }
+        if (self.skip_thoughts || hides_thoughts(self.skip_calls)) && matches!(item, Item::Thought(_)) {
+            return true;
+        }
+        hides_call(self.skip_calls, items, at, pairs)
+    }
+
     fn item_matches(
         &mut self,
         at: usize,
@@ -307,16 +364,20 @@ impl Find {
         pairs: &super::govern::PermissionPairs,
         matcher: &Matcher,
     ) -> bool {
-        // The first message of a Thread that went on with another agent is a card of the window's, not words of the person's.
-        if matches!(item, Item::User { .. }) && super::carried::is_card(items, at) {
-            return false;
-        }
-        if (self.skip_thoughts || hides_thoughts(self.skip_calls)) && matches!(item, Item::Thought(_)) {
-            return false;
-        }
-        if hides_call(self.skip_calls, items, at, pairs) {
-            return false;
-        }
+        !self.leaves_out(at, item, items, pairs) && self.content_says(at, item, items, pairs, matcher)
+    }
+
+    /// Whether the words of an item say what is looked for: every word of it is read.
+    fn content_says(
+        &mut self,
+        at: usize,
+        item: &Item,
+        items: &[Item],
+        pairs: &super::govern::PermissionPairs,
+        matcher: &Matcher,
+    ) -> bool {
+        #[cfg(test)]
+        READS.with(|reads| reads.set(reads.get() + 1));
         if let Item::Said(text) = item {
             let plain = self.said_plain_at(at, text);
             return matcher.says(plain);
@@ -490,6 +551,88 @@ pub fn matches(items: &[Item], query: &str) -> Vec<usize> {
     find.matches
 }
 
+/// How many bytes at the start of a text and at its end a signature reads (`item_sig`): a text that is longer is known by its length and by these.
+const SIGNATURE_READS: usize = 512;
+
+fn sample(hasher: &mut DefaultHasher, text: &str) {
+    text.len().hash(hasher);
+    let bytes = text.as_bytes();
+    if bytes.len() <= 2 * SIGNATURE_READS {
+        bytes.hash(hasher);
+    } else {
+        bytes[..SIGNATURE_READS].hash(hasher);
+        bytes[bytes.len() - SIGNATURE_READS..].hash(hasher);
+    }
+}
+
+/// What an item is known by between two passes of the bar: its kind, and the words of it that a person looks for, each as a length with the start and the end of it. The cost of it does not grow with the
+/// length of what was said, as the hash of all of it (`quick_item_sig`) does, and the words that an item gains while it is said or told again change it. A call is known by its first and last lines
+/// of what it printed and by how many it printed. The verdict of a question is never kept (`Find::read`), so what it is known by is only its kind.
+fn item_sig(item: &Item) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    match item {
+        Item::User { text, queued, files } => {
+            0u8.hash(&mut hasher);
+            sample(&mut hasher, text);
+            (*queued, files.len()).hash(&mut hasher);
+            files.iter().for_each(|file| sample(&mut hasher, file));
+        }
+        Item::Said(text) => {
+            1u8.hash(&mut hasher);
+            sample(&mut hasher, text);
+        }
+        Item::Thought(text) => {
+            2u8.hash(&mut hasher);
+            sample(&mut hasher, text);
+        }
+        Item::Tool(tool) => {
+            3u8.hash(&mut hasher);
+            sample(&mut hasher, &tool.title);
+            for words in [tool.purpose.as_deref(), tool.args.as_deref()] {
+                words.is_some().hash(&mut hasher);
+                if let Some(words) = words {
+                    sample(&mut hasher, words);
+                }
+            }
+            for lines in [&tool.details, &tool.whole] {
+                lines.len().hash(&mut hasher);
+                for detail in lines.iter().take(2).chain(lines.iter().rev().take(2)) {
+                    if let Some(text) = printed(detail) {
+                        sample(&mut hasher, text);
+                    }
+                }
+            }
+        }
+        Item::Plan(steps) => {
+            4u8.hash(&mut hasher);
+            steps.len().hash(&mut hasher);
+            steps.iter().for_each(|step| sample(&mut hasher, &step.what));
+        }
+        Item::Ask(ask) => (5u8, ask.id).hash(&mut hasher),
+        Item::Note { text, bad } => {
+            (7u8, *bad).hash(&mut hasher);
+            sample(&mut hasher, text);
+        }
+        Item::Undone { words, .. } => {
+            9u8.hash(&mut hasher);
+            sample(&mut hasher, words);
+        }
+        Item::Report { name, state, said, .. } => {
+            (10u8, *state as u8).hash(&mut hasher);
+            sample(&mut hasher, name);
+            sample(&mut hasher, said);
+        }
+        Item::Failure(failure) => {
+            (11u8, failure.id.len(), failure.revision, failure.details.len(), failure.actions.len()).hash(&mut hasher);
+            sample(&mut hasher, &failure.title);
+        }
+        // What these say is nothing: a footer, a checkpoint, a line of git and a help card are no one's words.
+        Item::Footer { .. } | Item::Checkpoint { .. } | Item::Git(_) | Item::Help(_) => 8u8.hash(&mut hasher),
+    }
+    // Never the signature of an item that was left out.
+    hasher.finish() | 1
+}
+
 fn quick_str_hash(text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
@@ -640,6 +783,14 @@ fn line(out: &mut String, text: &str) {
 #[cfg(test)]
 thread_local! {
     static PLAIN_OF_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many items were read in full (`Find::content_says`) since the last `take_reads`.
+    static READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many items were read in full since it was last asked.
+#[cfg(test)]
+pub(super) fn take_reads() -> usize {
+    READS.with(|reads| reads.replace(0))
 }
 
 fn plain_of_said(text: &str) -> String {
@@ -927,6 +1078,8 @@ mod plan_walk_tests;
 
 #[cfg(test)]
 mod stale_tests;
+#[cfg(test)]
+mod streaming_tests;
 #[cfg(test)]
 mod shapes_tests;
 #[cfg(test)]

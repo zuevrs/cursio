@@ -161,17 +161,11 @@ fn quoted(text: &str) -> String {
 fn closed(text: &str) -> String {
     let mut open: Option<(char, usize)> = None;
     for line in text.lines() {
-        let trimmed = line.trim_start();
-        let Some(mark) = trimmed.chars().next().filter(|ch| matches!(ch, '`' | '~')) else { continue };
-        let width = trimmed.chars().take_while(|ch| *ch == mark).count();
-        if width < 3 {
-            continue;
-        }
+        // The rule of the window (`code_fence`): a line of backticks that has another backtick after them is a span of code that stands at the start of a line and opens nothing that is left to be
+        // shut, and a line that has a tab or another blank than a space before its marks opens nothing either.
         match open {
-            // A line of backticks that has another backtick after them is a span of code that stands at the start of a line, and opens nothing that is left to be shut.
-            None if mark == '`' && trimmed[width..].contains('`') => {}
-            None => open = Some((mark, width)),
-            Some((open_mark, open_width)) if open_mark == mark && width >= open_width && trimmed[width..].trim().is_empty() => open = None,
+            None => open = crate::code_fence::open(line).map(|fence| (fence.mark, fence.size)),
+            Some((mark, size)) if crate::code_fence::closes(line, mark, size) => open = None,
             Some(_) => {}
         }
     }

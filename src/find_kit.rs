@@ -206,7 +206,8 @@ impl Matcher {
         let how = if query.is_empty() {
             How::Nothing
         } else if options.regex {
-            pattern(query, options).map_or(How::Invalid, |regex| How::Pattern { regex, whole: options.word })
+            // The pattern is in the one form as the text is (`says`): a letter typed with its mark apart is the letter written as one, as under the other switches.
+            pattern(&crate::fold::form(query), options).map_or(How::Invalid, |regex| How::Pattern { regex, whole: options.word })
         } else if options.word {
             How::Whole { needle: crate::fold::form(query).chars().map(|ch| if options.case { ch } else { fold(ch) }).collect(), folded: !options.case }
         } else if options.case {
@@ -222,7 +223,7 @@ impl Matcher {
         matches!(self.how, How::Invalid)
     }
 
-    /// Whether `text` says the words. Under the three ways that read letters (the letters as typed, capitals counting, a whole word) a letter written as one character and the same letter
+    /// Whether `text` says the words. Under the ways that read letters (the letters as typed, capitals counting, a whole word, a pattern) a letter written as one character and the same letter
     /// written as a letter and its mark are one letter (b4368), and a match that would end between a letter and its mark, or begin at a mark, is none.
     pub fn says(&self, text: &str) -> bool {
         match &self.how {
@@ -230,7 +231,11 @@ impl Matcher {
             How::Folded(needle) => says_folded(text, needle),
             How::Exact(needle) => next_place(&crate::fold::form(text), needle, 0).is_some(),
             How::Whole { needle, folded } => says_whole(&crate::fold::form(text), needle, *folded),
-            How::Pattern { regex, whole } => regex.find_iter(text).any(|hit| !hit.is_empty() && (!*whole || stands_alone_in(text, hit.start(), hit.end()))),
+            How::Pattern { regex, whole } => {
+                // The pattern reads the text in the one form, as the other ways do: `e` and its accent apart are the one letter that `.` and `\w` take for one.
+                let text = crate::fold::form(text);
+                regex.find_iter(&text).any(|hit| !hit.is_empty() && (!*whole || stands_alone_in(&text, hit.start(), hit.end())))
+            }
         }
     }
 

@@ -155,20 +155,28 @@ pub fn copy_text(item: &Item) -> Option<String> {
 
 /// Markdown as the words that it shows: the marks of headings, emphasis, inline code, links and quotes are taken off, the lines of a
 /// block of code stay as they are (its fences go), the cells of a table are set apart by a tab and the rule under its head goes. A mark
-/// that has no partner is a character like another (`snake_case`, `2 * 3`), and a list keeps its markers.
+/// that has no partner is a character like another (`snake_case`, `2 * 3`), and a list keeps its markers. Where the window draws less than what was written, so
+/// does this: the line under a heading (`===`), a hard break (`\` at the end of a line), the definition of a link that a reference names and the title of a link, a
+/// comment, the tags that only give a look (`<kbd>`, `<sub>`, `<b>`, `<summary>`), and a table that has no pipe at the start of its rows.
 pub fn plain_of(markdown: &str) -> String {
+    let markdown = crate::chat_ui::with_leading_pipes(markdown);
+    let refs = Refs::of(&markdown);
     let mut out = String::with_capacity(markdown.len());
     let mut first_line = true;
     let mut fence: Option<(char, usize)> = None;
     // How many lines of a table came one right after the other before this line, and how many cells the first of them has: the line under the head is the one of dashes that says how the columns lean,
     // and only there. A row of a table whose cells are dashes (`| - | - |`) is a row of words anywhere else in it.
     let (mut table_run, mut head_width) = (0usize, 0usize);
-    for line in markdown.lines() {
-        let body = line.trim_start();
+    // Whether the line before was a line of a paragraph, which a line of `=` under it makes a heading, and whether a comment that began on an earlier line is still open.
+    let (mut paragraph, mut in_comment) = (false, false);
+    let mut lines = markdown.lines().peekable();
+    let mut seen = 0usize;
+    while let Some(line) = lines.next() {
+        let at = seen;
+        seen += 1;
         if let Some((mark, size)) = fence {
             // A fence is shut by a line of the same mark, as long as the one that opened it, and nothing else.
-            let run = body.chars().take_while(|c| *c == mark).count();
-            if run >= size && body[run * mark.len_utf8()..].trim().is_empty() {
+            if crate::code_fence::closes(line, mark, size) {
                 fence = None;
             } else {
                 if !first_line {
@@ -179,20 +187,49 @@ pub fn plain_of(markdown: &str) -> String {
             }
             continue;
         }
-        if let Some(opened) = fence_opened(body) {
-            fence = Some(opened);
+        if let Some(opened) = crate::code_fence::open(line) {
+            fence = Some((opened.mark, opened.size));
             table_run = 0;
+            paragraph = false;
             continue;
         }
+        let was_in_comment = in_comment;
+        let uncommented = without_comments(line, &mut in_comment);
+        if uncommented.trim().is_empty() && (was_in_comment || uncommented.len() != line.len()) {
+            // A line that is only a comment, or is inside one, draws nothing, not even a gap.
+            continue;
+        }
+        let line = uncommented.as_ref();
+        let body = line.trim_start();
         let indent = &line[..line.len() - body.len()];
         let body = body.trim_end();
         if is_rule(body) {
             table_run = 0;
+            paragraph = false;
             continue;
         }
-        let body = heading_text(body).unwrap_or(body);
+        if paragraph && indent.len() <= 3 && is_setext_underline(body) {
+            // The line under a paragraph that is only `=` makes it a heading, and is no words of it.
+            paragraph = false;
+            continue;
+        }
+        if is_fold_tag(body) {
+            // The lines that open and shut a fold (`<details>`, `</details>`) are no words; its summary and what is under it are.
+            paragraph = false;
+            continue;
+        }
+        if refs.is_definition_line(at) {
+            // What a reference names is told where it stands, and the window draws nothing for the line that tells it.
+            table_run = 0;
+            paragraph = false;
+            continue;
+        }
+        let heading = heading_text(body);
+        let was_quoted = body.starts_with('>');
+        let body = heading.unwrap_or(body);
         let body = unquote(body);
-        let cells = table_cells(body);
+        let next_is_rule = lines.peek().is_some_and(|next| is_table_rule(next.trim()));
+        let cells = table_cells(body, table_run > 0 || next_is_rule);
         let is_dashes = match &cells {
             Some(cells) => table_run == 1 && cells.len() == head_width && cells.iter().all(|cell| is_rule_cell(cell)),
             None => is_table_rule(body),
@@ -207,6 +244,7 @@ pub fn plain_of(markdown: &str) -> String {
         first_line = false;
         match cells {
             Some(cells) => {
+                paragraph = false;
                 if table_run == 0 {
                     head_width = cells.len();
                 }
@@ -217,7 +255,7 @@ pub fn plain_of(markdown: &str) -> String {
                     }
                     // A line break in a cell is a space: the cell stays one cell of its row.
                     let from = out.len();
-                    inline_into(&mut out, cell);
+                    inline_into_with(&mut out, cell, &refs);
                     if out[from..].contains('\n') {
                         let words = out.split_off(from).replace('\n', " ");
                         out.push_str(&words);
@@ -226,25 +264,27 @@ pub fn plain_of(markdown: &str) -> String {
             }
             None => {
                 table_run = 0;
+                // What a line is that the next line may be the underline of: not a heading, a quote, an item of a list, nor blank.
+                paragraph = heading.is_none() && !was_quoted && !body.is_empty() && !is_item(body);
+                // A backslash at the end of a line, when words go on under it, is a break of the line: it is the break, and not a character of the words.
+                let body = match lines.peek() {
+                    Some(next) if heading.is_none() && !next.trim().is_empty() => hard_break(body).unwrap_or(body),
+                    _ => body,
+                };
                 out.push_str(indent);
-                inline_into(&mut out, body);
+                inline_into_with(&mut out, body, &refs);
             }
         }
     }
-    let trimmed = out.trim();
-    if trimmed.len() == out.len() {
-        out
-    } else {
-        trimmed.to_string()
-    }
+    trimmed(out)
 }
 
-/// The mark and the length of the fence that a line opens, as the window reads it (`code_blocks::fence_open`): three or more backticks or tildes. A line of backticks that has another backtick after
-/// them is a span of code that happens to stand at the start of a line, not a fence, so its words are not dropped and the lines under it are not taken for code.
-fn fence_opened(body: &str) -> Option<(char, usize)> {
-    let mark = body.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let size = body.chars().take_while(|c| *c == mark).count();
-    (size >= 3 && !(mark == '`' && body[size..].contains('`'))).then_some((mark, size))
+/// The words with the blank lines before them and the blanks after them taken off: the first line keeps the room it was written with, as every line after it does (a message that begins with an indented
+/// line, a block of code or a list that is inside another, is not pulled to the left in its first line only).
+fn trimmed(out: String) -> String {
+    let end = out.trim_end().len();
+    let start = out[..end].char_indices().find(|(_, ch)| !ch.is_whitespace()).map_or(end, |(at, _)| out[..at].rfind('\n').map_or(0, |newline| newline + 1));
+    if start == 0 && end == out.len() { out } else { out[start..end].to_string() }
 }
 
 /// `---`, `***` or `___` alone on a line, spaces allowed between.
@@ -266,6 +306,74 @@ fn is_rule(line: &str) -> bool {
 /// The line under the head of a table: `|---|:---:|`.
 fn is_table_rule(line: &str) -> bool {
     line.contains('|') && line.contains('-') && line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+}
+
+/// A line that is only `=` marks: under a line of a paragraph it makes the paragraph a heading, and it is no words of it.
+fn is_setext_underline(line: &str) -> bool {
+    !line.is_empty() && line.chars().all(|c| c == '=')
+}
+
+/// A line that begins an item of a list: a bullet, or a number and a stop, and then a space.
+fn is_item(line: &str) -> bool {
+    let mut chars = line.chars();
+    match chars.next() {
+        Some('-' | '*' | '+') => matches!(chars.next(), Some(' ') | None),
+        Some(first) if first.is_ascii_digit() => {
+            let digits = 1 + line[1..].bytes().take_while(u8::is_ascii_digit).count();
+            digits <= 9 && matches!(line[digits..].chars().next(), Some('.' | ')')) && matches!(line[digits + 1..].chars().next(), Some(' ') | None)
+        }
+        _ => false,
+    }
+}
+
+/// The line without the backslash that ends it, when that backslash is a break of the line (an odd number of them end the line: the last one has none before it that takes it, and a pair is one backslash).
+fn hard_break(line: &str) -> Option<&str> {
+    let bare = line.trim_end_matches('\\');
+    ((line.len() - bare.len()) % 2 == 1 && !bare.is_empty()).then(|| &line[..line.len() - 1])
+}
+
+/// The tags that open and shut a fold on a line of their own: they draw nothing, the summary and what is under it are what is shown.
+fn is_fold_tag(line: &str) -> bool {
+    if !line.starts_with('<') || !line.ends_with('>') {
+        return false;
+    }
+    let name = line[1..line.len() - 1].trim_start_matches('/').split_whitespace().next().unwrap_or("").to_ascii_lowercase();
+    matches!(name.as_str(), "details" | "summary") && !line[1..line.len() - 1].contains('<')
+}
+
+/// The line without the comments of HTML in it (`<!-- a note -->`, which the window does not draw), and whether a comment goes on past its end (`open` is that, before the line and after it). A `<!--` that has a
+/// piece of code open before it on the line (a backtick that is not shut) is words.
+fn without_comments<'a>(line: &'a str, open: &mut bool) -> std::borrow::Cow<'a, str> {
+    if !*open && !line.contains("<!--") {
+        return std::borrow::Cow::Borrowed(line);
+    }
+    let (mut out, mut rest, mut ticks) = (String::new(), line, 0usize);
+    loop {
+        if *open {
+            match rest.find("-->") {
+                Some(end) => {
+                    rest = &rest[end + 3..];
+                    *open = false;
+                    continue;
+                }
+                None => return std::borrow::Cow::Owned(out),
+            }
+        }
+        let Some(begin) = rest.find("<!--") else {
+            out.push_str(rest);
+            return std::borrow::Cow::Owned(out);
+        };
+        let kept = &rest[..begin];
+        ticks += kept.bytes().filter(|byte| *byte == b'`').count();
+        out.push_str(kept);
+        if ticks % 2 == 1 {
+            // In a piece of code: the mark is words, and the line goes on after it.
+            out.push_str("<!--");
+        } else {
+            *open = true;
+        }
+        rest = &rest[begin + 4..];
+    }
 }
 
 /// The words of a heading (`## Title`), without its marks: the hashes that shut it (`## Title ##`) go too, and a hash that is stuck to a word (`C#`) is a letter of it.
@@ -291,9 +399,10 @@ fn is_rule_cell(cell: &str) -> bool {
     !dashes.is_empty() && dashes.chars().all(|c| c == '-')
 }
 
-/// The cells of a row of a table, when the line is one: it begins with a bar and ends with one that is no part of a cell. A bar that has a backslash before it (`\|`) is a character of its cell,
+/// The cells of a row of a table, when the line is one: it begins with a bar and ends with one that is no part of a cell, or (`open_end`: the line is in a table, or the one under it is the line of
+/// dashes) ends with the words of its last cell, as a table may be written. A bar that has a backslash before it (`\|`) is a character of its cell,
 /// and the backslash is not (the table says `ls | wc` in the cell that was written `ls \| wc`).
-fn table_cells(line: &str) -> Option<Vec<String>> {
+fn table_cells(line: &str, open_end: bool) -> Option<Vec<String>> {
     let mut chars = line.strip_prefix('|')?.chars().peekable();
     let (mut cells, mut cell) = (Vec::new(), String::new());
     while let Some(c) = chars.next() {
@@ -306,17 +415,29 @@ fn table_cells(line: &str) -> Option<Vec<String>> {
             _ => cell.push(c),
         }
     }
-    (cell.is_empty() && !cells.is_empty()).then_some(cells)
+    if cell.is_empty() && !cells.is_empty() {
+        return Some(cells);
+    }
+    if open_end && !cell.trim().is_empty() {
+        cells.push(cell.trim().to_string());
+        return Some(cells);
+    }
+    None
 }
 
 /// One line of Markdown as its words: see `plain_of`.
+#[cfg(test)]
 fn inline(text: &str) -> String {
+    inline_with(text, &Refs::default())
+}
+
+fn inline_with(text: &str, refs: &Refs) -> String {
     let mut out = String::with_capacity(text.len());
-    inline_into(&mut out, text);
+    inline_into_with(&mut out, text, refs);
     out
 }
 
-fn inline_into(out: &mut String, text: &str) {
+fn inline_into_with(out: &mut String, text: &str, refs: &Refs) {
     if !text.bytes().any(|b| matches!(b, b'\\' | b'`' | b'!' | b'[' | b'*' | b'_' | b'~' | b'&' | b'<')) {
         out.push_str(text);
         return;
@@ -328,8 +449,11 @@ fn inline_into(out: &mut String, text: &str) {
     // with it: the next `]` and `)` (`Ahead`), where the last run that could shut an emphasis is (`last_closing`), and the runs of ticks that
     // could shut a piece of code (`Ticks`, made when the first tick comes).
     let (mut brackets, mut parens) = (Ahead::new(']'), Ahead::new(')'));
-    let mut closings: [Option<Option<usize>>; 7] = [None; 7];
+    let mut closings: [Option<Option<usize>>; 9] = [None; 9];
     let mut ticks: Option<Ticks> = None;
+    // The tags that only give a look and were left off, waiting for their closing tags, and where the last closing tag of each name is (found once, when the first of them is asked about).
+    let mut tags: Vec<String> = Vec::new();
+    let mut closers: Option<std::collections::HashMap<String, usize>> = None;
     let mut at = 0;
     while at < chars.len() {
         let c = chars[at];
@@ -357,16 +481,31 @@ fn inline_into(out: &mut String, text: &str) {
                 let link = (label_from > 0)
                     .then(|| {
                         let close = brackets.find(&chars, label_from)?;
-                        (chars.get(close + 1) == Some(&'(')).then_some(())?;
-                        let end = parens.find(&chars, close + 2)?;
-                        Some((label_from..close, close + 2..end, end))
+                        let label: String = chars[label_from..close].iter().collect();
+                        match chars.get(close + 1) {
+                            Some('(') => {
+                                let end = parens.find(&chars, close + 2)?;
+                                let inside: String = chars[close + 2..end].iter().collect();
+                                Some((label, destination(&inside).to_string(), end))
+                            }
+                            // A link that a reference names (`[a][b]`, `[a][]`) and one that is the name itself (`[a]`) have their address where the reference is told, and none where it is not.
+                            Some('[') if !refs.is_empty() => {
+                                let second = brackets.find(&chars, close + 2)?;
+                                let name: String = chars[close + 2..second].iter().collect();
+                                let url = refs.get(if name.trim().is_empty() { &label } else { &name })?;
+                                Some((label, url.to_string(), second))
+                            }
+                            _ if !refs.is_empty() => {
+                                let url = refs.get(&label)?;
+                                Some((label, url.to_string(), close))
+                            }
+                            _ => None,
+                        }
                     })
                     .flatten();
                 match link {
                     Some((label, url, end)) => {
-                        let label: String = chars[label].iter().collect();
-                        let url: String = chars[url].iter().collect();
-                        let label = inline(&label);
+                        let label = inline_with(&label, refs);
                         if url.is_empty() || url == label {
                             out.push_str(&label);
                         } else {
@@ -385,7 +524,8 @@ fn inline_into(out: &mut String, text: &str) {
             }
             '*' | '_' | '~' => {
                 let run = run_of(&chars, at);
-                let wanted = if c == '~' { run == 2 } else { run <= 3 };
+                // A strike through is two tildes or one.
+                let wanted = if c == '~' { run <= 2 } else { run <= 3 };
                 let before = at.checked_sub(1).map(|i| chars[i]);
                 let after = chars.get(at + run).copied();
                 if wanted && open.last() == Some(&(c, run)) && before.is_some_and(|b| !b.is_whitespace()) {
@@ -404,7 +544,9 @@ fn inline_into(out: &mut String, text: &str) {
                             ('_', 1) => 3,
                             ('_', 2) => 4,
                             ('_', 3) => 5,
-                            _ => 6,
+                            ('~', 1) => 6,
+                            ('~', 2) => 7,
+                            _ => 8,
                         };
                         closings[slot].get_or_insert_with(|| last_closing(&chars, c, run)).is_some_and(|last| last > at + run)
                     }
@@ -424,6 +566,28 @@ fn inline_into(out: &mut String, text: &str) {
                 } else if let Some((len, address)) = autolink_at(&chars[at..]) {
                     out.extend(address);
                     at += len;
+                } else if let Some(tag) = tag_at(&chars[at..]) {
+                    // A tag that only gives a look is not words, where it is a pair: the window draws what is between the two and the tags themselves are left off. A tag that nothing answers is words.
+                    let pair = if tag.closing {
+                        let place = tags.iter().rposition(|open| *open == tag.name);
+                        if let Some(place) = place {
+                            tags.truncate(place);
+                        }
+                        place.is_some()
+                    } else {
+                        let closers = closers.get_or_insert_with(|| closing_tags(&chars));
+                        let answered = closers.get(&tag.name).is_some_and(|last| *last > at);
+                        if answered {
+                            tags.push(tag.name.clone());
+                        }
+                        answered
+                    };
+                    if pair {
+                        at += tag.len;
+                    } else {
+                        out.push('<');
+                        at += 1;
+                    }
                 } else {
                     out.push('<');
                     at += 1;
@@ -496,6 +660,151 @@ fn entity_at(chars: &[char]) -> Option<(char, usize)> {
         _ => ENTITIES.iter().find(|(word, _)| word.chars().eq(name.iter().copied())).map(|(_, c)| *c)?,
     };
     Some((decoded, semi + 1))
+}
+
+/// The tags that only give a look to the words between them: the window draws the words and leaves the tags off (`H<sub>2</sub>O`, `<kbd>Enter</kbd>`, a fold's `<summary>`), and a link's words are what is shown.
+const LOOK_TAGS: &[&str] = &[
+    "a", "abbr", "b", "bdi", "bdo", "cite", "code", "del", "details", "dfn", "em", "i", "ins", "kbd", "mark", "q", "s", "samp", "small", "span", "strike", "strong", "sub", "summary", "sup", "tt", "u", "var",
+];
+
+/// A tag of `LOOK_TAGS` that a text has at its start: how many characters it takes, whether it shuts, and its name in small letters.
+struct Tag {
+    len: usize,
+    closing: bool,
+    name: String,
+}
+
+/// The tag that `chars` begins with, when it is a tag of `LOOK_TAGS` (with attributes, for one that opens; a closing tag has only blanks after its name). A tag longer than a thousand characters is words.
+fn tag_at(chars: &[char]) -> Option<Tag> {
+    let closing = chars.get(1) == Some(&'/');
+    let from = if closing { 2 } else { 1 };
+    let name_len = chars.get(from..)?.iter().take(8).take_while(|c| c.is_ascii_alphanumeric()).count();
+    if name_len == 0 || !chars[from].is_ascii_alphabetic() {
+        return None;
+    }
+    let name: String = chars[from..from + name_len].iter().map(char::to_ascii_lowercase).collect();
+    if !LOOK_TAGS.contains(&name.as_str()) {
+        return None;
+    }
+    let rest = &chars[from + name_len..];
+    let end = rest.iter().take(1024).position(|c| matches!(c, '>' | '<'))?;
+    let shut = rest[end] == '>' && (end == 0 || rest[0].is_whitespace()) && (!closing || rest[..end].iter().all(|c| c.is_whitespace()));
+    shut.then_some(Tag { len: from + name_len + end + 1, closing, name })
+}
+
+/// Where the last closing tag of each name of `LOOK_TAGS` is in a line: an opening tag is a pair where one is after it.
+fn closing_tags(chars: &[char]) -> std::collections::HashMap<String, usize> {
+    let mut last = std::collections::HashMap::new();
+    for at in 0..chars.len().saturating_sub(2) {
+        if chars[at] == '<'
+            && chars[at + 1] == '/'
+            && let Some(tag) = tag_at(&chars[at..])
+        {
+            last.insert(tag.name, at);
+        }
+    }
+    last
+}
+
+/// The address in the parentheses of a link, less the title that may follow it (`[a](https://x.y "the title")`): the window keeps a title to show over the link and draws it nowhere in the words. An address in angle brackets
+/// may have blanks in it; the parentheses of a link that has no title are its address as they are.
+fn destination(inside: &str) -> &str {
+    let inside = inside.trim();
+    if let Some(rest) = inside.strip_prefix('<')
+        && let Some(end) = rest.find('>')
+    {
+        return &rest[..end];
+    }
+    match inside.split_once(char::is_whitespace) {
+        Some((address, rest)) if titled(rest) => address,
+        _ => inside,
+    }
+}
+
+/// Whether `text` is a title of a link: words in double quotes, in single quotes or in parentheses.
+fn titled(text: &str) -> bool {
+    let text = text.trim();
+    text.len() >= 2 && matches!((text.chars().next(), text.chars().next_back()), (Some('"'), Some('"')) | (Some('\''), Some('\'')) | (Some('('), Some(')')))
+}
+
+/// The links that a text names and tells the address of elsewhere (`[docs][d]` with a line `[d]: https://example.com`): the address by the name of each (blanks made one, capitals small), and which lines of
+/// the text are the lines that tell. A line that tells is in no code and is not in the middle of a paragraph (it cannot interrupt one), and the first telling of a name is the one that counts.
+#[derive(Default)]
+struct Refs {
+    by_name: std::collections::HashMap<String, String>,
+    lines: std::collections::HashSet<usize>,
+}
+
+impl Refs {
+    fn of(markdown: &str) -> Refs {
+        let mut refs = Refs::default();
+        if !markdown.contains("]:") {
+            return refs;
+        }
+        let mut fence: Option<(char, usize)> = None;
+        let mut paragraph = false;
+        for (at, line) in markdown.lines().enumerate() {
+            if let Some((mark, size)) = fence {
+                if crate::code_fence::closes(line, mark, size) {
+                    fence = None;
+                }
+                continue;
+            }
+            if let Some(opened) = crate::code_fence::open(line) {
+                fence = Some((opened.mark, opened.size));
+                paragraph = false;
+                continue;
+            }
+            match definition(line).filter(|_| !paragraph) {
+                Some((name, address)) => {
+                    refs.by_name.entry(name).or_insert(address);
+                    refs.lines.insert(at);
+                }
+                None => paragraph = !line.trim().is_empty() && !line.trim_start().starts_with('#'),
+            }
+        }
+        refs
+    }
+
+    fn is_empty(&self) -> bool {
+        self.by_name.is_empty()
+    }
+
+    fn get(&self, name: &str) -> Option<&str> {
+        self.by_name.get(&name_of(name)).map(String::as_str)
+    }
+
+    fn is_definition_line(&self, at: usize) -> bool {
+        self.lines.contains(&at)
+    }
+}
+
+/// A name of a link as it is compared: the blanks in it made one and the capitals small.
+fn name_of(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// The name and the address of a line that tells where a link goes (`[d]: https://example.com "Title"`), with up to three spaces before it. A note of a page (`[^1]: words`) is not one.
+fn definition(line: &str) -> Option<(String, String)> {
+    let body = line.trim_start_matches(' ');
+    if line.len() - body.len() > 3 {
+        return None;
+    }
+    let rest = body.strip_prefix('[')?;
+    let close = rest.find(']')?;
+    let name = &rest[..close];
+    let after = rest[close + 1..].strip_prefix(':')?.trim();
+    if name.trim().is_empty() || name.starts_with('^') || name.contains('[') {
+        return None;
+    }
+    let (address, tail) = match after.strip_prefix('<') {
+        Some(inner) => {
+            let end = inner.find('>')?;
+            (&inner[..end], inner[end + 1..].trim())
+        }
+        None => after.split_once(char::is_whitespace).map_or((after, ""), |(address, tail)| (address, tail.trim())),
+    };
+    (!address.is_empty() && (tail.is_empty() || titled(tail))).then(|| (name_of(name), address.to_string()))
 }
 
 /// How many characters the tag of a line break takes (`<br>`, `<br/>`, `<br />`, in any case) where `chars` begins with one: the window draws it as a line break. Any other tag is words here, as it is to
@@ -1173,7 +1482,9 @@ mod tests {
                     match link {
                         Some((label, url, end)) => {
                             let label: String = chars[label].iter().collect();
-                            let url: String = chars[url].iter().collect();
+                            // MENDED with the function that it is the reference of: the address is read as `destination` reads it (spaces round it and a title after it are not part of it), which a row of
+                            // its own pins; this reference keeps only what the scan of the marks must agree on.
+                            let url: String = destination(&chars[url].iter().collect::<String>()).to_string();
                             let label = inline_the_old_way(&label);
                             if url.is_empty() || url == label {
                                 out.push_str(&label);
@@ -1189,7 +1500,8 @@ mod tests {
                     }
                 }
                 '*' | '_' | '~' => {
-                    let wanted = if c == '~' { run == 2 } else { run <= 3 };
+                    // MENDED with the one that is read for Copy and Find: a strike through is one tilde or two, as the window draws it (it was two only), so the reference follows.
+                    let wanted = if c == '~' { run <= 2 } else { run <= 3 };
                     let before = at.checked_sub(1).map(|i| chars[i]);
                     let after = chars.get(at + run).copied();
                     if wanted && open.last() == Some(&(c, run)) && before.is_some_and(|b| !b.is_whitespace()) {

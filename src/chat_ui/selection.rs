@@ -171,18 +171,66 @@ pub(super) fn words(selected: &str) -> Option<String> {
 
 /// What is selected in his words: the message (the item), its words as they are drawn, and the two ends of the selection in them, as byte
 /// places (the anchor is where the press was, the cursor where the pointer is), and whether the button is still down.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub(super) struct HisPick {
     pub ix: usize,
     pub text: SharedString,
     pub anchor: usize,
     pub cursor: usize,
     pub held: bool,
+    /// Where the letters of `text` begin, read once for the pick (`range`): a message of a megabyte of joined emoji is read one time and not at every place that the pointer passes.
+    pub edges: LetterEdges,
+}
+
+impl PartialEq for HisPick {
+    /// The edges are a fact about the text and not part of what is picked.
+    fn eq(&self, other: &Self) -> bool {
+        (self.ix, &self.text, self.anchor, self.cursor, self.held) == (other.ix, &other.text, other.anchor, other.cursor, other.held)
+    }
+}
+
+/// The places where a letter begins in a text, found on first asking and kept: a letter with its marks, a flag and a family of emoji are one letter, so a place in the middle of one is no edge.
+/// Plain ASCII, which is nearly every long message, has an edge at every place but the one between a carriage return and the line feed that comes after it, and keeps nothing.
+#[derive(Clone, Debug, Default)]
+pub(super) struct LetterEdges(std::cell::OnceCell<Option<std::sync::Arc<[usize]>>>);
+
+impl LetterEdges {
+    /// The edge at or before `at` and the edge at or after `to`, both on the letters of `text`.
+    fn around(&self, text: &str, at: usize, to: usize) -> (usize, usize) {
+        let starts = self.0.get_or_init(|| {
+            if text.is_ascii() {
+                return None;
+            }
+            use unicode_segmentation::UnicodeSegmentation;
+            let mut starts: Vec<usize> = text.grapheme_indices(true).map(|(start, _)| start).collect();
+            starts.push(text.len());
+            Some(starts.into())
+        });
+        match starts {
+            Some(starts) => {
+                let before = starts.partition_point(|&start| start <= at).saturating_sub(1);
+                let after = starts.partition_point(|&start| start < to);
+                (starts[before], starts.get(after).copied().unwrap_or(text.len()))
+            }
+            None => {
+                // A carriage return and the line feed after it are one letter.
+                let bytes = text.as_bytes();
+                let joined = |place: usize| place > 0 && place < bytes.len() && bytes[place - 1] == b'\r' && bytes[place] == b'\n';
+                (if joined(at) { at - 1 } else { at }, if joined(to) { to + 1 } else { to })
+            }
+        }
+    }
 }
 
 impl HisPick {
+    /// A pick of `text`, with nothing read of it yet.
+    pub(super) fn new(ix: usize, text: SharedString, anchor: usize, cursor: usize, held: bool) -> HisPick {
+        HisPick { ix, text, anchor, cursor, held, edges: LetterEdges::default() }
+    }
+
     /// What is selected, from the earlier end to the later one, on the edges of whole letters: a letter with its marks, a flag and a family of emoji are one thing to the pointer, and a copy of
-    /// half of one (`e` without its accent) is a different letter.
+    /// half of one (`e` without its accent) is a different letter. The edges are read from the text one time for the pick (`LetterEdges`), so asking again as the pointer moves costs a search and not a
+    /// look back from each place (a message of a megabyte of joined emoji took the square of its length that way).
     pub(super) fn range(&self) -> Range<usize> {
         let (from, to) = (self.anchor.min(self.cursor).min(self.text.len()), self.anchor.max(self.cursor).min(self.text.len()));
         if from == to {
@@ -190,8 +238,10 @@ impl HisPick {
             let at = (0..=from).rev().find(|at| self.text.is_char_boundary(*at)).unwrap_or(0);
             return at..at;
         }
-        let from = (0..=from).rev().find(|at| crate::graphemes::is_edge(&self.text, *at)).unwrap_or(0);
-        let to = (to..=self.text.len()).find(|at| crate::graphemes::is_edge(&self.text, *at)).unwrap_or(self.text.len());
+        // Places in the middle of a character are not places of the text: they go back to the character that holds them, and forward for the other end.
+        let from = (0..=from).rev().find(|at| self.text.is_char_boundary(*at)).unwrap_or(0);
+        let to = (to..=self.text.len()).find(|at| self.text.is_char_boundary(*at)).unwrap_or(self.text.len());
+        let (from, to) = self.edges.around(&self.text, from, to);
         from..to
     }
 
@@ -295,7 +345,7 @@ impl HisWords {
                 };
                 // The window's own handler of the press comes after this one: it is told that the press is not its to begin a selection with.
                 GlobalState::suppress_text_selection(cx);
-                down_view.update(cx, |this, cx| this.begin_his_pick(HisPick { ix, text: text.clone(), anchor, cursor, held: event.click_count <= 1 }, cx)).ok();
+                down_view.update(cx, |this, cx| this.begin_his_pick(HisPick::new(ix, text.clone(), anchor, cursor, event.click_count <= 1), cx)).ok();
             }
         });
         let (move_layout, move_view) = (layout, view.clone());
@@ -617,7 +667,7 @@ mod tests {
     }
 
     fn pick(text: &str, anchor: usize, cursor: usize) -> HisPick {
-        HisPick { ix: 0, text: text.to_string().into(), anchor, cursor, held: false }
+        HisPick::new(0, text.to_string().into(), anchor, cursor, false)
     }
 
     #[test]

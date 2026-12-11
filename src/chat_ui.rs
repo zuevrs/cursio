@@ -93,6 +93,8 @@ mod annotation_chip;
 pub(crate) use element_chip::{ElementShot, PickedElement};
 mod family_bar;
 mod field;
+// The field of a Thread that held a very long message and was emptied: the window gives the freed pages back a little after (`memory_notice.rs`).
+pub(crate) mod field_freed;
 mod field_row;
 mod find;
 mod glide;
@@ -1625,6 +1627,8 @@ pub struct ChatView {
     row_items: std::rc::Rc<std::cell::RefCell<row_items::RowItems>>,
     /// What is selected in the conversation, in an answer of the agent or in his words, with the bar that floats over it (see `cursor::Picked`).
     picked: Option<cursor::Picked>,
+    /// Whether words of the Thread were selected here and the window still holds them: the list stands where it is until they are let go (`selection_holds_the_list`).
+    selection_holds: bool,
     /// What is selected in his words, which the kit's selection does not hold (see `selection::HisWords`).
     his_pick: Option<selection::HisPick>,
     /// Where the right button went down on the Thread with nothing inside taking it: the menu of the pane opens where the button comes up, if that is not far from here
@@ -2364,6 +2368,7 @@ impl ChatView {
             spans,
             row_items: Default::default(),
             picked: None,
+            selection_holds: false,
             his_pick: None,
             pane_press: None,
             find: find::Find::default(),

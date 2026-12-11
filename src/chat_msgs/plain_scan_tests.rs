@@ -22,7 +22,8 @@ fn inline_into_before_b312(out: &mut String, text: &str) {
     // What is looked for ahead is found once for as many marks as come before it, so that a long line is read in a time that grows
     // with it: the next `]` and `)` (`Ahead`), and where the last run that could shut an emphasis is (`last_closing`).
     let (mut brackets, mut parens) = (Ahead::new(']'), Ahead::new(')'));
-    let mut closings: [Option<Option<usize>>; 7] = [None; 7];
+    // MENDED with the function that it is the reference of: one place for each kind of mark that is taken (a strike through is one tilde or two, each its own), as that function has.
+    let mut closings: [Option<Option<usize>>; 9] = [None; 9];
     let mut at = 0;
     while at < chars.len() {
         let c = chars[at];
@@ -58,7 +59,8 @@ fn inline_into_before_b312(out: &mut String, text: &str) {
                 match link {
                     Some((label, url, end)) => {
                         let label: String = chars[label].iter().collect();
-                        let url: String = chars[url].iter().collect();
+                        // MENDED with the function that it is the reference of: the address is read as `destination` reads it (spaces round it and a title after it are not part of it).
+                        let url: String = destination(&chars[url].iter().collect::<String>()).to_string();
                         let label = inline_before_b312(&label);
                         if url.is_empty() || url == label {
                             out.push_str(&label);
@@ -78,7 +80,8 @@ fn inline_into_before_b312(out: &mut String, text: &str) {
             }
             '*' | '_' | '~' => {
                 let run = run_of(&chars, at);
-                let wanted = if c == '~' { run == 2 } else { run <= 3 };
+                // MENDED with the function that it is the reference of: a strike through is one tilde or two, as the window draws it (it was two only).
+                let wanted = if c == '~' { run <= 2 } else { run <= 3 };
                 let before = at.checked_sub(1).map(|i| chars[i]);
                 let after = chars.get(at + run).copied();
                 if wanted && open.last() == Some(&(c, run)) && before.is_some_and(|b| !b.is_whitespace()) {
@@ -97,7 +100,9 @@ fn inline_into_before_b312(out: &mut String, text: &str) {
                             ('_', 1) => 3,
                             ('_', 2) => 4,
                             ('_', 3) => 5,
-                            _ => 6,
+                            ('~', 1) => 6,
+                            ('~', 2) => 7,
+                            _ => 8,
                         };
                         closings[slot].get_or_insert_with(|| last_closing(&chars, c, run)).is_some_and(|last| last > at + run)
                     }

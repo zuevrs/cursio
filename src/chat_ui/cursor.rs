@@ -834,6 +834,8 @@ impl ChatView {
         window.defer(cx, move |window, cx| {
             view.update(cx, |this, cx| {
                 this.let_go_of_his_pick_not_there(cx);
+                // Whatever the drag took, the window's selection that is there is made here: the list is held for it (`selection_holds_the_list`).
+                this.selection_holds = gpui_kit::base::TextSelection::has_selection(window, cx);
                 let row = this.spans.borrow().row_at(f32::from(at.y));
                 let actions = row
                     .and_then(|ix| this.terminal.read(cx).chat().and_then(|log| log.items.get(ix).filter(|item| selection::bar_for(item)).map(selection::bar_actions)))
@@ -857,6 +859,15 @@ impl ChatView {
             })
             .ok();
         });
+    }
+
+    /// Whether the list stands where it is for a selection of the Thread's words that was made here and that the window still has. The list follows the end of an answer that is written, and
+    /// the window keeps the ends of a selection only while the rows that have them are drawn, so a selection taken over answers was lost in a few chunks of an answer that went on (`MessageScroller::with_hold`).
+    pub(super) fn selection_holds_the_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.selection_holds && !gpui_kit::base::TextSelection::has_selection(window, cx) {
+            self.selection_holds = false;
+        }
+        self.selection_holds
     }
 
     /// What was done with the selection is done: nothing is selected and the bar is gone. The keyboard, which the press that selected put on the
