@@ -336,7 +336,8 @@ pub fn found_note(count: usize) -> String {
     }
 }
 
-/// Where Node.js is got, for the sentence below (`node_words`). The address is SHOWN, never fetched or opened by Cursio (`outbound_tests::hosts`).
+/// Where Node.js is got, for the sentence below (`node_words`). The address is SHOWN, and a Thread that has no Homebrew to type the line of has a button that opens it in the person's browser
+/// (`Way::OpenNodePage`); Cursio never fetches it (`outbound_tests::hosts`).
 pub const NODE_GET_IT: &str = "https://nodejs.org";
 
 /// The sentence for the agents named in `titles` whose launcher (`npx`) is not there, which is the Thread's to say (`chat_states::not_installed_reason`): it says that Node.js is what
@@ -358,7 +359,33 @@ pub fn node_install_line() -> Option<&'static str> {
 
 /// `node_install_line` looking in the folders it is given, so that a test is one computer's and not the one it runs on.
 pub(crate) fn node_install_line_in(dirs: &[std::path::PathBuf]) -> Option<&'static str> {
-    crate::agents::installed(&["brew"], dirs).contains("brew").then_some("brew install node")
+    #[cfg(test)]
+    if let Some(here) = HOMEBREW_IN_TEST.with(|slot| slot.get()) {
+        return here.then_some(NODE_BREW_LINE);
+    }
+    crate::agents::installed(&["brew"], dirs).contains("brew").then_some(NODE_BREW_LINE)
+}
+
+/// What Homebrew is asked to do to put Node.js on a computer.
+const NODE_BREW_LINE: &str = "brew install node";
+
+#[cfg(test)]
+std::thread_local! {
+    /// What a test has said of Homebrew for this thread (`homebrew_in_test`); none: the folders are looked in, as in a run.
+    static HOMEBREW_IN_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Says that Homebrew is on this computer (`here`) or is not, for the lines of Node.js that this test thread is given until the guard is dropped. A window that draws the way on of a Thread
+/// whose Node.js is missing draws what the computer has, and a test of both ways must not be the one that the computer it runs on has.
+#[cfg(test)]
+pub(crate) fn homebrew_in_test(here: bool) -> impl Drop {
+    struct Guard(Option<bool>);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            HOMEBREW_IN_TEST.with(|slot| slot.set(self.0));
+        }
+    }
+    Guard(HOMEBREW_IN_TEST.with(|slot| slot.replace(Some(here))))
 }
 
 /// The sentence for the agent `agent` whose program is a script that Bun runs (omp) and whose Bun is not there, which the Thread says (`thread_states::ended::stopped_line`): that Bun is what is missing, and not

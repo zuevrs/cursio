@@ -179,7 +179,8 @@ const HOSTS: &[(&str, &str)] = &[
     ("macromates.com", "the download page of TextMate (`editor/table.rs`; as `code.visualstudio.com`)"),
     ("developer.apple.com", "the page of Xcode (`editor/table.rs`; as `code.visualstudio.com`)"),
     // Windows (build264, item 2): where Node.js is got, for the Thread of Claude Code, Codex and pi. Shown like the page of Git, and nothing is sent to it.
-    ("nodejs.org", "the page of Node.js (`welcome/plan.rs`): its address is SHOWN in the words that say Node.js was not found, never fetched or opened by Cursio"),
+    // Mended to the new fact: the card and the band of a Thread whose Node.js is missing have `Open nodejs.org` where the computer has no Homebrew, which opens the page in the person's own browser by a press.
+    ("nodejs.org", "the page of Node.js (`welcome/plan.rs`): its address is SHOWN in the words that say Node.js was not found, and opened in the person's own browser only by a press on `Open nodejs.org` of the card or the band of that Thread, never fetched by Cursio"),
     ("ampcode.com", "a homepage of the catalogue"),
     ("app.factory.ai", "an install line of the catalogue (shown, copied or typed, never run) and, on Windows, Factory's own line for PowerShell that the words of Droid's card quote (`vendors/droid.rs`; shown, never typed)"),
     ("block.github.io", "a homepage of the catalogue"),

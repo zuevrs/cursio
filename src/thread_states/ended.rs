@@ -196,6 +196,17 @@ pub(crate) fn node_way_in(ended: &Ended, details: &[String], local: bool, dirs: 
     crate::welcome::plan::node_install_line_in(dirs)
 }
 
+/// Whether the band of a Thread whose program ended because its launcher found no Node.js (`lost_node`) offers the official page of Node.js (`Open nodejs.org`), which is the way on where
+/// `node_way` has no line to type: a Thread of this computer on a computer without Homebrew. Never for any other end, and never for a Thread of another computer, whose browser this is not.
+pub fn node_page_way(ended: &Ended, details: &[String], local: bool) -> bool {
+    node_page_way_in(ended, details, local, &crate::agents::search_dirs())
+}
+
+/// `node_page_way` looking for Homebrew in the folders it is given, so that a test is one computer's and not the one it runs on.
+pub(crate) fn node_page_way_in(ended: &Ended, details: &[String], local: bool, dirs: &[std::path::PathBuf]) -> bool {
+    local && lost_node(ended, details) && crate::welcome::plan::node_install_line_in(dirs).is_none()
+}
+
 /// The first line of the band of a Thread whose program stopped: `ended_line`, except that a program that ended with 127 after it printed that it found no Node.js says what is missing
 /// (`plan::node_words`, the sentence of the card of an adapter whose `npx` is gone), and one that printed that it found no Bun says so (`plan::bun_words`), where the line was `stopped (exit code 127)`
 /// and the cause stood behind `Details`.

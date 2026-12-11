@@ -175,6 +175,9 @@ pub enum Way {
     /// `Close tab` on the card or the band of a Thread that cannot go on: the pane is closed as its own x closes it (`ChatEvent::CloseThread`), so that a Thread that could not start is never
     /// a tab with no way out but its x.
     CloseTab,
+    /// The official page of Node.js is wanted in the browser (`Open nodejs.org`), where Node.js is missing and this computer has no Homebrew to type the line of. It carries no address: the page
+    /// is the one fixed address of the program's own (`welcome::plan::NODE_GET_IT`), so that nothing a Thread says can be opened by this.
+    OpenNodePage,
 }
 
 impl EventEmitter<Way> for States {}
@@ -953,6 +956,11 @@ impl States {
         let raised = tone_fills(&theme, Tone::Raised);
         let fills_of = |drawn: usize| if drawn == 0 { design::primary(&theme) } else { raised };
         let mut doors = dead_end_buttons(kind, who, words, install.is_some() || look_at.is_some(), missing, held, self.local);
+        // Where it is Node.js that is missing and this computer has no Homebrew to type the line of, the one step is its official page in the browser, and it is the first way and the bright pill as the
+        // line is where there is one (`InstallInTerminal`). A Thread of another computer is not sent to the browser of this one for a program that is missing there.
+        if node_missing && install.is_none() && self.local {
+            buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-open-node", tr!("Open nodejs.org"), Way::OpenNodePage, cx));
+        }
         if too_old {
             crate::thread_states::ended::old_program_way(&mut doors, Why::NotReady(crate::adapters::Reason::OldProgram), who, command.as_deref(), self.local);
         }
@@ -2136,3 +2144,6 @@ mod bad_days_tests;
 // A Thread whose start could not happen says why: the folder it was asked to start in is gone, or its pane could not be started.
 #[cfg(all(test, feature = "offscreen"))]
 mod not_started_window_tests;
+// The page of Node.js as the way on of a Thread whose Node.js is missing where Homebrew is not: on its card and on its band, and for a Thread of this computer alone.
+#[cfg(all(test, feature = "offscreen"))]
+mod node_page_tests;

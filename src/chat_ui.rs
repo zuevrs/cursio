@@ -2177,8 +2177,8 @@ impl ChatView {
         let composing = std::rc::Rc::new(std::cell::Cell::new(false));
         let subscriptions = vec![
             ask_typing,
-            cx.subscribe(&states, |_, _, way: &Way, cx| {
-                cx.emit(match way {
+            cx.subscribe(&states, |this, _, way: &Way, cx| {
+                let event = match way {
                     Way::Terminal => ChatEvent::OpenTerminal,
                     Way::Resume(session) => ChatEvent::ResumeThread(session.clone()),
                     Way::Fork(session) => ChatEvent::ForkThread(session.clone()),
@@ -2189,7 +2189,10 @@ impl ChatView {
                     Way::OpenAgents => ChatEvent::PickAgent { id: agent_list::ADD_AGENT.to_string(), alt: false },
                     // The pane is closed as its own x closes it, asking first where something is at work in it (`Workspace::request_close_pane`).
                     Way::CloseTab => ChatEvent::CloseThread,
-                })
+                    // The page of Node.js opens where a link of the Thread does, in the browser that the setting `Open web links in` names, and the window is told nothing.
+                    Way::OpenNodePage => return this.open_link(crate::welcome::plan::NODE_GET_IT, cx),
+                };
+                cx.emit(event);
             }),
             // What is typed in the bar of Command-F is looked for as it is typed.
             cx.subscribe(&find_field, |this, _, _: &FieldEvent, cx| this.find_changed(cx)),

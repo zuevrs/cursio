@@ -126,6 +126,9 @@ impl States {
         // `Resume Thread` nor the agent's own screen can pass before Node.js is there.
         if let Some(line) = node_way(&ended, &details, self.local) {
             buttons.insert(0, self.button_of(Tone::Sunken, "chat-ended-install-node", tr!("Install Node.js in a terminal"), Way::TypeInstall(line.to_string()), cx));
+        } else if node_page_way(&ended, &details, self.local) {
+            // Where there is no Homebrew to type the line of, the one step is the official page, as the card of a Thread whose `npx` is gone has it.
+            buttons.insert(0, self.button_of(Tone::Sunken, "chat-ended-open-node", tr!("Open nodejs.org"), Way::OpenNodePage, cx));
         }
         let toggle = (!details.is_empty()).then(|| {
             named(
