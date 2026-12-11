@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 /// What stands in the place of what was taken out.
-const GONE: &str = "<removed>";
+pub(crate) const GONE: &str = "<removed>";
 
 // ---- taking secrets out ---------------------------------------------------------------------
 

@@ -9,7 +9,7 @@
 //!
 //! What is in it is the conversation itself: the person's words, the agent's, the addresses of files. So it is made to be READ before it is sent on,
 //! and it is kept small: the file is private to its owner (0600, one that was there before too), each line goes through what `cursio report` takes
-//! out of a config (keys, tokens, passwords and addresses with them: `report::redact`) and has the home folder as `~`, a line is cut at 16 KiB (a
+//! out of a config (keys, tokens, passwords and addresses with them: `report::redact`, and a line of JSON stays JSON: a value with no quotes that was taken out is `null`) and has the home folder as `~`, a line is cut at 16 KiB (a
 //! picture goes over the wire as base64 and would fill the file alone), and the file stops at 16 MiB with one line that says so. Taking secrets out
 //! works by shape and cannot be perfect, as the report's own README says. Threads that were started with the variable write to the same file, a
 //! line at a time and each line whole, and their lines are mixed: record one Thread at a time. `cursio report` neither reads this file nor attaches
@@ -134,11 +134,52 @@ fn clean(text: &str) -> String {
     let seen = crate::graphemes::head_bytes(text, MOST_SCANNED);
     // The home folder is `procinfo::home`'s, so this file adds no read of `HOME` of its own to the Windows table (`win_rules`).
     let home = crate::config::home_of(crate::procinfo::home().map(std::path::PathBuf::into_os_string)).to_string_lossy().into_owned();
-    let hidden = crate::report::hide_home(&crate::report::redact(seen), &home);
+    let hidden = json_kept_whole(seen, crate::report::hide_home(&crate::report::redact(seen), &home));
     // What was not looked at is cut whatever the rest comes to; what was looked at is cut where it is still too long.
     if seen.len() == text.len() && hidden.len() <= MOST_LINE {
         return hidden;
     }
     let kept = crate::graphemes::head_bytes(&hidden, MOST_LINE);
     format!("{kept}\u{2026} [cut: the line is {} bytes]", text.len())
+}
+
+/// A line of JSON that is JSON still after its secrets are taken out. Where the report's redaction took out a value that stood between no quotes (`null`, an object or a list under a name that
+/// looks like a secret's: `"auth":{...}`, `"token_count":null`) it left `<removed>` in the place of a value, which is no JSON, and the replay of a recording drops such a line without a word, so
+/// the engine never starts on it. The place is written `null`, as a person who scrubs a recording by hand writes it; a value that was a string stays the string `"<removed>"`. Only a line that was
+/// JSON before (`seen`) and is JSON again with the nulls is changed; any other line, an error line of the agent's included, keeps what the redaction made of it.
+fn json_kept_whole(seen: &str, hidden: String) -> String {
+    let parses = |text: &str| serde_json::from_str::<serde_json::Value>(text).is_ok();
+    if !hidden.contains(crate::report::GONE) || !parses(seen) {
+        return hidden;
+    }
+    let mended = nulls_between_no_quotes(&hidden);
+    if parses(&mended) { mended } else { hidden }
+}
+
+/// The text with each `<removed>` that stands outside a JSON string written `null`: the quotes are counted as JSON counts them, a backslash taking the mark after it.
+fn nulls_between_no_quotes(text: &str) -> String {
+    let gone = crate::report::GONE;
+    let mut out = String::with_capacity(text.len());
+    let (mut inside, mut escaped) = (false, false);
+    let mut at = 0;
+    while let Some(ch) = text[at..].chars().next() {
+        if !inside && text[at..].starts_with(gone) {
+            out.push_str("null");
+            at += gone.len();
+            continue;
+        }
+        if inside {
+            match (escaped, ch) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => inside = false,
+                _ => {}
+            }
+        } else if ch == '"' {
+            inside = true;
+        }
+        out.push(ch);
+        at += ch.len_utf8();
+    }
+    out
 }

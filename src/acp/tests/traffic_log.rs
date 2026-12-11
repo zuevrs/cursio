@@ -83,6 +83,28 @@ fn keys_tokens_and_the_home_folder_are_taken_out_of_each_line_and_the_words_roun
 }
 
 #[test]
+fn a_line_of_json_that_lost_a_value_with_no_quotes_to_the_scrub_is_json_still_with_null_in_its_place() {
+    let path = record_path("traffic-null");
+    let traffic = Traffic::open(&path).unwrap();
+    // Names that look like a secret's over an object (`auth`, as an agent words its first answer), `null` and a list lose the value; a number and a quoted word are kept or are a string still.
+    traffic.line(
+        Way::From,
+        r#"{"jsonrpc":"2.0","id":0,"result":{"agentCapabilities":{"auth":{"logout":{}},"loadSession":true},"_meta":{"quota":{"token_count":null,"cookies":["a","b"],"max_tokens":4096,"api_key":"abc123"}}}}"#,
+    );
+    // A line that was no JSON keeps what the scrub made of it, and so does a line whose words only say `<removed>` inside a string.
+    traffic.line(Way::Error, "ANTHROPIC_API_KEY=abc123 was set");
+    traffic.line(Way::To, r#"{"text":"the word <removed> in a sentence of the person's","after":"a \"quoted\" word and <removed>"}"#);
+    let lines = lines_of(&path);
+    let wire: Value = serde_json::from_str(lines[0]["line"].as_str().unwrap()).expect("the line of the wire is JSON still");
+    let (capabilities, quota) = (&wire["result"]["agentCapabilities"], &wire["result"]["_meta"]["quota"]);
+    assert!(capabilities["auth"].is_null() && capabilities["loadSession"] == true, "{wire}");
+    assert!(quota["token_count"].is_null() && quota["cookies"].is_null(), "{wire}");
+    assert_eq!((quota["max_tokens"].as_u64(), quota["api_key"].as_str()), (Some(4096), Some("<removed>")), "{wire}");
+    assert_eq!(lines[1]["line"], "ANTHROPIC_API_KEY=<removed> was set");
+    assert_eq!(lines[2]["line"], r#"{"text":"the word <removed> in a sentence of the person's","after":"a \"quoted\" word and <removed>"}"#);
+}
+
+#[test]
 fn a_long_line_is_cut_and_says_how_long_it_was_and_a_short_one_is_whole() {
     let path = record_path("traffic-long");
     let traffic = Traffic::open(&path).unwrap();

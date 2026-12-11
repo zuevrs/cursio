@@ -19,6 +19,10 @@ const OTHER: &str = "20261210_111500_d4e5f6";
 const NEW_TABLE: &str = "create table messages (id integer primary key autoincrement, session_id text not null, role text not null, content text, tool_call_id text, tool_calls text, tool_name text, \
     timestamp real not null, active integer not null default 1, compacted integer not null default 0, _compressed_summary integer not null default 0, display_kind text);";
 
+/// The table as 1.0.0 makes it when it also keeps the notes of how a row is shown (`display_metadata`, in which a row that is for the model alone says `model_only`).
+const SHOWN_TABLE: &str = "create table messages (id integer primary key autoincrement, session_id text not null, role text not null, content text, tool_call_id text, tool_calls text, tool_name text, \
+    timestamp real not null, active integer not null default 1, compacted integer not null default 0, _compressed_summary integer not null default 0, display_kind text, display_order integer, display_metadata text);";
+
 /// The table as a Hermes Agent made it before: no column that says whether a row is still in the model's context.
 const OLD_TABLE: &str = "create table messages (id integer primary key autoincrement, session_id text not null, role text not null, content text, tool_call_id text, tool_calls text, tool_name text, \
     timestamp real not null);";
@@ -136,14 +140,28 @@ fn only_the_last_eight_exchanges_are_kept_and_a_long_answer_is_cut_as_every_prev
 }
 
 #[test]
-fn the_query_asks_for_the_newest_rows_of_one_session_and_the_second_leaves_out_the_two_columns_that_an_older_database_has_not() {
-    let first = query("20261210_101500_a1b2c3", 8, true);
-    for word in ["from messages where session_id = '20261210_101500_a1b2c3'", "limit 8)", "order by id desc limit 400", "role in ('user', 'assistant')", "active = 1", "_compressed_summary = 0"] {
+fn the_query_asks_for_the_newest_rows_of_one_session_and_each_older_shape_leaves_out_what_its_database_has_not() {
+    // Mended to the new fact: the query's third word is the shape of the table that it leans on (`Shape`), no longer a flag for the two columns; the first of the three is new and the two before it are as they were.
+    let first = query("20261210_101500_a1b2c3", 8, Shape::Shown);
+    for word in [
+        "from messages where session_id = '20261210_101500_a1b2c3'",
+        "limit 8)",
+        "order by id desc limit 400",
+        "role in ('user', 'assistant')",
+        "active = 1",
+        "_compressed_summary = 0",
+        "json_valid(display_metadata)",
+        "'$.model_only'",
+    ] {
         assert!(first.contains(word), "{word}: {first}");
     }
-    let second = query("20261210_101500_a1b2c3", 3, false);
-    assert!(second.contains("limit 3)") && second.contains("role in ('user', 'assistant')"), "{second}");
-    assert!(!second.contains("active") && !second.contains("_compressed_summary"), "{second}");
+    assert_eq!(first.matches("'$.model_only'").count(), 2, "the test is put to the rows and to the rows that the count of exchanges is made from: {first}");
+    let second = query("20261210_101500_a1b2c3", 8, Shape::Active);
+    assert!(second.contains("active = 1") && second.contains("_compressed_summary = 0"), "{second}");
+    assert!(!second.contains("display_metadata") && !second.contains("model_only"), "{second}");
+    let third = query("20261210_101500_a1b2c3", 3, Shape::Plain);
+    assert!(third.contains("limit 3)") && third.contains("role in ('user', 'assistant')"), "{third}");
+    assert!(!third.contains("active") && !third.contains("_compressed_summary") && !third.contains("display_metadata"), "{third}");
 }
 
 // ---- a database that the test makes -----------------------------------------------------------------------------------------------------------------------------------------------
@@ -189,6 +207,57 @@ fn what_hermes_took_out_of_the_models_context_and_what_is_no_words_is_not_among_
     }
     let rows = said_by(&rows_in(&file, MINE, 8));
     assert_eq!(rows, ["user: first question", "agent: first answer", "user: second question", "agent: it's \"second\" answer"], "{rows:?}");
+}
+
+#[test]
+fn a_row_that_hermes_keeps_for_the_model_alone_is_not_among_the_last_exchanges_and_a_note_that_says_otherwise_or_nothing_is_a_row_that_is_shown() {
+    let dir = place("hermes-tail-model-only");
+    let file = dir.join("state.db");
+    let mut db = Db::new(SHOWN_TABLE);
+    let noted = |db: &mut Db, role: &str, words: &str, note: &str| {
+        let note = quote(note);
+        db.raw(MINE, role, &quote(words), &[("display_metadata", note.as_str())]);
+    };
+    db.said(MINE, "user", "first question");
+    noted(&mut db, "assistant", "merged by a micro-compaction", "{\"model_only\": true}");
+    noted(&mut db, "assistant", "a row that says it is shown", "{\"model_only\": false}");
+    noted(&mut db, "assistant", "a row with a note about something else", "{\"other\": 1}");
+    noted(&mut db, "assistant", "a row whose note is no JSON", "model_only");
+    db.said(MINE, "assistant", "a row with no note");
+    db.said(MINE, "user", "second question").said(MINE, "assistant", "second answer");
+    // A message of the person's that is for the model alone is no question either, so it is not the start of the last exchange: the exchanges are counted from the messages that are shown.
+    noted(&mut db, "user", "a nudge that only the model sees", "{\"model_only\": true}");
+    if !db.make(&file, "a_row_that_hermes_keeps_for_the_model_alone") {
+        return;
+    }
+    let rows = said_by(&rows_in(&file, MINE, 8));
+    assert_eq!(
+        rows,
+        [
+            "user: first question",
+            "agent: a row that says it is shown",
+            "agent: a row with a note about something else",
+            "agent: a row whose note is no JSON",
+            "agent: a row with no note",
+            "user: second question",
+            "agent: second answer"
+        ],
+        "{rows:?}"
+    );
+    assert_eq!(said_by(&rows_in(&file, MINE, 1)), ["user: second question", "agent: second answer"], "the nudge is not the last exchange");
+}
+
+#[test]
+fn a_database_with_the_two_columns_and_no_display_notes_is_read_by_the_second_query() {
+    let dir = place("hermes-tail-no-notes");
+    let file = dir.join("state.db");
+    let mut db = Db::new(NEW_TABLE);
+    db.exchange(MINE, 1).exchange(MINE, 2);
+    db.raw(MINE, "user", &quote("a refused ask"), &[("active", "0")]);
+    if !db.make(&file, "a_database_with_the_two_columns_and_no_display_notes") {
+        return;
+    }
+    assert_eq!(said_by(&rows_in(&file, MINE, 8)), ["user: question 1", "agent: answer 1", "user: question 2", "agent: answer 2"]);
 }
 
 #[test]
