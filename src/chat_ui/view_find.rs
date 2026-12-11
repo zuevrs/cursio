@@ -414,6 +414,26 @@ impl ChatView {
         self.find_field.update(cx, |field, cx| field.type_text(text, window, cx));
     }
 
+    /// Whether the three switches stand beside the field of the find, where the bar has room for them, and not in a row of their own under it (b2675). A Thread that no frame has
+    /// measured yet is drawn as a wide one is.
+    fn switches_beside(&self) -> bool {
+        self.thread_width().is_none_or(|width| width >= SWITCHES_BESIDE)
+    }
+
+    /// How high the bar of the find is: one row, and a row more where the switches stand under the field.
+    fn bar_height(beside: bool) -> f32 {
+        if beside { FIND_BAR } else { FIND_BAR + SWITCH_ROW }
+    }
+
+    /// How much of the pane's height the bar of the find takes while it is open, in design points: the padding over it and its own height (`find_bar`). Nothing while it is shut.
+    /// The card is not let to grow over it (`field::most_rows`), as it would cover the bar.
+    pub(super) fn find_room(&self) -> f32 {
+        if !self.find.is_open() {
+            return 0.0;
+        }
+        S2 + Self::bar_height(self.switches_beside())
+    }
+
     /// The bar of the find over the list: a search icon, the field, how many rows say the words and which of them is shown, the arrows that go
     /// through them and the way to shut it. Enter and Down go on, Shift and Enter and Up go back, Escape shuts it. It is a row above the list and
     /// not a card over it, as the Pinned chip is, so that it covers no message.
@@ -452,8 +472,8 @@ impl ChatView {
             ]
         };
         // The three switches that the Terminal's bar has (the kit of the two bars: `Aa`, `ab`, `.*`) stand beside the field where the bar has room for them and in a
-        // row of their own under it where it has not (b2675): a Thread of any width has them. A Thread that no frame has measured yet is drawn as a wide one is.
-        let beside = self.thread_width().is_none_or(|width| width >= SWITCHES_BESIDE);
+        // row of their own under it where it has not (b2675): a Thread of any width has them (`switches_beside`).
+        let beside = self.switches_beside();
         let switches = find_kit::strip(Bar::Thread, self.find.options(), theme, |switch| cx.listener(move |this, _: &ClickEvent, window, cx| this.find_switch_pressed(switch, window, cx)));
         let (beside_field, under_field) = if beside { (Some(switches), None) } else { (None, Some(switches)) };
         // The button that empties the field is there while the field has words in it: at the end of the field where the bar is one row, and at the end of the row of the
@@ -485,7 +505,7 @@ impl ChatView {
             .id("chat-find-bar")
             .w_full()
             .max_w(px(column_cap()))
-            .h(px(if beside { FIND_BAR } else { FIND_BAR + SWITCH_ROW }))
+            .h(px(Self::bar_height(beside)))
             .px(px(if small { S2 } else { S3 }))
             .flex()
             .flex_col()

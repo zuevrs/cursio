@@ -37,7 +37,7 @@ fn drawn_at(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes
 // ==== item 5: how far the field grows ====
 
 /// The field grows to three quarters of its pane, and to 420 at most, before its text scrolls: a tall pane shows 17 rows of 24, and a short or a narrow one never gets a field taller than three
-/// quarters of it (and never less than one row).
+/// quarters of it (and never less than one row). Mended to the new fact (`field::most_rows`): a short pane also keeps three lines of the Thread over the card, so its rows are the fewer of the two.
 #[gpui_kit::test]
 fn the_field_grows_to_three_quarters_of_its_pane_and_to_420_at_most_and_a_short_pane_never_gets_a_taller_one(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
@@ -48,12 +48,12 @@ fn the_field_grows_to_three_quarters_of_its_pane_and_to_420_at_most_and_a_short_
             drawn_at(window, cx, width, height);
             let boxes = drawn_with(&view, &long, window, cx);
             let (pane, field) = (boxes["chat"], boxes["chat-field"]);
-            let allowed = (0.75 * pane.3).min(420.0);
+            let allowed = (0.75 * pane.3).min(420.0).min(pane.3 - field::CARD_ROOM - field::THREAD_KEPT);
             let rows = ((field.3 - field::TOP - field::GAP - field::CONTROLS - field::BOTTOM) / field::LINE).round();
             let most = (allowed / field::LINE).floor().max(1.0);
             seen.push((width, height, pane.3, field.3, rows));
             assert!(rows >= 1.0, "a field has one row at least: {pane:?} {field:?}");
-            assert!(rows * field::LINE <= allowed + 0.5, "the field shows {rows} rows of {} in a pane {} high at {width} points, and three quarters of it, held to 420, is {allowed}: {field:?}", field::LINE, pane.3);
+            assert!(rows * field::LINE <= allowed + 0.5, "the field shows {rows} rows of {} in a pane {} high at {width} points, and three quarters of it, held to 420 and to what leaves three lines of the Thread, is {allowed}: {field:?}", field::LINE, pane.3);
             assert!((rows - most).abs() < 0.01, "the field shows {rows} rows in a pane {} high at {width} points, and it grows to {most}: {field:?}", pane.3);
         }
     })
@@ -61,6 +61,28 @@ fn the_field_grows_to_three_quarters_of_its_pane_and_to_420_at_most_and_a_short_
     println!("width, window, pane, card, rows: {seen:?}");
     let tall = seen.last().expect("a window was drawn");
     assert_eq!(tall.3, 456.0, "a tall pane shows 17 rows: 8 over, 17 of 24, 8, the controls' 24 and 8 under: {tall:?}");
+}
+
+/// A long draft in a short pane leaves the bar of the find over the card, and three lines of the Thread between them: the card took three quarters of the pane and stood over the bar and
+/// over all of the Thread. The room of the bar is what `ChatView::find_room` says, at a width that has the switches beside the field and at one that has them under it.
+#[gpui_kit::test]
+fn a_long_draft_in_a_short_pane_does_not_cover_the_bar_of_the_find_and_leaves_the_thread_three_lines(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
+    let long = (1..=40).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
+    cx.update_window(handle, |_, window, cx| {
+        for (width, height) in [(860.0f32, 300.0f32), (860.0, 360.0), (860.0, 420.0), (860.0, 560.0), (420.0, 400.0)] {
+            drawn_at(window, cx, width, height);
+            view.update(cx, |view, cx| view.open_find(window, cx));
+            let boxes = drawn_with(&view, &long, window, cx);
+            let (bar, field) = (boxes["chat-find-bar"], boxes["chat-field"]);
+            // The box of the bar that is named is the one inside its 1-point border: the bar itself is one point out under it (`find_strip`).
+            let bar_ends = bar.1 + bar.3 + 1.0;
+            assert!(bar_ends <= field.1 + 0.5, "at {width} by {height} the card stands under the bar of the find: {bar:?} {field:?}");
+            assert!(field.1 - bar_ends >= field::THREAD_KEPT - 1.0, "at {width} by {height} the room between the bar and the card is {}, and three lines of the Thread are {}: {bar:?} {field:?}", field.1 - bar_ends, field::THREAD_KEPT);
+            view.update(cx, |view, cx| view.close_find(window, cx));
+        }
+    })
+    .unwrap();
 }
 
 // ==== item 6: the line under the field ====

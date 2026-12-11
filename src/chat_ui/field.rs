@@ -232,6 +232,13 @@ const EPS: f32 = 0.01;
 pub(super) const MOST_HEIGHT: f32 = 420.0;
 /// How much of its pane the field's text may take at the most (`most_rows`): three quarters.
 pub(super) const MOST_SHARE: f32 = 0.75;
+/// How much the composer keeps of a pane besides the lines of its text: the room over the text, the gap, one row of controls, the room under them, the foot line's room, and the `S2`
+/// that the composer has under that line. A card with a second row of controls (a pane too narrow for the model, the overflow and the send in one) keeps a row more than this, which only
+/// a pane of the narrowest class has.
+pub(super) const CARD_ROOM: f32 = TOP + GAP + CONTROLS + BOTTOM + FOOT_ROOM + S2;
+/// How much of the Thread a pane keeps in view over the card at the least, whatever is written: three lines of the prose. A field that took the pane to its last point left the person
+/// the card and nothing of what the agent said.
+pub(super) const THREAD_KEPT: f32 = 3.0 * LINE;
 /// How far in from its edge the chip of the model puts its first thing: 10, where a chip of the foot line has `S2`. The parts of a chip stand 4 from each other in both (`S1`).
 pub(super) const CARD_CHIP_SIDE: f32 = 10.0;
 /// The size of the words in the line under the field, and the line they are set on: 13 on 18, so the line of 20 has a point over and under its words (`foot_words`). Everything else that is
@@ -241,11 +248,13 @@ pub(super) const FOOT_WORDS_LINE: f32 = 18.0;
 const _: () = assert!(MAX_ROWS as f32 * LINE <= MOST_HEIGHT, "the most rows are the whole lines that the most height holds");
 const _: () = assert!(FOOT_WORDS_LINE <= FOOT_CHIP, "the words of the line under the field stand inside its chips");
 
-/// How many rows of text the field may show in a pane `pane` points high (`None` while the pane has not been measured): as many whole lines as three quarters of the pane hold, with no more
-/// room than `MOST_HEIGHT` and no fewer rows than the one that an empty field has. Where the pane is not known the field has the most that it ever has (`MAX_ROWS`), so a pane that has not
-/// been drawn yet does not make the card smaller than it will be.
-pub(super) fn most_rows(pane: Option<f32>) -> usize {
-    let room = pane.map_or(MOST_HEIGHT, |height| (height * MOST_SHARE).min(MOST_HEIGHT));
+/// How many rows of text the field may show in a pane `pane` points high (`None` while the pane has not been measured), where `over` points of the pane are taken by what stands over the
+/// list (the bar of the find: `ChatView::find_room`): as many whole lines as three quarters of the pane hold, with no more room than `MOST_HEIGHT`, and so many that `THREAD_KEPT` points of
+/// the Thread are left between what stands over the list and the card (`CARD_ROOM` with the lines in it). A short pane has fewer rows for it, so that a long text does not cover the bar of
+/// the find and the whole of the Thread. No fewer rows than the one that an empty field has. Where the pane is not known the field has the most that it ever has (`MAX_ROWS`), so a pane that has
+/// not been drawn yet does not make the card smaller than it will be.
+pub(super) fn most_rows(pane: Option<f32>, over: f32) -> usize {
+    let room = pane.map_or(MOST_HEIGHT, |height| (height * MOST_SHARE).min(MOST_HEIGHT).min(height - over - CARD_ROOM - THREAD_KEPT));
     ((room / LINE).floor() as usize).clamp(REST_ROWS, MAX_ROWS)
 }
 
@@ -370,31 +379,45 @@ mod tests {
     }
 
     #[test]
-    fn the_most_rows_are_three_quarters_of_the_pane_held_to_420_and_one_at_the_least() {
+    fn the_most_rows_are_three_quarters_of_the_pane_held_to_420_and_leave_the_thread_its_three_lines_and_one_at_the_least() {
         assert_eq!((MOST_HEIGHT, MOST_SHARE), (420.0, 0.75));
         // Where the pane is not known, the field has what it ever has at the most.
-        assert_eq!(most_rows(None), MAX_ROWS, "an unmeasured pane keeps the most that there is");
-        // A tall pane is held to 420: three quarters of 560 is 420, and of anything more is more than that.
-        for pane in [560.0, 561.0, 700.0, 1400.0] {
-            assert_eq!(most_rows(Some(pane)), 17, "a pane of {pane}");
+        assert_eq!(most_rows(None, 0.0), MAX_ROWS, "an unmeasured pane keeps the most that there is");
+        assert_eq!(most_rows(None, 42.0), MAX_ROWS, "and so it does where the bar of the find is open: the pane is measured a frame later");
+        // A tall pane is held to 420: the card of the most rows, the room that the composer keeps besides them and three lines of the Thread are 565.
+        for pane in [565.0, 566.0, 700.0, 1400.0] {
+            assert_eq!(most_rows(Some(pane), 0.0), 17, "a pane of {pane}");
         }
-        // A pane that is not tall enough has the whole lines that three quarters of it hold: 0.75 of 300 is 225, nine lines of 24 and a part.
-        assert_eq!(most_rows(Some(300.0)), 9);
-        assert_eq!(most_rows(Some(480.0)), 15, "0.75 of 480 is 360, which is fifteen lines");
-        assert_eq!(most_rows(Some(320.0)), 10, "0.75 of 320 is 240, which is ten lines to the point");
-        assert_eq!(most_rows(Some(319.0)), 9, "and a point less is nine");
-        // A pane that is nearly nothing keeps the one row that an empty field has.
-        for pane in [0.0, 1.0, 30.0, 31.9] {
-            assert_eq!(most_rows(Some(pane)), REST_ROWS, "a pane of {pane}");
+        assert_eq!(most_rows(Some(564.0), 0.0), 16, "a point less than the 565 of the most rows and the three lines of the Thread is a line less");
+        // Mended to the new fact (a short pane keeps three lines of the Thread over the card): three quarters of a pane of 300 were nine lines, which with the composer's 85 besides are 301
+        // points of 300 and left the Thread nothing. The card now gives up the lines that the room of the composer and the three lines take: 300 less 157 is 143, five lines and a part.
+        assert_eq!(most_rows(Some(300.0), 0.0), 5);
+        assert_eq!(most_rows(Some(480.0), 0.0), 13, "480 less 157 is 323: thirteen lines, where three quarters of 480 were fifteen");
+        assert_eq!(most_rows(Some(325.0), 0.0), 7, "325 less 157 is 168, which is seven lines to the point");
+        assert_eq!(most_rows(Some(324.0), 0.0), 6, "and a point less is six");
+        // The bar of the find takes its own room from the pane's, and the card gives the lines up for it.
+        assert_eq!(most_rows(Some(300.0), 42.0), 4, "300 less 42 and 157 is 101: four lines and a part");
+        assert_eq!(most_rows(Some(700.0), 70.0), MAX_ROWS, "a pane that holds the most rows, the bar of the find and three lines of the Thread has the most");
+        // A pane that is nearly nothing keeps the one row that an empty field has, with the bar or without it.
+        for pane in [0.0, 1.0, 30.0, 31.9, 150.0] {
+            assert_eq!(most_rows(Some(pane), 0.0), REST_ROWS, "a pane of {pane}");
+            assert_eq!(most_rows(Some(pane), 70.0), REST_ROWS, "a pane of {pane} with the bar");
         }
-        // The most is never more than the field's own most, nor less than the rest, whatever the pane, and a taller pane never has fewer rows.
-        let mut before = 0;
-        for pane in (0..1600).step_by(7) {
-            let rows = most_rows(Some(pane as f32));
-            assert!((REST_ROWS..=MAX_ROWS).contains(&rows), "a pane of {pane} has {rows} rows");
-            assert!(rows >= before, "a pane of {pane} has {rows} rows, fewer than the {before} of a shorter one");
-            assert!(rows as f32 * LINE <= (pane as f32 * MOST_SHARE).max(LINE) + 0.01, "a pane of {pane} is given {rows} rows, which are more than three quarters of it");
-            before = rows;
+        // The most is never more than the field's own most, nor less than the rest, whatever the pane and what stands over its list; a taller pane never has fewer rows, and a bar never gives more.
+        // Where it has more than the rest, the card, the three lines of the Thread and the bar all stand in the pane and the text is no more than three quarters of it.
+        for over in [0.0, 42.0, 70.0] {
+            let mut before = 0;
+            for pane in (0..1600).step_by(7) {
+                let rows = most_rows(Some(pane as f32), over);
+                assert!((REST_ROWS..=MAX_ROWS).contains(&rows), "a pane of {pane} has {rows} rows");
+                assert!(rows >= before, "a pane of {pane} has {rows} rows, fewer than the {before} of a shorter one");
+                assert!(rows <= most_rows(Some(pane as f32), 0.0), "a pane of {pane} with something over its list has {rows} rows, more than it has without");
+                assert!(rows as f32 * LINE <= (pane as f32 * MOST_SHARE).max(LINE) + 0.01, "a pane of {pane} is given {rows} rows, which are more than three quarters of it");
+                if rows > REST_ROWS {
+                    assert!(rows as f32 * LINE + CARD_ROOM + over + THREAD_KEPT <= pane as f32 + 0.01, "a pane of {pane} with {over} over its list has no room left for the Thread beside {rows} rows");
+                }
+                before = rows;
+            }
         }
     }
 

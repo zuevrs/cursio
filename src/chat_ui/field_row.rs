@@ -172,11 +172,11 @@ impl ChatView {
         self.row.shape
     }
 
-    /// Tells the field how many rows it may grow to in this pane (`field::most_rows`: three quarters of the pane, held to 420 points), where the pane's last frame says it is not the
-    /// number it was told. The pane is measured in real points one frame after the card, so the first frame of a pane has the most that there is; nothing is asked of the field while the
-    /// number stays, so a pane that is not being resized costs it nothing.
+    /// Tells the field how many rows it may grow to in this pane (`field::most_rows`: three quarters of the pane, held to 420 points, and so that the bar of the find, when it is open, and three
+    /// lines of the Thread stay in view over the card), where the pane's last frame says it is not the number it was told. The pane is measured in real points one frame after the card, so
+    /// the first frame of a pane has the most that there is; nothing is asked of the field while the number stays, so a pane that is not being resized costs it nothing.
     pub(super) fn settle_most_rows(&mut self, cx: &mut Context<Self>) {
-        let most = field::most_rows(self.rest.marks.pane_height().map(crate::scale::design));
+        let most = field::most_rows(self.rest.marks.pane_height().map(crate::scale::design), self.find_room());
         if self.row.most_rows.get().unwrap_or(field::MAX_ROWS) != most {
             self.composer.update(cx, |state, cx| state.set_auto_grow(field::REST_ROWS, most, cx));
         }
