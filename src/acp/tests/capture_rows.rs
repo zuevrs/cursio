@@ -21,7 +21,8 @@ use std::time::Duration;
 
 // The second start of a recording (`NAME-reopen.jsonl` beside `NAME.jsonl`): the pair that the table runs as a Thread that goes back to its session.
 mod reopen;
-// What the window shows of the calls that an agent never ends, once their turn is over.
+// What the window shows of the calls that an agent never ends, once their turn is over. It reads the Thread through the window's own tree of calls (`ChatLog::tree`), which the build with no window does not have.
+#[cfg(feature = "gui")]
 mod left_at_work;
 // What the Thread says of a file that an agent wrote, changed or deleted, and what the window holds of the lines of it.
 mod edits_told;

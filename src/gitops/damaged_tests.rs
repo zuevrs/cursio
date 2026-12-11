@@ -73,7 +73,7 @@ fn an_index_that_git_reads_into_files_with_no_names_is_a_damaged_index_and_lists
 
 #[test]
 fn an_entry_with_no_path_in_what_git_listed_is_a_damaged_index_and_a_name_with_spaces_is_not() {
-    let listed = b"# branch.oid abc\0# branch.head main\01 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 3e757656cf36eca53338e520d134963a44f793f8 \0";
+    let listed = b"# branch.oid abc\0# branch.head main\x001 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 3e757656cf36eca53338e520d134963a44f793f8 \0";
     assert!(matches!(unnamed(&parse_status(listed)), Some(Error::Damaged { part: Damage::Index, .. })), "an entry with an empty path is no file of the folder");
     let untracked = parse_status(b"? \0");
     assert!(unnamed(&untracked).is_some(), "an untracked entry with no path too: {:?}", untracked.files);
