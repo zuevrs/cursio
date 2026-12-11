@@ -187,12 +187,15 @@ fn check_now_asks_the_window_once_and_the_sentence_that_comes_back_stands_under_
     assert_eq!(*asked.borrow(), 1, "one press, one ask of the window");
     assert!(picked.borrow().is_empty(), "the button is not a press of a setting: no key is written ({:?})", picked.borrow());
     assert!(cx.update(|cx| view.read(cx).about.checking), "the button says it is looking until the sentence comes back");
-    checked(cx, &view, "Cursio is up to date (0.1.0-alpha.3)");
+    checked(cx, &view, crate::update_check::now::WORKING);
     assert!(!cx.update(|cx| view.read(cx).about.checking));
-    assert_eq!(detail(cx, &view, "Last checked"), "Cursio is up to date (0.1.0-alpha.3)", "the sentence is under the title of the first row");
+    assert_eq!(detail(cx, &view, "Last checked"), crate::update_check::now::WORKING, "a sentence that no row says is under the title of the first row");
     // The page opened again keeps what it was told: the sentence stays while the settings are open.
     cx.update(|cx| view.update(cx, |view, _| view.about = view.about.read_again(&view.config)));
-    assert_eq!(detail(cx, &view, "Last checked"), "Cursio is up to date (0.1.0-alpha.3)");
+    assert_eq!(detail(cx, &view, "Last checked"), crate::update_check::now::WORKING);
+    // What the row of Cursio says in its own word is not said twice: a look that found nothing newer leaves the line empty.
+    checked(cx, &view, "Cursio is up to date (0.1.0-alpha.3)");
+    assert_eq!(detail(cx, &view, "Last checked"), "", "the row of Cursio says `Up to date`, so the first row does not repeat it");
     // The old name of the button presses the same one.
     click(cx, handle, "about-check-now");
     assert_eq!(*asked.borrow(), 2);
@@ -205,8 +208,15 @@ fn cursio_has_one_word_for_how_it_stands_and_the_line_under_its_name_says_where_
     assert_eq!(cursio(cx, &view).0, Says::NotChecked, "a look that has not had an answer says so");
     cx.update(|cx| view.update(cx, |view, _| view.about.answered = now() - 300));
     assert_eq!(cursio(cx, &view), (Says::UpToDate, installed.clone()), "an answer with nothing newer says the version that runs");
+    // A press that has no answer yet is a word of its own, with the version that runs under the name: the line keeps its place for the answer.
+    cx.update(|cx| view.update(cx, |view, _| view.about.checking = true));
+    assert_eq!(cursio(cx, &view), (Says::Checking, installed.clone()), "the row says that it looks while the press is out");
+    cx.update(|cx| view.update(cx, |view, _| view.about.checking = false));
     checked(cx, &view, &format!("{} (no network)", crate::update_check::now::NOT_REACHED));
     assert_eq!(cursio(cx, &view).0, Says::Offline, "a look that could not reach GitHub says that, and not that Cursio is up to date");
+    // The word says that GitHub was not reached, so the line under the name is the reason alone.
+    checked(cx, &view, &format!("{}: the address of GitHub could not be found", crate::update_check::now::NOT_REACHED));
+    assert_eq!(cursio(cx, &view), (Says::Offline, "The address of GitHub could not be found".to_string()));
     // A newer version.
     a_newer(cx, &view);
     let versions = format!("{installed} \u{2192} {NEWEST}");
@@ -421,4 +431,38 @@ fn a_search_for_update_finds_the_look_on_the_updates_page_by_the_words_of_the_ca
         let found = search_titles(cx, handle, &view, typed);
         assert!(found.iter().any(|(page, title)| *page == Page::Updates && *title == "Look for updates"), "{typed}: {found:?}");
     }
+}
+
+#[gpui_kit::test]
+fn the_card_shows_seven_rows_at_most_and_the_agents_that_are_up_to_date_and_do_not_fit_stand_behind_more(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Updates, &Config::default());
+    let found = [VendorId::Claude, VendorId::Codex, VendorId::Omp, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode, VendorId::Gemini, VendorId::Grok];
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.about.looks = found
+                .iter()
+                .map(|vendor| crate::update_check::agents::AgentLook { key: vendor.spec().key.to_string(), installed: "1.0.0".to_string(), newest: "1.0.0".to_string() })
+                .collect();
+            cx.notify();
+        })
+    });
+    let state = |vendor: VendorId| format!("updates-state-{}", vendor.spec().key);
+    let states = |boxes: &Drawn| boxes.0.keys().filter(|name| name.starts_with("updates-state-")).count();
+    let boxes = drawn(cx, handle);
+    assert_eq!(states(&boxes), 6, "`Last checked`, Cursio and five of the eight agents are the seven rows of the card: {:?}", boxes.0.keys().filter(|name| name.starts_with("updates-")).collect::<Vec<_>>());
+    assert!(boxes.has("updates-state-cursio") && boxes.has(&state(VendorId::Claude)) && boxes.has(&state(VendorId::Cursor)), "the first five agents stay in the card");
+    assert!(!boxes.has(&state(VendorId::OpenCode)) && !boxes.has(&state(VendorId::Grok)), "the three that do not fit are behind `More`, which is shut");
+    // An agent that has something to say is never put behind: it goes to the head of the list and stays in the card, and one of the quiet ones that were in it goes behind `More` in its place.
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.about.agents = vec![AgentNewer { vendor: VendorId::Grok, installed: "1.0.0".to_string(), newest: "1.1.0".to_string(), line: Some("grok update") }];
+            cx.notify();
+        })
+    });
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has(&state(VendorId::Grok)) && boxes.has(&state(VendorId::Pi)), "the agent with a newer version is in the card with the first four that are up to date");
+    assert!(!boxes.has(&state(VendorId::Cursor)), "and the fifth of those is behind `More` now: {:?}", boxes.0.keys().filter(|name| name.starts_with("updates-state-")).collect::<Vec<_>>());
+    let boxes = open_more(cx, handle, &view);
+    assert_eq!(states(&boxes), 9, "with `More` open every thing that can be updated has its row: Cursio and the eight agents");
+    assert!(boxes.has(&state(VendorId::Cursor)) && boxes.has(&state(VendorId::OpenCode)) && boxes.has(&state(VendorId::Gemini)));
 }

@@ -1445,7 +1445,7 @@ Session server	Сервер сессий
 Logs	Журналы
 Log level	Уровень журнала
 Plugin check	Проверка плагинов
-Look again	Посмотреть снова
+Agents and plugins	Агенты и плагины
 Kept by Cursio	Хранит Cursio
 Checkpoints	Контрольные точки
 Pictures	Картинки
@@ -4035,9 +4035,9 @@ automation "{name}" would not be kept by the reader of the config	автомат
 unsupported setting value for `{key}`	неподдерживаемое значение настройки `{key}`
 
 # Settings: src/settings_ui/about_page.rs
-Asks GitHub, npm and your agents' download pages for the newest versions, once a day.	Раз в день спрашивает GitHub, npm и страницы загрузки ваших агентов о новых версиях.
-To update by hand, open the new dmg and drag Cursio onto the old one in Applications.	Чтобы обновить вручную, откройте новый dmg и перетащите Cursio на старый в папке «Программы».
-To update by hand, unpack the new zip into the folder of the old one.	Чтобы обновить вручную, распакуйте новый zip в папку старой версии.
+Asks GitHub, npm and your agents' download pages once a day	Раз в день спрашивает GitHub, npm и страницы загрузки ваших агентов
+Update by hand: drag the new Cursio onto the old	Обновить вручную: перетащите новый Cursio на старый
+Update by hand: unpack the new zip over the old	Обновить вручную: распакуйте новый zip поверх старого
 Official build	Официальная сборка
 Verified	Подтверждена
 Not verified	Не подтверждена

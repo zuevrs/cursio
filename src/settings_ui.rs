@@ -5714,6 +5714,8 @@ impl SettingsView {
         };
         let behind = if searching { behind_found(&self.counts) } else { 0 };
         let fold_open = self.pages_advanced || behind > 0;
+        // What waits behind the fold is counted on the pages that it holds, and so on the fold's own line while it is shut: nowhere else says the number again.
+        let fold_looks = if searching || fold_open { 0 } else { self.looks_behind_fold() };
         let toggle_fold = || {
             cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.pages_advanced = !this.pages_advanced;
@@ -5738,6 +5740,7 @@ impl SettingsView {
                                 )
                                 .on(on)
                                 .selected(fold_open)
+                                .when(fold_looks > 0, |chip| chip.child(named(count_badge::badge(fold_looks, &theme), || "page-advanced-badge".to_string())))
                                 .on_click(toggle_fold()),
                                 || "page-advanced".to_string(),
                             ))
@@ -5873,6 +5876,7 @@ impl SettingsView {
                             theme.text_faint,
                         )))
                         .child(div().min_w_0().overflow_hidden().whitespace_nowrap().child(tr!("Advanced")))
+                        .when(fold_looks > 0, |row| row.child(named(count_badge::badge(fold_looks, &theme).ml_auto(), || "page-advanced-badge".to_string())))
                         .when(searching && behind > 0, |row| {
                             row.child(div().ml_auto().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(behind.to_string())))
                         }),

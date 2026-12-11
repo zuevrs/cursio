@@ -25,8 +25,8 @@ const FOLD_TURN: std::time::Duration = std::time::Duration::from_millis(180);
 pub(super) const NAME_WORDS_MOST: usize = 3;
 /// The most characters a hint has: one line at the width of the column, beside a control, with room to spare.
 pub(super) const HINT_CHARS_MOST: usize = 90;
-/// The most rows a page shows before its fold `More`: more than seven is a list to read, not a page to glance at.
-#[cfg(test)]
+/// The most rows a page shows before its fold `More`: more than seven is a list to read, not a page to glance at. (The Updates page, whose number of rows is the number of agents that are here,
+/// counts them as it draws them; the pages with a plan are held to it by `window_tests/calm_words.rs`.)
 pub(super) const ROWS_BEFORE_MORE: usize = 7;
 /// The most words a page's one line under its title has.
 #[cfg(test)]
@@ -469,11 +469,14 @@ impl SettingsView {
     }
 
     /// One setting as a calm row: its name at the left with the hint under it on one line, its control at the right. The row is 36 high, 44 with a hint, and never
-    /// grows with its words: a hint that is too long is cut, and in a narrow window the control goes under the name as the rows have always done.
+    /// grows with its words: a hint that is too long is cut, and in a narrow window the control goes under the name as the rows have always done (a row that asks for room for its words,
+    /// `words_room`, does the same wherever its line is too short for both).
     pub(super) fn calm_line(&self, row: super::Row, lit: bool) -> AnyElement {
         let theme = self.theme;
         let told = row.detail.is_some();
-        let wrap = self.rows_wrap.get() || self.rows_in_column.get();
+        // A row that asks for room for its words (`words_room`) puts its control under them where the line is too short for both; any other row does it only where the window is narrow.
+        let words_least = row.words_least;
+        let wrap = self.rows_wrap.get() || self.rows_in_column.get() || words_least.is_some();
         let (title, flip, pointed) = (row.title, row.flip.clone(), row.pointed.clone());
         let (dim, mark) = match row.differs {
             project_scope::Differs::Never => (self.in_project(), None),
@@ -531,7 +534,7 @@ impl SettingsView {
             .child(
                 div()
                     .flex_1()
-                    .when(wrap, |words| words.min_w(px(ROW_WORDS_LEAST)))
+                    .when(wrap, |words| words.min_w(px(words_least.unwrap_or(ROW_WORDS_LEAST))))
                     .when(!wrap, |words| words.min_w_0())
                     .flex()
                     .flex_col()

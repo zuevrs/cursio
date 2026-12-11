@@ -1,11 +1,11 @@
 //! The Diagnostics page of the settings (b2609): what `cursio doctor` and `cursio plugin doctor` say, in the window. Its card is six rows, each with one line: the session server, the logs (with the
-//! buttons that open the log and show its folder), the config file the settings are kept in, what Cursio keeps on the disk, the report for an issue (`Copy diagnostics`) and `Look again`. Behind `More`
+//! buttons that open the log and show its folder), the config file the settings are kept in, what Cursio keeps on the disk, the report for an issue (`Copy diagnostics`) and `Agents and plugins`, which holds the button `Check again`. Behind `More`
 //! stand the rest of what the doctor knows: the agents that are on this computer with their version and how their hooks stand, the plugins as the plugin doctor tells them, the kinds of data that
 //! Cursio keeps, the level of the window's log and the live cards.
 //!
 //! The facts are the doctor's (`doctor::standing`, which reads what `cursio doctor --agents` reads, the doctor's own lines for the server and the log, and the diagnosis of
 //! `cursio plugin doctor`): this file only puts sentences around them. A look at the computer asks the session server, which may take a few seconds, so it is made in the
-//! background when the page is opened and when `Look again` is pressed, never while the page is drawn; until the first look is in, the page says it is looking. The rows are
+//! background when the page is opened and when `Check again` is pressed, never while the page is drawn; until the first look is in, the page says it is looking. The rows are
 //! planned first (`diagnostics_plan`) and built from the plan, and the search is given the same plan, so what is found is what is drawn. Every line under a name is ONE line (the calm shape of
 //! `calm.rs`); what the doctor says in more is in the report that the button copies.
 
@@ -24,7 +24,7 @@ const SERVER_TITLE: &str = tr_const!("Session server");
 const LOGS_TITLE: &str = tr_const!("Logs");
 const LEVEL_TITLE: &str = tr_const!("Log level");
 const PLUGINS_TITLE: &str = tr_const!("Plugin check");
-const AGAIN_TITLE: &str = tr_const!("Look again");
+const AGAIN_TITLE: &str = tr_const!("Agents and plugins");
 const REPORT_TITLE: &str = tr_const!("Issue report");
 const FILE_TITLE: &str = tr_const!("Config file");
 const FILE_ABOUT: &str = tr_const!("Where these settings are kept; paste the path into an editor");
@@ -55,7 +55,7 @@ const LOGS_WORDS: &str =
     "logs log folder window server file show finder explorer size diagnostics doctor window log open output channel text editor started ended panic";
 const LEVEL_WORDS: &str = "log logs level verbosity verbose debug warn warning warnings error errors info libraries diagnostics";
 const PLUGIN_WORDS: &str = "plugins plugin doctor status running off needs approval build failed diagnosis diagnostics";
-const AGAIN_WORDS: &str = "look again check refresh reload rescan scan diagnostics doctor";
+const AGAIN_WORDS: &str = "agents plugins look again check refresh reload rescan scan diagnostics doctor";
 const REPORT_WORDS: &str = "report issue bug problem copy clipboard paste support diagnostics doctor";
 const FILE_WORDS: &str = "settings file config file path copy config toml location where folder cursio editor open find paste clipboard diagnostics";
 const FOLDER_WORDS: &str = "session server folder address path socket where diagnostics";
@@ -116,7 +116,7 @@ enum Control {
     SettingsFile,
     /// The size of the adapters, and `Remove old versions` beside it where there are versions that nothing runs from and that are not the newest.
     Adapters { text: String, probe: String, remove: bool },
-    /// `Look again`: the computer is looked at again.
+    /// `Check again`: the computer is looked at again.
     Again,
     /// `Copy diagnostics`, once there is a look to copy.
     Copy { ready: bool },

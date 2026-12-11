@@ -19,7 +19,7 @@ use gpui_kit::ClipboardItem;
 /// What the switch's row says under its title: what is asked, of whom and when (once a day at the start, and when a person presses `Check now`). The
 /// Welcome says the same in a line of its own.
 pub(super) const LOOK_DETAIL: &str =
-    tr_const!("Asks GitHub, npm and your agents' download pages for the newest versions, once a day.");
+    tr_const!("Asks GitHub, npm and your agents' download pages once a day");
 
 /// The one quiet line under the version, always there (`fix293_update_by_hand`, his A679: he did not know how to update by hand while no newer version is offered).
 /// What Cursio shows of a newer version comes from a page it may not be allowed to read (a repository that is not open answers 404, `update_check.rs`), and then
@@ -27,9 +27,9 @@ pub(super) const LOOK_DETAIL: &str =
 /// onto the old app, and a PC unpacks the zip over the old folder where the card of the new version does not come or its download was refused (the card does the steps
 /// otherwise, `workspace/update_window.rs`).
 #[cfg(not(windows))]
-pub(super) const UPDATE_BY_HAND: &str = tr_const!("To update by hand, open the new dmg and drag Cursio onto the old one in Applications.");
+pub(super) const UPDATE_BY_HAND: &str = tr_const!("Update by hand: drag the new Cursio onto the old");
 #[cfg(windows)]
-pub(super) const UPDATE_BY_HAND: &str = tr_const!("To update by hand, unpack the new zip into the folder of the old one.");
+pub(super) const UPDATE_BY_HAND: &str = tr_const!("Update by hand: unpack the new zip over the old");
 
 /// The row `Official build`: whether the program that runs is the one that the release published, by its checksum against the release's signed list (`update_check/official.rs`). The words under the
 /// title say what was found and why, and the word at the end of the row (`Verified`, `Not verified`, `Not checked`) says it at a glance.

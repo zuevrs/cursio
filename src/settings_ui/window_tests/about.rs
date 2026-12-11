@@ -66,9 +66,9 @@ fn the_page_has_the_version_that_runs_and_the_build_with_a_button_that_copies_th
 #[gpui_kit::test]
 fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newer_version_is_listed_or_not(cx: &mut TestAppContext) {
     #[cfg(not(windows))]
-    let line = "To update by hand, open the new dmg and drag Cursio onto the old one in Applications.";
+    let line = "Update by hand: drag the new Cursio onto the old";
     #[cfg(windows)]
-    let line = "To update by hand, unpack the new zip into the folder of the old one.";
+    let line = "Update by hand: unpack the new zip over the old";
     // What the page's rows say of updating by hand, read from the items that it draws: the row `Version` has it under its title and no other row has any like it.
     let said = |cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>| -> Vec<(&'static str, String)> {
         cx.update_window(handle, |_, _, cx| {
@@ -79,7 +79,7 @@ fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newe
                         Item::Row(row) => row.detail.map(|(text, _)| (row.title, text.to_string())),
                         _ => None,
                     })
-                    .filter(|(_, text)| text.starts_with("To update by hand"))
+                    .filter(|(_, text)| text.starts_with("Update by hand"))
                     .collect()
             })
         })
@@ -97,7 +97,7 @@ fn the_version_has_one_quiet_line_that_says_how_to_update_by_hand_whether_a_newe
 
     told_of_a_newer(cx, &view);
     let boxes = drawn(cx, handle);
-    // MENDED to the new fact: the row of a newer version is on General (`about_updates.rs`), so a newer version changes nothing on this page: the line stays the Version row's.
+    // MENDED to the new fact: the row of a newer version is on the Updates page (`updates_page.rs`), so a newer version changes nothing on this page: the line stays the Version row's.
     assert!(!boxes.has("about-update"), "a newer version is listed and this page has no row of it: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert_eq!(said(cx, handle, &view), [("Version", line.to_string())], "still ONE line, with a newer version listed");
 }

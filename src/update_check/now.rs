@@ -83,6 +83,12 @@ pub fn is_offline(sentence: &str) -> bool {
     sentence.starts_with(NOT_REACHED)
 }
 
+/// Whether a sentence of `said` only repeats what the row of Cursio on the Updates page says in its own word: a newest that is out (`Update available`), one that is not newer (`Up to date`) or a look
+/// that could not reach GitHub (`Offline`). The page leaves such a sentence out of the line under `Last checked`; the notice still says it.
+pub fn is_in_the_rows(sentence: &str) -> bool {
+    is_offline(sentence) || sentence.starts_with("Cursio is up to date") || sentence.ends_with(" is out")
+}
+
 /// What curl's own exit code says, in words that go after a colon (the way `io_words::why` words a failure of the system): lower case, no
 /// number where there is a name for it, no full stop. `None` is a program that a signal ended.
 pub fn curl_words(code: Option<i32>) -> String {

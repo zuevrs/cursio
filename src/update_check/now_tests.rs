@@ -173,3 +173,14 @@ fn an_answer_that_a_person_asked_for_is_learned_as_the_daily_one_is_and_a_failur
     let failed_by_the_day = learn(start.clone(), &Answer::Nothing, NOW, true);
     assert_eq!(failed_by_the_day.failed, vec![NOW - 100, NOW], "the daily check counts its failure");
 }
+
+#[test]
+fn the_sentences_that_the_row_of_cursio_says_again_are_known_and_the_others_are_not() {
+    assert!(now::is_in_the_rows(&said(&Answer::Newest("0.1.0-alpha.9".into()), None, INSTALLED)), "a newer one is out: the row says `Update available`");
+    assert!(now::is_in_the_rows(&said(&Answer::Newest(INSTALLED.into()), None, INSTALLED)), "nothing is newer: the row says `Up to date`");
+    assert!(now::is_in_the_rows(&said(&Answer::Nothing, Some("it took too long"), INSTALLED)), "no answer: the row says `Offline`");
+    assert!(now::is_in_the_rows(&said(&Answer::Nothing, None, INSTALLED)));
+    for other in [now::OFF, now::NO_REPO, now::WORKING, now::CHECKING, now::NO_RELEASE] {
+        assert!(!now::is_in_the_rows(other), "no row says: {other}");
+    }
+}

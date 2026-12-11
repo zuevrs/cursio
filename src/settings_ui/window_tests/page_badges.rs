@@ -38,9 +38,11 @@ fn each_page_with_something_to_look_at_counts_it_and_the_others_count_none(cx: &
     let (_guard, _handle, view) = settings_window(cx, Page::General, &Config::default());
     assert!(looks(cx, &view).is_empty(), "nothing was found: no page counts anything");
     told(cx, &view, true, 2, 3);
-    // MENDED to the new fact: the line that opens the Updates page is on General, which counts a newer Cursio, and the Updates page counts it with the two agents; About counts none.
-    assert_eq!(looks(cx, &view), want(&[("general", 1), ("updates", 3), ("agents", 2), ("shortcuts", 3)]), "a newer Cursio, two agents with a newer version and three lines about the keys");
-    // The daily look is a switch: with it off the page of the agents and the row of the version say nothing, and the keys are the system's own word and still count.
+    // MENDED to the new fact: one fact is counted in ONE place. A newer Cursio and two agents with a newer version are the three of the Updates page; the line on General and the block of an agent on the Agents page say
+    // it in a word and carry no number, and the fold that holds the Updates page says the same three while it is shut.
+    assert_eq!(looks(cx, &view), want(&[("updates", 3), ("shortcuts", 3)]), "a newer Cursio and two agents with a newer version are the Updates page's, and three lines about the keys are Shortcuts'");
+    assert_eq!(cx.update(|cx| view.read(cx).looks_behind_fold()), 3, "the pages behind the fold count together");
+    // The daily look is a switch: with it off the Updates page and the fold say nothing, and the keys are the system's own word and still count.
     cx.update(|cx| {
         view.update(cx, |view, cx| {
             view.config.check_updates = Some(false);
@@ -48,6 +50,7 @@ fn each_page_with_something_to_look_at_counts_it_and_the_others_count_none(cx: &
         })
     });
     assert_eq!(looks(cx, &view), want(&[("shortcuts", 3)]));
+    assert_eq!(cx.update(|cx| view.read(cx).looks_behind_fold()), 0);
 }
 
 #[gpui_kit::test]
@@ -56,16 +59,18 @@ fn the_wide_list_draws_the_badge_in_the_row_of_each_page_that_has_something_and_
     assert_eq!(badges(&drawn(cx, handle)), Vec::<String>::new(), "nothing was found: no badge is drawn");
     told(cx, &view, true, 12, 0);
     let boxes = drawn(cx, handle);
-    assert_eq!(badges(&boxes), ["page-agents-badge", "page-general-badge"], "the two pages that have something, and no other");
-    for page in ["general", "agents"] {
-        let (row, badge) = (boxes.at(&format!("page-{page}")), boxes.at(&format!("page-{page}-badge")));
-        assert!(badge.x >= row.x && badge.right() <= row.right() + 0.5 && badge.y >= row.y - 0.5 && badge.bottom() <= row.bottom() + 0.5, "{page}: the badge {badge:?} is in its row {row:?}");
-    }
-    // A search says how many settings it found on each page, in the same place: the badges give way.
+    // MENDED to the new fact (one fact, one number): the page that counts, Updates, is behind the fold `Advanced`, which is shut, so the line of the fold says the number once and no row of the list says it again.
+    assert_eq!(badges(&boxes), ["page-advanced-badge"], "the fold that holds the page with something, and no other");
+    let (row, badge) = (boxes.at("page-advanced"), boxes.at("page-advanced-badge"));
+    assert!(badge.x >= row.x && badge.right() <= row.right() + 0.5 && badge.y >= row.y - 0.5 && badge.bottom() <= row.bottom() + 0.5, "the badge {badge:?} is in the line of the fold {row:?}");
+    // A search says how many settings it found on each page, in the same place: the badge gives way.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_search("scroll", window, cx))).expect("the window is open");
     assert_eq!(badges(&drawn(cx, handle)), Vec::<String>::new(), "no badge while a search runs");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.search.update(cx, |field, cx| field.clear(window, cx)))).expect("the window is open");
-    assert_eq!(badges(&drawn(cx, handle)), ["page-agents-badge", "page-general-badge"], "and they are back when it is cleared");
+    assert_eq!(badges(&drawn(cx, handle)), ["page-advanced-badge"], "and it is back when it is cleared");
+    // With the fold open its pages are drawn, and the number is on the one that counts: once.
+    click(cx, handle, "page-advanced");
+    assert_eq!(badges(&drawn(cx, handle)), ["page-updates-badge"], "the fold is open: its page says the number and the fold does not");
 }
 
 #[gpui_kit::test]
@@ -76,4 +81,14 @@ fn a_narrow_window_has_the_badge_in_the_chip_of_the_page(cx: &mut TestAppContext
     assert_eq!(badges(&boxes), ["page-shortcuts-badge"]);
     let (chip, badge) = (boxes.at("page-shortcuts"), boxes.at("page-shortcuts-badge"));
     assert!(badge.x >= chip.x - 0.5 && badge.right() <= chip.right() + 0.5 && badge.y >= chip.y - 0.5 && badge.bottom() <= chip.bottom() + 0.5, "the badge {badge:?} is in its chip {chip:?}");
+}
+
+#[gpui_kit::test]
+fn a_narrow_window_says_the_count_of_a_shut_fold_on_its_chip(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    told(cx, &view, true, 1, 0);
+    let boxes = narrow(cx, handle, 640.0, 800.0);
+    assert_eq!(badges(&boxes), ["page-advanced-badge"], "the Updates page is behind the shut fold: its chip is not drawn, so the chip of the fold says the number");
+    let (chip, badge) = (boxes.at("page-advanced"), boxes.at("page-advanced-badge"));
+    assert!(badge.x >= chip.x - 0.5 && badge.right() <= chip.right() + 0.5 && badge.y >= chip.y - 0.5 && badge.bottom() <= chip.bottom() + 0.5, "the badge {badge:?} is in the chip of the fold {chip:?}");
 }

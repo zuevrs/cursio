@@ -1,6 +1,7 @@
-//! The number on a page of the list of pages when something on it needs a look (b3524, after Rex Beta's count badge on a cell of its settings list): a newer version of Cursio on General, a newer version of an agent
-//! on Agents, and what the system said of the keys that work from anywhere on Shortcuts. It is a small round badge in the colour of a thing that waits for a person, at the right end of the row of the page and after
-//! the words of its chip in a narrow window. A page with nothing to look at has none, and neither has a page while a search runs: the row says how many settings the search found there.
+//! The number on a page of the list of pages when something on it needs a look (b3524, after Rex Beta's count badge on a cell of its settings list): the newer versions of Cursio and of the agents on Updates,
+//! and what the system said of the keys that work from anywhere on Shortcuts. It is a small round badge in the colour of a thing that waits for a person, at the right end of the row of the page and after
+//! the words of its chip in a narrow window. While the fold `Advanced` is shut the fold says the number of the pages behind it. A page with nothing to look at has none, and neither has a page while a search runs:
+//! the row says how many settings the search found there.
 
 use super::*;
 use crate::design::{Form, Shaped};
@@ -37,17 +38,20 @@ pub(super) fn badge(count: usize, theme: &Theme) -> Div {
 }
 
 impl SettingsView {
-    /// How many things on `page` want a look from the person, from what the window already knows: the newer version of Cursio (General, where the line that opens the Updates page is, and Updates itself), the agents that
-    /// have a newer version out (Agents, and Updates; all only while the daily look for one is on, as the rows of those pages are) and the lines that the system said of the keys that work from anywhere (Shortcuts).
-    /// Every other page has none.
+    /// How many things on `page` want a look from the person, from what the window already knows: the newer version of Cursio and the agents that have a newer version out (both only while the daily look for one
+    /// is on, as the rows of the Updates page are) and the lines that the system said of the keys that work from anywhere (Shortcuts). One fact is counted in ONE place: the line on General and the block of an agent on
+    /// the Agents page say a newer version in a word and open the Updates page, so they carry no number of their own. Every other page has none.
     pub(super) fn looks_wanted(&self, page: Page) -> usize {
         match page {
-            Page::General => usize::from(self.about_newer().is_some()),
             Page::Updates => usize::from(self.about_newer().is_some()) + self.updates_wanted_agents(),
-            Page::Agents if self.config.check_updates() => self.about.agents.len(),
             Page::Shortcuts => self.trouble.len(),
             _ => 0,
         }
+    }
+
+    /// What the pages behind the fold `Advanced` count together: the fold says it on its own line while it is shut, because its pages are not drawn then and the one place that counts would be hidden.
+    pub(super) fn looks_behind_fold(&self) -> usize {
+        Page::ALL.iter().filter(|page| page.listed() && page.cluster() == calm::Cluster::Advanced).map(|page| self.looks_wanted(*page)).sum()
     }
 }
 

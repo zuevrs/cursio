@@ -39,6 +39,9 @@ const LOOK_OFF: &str = tr_const!("Off: nothing is asked, so nothing is listed he
 const DOWNLOAD_NAME: &str = tr_const!("Download updates");
 const CHANNEL_NAME: &str = tr_const!("Update channel");
 
+/// The room that the reason of a row that failed keeps for itself: with the word and up to three buttons beside it the reason would be cut, so where the line is too short for both, the buttons stand under it.
+const FAILED_REASON_ROOM: f32 = 360.0;
+
 /// What a row says under its name while its thing is at a stage that has no version to show.
 const WAITING_HINT: &str = tr_const!("Waits until no agent is at work");
 const NOT_CHECKED_HINT: &str = tr_const!("Not looked at yet: press Check now");
@@ -50,6 +53,8 @@ pub(super) enum Says {
     Off,
     /// The look has not had an answer yet.
     NotChecked,
+    /// A press of `Check now` is out and has no answer yet.
+    Checking,
     /// The last look could not reach GitHub.
     Offline,
     /// What runs is the newest there is.
@@ -76,6 +81,7 @@ impl Says {
         match self {
             Says::Off => tr!("Off"),
             Says::NotChecked => tr!("Not checked"),
+            Says::Checking => tr!(CHECKING_LABEL),
             Says::Offline => tr!("Offline"),
             Says::UpToDate => tr!("Up to date"),
             Says::Available => tr!("Update available"),
@@ -93,7 +99,7 @@ impl Says {
         match self {
             Says::Available | Says::Downloaded | Says::Ready | Says::NeedsYou | Says::Offline => theme.warn,
             Says::Failed => theme.danger,
-            Says::Off | Says::NotChecked | Says::UpToDate | Says::Waiting | Says::Updating => theme.text_dim,
+            Says::Off | Says::NotChecked | Says::Checking | Says::UpToDate | Says::Waiting | Says::Updating => theme.text_dim,
         }
     }
 }
@@ -110,6 +116,18 @@ pub(super) fn said_says(said: &Said) -> Says {
     }
 }
 
+/// What the row of Cursio says under its name for a look that could not reach GitHub: the reason alone, with a capital, since the word `Offline` already says that GitHub was not reached; a
+/// sentence that has no reason is said whole.
+fn offline_reason(sentence: &str) -> String {
+    match sentence.split_once(": ").map(|(_, why)| why.trim()).filter(|why| !why.is_empty()) {
+        Some(why) => {
+            let mut letters = why.chars();
+            letters.next().map(|first| first.to_uppercase().chain(letters).collect::<String>()).unwrap_or_default()
+        }
+        None => sentence.to_string(),
+    }
+}
+
 /// One thing that can be updated, before it is drawn.
 struct Thing {
     /// What the names of its controls end in: `cursio`, `server`, or the key of the agent's card.
@@ -123,7 +141,7 @@ struct Thing {
 }
 
 impl SettingsView {
-    /// How many agents have a newer version out, while the look is on: the number that the page and the Agents page count in the list.
+    /// How many agents have a newer version out, while the look is on: part of the one number that the page counts in the list (and the shut fold over it).
     pub(super) fn updates_wanted_agents(&self) -> usize {
         if self.config.check_updates() { self.about.agents.len() } else { 0 }
     }
@@ -164,7 +182,9 @@ impl SettingsView {
                 }
             }
             None => match self.about.checked.as_deref() {
-                Some(sentence) if crate::update_check::now::is_offline(sentence) => (Says::Offline, sentence.to_string()),
+                // A press is out and has no answer yet: the row says that it looks, with the version that runs under its name, where the answer will say it too, so that the row keeps its height.
+                _ if self.about.checking => (Says::Checking, installed),
+                Some(sentence) if crate::update_check::now::is_offline(sentence) => (Says::Offline, offline_reason(sentence)),
                 _ if self.about.answered == 0 => (Says::NotChecked, tr!(NOT_CHECKED_HINT).to_string()),
                 _ => (Says::UpToDate, installed),
             },
@@ -327,10 +347,17 @@ impl SettingsView {
         let word = named(div().flex_none().text_size(px(13.0)).text_color(thing.says.ink(&theme)).child(thing.says.word()), move || format!("updates-state-{key}"));
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(word).children(thing.buttons);
         let words = if thing.key == "cursio" { CURSIO_WORDS } else if thing.key == "server" { SERVER_WORDS } else { "" };
-        self.calm_told(thing.name, Some((thing.hint, theme.text_dim)), words, control)
+        let row = self.calm_told(thing.name, Some((thing.hint, theme.text_dim)), words, control);
+        if thing.says == Says::Failed { words_room(row, FAILED_REASON_ROOM) } else { row }
     }
 
-    /// The first row of the page: when the look was last made, `Check now`, and `Update all` where two agents are to be updated. The sentence that a press came to stands under the name.
+    /// The sentence that a press of `Check now` came to, for the line under `Last checked`: none where it only says what the row of Cursio says in its own word (`Up to date`, `Update available`,
+    /// `Offline`), so that nothing stands twice on the page; what no row says (the look was not made, and why) stands here.
+    fn updates_checked_told(&self) -> String {
+        self.about.checked.clone().filter(|sentence| !crate::update_check::now::is_in_the_rows(sentence)).unwrap_or_default()
+    }
+
+    /// The first row of the page: when the look was last made, `Check now`, and `Update all` where two agents are to be updated. The sentence that a press came to, where no row says it, stands under the name.
     fn updates_checked_row(&self, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let when = self.about.last_checked(std::time::SystemTime::now()).unwrap_or_else(|| tr!(CHECKED_NOT_YET).to_string());
@@ -347,8 +374,7 @@ impl SettingsView {
         let all = (self.updates_runnable() >= 2)
             .then(|| self.updates_button("update-all", tr!("Update all"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateAll)));
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(when).children(all).child(check);
-        let told = self.about.checked.clone().unwrap_or_default();
-        match self.calm_told(CHECKED_NAME, Some((told, theme.text_dim)), UPDATE_WORDS, control) {
+        match self.calm_told(CHECKED_NAME, Some((self.updates_checked_told(), theme.text_dim)), UPDATE_WORDS, control) {
             Item::Row(row) => Item::Row(Row { detail_name: Some("general-update-line"), ..row }),
             other => other,
         }
@@ -401,17 +427,22 @@ impl SettingsView {
     }
 
     /// The items of the page. While the look is on: when it last ran with `Check now`, then each thing that can be updated, and behind `More` the switch of the look with the rows that depend on
-    /// it. While the look is off: the switch alone, which is the one thing there is to do.
+    /// it. While the look is off: the switch alone, which is the one thing there is to do. A card shows seven rows at most (`calm::ROWS_BEFORE_MORE`): a thing that has something to say always stays in it,
+    /// and an agent that is up to date, where there are more than fit (the list puts the ones with something to say first), stands behind `More` before the switches.
     pub(super) fn updates_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         if !self.config.check_updates() {
             return self.calm_group(calm::Group::untitled(), vec![self.updates_look_row(cx)]);
         }
         let mut rows = vec![self.updates_checked_row(cx)];
+        let mut quiet = Vec::new();
         for thing in self.updates_things(cx) {
-            rows.push(self.updates_thing_row(thing));
+            let stays = rows.len() < calm::ROWS_BEFORE_MORE || thing.says != Says::UpToDate;
+            let row = self.updates_thing_row(thing);
+            if stays { rows.push(row) } else { quiet.push(row) }
         }
         let mut items = self.calm_group(calm::Group::untitled(), rows);
-        let mut more = vec![self.updates_look_row(cx)];
+        let mut more = quiet;
+        more.push(self.updates_look_row(cx));
         more.extend(self.updates_settings(cx));
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
         items
@@ -425,7 +456,7 @@ impl SettingsView {
         }
         let more = Some(MORE_ID);
         let mut entries = vec![
-            (tr!(CHECKED_NAME), self.about.checked.clone().unwrap_or_default(), UPDATE_WORDS, None),
+            (tr!(CHECKED_NAME), self.updates_checked_told(), UPDATE_WORDS, None),
             (tr!(CURSIO_NAME), self.cursio_state().1, CURSIO_WORDS, None),
             (tr!(LOOK_NAME), tr!(LOOK_DETAIL).to_string(), LOOK_WORDS, more),
             (tr!(DOWNLOAD_NAME), download_detail().to_string(), DOWNLOAD_WORDS, more),

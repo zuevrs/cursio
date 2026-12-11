@@ -1,4 +1,4 @@
-# Scene 20: the first-run screen (welcome: the row of agents, none of them on this PC, and Continue) and the news of a newer version (the card under the bar, the mark in the bar, the list that the mark opens, and Settings, About with the row that says a newer version is out). The record `update.json` names 9.9.9 and was answered today, so that nothing is asked of the network (a press of Check now is never made), and the first-run sheet is opened only in this world (`firstrun`). The pictures stand on a dark ground (202020), as the window of Windows 11 does.
+# Scene 20: the first-run screen (welcome: the row of agents, none of them on this PC, and Continue) and the news of a newer version (the card under the bar, the mark in the bar, the list that the mark opens, and Settings, Updates with the row that says a newer version is out). The record `update.json` names 9.9.9 and was answered today, so that nothing is asked of the network (a press of Check now is never made), and the first-run sheet is opened only in this world (`firstrun`). The pictures stand on a dark ground (202020), as the window of Windows 11 does.
 #@ size 1180 760
 #@ config theme = "dark"
 #@ fixture update
@@ -45,6 +45,8 @@ describe {{OUT}}\describe_closed.txt
 render {{OUT}}\w04_welcome_closed.png 202020
 key ctrl-,
 wait 1500
+ctl page-advanced
+wait 500
 ctl page-about
 wait 800
 frame
@@ -52,7 +54,7 @@ frame
 controls {{OUT}}\controls_about.txt
 describe {{OUT}}\describe_about.txt
 settingsshot {{OUT}}\a01_about.png 202020
-ctl page-general
+ctl page-updates
 wait 800
 frame
 frame
