@@ -766,21 +766,23 @@ impl ChatView {
         // Nothing is written, nothing waits to be stopped and dictation is on (the owner's A959, P2; Cursor's field does it): the round button in Send's place is the microphone, the fill of a lit Send
         // with the microphone in the colour of the ground and no arrow, and the bare microphone beside it is not drawn (the model's chip, and what is before it, move right by its room). With words
         // written the arrow Send comes back and the bare microphone stands beside it, as it always did; where dictation is off, or the Thread cannot take words, the muted arrow stays.
-        let mic_here = usable && !sending && !as_stop && dictation_is_on();
+        // What the settings say is asked once for the frame: the microphone's places below all go by the one answer.
+        let dictation = dictation_is_on();
+        let mic_here = usable && !sending && !as_stop && dictation;
         // While a turn runs with nothing written, the Stop stands in the same place and the bare microphone stays away too, so that the model's chip does not move when a turn begins or ends.
-        let stop_in_place = as_stop && dictation_is_on();
+        let stop_in_place = as_stop && dictation;
         // Dictation is the window's: a tap on the button listens, and the words are typed where the keyboard is.
         let voice = (usable && !mic_here && !stop_in_place).then(|| {
             named(
                 round_button("chat-voice", assets::MIC, Theme { text_dim: signs.1, ..theme }, slots::HEIGHT)
                     .stop("chat-voice")
-                    // The key of dictation is in its tip, as the settings give it (`dictation_key_words`).
-                    .tooltip(widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme))
+                    // The key of dictation is in its tip, as the settings give it (`dictation_key_words`), asked when the tip is shown and not at each frame.
+                    .tooltip(move |window, cx| widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme)(window, cx))
                     .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate)),
                 || "chat-voice".to_string(),
             )
         });
-        let voice = voice.map(IntoElement::into_any_element).or_else(|| (coming && (written || !dictation_is_on())).then(room));
+        let voice = voice.map(IntoElement::into_any_element).or_else(|| (coming && (written || !dictation)).then(room));
         let files = self.files_row(cx);
         // What the card is in this frame: one row, or the stacked card that it was before the row (`field::shape`, from what is written,
         // what is attached and what the bar measured last).
@@ -868,20 +870,23 @@ impl ChatView {
                     // A press listens, as the bare microphone's does; the words are typed where the keyboard is. The button is the one stop of the Tab key that Send is.
                     let button = button.role(gpui_kit::Role::Button).aria_label(tr!("Dictate"));
                     disc_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme, ring)
-                        .tooltip(widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme))
+                        .tooltip(move |window, cx| widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme)(window, cx))
                         .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate))
                 } else {
                     // What the keys do now is what the tip and the button's name say (`send_ways`: `Send`, or `Queue` and `Steer` while a turn is at
                     // work). With no turn at work they are the two rows and the arrow that this button has always had.
                     let facts = self.send_facts(cx);
                     let ways = send_ways::ways(facts);
-                    let tip = send_ways::tip(facts);
-                    let rows: Vec<widgets::TipRow> = tip.rows.into_iter().map(|(words, key)| (SharedString::from(words), key.map(SharedString::from))).collect();
                     // A screen reader is told what a press does: the button has no word of its own, only the arrow.
                     let button = button.role(gpui_kit::Role::Button).aria_label(ways.plain.word());
                     // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
                     disc_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme, ring)
-                        .tooltip(widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), theme))
+                        // The rows of the tip are made when it is shown, from the facts of this frame, and not at each frame.
+                        .tooltip(move |window, cx| {
+                            let tip = send_ways::tip(facts);
+                            let rows: Vec<widgets::TipRow> = tip.rows.into_iter().map(|(words, key)| (SharedString::from(words), key.map(SharedString::from))).collect();
+                            widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), theme)(window, cx)
+                        })
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
                 };
                 named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || id.to_string())

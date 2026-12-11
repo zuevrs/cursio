@@ -24,7 +24,12 @@ impl ChatView {
     /// The focus handle of the stop called `name`, made on the first ask and the same on every later one, so that the keyboard stays on
     /// the stop while the rows are drawn again. The name is what a script and `controls::stop_here` call the stop.
     pub(crate) fn stop_handle(&self, name: &str, cx: &App) -> FocusHandle {
-        self.stops.borrow_mut().entry(name.to_string()).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
+        let mut stops = self.stops.borrow_mut();
+        // The handle is there in every frame but the first: it is found by the name that is given, and no string is made for it.
+        if let Some(handle) = stops.get(name) {
+            return handle.clone();
+        }
+        stops.entry(name.to_string()).or_insert_with(|| cx.focus_handle().tab_stop(true)).clone()
     }
 
     /// A handle that is no stop and is only there to say that the keyboard is among what is under it: the words that show where the pointer
