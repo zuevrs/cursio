@@ -997,6 +997,9 @@ pub struct Engine {
     /// (`stop_leaves_commands`): the line that ends the turn says that the command may still be running. Set where the Stop is pressed, before
     /// the call is ended, and put back as each turn begins and ends.
     stop_left_command: bool,
+    /// The Stop that is ending this turn answered a request that waited for the person (a permission, a question) with `cancelled`: an agent that then ends its turn as one that went well
+    /// has been stopped all the same, and what it said after the cancelled request is no answer. Set where the Stop is pressed, and put back as each turn begins and ends.
+    stop_cancelled_ask: bool,
     /// The wait after a Stop for the end of the commands that the turn started, for a card that ends them (`command_end.rs`).
     command_end: command_end::CommandEnd,
     cancel_said: bool,
@@ -1359,6 +1362,7 @@ impl Engine {
             cancelling: None,
             turned_down: Vec::new(),
             stop_left_command: false,
+            stop_cancelled_ask: false,
             command_end: command_end::CommandEnd::default(),
             cancel_said: false,
             turn_began: Duration::ZERO,

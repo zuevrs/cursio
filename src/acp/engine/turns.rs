@@ -146,6 +146,7 @@ impl Engine {
         self.air_prompt_sent(out);
         self.cancelling = None;
         self.stop_left_command = false;
+        self.stop_cancelled_ask = false;
         self.cancel_said = false;
         // What omp said before of what could wake its session is spent by the turn that begins: it says it again at the end of this one (`omp_settle`).
         self.omp_unsettled = false;
@@ -355,6 +356,9 @@ impl Engine {
                     self.learn_usage(value, out);
                 }
                 let reason = text(value, "stopReason").unwrap_or("end_turn").to_string();
+                // An agent that ends its turn as one that went well, after the Stop answered a request that waited for the person with `cancelled`, was stopped all the same: the turn is the
+                // person's Stop, and what the agent said after the cancelled request (`Answers: cancelled.`) is not quoted as its answer.
+                let reason = if reason == "end_turn" && self.stop_cancelled_ask && self.stopped_by_person() { "cancelled".to_string() } else { reason };
                 let good = reason == "end_turn";
                 (reason, good)
             }
@@ -507,6 +511,7 @@ impl Engine {
         self.doing = None;
         self.cancelling = None;
         self.stop_left_command = false;
+        self.stop_cancelled_ask = false;
         self.hurry = Hurry::default();
         self.agent_turn_id = None;
         if self.opts.once {
@@ -649,6 +654,7 @@ impl Engine {
             self.put(out, &erase);
             self.page.fresh = true;
         }
+        self.stop_cancelled_ask = !self.asks.is_empty();
         for pending in std::mem::take(&mut self.asks) {
             out.push(Out::Agent(reply(&pending.id, pending.given_up())));
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });

@@ -504,19 +504,34 @@ impl Bar {
         if count.panes() == 0 { chat_words(looks.len()) } else { format!("{} \u{b7} {}", chat_words(looks.len()), count.words()) }
     }
 
-    /// What the head says once every pane it lists has ended, for two panes or more: `All 3 done`, `All 2 failed` or `2 done, 1 failed`, in place of the
-    /// count of how many were started, since nothing is left to wait for and what the person does next is to look at what they did (the head's `Review`).
-    /// None while any pane works, asks, or stands as nothing (`Look::Idle`), and for one pane, whose row says it all.
+    /// What the head says once every pane it lists has ended, for two panes or more: `All 3 done`, `All 2 failed`, `All 2 stopped` or `2 done, 1 failed, 1 stopped`, in place of the
+    /// count of how many were started, since nothing is left to wait for and what the person does next is to look at what they did (the head's `Review`). A helper that was stopped
+    /// has ended and is not done, so the words never count it among those that are. None while any pane works, asks, or stands as nothing (`Look::Idle`), and for one pane, whose row
+    /// says it all.
     pub fn over_words(&self) -> Option<String> {
-        let count = counted(&self.kids.iter().map(|kin| kin.look).collect::<Vec<_>>());
-        let ended = count.done + count.failed;
+        let events: Vec<Event> = self.kids.iter().map(|kin| self.event_of(kin, None)).collect();
+        let count = counted(&events.iter().map(Event::look).collect::<Vec<_>>());
+        let stopped = events.iter().filter(|event| matches!(event, Event::Halted(_))).count();
+        let ended = count.done + count.failed + stopped;
         if self.kids.len() < 2 || ended != self.kids.len() {
             return None;
         }
-        Some(match (count.done, count.failed) {
-            (_, 0) => tr_f!("All {ended} done", ended = ended),
-            (0, _) => tr_f!("All {ended} failed", ended = ended),
-            (done, failed) => tr_f!("{done} done, {failed} failed", done = done, failed = failed),
+        Some(match (count.done, count.failed, stopped) {
+            (_, 0, 0) => tr_f!("All {ended} done", ended = ended),
+            (0, _, 0) => tr_f!("All {ended} failed", ended = ended),
+            (done, failed, 0) => tr_f!("{done} done, {failed} failed", done = done, failed = failed),
+            (0, 0, _) => tr_f!("All {ended} stopped", ended = ended),
+            (done, failed, stopped) => {
+                let mut parts = Vec::new();
+                if done > 0 {
+                    parts.push(tr_f!("{count} done", count = done));
+                }
+                if failed > 0 {
+                    parts.push(tr_f!("{count} failed", count = failed));
+                }
+                parts.push(tr_f!("{count} stopped", count = stopped));
+                parts.join(", ")
+            }
         })
     }
 
@@ -661,6 +676,9 @@ pub enum Event {
     /// Its Thread is on its way up and has not come to say it is ready (`Bar::event_of`), with what the start waits for where the Thread says it (the first
     /// install of the agent's adapter): a row that said `Started` or `Idle` for the whole time of a slow start told a person nothing of what was going on.
     Starting(Option<String>),
+    /// It was stopped, by the person or by a limit of its own, and did not finish: `Stopped` in the quiet colour of what is not at work, and no green. The words are the reason after
+    /// `Stopped` where the agent ended with one (`out of tokens`), and none for the plain stop (`Cancelled`): what a stopped agent ended with is no answer to show.
+    Halted(Option<String>),
 }
 
 impl Event {
@@ -683,6 +701,8 @@ impl Event {
             Event::Refused(note) => note.clone(),
             Event::Starting(None) => tr!("Starting").to_string(),
             Event::Starting(Some(stage)) => tr_f!("Starting: {stage}", stage = stage),
+            Event::Halted(None) => tr!("Stopped").to_string(),
+            Event::Halted(Some(why)) => format!("{}: {why}", tr!("Stopped")),
         }
     }
 
@@ -698,6 +718,7 @@ impl Event {
             Event::Finished => (self.words(), said),
             Event::Working(doing) => (Look::Working.word().to_string(), doing.clone()),
             Event::Starting(stage) => (tr!("Starting").to_string(), stage.clone()),
+            Event::Halted(why) => (tr!("Stopped").to_string(), why.clone()),
             Event::Started | Event::Stopped | Event::Idle | Event::Refused(_) => (self.words(), None),
         }
     }
@@ -710,7 +731,7 @@ impl Event {
             Event::Failed(_) | Event::Refused(_) => Look::Error,
             Event::Finished => Look::Done,
             Event::Working(_) | Event::Started | Event::Starting(_) => Look::Working,
-            Event::Stopped | Event::Idle => Look::Idle,
+            Event::Stopped | Event::Idle | Event::Halted(_) => Look::Idle,
         }
     }
 }
@@ -723,6 +744,7 @@ impl Kin {
         match (self.look, latest) {
             (Look::Waiting, _) => Event::Asking,
             (Look::Error, _) => Event::Failed(said),
+            (Look::Done, _) if said.as_deref().is_some_and(crate::activity::is_stop_words) => Event::Halted(said.as_deref().and_then(crate::activity::stop_reason)),
             (Look::Done, _) => Event::Finished,
             (Look::Working, _) => Event::Working(said),
             (Look::Idle, Some(FeedKind::Started)) => Event::Started,
@@ -739,6 +761,8 @@ impl Kin {
 pub fn row_tip(event: &Event, said: Option<&str>) -> Option<(String, Option<String>)> {
     let said = said.map(str::trim).filter(|said| !said.is_empty() && *event != Event::Asking)?;
     let words = event.words();
+    // The protocol's `Cancelled` is read as `Stopped` wherever the words of an agent are read (`activity::said_words`), so that a stop is not two things.
+    let said = crate::activity::said_words(said);
     let more = (said != words).then(|| said.to_string());
     Some((words, more))
 }
@@ -801,6 +825,8 @@ mod door_tests;
 mod run_tests;
 #[cfg(test)]
 mod done_helper_tests;
+#[cfg(test)]
+mod stopped_tests;
 
 #[cfg(test)]
 mod tests {

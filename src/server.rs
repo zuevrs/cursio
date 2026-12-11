@@ -1145,6 +1145,12 @@ fn format_child_clause(r: &ChildReport) -> String {
                 background_clause(r.background)
             )
         }
+        // A helper that was stopped did not finish: what it ended with (`Cancelled`) is no answer, and a Manager that read it as one would take the work for done.
+        AgentState::Done if crate::activity::is_stop_words(&r.detail) => {
+            let folder = r.folder.as_deref().map(|folder| format!(" (in {folder})")).unwrap_or_default();
+            let why = crate::activity::stop_reason(&r.detail).map(|why| format!(": {why}")).unwrap_or_default();
+            format!("pane {pane} ({who}) was stopped{folder} after {dur}{why}; it gave no answer (read what it did: cursio read {pane})")
+        }
         AgentState::Done => {
             let folder = r.folder.as_deref().map(|folder| format!(" (in {folder})")).unwrap_or_default();
             format!("pane {pane} ({who}) finished{folder} in {dur}. Its last answer: \"{detail}\" (read all of it: cursio read {pane})")
@@ -8220,6 +8226,11 @@ mod wait_kind;
 #[cfg(test)]
 #[path = "server_wait_kind_tests.rs"]
 mod wait_kind_tests;
+
+/// What a Manager's agent is told of a helper that was stopped: that it was stopped and gave no answer, and never `finished` with the words of the stop as its last answer.
+#[cfg(test)]
+#[path = "server_stopped_helper_tests.rs"]
+mod stopped_helper_tests;
 
 /// The end of a turn that a plugin that checks turns may hold: kept for two seconds while the host asks, then Done as it was or `Needs you` with the plugin's
 /// reason, and let go by the person's own `Done anyway` (b1508).

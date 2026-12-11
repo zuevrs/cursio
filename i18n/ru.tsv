@@ -2714,6 +2714,7 @@ Open {name}	Открыть {name}
 {} not told	{}: не сообщено
 All {ended} done	Все {ended} готовы
 All {ended} failed	Все {ended} с ошибкой
+All {ended} stopped	Все {ended} остановлены
 {done} done, {failed} failed	{done} готово, {failed} с ошибкой
 {} · {} asks: {question}{more}	{} · {} спрашивает: {question}{more}
 Closed {n} agent. Bring them back on the Board.	Закрыт {n} агент. Вернуть его можно на Доске.	Закрыто {n} агента. Вернуть их можно на Доске.	Закрыто {n} агентов. Вернуть их можно на Доске.
@@ -2737,6 +2738,7 @@ This agent has {count} workers at work or still open, as many as it may.	У эт
 {count} working	работает: {count}
 {count} failed	с ошибкой: {count}
 {count} done	готово: {count}
+{count} stopped	остановлено: {count}
 nothing running	ничего не запущено
 {n} time	{n} раз	{n} раза	{n} раз
 agent {pane}	агент {pane}
@@ -9064,6 +9066,8 @@ checked out in a worktree	открыта в рабочем дереве
  needs you	 — ждёт вас
  is done: “{msg}”	 — готово: “{msg}”
  is done	 — готово
+ was stopped: {why}	 — остановлено: {why}
+ was stopped	 — остановлено
  failed: {msg}	 — сбой: {msg}
  failed	 — сбой
 # b1898 (the sheet that imports the keys of another terminal: why a key has no counterpart, one sentence for the seven importers of src/import/)

@@ -1389,3 +1389,5 @@ mod pi_door;
 mod hermes_signed_out;
 // An agent that echoes the id of a request as text answers it all the same: the request of that number is the one that the answer is for.
 mod text_id;
+// A Stop that cancelled a request that waited for the person ends the turn as stopped for an agent that ends it well; one that cancelled nothing leaves its end as it was.
+mod stop_cancelled_ask;

@@ -887,6 +887,25 @@ pub fn said_words(said: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Whether the words that an agent that is done ended with say that its turn was stopped, and not that it finished: the engine's `Cancelled`, which a person reads as `Stopped`, and the
+/// lines that begin with that word (`Stopped: out of tokens`, `Stopped to send your message`). What a stopped agent ended with is no answer, and no place says that it is done.
+pub fn is_stop_words(said: &str) -> bool {
+    let said = said_words(said);
+    said.starts_with("Stopped") || said.starts_with(tr!("Stopped"))
+}
+
+/// What a stopped agent's words say of why, after the word `Stopped`: `out of tokens` for `Stopped: out of tokens`, `to send your message` for `Stopped to send your message`, and none for the
+/// plain stop (`Cancelled`, `Stopped`). None too for words that are not of a stop.
+pub fn stop_reason(said: &str) -> Option<String> {
+    if !is_stop_words(said) {
+        return None;
+    }
+    let said = said_words(said);
+    let rest = said.strip_prefix("Stopped").or_else(|| said.strip_prefix(tr!("Stopped")))?;
+    let rest = rest.trim_start_matches(|c: char| c == ':' || c.is_whitespace());
+    (!rest.is_empty()).then(|| rest.to_string())
+}
+
 // ---- what is done now, and what a turn came to --------------------------------------------------------------------------
 
 /// What an agent does now.
@@ -1709,6 +1728,8 @@ mod leading_slash_tests;
 mod ru_tests;
 #[cfg(test)]
 mod refused_asks_tests;
+#[cfg(test)]
+mod stop_words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

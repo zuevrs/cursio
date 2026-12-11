@@ -345,8 +345,9 @@ pub fn steady(lines: Vec<Line>) -> Vec<Line> {
 /// The one plain line the Thread of a pane keeps when an agent that the pane started stops for the person, is done or fails: `reviewer
 /// needs you: Run the tests?`, `builder is done: “Wrote the schema”`, `fixer failed: exit 1`. A state is said in the word every list of
 /// agents has for it (`Needs you`, `Done`, `Failed`), in a sentence; what the agent said follows after a colon, and nothing follows when it
-/// said nothing, so that a pane that only stopped is `reviewer needs you` and not `reviewer needs you: Needs you`. None for an agent at
-/// work: there is nothing to tell. The report that the pane's own model reads of the same event is another line (`server::format_child_clause`).
+/// said nothing, so that a pane that only stopped is `reviewer needs you` and not `reviewer needs you: Needs you`. A helper that the person
+/// stopped is `builder was stopped` (`activity::is_stop_words`), whatever words it ended with: it did not finish, and nothing it said is quoted
+/// as its answer. None for an agent at work: there is nothing to tell. The report that the pane's own model reads of the same event is another line (`server::format_child_clause`).
 /// It is one line, whatever the agent said: the lines of its words run together (`in_one_line`), and a cut ends inside the quotation, as
 /// `“Wrote the schema…”`. Left in lines, the row of the Thread showed the first of them and the mark that closes the quotation stood at the end
 /// of the last, behind `Details`.
@@ -372,6 +373,11 @@ pub fn report_after_name(state: AgentState, said: Option<&str>) -> Option<String
     Some(match (state, said) {
         (AgentState::Waiting, Some(ask)) => tr_f!(" needs you: {ask}", ask = ask),
         (AgentState::Waiting, None) => tr!(" needs you").to_string(),
+        // A helper that was stopped did not finish: what it ended with is no answer to quote.
+        (AgentState::Done, Some(msg)) if crate::activity::is_stop_words(msg) => match crate::activity::stop_reason(msg) {
+            Some(why) => tr_f!(" was stopped: {why}", why = why),
+            None => tr!(" was stopped").to_string(),
+        },
         (AgentState::Done, Some(msg)) => tr_f!(" is done: \u{201c}{msg}\u{201d}", msg = msg),
         (AgentState::Done, None) => tr!(" is done").to_string(),
         (AgentState::Error, Some(msg)) => tr_f!(" failed: {msg}", msg = msg),
@@ -386,6 +392,10 @@ fn sentence_after_name(state: AgentState, said: Option<String>) -> Option<String
     Some(match (state, said) {
         (AgentState::Waiting, Some(ask)) => format!(" needs you: {ask}"),
         (AgentState::Waiting, None) => " needs you".to_string(),
+        (AgentState::Done, Some(msg)) if crate::activity::is_stop_words(&msg) => match crate::activity::stop_reason(&msg) {
+            Some(why) => format!(" was stopped: {why}"),
+            None => " was stopped".to_string(),
+        },
         (AgentState::Done, Some(msg)) => format!(" is done: \u{201c}{msg}\u{201d}"),
         (AgentState::Done, None) => " is done".to_string(),
         (AgentState::Error, Some(msg)) => format!(" failed: {msg}"),
@@ -989,3 +999,5 @@ mod tests {
         assert_eq!(round.iter().map(|line| (line.kind, line.times)).collect::<Vec<_>>(), [(FeedKind::Waiting, 70), (FeedKind::Finished, 70)]);
     }
 }
+#[cfg(test)]
+mod stopped_notes_tests;
