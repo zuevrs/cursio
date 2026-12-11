@@ -12,7 +12,7 @@ fn no_card_of_the_terminal_page_has_more_rows_than_the_rule_allows_with_no_excep
     let pieces = pieces_of(&items);
     let long: Vec<String> = rules::cards_of(&pieces)
         .iter()
-        // The fold `More` of the page is one card of its own that `LATER_CARDS` names (`settings_kit_rules.rs`): what is held to the rule is every other card.
+        // The folds of the page are cards of their own, and `LATER_CARDS` names the two that hold more than eight (`settings_kit_rules.rs`): what is held to the rule is every other card.
         .filter(|card| card.rows > rules::CARD_ROWS.1 && !card.head.as_deref().is_some_and(|head| head.starts_with("fold ")))
         .map(|card| format!("`{}` has {} rows", card.head.clone().unwrap_or_else(|| format!("the card from {}", card.first)), card.rows))
         .collect();

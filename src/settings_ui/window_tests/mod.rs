@@ -197,7 +197,7 @@ pub(super) fn settings_window_held(cx: &mut TestAppContext, page: Page, config: 
             // fold shuts it first.
             match page {
                 Page::Terminal => {
-                    view.expanded_advanced.insert(ADVANCED_TERMINAL);
+                    view.expanded_advanced.extend(terminal_folds::ids());
                 }
                 Page::Appearance => {
                     view.expanded_advanced.insert(ADVANCED_APPEARANCE);
@@ -590,6 +590,8 @@ mod terminal_calm;
 mod keyboard_extras;
 // The font rows of the Terminal page are two cards, none of more rows than the rule allows (b3894).
 mod terminal_cards;
+// The folds of the Terminal page: the page and the table of the search put every row in the same fold.
+mod terminal_fold_rows;
 // The row `Scheme editor` of Appearance: one button that asks the window for the sheet that edits a colour scheme (build185; the second, `New scheme...`, went with his A1163d).
 mod scheme_editor_row;
 // The choice `Tab list side`: Left or Right, in the group of the list (`tabs_side`, build187, b673).

@@ -167,11 +167,11 @@ fn the_terminal_page_offers_sf_mono_first_where_the_mac_has_it(cx: &mut TestAppC
 #[gpui_kit::test]
 fn the_advanced_line_opens_and_shuts_what_is_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    // The window of a test opens the fold of this page (`settings_window`); a person's page starts shut, and so does this one.
-    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.toggle_advanced(ADVANCED_TERMINAL, window, cx))).expect("the window is open");
+    // MENDED to the new fact: the page has a fold for each of its groups, and this test is of the one that holds the history file. The window of a test opens the folds of this page (`settings_window`); a person's page starts shut, and so does this one.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.toggle_advanced(terminal_folds::HISTORY_ID, window, cx))).expect("the window is open");
     // The line is under the rows of the first card, and the page is taken down to it (150 under the top, where a press finds it).
     let first = drawn(cx, handle);
-    let (body, at) = (first.at("settings-body"), first.at("settings-advanced-terminal"));
+    let (body, at) = (first.at("settings-body"), first.at("settings-advanced-terminal-history"));
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             view.scroll.set_offset(gpui_kit::point(px(0.0), px(-(at.y - body.y - 150.0).max(0.0))));
@@ -180,23 +180,23 @@ fn the_advanced_line_opens_and_shuts_what_is_under_it(cx: &mut TestAppContext) {
     })
     .unwrap();
     let shut = drawn(cx, handle);
-    assert!(shut.has("settings-advanced-terminal"), "the line is there");
+    assert!(shut.has("settings-advanced-terminal-history"), "the line is there");
     assert!(!shut.has("history-file-field") && !shut.has("history-file-use"), "and what is behind it is not");
-    click(cx, handle, "settings-advanced-terminal");
+    click(cx, handle, "settings-advanced-terminal-history");
     let open = drawn(cx, handle);
-    let (line, field) = (open.at("settings-advanced-terminal"), open.at("history-file-field"));
+    let (line, field) = (open.at("settings-advanced-terminal-history"), open.at("history-file-field"));
     assert!(open.has("history-file-use") && open.has("history-file-clear"));
     // Under its line and in the same place as the line was; the card of the first rows, which came before the line, has not moved.
-    assert!(field.y >= line.bottom() && same(line.y, shut.at("settings-advanced-terminal").y));
+    assert!(field.y >= line.bottom() && same(line.y, shut.at("settings-advanced-terminal-history").y));
     assert!(same(open.at("font-family").y, shut.at("font-family").y), "the rows above the line stay where they are");
-    click(cx, handle, "settings-advanced-terminal");
+    click(cx, handle, "settings-advanced-terminal-history");
     let shut_again = drawn(cx, handle);
     assert!(!shut_again.has("history-file-field"));
     assert!(
-        (shut_again.at("settings-advanced-terminal").y - shut.at("settings-advanced-terminal").y).abs() <= 4.0,
+        (shut_again.at("settings-advanced-terminal-history").y - shut.at("settings-advanced-terminal-history").y).abs() <= 4.0,
         "the page is as long as it was: shut_again={:?} shut={:?}",
-        shut_again.at("settings-advanced-terminal"),
-        shut.at("settings-advanced-terminal")
+        shut_again.at("settings-advanced-terminal-history"),
+        shut.at("settings-advanced-terminal-history")
     );
 }
 

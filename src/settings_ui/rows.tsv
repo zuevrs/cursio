@@ -133,90 +133,90 @@ projects	editor-kinds	Swift
 projects	editor-kinds	C and C++
 projects	editor-kinds	Markdown
 terminal	-	Copy on select	copy, clipboard, selection, auto copy, highlight
-terminal	terminal	Flash copied text
-terminal	terminal	Ask before pasting several lines
-terminal	terminal	Let programs copy to the clipboard
-terminal	terminal	Open web links in	browser, links, url, click link, default browser
-terminal	terminal	Links that open apps
-terminal	terminal	Trusted links
-terminal	terminal	Option as Meta	alt key, meta, emacs, option key, macos option
-terminal	terminal	Secure Keyboard Entry
-terminal	terminal	Protect password prompts
-terminal	terminal	Option-click moves the cursor
-terminal	terminal	Prefer generated titles
-terminal	terminal	Make hard-to-read colors readable
-terminal	terminal	Force theme palette for text
-terminal	terminal	Horizontal padding
-terminal	terminal	Vertical padding
-terminal	terminal	Smooth scrolling
-terminal	terminal	Overscroll
-terminal	terminal	Scroll speed
-terminal	terminal	Scrollbar	scroll bar, scroller, overlay scroll, show scroll
+terminal	terminal-pasting	Flash copied text
+terminal	terminal-pasting	Ask before pasting several lines
+terminal	terminal-pasting	Let programs copy to the clipboard
+terminal	terminal-pasting	Open web links in	browser, links, url, click link, default browser
+terminal	terminal-pasting	Links that open apps
+terminal	terminal-pasting	Trusted links
+terminal	terminal-keys	Option as Meta	alt key, meta, emacs, option key, macos option
+terminal	terminal-keys	Secure Keyboard Entry
+terminal	terminal-keys	Protect password prompts
+terminal	terminal-keys	Option-click moves the cursor
+terminal	terminal-display	Prefer generated titles
+terminal	terminal-display	Make hard-to-read colors readable
+terminal	terminal-display	Force theme palette for text
+terminal	terminal-display	Horizontal padding
+terminal	terminal-display	Vertical padding
+terminal	terminal-scrolling	Smooth scrolling
+terminal	terminal-scrolling	Overscroll
+terminal	terminal-scrolling	Scroll speed
+terminal	terminal-scrolling	Scrollbar	scroll bar, scroller, overlay scroll, show scroll
 terminal	-	Scrollback lines	history, buffer, lines kept, scroll history, memory
-terminal	terminal	Smooth resizing
-terminal	terminal	Anchor the last line while resizing
-terminal	terminal	Slide lines while resizing
-terminal	terminal	Re-wrap while resizing
-terminal	terminal	Command line
-terminal	terminal	Show the rest of a command
-terminal	terminal	Tab menu
-terminal	terminal	Save each command at once
-terminal	terminal	Let shells say where commands are
-terminal	terminal	Mark each command
-terminal	terminal	Fold old prompts
-terminal	terminal	Echo at once on remote panes
-terminal	terminal	Format JSON
-terminal	terminal	Fold stack frames
-terminal	terminal	Fold long output
-terminal	terminal	History file
+terminal	terminal-scrolling	Smooth resizing
+terminal	terminal-scrolling	Anchor the last line while resizing
+terminal	terminal-scrolling	Slide lines while resizing
+terminal	terminal-scrolling	Re-wrap while resizing
+terminal	terminal-commands	Command line
+terminal	terminal-commands	Show the rest of a command
+terminal	terminal-commands	Tab menu
+terminal	terminal-commands	Save each command at once
+terminal	terminal-commands	Let shells say where commands are
+terminal	terminal-commands	Mark each command
+terminal	terminal-commands	Fold old prompts
+terminal	terminal-commands	Echo at once on remote panes
+terminal	terminal-commands	Format JSON
+terminal	terminal-commands	Fold stack frames
+terminal	terminal-commands	Fold long output
+terminal	terminal-history	History file
 terminal	-	Font	typeface, monospace, font family, terminal font
 terminal	-	Font size	text size, zoom, bigger, smaller
-terminal	terminal	Line height
-terminal	terminal	Ligatures
-terminal	terminal	Font style
-terminal	terminal	Stroke weight
-terminal	terminal	Cell width
-terminal	terminal	Fallback fonts
-terminal	terminal	Font preview
+terminal	terminal-font	Line height
+terminal	terminal-font	Ligatures
+terminal	terminal-font	Font style
+terminal	terminal-font	Stroke weight
+terminal	terminal-font	Cell width
+terminal	terminal-font	Fallback fonts
+terminal	terminal-font	Font preview
 terminal	-	Cursor	block, bar, underline, caret
-terminal	terminal	Blink	cursor blink, flashing, blinking, caret, cursor
-terminal	terminal	Blink interval
-terminal	terminal	Fade
-terminal	terminal	Cursor trail	glow, trail, animation, cursor effect, smear
-terminal	terminal	Trail style
-terminal	terminal	Cursor glow
-terminal	terminal	Cursor preview
-terminal	terminal	Match the program's background
-terminal	terminal	Padding color
-terminal	terminal	Use Display P3
-terminal	terminal	Round selection corners
-terminal	terminal	Reversed selection
-terminal	terminal	Selection colors
-terminal	terminal	Keep panes even
-terminal	terminal	Pane buttons at rest
-terminal	terminal	Terminal anchoring
-terminal	terminal	Fade panes that are not in front
-terminal	terminal	Amount of the fade
-terminal	terminal	Fade panes when the window is in the back
-terminal	terminal	Put-away windows
-terminal	terminal	Highlight the pane in front
-terminal	terminal	Line round the pane in front
-terminal	terminal	Thickness of the line
-terminal	terminal	Opacity of the line
-terminal	terminal	Movement of the line
-terminal	terminal	Rim light on the line
-terminal	terminal	Focus follows mouse
-terminal	terminal	Panes stand on
-terminal	terminal	Lines of a sheet
-terminal	terminal	Tone of the lines
-terminal	terminal	Keep each pane’s history on disk
-terminal	terminal	Keep a tape of each agent pane
-terminal	terminal	Show recently used paths
+terminal	terminal-cursor	Blink	cursor blink, flashing, blinking, caret, cursor
+terminal	terminal-cursor	Blink interval
+terminal	terminal-cursor	Fade
+terminal	terminal-cursor	Cursor trail	glow, trail, animation, cursor effect, smear
+terminal	terminal-cursor	Trail style
+terminal	terminal-cursor	Cursor glow
+terminal	terminal-cursor	Cursor preview
+terminal	terminal-colors	Match the program's background
+terminal	terminal-colors	Padding color
+terminal	terminal-colors	Use Display P3
+terminal	terminal-colors	Round selection corners
+terminal	terminal-colors	Reversed selection
+terminal	terminal-colors	Selection colors
+terminal	terminal-panes	Keep panes even
+terminal	terminal-panes	Pane buttons at rest
+terminal	terminal-panes	Terminal anchoring
+terminal	terminal-panes	Fade panes that are not in front
+terminal	terminal-panes	Amount of the fade
+terminal	terminal-panes	Fade panes when the window is in the back
+terminal	terminal-panes	Put-away windows
+terminal	terminal-panes	Highlight the pane in front
+terminal	terminal-panes	Line round the pane in front
+terminal	terminal-panes	Thickness of the line
+terminal	terminal-panes	Opacity of the line
+terminal	terminal-panes	Movement of the line
+terminal	terminal-panes	Rim light on the line
+terminal	terminal-panes	Focus follows mouse
+terminal	terminal-panes	Panes stand on
+terminal	terminal-panes	Lines of a sheet
+terminal	terminal-panes	Tone of the lines
+terminal	terminal-history	Keep each pane’s history on disk
+terminal	terminal-history	Keep a tape of each agent pane
+terminal	terminal-history	Show recently used paths
 terminal	-	Terminal command
-terminal	terminal	Code font
-terminal	terminal	Code size
-terminal	terminal	Match the head
-terminal	terminal	Bold and italic
+terminal	terminal-font	Code font
+terminal	terminal-font	Code size
+terminal	terminal-colors	Match the head
+terminal	terminal-font	Bold and italic
 agents	-	Agents on this computer	installed agents, claude, codex, list, set up, hooks
 agents	-	Sign in	login, log in, account, authenticate, auth, connect
 agents	-	How it starts	launch, command, flags, arguments, startup command

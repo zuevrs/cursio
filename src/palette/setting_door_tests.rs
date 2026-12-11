@@ -16,7 +16,7 @@ fn entries() -> Vec<Entry> {
     let mut entries: Vec<Entry> = [Command::NewTab, Command::SplitRight].map(Entry::command).to_vec();
     entries.push(door(Page::Terminal, "Terminal", "Ligatures", None));
     entries.push(door(Page::Terminal, "Terminal", "Line height", None));
-    entries.push(door(Page::Terminal, "Terminal", "History file", Some("terminal")));
+    entries.push(door(Page::Terminal, "Terminal", "History file", Some("terminal-history")));
     entries.push(door(Page::Appearance, "Appearance", "Theme", None));
     entries
 }

@@ -147,12 +147,12 @@ fn a_group_has_room_over_it_by_what_is_over_it_and_the_room_is_a_step_of_the_sca
 #[test]
 fn a_group_of_advanced_settings_is_opened_and_shut_by_its_line() {
     let mut open = HashSet::new();
-    assert!(flip_advanced(&mut open, ADVANCED_TERMINAL));
-    assert!(open.contains(ADVANCED_TERMINAL));
+    assert!(flip_advanced(&mut open, terminal_folds::HISTORY_ID));
+    assert!(open.contains(terminal_folds::HISTORY_ID));
     // The other group does not follow the first.
     assert!(flip_advanced(&mut open, ADVANCED_AGENTS));
-    assert!(!flip_advanced(&mut open, ADVANCED_TERMINAL));
-    assert!(!open.contains(ADVANCED_TERMINAL) && open.contains(ADVANCED_AGENTS));
+    assert!(!flip_advanced(&mut open, terminal_folds::HISTORY_ID));
+    assert!(!open.contains(terminal_folds::HISTORY_ID) && open.contains(ADVANCED_AGENTS));
 }
 
 #[test]
@@ -162,17 +162,18 @@ fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
         assert!(advanced_set(page, &config, false).is_empty(), "{} opens a group with nothing set", page.title());
     }
     config.terminal.history_file = "~/.cache/zsh/history".into();
-    assert_eq!(advanced_set(Page::Terminal, &config, false), [ADVANCED_TERMINAL]);
+    // MENDED to the new fact: the Terminal page has a fold for each group of its rows, and a setting opens the fold that holds its row and no other (`terminal_folds.rs` has the table of them).
+    assert_eq!(advanced_set(Page::Terminal, &config, false), [terminal_folds::HISTORY_ID]);
     // Only the page that has the group opens it, and a path of spaces is nothing.
     assert!(advanced_set(Page::Agents, &config, false).is_empty() && advanced_set(Page::Appearance, &config, false).is_empty());
     config.terminal.history_file = "  ".into();
     assert!(advanced_set(Page::Terminal, &config, false).is_empty());
-    // Any other row behind the fold of the page opens it, and the rows of its first card, which stand outside it, do not.
+    // Any other row behind a fold of the page opens the fold it stands in, and the rows of its first card, which stand outside them, do not.
     config.terminal.smooth_scroll = !config.terminal.smooth_scroll;
-    assert_eq!(advanced_set(Page::Terminal, &config, false), [ADVANCED_TERMINAL]);
+    assert_eq!(advanced_set(Page::Terminal, &config, false), [terminal_folds::SCROLLING_ID]);
     config.terminal.smooth_scroll = !config.terminal.smooth_scroll;
     config.font.line_height = 1.2;
-    assert_eq!(advanced_set(Page::Terminal, &config, false), [ADVANCED_TERMINAL]);
+    assert_eq!(advanced_set(Page::Terminal, &config, false), [terminal_folds::FONT_ID]);
     config.font.line_height = Config::default().font.line_height;
     config.font.size += 2.0;
     config.terminal.copy_on_select = !config.terminal.copy_on_select;

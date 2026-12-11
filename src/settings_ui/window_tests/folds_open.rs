@@ -121,13 +121,13 @@ fn the_advanced_of_terminal_opens_for_a_history_file_that_was_named_and_is_shut_
     config.terminal.history_file = "/somewhere/history".into();
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &config);
     let boxes = drawn(cx, handle);
-    assert!(is_open(cx, &view, ADVANCED_TERMINAL) && boxes.has("history-file-field") && boxes.has("history-file-clear"));
+    assert!(is_open(cx, &view, terminal_folds::HISTORY_ID) && boxes.has("history-file-field") && boxes.has("history-file-clear"));
     a_press_shuts_it_and_it_stays_shut_until_the_page_is_opened_again(
         cx,
         handle,
         &view,
         (Page::Terminal, &config),
-        (ADVANCED_TERMINAL, "settings-advanced-terminal"),
+        (terminal_folds::HISTORY_ID, "settings-advanced-terminal-history"),
         "history-file-field",
     );
 }

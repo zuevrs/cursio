@@ -31,7 +31,7 @@
 //! ctl theme-1 [first] tap the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are;
 //!                     `CURSIO_PLAIN_CLICK=1` uses a plain press-release). A name that is not drawn is told on stderr, and where the harness knows
-//!                     why it says so after the name (fix117 h5, `why_not.rs`): `history-file-field` is behind `settings-advanced-terminal`, which
+//!                     why it says so after the name (fix117 h5, `why_not.rs`): `history-file-field` is behind `settings-advanced-terminal-history`, which
 //!                     is shut; `chat-model-row-opus` is a row of the model menu, which is not open; `ctlinto` says when its holder does not scroll
 //! tapctl theme-1 [first]   always use the realistic tap sequence on the named control
 //!                     (the control's box is looked at again once the pointer has hovered, and the press goes where the control stands then: a row whose

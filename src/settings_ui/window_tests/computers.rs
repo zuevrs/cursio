@@ -73,14 +73,14 @@ fn set_theme_updates_fallback_font_and_computer_fields(cx: &mut TestAppContext) 
             view.update(cx, |view, cx| {
                 view.set_theme(light, cx);
                 view.go(Page::Terminal, window, cx);
-                assert!(view.expanded_advanced.contains(ADVANCED_TERMINAL));
+                assert!(view.expanded_advanced.contains(terminal_folds::HISTORY_ID));
                 // Manually closing an advanced group stays closed when another setting on the page saves.
-                view.toggle_advanced(ADVANCED_TERMINAL, window, cx);
-                assert!(!view.expanded_advanced.contains(ADVANCED_TERMINAL));
+                view.toggle_advanced(terminal_folds::HISTORY_ID, window, cx);
+                assert!(!view.expanded_advanced.contains(terminal_folds::HISTORY_ID));
                 let mut next = config.clone();
                 next.terminal.visual_bell = !next.terminal.visual_bell;
                 view.show(&next, ThemeChoice::Auto, cx);
-                assert!(!view.expanded_advanced.contains(ADVANCED_TERMINAL));
+                assert!(!view.expanded_advanced.contains(terminal_folds::HISTORY_ID));
             });
             subs
         })

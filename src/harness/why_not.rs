@@ -2,12 +2,12 @@
 //! harness KNOWS the reason, so that the person who reads a log does not have to guess it.
 //!
 //! The registry of drawn controls (`probe`) says only what was drawn. Three things that a script meets again and again are known beside it:
-//! a control that is behind a fold of a Settings page that is shut (`history-file-field` is behind `settings-advanced-terminal`: the line of the fold is drawn and
+//! a control that is behind a fold of a Settings page that is shut (`history-file-field` is behind `settings-advanced-terminal-history`: the line of the fold is drawn and
 //! what is in it is not), a control of a card that is not open (a row of the model menu, of the palette, of the Settings window), and a holder that does not
 //! scroll (`ctlinto` turned its wheel and the control stayed where it was, outside the holder). Anything else keeps the old words and nothing is guessed:
 //! a table below says a thing only for a name it lists, and a test reads the code to see that each name in it is still there.
 
-/// A fold of a Settings page (the `Advanced` line of Terminal, the `More` line of Agents and of Tools) and the names that are drawn only while it is open.
+/// A fold of a Settings page (the `History on disk` line of Terminal, the `More` line of Agents and of Tools) and the names that are drawn only while it is open.
 /// A name that ends in `-` stands for every name that begins so (`forget-agent-0`, `forget-agent-1`).
 struct Fold {
     /// The line of the fold: `settings-advanced-{id}`, drawn when the page is, open or shut.
@@ -17,7 +17,7 @@ struct Fold {
 }
 
 const FOLDS: &[Fold] = &[
-    Fold { line: "settings-advanced-terminal", page: "Terminal", behind: &["history-file-field", "history-file-use", "history-file-clear"] },
+    Fold { line: "settings-advanced-terminal-history", page: "Terminal", behind: &["history-file-field", "history-file-use", "history-file-clear"] },
     Fold { line: "settings-advanced-agents", page: "Agents", behind: &["add-program", "add-agent", "forget-agent-"] },
     Fold { line: "settings-advanced-tools", page: "Tools", behind: &["link-point-at-the-screen", "region-now"] },
 ];
@@ -155,11 +155,11 @@ mod tests {
 
     #[test]
     fn a_control_behind_a_shut_fold_says_which_fold_and_how_to_open_it() {
-        let page = ["settings-body", "settings-advanced-terminal", "settings-search"];
+        let page = ["settings-body", "settings-advanced-terminal-history", "settings-search"];
         let found = why("history-file-field", &drawn(&page));
-        assert_eq!(found, Some(Why::ShutFold { fold: "settings-advanced-terminal" }));
+        assert_eq!(found, Some(Why::ShutFold { fold: "settings-advanced-terminal-history" }));
         let words = found.unwrap().words();
-        assert!(words.contains("settings-advanced-terminal") && words.contains("shut") && words.contains("ctl settings-advanced-terminal"), "{words}");
+        assert!(words.contains("settings-advanced-terminal-history") && words.contains("shut") && words.contains("ctl settings-advanced-terminal-history"), "{words}");
         // Every name that is behind each fold is told so, and a name that begins as a listed one does (forget-agent-3).
         for fold in FOLDS {
             let page = ["settings-body", fold.line];
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn a_control_of_a_fold_whose_page_is_not_shown_says_so_and_with_no_settings_window_says_that() {
         let other_page = ["settings-body", "settings-advanced-agents"];
-        assert_eq!(why("history-file-field", &drawn(&other_page)), Some(Why::PageNotShown { page: "Terminal", fold: "settings-advanced-terminal" }));
+        assert_eq!(why("history-file-field", &drawn(&other_page)), Some(Why::PageNotShown { page: "Terminal", fold: "settings-advanced-terminal-history" }));
         let words = why("history-file-field", &drawn(&other_page)).unwrap().words();
         assert!(words.contains("Terminal page") && words.contains("not the page shown"), "{words}");
         let window = ["chat-field"];
@@ -219,9 +219,9 @@ mod tests {
 
     #[test]
     fn the_line_of_a_control_that_is_not_there_keeps_its_old_words_and_adds_the_reason_after_them() {
-        let page = ["settings-body", "settings-advanced-terminal"];
+        let page = ["settings-body", "settings-advanced-terminal-history"];
         let line = no_control("history-file-field", &drawn(&page));
-        assert!(line.starts_with("cursio: there is no control called \"history-file-field\": it is behind the fold settings-advanced-terminal"), "{line}");
+        assert!(line.starts_with("cursio: there is no control called \"history-file-field\": it is behind the fold settings-advanced-terminal-history"), "{line}");
         // What a script greps for, and the line as it was where nothing is known.
         assert_eq!(no_control("no-such-control", &drawn(&page)), "cursio: there is no control called \"no-such-control\"");
     }
@@ -249,6 +249,7 @@ mod tests {
         let code = [
             include_str!("../settings_ui.rs"),
             include_str!("../settings_ui/terminal_page.rs"),
+            include_str!("../settings_ui/terminal_folds.rs"),
             include_str!("../settings_ui/tools_page.rs"),
             include_str!("../settings_ui/browser_card.rs"),
             include_str!("../controls.rs"),
@@ -263,9 +264,10 @@ mod tests {
         let made = |name: &str| code.contains(&format!("\"{}", name.trim_end_matches('-')));
         let mut lost = Vec::new();
         for fold in FOLDS {
-            // The line is `settings-advanced-{id}`, where the id is the name of the group in the code.
+            // The line is `settings-advanced-{id}`, where the id is the name of the group in the code. MENDED to the new fact: the folds of the Terminal page are named in `terminal_folds.rs`
+            // (`HISTORY_ID: &str = "terminal-history"`), not by an `ADVANCED_` constant, so a constant of either kind that holds the id is what is read.
             let id = fold.line.trim_start_matches("settings-advanced-");
-            if !code.contains(&format!("ADVANCED_{}: &str = \"{id}\"", id.to_uppercase())) {
+            if !code.contains(&format!("ADVANCED_{}: &str = \"{id}\"", id.to_uppercase())) && !code.contains(&format!("_ID: &str = \"{id}\"")) {
                 lost.push(format!("the group {id} of {}", fold.line));
             }
             lost.extend(fold.behind.iter().filter(|name| !made(name)).map(|name| format!("{name} (behind {})", fold.line)));
@@ -281,10 +283,10 @@ mod tests {
 
     #[test]
     fn the_give_up_line_of_waitctl_carries_the_reason_too() {
-        let drawn_now: Vec<String> = ["settings-body", "settings-advanced-terminal"].iter().map(|name| name.to_string()).collect();
+        let drawn_now: Vec<String> = ["settings-body", "settings-advanced-terminal-history"].iter().map(|name| name.to_string()).collect();
         let said = super::super::waitctl::gave_up("history-file-field", std::time::Duration::from_millis(3000), &drawn_now);
         assert!(said.starts_with("cursio: gave up waiting for the control history-file-field after 3000 ms: no frame drew it"), "{said}");
-        assert!(said.contains("behind the fold settings-advanced-terminal"), "{said}");
+        assert!(said.contains("behind the fold settings-advanced-terminal-history"), "{said}");
         let plain = super::super::waitctl::gave_up("no-such-control", std::time::Duration::from_millis(3000), &drawn_now);
         assert!(!plain.contains("behind the fold") && !plain.contains("not open"), "{plain}");
     }

@@ -10,7 +10,8 @@ fn resets(cx: &mut TestAppContext, page: Page, config: &Config) -> Vec<String> {
     let (handle, view) = settings_window_held(cx, page, config);
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
-            view.expanded_advanced.extend([ADVANCED_TERMINAL, ADVANCED_AGENTS, tools_page::ADVANCED_TOOLS]);
+            view.expanded_advanced.extend(terminal_folds::ids());
+            view.expanded_advanced.extend([ADVANCED_AGENTS, tools_page::ADVANCED_TOOLS]);
             cx.notify();
         })
     })

@@ -1384,7 +1384,7 @@ impl SettingsView {
                 Page::Agents,
                 cx,
             ),
-            // Where the shell keeps its commands is a thing a pane keeps on disk too: the field stands at the end of that card (`calm_long_page` folds the page, so it has no fold of its own any more).
+            // Where the shell keeps its commands is a thing a pane keeps on disk too: the field stands at the end of that card (`calm_folded_page` folds the page, so it has no fold of its own any more).
             Item::Block {
                 label: tr!("History file"),
                 words: "history file histfile path commands where zsh bash fish",
@@ -1399,11 +1399,10 @@ impl SettingsView {
             },
         ])
         .collect();
-        // The six things a person comes to this page for stand first; the rest of the page is behind `More`, in the groups it had.
-        self.calm_long_page(
+        // The six things a person comes to this page for stand first; the rest of the page is behind folds that have a name and a count each, holding the groups it had (`terminal_folds`).
+        self.calm_folded_page(
             all,
             &[tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select"), tr_const!("Terminal command")],
-            ADVANCED_TERMINAL,
             cx,
         )
     }

@@ -108,6 +108,8 @@ pub(crate) mod login_item;
 mod keys;
 mod keyboard_page;
 mod long_pages;
+// The rows of the Terminal page behind its first card, in folds that each have a name and a count (`Pasting and links (6)`), and the rule of which of them open by themselves.
+mod terminal_folds;
 mod page_words;
 // One sentence for each page, under its title and in the search (`design51`).
 mod page_leads;
@@ -896,11 +898,10 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
     }
 }
 
-/// The names of the groups of advanced settings: the Terminal page's (where the shell keeps its history) and the Agents page's, called More
-/// (what agents are told and may do, Undo, what a Thread shows, the programs that are followed, and the ones the palette starts).
-const ADVANCED_TERMINAL: &str = "terminal";
 /// The fold of the Appearance page that holds every row but the five of its first card (`long_pages.rs`).
 const ADVANCED_APPEARANCE: &str = "appearance-more";
+/// The fold of the Agents page, called More (what agents are told and may do, Undo, what a Thread shows, the programs that are followed, and the ones the palette starts). The folds of the Terminal
+/// page are `terminal_folds`.
 const ADVANCED_AGENTS: &str = "agents";
 /// The fold of the page of ONE agent, also called More (what that agent has, may do and is given, its file and models, its program): closed whenever another agent is picked, and open on a
 /// search hit that is behind it (`agent_page_for_row`).
@@ -922,7 +923,7 @@ const ADVANCED_AGENT_RULES: &str = "agent-rules";
 /// read of Claude Code's limits, which are not in the config (`Tools`).
 fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static str> {
     match page {
-        Page::Terminal if long_pages::terminal_more_is_set(config) => vec![ADVANCED_TERMINAL],
+        Page::Terminal => terminal_folds::folds_set(config),
         Page::Shortcuts => keyboard_page::folds_set(config),
         Page::General if long_pages::general_more_is_set(config) => vec![general_page::MORE_ID],
         Page::Dictation if long_pages::dictation_more_is_set(config) => vec![dictation_page::MORE_ID],
@@ -2054,7 +2055,7 @@ impl SettingsView {
 
     /// Types into the field of the history file.
     pub fn type_history(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.expanded_advanced.insert(ADVANCED_TERMINAL);
+        self.expanded_advanced.insert(terminal_folds::HISTORY_ID);
         cx.notify();
         self.history_file.update(cx, |field, cx| field.type_text(text, window, cx));
     }
@@ -4946,8 +4947,9 @@ impl SettingsView {
                 entries
             }
             Page::Projects => self.projects_searchable(),
-            Page::Terminal => long_pages::fold_plan(
+            Page::Terminal => terminal_folds::plan(
                 vec![
+                terminal_folds::group(tr!("Copy and paste")),
                 (
                     tr!("Copy on select"),
                     tr!("Copies selected text to the clipboard when you let go of the mouse").to_string(),
@@ -4970,6 +4972,7 @@ impl SettingsView {
                 (tr!("Open web links in"), tr!("Where a click on a web link in a pane opens it").to_string(), trusted_links::WEB_LINKS_WORDS, None),
                 (tr!("Links that open apps"), trusted_links::APP_LINKS.0.to_string(), trusted_links::APP_LINKS.1, None),
                 (tr!("Trusted links"), String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
+                terminal_folds::group(tr!("Keyboard")),
                 (tr!(crate::os_words::system_words(tr_const!("Option as Meta"))), tr!(terminal_page::OPTION_KEY.0).to_string(), terminal_page::OPTION_KEY.1, None),
                 (
                     tr!("Secure Keyboard Entry"),
@@ -4984,6 +4987,7 @@ impl SettingsView {
                     None,
                 ),
                 (tr!(crate::os_words::system_words(tr_const!("Option-click moves the cursor"))), tr!(terminal_page::ALT_CLICK.0).to_string(), terminal_page::ALT_CLICK.1, None),
+                terminal_folds::group(tr!("Display")),
                 (tr!("Prefer generated titles"), tr!(terminal_page::TAB_TITLE.0).to_string(), terminal_page::TAB_TITLE.1, None),
                 (
                     tr!("Make hard-to-read colors readable"),
@@ -4994,6 +4998,7 @@ impl SettingsView {
                 (tr!("Force theme palette for text"), tr!(terminal_page::FORCE_PALETTE.0).to_string(), terminal_page::FORCE_PALETTE.1, None),
                 (tr!("Horizontal padding"), tr!(terminal_page::PADDING_X.0).to_string(), terminal_page::PADDING_X.1, None),
                 (tr!("Vertical padding"), tr!(terminal_page::PADDING_Y.0).to_string(), terminal_page::PADDING_Y.1, None),
+                terminal_folds::group(tr!("Scrolling")),
                 (tr!("Smooth scrolling"), tr!(terminal_page::SMOOTH_SCROLL.0).to_string(), terminal_page::SMOOTH_SCROLL.1, None),
                 (tr!("Overscroll"), self.overscroll_words().to_string(), terminal_page::OVERSCROLL.1, None),
                 (tr!("Scroll speed"), terminal_page::scroll_speed_words().0.to_string(), terminal_page::scroll_speed_words().1, None),
@@ -5004,10 +5009,12 @@ impl SettingsView {
                     "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                     None,
                 ),
+                terminal_folds::group(tr!("Resizing")),
                 (tr!("Smooth resizing"), tr!(pane_rows::SMOOTH_RESIZE.0).to_string(), pane_rows::SMOOTH_RESIZE.1, None),
                 (tr!("Anchor the last line while resizing"), tr!(terminal_page::RESIZE_ANCHOR.0).to_string(), terminal_page::RESIZE_ANCHOR.1, None),
                 (tr!("Slide lines while resizing"), tr!(terminal_page::RESIZE_SLIDE.0).to_string(), terminal_page::RESIZE_SLIDE.1, None),
                 (tr!("Re-wrap while resizing"), tr!(terminal_page::RESIZE_REWRAP.0).to_string(), terminal_page::RESIZE_REWRAP.1, None),
+                terminal_folds::group(tr!("Commands")),
                 (
                     command_row::COMMAND_LINE_TITLE,
                     self.command_line.view().detail,
@@ -5046,9 +5053,11 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Echo at once on remote panes"), tr!(terminal_page::REMOTE_ECHO.0).to_string(), terminal_page::REMOTE_ECHO.1, None),
+                terminal_folds::group(tr!("Output lenses")),
                 (tr!("Format JSON"), String::new(), terminal_page::LENS_JSON, None),
                 (tr!("Fold stack frames"), String::new(), terminal_page::LENS_FRAMES, None),
                 (tr!("Fold long output"), String::new(), terminal_page::LENS_LONG, None),
+                terminal_folds::group(tr!("Terminal font")),
                 (
                     tr!("Font"),
                     String::new(),
@@ -5068,6 +5077,7 @@ impl SettingsView {
                     "font ligatures ligature arrows programming code calt terminal forms jetbrains mono fira code cascadia never across a change of colour color nor at the cursor",
                     None,
                 ),
+                terminal_folds::group(tr!("Spacing and weight")),
                 (tr!("Font style"), tr!(terminal_page::FONT_STYLE.0).to_string(), terminal_page::FONT_STYLE.1, None),
                 (tr!("Stroke weight"), tr!(terminal_page::STROKE_WEIGHT.0).to_string(), terminal_page::STROKE_WEIGHT.1, None),
                 (tr!("Cell width"), tr!(terminal_page::CELL_WIDTH.0).to_string(), terminal_page::CELL_WIDTH.1, None),
@@ -5081,8 +5091,10 @@ impl SettingsView {
                 ),
                 (tr!("Font preview"), String::new(), "font preview sample terminal", None),
                 // The card under the font (the page's order, `terminal_page.rs`).
+                terminal_folds::group(tr!("Code, diffs and previews")),
                 (tr!("Code font"), tr!(terminal_page::CODE_FONT.0).to_string(), terminal_page::CODE_FONT.1, None),
                 (tr!("Code size"), tr!(terminal_page::CODE_SIZE.0).to_string(), terminal_page::CODE_SIZE.1, None),
+                terminal_folds::group(tr!("Cursor")),
                 (tr!("Cursor"), tr!(terminal_page::CURSOR_SHAPE.0).to_string(), terminal_page::CURSOR_SHAPE.1, None),
                 (tr!("Blink"), tr!(terminal_page::CURSOR_BLINK.0).to_string(), terminal_page::CURSOR_BLINK.1, None),
                 (tr!("Blink interval"), tr!(terminal_page::CURSOR_BLINK_INTERVAL.0).to_string(), terminal_page::CURSOR_BLINK_INTERVAL.1, None),
@@ -5091,13 +5103,16 @@ impl SettingsView {
                 (tr!("Trail style"), tr!(terminal_page::TRAIL_STYLE.0).to_string(), terminal_page::TRAIL_STYLE.1, None),
                 (tr!("Cursor glow"), tr!(terminal_page::CURSOR_GLOW.0).to_string(), terminal_page::CURSOR_GLOW.1, None),
                 (tr!("Cursor preview"), String::new(), "cursor preview sample trail style shape try press click terminal pane", None),
+                terminal_folds::group(tr!("Pane colors")),
                 (tr!("Match the program's background"), tr!(terminal_page::MATCH_BACKGROUND.0).to_string(), terminal_page::MATCH_BACKGROUND.1, None),
                 (tr!("Match the head"), self.match_head_words().to_string(), terminal_page::MATCH_HEAD.1, None),
                 (tr!("Padding color"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),
                 (tr!("Use Display P3"), tr!(terminal_page::DISPLAY_P3.0).to_string(), terminal_page::DISPLAY_P3.1, None),
+                terminal_folds::group(tr!("Selection")),
                 (tr!("Round selection corners"), selection_rows::SELECTION_ROUND.0.to_string(), selection_rows::SELECTION_ROUND.1, None),
                 (tr!("Reversed selection"), tr!(selection_rows::SELECTION_REVERSE_ABOUT).to_string(), selection_rows::SELECTION_REVERSE_WORDS, None),
                 (tr!("Selection colors"), String::new(), selection_rows::SELECTION_COLOURS_WORDS, None),
+                terminal_folds::group(tr!("Panes")),
                 (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
                 (tr!("Pane buttons at rest"), tr!(pane_rows::PANE_BUTTONS_REST_ABOUT).to_string(), pane_rows::PANE_BUTTONS_REST_WORDS, None),
                 (tr!("Terminal anchoring"), tr!(pane_rows::GRID_ANCHOR.0).to_string(), pane_rows::GRID_ANCHOR.1, None),
@@ -5105,6 +5120,7 @@ impl SettingsView {
                 (tr!("Amount of the fade"), pane_rows::FADE_AMOUNT.0.to_string(), pane_rows::FADE_AMOUNT.1, None),
                 (tr!("Fade panes when the window is in the back"), pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
                 (tr!("Put-away windows"), tr!(pane_rows::PUT_AWAY.0).to_string(), pane_rows::PUT_AWAY.1, None),
+                terminal_folds::group(tr!("Pane in front")),
                 (tr!("Highlight the pane in front"), tr!(pane_rows::BORDER_ON_ABOUT).to_string(), pane_rows::BORDER_ON_WORDS, None),
                 (tr!("Line round the pane in front"), pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
                 (tr!("Thickness of the line"), pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
@@ -5112,9 +5128,11 @@ impl SettingsView {
                 (tr!("Movement of the line"), pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
                 (tr!("Rim light on the line"), tr!(pane_rows::BORDER_SHEEN_ABOUT).to_string(), pane_rows::BORDER_SHEEN_WORDS, None),
                 (tr!("Focus follows mouse"), pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
+                terminal_folds::group(tr!("Pane surface")),
                 (tr!("Panes stand on"), tr!(sheet_rows::SURFACE.0).to_string(), sheet_rows::SURFACE.1, None),
                 (tr!("Lines of a sheet"), tr!(sheet_rows::LINES.0).to_string(), sheet_rows::LINES.1, None),
                 (tr!("Tone of the lines"), tr!(sheet_rows::TONE.0).to_string(), sheet_rows::TONE.1, None),
+                terminal_folds::group(tr!("History on disk")),
                 (
                     tr!("Keep each pane\u{2019}s history on disk"),
                     tr!("Restores the last 5,000 lines after a restart; off deletes them").to_string(),
@@ -5124,10 +5142,10 @@ impl SettingsView {
                 (tr!("Keep a tape of each agent pane"), tr!(terminal_page::PANE_TAPE.0).to_string(), terminal_page::PANE_TAPE.1, None),
                 (tr!("Show recently used paths"), tr!(terminal_page::RECENT_PATHS.0).to_string(), terminal_page::RECENT_PATHS.1, None),
                 (tr!("History file"), String::new(), "history file histfile path commands where zsh bash fish", None),
+                terminal_folds::group(tr!("New Terminal pane")),
                 (tr!("Terminal command"), String::new(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
                 ],
                 &[tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select"), tr_const!("Terminal command")],
-                ADVANCED_TERMINAL,
             ),
             Page::Agents => {
                 let orchestration = &self.config.orchestration;

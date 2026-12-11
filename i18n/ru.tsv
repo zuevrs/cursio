@@ -1062,6 +1062,7 @@ Vertical padding	Вертикальные отступы
 The room under the last row of the text; 6 is the usual	Место под последней строкой текста; обычно 6
 Reset padding	Сбросить отступы
 Copy and paste	Копирование и вставка
+Pasting and links	Вставка и ссылки
 Copy on select	Копировать при выделении
 Copies selected text to the clipboard when you let go of the mouse	Копирует выделенный текст в буфер обмена, когда вы отпускаете мышь
 Ask before pasting several lines	Спрашивать перед вставкой нескольких строк
@@ -1099,6 +1100,7 @@ Automatic shows it while the history moves	«Автоматически» пок
 Scrollback lines	Строк в истории прокрутки
 From the next start	Со следующего запуска
 Resizing	Изменение размера
+Scrolling and resizing	Прокрутка и размер
 Anchor the last line while resizing	Держать последнюю строку при изменении размера
 The last line stays against the lower edge while a pane's height changes, and the history comes in at the top	Последняя строка остаётся у нижнего края, пока меняется высота панели, а история входит сверху
 Slide lines while resizing	Сдвигать строки при изменении размера
@@ -5825,6 +5827,7 @@ This pane	Эта панель
 How it is told apart in the tabs and the rail.	Как её отличают во вкладках и на боковой полосе.
 its title	её название
 Color	Цвет
+Colors	Цвета
 its kind's own	как у её вида
 its logo	её логотип
 its initials	её инициалы

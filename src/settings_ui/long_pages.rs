@@ -1,10 +1,10 @@
-//! A long page made calm: the few rows a person comes for stand first in one card, and every other row stays where it was, under its head, behind `More` (`calm.rs`). The Terminal and
-//! Appearance pages are such pages: nothing on them was taken away, the page shows less at once, and a search or a link that goes to a row behind `More` opens it.
+//! A long page made calm: the few rows a person comes for stand first in one card, and every other row stays where it was, under its head, behind `More` (`calm.rs`). The Appearance
+//! page is such a page, and the Terminal page is one that has a named fold for each of its groups (`terminal_folds.rs`): nothing on them was taken away, the page shows less at once, and a search or a link that goes to a row behind a fold opens it.
 
 use super::*;
 
 /// Whether `item` is the row, pointer or block called `title`.
-fn called(item: &Item, title: &str) -> bool {
+pub(super) fn called(item: &Item, title: &str) -> bool {
     match item {
         Item::Row(row) | Item::Pointer(row) => row.title == title,
         Item::Block { label, .. } => *label == title,
@@ -13,7 +13,7 @@ fn called(item: &Item, title: &str) -> bool {
 }
 
 /// The rows of one line in the calm shape. A row that is tall (a picture, chips that wrap) keeps the shape it has: a line of 36 points would cut it.
-fn lined(items: Vec<Item>) -> Vec<Item> {
+pub(super) fn lined(items: Vec<Item>) -> Vec<Item> {
     items
         .into_iter()
         .map(|item| match item {
@@ -25,7 +25,7 @@ fn lined(items: Vec<Item>) -> Vec<Item> {
 }
 
 /// The name of a group of rows inside a fold: a block with no label of its own, so that a search does not list it.
-fn section(title: &'static str, theme: &Theme) -> Item {
+pub(super) fn section(title: &'static str, theme: &Theme) -> Item {
     let body = div()
         .w_full()
         .px(px(controls::MD))
@@ -87,7 +87,7 @@ pub(super) fn fold_plan(entries: Vec<Plan>, first: &[&'static str], fold: &'stat
     page
 }
 
-/// Whether a row behind the `More` of the Terminal page holds something that was set, as the config says it: the fold is open with the page then (`advanced_set`), and a value that a person
+/// Whether a row behind the folds of the Terminal page holds something that was set, as the config says it: the fold that holds it is open with the page then (`terminal_folds::folds_set`, which tells which), and a value that a person
 /// changed is not behind a line. The rows of the first card (the face and its size, the shape of the cursor, the lines kept, copy on select) stand outside the fold and are not counted. The
 /// settings of the panes that the page also has are another section of the file and are not read here: a fold that holds only those opens by the person's press, or by a search.
 pub(super) fn terminal_more_is_set(config: &crate::config::Config) -> bool {
