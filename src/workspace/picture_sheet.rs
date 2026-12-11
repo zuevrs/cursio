@@ -64,7 +64,7 @@ impl Workspace {
         }
         let chat = self.tabs.get(self.active).and_then(|tab| self.panes.get(&tab.focused)).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone());
         let Some(chat) = chat else {
-            self.say_here(tr!("This pane is not a Thread, so it has no pictures to show").to_string(), false, cx);
+            self.say_plain_here(tr!("This pane is not a Thread, so it has no pictures to show").to_string(), cx);
             return;
         };
         let pictures = chat.read(cx).gallery_pictures(cx);

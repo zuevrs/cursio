@@ -120,7 +120,7 @@ impl Workspace {
             tab.zoomed = Some(id);
             tab.focused = id;
         } else {
-            self.say_here(tr!("This tab has one pane: it has all of it already").to_string(), false, cx);
+            self.say_plain_here(tr!("This tab has one pane: it has all of it already").to_string(), cx);
             return;
         }
         self.focus_current(window, cx);

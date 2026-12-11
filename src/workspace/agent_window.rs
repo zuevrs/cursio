@@ -410,7 +410,7 @@ impl Workspace {
         } else if self.agent.is_none() && self.can_move_to_window(id, cx) {
             self.move_pane_to_window(id, window, cx);
         } else {
-            self.say_here(tr!("Only an agent can be taken out into a window of its own").to_string(), false, cx);
+            self.say_plain_here(tr!("Only an agent can be taken out into a window of its own").to_string(), cx);
         }
     }
 

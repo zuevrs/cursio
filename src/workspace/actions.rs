@@ -402,7 +402,7 @@ impl Workspace {
                     let taken = !thread && view.update(cx, |view, cx| view.block_command(command, cx));
                     if !taken {
                         let marked = terminal.read(cx).marks_prompts();
-                        self.say_here(block_nothing::words(command, marked, thread).to_string(), false, cx);
+                        self.say_plain_here(block_nothing::words(command, marked, thread).to_string(), cx);
                     }
                 }
             }
@@ -421,7 +421,7 @@ impl Workspace {
                     .map(|pane| pane.view.clone())
                     .is_some_and(|view| view.update(cx, |view, cx| view.toggle_copy_mode(cx)));
                 if !went {
-                    self.say_here(tr!("Copy mode is for a terminal").to_string(), false, cx);
+                    self.say_plain_here(tr!("Copy mode is for a terminal").to_string(), cx);
                 }
             }
             // The ten lines of the palette for copy mode (b4267, `copy_mode::PaletteLine`): the Terminal pane in front does what the key of each does, and the window says so when the pane in front has no screen to go over.
@@ -442,7 +442,7 @@ impl Workspace {
                         .is_some_and(|view| view.update(cx, |view, cx| view.copy_mode_line(line, cx)))
                 });
                 if !went {
-                    self.say_here(tr!("Copy mode is for a terminal").to_string(), false, cx);
+                    self.say_plain_here(tr!("Copy mode is for a terminal").to_string(), cx);
                 }
             }
             // The tree and the table of a command of a program that prints one, and the JSON and the stack trace of a command that printed one: the pane in front
@@ -640,7 +640,7 @@ impl Workspace {
     fn use_command_lens(&mut self, lens: crate::blocks::OutputLens, none: &str, cx: &mut Context<Self>) {
         let done = self.focused_pane().map(|pane| pane.view.clone()).is_some_and(|view| view.update(cx, |view, cx| view.use_lens(lens, cx)));
         if !done {
-            self.say_here(none.to_string(), false, cx);
+            self.say_plain_here(none.to_string(), cx);
         }
     }
 

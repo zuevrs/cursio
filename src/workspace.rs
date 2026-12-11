@@ -1169,6 +1169,9 @@ mod closed_tab_words_tests;
 // `No tab was closed lately` is a plain note, not an error (`reopen_closed_tab`, `open_closed_tabs`, b1887).
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_none_tests;
+// A note that only tells (nothing to zoom, no pictures, no screen to read) is said with no mark: a tick would say that something was done.
+#[cfg(all(test, feature = "offscreen"))]
+mod plain_notes_tests;
 // The `Set up Droid` pill of a pane's head puts hooks into Droid's folder as it does for every other agent, and the pane then reads its state like theirs.
 #[cfg(all(test, feature = "offscreen"))]
 mod droid_pill_window_tests;

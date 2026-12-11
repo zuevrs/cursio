@@ -313,7 +313,7 @@ impl Workspace {
         }
         let (child, lead) = (self.pane_name(pane, cx), self.pane_name(manager, cx));
         if self.session.parent_pane(pane) == Some(manager) {
-            self.say_here(tr_f!("{child} is under {lead} already", child = child, lead = lead), false, cx);
+            self.say_plain_here(tr_f!("{child} is under {lead} already", child = child, lead = lead), cx);
             return;
         }
         if family::is_under(manager, pane, |id| self.session.parent_pane(id)) {

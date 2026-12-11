@@ -505,7 +505,7 @@ impl Workspace {
                 // What opened the form is kept with the pane, so that it can still be opened again: a program that never started leaves a shell with
                 // its error, which has no switch of its own to go back by (`switch_offer`).
                 pane.given_up = held.back.is_some().then(|| held.clone());
-                self.say_for(id, note, false, NOTE_LASTS, cx);
+                self.say_plain_for(id, note, NOTE_LASTS, cx);
                 cx.notify();
                 true
             }
@@ -536,7 +536,7 @@ impl Workspace {
                     pane.switching = None;
                 }
                 if let Some(words) = says {
-                    self.say_for(id, words, false, NOTE_LASTS, cx);
+                    self.say_plain_for(id, words, NOTE_LASTS, cx);
                 }
                 if changed || over {
                     cx.notify();

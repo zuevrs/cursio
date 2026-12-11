@@ -20,7 +20,7 @@ impl Workspace {
     /// corner and opens none; a screen with no link opens the list with its sentence.
     pub(super) fn open_screen_links(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.screen_to_read() else {
-            return self.say_here(tr!("Links are read from the screen of a Terminal").to_string(), false, cx);
+            return self.say_plain_here(tr!("Links are read from the screen of a Terminal").to_string(), cx);
         };
         if self.palette.is_some() {
             self.close_palette(window, cx);

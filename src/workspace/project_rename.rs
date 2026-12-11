@@ -30,7 +30,7 @@ impl Workspace {
     /// `Rename project...`: the name the project is drawn by (its logo is not part of it) is in the line, which is the folder's name where none was given. A tab that is in no project has none to rename.
     pub(super) fn ask_project_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(root) = self.project_in_front() else {
-            self.say_here(tr!("This tab is not in a project: there is nothing to rename").to_string(), false, cx);
+            self.say_plain_here(tr!("This tab is not in a project: there is nothing to rename").to_string(), cx);
             return;
         };
         let hint = tr!("A name for this project, or nothing for the folder's name").to_string();

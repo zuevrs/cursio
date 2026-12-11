@@ -597,13 +597,13 @@ impl Workspace {
                 }
                 return;
             }
-            Press::StillOpening => return self.say_for(id, tr!(STILL_OPENING).to_string(), false, SETTLED, cx),
+            Press::StillOpening => return self.say_plain_for(id, tr!(STILL_OPENING).to_string(), SETTLED, cx),
             Press::Switch | Press::GoBack => {}
         }
         if let Some(switch) = switch.as_ref().filter(|switch| switch.working && !self.turn_was_refused(id, switch, cx))
             && !self.switching.press(id, Instant::now(), repeated)
         {
-            self.say_for(
+            self.say_plain_for(
                 id,
                 // The press is named as the icon names it (`Show Terminal`, `Show Thread`), never by the code word of the form.
                 tr_f!(
@@ -611,7 +611,6 @@ impl Workspace {
                     agent = switch.product.name(),
                     press = switch_button(switch.from == Form::Chat).tip,
                 ),
-                false,
                 SWITCH_CONFIRM,
                 cx,
             );
@@ -641,7 +640,7 @@ impl Workspace {
         // No line can be made for the other form (the session's id is none that the agent's card can type, or the card has no words for it): the pane stays as it is and says which
         // agent cannot open this conversation in which form. Nothing was done to the agent, and the answer to a turn at work that was given is forgotten above, so the next press asks again.
         let Some(command) = command else {
-            return self.say_for(id, no_line_words(switch.product, switch.from.other()), false, SETTLED, cx);
+            return self.say_plain_for(id, no_line_words(switch.product, switch.from.other()), SETTLED, cx);
         };
         // What the pane wears now (its name, its tile) is kept for the one that takes its place, and the way back to this form is kept
         // with it, until the other form has drawn (`switch_cover`).
@@ -805,7 +804,7 @@ impl Workspace {
                 )
             }
         };
-        self.say_for(id, words, false, SETTLED, cx);
+        self.say_plain_for(id, words, SETTLED, cx);
     }
 
     /// Whether the screen of pane `id` says, in the words of its agent's card, that the turn its hooks call at work was refused and went no further. An agent's hooks say Working when a turn
@@ -847,7 +846,7 @@ impl Workspace {
         if self.flight_of(id, cx).is_none()
             && let Some(switch) = self.switch_of(id, cx).filter(|switch| switch.goes_to(local).is_none())
         {
-            return self.say_for(id, no_screen_words(switch.product, local), false, SETTLED, cx);
+            return self.say_plain_for(id, no_screen_words(switch.product, local), SETTLED, cx);
         }
         self.switch_form_with(id, Some(Form::Terminal), false, window, cx);
     }
