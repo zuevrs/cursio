@@ -139,6 +139,8 @@ fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &
 #[gpui_kit::test]
 fn the_terminal_page_offers_sf_mono_first_where_the_mac_has_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    // MENDED to the new fact: the families are the rows of ONE select (`select-font-family`) and are drawn while its list is open, so the list is opened before the rows are read.
+    click(cx, handle, "select-font-family");
     let mut chips: Vec<(String, Spot)> = drawn(cx, handle)
         .0
         .into_iter()

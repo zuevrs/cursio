@@ -1690,33 +1690,9 @@ impl SettingsView {
     /// ligatures, what fills in for a glyph the font lacks, and a preview that is drawn as the panes are.
     fn font_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let font = &self.config.font;
-        let theme = self.theme;
         let families = self.families_to_choose();
         let measuring = self.mono.is_none();
-        let chips = families.iter().enumerate().map(|(ix, family)| {
-            let chosen = family.eq_ignore_ascii_case(&font.family);
-            let slug = probe::slug(family, || ix.to_string());
-            let pick = Pick::FontFamily(family.clone());
-            named(
-                widgets::chip(("font-family", ix), family.clone(), chosen, theme)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx))),
-                move || format!("font-family-{slug}"),
-            )
-        });
-        let picker = named(
-            div()
-                .relative()
-                .flex()
-                .flex_wrap()
-                .justify_end()
-                .gap(px(6.0))
-                .max_w(px(420.0))
-                .children(chips)
-                .when(measuring, |list| {
-                    list.child(div().h(px(26.0)).flex().items_center().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Looking for more\u{2026}")))
-                }),
-            || "font-family".to_string(),
-        );
+        let picker = self.family_select(&families, measuring, cx);
 
         let size = font.size;
         let size_stepper = named(
@@ -1872,6 +1848,36 @@ impl SettingsView {
         })
     }
 
+    /// The choice of the family that the panes are drawn in (`font.family`): ONE select of the monospace families this computer has, where a chip for each of them stood on two or three lines. The one that is set
+    /// is on it whatever it is, so that what is in use can be seen and kept. While the families are still being measured it offers the few that programmers use and says that it looks for more. The chip is
+    /// `select-font-family`, each row of its list `font-family-WORD`, and the whole, with the words that say it looks for more, is `font-family`.
+    fn family_select(&self, families: &[String], measuring: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let set = self.config.font.family.trim().to_string();
+        let lit = families.iter().position(|name| name.eq_ignore_ascii_case(&set));
+        let labels: Vec<SharedString> = families.iter().map(|name| SharedString::from(name.clone())).collect();
+        let picks: Vec<Pick> = families.iter().map(|name| Pick::FontFamily(name.clone())).collect();
+        let this = cx.entity();
+        let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
+            if let Some(pick) = picks.get(at) {
+                let pick = pick.clone();
+                this.update(cx, |this, cx| this.pick(pick, cx));
+            }
+        };
+        let select = controls::select("font-family", labels, lit, theme, on_pick).within(self.scroll.bounds()).stop(self.stop("font-family", cx));
+        named(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(controls::SM))
+                .when(measuring, |row| row.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Looking for more\u{2026}"))))
+                .child(select),
+            || "font-family".to_string(),
+        )
+        .into_any_element()
+    }
+
     /// The choice of the face that the text of the panes is set in (`font.style`): the words that say the weight row decides come first, then the faces that the family has, and the one that the file
     /// names when the family has no such face. The chip is `select-font-style` and each row of its list `font-style-WORD`.
     fn style_select(&self, faces: &[crate::font_face::Face], cx: &mut Context<Self>) -> AnyElement {
@@ -1895,7 +1901,7 @@ impl SettingsView {
         div().flex_none().child(select).into_any_element()
     }
 
-    /// The choice of the family that code is set in (`font.code_family`): the words that say it is the panes' own come first, then the families of the Family row, and the one that the file names when it is
+    /// The choice of the family that code is set in (`font.code_family`): the words that say it is the panes' own come first, then the families of the Font row, and the one that the file names when it is
     /// not among them. The chip is `select-code-font` and each row of its list `code-font-WORD`.
     fn code_font_select(&self, families: &[String], cx: &mut Context<Self>) -> AnyElement {
         let named = self.config.font.code_family.trim().to_string();

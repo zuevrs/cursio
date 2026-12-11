@@ -771,6 +771,8 @@ mod font_stroke_weight_row;
 mod hide_private_row;
 // The rows `Code font` and `Code size` in the card `Code, diffs and previews` under the font of the Terminal page: a choice of a family and the arrows of the size pick the keys of `font`, and the search finds them.
 mod code_font_row;
+// The family of the Terminal font: one select of the families the Mac lists, in place of a chip for each.
+mod font_family_select;
 mod font_style_row;
 // The row `Interface font` after `Compact layout` on the Appearance page: a choice of a family picks `ui_font`, the list ticks the one the file names, and the search finds it.
 mod interface_font_row;

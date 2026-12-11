@@ -34,6 +34,8 @@ fn rendering_the_appearance_page_twice_asks_for_the_fonts_once(cx: &mut TestAppC
         window.render_frame(cx);
     })
     .expect("the window is open");
+    // MENDED to the new fact: the family is ONE select (`select-font-family`), and the rows of its list are drawn while it is open, so the list is opened before it is read.
+    click(cx, handle, "select-font-family");
     assert!(
         crate::probe::drawn_of("font-family-menlo").is_some() && crate::probe::drawn_of("font-family-sf-mono").is_none(),
         "the Terminal page shows its current font while the font list is still on the way"

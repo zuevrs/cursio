@@ -40,7 +40,7 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
     // `Button`) and the projects of Where (one `widgets::chip` for each, lit when chosen) stay; the time pills are gone (f2 chooses the time by kind), and `Choose…` is a button.
     ("src/settings_ui/schedule_form/view.rs", 3, "the form's agent chips and the command pills, one raw `Button` each, and the projects of Where as chips (the Automation form's own item takes them out)"),
     ("src/settings_ui/small_job_model.rs", 1, "the models offered for the small jobs, a chip each with the chosen one lit"),
-    ("src/settings_ui/terminal_page.rs", 1, "the font families, eight chips that wrap (the Terminal page's own item takes them out)"),
+    // Taken out (the Terminal page's Font row is one select of the families): `terminal_page.rs` draws no chip now, so its line is gone and the table has shrunk.
 ];
 
 /// Where a Primary button is drawn that does not wait for its form to be ready (the commit of a form is `if ready { Primary } else
