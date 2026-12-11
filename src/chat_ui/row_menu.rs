@@ -1,6 +1,7 @@
-//! The menu of a call's row in the Thread, where the right button is let go on the row (b3271, b3272; Cursor keeps these in the options of a command's row and of a tool's call): a command has `Open in Terminal Pane` and
-//! `Copy Command`, a call of a tool of a server has `Copy output` and `Hide input` or `Show input`. A row of another kind has no menu of its own, and the press goes on to what it did before (the menu of the pane). What the
-//! lines are is `entries`, which reads the call and nothing else; the menu is made when the button is let go, from the call as the Thread holds it then, so a row that is drawn each frame pays for a closure and no more.
+//! The menu of a call's row in the Thread, where the right button is let go on the row (b3271, b3272; Cursor keeps these in the options of a command's row and of a tool's call): a command has `Open in Terminal Pane`,
+//! `Copy Command` and, where it printed words, `Copy output`; a call of a tool of a server has `Copy output` and `Hide input` or `Show input`. A row of another kind has no menu of its own, and the press goes on to what it did
+//! before (the menu of the pane). What the lines are is `entries`, which reads the call and nothing else; the menu is made when the button is let go, from the call as the Thread holds it then, so a row that is drawn each
+//! frame pays for a closure and no more.
 
 use super::small_menu::Line;
 use super::*;
@@ -27,11 +28,16 @@ pub(super) fn input_key(ix: usize) -> String {
     format!("input-hidden-{ix}")
 }
 
-/// What the call printed, as text: the whole of it where the Thread holds the whole, and else the lines that it shows. None where it printed nothing. The blank lines before the first printed line and
-/// the room after the last go, and nothing else: the way in of the first line is a part of what was printed, as the way in of the lines under it is (` M a.rs` of `git status --short` is not `M a.rs`,
-/// and the first number of a column that was set right stays in its column).
+/// What the call printed, as text: the whole of it where the Thread holds the whole, and else the lines that it shows. None where it printed nothing, and where what it printed was bytes and no text
+/// (its row says so in one line and prints none). A line that is a picture is drawn as one and is no words of it. The blank lines before the first printed line and the room after the last go, and
+/// nothing else: the way in of the first line is a part of what was printed, as the way in of the lines under it is (` M a.rs` of `git status --short` is not `M a.rs`, and the first number of a
+/// column that was set right stays in its column).
 fn output_of(tool: &Tool) -> Option<String> {
-    let (lines, _) = tools::printed(if tool.whole.is_empty() { rows::lines_of(&tool.details) } else { &tool.whole });
+    let shown = if tool.whole.is_empty() { rows::lines_of(&tool.details) } else { &tool.whole };
+    if tools::binary_words(shown).is_some() {
+        return None;
+    }
+    let (lines, _) = if pictures::carries(shown) { tools::printed(&pictures::split_pictures(shown).1) } else { tools::printed(shown) };
     let first = lines.iter().position(|line| !line.trim().is_empty())?;
     Some(lines[first..].join("\n").trim_end().to_string())
 }
@@ -46,6 +52,8 @@ pub(super) fn entries(tool: &Tool, input_hidden: bool) -> Vec<Entry> {
         // A command of more than one line is not typed: a Return between its lines would run the first of them before the person has read the rest.
         let mut found: Vec<Entry> = run_block::typed_command(command).map(Entry::OpenInTerminal).into_iter().collect();
         found.push(Entry::CopyCommand(command.to_string()));
+        // What it printed is copied as its box prints it, as the output of a call of a tool of a server is.
+        found.extend(output_of(tool).map(Entry::CopyOutput));
         return found;
     }
     if !rich::is_server_row(tool) {
@@ -124,6 +132,9 @@ impl ChatView {
 mod shapes_tests;
 
 #[cfg(test)]
+mod command_output_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::Detail;
@@ -146,7 +157,8 @@ mod tests {
     #[test]
     fn a_command_has_the_line_typed_without_return_and_the_line_copied() {
         let tool = call("execute", "cargo test --lib", None, &["ok"]);
-        assert_eq!(entries(&tool, false), [Entry::OpenInTerminal("cargo test --lib".into()), Entry::CopyCommand("cargo test --lib".into())]);
+        // Mended to the new fact: a command that printed words has the line that copies them after these two (`command_output_tests`).
+        assert_eq!(entries(&tool, false), [Entry::OpenInTerminal("cargo test --lib".into()), Entry::CopyCommand("cargo test --lib".into()), Entry::CopyOutput("ok".into())]);
         // A verb that an adapter puts before the command is not a part of it.
         let said = call("execute", "Run git status --short", None, &[]);
         assert_eq!(entries(&said, false), [Entry::OpenInTerminal("git status --short".into()), Entry::CopyCommand("git status --short".into())]);

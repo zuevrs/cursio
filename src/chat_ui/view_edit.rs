@@ -18,6 +18,12 @@ impl ChatView {
 
     /// The message at `ix` goes to the clipboard as the words it shows, and its button says so for a moment.
     pub(super) fn copy_message(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.copy_message_as(ix, chat_msgs::CopyForm::Words, cx);
+    }
+
+    /// The message at `ix` goes to the clipboard in `form`: the words it shows (every Copy) or the Markdown it was written in (the second line of its menu, for what the agent said). The button
+    /// under it says so for a moment either way.
+    pub(super) fn copy_message_as(&mut self, ix: usize, form: chat_msgs::CopyForm, cx: &mut Context<Self>) {
         let Some(item) = self.terminal.read(cx).chat().and_then(|log| log.items.get(ix)) else { return };
         // What has not come into view is not copied: the answer that is being written comes into view by steps (see `reveal`).
         let shown = match (item, self.said_blocks.cut()) {
@@ -26,7 +32,7 @@ impl ChatView {
             }
             _ => None,
         };
-        let Some(text) = chat_msgs::copy_text(shown.as_ref().unwrap_or(item)) else { return };
+        let Some(text) = chat_msgs::copy_in(shown.as_ref().unwrap_or(item), form) else { return };
         cx.write_to_clipboard(ClipboardItem::new_string(text));
         self.copied = Some((ix, widgets::now()));
         cx.notify();

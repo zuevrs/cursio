@@ -173,21 +173,37 @@ pub(super) fn run_tally(items: &[Item], first: usize, child: impl Fn(usize) -> b
     tally
 }
 
-/// What the agent said in the turn that the footer at `footer` ends, to be copied: its messages, with a blank line between them,
-/// and the place of the last of them (which names the button). Nothing when the turn said nothing.
-pub(super) fn turn_answer(items: &[Item], footer: usize) -> Option<(usize, String)> {
+/// The messages that the agent said in the turn that the footer at `footer` ends, each with its place among the items.
+fn turn_said(items: &[Item], footer: usize) -> Vec<(usize, &str)> {
     let end = footer.min(items.len());
     let start = items[..end].iter().rposition(|item| matches!(item, Item::User { .. })).map_or(0, |at| at + 1);
-    let said: Vec<(usize, &str)> = items[start..end]
+    items[start..end]
         .iter()
         .enumerate()
         .filter_map(|(at, item)| match item {
             Item::Said(text) => Some((start + at, text.as_str())),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+/// What the agent said in the turn that the footer at `footer` ends, as the Markdown that it wrote: its messages, with a blank line between them,
+/// and the place of the last of them (which names the button). Nothing when the turn said nothing. What another agent is sent to read of the turn (`reviewer`) is this form.
+pub(super) fn turn_answer(items: &[Item], footer: usize) -> Option<(usize, String)> {
+    let said = turn_said(items, footer);
     let last = said.last()?.0;
     Some((last, said.iter().map(|(_, text)| *text).collect::<Vec<_>>().join("\n\n")))
+}
+
+/// The place of the last message that the agent said in the turn that the footer at `footer` ends, which names the button that copies the turn's answer. Nothing when the turn said nothing.
+pub(super) fn turn_answer_place(items: &[Item], footer: usize) -> Option<usize> {
+    turn_said(items, footer).last().map(|(at, _)| *at)
+}
+
+/// What Copy at the end of a turn puts on the clipboard: what the agent said in the turn as the window shows it, the words that Copy under each message gives (`chat_msgs::copy_text`), with a
+/// blank line between the messages. A message of nothing but blanks has no words and is left out.
+pub(super) fn turn_answer_words(items: &[Item], footer: usize) -> String {
+    turn_said(items, footer).into_iter().filter(|(_, text)| !text.trim().is_empty()).map(|(_, text)| chat_msgs::plain_of(text)).collect::<Vec<_>>().join("\n\n")
 }
 // ---- what a row is --------------------------------------------------------------------------
 
@@ -941,7 +957,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             let carded = again && this.draws_foot.get() && !this.error_dismissed.as_ref().is_some_and(|(row, said)| *row == ix && said == words);
             // The end of the last turn has the room of a copy line under it, where the last answer has one (`mark_strips_over`).
             let kept = this.slots.get(ix).is_some_and(|slot| !slot.over);
-            (again, log.and_then(|log| turn_answer(&log.items, ix)), stamp, edits, finished, carded, expanded, kept)
+            (again, log.and_then(|log| turn_answer_place(&log.items, ix)), stamp, edits, finished, carded, expanded, kept)
         })
         .unwrap_or_default();
     // What the turn changed is a card above the line, when it changed files; and what its background tasks came to is a line of words. The card is a plate of the column: it stands
@@ -987,11 +1003,16 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
         .flex()
         .items_center()
         .gap(px(S1))
-        .when_some(answer, |this, (at, text)| {
-            this.child(named(
-                div().child(Clipboard::new(("copy-said", at)).value(SharedString::from(text)).tooltip(tr!("Copy the answer"))),
-                move || format!("chat-copy-{at}"),
-            ))
+        .when_some(answer, |this, at| {
+            // The words are made when the button is pressed and not at every frame that draws the line: what the turn said is read as the window shows it, which is a pass over its Markdown.
+            let door = view.clone();
+            let copy = Clipboard::new(("copy-said", at))
+                .value_fn(move |_, cx| {
+                    let words = door.read_with(cx, |this, cx| this.terminal.read(cx).chat().map(|log| turn_answer_words(&log.items, ix))).ok().flatten();
+                    SharedString::from(words.unwrap_or_default())
+                })
+                .tooltip(tr!("Copy the answer"));
+            this.child(named(div().child(copy), move || format!("chat-copy-{at}")))
         })
         .when_some(stamp, |this, stamp| this.child(div().px(px(S1)).text_color(theme.text_faint).child(SharedString::from(stamp))));
     // The buttons and the time keep their place and are only faint until the pointer comes, under the last answer as under an older one (his A933g: the last answer's were

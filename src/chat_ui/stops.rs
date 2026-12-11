@@ -68,7 +68,7 @@ impl ChatView {
     ) {
         // A press on a diagram has its card tell the row (`visual::take_press`), whatever the message has besides: the menu has a line for it.
         let diagram = super::visual::take_press(at);
-        let Some((actions, can_edit, request)) = self.terminal.read(cx).chat().and_then(|log| {
+        let Some((actions, can_edit, request, markdown)) = self.terminal.read(cx).chat().and_then(|log| {
             let item = log.items.get(ix)?;
             let now = chat_msgs::Now::of(log);
             let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), now);
@@ -81,7 +81,9 @@ impl ChatView {
             let can_edit = matches!(item, Item::User { .. }) && edit_box::editable(item, &now);
             // The turn that failed has a door to the id of its request in the menu of each of its messages, or says that the service gave none.
             let request = chat_msgs::request_line(&log.items, ix, |at| log.author_of(at), crate::limits::now());
-            (!actions.is_empty() || can_edit || diagram.is_some() || request.is_some()).then_some((actions, can_edit, request))
+            // What the agent said has a second form of Copy, the Markdown it wrote it in; the first form is the words as the window shows them.
+            let markdown = chat_msgs::copy_markdown(item).is_some();
+            (!actions.is_empty() || can_edit || diagram.is_some() || request.is_some()).then_some((actions, can_edit, request, markdown))
         }) else {
             return;
         };
@@ -163,6 +165,26 @@ impl ChatView {
                         })
                         .ok();
                         cards::do_action(&on, action, ix, at, window, cx);
+                    }),
+                ));
+            }
+            // The second form of Copy stands right under the first, in the group of the lines that copy.
+            if markdown {
+                let on = view.clone();
+                lines.push((
+                    MSG_MENU_COPY,
+                    crate::controls::menu_item(move |_, _| {
+                        named(
+                            crate::controls::menu_line(tr!("Copy as Markdown"), crate::controls::MenuLook::default(), true, theme),
+                            move || format!("msg-menu-copy-markdown-{ix}"),
+                        )
+                    })
+                    .on_click(move |_, window, cx| {
+                        on.update(cx, |this, cx| {
+                            this.close_msg_menu(window, cx);
+                            this.copy_message_as(ix, chat_msgs::CopyForm::Markdown, cx);
+                        })
+                        .ok();
                     }),
                 ));
             }

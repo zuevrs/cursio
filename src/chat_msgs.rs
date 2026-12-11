@@ -153,6 +153,31 @@ pub fn copy_text(item: &Item) -> Option<String> {
     plain(item)
 }
 
+/// What `Copy as Markdown` puts on the clipboard for a message: the Markdown that the agent wrote, with none of its marks taken off. Only what the agent said has this second form;
+/// what a person types is plain already, so his message has the one.
+pub fn copy_markdown(item: &Item) -> Option<&str> {
+    match item {
+        Item::Said(text) if !text.trim().is_empty() => Some(text.as_str()),
+        _ => None,
+    }
+}
+
+/// The two ways a message goes to the clipboard: as the words that the window shows (Copy, everywhere it is offered) and as the Markdown that the agent wrote (the second line
+/// of the message's menu).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyForm {
+    Words,
+    Markdown,
+}
+
+/// What the message puts on the clipboard in `form`: none where it has no such form.
+pub fn copy_in(item: &Item, form: CopyForm) -> Option<String> {
+    match form {
+        CopyForm::Words => copy_text(item),
+        CopyForm::Markdown => copy_markdown(item).map(str::to_string),
+    }
+}
+
 /// Markdown as the words that it shows: the marks of headings, emphasis, inline code, links and quotes are taken off, the lines of a
 /// block of code stay as they are (its fences go), the cells of a table are set apart by a tab and the rule under its head goes. A mark
 /// that has no partner is a character like another (`snake_case`, `2 * 3`), and a list keeps its markers. Where the window draws less than what was written, so

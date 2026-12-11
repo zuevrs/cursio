@@ -7348,6 +7348,7 @@ choose	выбрать
 starts	запускает
 # src/chat_ui/stops.rs
 Copy diagram as image	Копировать диаграмму как изображение
+Copy as Markdown	Копировать как Markdown
 Edit message	Править сообщение
 # src/chat_ui/strip.rs
 {base} · Reconnecting…	{base} · Переподключение…

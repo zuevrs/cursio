@@ -344,3 +344,5 @@ mod unheard_kind_row;
 mod command_ticks;
 // What a Thread asks of a folder to draw itself and to make its `@` list is asked away from the thread that draws (`stuck_disk`).
 mod look_disk_stuck;
+// What an answer puts on the clipboard: the words as the window shows them under the message, in its menu and at the end of the turn, and the Markdown it was written in as the second line of the menu.
+mod copy_forms;

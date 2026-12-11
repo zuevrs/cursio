@@ -1,5 +1,5 @@
-//! The menu of a call's row, where the right button is let go on it (b3271, b3272): a command has `Open in Terminal Pane` and `Copy Command`, a call of a tool of a server has `Copy output` and `Hide input` or `Show input`, a row of
-//! another kind has no menu of its own. What the lines are for each call is in the tests of `row_menu`. No agent runs: the Thread is told by hand.
+//! The menu of a call's row, where the right button is let go on it (b3271, b3272): a command has `Open in Terminal Pane`, `Copy Command` and, where it printed words, `Copy output`, a call of a tool of a server has `Copy output` and
+//! `Hide input` or `Show input`, a row of another kind has no menu of its own. What the lines are for each call is in the tests of `row_menu`. No agent runs: the Thread is told by hand.
 
 use super::message_time::{at, boxes, middle, pass, size_to, tell, user};
 use super::small_hands::press;
@@ -65,13 +65,31 @@ fn a_command_row_has_open_in_terminal_pane_and_copy_command_and_each_does_what_i
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view) = thread_with_call(cx, "execute", "cargo test --lib", None, &["test result: ok"]);
     let typed = typing(cx, &view);
-    assert_eq!(menu_of_row(cx, handle, 1), ["chat-row-menu-terminal", "chat-row-menu-command"], "the two lines, the Terminal first");
+    // Mended to the new fact: the command printed words, so a third line copies them (`a_command_row_copies_what_it_printed_as_its_box_prints_it`).
+    assert_eq!(menu_of_row(cx, handle, 1), ["chat-row-menu-terminal", "chat-row-menu-command", "chat-row-menu-output"], "the lines about the command, the Terminal first, and then what it printed");
     pick(cx, handle, "chat-row-menu-command");
     assert_eq!(clipboard_text(cx).as_deref(), Some("cargo test --lib"), "the command is on the clipboard");
     assert!(lines_of_menu(cx, handle).is_empty(), "a pick puts the menu away");
     menu_of_row(cx, handle, 1);
     pick(cx, handle, "chat-row-menu-terminal");
     assert_eq!(*typed.borrow(), ["cargo test --lib"], "the Terminal tab is asked for with the command and no Return: it is not run");
+}
+
+#[gpui_kit::test]
+fn a_command_row_copies_what_it_printed_as_its_box_prints_it(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _view) = thread_with_call(cx, "execute", "git status --short", None, &[" M src/a.rs", "?? notes.txt"]);
+    menu_of_row(cx, handle, 1);
+    pick(cx, handle, "chat-row-menu-output");
+    assert_eq!(clipboard_text(cx).as_deref(), Some(" M src/a.rs\n?? notes.txt"), "the lines it printed, the way in of the first one with them");
+    assert!(lines_of_menu(cx, handle).is_empty(), "a pick puts the menu away");
+}
+
+#[gpui_kit::test]
+fn a_command_that_printed_nothing_has_no_line_for_its_output(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, _view) = thread_with_call(cx, "execute", "touch a.txt", None, &[]);
+    assert_eq!(menu_of_row(cx, handle, 1), ["chat-row-menu-terminal", "chat-row-menu-command"], "nothing to copy of what it printed");
 }
 
 #[gpui_kit::test]

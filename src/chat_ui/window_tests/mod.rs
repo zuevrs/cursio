@@ -989,3 +989,5 @@ mod typing_big_thread;
 mod select_all_words;
 // The words an edited message says again and the question typed in the card of a side keep the indent of their first line, as a message does.
 mod indent_kept_again;
+// The menu of an answer copies the words as shown and, on a line of its own, the Markdown as it was written; the copy at the end of a stopped turn gives the words of every answer of it.
+mod copy_forms;
