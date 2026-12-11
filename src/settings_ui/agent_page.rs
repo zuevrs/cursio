@@ -1,9 +1,9 @@
-//! The pages of Settings, Agents (`agent_page`): one row of the agents' marks over the page, which stays where it is while the page scrolls (and goes sideways where the window is narrower than
-//! its marks). Its first entry is the page for every agent (`everyone`): what holds for all of them, shown once, and the page that opens with
-//! the window. Each of the others is the page of ONE agent: its head (its mark, its name, its version and where it was found, how it stands in one word and, only where the agent cannot be
+//! The pages of Settings, Agents (`agent_page`): one list of the agents, each with the one word that says how it stands, over the page for every agent (`everyone`): what holds for all of them,
+//! shown once, and the page that opens with the window. Each agent of the list opens the page of ONE agent: its head (its mark, its name, its version and where it was found, how it stands in one word and, only where the agent cannot be
 //! used as it is, the ONE button that mends that), the frames of the rows that are its own (how it starts, how Cursio stands in it), and behind a fold of its own, More, what is rarely changed. It is
 //! the one place of an agent: the card that opened under a row of the old list, and the sheet that the Thread opened over itself, are gone, and the doors of the Thread open this page (`show_agent`).
-//! A setting is shown once, where it applies: a row that holds for every agent is on the first page and on no other.
+//! A setting is shown once, where it applies: a row that holds for every agent is on the first page and on no other. Nothing of the page stands outside the scroller: its head, its list and its frames
+//! are items of the shell's body, in the column that every page has (`calm::PAGE_MOST`), and they take no width of their own.
 //!
 //! Nothing here reads a file on the window's thread but the one that a press has just written (`starts`): what the frames say is `agent_page::Data`, put together out of the way of
 //! the window when the page is opened and when an agent is picked. The page writes nothing of an agent's own files but the few keys that a card marks as written (the four of Codex's settings
@@ -100,8 +100,8 @@ mod more;
 
 /// How tall the head of the agent is at the least: it is as tall as its lines need where they are more than one line of the word, one line of the place and the mark.
 pub(in crate::settings_ui) const HEAD_HEIGHT: f32 = 56.0;
-/// How wide the column of the page is at the most: what the widest card leaves (the card, less the list of pages and the room of the page at both sides; the agents are a row over the
-/// page and take none of its width). The head and the frames stand in it and take what the card gives them up to this, and under it where the window has less.
+/// How wide the column of the page is at the most on the sheet of Customize: what the widest card leaves (the card, less the list of pages and the room of the page at both sides). The head and the
+/// frames stand in it there and take what the card gives them up to this, and under it where the sheet has less. In the window the shell's column (`calm::PAGE_MOST`) is narrower and is the one that holds.
 pub(in crate::settings_ui) const COLUMN_MOST: f32 = super::MOST_ACROSS - super::SIDEBAR - 2.0 * controls::XL;
 /// The least that Rex Beta's settings window gives the page beside its list of pages (480, the width its detail pane is never made smaller than): the column of the page
 /// asks for it where the card can give it.

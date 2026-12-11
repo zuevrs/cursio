@@ -85,6 +85,8 @@ mod subscriptions_cursor;
 // The cards of Grok and omp, whose own programs print the limits of the plan: none until they have said numbers.
 mod subscriptions_grok_omp;
 mod project_choice;
+// What stands outside the scroller of a page (the choice of project, the foot of a form) stands in the column of the rows in a window wider than the column.
+mod strips_in_the_column;
 mod rex_rail;
 mod mac_only_rows;
 mod helpers_open_row;

@@ -6016,7 +6016,12 @@ impl Render for SettingsView {
         self.cursor = self.cursor.min(found.len().saturating_sub(1));
         self.counts = Page::ALL.map(|page| found.iter().filter(|hit| hit.page == page).count());
         let items = if searching { Vec::new() } else { self.items(self.page, window, cx) };
-        let scope = (!searching && self.shows_scope()).then(|| self.scope_strip(cx));
+        // The column of a page is no wider than `calm::PAGE_MOST` (the sheet of Customize has its own card): a wider window leaves the room at both sides, so that a name and its
+        // control are never a hand apart. The room goes into the body's padding, which keeps the whole window the page's to scroll, and into that of every strip that stands outside the
+        // scroller (the head, the choice of project, the foot of a form, what went wrong), so that they stand in the column of the rows.
+        let page_width = if shape.narrow { across - 2.0 * MARGIN } else { across - SIDEBAR - 3.0 * MARGIN };
+        let extra = calm::side_room(page_width, self.sheet);
+        let scope = (!searching && self.shows_scope()).then(|| self.scope_strip(extra, cx));
         let none_found = searching && found.is_empty();
         // The head says which page this is, and while a search runs how much it found: nothing more. (What was looked for is in
         // the field, and a search that found nothing says so below, where the results would be.)
@@ -6051,10 +6056,6 @@ impl Render for SettingsView {
         }
         // The name of the body is on what holds the scroller and not on the scroller: a probe is a child that fills its parent, and
         // inside a scroller it made every page 36 points taller than the window (the padding above and below) in a scripted run.
-        // The column of a page is no wider than `calm::PAGE_MOST` (the sheet of Customize has its own card): a wider window leaves the room at both sides, so that a name and its
-        // control are never a hand apart. The room goes into the body's padding, which keeps the whole window the page's to scroll.
-        let page_width = if narrow { across - 2.0 * MARGIN } else { across - SIDEBAR - 3.0 * MARGIN };
-        let extra = if self.sheet { 0.0 } else { ((page_width - 2.0 * controls::XL - calm::PAGE_MOST) / 2.0).max(0.0).floor() };
         let body = div()
             .id("settings-body")
             .track_scroll(&self.scroll)
@@ -6116,13 +6117,13 @@ impl Render for SettingsView {
             .children(scope)
             .child(named(widgets::scrolling(body, &self.scroll).child(head_edge::head_edge(self.scroll.clone(), &theme, true)), || "settings-body".to_string()))
             // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
-            .children(if self.page == Page::Schedules && !searching { self.schedule_foot(cx) } else { None })
+            .children(if self.page == Page::Schedules && !searching { self.schedule_foot(extra, cx) } else { None })
             .when_some(self.problem.clone(), |column, problem| {
                 // What went wrong takes the red of a refused field, as a strip at the foot of the page.
                 column.child(
                     div()
                         .flex_none()
-                        .mx(px(controls::XL))
+                        .mx(px(controls::XL + extra))
                         .mb(px(controls::MD))
                         .px(px(controls::MD))
                         .py(px(controls::SM))

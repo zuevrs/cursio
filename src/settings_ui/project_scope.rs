@@ -250,8 +250,9 @@ impl SettingsView {
         Some(div().flex_none().flex().items_center().gap(px(controls::SM)).child(widgets::dot(theme.text_faint, 6.0)).child(link).into_any_element())
     }
 
-    /// The choice at the top of a page with a row that may differ: `All projects` and `This project: NAME`, one stop of the Tab key.
-    pub(super) fn scope_strip(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The choice at the top of a page with a row that may differ: `All projects` and `This project: NAME`, one stop of the Tab key. It stands outside the scroller, so it takes the side room of a
+    /// window wider than the column (`extra`, `calm::side_room`) as the rows do, and its first stop is under the left edge of their card.
+    pub(super) fn scope_strip(&self, extra: f32, cx: &mut Context<Self>) -> AnyElement {
         let Some(front) = &self.front else { return div().into_any_element() };
         let labels = [SharedString::from(tr!("All projects")), SharedString::from(this_label(&front.name))];
         let chosen = usize::from(self.scope == Scope::This);
@@ -280,7 +281,7 @@ impl SettingsView {
             bar,
             cx,
         );
-        div().flex_none().px(px(controls::XL)).pb(px(controls::SM)).flex().items_center().child(div().flex_none().child(stop)).into_any_element()
+        div().flex_none().px(px(controls::XL + extra)).pb(px(controls::SM)).flex().items_center().child(div().flex_none().child(stop)).into_any_element()
     }
 
     /// What `describe` says of the choice, for scripts and tests: a line only where `This project` is on show, with the project's name and

@@ -257,6 +257,13 @@ pub(super) const PAGE_MOST: f32 = 680.0;
 /// How many lines the head of a page gives the sentence under its title: one.
 pub(super) const PURPOSE_LINES: u32 = 1;
 
+/// The room that a window wider than the column of a page (`PAGE_MOST`) leaves at EACH side of it, in whole points, for a page `page_width` points across: none on the sheet of Customize (it has its
+/// own card) and none where the page is no wider than the column and its two margins. The scrolling body takes it as padding, and so does every strip that stands outside the scroller (the head, the
+/// choice of project, the foot of a form, what went wrong), so that they all stand in the one column of the rows and are never left at the edge of a window that is wider than it.
+pub(super) fn side_room(page_width: f32, sheet: bool) -> f32 {
+    if sheet { 0.0 } else { ((page_width - 2.0 * controls::XL - PAGE_MOST) / 2.0).max(0.0).floor() }
+}
+
 /// How much shorter a row is where the density asked for is the compact one: half of what a settings row loses there.
 fn density_cut() -> f32 {
     let comfortable = 52.0;

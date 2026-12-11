@@ -36,6 +36,7 @@ mod pane_room;
 mod head_edge;
 mod page_chips;
 mod offline_reason;
+mod side_room;
 mod lens_rows;
 mod scrollbar;
 mod selection_picks;

@@ -579,8 +579,8 @@ impl SettingsView {
 
     /// The foot of the form: Save and Cancel. It is under the page and not in it, so it stays where it is however far the form is scrolled, and with More
     /// options open or the window at 410 points it is still the last thing a person sees. What was wrong is under its field, never beside these. Nothing while
-    /// the form is shut.
-    pub(in crate::settings_ui) fn schedule_foot(&self, cx: &mut Context<Self>) -> Option<Div> {
+    /// the form is shut. It stands outside the scroller, so it takes the side room that the rows have in a window wider than the column (`extra`, `calm::side_room`).
+    pub(in crate::settings_ui) fn schedule_foot(&self, extra: f32, cx: &mut Context<Self>) -> Option<Div> {
         let form = &self.schedules.form;
         if !form.open {
             return None;
@@ -598,8 +598,9 @@ impl SettingsView {
                         .flex()
                         .items_center()
                         .gap(px(8.0))
-                        // The edge of the form's own text and boxes (the page's side room and the room of a card's inside), so that Save stands under the boxes it saves.
-                        .px(px(controls::XL + controls::MD))
+                        // The edge of the form's own text and boxes (the page's side room, the room that a window wider than the column leaves, and the room of a card's inside), so that Save stands
+                        // under the boxes it saves.
+                        .px(px(controls::XL + controls::MD + extra))
                         .py(px(controls::MD))
                         .child(named(
                             widgets::button("schedule-form-save", tr!("Save automation"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
