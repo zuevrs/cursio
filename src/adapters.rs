@@ -191,6 +191,17 @@ pub(crate) const COUNT_FROM: u32 = 3;
 /// The size of an install is told from this one on: a first megabyte is no news, and a line that said `0.3 MB` would only move.
 const SHOW_SIZE_FROM: u64 = 1 << 20;
 
+/// From this second on a first install says that it is STILL going, and its time keeps its seconds. A fetch that does not end reads the same as a long one, and npm tries for a quarter of an
+/// hour (`INSTALL_MOST`) before it gives up on a network that does not answer, so a count that sat on `1m` for sixty seconds told a person nothing: the word and the moving seconds say that
+/// the wait is long and alive, and a size that does not move beside them says that it is not coming. The card of a first fetch (`chat_ui::start_card::how_far`) reads the same number.
+pub(crate) const STILL_FROM: u32 = 60;
+
+/// The time that a first install has gone on, as its line and its card tell it: the ladder of `elapsed::span` (`41s`) up to `STILL_FROM`, then the minutes with their seconds (`1m 14s`, the
+/// way a turn's time is told, `elapsed::took_secs`) for as long as they fit, so that the count moves every second of a long wait and not once a minute.
+pub(crate) fn install_time(secs: u32) -> String {
+    if secs < STILL_FROM { crate::elapsed::span(secs) } else { crate::elapsed::took_secs(secs) }
+}
+
 /// The line that says an agent's adapter is being put on this computer for the first time, with the time that has gone by once it is worth
 /// telling, in the ladder of `elapsed`, and how much of the package has come by then (`preparing_line_sized`; the size is the install's own folder, `fetched_for`).
 /// One place for the words, so that the Thread's start line, the card of a switch and the command line say the same.
@@ -201,15 +212,17 @@ pub fn preparing_line(who: &str, secs: u32) -> String {
 
 /// `preparing_line` with the size of what the install has written so far (`Getting Codex ready (first time only)... 41s, 220 MB`): a person who waits a minute
 /// or two for a first install can see that the line is alive, and how far it has come. No size is told below `SHOW_SIZE_FROM`, or before the count of seconds begins.
+/// From `STILL_FROM` the line says `Still getting ...` and goes on with the seconds (`install_time`).
 pub fn preparing_line_sized(who: &str, secs: u32, bytes: Option<u64>) -> String {
     let who = if who.is_empty() { "the agent" } else { who };
     if secs < COUNT_FROM {
         return format!("Getting {who} ready (first time only)\u{2026}");
     }
-    let span = crate::elapsed::span(secs);
+    let span = install_time(secs);
+    let lead = if secs >= STILL_FROM { "Still getting" } else { "Getting" };
     match bytes.filter(|bytes| *bytes >= SHOW_SIZE_FROM) {
-        Some(bytes) => format!("Getting {who} ready (first time only)\u{2026} {span}, {}", crate::transfer::megabytes(bytes)),
-        None => format!("Getting {who} ready (first time only)\u{2026} {span}"),
+        Some(bytes) => format!("{lead} {who} ready (first time only)\u{2026} {span}, {}", crate::transfer::megabytes(bytes)),
+        None => format!("{lead} {who} ready (first time only)\u{2026} {span}"),
     }
 }
 
@@ -2025,3 +2038,7 @@ mod prune_tests;
 #[cfg(test)]
 #[path = "adapters_launcher_path_tests.rs"]
 mod launcher_path_tests;
+
+#[cfg(test)]
+#[path = "adapters_still_tests.rs"]
+mod still_tests;

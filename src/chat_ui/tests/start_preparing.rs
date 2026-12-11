@@ -10,6 +10,9 @@ fn the_first_install_says_so_and_counts_only_when_it_takes_a_while() {
     assert_eq!(starting_words_for("Claude Code", Some(2)), "Getting Claude Code ready (first time only)\u{2026}");
     assert_eq!(starting_words_for("Claude Code", Some(3)), "Getting Claude Code ready (first time only)\u{2026} 3s");
     assert_eq!(starting_words_for("", Some(12)), "Getting the agent ready (first time only)\u{2026} 12s");
-    assert_eq!(starting_words_for("pi", Some(75)), "Getting pi ready (first time only)\u{2026} 1m", "the time is told in the ladder of `elapsed`: a minute and a quarter is `1m`");
+    // Mended to the new fact (b5911): from the first minute the line says that it is still going and keeps its seconds, so a wait of a quarter of an hour is not a count that stands on `1m`
+    // for sixty seconds; the word pin of this line at 75 s is gone, and what is pinned is the time that its end tells (`adapters::install_time`, which `adapters_still_tests` holds).
+    let long = starting_words_for("pi", Some(75));
+    assert!(long.ends_with(&crate::elapsed::took_secs(75)) && long.contains("pi"), "a minute and a quarter is told with its seconds: {long}");
     assert_eq!(starting_words_for("", None), "Starting the agent\u{2026}");
 }

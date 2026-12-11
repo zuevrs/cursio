@@ -47,10 +47,13 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     ("air", "unknown: a page"),
     // Mended to the new fact (2026-12-04, its screen's `/help` and its table of what the gateway has, read against 0.23.2): the card lists the 27 names that the gateway refuses (28 until `/stop`, which the gateway runs, left the list), so the cell is no longer empty. What is still
     // unknown is the 25 names of its screen that the table does not name (`NOT_TRIED`): they stay off the list until one of them is tried by hand.
-    ("screen_only", "unknown: a real Hermes (the 25 names of its screen that its table of what the gateway has does not name: several write files or open a page, so none was tried)"),
+    // Mended to the new fact (Hermes Agent 1.0.0, read in its registry and its own table of what each client does with each command, nothing run): it has none of the 25 names (it folded them into `/backup`,
+    // `/billing`, `/reload` and `/pet`) and its table names every command that it has, so the names are the unknown of 0.23.2 only, the oldest version that the card covers.
+    ("screen_only", "unknown: a real Hermes 0.23.2 (the 25 names of its screen that its table of what the gateway has does not name: several write files or open a page, so none was tried; 1.0.0 has none of them)"),
 ];
 
-/// The names of Hermes Agent's own screen that its table of what the gateway has does not name, as the screen spells them. None is on the card's list of screen commands yet.
+/// The names of Hermes Agent 0.23.2's own screen that its table of what the gateway has does not name, as the screen spells them. None is on the card's list of screen commands yet, and none of them is
+/// a command of 1.0.0 (its registry has no name of the 25: `rg` of the registry's names and aliases, read on 2026-12-11).
 const NOT_TRIED: [&str; 25] = [
     "snapshot", "snap", "egress", "sessions", "heartbeat", "hb", "proactive", "subgoal", "export", "import", "codex-runtime", "codex_runtime", "battery", "focus", "indicator", "subscription", "upgrade", "topup",
     "gateway", "hatch", "generate-pet", "reload-mcp", "reload_mcp", "reload-skills", "reload_skills",

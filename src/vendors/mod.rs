@@ -23,6 +23,7 @@ pub mod rules_file;
 pub mod gemini;
 pub mod grok;
 pub mod hermes;
+mod hermes_tail;
 pub mod devin;
 pub mod omp;
 pub mod opencode;
@@ -2068,8 +2069,9 @@ pub trait VendorAskedStore: Send + Sync {
         true
     }
 
-    /// Whether this card can read the last things said in a session from the agent's own record on THIS computer (OpenCode: its database, through the `sqlite3` program, which a Mac has and Windows has not, and only where OpenCode has made one):
-    /// what `sessions::tail::has_preview` asks. The other agents say what they have only when asked, and keep nothing that Cursio reads, so for them the Thread shows what it showed before.
+    /// Whether this card can read the last things said in a session from the agent's own record on THIS computer (OpenCode and Hermes Agent: their databases, through the `sqlite3` program, which a Mac has and Windows has not, and only where
+    /// the agent has made one; Gemini CLI: its chat files; dsh: its log): what `sessions::tail::has_preview` asks. The other agents say what they have only when asked, and keep nothing that Cursio reads, so for them the Thread shows
+    /// what it showed before.
     fn reads_tail(&self) -> bool {
         false
     }

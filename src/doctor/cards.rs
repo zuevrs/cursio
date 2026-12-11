@@ -139,7 +139,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `says_signed_out` reads dsh's own sentence for a first message from a home that has no key (`no API key for provider route`) as a sign-in that was never made, since its error is the JSON-RPC internal
     // error with no field that names a cause.
     // Mended to the new fact: `stop_leaves_helpers` and `stop_leaves_helpers_note` say that a Stop of dsh over ACP ends the turn and leaves its helper at work (SEEN on a real run), and the words that the Thread says under such a Stop.
-    (VendorId::Dsh, &["local_history", "says_signed_out", "stop_leaves_helpers", "stop_leaves_helpers_note", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another", "prompt_in_turn_flag", "sdk_route", "starts_own_turns", "helper_asks", "reword_call", "result_without_marks", "helper_frame", "holds_helpers_by_turn"]),
+    // Mended to the new fact (b5936): `replays_local_history` says that the Thread tells a session that dsh only resumes from dsh's own log, so the preview that was read from that log stands until the replay takes its place.
+    (VendorId::Dsh, &["local_history", "says_signed_out", "stop_leaves_helpers", "stop_leaves_helpers_note", "stop_leaves_commands", "stop_left_jobs", "jobs_kept", "stop_ends_commands", "is_spelling_of_another", "prompt_in_turn_flag", "sdk_route", "starts_own_turns", "helper_asks", "reword_call", "result_without_marks", "helper_frame", "holds_helpers_by_turn", "replays_local_history"]),
     // Hermes Agent has one: the answer of its read tool is a header and then the lines of the file in a fence, each numbered (`1|one`), which the row of the call leaves out (b4737). No other recorded turn of it differs from the default words.
     // Mended to the new fact: `start_means_setup` reads the refusal that a Hermes with no provider makes of a new session (`Internal error`, `storage_unavailable`, beside its one way, the terminal setup) as a want of sign-in.
     // Mended to the new fact (b5380): the server that a client sent is called `editor_NAME_HASH` by Hermes Agent, and the card says the call of its tool with the name that was sent (`reword_call`).
@@ -471,7 +472,7 @@ fn runs(rows: &[crate::chat::PreviewRow]) -> (usize, usize) {
 }
 
 /// What the preview of a session holds, in counts: the rows that the window would show at once, by who said them, and the runs of them. `reader`
-/// is false for an agent whose record Cursio does not read (Cursor Agent, Grok and dsh have no preview; OpenCode has none where it has made no database or the computer has no `sqlite3`
+/// is false for an agent whose record Cursio does not read (Cursor Agent and Grok have no preview; OpenCode has none where it has made no database or the computer has no `sqlite3`
 /// (its card reads its database), and Gemini CLI none where the computer has no folder of its chats), and then there are no rows.
 pub fn preview_counts(product: Product, rows: &[crate::chat::PreviewRow]) -> Value {
     let user = rows.iter().filter(|row| row.user).count();

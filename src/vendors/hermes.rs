@@ -147,7 +147,7 @@ const MODE_LOOK: super::mode_look::ModeLook = {
 /// What the card, the catalogue and every list call it: said once here, so that the catalogue's row (`catalogue::META`) takes the same word and not a second spelling of it.
 pub const NAME: &str = "Hermes Agent";
 
-/// How Hermes Agent lists its sessions: Cursio reads no file of Hermes' (its sessions are rows of `state.db`, and no reader of that database is built), and Hermes says what it has when it is asked
+/// How Hermes Agent lists its sessions: Cursio reads no file of Hermes' for the list (its sessions are rows of `state.db`; only the last exchanges of one are read from it, for the preview: `hermes_tail`), and Hermes says what it has when it is asked
 /// (ACP `session/list`: its `initialize` has it in `sessionCapabilities`, and a real call answered `{sessions: []}` for a fresh folder), whose answer `asked` keeps. That answer leaves out the sessions that
 /// its own screen began (SEEN 2026-11-21), so `asked::refresh` adds the rows of the table of `hermes sessions list --source cli` to it (`hermes_sessions.rs`).
 pub struct HermesAsked;
@@ -161,6 +161,15 @@ impl super::VendorAskedStore for HermesAsked {
 
     fn has_content(&self, dir: &std::path::Path, who: &str, cwd: &std::path::Path, id: &str) -> bool {
         crate::asked::has_content(dir, who, cwd, id)
+    }
+
+    /// Hermes keeps no session file; its messages are rows of its database, which `sqlite3` reads (`hermes_tail`), where the computer has the program and Hermes has made the database.
+    fn reads_tail(&self) -> bool {
+        super::hermes_tail::can_read()
+    }
+
+    fn tail(&self, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        super::hermes_tail::rows(id, exchanges)
     }
 }
 
@@ -883,9 +892,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // message chunk and no update of any option), and its table runs `/approvals` as a setting of the session; from then on Hermes asks about nothing, while what a Thread can show of its approvals
     // (the option `edit_approval_policy`, which speaks of edits) stays as it was and nothing tells the Thread that it happened. The one line typed here would take away what the person chose, with
     // nothing to say so, so it is said where it is: on the screen, where Hermes shows its state.
+    // Hermes Agent 1.0.0 (READ in its own generated table of what each client does with each of its 91 commands, `gateway-command-parity`, and in its registry; nothing was run) has none of those 25 names: it
+    // folded them into `/backup snapshot|export|import`, `/billing topup|upgrade`, `/reload mcp|skills` and `/pet hatch`. Of its four new commands `/backup` is client-local and refused over ACP, so it is the last
+    // name below; `/mcp` is refused the same way and is answered by the window first (the common list), so the card does not list it; `/billing` is run by the gateway, and `/mute` is messaging-only and on no screen.
     screen_only: &[
         "redraw", "history", "save", "prompt", "compose", "rewind", "handoff", "worktree", "rollback", "agents", "journey", "learning", "memory-graph", "statusbar", "sb", "timestamps", "ts", "yolo",
-        "approvals", "skin", "wake", "palette", "copy", "paste", "image", "pet", "browser", "quit", "exit",
+        "approvals", "skin", "wake", "palette", "copy", "paste", "image", "pet", "browser", "quit", "exit", "backup",
     ],
     // Its way to sign in is a terminal way of its own (`hermes acp --setup`), which a Thread already runs at the pane's terminal: nothing here changes.
     sign_in_route: super::SignInRoute::InThread,

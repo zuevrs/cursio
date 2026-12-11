@@ -65,14 +65,25 @@ fn with_units(text: &str) -> String {
 }
 
 /// How far the fetch has come, in one quiet line: the time that has gone by and what has arrived, from the first moment that is worth telling. Digits of one width, so that the
-/// line changes where it stands and moves nothing beside it.
+/// line changes where it stands and moves nothing beside it. From the first minute (`adapters::STILL_FROM`) the line says that the download is still going and keeps the seconds of
+/// its time (`adapters::install_time`): npm goes on for a quarter of an hour behind this card when the network does not answer, and a line that only said `Downloading` and `1m` stood
+/// still for a minute at a time.
 pub(super) fn how_far(fetch: &Fetch) -> String {
     let Some(secs) = fetch.secs.filter(|secs| *secs >= crate::adapters::COUNT_FROM) else {
         return tr!("Downloading\u{2026}").to_string();
     };
-    let span = crate::elapsed::span(secs);
+    let span = crate::adapters::install_time(secs);
+    let still = secs >= crate::adapters::STILL_FROM;
     match fetch.bytes.filter(|bytes| *bytes >= (1 << 20) && fetch.mb > 0) {
-        Some(bytes) => tr_f!("Downloading\u{2026} {span}, {done} of about {size}", span = span, done = crate::transfer::megabytes(bytes), size = size_of(fetch.mb)),
+        Some(bytes) => {
+            let (done, size) = (crate::transfer::megabytes(bytes), size_of(fetch.mb));
+            if still {
+                tr_f!("Still downloading\u{2026} {span}, {done} of about {size}", span = span, done = done, size = size)
+            } else {
+                tr_f!("Downloading\u{2026} {span}, {done} of about {size}", span = span, done = done, size = size)
+            }
+        }
+        None if still => tr_f!("Still downloading\u{2026} {span}", span = span),
         None => tr_f!("Downloading\u{2026} {span}", span = span),
     }
 }
@@ -243,6 +254,28 @@ mod tests {
         assert!((half - 98.0 / 197.0).abs() < 0.01, "{half}");
         // npm writes more than it downloads: what is on the disk may pass the size that was said, and the line stops short of the end, which is the end of the wait.
         assert_eq!(share(&fetch(false, Some(30), Some(40 << 20))), Some(0.97));
+    }
+
+    #[test]
+    fn the_count_changes_its_head_once_at_the_first_minute_and_goes_on_with_the_seconds() {
+        // npm gives a network that does not answer a quarter of an hour: from the first minute the line says that the download is still going, and its seconds go on (b5911). The head (what comes
+        // before the ellipsis) is told from the rest, and no word of it is pinned.
+        let head = |line: &str| line.split('\u{2026}').next().unwrap_or("").to_string();
+        let stalled = crate::adapters::STILL_FROM;
+        for bytes in [None, Some(8u64 << 20)] {
+            let at = |secs: u32| how_far(&fetch(true, Some(secs), bytes));
+            assert_eq!(head(&at(3)), head(&at(stalled - 1)), "the head is one head up to the minute");
+            assert_eq!(head(&at(stalled)), head(&at(125)), "and from the minute on it is another one that stays");
+            assert_eq!(head(&at(stalled)), head(&at(900)));
+            assert_ne!(head(&at(stalled - 1)), head(&at(stalled)), "the minute changes it");
+            assert_ne!(at(61), at(62), "the seconds go on after the minute");
+            assert!(at(75).contains(&crate::adapters::install_time(75)), "{}", at(75));
+        }
+        // What has come stays beside the time, as before the minute.
+        let late = how_far(&fetch(true, Some(125), Some(8 << 20)));
+        assert!(late.contains(&crate::transfer::megabytes(8 << 20)) && late.contains(&size_of(197)), "{late}");
+        // The words of the first seconds are the words of a Thread that has been told nothing yet.
+        assert_eq!(head(&how_far(&fetch(true, None, None))), head(&how_far(&fetch(true, Some(3), None))));
     }
 
     #[test]

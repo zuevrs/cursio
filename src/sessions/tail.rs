@@ -1,10 +1,10 @@
 //! The last things that were said in a session, read from the agent's own file the moment a Thread is asked to go back to it
 //! (build89, `s2`), so that the Thread can show them at once while the agent is still starting and has not yet told the rest.
 //!
-//! Seven agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), OpenCode, which
-//! keeps no file, has its database read through `sqlite3` by its card (`opencode_tail`, where that program is), Gemini CLI has its chat file of
-//! the folder read by its card (`gemini_sessions::tail_in`), and dsh has its log read by its card as the replay of the session reads it
-//! (`acp::dsh_history::tail_rows`). For the others (Cursor Agent says what it has when asked; Grok, Droid, Devin, Antigravity and Hermes keep a record
+//! Eight agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), OpenCode, which
+//! keeps no file, has its database read through `sqlite3` by its card (`opencode_tail`, where that program is) and Hermes Agent the same (`vendors::hermes_tail`),
+//! Gemini CLI has its chat file of the folder read by its card (`gemini_sessions::tail_in`), and dsh has its log read by its card as the replay of the
+//! session reads it (`acp::dsh_history::tail_rows`). For the others (Cursor Agent says what it has when asked; Grok, Droid, Devin and Antigravity keep a record
 //! whose shape Cursio does not read for this, or one that only the program opens) there is nothing to read, and the Thread shows what it showed before.
 //! What is read from a file is the END of it, whatever its length (`TAIL_BYTES`), and only the words of the person and of the agent: no tool call
 //! and no output of one, no picture, no thought. The last line of a file that an agent is still writing, or that it was killed in the middle of
@@ -40,8 +40,8 @@ const MOST_ROW: usize = 6_000;
 /// and tells nobody, so the preview is told as one event that is far under it. The oldest rows go first.
 const MOST_TEXT: usize = 24 * 1024;
 
-/// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (OpenCode's database, on a computer that has it and a `sqlite3`, and
-/// Gemini CLI's chat files, on a computer that has the folder they are kept in, and dsh's log).
+/// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (the databases of OpenCode and Hermes Agent, on a computer that has
+/// one and a `sqlite3`, and Gemini CLI's chat files, on a computer that has the folder they are kept in, and dsh's log).
 pub fn has_preview(product: Product) -> bool {
     matches!(product, Product::Claude | Product::Codex | Product::Omp | Product::Pi) || card_reads(product)
 }

@@ -59,15 +59,17 @@ fn compact_is_droids_screen_and_no_words_for_its_model_unless_it_says_it_has_the
 }
 
 /// Hermes Agent 0.23.2's screen: the 27 names that its table of what the gateway has marks as refused or unavailable over its protocol and that the card lists (`stop`, the 28th, is not one of
-/// them: see `stop_typed_in_a_thread_of_hermes_reaches_its_gateway_in_every_form`), and the two that it runs and that turn its approvals off (`yolo`, `approvals`), in the order of its own `/help`.
+/// them: see `stop_typed_in_a_thread_of_hermes_reaches_its_gateway_in_every_form`), and the two that it runs and that turn its approvals off (`yolo`, `approvals`), in the order of its own `/help`;
+/// then `backup`, the one name that Hermes Agent 1.0.0 added to its screen and refuses over its protocol (read in its own table of what each client does with each command, not run).
 const HERMES_SCREEN: &[&str] = &[
     "redraw", "history", "save", "prompt", "compose", "rewind", "handoff", "worktree", "rollback", "agents", "journey", "learning", "memory-graph", "statusbar", "sb", "timestamps", "ts", "yolo",
-    "approvals", "skin", "wake", "palette", "copy", "paste", "image", "pet", "browser", "quit", "exit",
+    "approvals", "skin", "wake", "palette", "copy", "paste", "image", "pet", "browser", "quit", "exit", "backup",
 ];
 
-/// Names of that `/help` that the window answers before the card's list is read (its own commands and the common list). The card lists none of them.
+/// Names of that `/help` that the window answers before the card's list is read (its own commands and the common list). The card lists none of them. `mcp` is 1.0.0's: its own screen has the command
+/// and refuses it over its protocol like `backup`, and the common list holds the name, so the window says where the terminal is and no word of it reaches the model.
 const HERMES_WINDOW: &[&str] =
-    &["new", "clear", "undo", "fork", "branch", "resume", "plan", "bg", "tasks", "btw", "config", "model", "status", "login", "update", "reload", "voice", "plugins", "diff"];
+    &["new", "clear", "undo", "fork", "branch", "resume", "plan", "bg", "tasks", "btw", "config", "model", "status", "login", "update", "reload", "voice", "plugins", "diff", "mcp"];
 
 /// What Hermes says it has over its protocol.
 const HERMES_ADVERTISED: &[&str] = &["help", "model", "tools", "context", "reset", "compress", "steer", "queue", "usage", "status", "version", "title", "undo", "retry"];
@@ -76,7 +78,8 @@ const HERMES_ADVERTISED: &[&str] = &["help", "model", "tools", "context", "reset
 fn every_command_of_hermes_screen_that_its_gateway_refuses_is_said_where_it_is_and_none_goes_to_the_gateway() {
     walk_the_page(VendorId::Hermes, HERMES_SCREEN, HERMES_WINDOW);
     // Mended to the new fact: 29, as `stop` is not listed any more. It was 30, the 28 that its table refuses and the two that turn its approvals off.
-    assert_eq!(HERMES_SCREEN.len(), 29, "the 27 that its table refuses and that the card lists, and the two that turn its approvals off");
+    // Mended to the new fact again (Hermes Agent 1.0.0 has `/backup`, which its table refuses over its protocol): 30.
+    assert_eq!(HERMES_SCREEN.len(), 30, "the 27 that its table refuses and that the card lists, the two that turn its approvals off, and 1.0.0's `backup`");
 }
 
 #[test]

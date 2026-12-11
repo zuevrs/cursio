@@ -161,12 +161,17 @@ pub(super) fn found_in_devin(answer: &[u8], since: u64) -> Found {
     Found { model: model_word(&row, "model").map(Pick::Is), mode: mode_word(&row, "agent_mode", own).map(Pick::Is), ..Found::default() }
 }
 
+/// Hermes Agent's database, where the agent keeps it on this computer (`state.db` in its folder): none where the file is not there.
+pub(super) fn hermes_db() -> Option<PathBuf> {
+    folder_of(Product::Hermes).map(|folder| folder.join("state.db")).filter(|db| db.is_file())
+}
+
 /// Hermes Agent: what its database says of the session's row, when the row was active at or after `since`.
 pub(super) fn hermes(look: &Look, since: u64) -> Found {
     if !is_safe_id(look.session) {
         return Found::default();
     }
-    let Some(db) = folder_of(Product::Hermes).map(|folder| folder.join("state.db")).filter(|db| db.is_file()) else { return Found::default() };
+    let Some(db) = hermes_db() else { return Found::default() };
     let query = format!("select model, billing_provider as provider, last_activity_at as at from sessions where id = '{}' limit 1", look.session);
     sqlite_json(&db, &query, ANSWER_WITHIN).map_or_else(Found::default, |answer| found_in_hermes(&answer, since))
 }
