@@ -93,8 +93,20 @@ impl Engine {
         }
     }
 
+    /// The number of the request that an answer is for. An agent that echoes the id as text (`"2"` where `2` was sent) is read as if it had sent the number, for a request that
+    /// was given a number is the one that the answer is for; and only a text that is a number as it is written, and one that this program sent (`next_id`): `"02"`, `"+2"`, `"x"` and
+    /// a number that was never sent are no id of ours, and an answer under one is left as it always was.
+    fn answered_id(&self, id: &Value) -> Option<u64> {
+        if let Some(number) = id.as_u64() {
+            return Some(number);
+        }
+        let text = id.as_str()?;
+        let number: u64 = text.parse().ok()?;
+        (number.to_string() == text && (1..=self.ids).contains(&number)).then_some(number)
+    }
+
     fn answered(&mut self, id: &Value, result: Result<Value, Failure>, out: &mut Vec<Out>) {
-        let Some(id) = id.as_u64() else {
+        let Some(id) = self.answered_id(id) else {
             if id.is_null()
                 && let Err(failure) = result
             {

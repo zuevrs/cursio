@@ -1384,3 +1384,5 @@ mod starting_line;
 mod pi_door;
 // A Hermes Agent that is up with no provider answers its first message with its own line about it and then fails the prompt with words that name nothing: the Thread reads a sign-in, with the line behind it.
 mod hermes_signed_out;
+// An agent that echoes the id of a request as text answers it all the same: the request of that number is the one that the answer is for.
+mod text_id;
