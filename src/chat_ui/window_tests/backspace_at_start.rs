@@ -126,13 +126,13 @@ fn the_list_of_chips_taken_off_never_grows_past_what_a_row_can_hold(cx: &mut Tes
     let (_guard, _handle, view, dir) = with_two_files(cx, "chip-undo-bound", "");
     cx.update(|cx| {
         view.update(cx, |view, cx| {
-            for _ in 0..crate::text_find::MOST_FILES + 5 {
+            for _ in 0..crate::chat_ui::MOST_FILES + 5 {
                 view.detach(view.files.len() - 1, cx);
                 view.attach(&[dir.join("src/lib.rs")], cx);
             }
         })
     });
-    assert_eq!(cx.update(|cx| view.read(cx).detached.len()), crate::text_find::MOST_FILES);
+    assert_eq!(cx.update(|cx| view.read(cx).detached.len()), crate::chat_ui::MOST_FILES);
 }
 
 #[gpui_kit::test]
