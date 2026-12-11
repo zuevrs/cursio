@@ -6533,6 +6533,7 @@ More ways to implement	Другие способы реализации
 Copy plan	Копировать план
 Implement here	Реализовать здесь
 Implement in a new Thread	Реализовать в новом Треде
+Implement, {rest}	Реализовать, {rest}
 # src/chat_ui/ask_card/record.rs
 Question {n}	Вопрос {n}
 {n} question	{n} вопрос	{n} вопроса	{n} вопросов

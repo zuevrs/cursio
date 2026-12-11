@@ -11,6 +11,7 @@ use super::*;
 use crate::chat_ui::plan_door;
 use gpui_kit::component::button::Button;
 use crate::design::{Form, Shaped};
+use crate::graphemes;
 
 /// How wide the arrow beside `Implement` is, in points: a square of the buttons' height, so that it reads as a part of the button and not as a button of its own.
 const ARROW_W: f32 = 28.0;
@@ -171,6 +172,35 @@ pub(crate) fn dress(spec: &mut Spec, ask: &Ask, at: usize) {
             reject.label = tr!("Keep planning").to_string();
         }
     }
+}
+
+/// How much of what the agent says it does besides is kept on the button, in letters: the rest is in the tip.
+const MOST_BESIDES: usize = 30;
+
+/// What the quiet button of the card of a plan says where the agent's own second way to approve it is a yes with something done besides (`Yes, and auto-accept edits`): the
+/// card's `Implement`, and after it what the agent says it does besides (`Implement, auto-accept edits`), with the whole of the agent's offer for the tip. The button is no
+/// `Always allow`: it sends the offer it sent, but a plan is approved once, and a person who reads `Always allow` there reads a promise about every later call. None where the
+/// offer is not a yes with words after it (`Always allow`, `Allow for this session`): the button then says what a quiet button says anywhere else.
+pub(super) fn implement_words(always: &Always) -> Option<always_words::Words> {
+    // Only the agent's own offer has words to be read: the window's own is a sentence of ours.
+    always.offer?;
+    let (yes, rest) = always.scope.trim().split_once(char::is_whitespace)?;
+    if !yes.trim_end_matches([',', ':', ';', '.', '!']).eq_ignore_ascii_case("yes") {
+        return None;
+    }
+    // `Yes, and auto-accept edits`: the `and` joins the yes to what is done and is not what is done.
+    let mut words = rest.split_whitespace().peekable();
+    if words.peek().is_some_and(|word| word.trim_end_matches(',').eq_ignore_ascii_case("and")) {
+        words.next();
+    }
+    let rest = words.collect::<Vec<_>>().join(" ");
+    let rest = rest.trim_end_matches(['.', '!']);
+    if rest.is_empty() {
+        return None;
+    }
+    let kept = graphemes::head(rest, MOST_BESIDES);
+    let rest = if kept.len() == rest.len() { rest.to_string() } else { format!("{kept}\u{2026}") };
+    Some(always_words::Words { label: tr_f!("Implement, {rest}", rest = rest), tip: always.scope.clone() })
 }
 
 /// `Implement` and the arrow beside it, as one thing at the right of the foot: the button is the one that was given, ringed as the keyboard has it.

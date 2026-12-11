@@ -1179,6 +1179,16 @@ fn ring_width(theme: Theme) -> gpui_kit::Pixels {
     controls::focus_ring(&theme).first().map_or(px(0.0), |ring| ring.spread_radius)
 }
 
+/// The label and the tip of the quiet button of a permission, in a card whose inside is `across` points wide, beside the buttons whose labels are `others`. The card of a plan has no
+/// `Always allow`: its second yes says what the agent says it does besides (`plan_ready::implement_words`). Any other card has what `always_words` makes of it.
+fn quiet_words(spec: &Spec, always: &Always, others: &[&str], across: Option<f32>) -> always_words::Words {
+    match spec.plan_at.and_then(|_| plan_ready::implement_words(always)) {
+        Some(words) => words,
+        None if spec.runs => always_words::words_as(true, always, others, across),
+        None => always_words::words(always, others, across),
+    }
+}
+
 /// The buttons of a permission as one block that is never wider than the card. The rule: `Reject` and `Allow once` stay together at the
 /// right, and `Always allow` stands at their left while the three have room in one line; when the card has not the room for the three
 /// (a pane of 360 points is a card of about 276, and the three want about 270 of its inside) `Always allow`, the one that matters least,
@@ -2038,9 +2048,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             // (`key_hints`) come after the words and never take their room: where the line has no room left for the caps beside the words that were chosen, the buttons say
             // none (a hint is not worth a second line of buttons).
             let others: Vec<&str> = reject.iter().map(|verb| verb.label.as_str()).chain(std::iter::once(allow.label.as_str())).collect();
-            let said = always.as_ref().map(|always| {
-                if spec.runs { always_words::words_as(true, always, &others, look.across) } else { always_words::words(always, &others, look.across) }
-            });
+            let said = always.as_ref().map(|always| quiet_words(spec, always, &others, look.across));
             let caps = key_hints::fit(said.as_ref().map(|said| said.label.as_str()), &others, look.across);
             let says = |act: Act| if caps { key_hints::key_of(act, spec, draft, keyed).map(|key| (key, id)) } else { None };
             let mut buttons = Vec::new();
