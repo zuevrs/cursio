@@ -105,7 +105,7 @@ const NOTE_END: &str = "End of Cursio's note. The user's own first message follo
 
 /// What an agent that is not told in its system prompt is told with its first message: the briefing of its Thread, when the Thread tells (`client_prompt`), and the person's instructions, when there
 /// are any, each under a line that says whose it is and in a block of its own before the person's words, and then the line that ends the note. Nothing when there is neither.
-pub(super) fn first_turn_note_with(briefing: Option<&str>, custom: &str) -> String {
+pub(crate) fn first_turn_note_with(briefing: Option<&str>, custom: &str) -> String {
     let mut parts = Vec::new();
     if let Some(text) = briefing.filter(|text| !text.is_empty()) {
         parts.push(format!("{BRIEFING_HEAD}\n{text}"));

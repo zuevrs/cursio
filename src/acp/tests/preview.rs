@@ -133,7 +133,8 @@ fn the_program_gives_a_preview_only_to_a_thread_that_goes_back_to_a_session_of_a
     // is an empty folder here, so that a person's own is never looked at.
     let empty = crate::testkit::scratch::Scratch::new("acp-preview-no-opencode");
     let _home = crate::procinfo::pin_home_in_test(empty.path().to_path_buf());
-    // Mended to the new fact: dsh left this list, its card reads its log (`dsh_tail_tests.rs`).
+    // Mended to the new fact: dsh left this list, its card reads its log (`dsh_tail_tests.rs`). Grok, Droid, Devin and Antigravity have readers of their own now (`grok_tail_tests.rs` and its three), and the
+    // list keeps `grok` for the home that is empty here: where the program has made no folder of sessions its card reads nothing, which is all that this line pins.
     for command in ["cursor-agent", "opencode", "gemini", "grok"] {
         assert!(!go(&Options { command: vec![command.into(), "acp".into()], resume: Some("s-1".into()), ..chatty() }), "{command}");
     }

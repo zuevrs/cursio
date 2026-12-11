@@ -651,7 +651,8 @@ const SHEET: SettingsSheet = SettingsSheet {
     project_servers: &[".agents/mcp_config.json", ".agent/mcp_config.json", "_agents/mcp_config.json", "_agent/mcp_config.json"],
 };
 
-/// How Antigravity lists its sessions: Cursio reads no file of its (the `.db` of each conversation is not read), and it says what it has when it is asked (ACP `session/list`, which its
+/// How Antigravity lists its sessions: the list reads no file of its (the `.db` of each conversation is never read; the one file that is read is the END of the log that the program writes for each conversation, for
+/// the preview that a Thread that goes back to it shows before the program is up, `antigravity_tail`), and it says what it has when it is asked (ACP `session/list`, which its
 /// real `initialize` of 1.5.11 lists among its session capabilities and which answered six sessions as `{sessions: [{sessionId, cwd, title, updatedAt}]}`, SEEN on 2026-11-21, and whose answer `asked` keeps).
 pub struct AntigravityAsked;
 
@@ -664,6 +665,14 @@ impl super::VendorAskedStore for AntigravityAsked {
 
     fn has_content(&self, dir: &std::path::Path, who: &str, cwd: &std::path::Path, id: &str) -> bool {
         crate::asked::has_content(dir, who, cwd, id)
+    }
+
+    fn reads_tail(&self) -> bool {
+        super::antigravity_tail::can_read()
+    }
+
+    fn tail(&self, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        super::antigravity_tail::tail_rows(id, exchanges)
     }
 }
 

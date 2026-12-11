@@ -42,14 +42,14 @@ const MOST_FILES: usize = 20_000;
 const HEAD_BYTES: u64 = 64 << 10;
 
 /// Where Devin keeps its sessions, below the person's home (SEEN on 3000.14.30821); where it keeps them on a PC was not seen.
-const DEVIN_DB: &str = ".local/share/devin/cli/sessions.db";
+pub(super) const DEVIN_DB: &str = ".local/share/devin/cli/sessions.db";
 
 /// The modes that a real Droid offered in `session/new` (SEEN, 1.17.0 on 2026-11-21 and 1.25.0 on 2026-12-04): its `autonomyMode` carries the same word. A word that is none of them is no mode
 /// of the Thread, and is not laid over it.
 const DROID_MODES: [&str; 5] = ["normal", "spec", "auto-low", "auto-medium", "auto-high"];
 
 /// The agent's own folder on this computer, as its card says it is found (the variable that moves it, else its place in the person's home): none where that is not a full path.
-fn folder_of(product: Product) -> Option<PathBuf> {
+pub(super) fn folder_of(product: Product) -> Option<PathBuf> {
     let folder = product.spec().home_given(|name| super::forced_effort::environment(name).map(std::ffi::OsString::from), crate::procinfo::home());
     folder.is_absolute().then_some(folder)
 }
@@ -61,7 +61,7 @@ fn written_since(file: &Path, since: u64) -> bool {
 
 /// The first of the folders below `root` that holds `name` as a plain file (`want_dir` false) or as a folder (true): the place of a session's own record, found by the session's id and not by
 /// the way the agent turns the project's path into a name. `name` is made of a session's id (letters, digits, `-` and `_`) and a suffix, so it never leaves the folder it is looked for in.
-fn in_a_folder_below(root: &Path, name: &str, want_dir: bool) -> Option<PathBuf> {
+pub(super) fn in_a_folder_below(root: &Path, name: &str, want_dir: bool) -> Option<PathBuf> {
     std::fs::read_dir(root)
         .ok()?
         .take(MOST_FOLDERS)

@@ -1,11 +1,13 @@
 //! The last things that were said in a session, read from the agent's own file the moment a Thread is asked to go back to it
 //! (build89, `s2`), so that the Thread can show them at once while the agent is still starting and has not yet told the rest.
 //!
-//! Eight agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), OpenCode, which
+//! Twelve agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), OpenCode, which
 //! keeps no file, has its database read through `sqlite3` by its card (`opencode_tail`, where that program is) and Hermes Agent the same (`vendors::hermes_tail`),
 //! Gemini CLI has its chat file of the folder read by its card (`gemini_sessions::tail_in`), and dsh has its log read by its card as the replay of the
-//! session reads it (`acp::dsh_history::tail_rows`). For the others (Cursor Agent says what it has when asked; Grok, Droid, Devin and Antigravity keep a record
-//! whose shape Cursio does not read for this, or one that only the program opens) there is nothing to read, and the Thread shows what it showed before.
+//! session reads it (`acp::dsh_history::tail_rows`). Four more are read by their cards from a record that each program keeps for its own session: Grok its
+//! `chat_history.jsonl` (`vendors::grok_tail`), Droid its `<id>.jsonl` (`vendors::droid_tail`), Antigravity the transcript of its conversation, which its own documents name for tools to
+//! read (`vendors::antigravity_tail`), and Devin its `sessions.db` through `sqlite3` (`vendors::devin_tail`). Only Cursor Agent has nothing to read (it says what it has when asked), and
+//! the Thread shows what it showed before.
 //! What is read from a file is the END of it, whatever its length (`TAIL_BYTES`), and only the words of the person and of the agent: no tool call
 //! and no output of one, no picture, no thought. The last line of a file that an agent is still writing, or that it was killed in the middle of
 //! writing, may be half a line: a line that is not whole JSON is let go of.
@@ -40,8 +42,8 @@ const MOST_ROW: usize = 6_000;
 /// and tells nobody, so the preview is told as one event that is far under it. The oldest rows go first.
 const MOST_TEXT: usize = 24 * 1024;
 
-/// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (the databases of OpenCode and Hermes Agent, on a computer that has
-/// one and a `sqlite3`, and Gemini CLI's chat files, on a computer that has the folder they are kept in, and dsh's log).
+/// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (the databases of OpenCode, Hermes Agent and Devin, on a computer that has
+/// one and a `sqlite3`, Gemini CLI's chat files, Grok's and Droid's session files and Antigravity's transcripts, on a computer that has the folder they are kept in, and dsh's log).
 pub fn has_preview(product: Product) -> bool {
     matches!(product, Product::Claude | Product::Codex | Product::Omp | Product::Pi) || card_reads(product)
 }
@@ -183,13 +185,7 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
 /// line has none that reads. None where there is no time that reads or it is not after 1970: a preview with no time shows none, and never the
 /// time that it was read.
 fn said_at(product: Product, line: &Value) -> Option<u64> {
-    let own = line
-        .get("timestamp")
-        .and_then(Value::as_str)
-        .and_then(crate::limits::rfc3339)
-        .and_then(|seconds| u64::try_from(seconds).ok())
-        .filter(|seconds| *seconds > 0)
-        .map(|seconds| seconds.saturating_mul(1000));
+    let own = line.get("timestamp").and_then(Value::as_str).and_then(millis_of);
     match product {
         Product::Claude | Product::Codex => own,
         Product::Omp | Product::Pi => {
@@ -204,8 +200,18 @@ fn said_at(product: Product, line: &Value) -> Option<u64> {
 
 /// The rows of the whole lines of `bytes`, the oldest first. The first line is let go of unless `whole_start` says the bytes begin where the
 /// file does (it may be the end of a longer line), and so is a last line that is not whole JSON (an agent that is writing, or was ended while it
-/// did): a line that is JSON is the same line whether or not it has its end.
+/// did): a line that is JSON is the same line whether or not it has its end. The tests of the times read the four files' lines through it.
+#[cfg(test)]
 fn rows_in(product: Product, bytes: &[u8], whole_start: bool) -> Vec<PreviewRow> {
+    rows_by(bytes, whole_start, &|line, rows| said_in(product, line, rows))
+}
+
+/// What one record (one JSON line) of a session file says: the rows that it holds, the person's words and the agent's, pushed in the order that they stand in it. The card of an agent whose file is
+/// read by the card (Grok, Droid, Antigravity) gives `last_exchanges_by` this, and the file is then read as the four files are, from its end, with the same cuts and the same windows.
+pub(crate) type RecordReader<'a> = &'a dyn Fn(&Value, &mut Vec<PreviewRow>);
+
+/// The rows of the whole lines of `bytes` that `reads` reads, by the rule of `rows_in`.
+fn rows_by(bytes: &[u8], whole_start: bool, reads: RecordReader<'_>) -> Vec<PreviewRow> {
     let mut rows = Vec::new();
     for (at, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
         if (at == 0 && !whole_start) || line.is_empty() || line.len() > MOST_LINE {
@@ -214,16 +220,34 @@ fn rows_in(product: Product, bytes: &[u8], whole_start: bool) -> Vec<PreviewRow>
         // A file that a Windows program saved begins with a mark, and a line that begins with it is not JSON (`os_fs::drop_mark`).
         let line = if at == 0 { crate::os_fs::without_mark(line) } else { line };
         let Ok(value) = serde_json::from_slice::<Value>(line) else { continue };
-        said_in(product, &value, &mut rows);
+        reads(&value, &mut rows);
     }
     rows
+}
+
+/// A time that a record writes as an ISO 8601 text (`2026-12-11T10:00:00Z`, with fractions or an offset or not) in milliseconds since 1970: none where it does not read or is not after 1970. A preview with no
+/// time shows none, and never the time that it was read.
+pub(crate) fn millis_of(text: &str) -> Option<u64> {
+    crate::limits::rfc3339(text).and_then(|seconds| u64::try_from(seconds).ok()).filter(|seconds| *seconds > 0).map(|seconds| seconds.saturating_mul(1000))
+}
+
+/// A message of the person as the replay of the session tells it: the note that Cursio puts before the person's first words (`acp::begins_with_the_note`: the briefing of the Thread and the standing
+/// instructions) is the app's and not theirs, so a message that begins with it is the words after the note's last line, and a message that is nothing but the note, or a note that cannot be cut, is no message
+/// (`acp::transcript`, which draws the same). An agent that keeps its prompt whole in its own record (Hermes Agent, Devin, Grok, Droid) keeps the note with it.
+fn without_the_note(row: PreviewRow) -> Option<PreviewRow> {
+    if !row.user || !crate::acp::begins_with_the_note(&row.text) {
+        return Some(row);
+    }
+    let words = crate::acp::after_the_note(&row.text).map(str::trim).filter(|words| !words.is_empty())?.to_string();
+    Some(PreviewRow { text: words, ..row })
 }
 
 /// The last `exchanges` exchanges of what the rows say: from the person's message that is that far from the end, and not from an answer whose
 /// question is not in the bytes that were read. Each row is cut at `MOST_ROW`, and the oldest exchanges go until all the rows weigh no more than
 /// `MOST_TEXT`; what is left begins with the person's words, or is nothing. The rows of a Thread that was left (`Workspace::thread_at_once`) are
-/// cut by the same rule as the rows of a file, so that the one preview is no heavier than the other.
+/// cut by the same rule as the rows of a file, so that the one preview is no heavier than the other. Cursio's own note, which an agent keeps in its first message of the person (`without_the_note`), is not said.
 pub fn last_of(rows: Vec<PreviewRow>, exchanges: usize) -> Vec<PreviewRow> {
+    let rows: Vec<PreviewRow> = rows.into_iter().filter_map(without_the_note).collect();
     let mut seen = 0;
     let mut from = 0;
     for (at, row) in rows.iter().enumerate().rev() {
@@ -274,19 +298,25 @@ pub fn last_of(rows: Vec<PreviewRow>, exchanges: usize) -> Vec<PreviewRow> {
 
 /// The last exchanges of the session in `path`, the oldest first; none where the file cannot be read or has nothing said in it.
 pub fn last_exchanges(product: Product, path: &Path, exchanges: usize) -> Vec<PreviewRow> {
+    last_exchanges_by(path, exchanges, &|line, rows| said_in(product, line, rows))
+}
+
+/// The last exchanges of a session file whose records are read by `reads` (the card's own, for an agent whose file is none of the four): read from the end of the file, cut and weighed as `last_exchanges` does
+/// it, and gone back through the windows before the end where the end has none.
+pub(crate) fn last_exchanges_by(path: &Path, exchanges: usize, reads: RecordReader<'_>) -> Vec<PreviewRow> {
     let Some((bytes, whole_start)) = tail_of(path) else { return Vec::new() };
-    let shown = last_of(rows_in(product, &bytes, whole_start), exchanges);
+    let shown = last_of(rows_by(&bytes, whole_start, reads), exchanges);
     if !shown.is_empty() || whole_start {
         return shown;
     }
-    before_the_end(product, path, bytes.len() as u64, exchanges)
+    before_the_end(reads, path, bytes.len() as u64, exchanges)
 }
 
 /// The last exchanges of a file whose end, as `tail_of` read it (`read` bytes), has none in it: the windows before it, each as long as the first and
 /// reaching `MOST_LINE` past where the one after it began, so that a line of that length that lies across the join is whole in one of the two.
 /// The first window that has exchanges in it is the answer, and none is read past `WINDOWS`. A rollout that Codex packed is read through all of it by
 /// `tail_of` and has no end to go back from.
-fn before_the_end(product: Product, path: &Path, read: u64, exchanges: usize) -> Vec<PreviewRow> {
+fn before_the_end(reads: RecordReader<'_>, path: &Path, read: u64, exchanges: usize) -> Vec<PreviewRow> {
     if super::codex::is_packed(path) {
         return Vec::new();
     }
@@ -305,7 +335,7 @@ fn before_the_end(product: Product, path: &Path, read: u64, exchanges: usize) ->
             break;
         }
         // A last line that is cut where the window ends is no JSON and is let go of, as one that an agent is still writing is.
-        let shown = last_of(rows_in(product, &window, start == 0), exchanges);
+        let shown = last_of(rows_by(&window, start == 0, reads), exchanges);
         if !shown.is_empty() {
             return shown;
         }

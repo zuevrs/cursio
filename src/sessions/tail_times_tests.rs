@@ -81,3 +81,14 @@ fn an_agent_whose_file_is_not_read_has_no_time_to_give() {
         assert_eq!(said_at(product, &json!({"timestamp": AT})), None, "{}", product.key());
     }
 }
+
+#[test]
+fn a_time_that_a_record_writes_in_text_is_read_in_milliseconds_and_one_that_does_not_read_is_none() {
+    // The cards that read a file themselves (Droid, Antigravity) take the time of a line from its text: the fraction is let go of (the Thread shows minutes) and an offset counts.
+    assert_eq!(millis_of(AT), Some(AT_MS));
+    assert_eq!(millis_of("2026-03-01T12:00:00+02:00"), Some(AT_MS));
+    // No time, a text that is none, and a time that is not after 1970 say nothing: a row never takes the moment that the file was read.
+    for odd in ["", "yesterday", "1970-01-01T00:00:00Z", "1969-12-31T23:59:59Z", "2026-13-01T00:00:00Z"] {
+        assert_eq!(millis_of(odd), None, "{odd:?}");
+    }
+}

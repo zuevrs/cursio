@@ -101,8 +101,9 @@ const SHEET: SettingsSheet = SettingsSheet {
     project_servers: &[],
 };
 
-/// How Droid lists its sessions: it keeps them where only it reads them, and says what it has when it is asked (ACP `session/list`, whose answer `asked`
-/// keeps). Its own files are `~/.factory/sessions/<the folder with each / turned into ->/<id>.jsonl`, and nothing of Cursio reads one.
+/// How Droid lists its sessions: it says what it has when it is asked (ACP `session/list`, whose answer `asked` keeps). Its own files are `~/.factory/sessions/<the folder with each / turned into ->/<id>.jsonl`:
+/// the list reads none, and the one thing that is read from one is its END, for the preview that a Thread that goes back to the session shows before the program is up (`droid_tail`: SEEN on 2026-12-11), and
+/// its settings file for what was picked on its screen (`session_picks_newer`).
 pub struct DroidAsked;
 
 pub static ASKED: DroidAsked = DroidAsked;
@@ -114,6 +115,14 @@ impl super::VendorAskedStore for DroidAsked {
 
     fn has_content(&self, dir: &std::path::Path, who: &str, cwd: &std::path::Path, id: &str) -> bool {
         crate::asked::has_content(dir, who, cwd, id)
+    }
+
+    fn reads_tail(&self) -> bool {
+        super::droid_tail::can_read()
+    }
+
+    fn tail(&self, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        super::droid_tail::tail_rows(id, exchanges)
     }
 }
 

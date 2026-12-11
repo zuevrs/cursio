@@ -76,7 +76,7 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
-/// How Devin lists its sessions: the list reads no file of Devin's (they are in `~/.local/share/devin/cli/sessions.db`, SQLite, SEEN; only the picks of a session on its screen are read from it, `session_picks_newer`), and Devin says what it has when it is asked (ACP `session/list`, which
+/// How Devin lists its sessions: the list reads no file of Devin's (they are in `~/.local/share/devin/cli/sessions.db`, SQLite, SEEN; only the picks of a session on its screen are read from it, `session_picks_newer`, and the last exchanges of one for the preview that a Thread that goes back to it shows, `devin_tail`), and Devin says what it has when it is asked (ACP `session/list`, which
 /// its `initialize` advertises (SEEN on devin 3000.14.30821, 2026-11-21: `list` stands with `additionalDirectories`, `close` and `delete` among its session capabilities), which was not sent to a real Devin, and whose answer `asked` keeps).
 pub struct DevinAsked;
 
@@ -89,6 +89,14 @@ impl super::VendorAskedStore for DevinAsked {
 
     fn has_content(&self, dir: &std::path::Path, who: &str, cwd: &std::path::Path, id: &str) -> bool {
         crate::asked::has_content(dir, who, cwd, id)
+    }
+
+    fn reads_tail(&self) -> bool {
+        super::devin_tail::can_read()
+    }
+
+    fn tail(&self, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        super::devin_tail::rows(id, exchanges)
     }
 }
 

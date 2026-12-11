@@ -25,6 +25,10 @@ pub mod grok;
 pub mod hermes;
 mod hermes_tail;
 pub mod devin;
+mod devin_tail;
+mod droid_tail;
+mod grok_tail;
+mod antigravity_tail;
 pub mod omp;
 pub mod opencode;
 pub mod pi;
@@ -501,6 +505,9 @@ mod draft_frame_versions_tests;
 // The last exchanges of a Gemini CLI chat file, read from its end for a Thread that goes back to the session (`gemini_sessions::tail_in`).
 #[cfg(test)]
 mod gemini_tail_tests;
+// What every reader of an agent's own record says of the note that Cursio puts before the person's first words: the words after it, and never the note.
+#[cfg(test)]
+mod preview_note_tests;
 // The tool of pi's extension that asks the person, put to a real door of a Thread, and the card of pi's own protocol that makes it possible (`extensions/pi.ts`, `pi_rpc::SPEC`).
 #[cfg(test)]
 mod pi_ask_tests;
@@ -2080,9 +2087,9 @@ pub trait VendorAskedStore: Send + Sync {
         true
     }
 
-    /// Whether this card can read the last things said in a session from the agent's own record on THIS computer (OpenCode and Hermes Agent: their databases, through the `sqlite3` program, which a Mac has and Windows has not, and only where
-    /// the agent has made one; Gemini CLI: its chat files; dsh: its log): what `sessions::tail::has_preview` asks. The other agents say what they have only when asked, and keep nothing that Cursio reads, so for them the Thread shows
-    /// what it showed before.
+    /// Whether this card can read the last things said in a session from the agent's own record on THIS computer (OpenCode, Hermes Agent and Devin: their databases, through the `sqlite3` program, which a Mac has and Windows has not, and only where
+    /// the agent has made one; Gemini CLI, Grok, Droid and Antigravity: their files of the session; dsh: its log): what `sessions::tail::has_preview` asks. Cursor Agent says what it has only when asked, and keeps nothing that
+    /// Cursio reads for this, so for it the Thread shows what it showed before.
     fn reads_tail(&self) -> bool {
         false
     }
