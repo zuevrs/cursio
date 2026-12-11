@@ -100,7 +100,9 @@ pub(crate) fn remove_old(home: &Path) -> usize {
     gone
 }
 
-/// The disk that `remove_old` would give back now, as the system counts it: none where it would take nothing.
+/// The disk that `remove_old` would give back now, as the system counts it: none where it would take nothing. Only the window's Storage card asks, so it is built with the window (the
+/// counting of a folder is `storage.rs`, which the window alone has).
+#[cfg(feature = "gui")]
 pub(crate) fn old_bytes(home: &Path) -> u64 {
     let Some(used) = in_use(home) else { return 0 };
     old_folders(home, &used).iter().map(|path| crate::storage::measure_up_to(path, usize::MAX).total).sum()

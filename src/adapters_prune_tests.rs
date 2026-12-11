@@ -1,7 +1,9 @@
 //! The old versions of the adapters (`adapters_prune.rs`): which of the folders of a home nothing wants, and that a program running from one keeps it. Each test has a home of its own under the
 //! temporary folder; no adapter is installed and no real agent is started (the one program that runs is a `sh` that sleeps).
 
-use super::prune::{old_bytes, old_folders, rank};
+#[cfg(feature = "gui")]
+use super::prune::old_bytes;
+use super::prune::{old_folders, rank};
 use super::*;
 use crate::testkit::scratch::Scratch;
 
@@ -142,6 +144,7 @@ fn old_versions_go_but_the_one_that_a_running_program_was_started_from_stays_wit
     assert!(!there("claude-7.99.0"));
 }
 
+#[cfg(feature = "gui")]
 #[test]
 fn the_disk_that_would_be_given_back_is_the_old_folders_alone() {
     let scratch = Scratch::new("adapters-old-bytes");
