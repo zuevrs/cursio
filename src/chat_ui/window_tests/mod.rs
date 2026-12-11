@@ -980,3 +980,5 @@ mod at_list_refresh;
 mod composer_whole_letters;
 // What a key costs in a Thread of many rows while an answer is written into it: measured by hand (`--ignored`), never pinned.
 mod typing_big_thread;
+// Command-A after a click in an answer takes the words of that answer and no other, and takes nothing of the Thread from an empty field.
+mod select_all_words;
