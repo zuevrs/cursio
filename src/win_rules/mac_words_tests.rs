@@ -65,6 +65,9 @@ pub(crate) const SETTINGS_STAYS: &[(&str, &str)] = &[
     // Mended to the NEW fact (b2449, 9f53aaaf8): the page `Set up this PC` is listed on Windows and is about letting a Mac in, so the Mac is the other computer that its words are about.
     ("Set up this PC: The Mac's key", "the step is about the key that the Mac holds and this PC trusts to let the Mac in over ssh: the Mac is the other computer of the page, not a word of a Mac's own setting"),
     ("Set up this PC: On the Mac", "the step is what is typed on the Mac once this PC is ready (b2449): the Mac is where the person goes next, so the title names it"),
+    // Mended to the NEW fact (the calm page: each step has one line of words under its title): two of those lines say the Mac, which is the other computer of the page.
+    ("Set up this PC: Where Cursio is", "the line says that the Mac starts Cursio on this PC with the command of the step: the Mac is the other computer of the page, which runs it"),
+    ("Set up this PC: OpenSSH Server", "the line says that the firewall lets the Mac in on port 22: the Mac is the other computer of the page, which this step lets in"),
     // Two rows that stood here are not here any more (mended to the NEW facts of `s6`, which is in the floor): `Computers: Name this Mac` is said `Name this PC` on Windows
     // (`page_words::name_this_computer`, `this_computer`), and `Dictation: Recognize on this Mac` is not a row of the Windows page, which has its one line and no other row.
 ];

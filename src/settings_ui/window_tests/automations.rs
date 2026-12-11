@@ -427,18 +427,14 @@ fn a_page_with_rules_has_the_button_over_the_list_and_the_form_over_both(cx: &mu
     assert!(open.at("schedule-form-save").y >= open.at("settings-body").bottom() - 0.5, "Save is the foot of the page: under the body, in sight");
 }
 
-/// A row used to hold Run now, Show history, Edit, Delete and the switch, which left its own words 130 points and cut the ones that say
-/// when it runs. Its line holds the words and the switch now, and Run now, Edit and Delete are buttons of the open row.
+/// Run now, Edit and Delete are buttons of the open row, and the row that is shut has none of them.
+///
+/// The pin of the widths of the line (`name, when it runs, result, switch` in that order, the line of the time under 28 points) is DELETED (rule 8: a size and an order of the window are looks, and
+/// the calm row has no `schedule-when-N` any more: its line is the dot, the name, the next run and the switch).
 #[gpui_kit::test]
-fn a_line_gives_the_name_the_width_and_the_open_row_has_run_now_edit_and_delete(cx: &mut TestAppContext) {
+fn the_open_row_has_run_now_edit_and_delete_and_a_shut_row_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Schedules, &a_few_schedules());
     let page = drawn(cx, handle);
-    for n in 1..=2 {
-        let at = |what: &str| page.at(&format!("schedule-{what}-{n}"));
-        let (text, when, result, switch) = (at("text"), at("when"), at("result"), at("switch"));
-        assert!(text.right() <= when.x + 1.0 && when.right() <= result.x + 1.0 && result.right() <= switch.x + 1.0, "row {n}: name, when, result, switch");
-        assert!(when.h <= 28.0, "row {n}: when it runs is one line, not cut and not broken: {} high", when.h);
-    }
     for inside in ["schedule-run-1", "schedule-edit-nightly", "schedule-delete-nightly"] {
         assert!(!page.has(inside), "{inside} is under the row, which is shut");
     }
@@ -447,7 +443,6 @@ fn a_line_gives_the_name_the_width_and_the_open_row_has_run_now_edit_and_delete(
     for inside in ["schedule-run-1", "schedule-edit-nightly", "schedule-delete-nightly"] {
         assert!(open.has(inside), "{inside} is under the row when it is open; what is: {:?}", open.0.keys().collect::<Vec<_>>());
     }
-    assert!(open.at("schedule-run-1").x < open.at("schedule-edit-nightly").x && open.at("schedule-edit-nightly").x < open.at("schedule-delete-nightly").x);
     let told = said(cx, &view);
     assert!(told.contains("1: nightly | on | Every day at 03:00"), "{told}");
 }

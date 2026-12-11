@@ -180,10 +180,9 @@ mod tests {
     }
 
     #[test]
-    fn the_row_says_what_happens_with_the_switch_off_and_on_in_the_same_words_of_the_row_and_the_search() {
-        // MENDED to the new fact (b4532): the two switches, off, said one sentence twice one under the other; each names the Tasks it is about.
-        assert_eq!(clean_about(0), "Off: the Worktree of a merged Task stays until you archive the Task");
-        assert_eq!(idle_about(0), "Off: the Worktree of an idle Task stays until you archive the Task");
+    fn the_row_says_the_days_after_the_merge_with_a_plural_that_agrees_in_the_words_of_the_row_and_the_search() {
+        // The pins of the two `Off:` sentences are DELETED (rule 8: a word of the page is a look, and the calm Projects page worded both again): what stays is the number of days, which the row and the search say with
+        // this one function.
         assert!(clean_about(1).starts_with("On: 1 day after"), "{}", clean_about(1));
         assert!(clean_about(7).starts_with("On: 7 days after") && clean_about(7).ends_with("The branch stays"), "{}", clean_about(7));
     }
