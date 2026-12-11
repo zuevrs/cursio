@@ -196,7 +196,17 @@ fn is_at_work(log: &chat::ChatLog) -> bool {
 /// Whether something was said in a conversation: a message of the person's or of the agent's, or something the agent did. A Thread that has only
 /// its notes is empty, and a switch of the agent in it needs no brief.
 pub(super) fn said_something(log: &chat::ChatLog) -> bool {
-    log.items.iter().any(|item| matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Tool(_) | chat::Item::Plan(_) | chat::Item::Ask(_)))
+    log.items.iter().any(counts_as_said)
+}
+
+/// Whether something was said in the Thread under a new tab's page that ends the page: what `said_something` counts, less the card that asks to sign in. The page is the tab's first screen
+/// and stays until a tile is chosen; the card that the start of the agent under it meets waits under the page, and is there once the tile of that agent is pressed.
+pub(super) fn said_under_a_page(log: &chat::ChatLog) -> bool {
+    log.items.iter().any(|item| counts_as_said(item) && !matches!(item, chat::Item::Ask(ask) if ask.shape.sign_in))
+}
+
+fn counts_as_said(item: &chat::Item) -> bool {
+    matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Tool(_) | chat::Item::Plan(_) | chat::Item::Ask(_))
 }
 
 /// Whether an entry of the catalogue is the agent that a conversation names: by its name in any case, by its id, or as the same program (the
@@ -576,13 +586,14 @@ impl Workspace {
     /// but in an order that STAYS when one is chosen (the default where it can be started, then the ones that are ready, those that wait for a sign-in and those that are
     /// only found; what is equally good keeps the order of the catalogue), so that a tile is never under the pointer one moment and gone from it the next. The Thread's own
     /// agent is the one marked, and `Browser` and then `Terminal`, the two that are no agent's, are the last. None where the Thread is not to be switched from here (`is_switchable_thread`), where it is a Manager's (its
-    /// choice is only ever answered with a line) and where something was said in it: the page is the tab's first screen, and the head's list is the way after it.
+    /// choice is only ever answered with a line) and where something was said in it (`said_under_a_page`): the page is the tab's first screen, and the head's list is the way after it. A sign-in card
+    /// that the Thread under the page meets is nothing said: the page stays over it until a tile is chosen.
     pub(super) fn start_list_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<AgentList> {
         if !self.is_switchable_thread(id, cx) || self.session.is_manager(id) {
             return None;
         }
         let log = self.panes.get(&id)?.terminal.read(cx).chat()?;
-        if said_something(log) {
+        if said_under_a_page(log) {
             return None;
         }
         let named = self.settings_of_pane(id, cx).default_chat_agent;

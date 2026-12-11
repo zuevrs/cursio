@@ -15,7 +15,7 @@
 //! * a Computer, pressed in the row over the field of an empty Thread (`newroom`), where the Thread has begun already, is gone to as the palette's `Switch to` goes to it, and the tab
 //!   that was made for nothing yet goes, so that no empty tab is left behind; `Add another computer` is the Computers page of Settings.
 
-use super::agent_switch::{agent_for_new_thread, as_asked, said_something};
+use super::agent_switch::{agent_for_new_thread, as_asked, said_something, said_under_a_page};
 use super::*;
 use crate::catalogue;
 use crate::design;
@@ -374,7 +374,9 @@ impl Workspace {
         let now = self.folder_of_pane(pane, cx);
         let Some((page, command, said)) = self.panes.get(&pane).map(|held| {
             let terminal = held.terminal.read(cx);
-            (held.page, terminal.chat_command().map(str::to_string), terminal.chat().is_some_and(said_something))
+            // Under the page a sign-in card is nothing said (`said_under_a_page`): the page is still the tab's first screen, and the folder that its chip names is still chosen.
+            let said = terminal.chat().is_some_and(|log| if held.page { said_under_a_page(log) } else { said_something(log) });
+            (held.page, terminal.chat_command().map(str::to_string), said)
         }) else {
             return;
         };
@@ -452,7 +454,10 @@ impl Workspace {
             return None;
         }
         let held = self.panes.get(&id)?;
-        let blank = !said_something(held.terminal.read(cx).chat()?) && !held.chat.as_ref().is_some_and(|chat| chat.read(cx).has_draft(cx));
+        let log = held.terminal.read(cx).chat()?;
+        // A page that stands over a sign-in card was not answered either (`said_under_a_page`).
+        let said = if held.page { said_under_a_page(log) } else { said_something(log) };
+        let blank = !said && !held.chat.as_ref().is_some_and(|chat| chat.read(cx).has_draft(cx));
         blank.then_some(ix)
     }
 }

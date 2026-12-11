@@ -393,6 +393,61 @@ fn a_new_tab_passes_over_the_agent_whose_thread_is_at_the_sign_in_card_and_takes
     assert!(warm(cx).1.contains("--name \"Alpha\""), "signed in: Alpha is taken again");
 }
 
+/// The Thread under the page of `pane` meets the card that asks to sign in: the agent's start brought it, and nobody said anything.
+fn meets_the_sign_in_card(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, pane: PaneId, home: &TestHome) {
+    use crate::chat::{AskKind, Event as Said, Shape};
+    begins_a_thread(ws, pane, "Alpha", home, cx);
+    let card = Said::Ask {
+        id: 7,
+        what: AskKind::Question,
+        title: "Alpha is not signed in".into(),
+        details: Vec::new(),
+        offers: vec!["Sign in in a terminal".into()],
+        shape: Shape { sign_in: true, ..Shape::default() },
+    };
+    cx.update(|cx| ws.read(cx).panes[&pane].terminal.clone().update(cx, |terminal, cx| terminal.hears(&[card], cx)));
+    cx.run_until_parked();
+    frames(cx, handle);
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&pane].terminal.read(cx);
+        assert!(terminal.chat().is_some_and(|log| log.asked().is_some_and(|ask| ask.shape.sign_in)), "the card is in the Thread");
+    });
+}
+
+// The page of a new tab is the tab's first screen and stays until a tile is chosen: a sign-in card that the Thread under it meets waits under the page. Something said (a message, an
+// answer, a call) is another matter and ends the page, as `a_thread_that_has_said_something_is_no_page_and_nothing_of_it_is_drawn` has it.
+#[gpui_kit::test]
+fn the_page_of_a_new_tab_stays_over_a_sign_in_card_that_the_thread_under_it_meets_until_something_is_said(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-over-sign-in");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    meets_the_sign_in_card(cx, handle, &ws, page, &home);
+    assert!(is_page(cx, &ws, page) && page_of(cx, &ws, page).is_some(), "the tab is still the page: a card that the start brought is nothing that was said");
+    assert!(!spots(cx, handle, "chat-start-").is_empty(), "and the page is drawn over the card");
+    cx.update(|cx| ws.read(cx).panes[&page].terminal.clone().update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Said { text: "Hello".into(), fresh: true }], cx)));
+    cx.run_until_parked();
+    frames(cx, handle);
+    assert!(!is_page(cx, &ws, page) && page_of(cx, &ws, page).is_none(), "an answer is something said: the Thread is a Thread again");
+}
+
+#[gpui_kit::test]
+fn the_tile_of_the_agent_at_a_sign_in_card_under_the_page_ends_the_page_and_leaves_the_card_to_be_answered(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-tile-sign-in");
+    let (_guard, handle, ws) = opened(cx, &home);
+    let page = new_tab(cx, handle, &ws);
+    meets_the_sign_in_card(cx, handle, &ws, page, &home);
+    click(cx, handle, "chat-start-", "chat-start-tile-alpha");
+    cx.run_until_parked();
+    frames(cx, handle);
+    assert_eq!(front(cx, &ws), page, "the Thread under the page is the one that stays");
+    assert!(!is_page(cx, &ws, page) && page_of(cx, &ws, page).is_none(), "the page is answered");
+    assert!(spots(cx, handle, "chat-start-").is_empty(), "and nothing of it is drawn");
+    cx.update(|cx| {
+        let terminal = ws.read(cx).panes[&page].terminal.read(cx);
+        assert!(terminal.chat().is_some_and(|log| log.asked().is_some_and(|ask| ask.shape.sign_in && ask.answer.is_none())), "the card waits to be answered");
+    });
+}
+
 #[gpui_kit::test]
 fn a_new_tab_where_the_setting_says_terminal_is_a_shell_and_has_no_page(cx: &mut TestAppContext) {
     let home = TestHome::new("page-terminal-setting");

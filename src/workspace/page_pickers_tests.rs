@@ -296,6 +296,34 @@ fn a_thread_that_has_said_nothing_goes_on_in_the_folder_with_the_words_of_its_fi
     assert_ne!(there, Some(recent[0].clone()), "which is not the one that the list asked for");
 }
 
+// The page stays over a sign-in card that the Thread under it meets, so the folder chip of the page works as it did before the card came (a card is not something said).
+#[gpui_kit::test]
+fn the_folder_chip_of_a_page_that_stands_over_a_sign_in_card_goes_on_in_the_folder_it_is_given(cx: &mut TestAppContext) {
+    use crate::chat::{AskKind, Event as Said, Shape};
+    let home = TestHome::new("pickers-over-sign-in");
+    let recent = folders_in(&home, &["docs", "site"]);
+    let (_guard, handle, ws) = opened(cx, &home, &recent);
+    let page = new_tab(cx, handle, &ws);
+    begins_a_thread(&ws, page, "Alpha", &home, cx);
+    let card = Said::Ask {
+        id: 7,
+        what: AskKind::Question,
+        title: "Alpha is not signed in".into(),
+        details: Vec::new(),
+        offers: vec!["Sign in in a terminal".into()],
+        shape: Shape { sign_in: true, ..Shape::default() },
+    };
+    cx.update(|cx| ws.read(cx).panes[&page].terminal.clone().update(cx, |terminal, cx| terminal.hears(&[card], cx)));
+    cx.run_until_parked();
+    frames(cx, handle);
+    assert!(is_page(cx, &ws, page), "the page stays over the card");
+    aim(cx, handle, &ws, Some(page), &recent[1]);
+    let now = front(cx, &ws);
+    assert_eq!(tabs(cx, &ws), 2, "no second tab");
+    assert!(is_page(cx, &ws, now), "the page is over the Thread that was started in the folder");
+    assert_eq!(folder_of(cx, &ws, now), Some(recent[1].clone()), "the folder that the list gave");
+}
+
 #[gpui_kit::test]
 fn a_folder_that_is_gone_is_said_in_one_line_and_nothing_is_changed(cx: &mut TestAppContext) {
     let home = TestHome::new("pickers-gone");
