@@ -25,6 +25,8 @@ mod lone_halves;
 mod device_rows;
 mod dialects;
 mod windows_exit_codes;
+// An error that an agent answers with no id (JSON-RPC 2.0, a line it could not read) names none of the Thread's requests: the one start or opening that waits is ended by it, and a turn is not.
+mod null_id;
 mod options;
 mod models_odd_turn;
 mod models_cut_told;

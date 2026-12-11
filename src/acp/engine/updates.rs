@@ -95,6 +95,11 @@ impl Engine {
 
     fn answered(&mut self, id: &Value, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         let Some(id) = id.as_u64() else {
+            if id.is_null()
+                && let Err(failure) = result
+            {
+                self.answered_to_nobody(failure, out);
+            }
             return;
         };
         if let Some(change) = self.changes.remove(&id) {
@@ -150,6 +155,21 @@ impl Engine {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// An error that is answered with `"id": null`. JSON-RPC 2.0 has an agent that could not read which request it was given (a line it could not parse, a request it found
+    /// invalid) answer so, and the answer names none of the Thread's requests, so the one it was about is never answered and waits for its timer to end it (`start_given_up`,
+    /// `session_within`, `SIGN_IN_WITHIN`) with none of the agent's words said. When the one request that is open is a start, a sign-in or the opening of the session, the
+    /// error can only be about it, and it ends as if the agent had named it. A turn has no timer and a Stop of its own, and an agent that answers a notice of ours that it does not know
+    /// (`session/cancel`) with the same words must not end the turn that goes on, and with more than one request open which of them it was is not known: both are left as they were.
+    fn answered_to_nobody(&mut self, failure: Failure, out: &mut Vec<Out>) {
+        let (Phase::Init(id) | Phase::Auth(id) | Phase::Session(id)) = self.phase else {
+            return;
+        };
+        let others = self.changes.len() + self.air_goal_calls.len() + self.air_stop_calls.len() + self.pending_steers.len();
+        if others == 0 {
+            self.answered(&Value::from(id), Err(failure), out);
         }
     }
 
