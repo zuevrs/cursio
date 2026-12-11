@@ -56,6 +56,8 @@ mod records_tests;
 mod session_tests;
 #[cfg(test)]
 mod turn_tests;
+#[cfg(test)]
+mod side_tests;
 
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
@@ -341,6 +343,39 @@ fn session_file_in(home: &Path, target: &str) -> Option<PathBuf> {
     None
 }
 
+/// The tools of pi's that only look: they read a file, search in files, list the files that a name matches and list a folder.
+const READING_TOOLS: [&str; 4] = ["read", "grep", "find", "ls"];
+
+/// The words that the one mode says of itself, which the card of pi says too (`vendors::pi`, `SideWay::words`).
+const READS_ONLY_WORDS: &str = "Read-only: pi has only the tools that read (read, grep, find, ls), so it answers and changes nothing";
+
+/// Whether a program that is started with `command` can only look: every list of tools that the line gives (`--tools a,b`, `--tools=a,b`) names tools that read, and at least one list is given. pi takes
+/// the allowlist as the tools there are; a start with no list has all of pi's own, and so has one with a tool that writes, runs a program or one that is no tool of pi's at all.
+fn reads_only(command: &[String]) -> bool {
+    let mut lists = Vec::new();
+    let mut words = command.iter();
+    while let Some(word) = words.next() {
+        if word == "--tools" {
+            lists.push(words.next().map(String::as_str).unwrap_or_default());
+        } else if let Some(list) = word.strip_prefix("--tools=") {
+            lists.push(list);
+        }
+    }
+    !lists.is_empty()
+        && lists.iter().all(|list| {
+            let list = list.trim_matches(['"', '\'']);
+            list.split(',').all(|tool| READING_TOOLS.contains(&tool.trim()))
+        })
+}
+
+/// What the bridge says of a session that was started with only the tools that read, as `session/new` answers it: the table of the cards reads the one mode from it (`chat_options::fixtures::pi_reading`),
+/// since pi's own start lists no mode.
+#[cfg(test)]
+pub(crate) fn reading_session() -> Value {
+    let command: Vec<String> = ["pi", "--mode", "rpc", "--tools", "read,grep,find,ls"].iter().map(|word| word.to_string()).collect();
+    json!({"sessionId": "pi-s1", "configOptions": PiRpcBridge::for_command(&command).config_options()})
+}
+
 /// The file that a session named by the engine is in: by its id in pi's own folder of sessions, or the path that it is.
 fn file_of(target: &str) -> Option<PathBuf> {
     let home = crate::sessions::Homes::here().map(|homes| homes.pi);
@@ -530,6 +565,8 @@ pub struct PiRpcBridge {
     last_context: u64,
     dialogs: HashMap<u64, ExtensionUiRequest>,
     next_dialog: u64,
+    /// The program was started with only the tools that read (`reads_only`): what a side is asked to be.
+    reads_only: bool,
 }
 
 impl Default for PiRpcBridge {
@@ -571,6 +608,7 @@ impl PiRpcBridge {
             last_context: 0,
             dialogs: HashMap::new(),
             next_dialog: 0,
+            reads_only: false,
         }
     }
 
@@ -583,6 +621,7 @@ impl PiRpcBridge {
             .map(|pair| pair[1].clone())
             .or_else(|| command.iter().find_map(|word| word.strip_prefix("--session=").map(str::to_string)))
             .filter(|id| !id.is_empty());
+        bridge.reads_only = reads_only(command);
         bridge
     }
 
@@ -896,6 +935,8 @@ impl PiRpcBridge {
                 }
                 self.ask(Asked::SetThinking { id, level: value.to_string() }, json!({"type": "set_thinking_level", "level": value}), to);
             }
+            // The one value there is, taken where it is the mode already (a side that is held to it asks nothing of pi).
+            "mode" if self.reads_only && value == "plan" => to.answer(id, json!({"configOptions": self.config_options()})),
             other => to.refuse(id, failed(-32602, format!("pi has no setting {other}"))),
         }
     }
@@ -1234,6 +1275,14 @@ impl PiRpcBridge {
             })
             .collect();
         options.push(json!({"id": "thought_level", "name": "Thinking", "category": "thought_level", "type": "select", "currentValue": level, "options": named}));
+        if self.reads_only {
+            // The one start that is told to the engine as a mode that only reads: a program that has only the tools that look answers and changes nothing, which is what a side asks of its agent
+            // (`Options::side`). The mode is no switch: it is the only value there is.
+            options.push(json!({
+                "id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "plan",
+                "options": [{"value": "plan", "name": "Read only", "description": READS_ONLY_WORDS}],
+            }));
+        }
         options
     }
 

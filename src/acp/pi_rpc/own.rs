@@ -19,6 +19,7 @@ pub(super) const LISTED: [(&str, &str, Option<&str>); 4] = [
 const NAME_USAGE: &str = "Usage: /name <name>";
 const AUTOCOMPACT_USAGE: &str = "Usage: /autocompact on|off|toggle";
 const NOTHING_TO_EXPORT: &str = "Nothing to export yet (no session messages). Send a prompt first.";
+const NO_EXPORT_WHEN_READING: &str = "This session only reads, so it writes no file.";
 
 /// What a typed line asks of these commands.
 #[derive(Debug, PartialEq)]
@@ -151,6 +152,7 @@ impl PiRpcBridge {
         let (step, command) = match own {
             Own::Name(name) if name.is_empty() => return self.own_ends(vec![words(NAME_USAGE)], to),
             Own::AutoCompactUsage => return self.own_ends(vec![words(AUTOCOMPACT_USAGE)], to),
+            Own::Export if self.reads_only => return self.own_ends(vec![words(NO_EXPORT_WHEN_READING)], to),
             Own::Name(name) => (OwnStep::Name(name.clone()), json!({"type": "set_session_name", "name": name})),
             Own::Session => (OwnStep::Stats, json!({"type": "get_session_stats"})),
             Own::Export => (OwnStep::ExportState, json!({"type": "get_state"})),

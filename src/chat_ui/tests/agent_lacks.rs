@@ -13,7 +13,8 @@ const TABLE: [(VendorId, &str); 13] = [
     (VendorId::Claude, ""),
     (VendorId::Codex, ""),
     (VendorId::Omp, "no usage numbers"),
-    (VendorId::Pi, "no side questions \u{b7} stops to send \u{b7} no usage numbers"),
+    // Mended to the new fact, over the line: pi's card has a side now (its own protocol started with the tools that only look), so it loses the word for side questions.
+    (VendorId::Pi, "stops to send \u{b7} no usage numbers"),
     (VendorId::Cursor, "stops to send \u{b7} no usage numbers"),
     // Mended to the new fact: the card of OpenCode has the request for a message into the turn (as Claude Code's card has), so it no longer stops to send.
     (VendorId::OpenCode, "no usage numbers"),

@@ -128,6 +128,45 @@ pub(crate) fn fresh_line(command: &str, way: &SideWay, card: &VendorSpec) -> Opt
     built(command, None, way, card)
 }
 
+/// Puts the card's flags after the agent's words. A flag that is followed by a word that is no flag is one with a value: the Thread's own `--flag value` and `--flag=value` are taken out and the pair is put once;
+/// any other is put once.
+fn put_flags(agent: &mut Vec<String>, flags: &[&str]) {
+    let mut at = 0;
+    while at < flags.len() {
+        let flag = flags[at];
+        match flags.get(at + 1).filter(|next| !next.starts_with('-')) {
+            Some(value) => {
+                drop_valued(agent, flag);
+                agent.push(flag.to_string());
+                agent.push((*value).to_string());
+                at += 2;
+            }
+            None => {
+                if !agent.iter().any(|word| word == flag) {
+                    agent.push(flag.to_string());
+                }
+                at += 1;
+            }
+        }
+    }
+}
+
+/// The agent's words without `flag value` and `flag=value`; a flag that is followed by a flag of its own had no value, and the next flag stays.
+fn drop_valued(agent: &mut Vec<String>, flag: &str) {
+    let own = format!("{flag}=");
+    let mut kept = Vec::with_capacity(agent.len());
+    let mut words = std::mem::take(agent).into_iter().peekable();
+    while let Some(word) = words.next() {
+        let spelled = plain(&word);
+        if spelled == flag {
+            let _ = words.next_if(|next| !plain(next).starts_with('-'));
+        } else if !spelled.starts_with(&own) {
+            kept.push(word);
+        }
+    }
+    *agent = kept;
+}
+
 /// The one way both lines are made: Cursio's own words that are kept, what makes it a side, and the agent's own words without the ones that raise it.
 fn built(command: &str, session: Option<&str>, way: &SideWay, card: &VendorSpec) -> Option<String> {
     // The line of the Thread, as it would be started fresh: an old `--resume` or `--fork` among Cursio's words is gone.
@@ -168,13 +207,16 @@ fn built(command: &str, session: Option<&str>, way: &SideWay, card: &VendorSpec)
     line.push("--side".to_string());
     line.push(format!("{}={}", way.setting, way.value));
     line.push("--".to_string());
-    line.extend(without_raising_words(agent, card));
-    // What holds an agent to reading where it has no mode that does (`SideWay::flags`): after its own words, once.
-    for flag in way.flags {
-        if !line.iter().any(|word| word == flag) {
-            line.push((*flag).to_string());
-        }
+    let mut agent = without_raising_words(agent, card);
+    // An agent that has a program of its own for the protocol that a side is held by (pi's adapter, and its `--mode rpc`) is started as that program, by the card's own word for the swap; the
+    // words of any other line are not touched.
+    let spelled: Vec<String> = agent.iter().map(|word| plain(word)).collect();
+    if let Some(own) = crate::vendors::pi::rpc_start(&spelled, crate::vendors::pi::Route::Rpc) {
+        agent = own;
     }
+    // What holds an agent to reading where it has no mode that does (`SideWay::flags`): after its own words. A flag with a value is there once, with the card's value in place of the Thread's own.
+    put_flags(&mut agent, way.flags);
+    line.extend(agent);
     let line = line.join(" ");
     // The check that does not depend on the above: what the start words of this line ask for is no more than reading.
     matches!(crate::vendors::power::asked_by(&line), Level::Safe | Level::Unknown).then_some(line)

@@ -895,6 +895,12 @@ pub(crate) mod fixtures {
         crate::acp::learned_settings(said)
     }
 
+    /// What pi's own protocol says of a session that was started with only the tools that read (`pi --mode rpc --tools read,grep,find,ls`): the bridge's own answer, since pi's own start lists no mode
+    /// (`acp::pi_rpc::reading_session`; the bridge's tests hold it to the words of the card).
+    pub(crate) fn pi_reading() -> Value {
+        crate::acp::pi_rpc::reading_session()
+    }
+
     /// `omp acp` (`acp-agent.ts:1739-1796,1829-1840`) when `session.model.reasoning` is `false`:
     /// `#buildThinkingOptions` returns only `Off` and `Auto`, and each model's `description` echoes `provider/id`.
     pub(crate) fn omp_non_reasoning() -> Value {

@@ -75,17 +75,18 @@ one_test_for_each_agent! {
     claude_code_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Claude has a side true,
     codex_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Codex has a side true,
     omp_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Omp has a side true,
-    pi_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Pi has a side false,
+    // Mended to the new fact, over the line: pi has a way now (its own protocol started with the tools that only look), so a Thread of it that did not say it can fork is told that.
+    pi_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Pi has a side true,
     cursor_agent_that_cannot_fork_is_offered_a_side_with_a_brief_and_not_refused: Cursor has a side true,
     opencode_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: OpenCode has a side true,
     // Mended to the new fact: a real Gemini CLI says no `fork` and held its side in the mode `plan` in a session of its own, so its card says the side begins with a brief and it is offered one as Cursor Agent is.
     gemini_cli_that_cannot_fork_is_offered_a_side_with_a_brief_and_not_refused: Gemini has a side true,
     grok_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Grok has a side false,
-    // Mended to the new fact: a real dsh lists no mode and no fork, so its card has no side (`dsh.rs`) and a Thread of it is told that, as pi and Grok are, and not that it "did not say it can fork".
+    // Mended to the new fact: a real dsh lists no mode and no fork, so its card has no side (`dsh.rs`) and a Thread of it is told that, as a Thread of Grok is, and not that it "did not say it can fork".
     dsh_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Dsh has a side false,
     // Mended to the new fact: Droid's card has a side now (its mode `spec`, and `session/fork` is real), so a Droid that did not say it can fork is told that, as Claude Code is, and not that it has no side.
     droid_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Droid has a side true,
-    // Hermes Agent: its card has no way to ask on the side (`side: NO_SIDE`: no page that was read says one), so it is told that, as pi and Grok are.
+    // Hermes Agent: its card has no way to ask on the side (`side: NO_SIDE`: no page that was read says one), so it is told that, as Grok is.
     hermes_agent_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Hermes has a side false,
     antigravity_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Antigravity has a side false,
     // Mended to the new fact: Devin's card has a side now (its mode `ask`, with a brief since its `initialize` says no `fork`), so it is offered one as Cursor Agent is.

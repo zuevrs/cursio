@@ -20,7 +20,9 @@ fn fixtures_of(vendor: VendorId) -> Vec<serde_json::Value> {
         // Mended to the new fact: Droid's real session start of 2026-12-08 is a fixture now (`fixtures::droid`), and its mode `spec` is the way of its card.
         VendorId::Droid => vec![fixtures::droid()],
         // Hermes Agent has none: the session start that was looked at (its `modes` are `default`, `accept_edits`, `dont_ask`) names no mode that only reads, and a shell command ran in `default` with no ask.
-        VendorId::Pi | VendorId::Grok | VendorId::Dsh | VendorId::Hermes | VendorId::Antigravity => Vec::new(),
+        // Mended to the new fact, over the line: pi has a way now, held by the tools its start is given, which its bridge tells as the one mode there is (`fixtures::pi_reading`); pi's own start lists no mode.
+        VendorId::Pi => vec![fixtures::pi_reading()],
+        VendorId::Grok | VendorId::Dsh | VendorId::Hermes | VendorId::Antigravity => Vec::new(),
         VendorId::Tenth => unreachable!("the card of a test build is not one of ALL"),
     }
 }
@@ -33,7 +35,7 @@ fn every_card_names_the_mode_in_which_its_agent_only_reads_or_says_that_it_has_n
         if card.side.is_some() { with.push(card.key) } else { without.push(card.key) }
     }
     // The pin of the table as it is: a fact about one more agent is a row in its card, and this list is mended to it, over the line.
-    // Pi has no approval step and its `modes` are thinking levels; Grok has no mode and no fork (its `session/new` of 1.0.106 lists the model alone); Antigravity has no fork and no mode worded as one that only reads.
+    // Grok has no mode and no fork (its `session/new` of 1.0.106 lists the model alone); Antigravity has no fork and no mode worded as one that only reads.
     // Mended to the new fact: Hermes Agent is the eleventh card and names no mode that only reads (all three speak of edits, and a shell command ran in `default` with no ask), so it is among the cards with no way.
     // Mended to the new fact, over the line: Devin's recorded session start (`fixtures::devin`) names the mode `ask` ("Answer questions without code changes") and its docs say the profile has read-only tools, so
     // its card has a way, the last one in the order of the cards.
@@ -41,8 +43,10 @@ fn every_card_names_the_mode_in_which_its_agent_only_reads_or_says_that_it_has_n
     // `session/fork` answered, so its card has a way: after Gemini CLI's in the order of the cards.
     // Mended to the new fact, over the line: a real dsh (`--profile acp`, deepseek-harness-acp 0.0.1) lists no mode in `session/new` and no `fork` in its handshake, so a side of it has nothing to be held by
     // and nothing to copy; its card says it has no way, between Grok's and Hermes Agent's in the order of the cards.
-    assert_eq!(with, ["claude", "codex", "omp", "cursor", "opencode", "gemini", "droid", "devin"]);
-    assert_eq!(without, ["pi", "grok", "dsh", "hermes", "antigravity"]);
+    // Mended to the new fact, over the line: pi has no mode of its own that only reads (its `modes` are thinking levels and it has no approval step), but its own protocol started with the allowlist
+    // `--tools read,grep,find,ls` has no tool that changes anything, and its bridge tells the engine that start as the mode `plan` (`PiRpcBridge::config_options`); so its card has a way, held by flags, after omp's.
+    assert_eq!(with, ["claude", "codex", "omp", "pi", "cursor", "opencode", "gemini", "droid", "devin"]);
+    assert_eq!(without, ["grok", "dsh", "hermes", "antigravity"]);
     for vendor in VendorId::ALL {
         if vendor.spec().side.is_none() {
             assert_eq!(vendor.spec().side, NO_SIDE, "{}: an agent with no way has the card that says so", vendor.spec().key);
@@ -112,6 +116,8 @@ fn a_way_says_where_it_was_read_and_how_it_is_held() {
             ("claude", Held::Refuses),
             ("codex", Held::AsksFirst),
             ("omp", Held::Refuses),
+            // Mended to the new fact, over the line: pi's side is held by the tools it is started with, which are the ones that only look (`SideWay::flags`).
+            ("pi", Held::Refuses),
             ("cursor", Held::Refuses),
             ("opencode", Held::Refuses),
             ("gemini", Held::Refuses),

@@ -249,6 +249,13 @@ impl Rig {
         Rig { talk, bridge: PiRpcBridge::for_command(&command), pi: StandIn::new(), command, served: 0, wrote: Vec::new(), said: Vec::new() }
     }
 
+    /// A side, held to the mode that only reads (`--side mode=plan`), over the line `command` of pi: begun as a fork of the session `source`, or (none) in a session of its own, as a review is.
+    pub(super) fn side(source: Option<&str>, command: &[&str]) -> Rig {
+        let command: Vec<String> = command.iter().map(|word| word.to_string()).collect();
+        let talk = Talk::new(Options { command: command.clone(), fork: source.map(str::to_string), side: Some(("mode".to_string(), "plan".to_string())), ..chatty() });
+        Rig { talk, bridge: PiRpcBridge::for_command(&command), pi: StandIn::new(), command, served: 0, wrote: Vec::new(), said: Vec::new() }
+    }
+
     /// The program is begun again (a sign-in ended, the Thread woke): a new bridge and a new pi, as every spawn has.
     pub(super) fn begin_again(&mut self) {
         self.bridge = PiRpcBridge::for_command(&self.command);

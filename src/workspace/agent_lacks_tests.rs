@@ -88,13 +88,13 @@ fn every_row_is_one_line_whatever_its_agent_lacks_and_the_tip_of_the_row_says_wh
         let row = *seen.get(&format!("agent-list-{slug}")).unwrap_or_else(|| panic!("{slug} is a row: {}", names()));
         assert!((row[3] - one_line).abs() < 0.5, "{slug}: a row is one line tall, whatever its agent lacks: {row:?} against {one_line}");
     }
-    // The three facts of pi (it lacks all three) are the sentences of the tip of its row, after the command (the stand-ins run `sh`), and Claude Code, which lacks
+    // Mended to the new fact, over the line: pi has a side now, so of the three facts it lacks two. They are the sentences of the tip of its row, after the command (the stand-ins run `sh`), and Claude Code, which lacks
     // none, and Alpha, which no card knows, have the command only.
     let list = cx.update(|cx| ws.read(cx).agent_list_for(THREAD, cx)).expect("the Thread has the list");
     let tip = |name: &str| list.rows.iter().find(|row| row.name == name).unwrap_or_else(|| panic!("{name} is a row")).tip_lines();
     assert_eq!(
         tip("pi"),
-        [crate::testkit::PROGRAM_HERE, "Ask on the side is not offered for pi", "Send now stops pi's turn and sends the message as a new one", "pi does not tell how much of its plan is left"]
+        [crate::testkit::PROGRAM_HERE, "Send now stops pi's turn and sends the message as a new one", "pi does not tell how much of its plan is left"]
     );
     assert_eq!(tip("Claude Code"), [crate::testkit::PROGRAM_HERE]);
     assert_eq!(tip("Alpha"), [crate::testkit::PROGRAM_HERE], "an agent that no card knows says nothing of what it lacks");
@@ -117,6 +117,6 @@ fn a_script_is_told_what_each_agent_lacks_after_its_word_and_the_rows_that_lack_
     // agent lacks stands where the brackets were.
     assert!(said.contains("Claude Code (in use) (1 open); "), "a row that lacks nothing is told by its name, and what follows is its count and then the next row: {said}");
     assert!(said.contains("Cursor Agent (lacks: stops to send \u{b7} no usage numbers)"), "{said}");
-    assert!(said.contains("pi (lacks: no side questions \u{b7} stops to send \u{b7} no usage numbers)"), "{said}");
+    assert!(said.contains("pi (lacks: stops to send \u{b7} no usage numbers)"), "{said}");
     assert!(said.contains("Alpha") && !said.contains("Alpha (lacks"), "{said}");
 }

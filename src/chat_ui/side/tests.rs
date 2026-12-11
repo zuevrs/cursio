@@ -195,7 +195,9 @@ fn whatever_power_words_a_card_names_none_is_in_the_line_of_a_side_and_it_asks_f
         assert!(matches!(asked_by(&line), Level::Safe | Level::Unknown), "{}: {line} asks for {:?}", card.key, asked_by(&line));
         assert!(line.contains("--approve ask"), "{line}");
         // The power of a Thread of that card that has the words is not the power of its side.
-        assert!(!raising.is_empty() || card.power.floor == Level::Safe || !card.power.is_known(), "{}", card.key);
+        // Mended to the new fact, over the line: a card whose way is held by what its agent is started with (`SideWay::flags`) may be `Full` by its floor with no word to take out. pi has no approval step
+        // and no word that raises it, and its side only reads because its start has the tools that look and no other.
+        assert!(!raising.is_empty() || card.power.floor == Level::Safe || !card.power.is_known() || !way.flags.is_empty(), "{}", card.key);
     }
 }
 

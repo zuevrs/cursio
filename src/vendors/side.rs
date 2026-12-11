@@ -40,7 +40,8 @@ pub struct SideWay {
     pub caveat: Option<&'static str>,
     /// Words of the agent's own that the line of a side adds, where reading only is held by what the agent is started WITHOUT and not by a mode of
     /// its own (`chat_ui/side/line.rs`). omp over its own protocol has no mode that only reads, and is started with no tools and no extensions;
-    /// the window then tells the engine that the mode is there (`OmpRpcBridge::config_options`), and only a start that has both words is told so.
+    /// the window then tells the engine that the mode is there (`OmpRpcBridge::config_options`), and only a start that has both words is told so. pi's is a flag with its value: the allowlist of the tools
+    /// that look (`--tools read,grep,find,ls`), which takes the place of a list of the Thread's own, and is told the same way (`PiRpcBridge::config_options`).
     /// Empty for every agent whose mode is the guard.
     pub flags: &'static [&'static str],
     /// Whether the agent answers a question asked beside its Thread ITSELF, over the program that holds the Thread (omp's `btw`, which keeps its own topics): no fork of the

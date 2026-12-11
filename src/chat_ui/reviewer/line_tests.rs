@@ -43,10 +43,15 @@ fn an_agent_whose_read_only_mode_still_asks_is_started_in_it_and_the_refusal_of_
 
 #[test]
 fn an_agent_whose_card_names_no_way_that_only_reads_is_not_offered_and_no_line_is_made_for_it() {
-    // pi has no such way (`NO_SIDE`): it is never started in a weaker one.
-    let card = Agent::Pi.spec();
+    // Mended to the new fact, over the line: pi has a way now, so the agent that has none is the first of the cards with a Thread entry whose card says `NO_SIDE`: it is never started in a weaker one.
+    let (card, entry) = Agent::all()
+        .iter()
+        .filter(|agent| agent.spec().side.is_none())
+        .find_map(|agent| {
+            catalogue::builtin().into_iter().find(|entry| entry.kind == catalogue::Kind::Acp && crate::vendors::by_name(&entry.name) == Some(agent.id())).map(|entry| (agent.spec(), entry))
+        })
+        .expect("an agent that has a Thread entry and no way that only reads");
     assert!(card.side.is_none());
-    let entry = entry_of(Agent::Pi);
     assert_eq!(review_line(&entry.start_line(), &entry.name, card), Err(no_way_words(&entry.name)));
     assert_eq!(no_way_words("pi"), "pi has no way that only reads, so it is not asked to review");
     // Every agent that has a Thread entry is one or the other: a line that only reads, or a refusal in words; never a line with more.
@@ -88,5 +93,16 @@ fn a_word_of_the_agents_own_that_raises_it_above_reading_never_reaches_the_revie
     let entry = entry_of(Agent::Claude);
     let line = review_line(&format!("{} --dangerously-skip-permissions", entry.start_line()), &entry.name, Agent::Claude.spec()).expect("a line");
     assert!(!line.contains("--dangerously-skip-permissions"), "{line}");
+    assert!(matches!(power::asked_by(&line), Level::Safe | Level::Unknown), "{line}");
+}
+
+#[test]
+fn pi_is_reviewed_in_its_own_protocol_with_only_the_tools_that_look_and_as_a_session_of_its_own() {
+    // pi has no mode that only reads: its review runs `pi --mode rpc` with the allowlist of the tools that look (`SideWay::flags`), which its bridge tells the engine as the mode (`acp::pi_rpc`).
+    let way = Agent::Pi.spec().side.expect("a way");
+    assert_eq!(way.flags, ["--tools", "read,grep,find,ls"]);
+    let line = line_for(Agent::Pi).expect("a line");
+    assert!(line.ends_with(" --side mode=plan -- pi --mode rpc --tools read,grep,find,ls"), "{line}");
+    assert!(!line.contains("--fork") && !line.contains("--resume"), "a review has no session of the Thread's to fork or to go back to: {line}");
     assert!(matches!(power::asked_by(&line), Level::Safe | Level::Unknown), "{line}");
 }

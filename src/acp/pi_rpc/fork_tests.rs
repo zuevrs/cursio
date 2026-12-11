@@ -3,6 +3,7 @@
 
 use super::stand_in::*;
 use super::*;
+use crate::chat;
 use crate::handoff::{Capabilities, Route, fork_route};
 use crate::sessions::Product;
 use crate::vendors::session_facts::ForkOnScreen;

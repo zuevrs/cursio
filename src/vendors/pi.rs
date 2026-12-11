@@ -145,8 +145,17 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Named by pi's own `--help` for pi itself (the task build34_update_notices_agents, looked at on 2026-10-25: help text only).
     update_line: Some("pi update --self"),
     update_major: None,
-    // None: its `modes` repeat the thinking levels and it has no approval step at all (`power`: its floor is `Full`), so it has no way to read only.
-    side: super::side::NO_SIDE,
+    // Its `modes` repeat the thinking levels and it has no approval step at all (`power`: its floor is `Full`), so no mode of its own reads only. What does is the start of its own protocol with
+    // the allowlist of the tools that only look (`--tools read,grep,find,ls`, the read-only start of its own help), which the bridge tells the engine as the one mode there is (`pi_rpc.rs`,
+    // `reads_only`); a side whose start is any other is refused by the engine, in words (`hold_for_side`).
+    side: Some(
+        super::side::plan(
+            "Read-only: pi has only the tools that read (read, grep, find, ls), so it answers and changes nothing",
+            "chat_options.rs, fixtures::pi_reading (the bridge's own answer to a start with the tools that read: pi's own start lists no mode)",
+            Some("It is held by the tools it is started with, which only a real pi shows are all it has: a tool that an extension of the person's adds is one that this start has not been seen to leave out."),
+        )
+        .with_flags(&["--tools", "read,grep,find,ls"]),
+    ),
     // Not with certainty: its `initialize` says `loadSession: true` (pi-acp 0.0.34 in the trace `pi/pi_first`, and 0.0.35 in the free probe of 2026-12-08; the older trace `pi/pi_todo` says `false`), and its source reads a session back
     // (`loadSession` and `restoreSession`), but no Thread of pi was seen to come back with what was said in it, and `pi --resume` was never tried on a real pi.
     wake: super::wake::Wake::Never("pi-acp says `loadSession: true` (traces/pi, 0.0.35), but no Thread of pi was seen to come back with what was said in it, and `pi --resume` was never tried on a real pi"),
