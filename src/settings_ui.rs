@@ -6101,7 +6101,7 @@ impl Render for SettingsView {
 
         let head = self.page_head(shape, HeadWords { title, about: &about, lead }, visit_buttons, extra, cx);
 
-        // The page: the head, the choice of scope that stands under it, the body with its own scroll, and what stands under the body.
+        // The page: the head, the choice of scope that stands under it, the line that says what went wrong, the body with its own scroll, and what stands under the body.
         let column = div()
             .flex_1()
             .min_w_0()
@@ -6115,12 +6115,10 @@ impl Render for SettingsView {
             .child(head)
             // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
             .children(scope)
-            .child(named(widgets::scrolling(body, &self.scroll).child(head_edge::head_edge(self.scroll.clone(), &theme, true)), || "settings-body".to_string()))
-            // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
-            .children(if self.page == Page::Schedules && !searching { self.schedule_foot(extra, cx) } else { None })
+            // What went wrong takes the red of a refused field and stands under the head, above the rows, where the eye is when a switch is turned: at the foot of the page it covered the
+            // last row. It takes its own room, so the rows stay under it, and it stands in the page's column in a window wider than the cap.
             .when_some(self.problem.clone(), |column, problem| {
-                // What went wrong takes the red of a refused field, as a strip at the foot of the page.
-                column.child(
+                column.child(named(
                     div()
                         .flex_none()
                         .mx(px(controls::XL + extra))
@@ -6134,8 +6132,12 @@ impl Render for SettingsView {
                         .text_size(px(12.0))
                         .text_color(theme.danger)
                         .child(SharedString::from(problem)),
-                )
-            });
+                    || "settings-problem".to_string(),
+                ))
+            })
+            .child(named(widgets::scrolling(body, &self.scroll).child(head_edge::head_edge(self.scroll.clone(), &theme, true)), || "settings-body".to_string()))
+            // The foot of the form of an Automation does not scroll away: Save and Cancel stay in sight under a long form (build171, f1).
+            .children(if self.page == Page::Schedules && !searching { self.schedule_foot(extra, cx) } else { None });
         if self.sheet {
             return self.sheet_over_the_window(column, shape, cx).into_any_element();
         }

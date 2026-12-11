@@ -912,6 +912,8 @@ mod smooth_resize_row;
 mod grid_anchor_row;
 // The row `Import theme` of the Appearance page: a button for the file panel, and what a file that is chosen comes to (b3521).
 mod theme_import_row;
+// The red line that says a change could not be made: under the head of the page and above its rows.
+mod problem_line;
 // The row `Color schemes` of the Appearance page: a strip of cards, a pocket for each page, and what a press on either comes to (b3478).
 mod theme_carousel_row;
 // The banner at the top of the Keyboard page while the file's keys have a problem (b3525): the title counts, the words name the slip, the link opens the file.
