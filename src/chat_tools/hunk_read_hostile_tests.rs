@@ -82,7 +82,8 @@ fn a_hunk_that_is_nearly_a_file_of_one_line_repeated_is_told_not_to_fit_or_to_fi
     let twice = patch_content_with_hunk(&file, "a.txt", &hunk_of("a.txt", &alike), false);
     let cpu = thread_cpu_time().saturating_sub(begun);
     assert!(cpu < MOST, "{cpu:?} for a hunk that fits in a hundred thousand places");
-    assert!(twice.unwrap_err().contains("ambiguously"), "a hunk that fits in many places is told so");
+    // The refusal was reworded to "fits more than one place": the pin is the new fact.
+    assert!(twice.unwrap_err().contains("more than one place"), "a hunk that fits in many places is told so");
 }
 
 #[cfg(unix)]

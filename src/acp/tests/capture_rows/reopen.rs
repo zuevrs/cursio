@@ -20,7 +20,12 @@ const REOPEN: &str = "-reopen";
 type KnownLine = (&'static str, &'static str, &'static str);
 
 /// What the second start of a case gets wrong today: the name of the case, and its lines as those of `Case::known`.
-const REOPEN_KNOWN: &[(&str, &[KnownLine])] = &[];
+const REOPEN_KNOWN: &[(&str, &[KnownLine])] = &[
+    ("codex-2026-12-10-history", &[("T1", "output", "a fault: this agent tells the command of a loaded session as completed, and what it printed in a later update (`terminal_output_delta`), when the call has ended in the Thread's own telling and takes no more: the row has no words of what it printed, as a live one has")]),
+    ("droid-2026-12-10-history", &[("T2", "output", "a fault: this agent tells the command of a loaded session as completed, and what it printed in an update after that, when the call has ended in the Thread's own telling and takes no more: the row has no words of what it printed, as a live one has")]),
+    ("dsh-0.0.1-history", &[("session", "history", "dsh tells nothing of the past in `session/load` (its answer is all it says): what was said is read from dsh's own log of the session (`dsh_history`), which this replay has not")]),
+    ("gemini-2026-12-11-history", &[("session", "history", "the replay of Gemini CLI words a call by its tool (`ReadFile`, `Shell`) with no input, where the live Thread says the file and the command (`hello.txt`, `echo done`): nothing in the replay says which, so a loaded session shows other words for them")]),
+];
 
 fn reopen_known(name: &str) -> &'static [KnownLine] {
     for (case, known) in REOPEN_KNOWN {
@@ -68,14 +73,17 @@ fn reopen_checks(case: &Case, session: &str, first: &[Step], wire: &[WireCall], 
     let asked: Vec<&str> = back.talk.sent.iter().filter_map(|frame| frame["method"].as_str()).filter(|method| method.starts_with("session/")).collect();
     let went_back = back.talk.sent.iter().any(|frame| matches!(frame["method"].as_str(), Some("session/load" | "session/resume")) && frame["params"]["sessionId"].as_str() == Some(session));
     if !went_back || asked.contains(&"session/new") {
-        found.push(of_session("reopen-way", format!("the Thread asked {asked:?} and did not go back to the session {session} by session/load or session/resume")));
+        let sent: Vec<&str> = back.talk.sent.iter().filter_map(|frame| frame["method"].as_str()).collect();
+        found.push(of_session("reopen-way", format!("the Thread asked {asked:?} (it sent {sent:?}) and did not go back to the session {session} by session/load or session/resume")));
     }
     // Nothing that the recording tells is left over, and the Thread is up and shows no fault.
     if !back.left_out.is_empty() {
         found.push(of_session("reopen-left", format!("what the second start tells does not fit what the Thread asked: {}", back.left_out.join("; "))));
     }
     if !back.log.ready {
-        found.push(of_session("reopen-up", "the Thread is not up when the second start has told all that it told".to_string()));
+        let screen = crate::graphemes::tail(&back.talk.screen, 160);
+        let words = format!("the Thread is not up when the second start has told all that it told (before its session: {}; its screen ends {screen:?})", back.talk.engine.before_session());
+        found.push(of_session("reopen-up", words));
     }
     let fault = back.log.items.iter().find_map(|item| match item {
         chat::Item::Note { text, bad: true } => Some(text.clone()),
