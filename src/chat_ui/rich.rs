@@ -88,9 +88,10 @@ fn has_own_look(kind: &str) -> bool {
     matches!(kind, "execute" | "read" | "edit" | "write" | "delete" | "move" | "search" | "fetch" | tools::SUBAGENT | tools::WEB_SEARCH | tools::SLASH)
 }
 
-/// Whether a call is of a tool of a server: its title names one, or it was given words and is of no kind that the agent knows.
+/// Whether a call is of a tool of a server: its title names one, or it was given words and is of no kind that the agent knows (`other`, or a kind that nothing of the Thread has
+/// a word for): its row says the title, what it was given and what came of it, as the row of a tool of a server does.
 fn server_call(tool: &Tool) -> bool {
-    tools::server_of(&tool.title).is_some() || (tool.args.is_some() && tool.kind == "other")
+    tools::server_of(&tool.title).is_some() || (tool.args.is_some() && (tool.kind == "other" || crate::acp::is_unheard_kind(&tool.kind)))
 }
 
 /// Whether the row of this call is the row of a tool of a server (`by_server`), the one that the others do not have: it has the names of the server and of the tool and the words of what it was given.

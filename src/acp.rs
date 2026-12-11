@@ -23,6 +23,9 @@ mod close_cancel;
 // How busy the computer is that an agent starts on, and the longer wait for `initialize` that a busy one is given.
 pub(crate) mod computer_load;
 mod dialect;
+// Whether a kind of call is one that nothing of the Thread has a word for: the Thread gives such a call, where it was given words, the row of a tool of a server.
+#[cfg(feature = "gui")]
+pub(crate) use dialect::is_unheard_kind;
 mod direct;
 pub(crate) mod dsh_history;
 // dsh over its own SDK (`dsh --profile sdk`): the second bridge for the agent, beside the one that ACP gives it, chosen by the card.

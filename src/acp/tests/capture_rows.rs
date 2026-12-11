@@ -1039,8 +1039,9 @@ fn said_by(rows: &[chat::Tool], id: &str) -> Option<String> {
     Some(lines.join("\n"))
 }
 
-/// What is wrong with the rows of four calls of a kind that no card knows: a plain row for each, with the agent's own kind and title, the words it printed, or else what it
-/// gave back as text, or else what it was asked as text; and no words for a call that was given nothing and gave back nothing.
+/// What is wrong with the rows of four calls of a kind that no card knows: a row for each, with the agent's own kind and title, what it was given in a few words (`args`, which makes the
+/// Thread's row of a tool of a server of it), the words it printed, or else what it gave back as text, or else what it was asked as text; and no words for a call that was given nothing
+/// and gave back nothing.
 fn unknown_kind_problems() -> Vec<String> {
     let mut wrong = Vec::new();
     let rows = rows_of_frames(&[
@@ -1067,6 +1068,10 @@ fn unknown_kind_problems() -> Vec<String> {
         if !row.title.to_lowercase().contains("zork") {
             wrong.push(format!("the title is the agent's: {}", sheet(row)));
         }
+        let given = if row.id == "z4" { None } else { Some("flux: 3, mode: fast") };
+        if row.args.as_deref() != given {
+            wrong.push(format!("what the call was given is told in a few words, and none where it was given nothing: {}", sheet(row)));
+        }
     }
     if said_by(&rows, "z1").as_deref() != Some("zorked 3 fluxes") {
         wrong.push(format!("what the call printed is what its row shows: {:?}", said_by(&rows, "z1")));
@@ -1085,8 +1090,9 @@ fn unknown_kind_problems() -> Vec<String> {
     wrong
 }
 
+// Mended to the new fact: a call of a kind that nothing knows, given words, is told with them (`args`) and is the row of a tool of a server (`chat_ui::rich::server_call`); it was a plain row.
 #[test]
-fn a_call_of_a_kind_that_nothing_knows_is_a_plain_row_that_says_what_it_gave_back_or_was_asked() {
+fn a_call_of_a_kind_that_nothing_knows_says_what_it_was_given_and_what_it_gave_back_or_was_asked() {
     let wrong = unknown_kind_problems();
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

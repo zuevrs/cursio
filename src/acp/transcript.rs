@@ -444,7 +444,9 @@ impl Tool {
                     .then(|| child::args_of(self.reworded.as_ref().and_then(|said| said.given.as_ref()).or(self.input.as_ref())))
                     .flatten()
             })
-            .or_else(|| (!starts && self.kind == "other").then(|| dialect::omp_device_intent_of(self.name.as_deref(), self.input.as_ref())).flatten());
+            .or_else(|| (!starts && self.kind == "other").then(|| dialect::omp_device_intent_of(self.name.as_deref(), self.input.as_ref())).flatten())
+            // A call of a kind that nothing of the Thread has a word for is told what it was given too, so that its row says it as the row of a tool of a server does.
+            .or_else(|| (!starts && dialect::is_unheard_kind(&self.kind)).then(|| child::args_of(self.input.as_ref())).flatten());
         (self.title.clone(), kind, self.parent.clone(), self.agent.clone().filter(|agent| !agent.is_empty()), said)
     }
 

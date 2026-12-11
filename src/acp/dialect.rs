@@ -507,8 +507,9 @@ fn is_web_search(raw: &str, tool_name: Option<&str>, title: &str) -> bool {
 }
 
 /// Whether `kind` is one that nothing of the Thread has a word for: not a kind that the protocol names, not one that `canonical_kind` maps to one, and not one that the Thread makes of a call itself (a helper,
-/// a search of the web, a slash command). The row of such a call is a plain row (`chat_ui::rich::plain_row`), and where the call printed no words it is shown by what the call gave back.
-pub(super) fn is_unheard_kind(kind: &str) -> bool {
+/// a search of the web, a slash command). The row of such a call is the row of a tool of a server where the call was given words (`chat_ui::rich::server_call`: the title, what it was given
+/// and what came of it), and a plain row where it was given none (`chat_ui::rich::plain_row`); where the call printed no words it is shown by what the call gave back.
+pub(crate) fn is_unheard_kind(kind: &str) -> bool {
     let kind = kind.trim();
     !kind.is_empty()
         && !matches!(

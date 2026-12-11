@@ -338,3 +338,5 @@ mod row_items;
 mod sender_words;
 // The files that a Thread worked on last, which an `@` offers first: the latest first, each once, from the folder of the project, and only those that are there.
 mod at_recent_files;
+// A call of a kind that nothing of the Thread has a word for, given words, is the row of a tool of a server: the title, what it was given, what came of it.
+mod unheard_kind_row;
