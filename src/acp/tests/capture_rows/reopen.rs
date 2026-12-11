@@ -101,8 +101,12 @@ fn reopen_checks(case: &Case, session: &str, first: &[Step], wire: &[WireCall], 
             None => found.push(of_session("history", format!("the row of {} ({} {:?}) that the first start showed is not among the rows of the second", call.id, shown.0, shown.1))),
         }
     }
-    // And the person's first words are shown once.
-    let words = first.iter().find_map(|step| if let Step::Say(words) = step { Some(words.trim().to_string()) } else { None }).filter(|words| !words.is_empty());
+    // And the person's first words are shown once. A first prompt that went with Cursio's note (a recording of an agent that is told it with the first message) is shown as the words after the note: the replay of a session leaves the note out.
+    let words = first
+        .iter()
+        .find_map(|step| if let Step::Say(words) = step { Some(words.trim().to_string()) } else { None })
+        .map(|words| crate::acp::after_the_note(&words).map(str::to_string).unwrap_or(words))
+        .filter(|words| !words.is_empty());
     if let Some(words) = words {
         let times = back.log.items.iter().filter(|item| matches!(item, chat::Item::User { text, .. } if text.trim() == words)).count();
         if times != 1 {
