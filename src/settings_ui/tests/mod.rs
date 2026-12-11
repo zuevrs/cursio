@@ -34,6 +34,7 @@ mod agents_press;
 mod font_cells;
 mod pane_room;
 mod head_edge;
+mod page_chips;
 mod lens_rows;
 mod scrollbar;
 mod selection_picks;

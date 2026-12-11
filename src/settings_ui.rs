@@ -5606,23 +5606,22 @@ impl SettingsView {
                         let ix = Page::ALL.iter().position(|known| *known == page).unwrap_or(0);
                         let lit = page == self.page && !searching;
                         let looks = if searching { 0 } else { self.looks_wanted(page) };
+                        let nothing_found = searching && self.counts[ix] == 0;
                         chips.push(
                             div()
                                 .relative()
                                 .flex_none()
                                 .child(named(
-                                    controls::chip(
-                                        ("page-chip", ix),
-                                        if searching { format!("{} {}", page.title(), self.counts[ix]) } else { page.title().to_string() },
-                                        theme,
-                                    )
-                                    .on(on)
-                                    .selected(lit)
-                                    .when(looks > 0, |chip| chip.child(named(count_badge::badge(looks, &theme), move || format!("page-{}-badge", page.name()))))
-                                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                        this.go(page, window, cx);
-                                        window.focus(&this.focus, cx);
-                                    })),
+                                    controls::chip(("page-chip", ix), chip_words(page.title(), searching, self.counts[ix]), theme)
+                                        .on(on)
+                                        .selected(lit)
+                                        // A page with nothing found says it by its faint name alone, as the wide list does.
+                                        .when(nothing_found, |chip| chip.tint(theme.text_faint))
+                                        .when(looks > 0, |chip| chip.child(named(count_badge::badge(looks, &theme), move || format!("page-{}-badge", page.name()))))
+                                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                            this.go(page, window, cx);
+                                            window.focus(&this.focus, cx);
+                                        })),
                                     move || format!("page-{}", page.name()),
                                 ))
                                 .when(group_ring && lit, |chip| chip.child(keys::ring_over(&theme, Form::Chip.corner())))
@@ -5847,6 +5846,12 @@ impl SettingsView {
                     .child(div().flex_none().flex().items_center().gap(px(controls::XS)).child(open_config).child(open_docs)),
             )
     }
+}
+
+/// What the chip of a page says in the strip of a narrow window: the page's name, and while a search runs how many of its settings were found. A page with nothing found has the name alone (the
+/// wide list says it by dimming the row, with no column of zeros), and so has every page while nothing is searched.
+fn chip_words(title: &str, searching: bool, found: usize) -> String {
+    if searching && found > 0 { format!("{title} {found}") } else { title.to_string() }
 }
 
 /// Whether there is more of the list of pages above and below what it shows, from where it stands: how far it was taken up (an offset is
