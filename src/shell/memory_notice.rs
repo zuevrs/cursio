@@ -54,7 +54,7 @@ impl Shell {
     }
 
     /// The system says it is at `level`: what the level lets go of is let go of in every window of this Mac, and the allocator's free pages that this frees go back to the system, from a thread of the
-    /// background so that a frame is not held for it. A level with room asks nothing. How many windows were told.
+    /// background so that a frame is not held for it. A level with room asks nothing. How many windows were told: the window of each machine, and the windows of the agents that are out of it.
     pub(crate) fn memory_told(&mut self, level: Pressure, window: &mut Window, cx: &mut Context<Self>) -> usize {
         if level == Pressure::Normal {
             return 0;
@@ -62,8 +62,10 @@ impl Shell {
         let mut told = 0;
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
-                workspace.update(cx, |workspace, cx| workspace.let_go_of_memory(level, window, cx));
-                told += 1;
+                told += 1 + workspace.update(cx, |workspace, cx| {
+                    workspace.let_go_of_memory(level, window, cx);
+                    workspace.let_go_of_memory_in_agent_windows(level, cx)
+                });
             }
         }
         cx.background_executor().spawn(async { crate::memory::give_back() }).detach();

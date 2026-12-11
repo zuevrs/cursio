@@ -4,6 +4,7 @@
 //! came from.
 
 use super::agent_window_move_tests::{five_tabs, move_it, seat_of, three_tabs};
+use super::agent_window_tests::pane_info;
 use super::*;
 use crate::config::ThemeChoice;
 use crate::theme::Appearance;
@@ -89,4 +90,137 @@ fn a_zoom_in_the_window_of_an_agent_reaches_the_first_window_and_the_window_of_a
     cx.run_until_parked();
     assert_eq!(letters(cx, &first), wanted, "the first window takes the size that the window of an agent was zoomed to");
     assert_eq!(letters(cx, &four), wanted, "and so does the window of the other agent, which the shell does not tell");
+}
+
+// What the shell tells each window of its list by walking the list reaches the windows that hold an agent too (`Workspace::*_agent_windows`, called where the shell walks its list): the folder of
+// looks read again, what the system says of transparency, the dots of the queue, the lock of the keyboard, a link to pick up and the memory. Each of these stood as it was in the window of an agent
+// until the agent came back.
+
+#[gpui_kit::test]
+fn a_look_that_was_written_while_an_agent_is_out_is_in_the_list_of_its_window_when_the_folder_is_read_again(cx: &mut TestAppContext) {
+    let own = crate::theme::custom::OwnList::begin();
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (_agent_handle, agent) = seat_of(cx, &first, 2);
+    let known = |cx: &mut TestAppContext| agent.read_with(cx, |ws, _| ws.look.known.len());
+    let before = known(cx);
+    let dir = crate::testkit::import::tests_folder("agent-window-relook");
+    std::fs::write(dir.join("test-agent-window-midnight.toml"), "name = \"Agent Window Midnight\"\nextends = \"nord\"\nbackground = \"#0b1020\"\n").unwrap();
+    own.reload(&dir);
+    assert_eq!(known(cx), before, "the window of the agent was made before the look was written: it does not know it yet");
+    // What the shell does when it hears that the folder changed: the window that it holds reads the list again, and then the windows that hold an agent of it.
+    handle
+        .update(cx, |_, window, cx| {
+            first.update(cx, |ws, cx| {
+                ws.relook(window, cx);
+                ws.relook_agent_windows(cx);
+            })
+        })
+        .expect("the first window is open");
+    cx.run_until_parked();
+    assert_eq!(known(cx), before + 1, "the window of the agent has the look in its list now");
+}
+
+/// What the system says of transparency is the program's own switch, and a test puts it back to saying nothing.
+struct SaysNothing;
+
+impl Drop for SaysNothing {
+    fn drop(&mut self) {
+        crate::access::tell(crate::access::Display::default());
+    }
+}
+
+#[gpui_kit::test]
+fn what_the_system_says_of_transparency_reaches_the_window_of_an_agent_that_is_out(cx: &mut TestAppContext) {
+    let _nothing = SaysNothing;
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (agent_handle, agent) = seat_of(cx, &first, 2);
+    // Both windows wear the Glass look, where the system can show the desktop through them.
+    for (window_handle, workspace) in [(handle, &first), (agent_handle, &agent)] {
+        window_handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_interface_style(crate::config::InterfaceStyle::Glass, window, cx))).expect("the window is open");
+    }
+    let glass = |cx: &mut TestAppContext| agent.read_with(cx, |ws, _| ws.theme.glass);
+    let can = crate::theme::glass_supported();
+    assert_eq!(glass(cx), can, "as it was made, with nothing asked of the system");
+    // The system now asks for less transparency, and the shell dresses the windows that it holds again, and then the windows that hold an agent of it.
+    assert!(crate::access::tell(crate::access::Display { increase_contrast: false, reduce_transparency: true }), "that is a change");
+    handle
+        .update(cx, |_, window, cx| {
+            first.update(cx, |ws, cx| {
+                ws.dress_again(window, cx);
+                ws.dress_agent_windows_again(cx);
+            })
+        })
+        .expect("the first window is open");
+    cx.run_until_parked();
+    assert!(!glass(cx), "the window of the agent is the solid look as soon as it is told");
+    assert!(!first.read_with(cx, |ws, _| ws.theme.glass), "as the first window is");
+}
+
+#[gpui_kit::test]
+fn the_dots_of_the_queue_reach_the_window_of_an_agent_that_is_out(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (_agent_handle, agent) = seat_of(cx, &first, 2);
+    let machine = first.read_with(cx, |ws, _| ws.machine.clone());
+    let standings = std::collections::HashMap::from([((machine, 2), crate::waiting::Standing::Answered)]);
+    assert!(agent.read_with(cx, |ws, _| ws.queue_view.is_empty()), "no pane of the window has a word of the queue yet");
+    cx.update(|cx| first.update(cx, |ws, cx| ws.set_queue_view_in_agent_windows(&standings, cx)));
+    cx.run_until_parked();
+    assert!(agent.read_with(cx, |ws, _| matches!(ws.queue_view.get(&2), Some(crate::waiting::Standing::Answered))), "the window of the agent has the queue's word for its pane");
+}
+
+#[gpui_kit::test]
+fn the_lock_of_the_secure_keyboard_is_told_to_the_window_of_an_agent_that_is_out(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (_agent_handle, agent) = seat_of(cx, &first, 2);
+    assert!(!agent.read_with(cx, |ws, _| ws.secure_on), "the keyboard is not protected");
+    cx.update(|cx| first.update(cx, |ws, cx| ws.set_secure_input_in_agent_windows(true, cx)));
+    assert!(agent.read_with(cx, |ws, _| ws.secure_on), "the window of the agent draws the lock while the keyboard is protected");
+    cx.update(|cx| first.update(cx, |ws, cx| ws.set_secure_input_in_agent_windows(false, cx)));
+    assert!(!agent.read_with(cx, |ws, _| ws.secure_on), "and not when it is not");
+}
+
+#[gpui_kit::test]
+fn a_link_that_was_lost_while_the_window_was_away_is_picked_up_for_the_windows_of_the_agents_that_are_out(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (_agent_handle, agent) = seat_of(cx, &first, 2);
+    let picked_up = |cx: &mut TestAppContext| cx.update(|cx| first.update(cx, |ws, cx| ws.pick_up_lost_link_in_agent_windows(cx)));
+    assert_eq!(picked_up(cx), 0, "no link is lost: nothing is picked up");
+    agent.update(cx, |ws, _| ws.session.set_no_answer_for_test(true));
+    assert_eq!(picked_up(cx), 1, "the computer of the agent's window does not answer: its window picks the link up as it comes to the front");
+    agent.update(cx, |ws, _| ws.session.set_no_answer_for_test(false));
+}
+
+#[gpui_kit::test]
+fn a_system_short_of_memory_is_answered_by_the_window_of_an_agent_that_is_out(cx: &mut TestAppContext) {
+    use crate::memory::pressure::Pressure;
+    const HIDDEN: PaneId = 7771;
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (agent_handle, agent) = seat_of(cx, &first, 2);
+    // The window of the agent has a second tab that is out of view, with as much history as a pane of the window keeps: it is what a system that is short of memory has let go of.
+    agent_handle
+        .update(cx, |_, window, cx| {
+            agent.update(cx, |ws, cx| {
+                let info = PaneInfo { scrollback: 10_000, ..pane_info(HIDDEN) };
+                let attached = ws.attach_pane(&info, window, cx);
+                ws.session.unregister(attached);
+                super::panes::set_pane_procs_for_test(HIDDEN, info.pid, Vec::new());
+                let tab = ws.next_tab;
+                ws.next_tab += 1;
+                ws.tabs.push(Tab { id: tab, root: Node::Leaf(HIDDEN), focused: HIDDEN, name: None, kept_with: None, pinned: false, zoomed: None });
+                ws.active = 0;
+                ws.tune_history(cx);
+            })
+        })
+        .expect("the window of the agent is open");
+    let light = |cx: &mut TestAppContext| cx.update(|cx| agent.read(cx).panes[&HIDDEN].terminal.read(cx).is_light());
+    assert!(!light(cx), "a moment out of view is not enough with room");
+    let told = cx.update(|cx| first.update(cx, |ws, cx| ws.let_go_of_memory_in_agent_windows(Pressure::Warn, cx)));
+    assert_eq!(told, 1, "the window of the agent was told");
+    assert!(light(cx), "the history of the tab that is out of view in the window of the agent is let go of");
 }

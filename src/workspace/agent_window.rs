@@ -734,6 +734,54 @@ impl Workspace {
         changed
     }
 
+    /// What the shell tells each window of its list by walking the list, told to the windows that hold an agent of this window too. They are no part of that list, so such a push never reached
+    /// them: the look read again, what the system says of transparency, the dots of the queue, the lock of the keyboard, a link to pick up and the memory each stood as it was in the window of an
+    /// agent until the agent came back. `tell` is given each of the windows, with the workspace that is in it.
+    fn tell_agent_windows(&self, cx: &mut Context<Self>, mut tell: impl FnMut(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
+        for seat in &self.moved {
+            let _ = seat.window.update(cx, |_, window, cx| {
+                let _ = seat.workspace.update(cx, |workspace, cx| tell(workspace, window, cx));
+            });
+        }
+    }
+
+    /// The folder of looks was read again (`Shell::schemes_woken`): the windows that hold an agent wear what the list says now.
+    pub(crate) fn relook_agent_windows(&self, cx: &mut Context<Self>) {
+        self.tell_agent_windows(cx, |workspace, window, cx| workspace.relook(window, cx));
+    }
+
+    /// What the system says of transparency or contrast changed (`Shell::display_told`): the windows that hold an agent are dressed again.
+    pub(crate) fn dress_agent_windows_again(&self, cx: &mut Context<Self>) {
+        self.tell_agent_windows(cx, |workspace, window, cx| workspace.dress_again(window, cx));
+    }
+
+    /// The queue of asks was put in order (`Shell::show_standings`): the dots of the tabs in the windows that hold an agent follow it.
+    pub(crate) fn set_queue_view_in_agent_windows(&self, all: &std::collections::HashMap<crate::waiting::Key, crate::waiting::Standing>, cx: &mut Context<Self>) {
+        self.tell_agent_windows(cx, |workspace, _, cx| workspace.set_queue_view(all, cx));
+    }
+
+    /// Secure Keyboard Entry is on or off (`Shell::follow_secure_input`): the windows that hold an agent draw the lock as the others do.
+    pub(crate) fn set_secure_input_in_agent_windows(&self, on: bool, cx: &mut Context<Self>) {
+        self.tell_agent_windows(cx, |workspace, _, cx| workspace.set_secure_input(on, cx));
+    }
+
+    /// The window came to the front: a link that was lost while it was away is picked up for the windows that hold an agent too. How many of them had lost it.
+    pub(crate) fn pick_up_lost_link_in_agent_windows(&self, cx: &mut Context<Self>) -> usize {
+        let mut lost = 0;
+        self.tell_agent_windows(cx, |workspace, _, cx| lost += usize::from(workspace.pick_up_lost_link(cx)));
+        lost
+    }
+
+    /// The system says it is short of memory (`Shell::memory_told`): the windows that hold an agent let go of what the level lets go of, each in its own window. How many were told.
+    pub(crate) fn let_go_of_memory_in_agent_windows(&self, level: crate::memory::pressure::Pressure, cx: &mut Context<Self>) -> usize {
+        let mut told = 0;
+        self.tell_agent_windows(cx, |workspace, window, cx| {
+            workspace.let_go_of_memory(level, window, cx);
+            told += 1;
+        });
+        told
+    }
+
     /// What the settings say now, taken up by this window as the shell has its own windows take it: the options of the window (`apply_config`), and the look that is put on again with
     /// the window itself (the scheme, the style, the colours of the terminals, the contrast, the tint, the colours of a change, the glass).
     fn follow_config(&mut self, old: &Config, new: &Config, window: &mut Window, cx: &mut Context<Self>) {

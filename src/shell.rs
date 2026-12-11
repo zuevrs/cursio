@@ -2841,7 +2841,10 @@ impl Shell {
             if !self.scripted {
                 for machine in &self.list {
                     if let Slot::Ready { workspace, .. } = &machine.slot {
-                        workspace.update(cx, |workspace, cx| workspace.pick_up_lost_link(cx));
+                        workspace.update(cx, |workspace, cx| {
+                            workspace.pick_up_lost_link(cx);
+                            workspace.pick_up_lost_link_in_agent_windows(cx);
+                        });
                     }
                 }
             }
@@ -2899,7 +2902,10 @@ impl Shell {
         let on = self.secure.is_on();
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
-                workspace.update(cx, |workspace, cx| workspace.set_secure_input(on, cx));
+                workspace.update(cx, |workspace, cx| {
+                    workspace.set_secure_input(on, cx);
+                    workspace.set_secure_input_in_agent_windows(on, cx);
+                });
             }
         }
         if changed {

@@ -41,7 +41,10 @@ impl Shell {
         crate::window_log::note(&format!("display: the system says reduce transparency {}, increase contrast {}; the window is dressed again", said.reduce_transparency, said.increase_contrast));
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
-                workspace.update(cx, |workspace, cx| workspace.dress_again(window, cx));
+                workspace.update(cx, |workspace, cx| {
+                    workspace.dress_again(window, cx);
+                    workspace.dress_agent_windows_again(cx);
+                });
             }
         }
         let theme = self.local().read(cx).theme;

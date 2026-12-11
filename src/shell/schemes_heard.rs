@@ -71,7 +71,10 @@ impl Shell {
         }
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
-                workspace.update(cx, |workspace, cx| workspace.relook(window, cx));
+                workspace.update(cx, |workspace, cx| {
+                    workspace.relook(window, cx);
+                    workspace.relook_agent_windows(cx);
+                });
             }
         }
         // A mistake that is new, or that says something else than it did, is told in the window: the person is in an editor, and the

@@ -93,7 +93,10 @@ impl Shell {
         let standings = self.asks.standings();
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
-                workspace.update(cx, |workspace, cx| workspace.set_queue_view(&standings, cx));
+                workspace.update(cx, |workspace, cx| {
+                    workspace.set_queue_view(&standings, cx);
+                    workspace.set_queue_view_in_agent_windows(&standings, cx);
+                });
             }
         }
     }

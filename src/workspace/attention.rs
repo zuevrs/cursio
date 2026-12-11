@@ -629,11 +629,13 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The window came to the front: a link that was lost while it was away is picked up at once (`Session::pick_up_if_lost`).
-    pub fn pick_up_lost_link(&mut self, cx: &mut Context<Self>) {
-        if self.session.pick_up_if_lost() {
+    /// The window came to the front: a link that was lost while it was away is picked up at once (`Session::pick_up_if_lost`). Whether it was lost.
+    pub fn pick_up_lost_link(&mut self, cx: &mut Context<Self>) -> bool {
+        let lost = self.session.pick_up_if_lost();
+        if lost {
             cx.notify();
         }
+        lost
     }
 
     /// A pane that was started from outside gets a tab of its own, behind
