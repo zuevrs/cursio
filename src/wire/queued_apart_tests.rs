@@ -66,13 +66,15 @@ fn a_peer_that_leaves_out_the_counts_of_a_wait_is_read_and_one_that_says_more_th
 }
 
 #[test]
-fn the_word_queued_apart_is_the_last_of_the_welcome_and_is_spelled_as_a_server_that_is_out_says_it() {
+fn the_word_queued_apart_stands_before_the_one_that_came_after_it_and_is_spelled_as_a_server_that_is_out_says_it() {
     // A server that is out says the word as it is spelled here, so it is not taken from the constant; a new word goes at the end of the list.
     assert_eq!(READS_QUEUED_APART, "queued_apart");
     let words = reads();
-    assert_eq!(words.last().map(String::as_str), Some("queued_apart"));
+    // Mended to the NEW fact: `upgrade` came after it for a server of unix (`READS_UPGRADE`), so `queued_apart` is last, or next to last.
+    let after = usize::from(cfg!(unix));
+    assert_eq!(words[words.len() - 1 - after], "queued_apart");
     assert_eq!(words.iter().filter(|word| word.as_str() == "queued_apart").count(), 1, "each word is said once");
     // What stood last before it stays where it was: a word is put at the end and never moves.
-    assert_eq!(words[words.len() - 2], "queued");
+    assert_eq!(words[words.len() - 2 - after], "queued");
     assert_ne!(READS_QUEUED, READS_QUEUED_APART, "a server that holds a start for the command line does not by that hold one for a window");
 }

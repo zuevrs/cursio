@@ -111,9 +111,7 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
     // and, mended to the NEW fact, `arrange` after that for the panes that a command line arranges (`wire/arrange_tests.rs`);
     // and `keep` after that, for a closed tab's programs that stay alive for a while (`server_keep_tests.rs` pins that word on its own);
     // and, mended to the NEW fact, `automation` after that, for an agent's ask of an Automation (`wire/automation_tests.rs`), and `queued` after it, for a start that waits for a place in the server (`wire/queued_tests.rs`), and `queued_apart` last, for the starts that a window has held in a thread of the server's own (`wire/queued_apart_tests.rs`).
-    assert_eq!(
-        wire::reads(),
-        vec![
+    let mut words = vec![
             "float".to_string(),
             "restart".to_string(),
             "notify".to_string(),
@@ -131,9 +129,12 @@ fn the_greeting_says_restart_the_request_needs_that_word_and_a_pane_that_was_res
             "arrange_more".to_string(),
             "events_more".to_string(),
             "queued".to_string(),
-            "queued_apart".to_string()
-        ]
-    );
+            "queued_apart".to_string(),
+    ];
+    // Mended to the NEW fact: a server of unix says `upgrade` last, for the turn into another build in place (`wire::READS_UPGRADE`; a server of Windows never says it).
+    #[cfg(unix)]
+    words.push("upgrade".to_string());
+    assert_eq!(wire::reads(), words);
     assert_eq!(Request::Restart { pane: 1 }.needs_read(), Some(wire::READS_RESTART));
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT), "the word before it is still asked for");
     let info = PaneInfo { restarted_from: Some(4), ..wire::pane_info_for_test(5) };
