@@ -136,31 +136,12 @@ impl SettingsView {
             parts.push(self.agent_list_line(row, cx));
         }
         if hidden > 0 {
-            let shown = self.catalogue.agent_page.missing_shown;
-            let words = tr_f!("Not installed: {count}", count = hidden);
-            parts.push(
-                div()
-                    .w_full()
-                    .flex_none()
-                    .h(px(calm::row_height(false)))
-                    .px(px(controls::MD))
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(controls::MD))
-                    .child(named(
-                        div().min_w_0().text_size(px(calm::HINT_SIZE)).line_height(px(calm::HINT_LINE)).text_color(theme.text_faint).child(SharedString::from(words)),
-                        || "agent-list-not-installed".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("agents-missing-toggle", if shown { tr!("Hide") } else { tr!("Show") }, Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            this.catalogue.agent_page.missing_shown = !this.catalogue.agent_page.missing_shown;
-                            cx.notify();
-                        })),
-                        || "agents-missing-toggle".to_string(),
-                    ))
-                    .into_any_element(),
-            );
+            // The line that counts them and lists them is the one that the Tools page ends its list in (`calm_missing_line`).
+            let line = self.calm_missing_line(hidden, self.catalogue.agent_page.missing_shown, "agent-list-not-installed", "agents-missing-toggle", |this, cx| {
+                this.catalogue.agent_page.missing_shown = !this.catalogue.agent_page.missing_shown;
+                cx.notify();
+            }, cx);
+            parts.push(line.into_any_element());
         }
         parts.push(
             div()

@@ -33,9 +33,10 @@ pub(crate) const LEAD_LINE: f32 = 24.0;
 /// 28 and the lead's line has its own room over its words, so 4 of air between the boxes is what makes it 28.
 pub(crate) const LEAD_GAP: f32 = controls::XS;
 
-/// The room under the lead, before the head's own 14 under it. With the 12 that the body keeps over its first thing, the lead's last baseline
-/// stands 49 above the tall letters of the first label (his: 48.0).
-pub(crate) const LEAD_FOOT: f32 = controls::MD;
+/// The room under the lead, before the head's own 14 under it. With the 8 that the body keeps over its first thing (`BODY_TOP`), the lead's last baseline
+/// stands 37 above the tall letters of the first label (his: 48.0) and 33 above a card that has no label over it, which is what most pages begin with. It was 12 and 12, 49 and 45: a
+/// hand's width of empty room between the lead and the first card, which is not his number either where the first thing has no label.
+pub(crate) const LEAD_FOOT: f32 = controls::XS;
 
 /// How many lines a lead may take: one. A lead is at most ten words (`page_leads`, `calm::PURPOSE_WORDS_MOST`) and the head holds about 75 letters on a line.
 pub(crate) const LEAD_LINES: u32 = super::calm::PURPOSE_LINES;
@@ -85,8 +86,8 @@ pub(crate) fn group_label(title: impl Into<SharedString>, about: impl Into<Share
 
 // ---- how much of a window the head may take ----------------------------------------------------------------------------
 
-/// The room the body keeps over its first thing and under its last (`settings-body`).
-pub(crate) const BODY_TOP: f32 = controls::MD;
+/// The room the body keeps over its first thing and under its last (`settings-body`, which takes both from here).
+pub(crate) const BODY_TOP: f32 = controls::SM;
 pub(crate) const BODY_FOOT: f32 = controls::XL;
 
 /// How high the strip of pages over the page is at its tallest in a window under 760 points wide that is not compact: the search row and the chips

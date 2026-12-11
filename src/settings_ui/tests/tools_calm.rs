@@ -105,6 +105,34 @@ fn a_group_that_is_not_in_a_level_stays_out_of_its_sentence() {
 }
 
 #[test]
+fn a_sentence_of_a_level_is_one_line_of_a_calm_hint_on_a_mac_and_on_a_pc() {
+    // The page draws it on one line and cuts what is longer (`level_row`), so a sentence that a window of the narrowest width would cut is not written: the words are the longest a hint of a calm page has.
+    for level in &LEVELS {
+        for windows in [false, true] {
+            let words = crate::os_words::system_words_as(windows, level.what);
+            assert!(words.chars().count() <= calm::HINT_CHARS_MOST, "{} ({}): {} letters, at most {}: {words}", level.title, if windows { "a PC" } else { "a Mac" }, words.chars().count(), calm::HINT_CHARS_MOST);
+        }
+    }
+}
+
+#[test]
+fn the_russian_sentence_of_a_level_is_one_line_of_a_calm_hint_too() {
+    // A translation is longer than the English, so the row of each sentence is read from the table that the window reads: a longer one than a hint may be would be cut on a Russian window's page and come back
+    // with the next translation. A sentence of a PC that has no row of its own is shown in English (the test above holds it); the ones that have are held here.
+    let table = include_str!("../../../i18n/ru.tsv");
+    let mut held = 0;
+    for level in &LEVELS {
+        for windows in [false, true] {
+            let said = crate::os_words::system_words_as(windows, level.what);
+            let Some(ru) = table.lines().filter_map(|line| line.split_once('\t')).find(|(english, _)| *english == said).map(|(_, rest)| rest.split('\t').next().unwrap_or_default()) else { continue };
+            held += 1;
+            assert!(ru.chars().count() <= calm::HINT_CHARS_MOST, "{}: {} letters in Russian, at most {}: {ru}", level.title, ru.chars().count(), calm::HINT_CHARS_MOST);
+        }
+    }
+    assert!(held >= LEVELS.len(), "every sentence of a Mac has its row, so that none is missed by the loop above: {held}");
+}
+
+#[test]
 fn the_rows_of_the_levels_are_named_as_the_segments_of_the_choice_were() {
     let probes: Vec<String> = LEVELS.iter().map(Level::probe).collect();
     assert_eq!(probes, ["tools-set-panes-and-browser", "tools-set-look-only", "tools-set-also-the-screen"]);

@@ -104,6 +104,10 @@ pub(super) const FOUND_ABOUT: &str = tr_const!("Agents use the highlighted brows
 /// What finds the row of how the browser stands, besides its title and what it says.
 pub(super) const BROWSER_WORDS: &str = "browser chrome chromium edge brave arc vivaldi path setup install choose test works missing not found windows agents web";
 
+/// The room that the sentence of how the browser stands keeps for itself: "Google Chrome is used: /Applications/Google Chrome.app" is about 330 points, and with the two buttons beside it
+/// in a narrow window it was cut. Where the line is too short for both, the buttons stand under the sentence (`words_room`), and a wide window keeps them beside it.
+const STATUS_ROOM: f32 = 330.0;
+
 /// A button of the status row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Button {
@@ -438,7 +442,7 @@ impl SettingsView {
             )
         });
         let control = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(buttons);
-        calm::calmed(drawn(self.row_told(tr!("Browser"), Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control)))
+        calm::calmed(words_room(drawn(self.row_told(tr!("Browser"), Some((SharedString::from(text), self.browser_colour(tone))), BROWSER_WORDS, control)), STATUS_ROOM))
     }
 
     /// The browser's rows, in two lists: what stands on the page under a head of its own (how the browser stands, with the buttons that state can use, and when the panel opens), and

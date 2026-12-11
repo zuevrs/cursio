@@ -23,6 +23,8 @@ fn mac_with(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Sett
                 here,
                 |agent| if has(agent.id()) { Standing::Current(wanted.clone()) } else { Standing::Absent },
             );
+            // The test is of the row of every card, so the ones that are not installed are listed: behind their line they are in `tools_calm.rs`.
+            view.tools_missing_shown = true;
             cx.notify();
         })
     })

@@ -521,6 +521,30 @@ impl SettingsView {
         self.calm_fold_of(fold, MoreFold::label(count), None, items, cx)
     }
 
+    /// The last line of a list that keeps the agents that are not installed out of sight: how many there are, in the quiet ink (`Not installed: 6`), and the one button that lists them or folds them again.
+    /// The list of the Agents page and the list of the Tools page end in this same line, so it is drawn here and nowhere else: `words` and `toggle` are what the scripts call its text and its button, and
+    /// `press` is what the button does (each list keeps its own memory of being open).
+    pub(super) fn calm_missing_line(&self, count: usize, shown: bool, words: &'static str, toggle: &'static str, press: impl Fn(&mut Self, &mut Context<Self>) + 'static, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        div()
+            .w_full()
+            .flex_none()
+            .h(px(row_height(false)))
+            .px(px(controls::MD))
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(controls::MD))
+            .child(named(
+                div().min_w_0().text_size(px(HINT_SIZE)).line_height(px(HINT_LINE)).text_color(theme.text_faint).child(SharedString::from(tr_f!("Not installed: {count}", count = count))),
+                move || words.to_string(),
+            ))
+            .child(named(
+                widgets::button(toggle, if shown { tr!("Hide") } else { tr!("Show") }, Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| press(this, cx))),
+                move || toggle.to_string(),
+            ))
+    }
+
     /// The chevron at the end of the line of a fold: down while it is shut and up while it is open. The fold that was pressed last turns between the two for `FOLD_TURN` (where motion is
     /// wanted) and ends on the picture that stands for the state; every other fold, and every fold of a page that has just opened, is drawn still.
     pub(super) fn fold_chevron(&self, id: &'static str, open: bool) -> AnyElement {

@@ -734,55 +734,34 @@ impl SettingsView {
         }
     }
 
-    /// What the old row said under the agent's name of its version, kept first on the page: the version that the card knows not to work, a newer version that the check found (`2.1.9 is
-    /// out, you have 2.1.2`) or, in place of it, what the window says of the update it follows (what the list of notices says at this stage). One block with its lines in the quiet ink and the
-    /// `Update` of the notice beside them, where no step is at work and the card has a line that was verified; an agent whose card has none is told and has no button. The head's own
-    /// button is another door (`Sign in`, `Set up`), and the `Update` stands beside the words that say a newer version is out whatever the head offers: the only one it is not drawn beside
-    /// is the head's own `Update`, the line that mends a version known not to work, so that no page has two (b5343). None where there is nothing to say.
-    fn agent_page_update_says(&self, row: &Listed<'_>, stand: Stand, cx: &mut Context<Self>) -> Option<Item> {
+    /// What the page says of the agent's version, kept first on the page: the version that the card knows not to work, and the newest one when that has the same fault, in the block `Version`; and
+    /// where a newer version is out, or an update goes, or one ended, ONE line that says so in a word and opens the Updates page (`updates_pointer_row`), which is where the update is listed and run for every
+    /// agent (it has the words, the `Update` or `Open in Terminal`, and `Copy details`: this page has no second place for them). The head's own `Update` (the line that mends a version known not to work) is
+    /// the one button of an update that this page keeps. Nothing where there is nothing to say.
+    fn agent_page_update_says(&self, row: &Listed<'_>, stand: Stand, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let entry = row.entry;
-        let working = self.row_working(entry, &row.line);
-        let step = self.row_step(entry, &row.line, stand, working.is_some());
         let (bad, newer, said) = (self.catalogue.bad.get(&entry.id).copied(), self.agent_newer(entry, stand).cloned(), self.agent_said(entry).cloned());
         // The newest version has the same fault: the card's words are under the head and one more line says that an update does not mend it (the head offers none, `update_for_bad`).
         let same = bad.and_then(|_| self.bad_newest(entry)).map(|newest| tr_f!("The newest, {newest}, has this too, so an update does not help until a newer one is checked.", newest = newest));
-        let told = said.as_ref().map(|said| said.words.clone()).or_else(|| newer.as_ref().map(|newer| newer.drawn()));
-        if bad.is_none() && told.is_none() {
-            return None;
+        let mut items = Vec::new();
+        if let Some(words) = bad {
+            let line = |words: SharedString, name: &'static str| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(words), move || name.to_string());
+            let lines: Vec<AnyElement> = std::iter::once(line(SharedString::from(tr!(words)), "agent-page-bad").into_any_element())
+                .chain(same.map(|words| line(SharedString::from(words), "agent-page-bad-newest").into_any_element()))
+                .collect();
+            let body = div().w_full().max_w(px(COLUMN_MOST)).flex_none().px(px(controls::MD)).flex().flex_col().gap(px(2.0)).children(lines);
+            items.push(Item::Block { label: tr!("Version"), words: "version known bad broken", body: body.into_any_element() });
         }
-        // A jump to a newer major line is typed and never run: its button is the Terminal's from the start.
-        let jump = newer.as_ref().is_some_and(|newer| newer.major().is_some());
-        let update = newer
-            .as_ref()
-            .filter(|_| !matches!(step, Some(Step::Update(_))) && working.is_none() && said.as_ref().is_none_or(|said| said.button))
-            .and_then(|newer| newer.line.map(|_| newer.vendor.spec().key))
-            .map(|key| {
-                // An update that ran in place and needs the person: the same button opens the agent's own Terminal, and says so.
-                let label = if jump || said.as_ref().is_some_and(|said| said.terminal) { tr!("Open in Terminal") } else { tr!("Update") };
-                named(
-                    widgets::button("agent-page-update", label, Kind::Secondary, theme)
-                        .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::UpdateAgent(key)))),
-                    || "agent-page-update".to_string(),
-                )
-            });
-        let lines: Vec<AnyElement> = bad
-            .map(|words| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(tr!(words))), || "agent-page-bad".to_string()).into_any_element())
-            .into_iter()
-            .chain(same.map(|words| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), || "agent-page-bad-newest".to_string()).into_any_element()))
-            .chain(told.map(|words| named(div().min_w_0().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(words)), || "agent-page-newer".to_string()).into_any_element()))
-            .collect();
-        let body = div()
-            .w_full()
-            .max_w(px(COLUMN_MOST))
-            .flex_none()
-            .px(px(controls::MD))
-            .flex()
-            .items_center()
-            .gap(px(controls::MD))
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).children(lines))
-            .children(update.map(|button| div().flex_none().child(button)));
-        Some(Item::Block { label: tr!("Version"), words: "version update updates newer out known bad broken", body: body.into_any_element() })
+        // What the Updates page says of this agent: the words of the update that the window follows, or else that a newer version is out and the two versions.
+        let (says, hint) = match (&said, &newer) {
+            (Some(said), _) => (updates_page::said_says(said), said.words.clone()),
+            (None, Some(newer)) => (updates_page::Says::Available, updates_page::newer_hint(newer)),
+            (None, None) => return items,
+        };
+        // The button takes the person to this agent's row of the Updates page and lights it (the name that the row there has is the card's).
+        items.push(self.updates_pointer_row(says, hint, "agent-page-newer", "agent-page-updates-open", Some(row.agent.spec().display_name), cx));
+        items
     }
 
     /// What the sentence says: the window that Sign in opens is the agent's own, and the line is the one its card signs in with.

@@ -1294,6 +1294,8 @@ pub struct SettingsView {
     tools_said: Vec<(mcp_setup::Agent, String, bool)>,
     /// The agent whose row of the Tools page is open (what it has and can do, and `Take away`): one at a time.
     tools_open: Option<welcome::Agent>,
+    /// Whether the agents that are not installed are listed on the Tools page, or stand behind its one line `Not installed: N`: the Agents page's list is folded the same way.
+    tools_missing_shown: bool,
     /// Whether Claude Code's status line is Cursio's, which is how Cursio is told its limits, and whether that is
     /// being changed; what went wrong when it was, until the page is left.
     claude_limits: bool,
@@ -1542,6 +1544,7 @@ impl SettingsView {
             tools_busy: None,
             tools_said: Vec::new(),
             tools_open: None,
+            tools_missing_shown: false,
             claude_limits: initial_page == Page::Tools && tools_page::limits_now(),
             limits_busy: false,
             limits_said: None,
@@ -5370,7 +5373,11 @@ impl SettingsView {
             None => ranked,
         };
         // The commands that differ in a number or a direction (`Go to tab 1` to `Go to tab 9`) are one result, so that a word that many of them have is not a wall of them.
-        let mut rows = keyboard_page::one_result_for_each_family(rows);
+        let rows = keyboard_page::one_result_for_each_family(rows);
+        // The Keyboard page has a row for each command, so a word that many commands share (`tab`, `pane`) would list them before any setting: its rows stand after the other pages' unless what
+        // was typed is the page's own name or the whole title of one of its commands.
+        let meant = called == Some(Page::Shortcuts) || keyboard_page::is_meant(&typed, rows.iter().filter(|hit| hit.page == Page::Shortcuts).map(|hit| hit.title));
+        let mut rows = settings_search::page_after_the_rest(rows, |hit| hit.page, &Page::Shortcuts, meant);
         // A page that no row of its own was found on but whose lead says the word comes last, as the page's name over its lead: what a person
         // types for what a page is for finds the page, and no row that stood before is moved (`page_leads::found_by_lead`).
         let by_lead = page_leads::found_by_lead(query, |page| rows.iter().any(|hit| hit.page == page));
@@ -6051,8 +6058,8 @@ impl Render for SettingsView {
             .min_h_0()
             .overflow_y_scroll()
             .px(px(controls::XL + extra))
-            .pt(px(controls::MD))
-            .pb(px(controls::XL))
+            .pt(px(rhythm::BODY_TOP))
+            .pb(px(rhythm::BODY_FOOT))
             .flex()
             .flex_col()
             .children(if searching { self.result_rows(&found, cx) } else { self.lay_out(items) })

@@ -156,6 +156,15 @@ pub(super) fn one_result_for_each_family(found: Vec<super::Found>) -> Vec<super:
         .collect()
 }
 
+/// The name that the page had before it was called Keyboard, which a person who knows it still types.
+const OLD_NAME: &str = "shortcuts";
+
+/// Whether what was typed (trimmed, lower case) is meant for the Keyboard page and not for a setting that has the same word as one of its commands (`tab`, `pane`, `split`): from three
+/// letters it is the start of the page's old name (its present name is `called` by the search itself), or it is the whole title of one of the commands that were found.
+pub(super) fn is_meant<'a>(typed: &str, titles: impl IntoIterator<Item = &'a str>) -> bool {
+    (typed.chars().count() >= 3 && OLD_NAME.starts_with(typed)) || titles.into_iter().any(|title| title.to_lowercase() == typed)
+}
+
 /// What a search is given of the rows behind `More`, in the order of `keys_more_rows`: the prefix and the three switches of the palette and of the sequences, the presets, and the line
 /// that puts every key back.
 pub(super) fn more_entries() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {

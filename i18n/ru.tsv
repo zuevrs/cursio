@@ -1395,7 +1395,7 @@ In use	Используется
 Next in line	Следующий по очереди
 Sign in again	Войти снова
 Moves to the next account at a limit	При достижении лимита переходит на следующий аккаунт
-Stays on the account in use at a limit	При достижении лимита остаётся на используемом аккаунте
+Stays on this account at a limit	При достижении лимита остаётся на этом аккаунте
 Does not tell its limits, so the accounts have no bars	Не сообщает свои лимиты, поэтому у аккаунтов нет полос
 No limits read for this account yet	Лимиты этого аккаунта ещё не прочитаны
 Close to its limit	Близко к лимиту
@@ -3990,7 +3990,6 @@ End all panes and restart server	Завершить все панели и пе�
 End all panes and quit? Open Cursio again for a new server.	Завершить все панели и выйти? Откройте Cursio снова, чтобы запустить новый сервер.
 Yes, end all panes	Да, завершить все панели
 {} is out, you have {}	Вышла версия {}, у вас {}
-{} is out, you have {}	Вышла версия {}, у вас {}
 This window	Это окно
 {ours} · this window {ours}	{ours} · это окно {ours}
 {id} · this window {ours}	{id} · это окно {ours}
@@ -4589,9 +4588,9 @@ It is called {}.	Он называется {}.
 Tools let an agent use Cursio itself.	Инструменты позволяют агенту пользоваться самим Cursio.
 What agents may do	Что агентам можно
 Its key, and talking after the frame, are set on the Shortcuts page	Её клавиша и разговор после кадра задаются на странице «Клавиатура»
-Start agents, run commands in panes, use the browser, read project files, start and archive tasks.	Запускать агентов, выполнять команды в панелях, пользоваться браузером, читать файлы проекта, запускать и архивировать задачи.
+Run commands in panes, use the browser, read project files, start and archive tasks.	Команды в панелях, браузер, чтение файлов проекта, запуск и архивация задач.
 Only read: what a pane or the browser shows, and your project’s files.	Только чтение: то, что показывает панель или браузер, и файлы проекта.
-Panes and browser, any window on your Mac, and commit, push and pull requests. macOS asks first.	Панели и браузер, любое окно на вашем Mac, а также коммиты, отправка и пулл-реквесты. Сначала спрашивает macOS.
+Panes and browser, any window, and commit, push and pull requests. macOS asks first.	Панели, браузер, любое окно, коммиты, отправка и пулл-реквесты. Сначала спросит macOS.
 Has tools	Инструменты есть
 Other level	Другой уровень
 Points elsewhere	Указывает в другое место
@@ -9652,7 +9651,7 @@ Limits under tabs	Лимиты под вкладками
 Messages	Сообщения
 Newer than we tested	Новее, чем мы проверяли
 No agent can start helpers, bring a tab forward or use Cursio's tools	Ни один агент не может запускать помощников, выводить вкладку вперёд или получать инструменты Cursio
-Codex tells its plan in a session; for Claude Code turn on its limits in Tools.	Codex сообщает свой тариф в сессии; для Claude Code включите его лимиты в Инструментах.
+Codex tells in a session; Claude Code with limits on in Tools.	Codex сообщает в сессии; Claude Code — при включённых лимитах в Инструментах.
 Not installed: {count}	Не установлено: {count}
 Note lines	Строки заметки
 Offer to compact	Предлагать сжать

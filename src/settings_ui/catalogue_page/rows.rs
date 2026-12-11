@@ -15,9 +15,6 @@ pub(in crate::settings_ui) const TAKE_OUT: &str = tr_const!("Take Cursio out of 
 pub(in crate::settings_ui) const TAKE_OUT_SAYS: &str = tr_const!("Removes only what Cursio added.");
 pub(in crate::settings_ui) const COMPUTERS_SAY: &str = tr_const!("Agents on another computer are set up from Computers.");
 
-/// The button of a row whose update is typed into a Terminal tab (a jump to a newer major line, an update that needs the person), as the dump of the page says it.
-const OPEN_IN_TERMINAL: &str = tr_const!("Open in Terminal");
-
 /// Whether there is anything of Cursio's in the agent to take out again: the button for it and the sentence that says what it removes go
 /// together, and an agent that has nothing of Cursio's in it shows neither.
 pub(in crate::settings_ui) fn takes_out(setup: &Setup) -> bool {
@@ -163,28 +160,17 @@ impl SettingsView {
             let stand = self.row_stand(entry, &state, &line);
             let head_step = self.row_step(entry, &line, stand, working.is_some());
             let step = head_step.map_or("no button", Step::label);
-            // The head's own `Update` (the line that mends a version known not to work) is the one door that a newer version has not beside its words (`agent_page_update_says`): the others, `Sign in`
-            // and `Set up`, are other doors, and `Update` stands beside "0.65.0 is out, you have 0.63.1" whatever the head offers (b5343).
-            let head_updates = matches!(head_step, Some(Step::Update(_)));
             out.push_str(&format!("  stand {}: {} [{step}]\n", entry.id, word_of(stand, working)));
             // Whether Cursio has heard a pane of the agent tell how it stands (build195, h4).
             if let Some(words) = self.agent_heard(entry, stand) {
                 out.push_str(&format!("  heard {}: {words}\n", entry.id));
             }
-            // What the window says of the agent's update, when it follows one (b918): the words that stand in place of the versions and the button the
-            // agent has (none: the list has none for that stage, the head has the update of its own, or the card has no line). Else a newer version, when one is out: what the
-            // line says and the button it has (none: the head has the update of its own, or the card has no line).
-            let newer = self.agent_newer(entry, stand);
+            // What the window says of the agent's update, when it follows one (b918): its words, in place of the versions. Else a newer version, when one is out: what the line says. Both stand in the one
+            // line of the page that opens the Updates page, where the update is listed and has its button (`agent_page_update_says`), so each ends with that door and not with a button of its own.
             if let Some(said) = self.agent_said(entry) {
-                let button = if said.button && !head_updates && working.is_none() && newer.is_some_and(|newer| newer.line.is_some()) { "Update" } else { "no button" };
-                out.push_str(&format!("  said {}: {} [{button}]\n", entry.id, said.words));
-            } else if let Some(newer) = newer {
-                let button = if !head_updates && working.is_none() && newer.line.is_some() {
-                    if newer.major().is_some() { tr!(OPEN_IN_TERMINAL) } else { "Update" }
-                } else {
-                    "no button"
-                };
-                out.push_str(&format!("  newer {}: {} [{button}]\n", entry.id, newer.sentence()));
+                out.push_str(&format!("  said {}: {} [Updates page]\n", entry.id, said.words));
+            } else if let Some(newer) = self.agent_newer(entry, stand) {
+                out.push_str(&format!("  newer {}: {} [Updates page]\n", entry.id, newer.sentence()));
             }
             // A version that the card knows not to work: the card's words, and the newest version when that one is known not to work either (no update is offered then).
             if let Some(words) = self.catalogue.bad.get(&entry.id) {

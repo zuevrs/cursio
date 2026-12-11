@@ -24,6 +24,9 @@ use std::path::Path;
 
 /// The fold of the page: the settings of the look, which are set once and not looked at again. Its name to the scripts is `settings-advanced-updates-more`.
 pub(super) const MORE_ID: &str = "updates-more";
+/// The fold of the agents that are up to date and did not fit the card, and what its line is called: `Up to date (3)`. Its name to the scripts is `settings-advanced-updates-quiet`.
+pub(super) const QUIET_ID: &str = "updates-quiet";
+const QUIET_TITLE: &str = tr_const!("Up to date");
 
 /// What the first row of the page says: when the look was last made, with `Check now` at its end.
 const CHECKED_NAME: &str = tr_const!("Last checked");
@@ -39,8 +42,10 @@ const LOOK_OFF: &str = tr_const!("Off: nothing is asked, so nothing is listed he
 const DOWNLOAD_NAME: &str = tr_const!("Download updates");
 const CHANNEL_NAME: &str = tr_const!("Update channel");
 
-/// The room that the reason of a row that failed keeps for itself: with the word and up to three buttons beside it the reason would be cut, so where the line is too short for both, the buttons stand under it.
-const FAILED_REASON_ROOM: f32 = 360.0;
+/// The room that the reason of a row that failed keeps for itself: with the word and two buttons beside it (`Retry` or `Update`, and `Copy details`) the reason is cut in the narrowest window, where
+/// the whole of it is what `Copy details` copies; where the line is too short for even this much the buttons stand under the reason. It was 360, for three buttons, and the buttons were on a
+/// third line at 560 points.
+const FAILED_REASON_ROOM: f32 = 220.0;
 
 /// What a row says under its name while its thing is at a stage that has no version to show.
 const WAITING_HINT: &str = tr_const!("Waits until no agent is at work");
@@ -102,6 +107,12 @@ impl Says {
             Says::Off | Says::NotChecked | Says::Checking | Says::UpToDate | Says::Waiting | Says::Updating => theme.text_dim,
         }
     }
+}
+
+/// What stands under an agent's name where a newer version is out: the two versions. A jump to a newer major line says what the agent says that its line does, which a person reads before it is typed into a
+/// Terminal. The page of the agent says the same under its pointer here.
+pub(super) fn newer_hint(newer: &AgentNewer) -> String {
+    if newer.major().is_some() { newer.sentence() } else { format!("{} \u{2192} {}", version_word(&newer.installed), version_word(&newer.newest)) }
 }
 
 /// What the window says of an update of an agent that it follows, as the one word of the page: a line that runs is `Updating`, one that took has nothing left to say (the words say which
@@ -200,16 +211,15 @@ impl SettingsView {
             let standing = self.about.download().clone();
             let whole = standing.file().map(Path::to_path_buf);
             // The page has ONE filled button, its own act: `Update` until the file is whole, and then the file's `Show in Finder` (the lines are
-            // written one to a place so that `settings_kit_rules::PRIMARY_SITES` counts both). A download that failed has `Retry` first and `Update` quiet beside it.
+            // written one to a place so that `settings_kit_rules::PRIMARY_SITES` counts both). A download that failed has `Retry` and `Copy details` and no `Update` beside them: both would have
+            // been a way to try again, one that downloads and one that opens the page of the release, and nothing said which was which. The page of the release is `Update` again once the download is
+            // switched off (the row `Download updates`) or has not failed.
             let failed = matches!(standing, Standing::Failed(_));
-            let update_kind = match (whole.is_some(), failed) {
-                (false, false) => Kind::Primary,
-                _ => Kind::Quiet,
-            };
+            let update_kind = if whole.is_some() { Kind::Quiet } else { Kind::Primary };
             if failed {
                 buttons.push(self.updates_button("updates-retry-cursio", tr!("Retry"), Kind::Secondary, cx, |this, _, cx| this.check_now(cx)));
             }
-            if !matches!(standing, Standing::Going) {
+            if !matches!(standing, Standing::Going) && !failed {
                 buttons.push(self.updates_button("about-update", tr!("Update"), update_kind, cx, move |_, _, cx| crate::links::open(&url, cx)));
             }
             if let Standing::Failed(words) = &standing {
@@ -300,9 +310,7 @@ impl SettingsView {
                     let label = if jump { tr!("Open in Terminal") } else { tr!("Update") };
                     buttons.push(self.updates_button(format!("updates-update-{key}"), label, Kind::Secondary, cx, move |_, _, cx| cx.emit(SettingsEvent::UpdateAgent(key))));
                 }
-                // A jump to a newer major line says what the agent says that its line does, which a person reads before it is typed into a Terminal.
-                let hint = if jump { newer.sentence() } else { format!("{} \u{2192} {}", version_word(&newer.installed), version_word(&newer.newest)) };
-                (Says::Available, hint)
+                (Says::Available, newer_hint(newer))
             }
             (None, None) => match self.about.newest_bad.iter().find(|(one, _)| *one == vendor) {
                 Some((_, newest)) => (Says::Waiting, tr_f!("The newest, {newest}, is known not to work yet", newest = version_word(newest))),
@@ -428,7 +436,7 @@ impl SettingsView {
 
     /// The items of the page. While the look is on: when it last ran with `Check now`, then each thing that can be updated, and behind `More` the switch of the look with the rows that depend on
     /// it. While the look is off: the switch alone, which is the one thing there is to do. A card shows seven rows at most (`calm::ROWS_BEFORE_MORE`): a thing that has something to say always stays in it,
-    /// and an agent that is up to date, where there are more than fit (the list puts the ones with something to say first), stands behind `More` before the switches.
+    /// and an agent that is up to date, where there are more than fit (the list puts the ones with something to say first), stands under the fold `Up to date (n)`, before `More`, which is the switches.
     pub(super) fn updates_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         if !self.config.check_updates() {
             return self.calm_group(calm::Group::untitled(), vec![self.updates_look_row(cx)]);
@@ -441,8 +449,12 @@ impl SettingsView {
             if stays { rows.push(row) } else { quiet.push(row) }
         }
         let mut items = self.calm_group(calm::Group::untitled(), rows);
-        let mut more = quiet;
-        more.push(self.updates_look_row(cx));
+        // The agents that are on the newest and did not fit the card stand under a fold of their own, so that `More` holds the settings and nothing else, and a person who opens it for a setting
+        // is not looking through agents.
+        if !quiet.is_empty() {
+            items.push(self.calm_fold(calm::MoreFold { id: QUIET_ID }, QUIET_TITLE, quiet, cx));
+        }
+        let mut more = vec![self.updates_look_row(cx)];
         more.extend(self.updates_settings(cx));
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
         items
@@ -469,21 +481,32 @@ impl SettingsView {
     }
 
     /// The one line of General that points here: `Updates`, how Cursio stands in a word (and the version it can go to) and a button that opens the page. Every other page that has something to say
-    /// of an update says it in a word or a dot and opens this page.
+    /// of an update says it in a word or a dot and opens this page (`updates_pointer_row`).
     pub(super) fn updates_pointer(&self, cx: &mut Context<Self>) -> Item {
-        let theme = self.theme;
         let (says, hint) = match self.about_newer() {
             Some((newest, _)) => (Says::Available, version_word(newest).to_string()),
             None if !self.config.check_updates() => (Says::Off, String::new()),
             None => (Says::UpToDate, version_word(&self.about.installed).to_string()),
         };
-        let word = named(div().flex_none().text_size(px(13.0)).text_color(says.ink(&theme)).child(says.word()), || "general-update-word".to_string());
+        self.updates_pointer_row(says, hint, "general-update-word", "link-updates", None, cx)
+    }
+
+    /// A line that points to the page: `Updates`, what there is to say under it in a few words, how it stands in the one word of the page and a button `Open`. General has one for Cursio, and the
+    /// page of an agent that has a newer version, or an update that goes, has one for the agent: the page of the updates is the one place that lists and runs them. `word_name` and `open_name` are
+    /// what the scripts call the word and the button. `row` is the title of the row there that the line is about (an agent's name): the page opens at that row and lights it for a moment, as a
+    /// search does, so that the second step is not a hunt through the list.
+    pub(super) fn updates_pointer_row(&self, says: Says, hint: String, word_name: &'static str, open_name: &'static str, row: Option<&'static str>, cx: &mut Context<Self>) -> Item {
+        let theme = self.theme;
+        let word = named(div().flex_none().text_size(px(13.0)).text_color(says.ink(&theme)).child(says.word()), move || word_name.to_string());
         let open = named(
-            widgets::button("link-updates", tr!("Open"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                this.go(Page::Updates, window, cx);
-                window.focus(&this.focus, cx);
+            widgets::button(open_name, tr!("Open"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match row {
+                Some(title) => this.show_row(Page::Updates, title, window, cx),
+                None => {
+                    this.go(Page::Updates, window, cx);
+                    window.focus(&this.focus, cx);
+                }
             })),
-            || "link-updates".to_string(),
+            move || open_name.to_string(),
         );
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(word).child(open);
         let told = (!hint.is_empty()).then(|| (SharedString::from(hint), theme.text_dim));

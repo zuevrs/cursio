@@ -186,12 +186,6 @@ impl AgentNewer {
         self.and_the_jump(tr_f!("{} is out, you have {}", self.newest, self.installed))
     }
 
-    /// The same words as they are drawn: `you have 2.1.2` is held together by non-breaking spaces, so that a row too narrow for the
-    /// whole line breaks it after `out,` and never leaves the version alone on a line of its own.
-    pub(super) fn drawn(&self) -> String {
-        self.and_the_jump(tr_f!("{} is out, you\u{a0}have\u{a0}{}", self.newest, self.installed))
-    }
-
     /// `out`, and for a jump to a newer major line what the agent says that its own line does.
     fn and_the_jump(&self, out: String) -> String {
         match self.major() {

@@ -1,11 +1,12 @@
 //! The page of an agent when a newer Droid, Devin CLI, Hermes Agent or dsh was found, one test for each kind of feed that their cards name: a page (`Text`), a JSON file (`Manifest`), the release of
 //! a GitHub repository (`GithubTag`) and an npm package (`Npm`). The page is told what a look of the window's own made over the stand-ins of `update_check::agents_tests` (a `curl` that answers
 //! from files with the bodies that were seen on 2026-11-21, and programs that print a version), through the one function that the page reads the file of the check with
-//! (`AgentNewer::found_in`): the line is the one layout that `agents_update.rs` holds, in the block `Version` (`2.1.9 is out, you have 2.1.2`), with the one `Update` that asks the window to update
-//! the agent where its card has a line, and none where it has none (every card has one: dsh's, as Gemini CLI's, is the npm line of its package). Nothing here asks the network or starts a real agent, and a tab that is asked for is only heard.
+//! (`AgentNewer::found_in`): the line is the one layout that `agents_update.rs` holds (the word and the way to the Updates page; the readout says `2.1.9 is out, you have 2.1.2`), and the row of the agent
+//! on the Updates page has the one `Update` that asks the window to update the agent where its card has a line, and none where it has none (every card has one: dsh's, as Gemini CLI's, is the npm line of
+//! its package). Nothing here asks the network or starts a real agent, and a tab that is asked for is only heard.
 
 #[cfg(unix)]
-use super::agents_update::{the_page, tabs_asked};
+use super::agents_update::{open_updates, the_page, tabs_asked};
 #[cfg(unix)]
 use super::*;
 #[cfg(unix)]
@@ -17,7 +18,7 @@ use crate::vendors::VendorId;
 #[cfg(unix)]
 use about_page::AgentNewer;
 
-/// The page of `vendor`'s agent after a look over the stand-ins of `dir`: the look finds the agent newer, and the page tells it in its block `Version` with the button that its card allows.
+/// The page of `vendor`'s agent after a look over the stand-ins of `dir`: the look finds the agent newer, and the page tells it in its line to the Updates page, where the row has the button that its card allows.
 #[cfg(unix)]
 fn the_page_of_a_newer_agent(cx: &mut TestAppContext, name: &str, dir: &std::path::Path, vendor: VendorId, installed: &str, newest: &str) {
     if !crate::testkit::links::allowed() {
@@ -33,16 +34,17 @@ fn the_page_of_a_newer_agent(cx: &mut TestAppContext, name: &str, dir: &std::pat
     let (tabs, _listening) = tabs_asked(cx, &view);
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
-    let button = if spec.update_line.is_some() { "[Update]" } else { "[no button]" };
     assert!(
-        seen.lines().any(|line| line.starts_with("  newer ") && line.contains(&news[0].sentence()) && line.ends_with(button)),
-        "the page says the versions of the look, with {button}: {seen}"
+        seen.lines().any(|line| line.starts_with("  newer ") && line.contains(&news[0].sentence()) && line.ends_with("[Updates page]")),
+        "the page says the versions of the look, with its way to the updates: {seen}"
     );
-    assert!(boxes.has("agent-page-newer"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
-    assert_eq!(boxes.has("agent-page-update"), spec.update_line.is_some(), "{}: the button is where the card has a line", spec.key);
-    // The press asks the window to update the agent by its card's key, and the line is never run by the page.
+    assert!(boxes.has("agent-page-newer") && boxes.has("agent-page-updates-open") && !boxes.has("agent-page-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    // The row of the agent on the page of the updates has the button where the card has a line; the press asks the window to update the agent by its card's key, and the line is never run by the page.
+    let there = open_updates(cx, handle);
+    let button = format!("updates-update-{}", spec.key);
+    assert_eq!(there.has(&button), spec.update_line.is_some(), "{}: the button is where the card has a line", spec.key);
     if spec.update_line.is_some() {
-        click(cx, handle, "agent-page-update");
+        click(cx, handle, &button);
         assert_eq!(*tabs.borrow(), [(format!("update {}", spec.key), false)]);
     } else {
         assert!(tabs.borrow().is_empty());

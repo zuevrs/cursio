@@ -19,7 +19,7 @@ mod used;
 /// The page's one sentence: what the page is, in the words of a person who has never met a limit.
 pub(super) const WHAT_IT_IS: &str = tr_const!("What each agent says of its plan: how much of each window is used and when it resets. Read from the agents\u{2019} own files and programs on this computer.");
 /// What the page says while no agent has told: how an agent comes to tell.
-pub(super) const NOTHING_TOLD: &str = tr_const!("Codex tells its plan in a session; for Claude Code turn on its limits in Tools.");
+pub(super) const NOTHING_TOLD: &str = tr_const!("Codex tells in a session; Claude Code with limits on in Tools.");
 /// What a search lists the Used card as, and the words that find it.
 pub(super) const USED_LABEL: &str = tr_const!("Used");
 pub(super) const USED_WORDS: &str = "used tokens cost days week month chart models folders paid per use usage spend";

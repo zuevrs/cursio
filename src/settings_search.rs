@@ -247,6 +247,16 @@ pub fn best_page_first<T, P: PartialEq>(mut hits: Vec<T>, page_of: impl Fn(&T) -
     hits
 }
 
+/// The hits of the page `last` moved behind the hits of every other page, each side in the order it had, unless `keep` says that the page is what was meant. A page that has a row
+/// for each of a long list of things (the Keyboard page has one for every command) shares its words with many commands, and a word like `tab` would put all of them before any setting.
+pub fn page_after_the_rest<T, P: PartialEq>(hits: Vec<T>, page_of: impl Fn(&T) -> P, last: &P, keep: bool) -> Vec<T> {
+    if keep {
+        return hits;
+    }
+    let (theirs, rest): (Vec<T>, Vec<T>) = hits.into_iter().partition(|hit| page_of(hit) == *last);
+    rest.into_iter().chain(theirs).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,6 +505,18 @@ mod tests {
         let hits = rank("chat", &rows);
         let pages = best_page_first(hits, |hit| rows[hit.index].page);
         assert_eq!(rows[pages[0].index].label, "Add an agent\u{2026}");
+    }
+
+    #[test]
+    fn a_page_of_a_long_list_of_commands_stands_behind_the_other_pages_unless_it_was_meant() {
+        let ranked = vec![("keyboard", 'a'), ("keyboard", 'b'), ("tabs", 'c'), ("agents", 'd'), ("keyboard", 'e'), ("tabs", 'f')];
+        let behind = page_after_the_rest(ranked.clone(), |hit| hit.0, &"keyboard", false);
+        assert_eq!(behind.iter().map(|hit| hit.1).collect::<String>(), "cdfabe", "each side keeps its order");
+        let kept = page_after_the_rest(ranked.clone(), |hit| hit.0, &"keyboard", true);
+        assert_eq!(kept, ranked, "a page that was meant stays where the ranking put it");
+        let none = page_after_the_rest(ranked, |hit| hit.0, &"computers", false);
+        assert_eq!(none.iter().map(|hit| hit.1).collect::<String>(), "abcdef", "a page that has no hit moves nothing");
+        assert!(page_after_the_rest(Vec::<(&str, char)>::new(), |hit| hit.0, &"keyboard", false).is_empty());
     }
 
     #[test]

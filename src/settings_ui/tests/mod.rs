@@ -59,6 +59,8 @@ mod page_icons;
 mod subscriptions;
 // One sentence under the title of each page, the rhythm table of the head and the labels, and the search that reads the lead (`design51`, his A835).
 mod page_leads;
+// Which words a search takes for the Keyboard page and which it leaves to the settings that share them with a command.
+mod keyboard_search;
 // What a link left by an earlier Cursio window is to a Set up and to the row of the agent: made again when its library is gone, left when another Cursio has its copy there (his A979a).
 #[cfg(unix)]
 mod earlier_links;

@@ -53,6 +53,32 @@ fn a_page_that_is_called_what_was_typed_is_the_first_of_the_results(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+fn a_word_that_many_commands_share_lists_the_settings_before_the_keyboard_unless_the_keyboard_was_meant(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    for typed in ["tab", "pane"] {
+        let found = titles(cx, handle, &view, typed);
+        let (keyboard, others) = (found.iter().filter(|(page, _)| *page == Page::Shortcuts).count(), found.iter().filter(|(page, _)| *page != Page::Shortcuts).count());
+        assert!(keyboard > 0, "{typed:?} is the word of some commands: {found:?}");
+        if others > 0 {
+            let first = found.iter().position(|(page, _)| *page == Page::Shortcuts).expect("a Keyboard row");
+            assert!(first > 0, "{typed:?}: a row of the Keyboard page is the first result, before any setting: {found:?}");
+            // Behind the other pages' rows the commands stand together, and no row of a setting is among them.
+            let last = found.iter().rposition(|(page, _)| *page == Page::Shortcuts).expect("a Keyboard row");
+            let between = found[first..=last].iter().filter(|(page, _)| *page != Page::Shortcuts).count();
+            assert_eq!(between, 0, "{typed:?}: the Keyboard rows are in two places: {found:?}");
+        }
+        if typed == "tab" {
+            assert!(others > 0, "the Tabs settings say the word too: {found:?}");
+        }
+    }
+    // The page's own name, from three letters, and the name it had, put the page first, as the name of any page does.
+    for typed in ["keyb", "shortcuts"] {
+        let found = titles(cx, handle, &view, typed);
+        assert_eq!(found.first().map(|(first, _)| *first), Some(Page::Shortcuts), "{typed:?} gives {found:?}");
+    }
+}
+
+#[gpui_kit::test]
 fn what_is_behind_a_computers_row_is_found_by_the_list_of_computers(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["fetch", "fingerprint"] {

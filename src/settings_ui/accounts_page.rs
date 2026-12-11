@@ -42,7 +42,7 @@ const NEXT: &str = tr_const!("Next in line");
 const SIGN_IN_AGAIN: &str = tr_const!("Sign in again");
 /// What the head of a card says of the rotation, where the agent has two accounts or more.
 const MOVES_ON: &str = tr_const!("Moves to the next account at a limit");
-const STAYS: &str = tr_const!("Stays on the account in use at a limit");
+const STAYS: &str = tr_const!("Stays on this account at a limit");
 /// What the head says where the agent tells no windows.
 const NO_WINDOWS: &str = tr_const!("Does not tell its limits, so the accounts have no bars");
 /// Under the bars of an account that the agent has told nothing of yet.
@@ -320,9 +320,10 @@ impl SettingsView {
         let mut head = card_kit::Row::new(card_kit::Lead::Mark(mark), tr_f!("{name} accounts", name = product.name())).parts(format!("{stem}-head"));
         let tells = limits::tells_plan_usage(product.name());
         if !tells {
-            head = head.note(tr!(NO_WINDOWS));
+            head = head.note(tr!(NO_WINDOWS)).note_lines(1);
         } else if agent.rows.len() >= 2 {
-            head = head.note(if agent.rotates { tr!(MOVES_ON) } else { tr!(STAYS) });
+            // One line, cut with an ellipsis where the card is too narrow: how the rotation goes is set on the agent's own page (`ROTATE`), and the head only says where it stands.
+            head = head.note(if agent.rotates { tr!(MOVES_ON) } else { tr!(STAYS) }).note_lines(1);
         }
         let now = limits::now();
         let rows: Vec<AnyElement> = agent.rows.iter().map(|one| self.account_standing(product, one, tells, now, cx)).collect();
@@ -380,7 +381,7 @@ impl SettingsView {
         if let Some((words, failed)) = step.map(|step| sign_out::words(step, product.name(), &one.info.profile)) {
             row = row.note(words).note_ink(if failed { theme.danger } else { theme.text_dim }).note_name(format!("accounts-sign-out-said-{at}"));
         } else if let Some((words, mood)) = status_words(one.info.status, now) {
-            row = row.note(words).note_ink(if mood == Mood::Danger { theme.danger } else { theme.warn }).note_name(format!("accounts-status-{at}"));
+            row = row.note(words).note_lines(1).note_ink(if mood == Mood::Danger { theme.danger } else { theme.warn }).note_name(format!("accounts-status-{at}"));
         }
         let bars = self.account_bars(one.said.as_ref(), tells, &at);
         named(div().w_full().flex().flex_col().child(row.build(&theme)).children(bars), move || format!("accounts-row-{at}")).into_any_element()

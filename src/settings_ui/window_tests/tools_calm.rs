@@ -29,7 +29,8 @@ const OURS: [&str; 9] = [
 
 /// How the agents stand, by hand (the page reads the real lists of the Mac when it opens, and a test must not depend on them): one with
 /// no tools, one that has the chosen level, one that has another, one that starts a Cursio that is gone, one that is not installed and
-/// one whose list cannot be read. That is every word the page has for an agent, and every one of its steps.
+/// one whose list cannot be read. That is every word the page has for an agent, and every one of its steps. The agent that is not installed is LISTED here, as every
+/// test of a row wants it: where some agent is here the page folds the ones that are not behind one line, and `the_agents_that_are_not_installed_...` is the test of that.
 pub(super) fn agents_stand(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
     let (wanted, look) = (config::ToolsSet::Panes.options().words(), config::ToolsSet::Look.options().words());
     cx.update_window(handle, |_, _, cx| {
@@ -42,6 +43,7 @@ pub(super) fn agents_stand(cx: &mut TestAppContext, handle: AnyWindowHandle, vie
                 ToolEntry { agent: Agent::Pi, here: false, standing: Standing::Absent },
                 ToolEntry { agent: Agent::OpenCode, here: true, standing: Standing::Broken("its list is not valid JSON".into()) },
             ];
+            view.tools_missing_shown = true;
             cx.notify();
         })
     })
@@ -152,10 +154,11 @@ fn the_page_at_rest_is_the_levels_the_list_and_one_line_for_more_with_nothing_of
     // them (thirteen before). The pointing at the screen and Claude Code's limits are not drawn until `More` is open; the browser's card is, since b3783 (it is counted apart, below).
     let kinds: BTreeSet<String> = names.iter().map(|name| kind_of(name)).collect();
     let wanted: BTreeSet<String> =
-        ["tools-set", "chat-tools", "tools-row", "tools-give", "tools-more", "tools-restart-note", "settings-advanced-tools"].map(String::from).into();
+        ["tools-set", "chat-tools", "tools-row", "tools-give", "tools-more", "tools-restart-note", "settings-advanced-tools", "tools-missing-toggle"].map(String::from).into();
     assert_eq!(kinds, wanted, "the kinds of control at rest: {names:?}");
-    // Three levels, the Threads' switch and its row, six rows with six chevrons, three steps, the note and the line of `More`.
-    assert_eq!(names.len(), 3 + 2 + 6 + 6 + 3 + 1 + 1, "{names:?}");
+    // Three levels, the Threads' switch and its row, six rows with six chevrons, three steps, the note, the line of `More` and the button of the line of the agents that are not installed (here
+    // it says `Hide`: the helper lists them; MENDED to the new fact, one control more).
+    assert_eq!(names.len(), 3 + 2 + 6 + 6 + 3 + 1 + 1 + 1, "{names:?}");
     for gone in ["region-now", "link-point-at-the-screen", "claude-limits"] {
         assert!(!boxes.has(gone), "{gone} is drawn while More is shut: {names:?}");
     }
@@ -184,6 +187,58 @@ fn the_page_at_rest_is_the_levels_the_list_and_one_line_for_more_with_nothing_of
         )),
         "{told}"
     );
+}
+
+/// Whether the agents that are not installed are listed, as the line `Not installed: N` says it.
+fn listing_the_missing(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, shown: bool) {
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            view.tools_missing_shown = shown;
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn the_agents_that_are_not_installed_stand_behind_one_line_that_counts_them_and_lists_them_and_with_none_installed_every_row_is_there(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = tools_window(cx, &Config::default());
+    // The page as a person finds it: pi is the one that is not installed, and it stands behind its line, as the Agents list has its own.
+    listing_the_missing(cx, handle, &view, false);
+    let boxes = drawn(cx, handle);
+    for slug in SLUGS.iter().filter(|slug| **slug != "pi") {
+        assert!(boxes.has(&format!("tools-row-{slug}")), "{slug} is installed and has its row: {:?}", page_names(&boxes));
+    }
+    assert!(!boxes.has("tools-row-pi") && !boxes.has("tools-more-pi") && !boxes.has("tools-give-pi"), "pi is not installed and has no row: {:?}", page_names(&boxes));
+    assert!(boxes.has("tools-agent-missing") && boxes.has("tools-missing-toggle"), "the line that counts them and its button: {:?}", boxes.0.keys().filter(|name| name.starts_with("tools-")).collect::<Vec<_>>());
+    // The readout still says how every agent stands, the one that is folded too: the fold is of what is drawn.
+    assert!(said(cx, &view).contains("pi Not installed"), "{}", said(cx, &view));
+    // The button lists it and folds it again.
+    let boxes = press_on(cx, handle, &view, "tools-missing-toggle");
+    assert!(boxes.has("tools-row-pi") && boxes.has("tools-more-pi"), "{:?}", page_names(&boxes));
+    let boxes = press_on(cx, handle, &view, "tools-missing-toggle");
+    assert!(!boxes.has("tools-row-pi"), "{:?}", page_names(&boxes));
+    // A panel that is open on a row that goes behind the line goes with it, so that the page never holds an open row that is not drawn.
+    press_on(cx, handle, &view, "tools-missing-toggle");
+    press_on(cx, handle, &view, "tools-more-pi");
+    assert!(said(cx, &view).contains("panel pi;"), "{}", said(cx, &view));
+    press_on(cx, handle, &view, "tools-missing-toggle");
+    assert!(said(cx, &view).contains("panel none;"), "{}", said(cx, &view));
+    // Nothing installed: there is no short list to fold the rest behind, so every agent has its row and no line says `Not installed`.
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| {
+            for entry in view.tools.iter_mut() {
+                entry.here = false;
+            }
+            cx.notify();
+        })
+    })
+    .expect("the window is open");
+    let boxes = drawn(cx, handle);
+    for slug in SLUGS {
+        assert!(boxes.has(&format!("tools-row-{slug}")), "{slug}: {:?}", page_names(&boxes));
+    }
+    assert!(!boxes.has("tools-agent-missing") && !boxes.has("tools-missing-toggle"), "there is nothing to fold: {:?}", page_names(&boxes));
 }
 
 #[gpui_kit::test]

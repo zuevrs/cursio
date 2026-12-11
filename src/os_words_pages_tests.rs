@@ -9,8 +9,8 @@ use crate::testkit::os_lines::SETTINGS_LINES;
 /// read for the call, and not for the line in quotes, as the pages of `SETTINGS_LINES` are.
 const SCREEN_LEVEL_LINES: [(&str, &str); 1] = [
     (
-        "Panes and browser, any window on your Mac, and commit, push and pull requests. macOS asks first.",
-        "Panes and browser, and commit, push and pull requests. Other windows are not available on Windows.",
+        "Panes and browser, any window, and commit, push and pull requests. macOS asks first.",
+        "Panes and browser, and commit, push and pull requests. Other windows are not available.",
     ),
 ];
 

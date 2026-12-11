@@ -86,7 +86,7 @@ pub(super) const LEVELS: [Level; 3] = [
     Level {
         set: config::ToolsSet::Panes,
         title: tr_const!("Panes and browser"),
-        what: tr_const!("Start agents, run commands in panes, use the browser, read project files, start and archive tasks."),
+        what: tr_const!("Run commands in panes, use the browser, read project files, start and archive tasks."),
     },
     Level {
         set: config::ToolsSet::Look,
@@ -96,7 +96,7 @@ pub(super) const LEVELS: [Level; 3] = [
     Level {
         set: config::ToolsSet::Screen,
         title: tr_const!("Also the screen"),
-        what: tr_const!("Panes and browser, any window on your Mac, and commit, push and pull requests. macOS asks first."),
+        what: tr_const!("Panes and browser, any window, and commit, push and pull requests. macOS asks first."),
     },
 ];
 
@@ -548,7 +548,17 @@ impl SettingsView {
                         .flex_col()
                         .gap(px(2.0))
                         .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(level.title)))
-                        .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!(crate::os_words::system_words(level.what)))),
+                        // One line, as every hint of a calm page is: a sentence of a level is at most `calm::HINT_CHARS_MOST` letters, and one that a language made longer is cut and not wrapped.
+                        .child(
+                            div()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .text_size(px(12.0))
+                                .line_height(px(17.0))
+                                .text_color(theme.text_dim)
+                                .child(tr!(crate::os_words::system_words(level.what))),
+                        ),
                 ),
             move || level.probe(),
         )
@@ -615,11 +625,17 @@ impl SettingsView {
         self.read_screen_access(cx);
     }
 
-    /// Who has the tools: the Threads of Cursio first, then each agent that can be given them, and the note that goes with the list.
+    /// Who has the tools: the Threads of Cursio first, then each agent that can be given them, and the note that goes with the list. An agent that is not installed has nothing to give the tools
+    /// to: where some agent is here, the ones that are not stand behind ONE line, `Not installed: 6` with `Show`, as the Agents list has them.
     fn tools_list(&self, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mut rows = vec![self.tools_threads_row(cx)];
-        rows.extend(self.tools.iter().enumerate().map(|(ix, entry)| self.tool_row(ix, entry, cx)));
+        let (here, missing) = (self.tools.iter().filter(|entry| entry.here).count(), self.tools.iter().filter(|entry| !entry.here).count());
+        let folded = here > 0 && !self.tools_missing_shown;
+        rows.extend(self.tools.iter().enumerate().filter(|(_, entry)| entry.here || !folded).map(|(ix, entry)| self.tool_row(ix, entry, cx)));
+        if here > 0 && missing > 0 {
+            rows.push(self.tools_missing_line(missing, cx));
+        }
         div().flex_none().flex().flex_col().gap(px(controls::SM)).child(self.list_card(rows)).child(named(
             div()
                 .px(px(controls::MD))
@@ -629,6 +645,19 @@ impl SettingsView {
                 .child(page_words::TOOLS_FOUND_AT_START),
             || "tools-restart-note".to_string(),
         ))
+    }
+
+    /// The last line of the list while some agent is not installed (`calm_missing_line`, the line that the Agents list ends in too). A panel that was open on a row that goes away goes with it. The
+    /// text is named as the words of a row are (`WORDS` of the tests): it is a text and not a control.
+    fn tools_missing_line(&self, missing: usize, cx: &mut Context<Self>) -> Div {
+        self.calm_missing_line(missing, self.tools_missing_shown, "tools-agent-missing", "tools-missing-toggle", |this, cx| {
+            this.tools_missing_shown = !this.tools_missing_shown;
+            let open_one_is_away = this.tools_open.is_some_and(|agent| this.tools.iter().any(|entry| entry.agent == agent && !entry.here));
+            if !this.tools_missing_shown && open_one_is_away {
+                this.tools_open = None;
+            }
+            cx.notify();
+        }, cx)
     }
 
     /// The row of the Threads of Cursio: the one switch that is the master for them. It is a row of the list as an agent is, with the mark

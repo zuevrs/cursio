@@ -60,9 +60,9 @@ fn the_line_leaves_the_update_to_the_head_and_its_own_arm_types_the_cards_line_a
     });
     let (tabs, _listening) = tabs_asked(cx, &view);
     let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
-    // The page has the update (it asks the window to update the agent by its card), so the line has nothing of its own to say about a newer version:
+    // The page has its way to the Updates page, which has the update (it asks the window to update the agent by its card), so the line has nothing of its own to say about a newer version:
     // `ShowUpdateLine` cannot be drawn on this page, and the one place where it is handled is tried by hand below.
-    assert!(boxes.has("agent-page-update"), "the page's Update: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("agent-page-updates-open"), "the page's way to the updates: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(seen.contains(&format!("  health {id}: nothing to say\n")), "{seen}");
     assert!(!boxes.has(&format!("agents-health-fix-{id}")), "the line offers no second Update");
 

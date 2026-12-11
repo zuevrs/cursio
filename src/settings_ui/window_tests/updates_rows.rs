@@ -66,6 +66,13 @@ pub(super) fn open_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: 
     drawn(cx, handle)
 }
 
+/// The fold of the agents that are up to date opened, as a script presses `settings-advanced-updates-quiet`: the page is taken down to its line first.
+fn open_quiet(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Drawn {
+    super::agent_list::scrolled_to(cx, handle, view, "settings-advanced-updates-quiet");
+    click(cx, handle, "settings-advanced-updates-quiet");
+    drawn(cx, handle)
+}
+
 /// The words of a press of `Check now` come back, as the window tells them.
 fn checked(cx: &mut TestAppContext, view: &Entity<SettingsView>, sentence: &str) {
     cx.update(|cx| view.update(cx, |view, cx| view.update_checked(sentence.to_string(), cx)));
@@ -233,8 +240,8 @@ fn cursio_has_one_word_for_how_it_stands_and_the_line_under_its_name_says_where_
         assert_eq!(cursio(cx, &view), (says, line.to_string()), "{standing:?}");
         let boxes = drawn(cx, handle);
         assert!(!boxes.has("about-update-show"), "{line}: no file, no `Show in Finder`");
-        // A download that goes has no button to press; one that failed has `Retry` and `Copy details` and the page of the release beside them.
-        assert_eq!(boxes.has("about-update"), says != Says::Updating, "{line}");
+        // A download that goes has no button to press; one that failed has `Retry` and `Copy details` and not the page of the release beside them: of the two ways to try again nothing said which was which.
+        assert_eq!(boxes.has("about-update"), says == Says::Waiting, "{line}");
         assert_eq!(boxes.has("updates-retry-cursio") && boxes.has("updates-copy-cursio"), says == Says::Failed, "{line}");
     }
     tell(cx, &view, Standing::Whole(the_file()));
@@ -256,6 +263,7 @@ fn a_download_that_failed_has_retry_and_copy_details_and_retry_looks_again(cx: &
     tell(cx, &view, Standing::Failed("Bad checksum, so the file was removed".to_string()));
     let boxes = drawn(cx, handle);
     assert!(boxes.has("updates-retry-cursio") && boxes.has("updates-copy-cursio"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("updates")).collect::<Vec<_>>());
+    assert!(!boxes.has("about-update"), "`Retry` is the one way to try again: no second button that opens the page of the release");
     click(cx, handle, "updates-copy-cursio");
     let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
     assert_eq!(copied.as_deref(), Some("Bad checksum, so the file was removed"), "the words under the name are what goes on the clipboard");
@@ -434,7 +442,7 @@ fn a_search_for_update_finds_the_look_on_the_updates_page_by_the_words_of_the_ca
 }
 
 #[gpui_kit::test]
-fn the_card_shows_seven_rows_at_most_and_the_agents_that_are_up_to_date_and_do_not_fit_stand_behind_more(cx: &mut TestAppContext) {
+fn the_card_shows_seven_rows_at_most_and_the_agents_that_are_up_to_date_and_do_not_fit_stand_under_a_fold_of_their_own_and_not_behind_more(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Updates, &Config::default());
     let found = [VendorId::Claude, VendorId::Codex, VendorId::Omp, VendorId::Pi, VendorId::Cursor, VendorId::OpenCode, VendorId::Gemini, VendorId::Grok];
     cx.update(|cx| {
@@ -451,7 +459,8 @@ fn the_card_shows_seven_rows_at_most_and_the_agents_that_are_up_to_date_and_do_n
     let boxes = drawn(cx, handle);
     assert_eq!(states(&boxes), 6, "`Last checked`, Cursio and five of the eight agents are the seven rows of the card: {:?}", boxes.0.keys().filter(|name| name.starts_with("updates-")).collect::<Vec<_>>());
     assert!(boxes.has("updates-state-cursio") && boxes.has(&state(VendorId::Claude)) && boxes.has(&state(VendorId::Cursor)), "the first five agents stay in the card");
-    assert!(!boxes.has(&state(VendorId::OpenCode)) && !boxes.has(&state(VendorId::Grok)), "the three that do not fit are behind `More`, which is shut");
+    assert!(!boxes.has(&state(VendorId::OpenCode)) && !boxes.has(&state(VendorId::Grok)), "the three that do not fit are under `Up to date (3)`, which is shut");
+    assert!(boxes.has("settings-advanced-updates-quiet") && boxes.has("settings-advanced-updates-more"), "the agents have a fold of their own, before the one of the settings");
     // An agent that has something to say is never put behind: it goes to the head of the list and stays in the card, and one of the quiet ones that were in it goes behind `More` in its place.
     cx.update(|cx| {
         view.update(cx, |view, cx| {
@@ -461,8 +470,13 @@ fn the_card_shows_seven_rows_at_most_and_the_agents_that_are_up_to_date_and_do_n
     });
     let boxes = drawn(cx, handle);
     assert!(boxes.has(&state(VendorId::Grok)) && boxes.has(&state(VendorId::Pi)), "the agent with a newer version is in the card with the first four that are up to date");
-    assert!(!boxes.has(&state(VendorId::Cursor)), "and the fifth of those is behind `More` now: {:?}", boxes.0.keys().filter(|name| name.starts_with("updates-state-")).collect::<Vec<_>>());
+    assert!(!boxes.has(&state(VendorId::Cursor)), "and the fifth of those is behind the fold now: {:?}", boxes.0.keys().filter(|name| name.starts_with("updates-state-")).collect::<Vec<_>>());
+    // `More` holds the settings of the look and no agent: a person who opens it for a setting is not looking through agents.
     let boxes = open_more(cx, handle, &view);
-    assert_eq!(states(&boxes), 9, "with `More` open every thing that can be updated has its row: Cursio and the eight agents");
+    assert!(boxes.has("update-check") && boxes.has("update-download-switch"), "the settings are behind `More`: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert_eq!(states(&boxes), 6, "and no agent came out with them");
+    // The fold of the agents that are up to date has every one of them, and nothing else.
+    let boxes = open_quiet(cx, handle, &view);
+    assert_eq!(states(&boxes), 9, "with the fold open every thing that can be updated has its row: Cursio and the eight agents");
     assert!(boxes.has(&state(VendorId::Cursor)) && boxes.has(&state(VendorId::OpenCode)) && boxes.has(&state(VendorId::Gemini)));
 }
