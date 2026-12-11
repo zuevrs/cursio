@@ -1,10 +1,9 @@
 //! The ladder of effort, agent by agent. How much the model thinks is a list of levels that each agent words for itself: Claude Code's `Xhigh`, Hermes Agent's `Minimal`, dsh's `Off`,
 //! omp's `Auto`. The table below is each agent's ladder as its latest recorded start says it, level and word, so that a level that an agent adds (or takes away) is a red test with its name.
-//! The Thread's rows are held to the same words, the pick a start may name (the Settings page of the agent) is held to the levels the agent lists, and what each model of an agent says of
-//! its own levels before it is picked (a range after its name) is held to the list of models that says it.
+//! The Thread's rows are held to the same words, and what each model of an agent says of its own levels before it is picked (a range after its name) is held to the list of models that
+//! says it. What the Settings page of an agent offers to start with is the window's to hold against these levels: a test of the engine does not name the page.
 
 use super::kit::*;
-use crate::agent_page::starts::{profile_menus, Part};
 use crate::vendors::VendorId;
 
 /// Each agent's ladder in its newest recorded start: `(the level as the agent takes it, the agent's own word for it)`. An agent with no ladder in its start has none here: Codex lists the
@@ -146,40 +145,4 @@ fn what_a_model_says_of_its_own_levels_before_it_is_picked_is_what_the_agents_li
     }
     assert!(ranges >= 10, "only {ranges} ranges of levels were told by all the starts");
     no_faults(faults, "a model that says other levels than its agent listed for it");
-}
-
-/// A level that the Settings page of an agent offers to start with (the words of its own program's help) and that the recorded start of the agent does not list, with the reason. Each line is a
-/// fact about the recording and not about the agent: the model it was recorded on has no such level.
-const PAGE_ONLY: [(VendorId, &str, &str); 6] = [
-    (VendorId::Codex, "minimal", "the recorded models are the router's, and no model of them lists `minimal`"),
-    (VendorId::Pi, "minimal", "the recorded model has no thinking, so pi lists only `off`"),
-    (VendorId::Pi, "low", "the recorded model has no thinking, so pi lists only `off`"),
-    (VendorId::Pi, "medium", "the recorded model has no thinking, so pi lists only `off`"),
-    (VendorId::Pi, "high", "the recorded model has no thinking, so pi lists only `off`"),
-    (VendorId::Pi, "xhigh", "the recorded model has no thinking, so pi lists only `off`"),
-];
-
-#[test]
-fn the_levels_a_start_may_name_on_the_settings_page_are_levels_the_agent_lists() {
-    let mut faults = Vec::new();
-    for shape in &CANON {
-        let rec = Recording::read(shape.file);
-        let thread = begin(shape.agent, &rec);
-        let name = thread.name();
-        let models: Vec<(String, String)> = rec.options().iter().filter(|offered| offered.category == "model").flat_map(|offered| offered.values.clone()).collect();
-        let mut agent_levels: Vec<String> = ladder_of(shape.agent, &rec).into_iter().map(|(value, _)| value.to_ascii_lowercase()).collect();
-        agent_levels.extend(thread.efforts.iter().flat_map(|range| range.values.iter().map(|value| value.to_ascii_lowercase())));
-        agent_levels.extend(suffixed_levels(&rec).into_iter().flat_map(|(_, levels)| levels.into_iter().map(|level| level.to_ascii_lowercase())));
-        agent_levels.sort();
-        agent_levels.dedup();
-        for menu in profile_menus(Some(shape.agent), &models, [None; 3]).iter().filter(|menu| menu.part == Part::Effort) {
-            for level in menu.choices.iter().filter_map(|choice| choice.value.as_deref()) {
-                let excused = PAGE_ONLY.iter().any(|(agent, own, _)| *agent == shape.agent && *own == level);
-                if !excused && !agent_levels.iter().any(|own| own.eq_ignore_ascii_case(level)) {
-                    faults.push(format!("{name}: the Settings page offers to start with the effort {level:?}, and the agent lists only {agent_levels:?}"));
-                }
-            }
-        }
-    }
-    no_faults(faults, "a start that names a level its agent would refuse");
 }

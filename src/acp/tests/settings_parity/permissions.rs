@@ -1,13 +1,11 @@
-//! The permission that an agent asks, held against the answers that it offered when it asked. A person answers a permission with a card: `Allow`, `Reject` and at most one `Always allow` where
-//! those are the three answers that the agent offered, and a list of every one of them where it offered another (`ask_card::plan_of`), so that no answer of the agent's is lost on the way.
-//! Each permission that a recording of the tree holds (the agent's own `session/request_permission`, once for each distinct list of answers) is told to a Thread of its agent, and what the
-//! window is told and what its card draws is held to the recording: the answers are the agent's, in its order and its words, each is a button or a row, each sends the id that the agent
-//! gave it, a button never sends an answer of another sort than its own, and an ask that offers nothing is answered `cancelled` and put to nobody. The agents that no recording holds an
-//! ask of are named in `UNSEEN`, with the reason, so that the first recording of one is a red test that says to take it out.
+//! The permission that an agent asks, held against the answers that it offered when it asked. Each permission that a recording of the tree holds (the agent's own
+//! `session/request_permission`, once for each distinct list of answers) is told to a Thread of its agent, and what the window is told is held to the recording: the answers are the
+//! agent's, in its order and its words, with what each of them does, each sends the id that the agent gave it, and an ask that offers nothing is answered `cancelled` and put to nobody.
+//! What the card of the window draws from them (`Allow`, `Reject`, `Always allow`, or a list of every answer) is the window's to hold: a test of the engine does not name the card.
+//! The agents that no recording holds an ask of are named in `UNSEEN`, with the reason, so that the first recording of one is a red test that says to take it out.
 
 use super::kit::*;
 use super::*;
-use crate::chat_ui::ask_card::{spec_of, Foot, Spec};
 use crate::vendors::VendorId;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -131,34 +129,10 @@ fn ask_told(told: &[chat::Event]) -> Option<(u64, chat::AskKind, Vec<String>, ch
     })
 }
 
-/// What the card draws for the ask, as a window that heard it draws it.
-fn card_of(told: &[chat::Event], kind: &str) -> Spec {
-    let mut log = chat::ChatLog::default();
-    log.apply(chat::Event::Hello { who: "Agent".into(), cwd: "/work".into(), ready: true, session: None });
-    for event in told.iter().filter(|event| matches!(event, chat::Event::Ask { .. })) {
-        log.apply(event.clone());
-    }
-    let ask = log.asked().expect("the ask waits for an answer");
-    spec_of(ask, kind, None, None)
-}
-
-/// The offers that a card can send: its buttons and its rows.
-fn reach(spec: &Spec) -> BTreeSet<usize> {
-    let mut reach: BTreeSet<usize> = spec.rows.iter().map(|row| row.offer).collect();
-    if let Foot::Permit { allow, reject, always } = &spec.foot {
-        reach.insert(allow.offer);
-        reach.extend(reject.iter().map(|verb| verb.offer));
-        reach.extend(always.iter().filter_map(|always| always.offer));
-    }
-    reach
-}
-
 #[test]
-fn every_answer_an_agent_offers_to_a_permission_is_a_button_or_a_row_and_sends_the_id_it_gave() {
+fn every_answer_an_agent_offers_to_a_permission_is_told_to_the_window_and_sends_the_id_it_gave() {
     let (asks, mut faults) = asked_in_the_tree();
     let mut agents: BTreeSet<&'static str> = BTreeSet::new();
-    let mut buttons = 0;
-    let mut lists = 0;
     for asked in &asks {
         let name = asked.agent.spec().display_name;
         agents.insert(name);
@@ -175,33 +149,6 @@ fn every_answer_an_agent_offers_to_a_permission_is_a_button_or_a_row_and_sends_t
         let ways: Vec<&str> = asked.offered.iter().map(|(_, _, kind)| way_word(kind)).collect();
         if shape.ways != ways {
             faults.push(format!("{here}: the window is told what the answers do as {:?} and the agent's kinds are {ways:?}", shape.ways));
-        }
-        let kind = asked.params["toolCall"]["kind"].as_str().unwrap_or_default();
-        let spec = card_of(&told, kind);
-        let reach = reach(&spec);
-        let all: BTreeSet<usize> = (0..offers.len()).collect();
-        if reach != all {
-            faults.push(format!("{here}: the card can send {reach:?} of the {} answers that the agent offered", offers.len()));
-        }
-        if let Foot::Permit { allow, reject, always } = &spec.foot {
-            buttons += 1;
-            let way_at = |offer: usize| ways.get(offer).copied().unwrap_or("none");
-            let has_allow_once = ways.contains(&"allow_once");
-            if !(way_at(allow.offer) == "allow_once" || (!has_allow_once && way_at(allow.offer) == "allow_always")) {
-                faults.push(format!("{here}: the Allow button sends an answer that is {:?}", way_at(allow.offer)));
-            }
-            if let Some(reject) = reject
-                && !way_at(reject.offer).starts_with("reject")
-            {
-                faults.push(format!("{here}: the Reject button sends an answer that is {:?}", way_at(reject.offer)));
-            }
-            if let Some(offer) = always.as_ref().and_then(|always| always.offer)
-                && way_at(offer) != "allow_always"
-            {
-                faults.push(format!("{here}: the Always allow button sends an answer that is {:?}", way_at(offer)));
-            }
-        } else {
-            lists += 1;
         }
         // Each answer sends the id that the agent gave it, and the request that it answers.
         for (at, (id, _, _)) in asked.offered.iter().enumerate() {
@@ -225,9 +172,8 @@ fn every_answer_an_agent_offers_to_a_permission_is_a_button_or_a_row_and_sends_t
             faults.push(format!("{name}: no recording holds an ask of it, and `UNSEEN` does not name it"));
         }
     }
-    no_faults(faults, "a permission card that does not offer what the agent offered");
+    no_faults(faults, "a permission that does not reach the window as the agent asked it");
     assert!(asks.len() >= 15, "only {} distinct asks were read", asks.len());
-    assert!(buttons >= 5 && lists >= 3, "{buttons} cards with buttons and {lists} with a list were drawn: the tree should hold both");
 }
 
 #[test]
