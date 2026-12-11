@@ -183,11 +183,12 @@ impl TerminalView {
                 })
             })
             .when(card.can_copy, |row| {
-                let btn = pill("Copy output".to_string(), theme.text_dim, false)
-                    .id(("tsp-card-copy", at))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
-                    .on_mouse_down(
+                let btn = crate::controls::fade_fill_inked(
+                    pill("Copy output".to_string(), theme.text_dim, false).id(("tsp-card-copy", at)).cursor_pointer(),
+                    theme.pill_hover,
+                    theme.text,
+                )
+                .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
@@ -197,10 +198,7 @@ impl TerminalView {
                 row.child(probe::named(btn, move || format!("tsp-card-copy-{at}")))
             })
             .when(show_stop, |row| {
-                let btn = pill("Stop".to_string(), theme.danger, false)
-                    .id(("tsp-card-stop", at))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.pill_hover))
+                let btn = crate::controls::fade_fill(pill("Stop".to_string(), theme.danger, false).id(("tsp-card-stop", at)).cursor_pointer(), theme.pill_hover)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -213,11 +211,12 @@ impl TerminalView {
                 row.child(probe::named(btn, move || format!("tsp-card-stop-{at}")))
             })
             .child({
-                let btn = pill(collapse_word.to_string(), theme.text_dim, false)
-                    .id(("tsp-card-collapse", at))
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
-                    .on_mouse_down(
+                let btn = crate::controls::fade_fill_inked(
+                    pill(collapse_word.to_string(), theme.text_dim, false).id(("tsp-card-collapse", at)).cursor_pointer(),
+                    theme.pill_hover,
+                    theme.text,
+                )
+                .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();

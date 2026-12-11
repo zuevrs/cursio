@@ -149,18 +149,20 @@ impl Workspace {
         let tint = mark_tint(change.mark, theme);
         let way_in = change.clone();
         probe::named(
-            div()
-                .id(("peek-submodule-file", ix))
-                .flex_none()
-                .w_full()
-                .h(px(controls::ROW))
-                .px(px(controls::MD))
-                .flex()
-                .items_center()
-                .gap(px(controls::SM))
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.peek_submodule_enter(way_in.clone(), window, cx)))
+            controls::fade_fill(
+                div()
+                    .id(("peek-submodule-file", ix))
+                    .flex_none()
+                    .w_full()
+                    .h(px(controls::ROW))
+                    .px(px(controls::MD))
+                    .flex()
+                    .items_center()
+                    .gap(px(controls::SM))
+                    .cursor_pointer(),
+                theme.pill_hover,
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.peek_submodule_enter(way_in.clone(), window, cx)))
                 .child(
                     div()
                         .size(px(16.0))

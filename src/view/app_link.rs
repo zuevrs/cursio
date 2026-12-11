@@ -90,18 +90,20 @@ impl TerminalView {
         let kind = SharedString::from(tr_f!("{}: links open another program on this Mac.", pending.scheme));
         let address = SharedString::from(apps::shown(&pending.uri));
         let cancel = probe::named(
-            div()
-                .id("app-link-cancel")
-                .px(px(12.0))
-                .py(px(5.0))
-                .shaped(Form::Chip)
-                .border_1()
-                .border_color(rim)
-                .text_size(px(12.5))
-                .text_color(theme.text)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .on_mouse_down(
+            crate::controls::fade_fill(
+                div()
+                    .id("app-link-cancel")
+                    .px(px(12.0))
+                    .py(px(5.0))
+                    .shaped(Form::Chip)
+                    .border_1()
+                    .border_color(rim)
+                    .text_size(px(12.5))
+                    .text_color(theme.text)
+                    .cursor_pointer(),
+                theme.pill_hover,
+            )
+            .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
@@ -112,18 +114,20 @@ impl TerminalView {
             || "app-link-cancel".to_string(),
         );
         let always = probe::named(
-            div()
-                .id("app-link-always")
-                .px(px(12.0))
-                .py(px(5.0))
-                .shaped(Form::Chip)
-                .border_1()
-                .border_color(rim)
-                .text_size(px(12.5))
-                .text_color(theme.text)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .on_mouse_down(
+            crate::controls::fade_fill(
+                div()
+                    .id("app-link-always")
+                    .px(px(12.0))
+                    .py(px(5.0))
+                    .shaped(Form::Chip)
+                    .border_1()
+                    .border_color(rim)
+                    .text_size(px(12.5))
+                    .text_color(theme.text)
+                    .cursor_pointer(),
+                theme.pill_hover,
+            )
+            .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();

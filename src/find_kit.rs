@@ -420,8 +420,9 @@ pub fn switch_button(bar: Bar, switch: Switch, options: Options, theme: Theme) -
         .cursor_pointer()
         .text_size(px(11.5))
         .text_color(if on { theme.text } else { theme.text_faint })
-        .when(on, |button| button.bg(theme.pill_active))
-        .hover(|style| style.bg(theme.pill_hover))
+        // The switch that is on takes the plain fill, as it did: an eased fill laid over its own would come to a third colour. The other one eases.
+        .when(on, |button| button.bg(theme.pill_active).hover(|style| style.bg(theme.pill_hover)))
+        .when(!on, |button| crate::controls::fade_fill(button, theme.pill_hover))
         // The press is the button's: the pane under the bar does not take the keyboard from the field for it (a Thread's does, for a press nothing took).
         .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .tooltip(crate::widgets::tip(switch.says(), None, Some(switch.key()), theme))
@@ -444,18 +445,12 @@ where
 /// The button that empties the field: a small eraser, which a bar draws while the field has something in it.
 pub fn empty_button(bar: Bar, theme: Theme) -> Stateful<Div> {
     let id = bar.empty_name();
-    let button = div()
-        .id(id)
-        .size(px(24.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .shaped(Form::Round)
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-        .tooltip(crate::widgets::tip(tr!("Empty the field"), None, None, theme))
+    let button = crate::controls::fade_fill(
+        div().id(id).size(px(24.0)).flex_none().flex().items_center().justify_center().shaped(Form::Round).cursor_pointer(),
+        theme.pill_hover,
+    )
+    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+    .tooltip(crate::widgets::tip(tr!("Empty the field"), None, None, theme))
         .child(svg().path(crate::assets::ERASER).size(px(crate::controls::ICON)).flex_none().text_color(theme.text_faint));
     crate::probe::named(button, || id.to_string())
 }

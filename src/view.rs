@@ -1674,7 +1674,7 @@ impl TerminalView {
                 .shaped(Form::Chip)
                 .cursor_pointer()
                 .when(chosen, |row| row.bg(design::selected(&theme, Tone::Floating)))
-                .when(!chosen, |row| row.hover(|style| style.bg(theme.pill_hover)))
+                .when(!chosen, |row| crate::controls::fade_fill(row, theme.pill_hover))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -1820,7 +1820,7 @@ impl TerminalView {
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .when(tab.active, |chip| chip.bg(theme.pill_active).text_color(theme.text))
-                    .when(!tab.active, |chip| chip.text_color(theme.text_dim).hover(|style| style.bg(theme.pill_hover)))
+                    .when(!tab.active, |chip| crate::controls::fade_fill(chip.text_color(theme.text_dim), theme.pill_hover))
                     .on_mouse_down(MouseButton::Left, click(ask.tab(at)))
                     .child(SharedString::from(tab.label.clone()));
                 probe::named(chip, move || format!("tsp-ask-tab-{at}"))
@@ -1844,7 +1844,7 @@ impl TerminalView {
                 .gap(px(8.0))
                 .cursor_pointer()
                 .when(here, |row| row.bg(design::selected(&theme, Tone::Floating)))
-                .when(!here, |row| row.hover(|style| style.bg(theme.pill_hover)))
+                .when(!here, |row| crate::controls::fade_fill(row, theme.pill_hover))
                 .on_mouse_down(MouseButton::Left, click(ask.pick(at)))
                 .child(div().flex_none().w(px(16.0)).text_color(if here { theme.text } else { theme.text_faint }).child(marker))
                 .child(
@@ -2593,18 +2593,20 @@ impl TerminalView {
         };
         let theme = self.theme;
         let cancel_btn = probe::named(
-            div()
-                .id("paste-confirm-cancel")
-                .px(px(12.0))
-                .py(px(5.0))
-                .shaped(Form::Chip)
-                // The button has no fill at rest: it stands on the card, which is what floats, so its edge is that fill's.
-                .edged(design::edge_on(&theme, design::fill(&theme, Tone::Floating)))
-                .text_size(px(12.5))
-                .text_color(theme.text)
-                .cursor_pointer()
-                .hover(|style| style.bg(theme.pill_hover))
-                .on_mouse_down(
+            crate::controls::fade_fill(
+                div()
+                    .id("paste-confirm-cancel")
+                    .px(px(12.0))
+                    .py(px(5.0))
+                    .shaped(Form::Chip)
+                    // The button has no fill at rest: it stands on the card, which is what floats, so its edge is that fill's.
+                    .edged(design::edge_on(&theme, design::fill(&theme, Tone::Floating)))
+                    .text_size(px(12.5))
+                    .text_color(theme.text)
+                    .cursor_pointer(),
+                theme.pill_hover,
+            )
+            .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();

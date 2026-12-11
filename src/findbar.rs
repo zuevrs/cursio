@@ -329,17 +329,11 @@ impl FindBar {
 }
 
 fn button(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
-    div()
-        .id(id)
-        .size(px(BUTTON))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .shaped(Form::Round)
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .child(svg().path(icon).size(px(crate::controls::ICON)).flex_none().text_color(theme.text_dim))
+    crate::controls::fade_fill(
+        div().id(id).size(px(BUTTON)).flex_none().flex().items_center().justify_center().shaped(Form::Round).cursor_pointer(),
+        theme.pill_hover,
+    )
+    .child(svg().path(icon).size(px(crate::controls::ICON)).flex_none().text_color(theme.text_dim))
 }
 
 impl Render for FindBar {
