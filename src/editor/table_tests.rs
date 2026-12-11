@@ -157,6 +157,15 @@ fn the_project_folder_of_a_place_reaches_the_arguments_of_a_jetbrains_editor_and
 }
 
 #[test]
+fn the_home_folder_and_the_root_of_a_disk_are_not_told_to_an_ide_as_the_project_of_a_file() {
+    let (home, root) = if cfg!(windows) { ("C:/Users/me", "C:/") } else { ("/Users/me", "/") };
+    let home = Path::new(home);
+    assert!(is_a_project(&home.join("work/app"), home), "a folder inside the home is a project");
+    assert!(!is_a_project(home, home), "the home holds every project of the person");
+    assert!(!is_a_project(Path::new(root), home), "the root of a disk holds the whole disk");
+}
+
+#[test]
 fn a_path_that_could_be_a_flag_is_made_a_path_for_every_editor() {
     for editor in Editor::ALL {
         assert_eq!(launch_args(editor, &here("-n", None)), args(&["./-n"]), "{}", editor.name());

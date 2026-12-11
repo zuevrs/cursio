@@ -708,6 +708,12 @@ pub struct Place {
     pub project: Option<PathBuf>,
 }
 
+/// Whether `folder` may be told to an editor as the project that a file is in: not the person's home folder and not the root of a disk, which hold many projects and which an IDE
+/// would read whole (a Thread that works in the home folder has no project of its own).
+pub fn is_a_project(folder: &Path, home: &Path) -> bool {
+    folder != home && folder.parent().is_some()
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct There {
     /// Its entry in the config: the only place a host is ever taken from.

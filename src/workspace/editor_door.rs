@@ -89,10 +89,12 @@ impl Workspace {
     }
 
     /// The folder of the project that the file at `path` is in, as the window knows it: the folder the Files card shows, else the project of the file that the card is
-    /// reading. None when neither holds the file, which is then opened alone, as it was. A JetBrains editor is told it before the file (`editor::launch_args`).
+    /// reading. None when neither holds the file or the folder is no project (`editor::is_a_project`: the home folder is none), and the file is then opened alone, as it was. A JetBrains editor is
+    /// told it before the file (`editor::launch_args`).
     fn editor_project_of(&self, path: &Path) -> Option<PathBuf> {
+        let home = crate::os_paths::home_dir();
         let tree = self.files.tree.as_ref().map(|tree| tree.root());
-        tree.into_iter().chain(self.preview_project_root()).find(|folder| path.starts_with(folder)).map(Path::to_path_buf)
+        tree.into_iter().chain(self.preview_project_root()).find(|folder| path.starts_with(folder) && editor::is_a_project(folder, &home)).map(Path::to_path_buf)
     }
 
     /// What decides which editor "the chosen one" is: the config's word, the editor a door started last, and the editor that `$VISUAL` or `$EDITOR`
