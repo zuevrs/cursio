@@ -107,8 +107,9 @@ pub(crate) fn rows_of(history: &History, exchanges: usize) -> Vec<crate::chat::P
             row.text.push_str("\n\n");
             row.text.push_str(text);
         } else {
-            // The replay's updates carry no time of the record: `at` stays none, and a window never puts the moment it loaded the session in its place (`PreviewRow::at`).
-            rows.push(crate::chat::PreviewRow { user, text: text.to_string(), at: None });
+            // The time of the record that the message was made from (`parse_jsonl`), and none for a record that has none: a window never puts the moment it loaded the session in its place
+            // (`PreviewRow::at`). A message that goes on keeps the time of the record that began it.
+            rows.push(crate::chat::PreviewRow { user, text: text.to_string(), at: update.get("time").and_then(Value::as_u64) });
         }
         last_id = id;
     }
@@ -426,6 +427,8 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
         let kind = obj.get("type").and_then(Value::as_str).unwrap_or_default();
         let seq = obj.get("seq").and_then(Value::as_u64).unwrap_or((line_idx + 1) as u64);
         let data = obj.get("data").unwrap_or(&record);
+        // When dsh wrote the record, in milliseconds since 1970: the messages made from it carry it, for the preview (`rows_of`). A record with no time that reads leaves it out.
+        let time = obj.get("time").and_then(Value::as_u64).filter(|millis| *millis > 0);
 
         match kind {
             "session" => {}
@@ -474,7 +477,7 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
                         mandate = Some(updates.len());
                         update["mandate"] = json!(true);
                     }
-                    updates.push(update);
+                    updates.push(stamped(update, time));
                 }
             }
             "assistant/message" => {
@@ -489,11 +492,14 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
                 let content = msg.get("content").or_else(|| data.get("content")).or_else(|| data.get("text"));
                 match content {
                     Some(Value::String(s)) if !s.is_empty() => {
-                        updates.push(json!({
-                            "sessionUpdate": "agent_message_chunk",
-                            "messageId": msg_id,
-                            "content": { "type": "text", "text": s }
-                        }));
+                        updates.push(stamped(
+                            json!({
+                                "sessionUpdate": "agent_message_chunk",
+                                "messageId": msg_id,
+                                "content": { "type": "text", "text": s }
+                            }),
+                            time,
+                        ));
                     }
                     Some(Value::Array(blocks)) => {
                         for block in blocks {
@@ -513,11 +519,14 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
                                 }
                                 Some("text") | None => {
                                     if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                                        updates.push(json!({
-                                            "sessionUpdate": "agent_message_chunk",
-                                            "messageId": msg_id,
-                                            "content": { "type": "text", "text": text }
-                                        }));
+                                        updates.push(stamped(
+                                            json!({
+                                                "sessionUpdate": "agent_message_chunk",
+                                                "messageId": msg_id,
+                                                "content": { "type": "text", "text": text }
+                                            }),
+                                            time,
+                                        ));
                                     }
                                 }
                                 Some("tool-call" | "tool_call" | "tool_use" | "toolCall") => {
@@ -621,6 +630,14 @@ pub fn parse_jsonl(text: &str, max_messages: usize) -> Option<History> {
     }
 
     Some(History { updates, omitted })
+}
+
+/// `update` with the time of the record that it was made from (`time`, milliseconds since 1970), where the record has one: the preview reads it as when the message was said (`rows_of`).
+fn stamped(mut update: Value, time: Option<u64>) -> Value {
+    if let Some(millis) = time {
+        update["time"] = json!(millis);
+    }
+    update
 }
 
 fn extract_content_text(content: Option<&Value>) -> String {
@@ -1089,3 +1106,7 @@ mod tests {
 /// The Thread of a worker that a superagent started: what it was asked, a quiet note of it first, and what the Sessions panel calls it (b2571).
 #[cfg(test)]
 mod mandate_tests;
+
+/// When each message of the preview was said: the time of its record in dsh's log, in the row, and none where the log has none that reads.
+#[cfg(test)]
+mod preview_time_tests;
