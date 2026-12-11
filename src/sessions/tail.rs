@@ -1,11 +1,11 @@
 //! The last things that were said in a session, read from the agent's own file the moment a Thread is asked to go back to it
 //! (build89, `s2`), so that the Thread can show them at once while the agent is still starting and has not yet told the rest.
 //!
-//! Six agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), OpenCode, which
-//! keeps no file, has its database read through `sqlite3` by its card (`opencode_tail`, where that program is), and Gemini CLI has its chat file of
-//! the folder read by its card (`gemini_sessions::tail_in`). For the others (Cursor Agent says what it has when asked; Grok, dsh, Droid, Devin, Antigravity
-//! and Hermes keep a record whose shape Cursio does not read for this, or one that only the program opens) there is nothing to read, and the Thread
-//! shows what it showed before.
+//! Seven agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), OpenCode, which
+//! keeps no file, has its database read through `sqlite3` by its card (`opencode_tail`, where that program is), Gemini CLI has its chat file of
+//! the folder read by its card (`gemini_sessions::tail_in`), and dsh has its log read by its card as the replay of the session reads it
+//! (`acp::dsh_history::tail_rows`). For the others (Cursor Agent says what it has when asked; Grok, Droid, Devin, Antigravity and Hermes keep a record
+//! whose shape Cursio does not read for this, or one that only the program opens) there is nothing to read, and the Thread shows what it showed before.
 //! What is read from a file is the END of it, whatever its length (`TAIL_BYTES`), and only the words of the person and of the agent: no tool call
 //! and no output of one, no picture, no thought. The last line of a file that an agent is still writing, or that it was killed in the middle of
 //! writing, may be half a line: a line that is not whole JSON is let go of.
@@ -41,7 +41,7 @@ const MOST_ROW: usize = 6_000;
 const MOST_TEXT: usize = 24 * 1024;
 
 /// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (OpenCode's database, on a computer that has it and a `sqlite3`, and
-/// Gemini CLI's chat files, on a computer that has the folder they are kept in).
+/// Gemini CLI's chat files, on a computer that has the folder they are kept in, and dsh's log).
 pub fn has_preview(product: Product) -> bool {
     matches!(product, Product::Claude | Product::Codex | Product::Omp | Product::Pi) || card_reads(product)
 }
@@ -51,7 +51,8 @@ pub(crate) fn card_reads(product: Product) -> bool {
     product.spec().asked_sessions.is_some_and(|store| store.reads_tail())
 }
 
-/// What the card of `product` reads from its own record, where it reads one (`card_reads`): none at all, not an empty list, for an agent whose file is read the way the other four are.
+/// What the card of `product` reads from its own record, where it reads one (`card_reads`): none at all, not an empty list, for an agent whose file is read the way the other four are. `cwd` is the
+/// folder of the Thread, for a card that keeps its records by folder (Gemini CLI, dsh).
 fn card_rows(product: Product, cwd: &Path, id: &str) -> Option<Vec<PreviewRow>> {
     product.spec().asked_sessions.filter(|store| store.reads_tail()).map(|store| store.tail_in(cwd, id, EXCHANGES))
 }
@@ -328,3 +329,7 @@ mod stop_tests;
 #[cfg(test)]
 #[path = "tail_compact_tests.rs"]
 mod compact_tests;
+
+#[cfg(test)]
+#[path = "dsh_tail_tests.rs"]
+mod dsh_tests;

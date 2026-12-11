@@ -1255,6 +1255,12 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// Whether this card tells the session that a Thread goes back to from its own record on disk (`local_history`) when the agent tells none of it. The preview of the session's last words then
+    /// stands until that replay takes its place, even where the agent can only go on from the session (`session/resume`), and is not taken back as it is for an agent that tells nothing at all.
+    fn replays_local_history(&self) -> bool {
+        false
+    }
+
     /// Whether the agent asks to be let make a change in a call of its own that holds the change (`Approve edit: PATH`, with its diff), and then makes it in another call that
     /// has words only (`write_file`). The row that stays in the Thread is the second, so it is shown the change that the first was asked with, once.
     fn asked_change_is_made_by_another_call(&self) -> bool {
@@ -1998,6 +2004,11 @@ pub(crate) fn extract_task_subagent(
     all().iter().find_map(|&id| id.spec().acp_quirks.extract_task_subagent(update, raw))
 }
 
+/// Whether `vendor` tells a session that is gone back to from its own record on disk (`VendorAcpQuirks::replays_local_history`).
+pub(crate) fn replays_local_history(vendor: Option<&'static VendorSpec>) -> bool {
+    vendor.is_some_and(|card| card.acp_quirks.replays_local_history())
+}
+
 pub(crate) fn local_history(
     vendor: Option<&'static VendorSpec>,
     session: &str,
@@ -2058,7 +2069,7 @@ pub trait VendorAskedStore: Send + Sync {
         Vec::new()
     }
 
-    /// The same for an agent that keeps its record folder by folder (Gemini CLI: `<home>/tmp/<name>/chats/`), which finds the record of a session only when it is given the folder that the Thread is in.
+    /// The same for an agent that keeps its record folder by folder (Gemini CLI: `<home>/tmp/<name>/chats/`; dsh keeps its sessions by project too), which finds the record of a session only when it is given the folder that the Thread is in.
     /// The default is `tail`, for the agents whose record is found by the id alone.
     fn tail_in(&self, _cwd: &Path, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
         self.tail(id, exchanges)

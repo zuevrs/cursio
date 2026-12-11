@@ -175,10 +175,12 @@ fn a_file_with_nothing_said_in_it_is_no_preview_and_no_error() {
     assert!(last_exchanges(Product::Claude, scratch.path(), EXCHANGES).is_empty(), "a folder");
     let silent = put(&scratch, "tools.jsonl", &[json!({"type": "summary", "summary": "x"}).to_string()], "");
     assert!(last_exchanges(Product::Omp, &silent, EXCHANGES).is_empty(), "lines of another agent's kind");
+    // Mended to the new fact: dsh has a reader of its own now, its card's (`acp::dsh_history::tail_rows`, `dsh_tail_tests.rs`), and it is the log that is read, never this reader of a file's lines: they
+    // say nothing for dsh, so it is left out of the loop's second line and kept in its first.
     for product in [Product::Cursor, Product::OpenCode, Product::Gemini, Product::Dsh] {
         let path = put(&scratch, "other.jsonl", &exchanges(Product::Claude, 2), "");
         assert!(last_exchanges(product, &path, EXCHANGES).is_empty(), "{} has no reader of its file", product.key());
-        if product != Product::Gemini {
+        if product != Product::Gemini && product != Product::Dsh {
             assert!(!has_preview(product), "{}", product.key());
         }
     }

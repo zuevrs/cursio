@@ -2,8 +2,11 @@
 //! started (`acp::preview`), and the engine takes it back at once where the agent will not replay the session. What is read from the file is
 //! `sessions::tail`'s; the rows that stand in the window are `chat::preview_tests`'.
 
+use super::dialect_helpers::thread_of;
 use super::*;
 use crate::acp::preview::{self, Gate};
+use crate::testkit::scratch::Scratch;
+use crate::vendors::VendorId;
 
 fn resumed(capabilities: Value) -> Talk {
     let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
@@ -25,6 +28,55 @@ fn an_agent_that_can_only_resume_the_session_has_the_preview_taken_back_at_once(
     let up = talk.heard();
     assert!(!withdrawn(&up), "once, and not again: {up:?}");
     assert!(up.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "{up:?}");
+}
+
+/// A Thread of dsh that goes back to `session`, in a home of its own where the log of that session is `log`: dsh can only go on from a session (`session/resume`), and its card tells the session from
+/// the log once the agent is up (`local_history`).
+fn dsh_gone_back_to(home: &Scratch, session: &str, log: &str) -> Talk {
+    let options = Options { resume: Some(session.into()), ..thread_of(VendorId::Dsh) };
+    let cwd = options.cwd.to_string_lossy().into_owned();
+    let dir = home.create().join(".dsh").join("sessions").join(crate::asked::dsh_project_key(&cwd)).join(crate::asked::dsh_segment(session));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("session.v3.jsonl"), log).unwrap();
+    let mut talk = Talk::new(options);
+    talk.engine.holds_preview(Gate::written());
+    up_with(&mut talk, json!({"sessionCapabilities": {"resume": {}}}));
+    talk
+}
+
+#[test]
+fn a_thread_of_dsh_keeps_the_preview_that_was_read_from_its_log_and_the_replay_of_that_log_takes_its_place() {
+    if std::env::var_os("DSH_HOME").is_some() {
+        eprintln!("SKIPPED: DSH_HOME names a folder here, which the test cannot put its own in place of");
+        return;
+    }
+    let home = Scratch::new("acp-preview-dsh-log");
+    let _pin = crate::procinfo::pin_home_in_test(home.create().to_path_buf());
+    let said = concat!(
+        "{\"type\":\"user/message\",\"seq\":1,\"data\":{\"id\":\"u1\",\"source\":{\"kind\":\"user\"},\"content\":[{\"type\":\"text\",\"text\":\"make the build faster\"}]}}\n",
+        "{\"type\":\"assistant/message\",\"seq\":2,\"data\":{\"message\":{\"id\":\"a2\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"The cache was the slow part.\"}]}}}\n",
+    );
+    let mut talk = dsh_gone_back_to(&home, "sess-9", said);
+    let told = talk.heard();
+    assert!(!withdrawn(&told), "dsh tells none of the session, but the Thread does, from the log the rows were read from: they stay until it does: {told:?}");
+    assert_eq!(talk.sent[1]["method"], "session/resume");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {}}));
+    let up = talk.heard();
+    assert!(!withdrawn(&up), "{up:?}");
+    assert!(up.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "{up:?}");
+    let log = crate::testkit::small::log_of(up);
+    assert_eq!(log.items.iter().filter(|item| matches!(item, chat::Item::User { .. })).count(), 1, "the message of the person is told from the log: {:?}", log.describe());
+    assert!(log.items.contains(&chat::Item::Said("The cache was the slow part.".into())), "{:?}", log.describe());
+}
+
+#[test]
+fn an_agent_other_than_dsh_that_can_only_resume_the_session_still_has_the_preview_taken_back() {
+    // Cursor Agent only goes on from a session too, and its card has no log to tell the session from: the rows would stand over nothing.
+    let mut cursor = Talk::new(Options { resume: Some("sess-9".into()), ..thread_of(VendorId::Cursor) });
+    cursor.engine.holds_preview(Gate::written());
+    up_with(&mut cursor, json!({"sessionCapabilities": {"resume": {}}}));
+    let told = cursor.heard();
+    assert!(withdrawn(&told), "{told:?}");
 }
 
 #[test]
@@ -81,9 +133,13 @@ fn the_program_gives_a_preview_only_to_a_thread_that_goes_back_to_a_session_of_a
     // is an empty folder here, so that a person's own is never looked at.
     let empty = crate::testkit::scratch::Scratch::new("acp-preview-no-opencode");
     let _home = crate::procinfo::pin_home_in_test(empty.path().to_path_buf());
-    for command in ["cursor-agent", "opencode", "gemini", "grok", "dsh"] {
+    // Mended to the new fact: dsh left this list, its card reads its log (`dsh_tail_tests.rs`).
+    for command in ["cursor-agent", "opencode", "gemini", "grok"] {
         assert!(!go(&Options { command: vec![command.into(), "acp".into()], resume: Some("s-1".into()), ..chatty() }), "{command}");
     }
+    // The agent is asked of the command and not started (`begin` would read the log in a thread of its own, which is not under the pinned home).
+    let dsh = Options { command: vec!["dsh".into(), "--profile".into(), "acp".into()], resume: Some("s-1".into()), ..chatty() };
+    assert_eq!(preview::product_of(&dsh), Some(crate::sessions::Product::Dsh), "dsh: its log is read");
     // A pane that has no key is told nothing of a conversation, so nothing is read for it.
     assert!(preview::begin(&Options { command: vec!["claude-agent-acp".into()], resume: Some("s-1".into()), ..chatty() }, None).is_none());
 }

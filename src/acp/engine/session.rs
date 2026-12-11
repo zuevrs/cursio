@@ -925,8 +925,13 @@ impl Engine {
         self.session = Some(earlier.clone());
         self.replaying = method == "session/load";
         self.replay_failed = None;
-        // An agent that can only go on from the session tells none of it: the preview that was told would stand over nothing, and goes.
-        if method == "session/resume" && !self.waking && self.preview.take().is_some_and(|gate| gate.withdraw()) {
+        // An agent that can only go on from the session tells none of it: the preview that was told would stand over nothing, and goes. Not where the card tells the session itself from the agent's own
+        // log once the agent is up (`local_history`, dsh): the preview was read from that log, and the replay of it takes its place when the Thread is ready.
+        if method == "session/resume"
+            && !self.waking
+            && !crate::vendors::replays_local_history(self.vendor())
+            && self.preview.take().is_some_and(|gate| gate.withdraw())
+        {
             self.window(out, chat::Event::Preview { rows: Vec::new() });
         }
         self.enter(Phase::Session(id));

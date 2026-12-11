@@ -377,6 +377,21 @@ impl super::VendorAskedStore for DshAsked {
         crate::asked::has_content(dir, who, cwd, id)
             || crate::acp::dsh_history::load(id, cwd).is_some_and(|h| !h.updates.is_empty())
     }
+
+    /// dsh keeps each session as a log in its own folder (`session.v3.jsonl.zstd`), which the replay of a session that is gone back to reads whole (`acp::dsh_history`): the last exchanges of the
+    /// same reading are the preview, so that a Thread that goes back to a session shows what was said in it while dsh is still starting. Whether a log is there is known when it is read.
+    fn reads_tail(&self) -> bool {
+        true
+    }
+
+    /// Without a folder the log is looked for where dsh keeps those of no folder.
+    fn tail(&self, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        crate::acp::dsh_history::tail_rows(Path::new(""), id, exchanges)
+    }
+
+    fn tail_in(&self, cwd: &Path, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        crate::acp::dsh_history::tail_rows(cwd, id, exchanges)
+    }
 }
 
 /// What dsh's router says, in lower case, when a message finds no key for the model's route: the first words of `no API key for provider route "deepseek-official"; store DEEPSEEK_API_KEY through the credentials
@@ -386,6 +401,11 @@ const NO_KEY_FOR_ROUTE: &str = "no api key for provider route";
 impl VendorAcpQuirks for DshQuirks {
     fn local_history(&self, session: &str, cwd: &Path) -> Option<Vec<Value>> {
         crate::acp::dsh_history::load(session, cwd).map(|h| h.updates)
+    }
+
+    /// dsh can only go on from a session (`session/resume`) and tells none of it; the Thread tells it from the log, so the preview that was read from the same log stands until that replay is told.
+    fn replays_local_history(&self) -> bool {
+        true
     }
 
     /// A first message from a home that has no key is a sign-in that was never made (`NO_KEY_FOR_ROUTE`), and dsh says it in words alone: the error is the JSON-RPC internal error with no field that names a cause.

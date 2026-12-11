@@ -78,6 +78,43 @@ pub fn load_file(path: &Path, max_messages: usize) -> Option<History> {
     parse_jsonl(&text, max_messages)
 }
 
+/// The last `exchanges` exchanges of the session `session_id` of dsh in `cwd`, for the preview that a Thread that goes back to it shows while dsh starts (`sessions::tail`): what the person said and
+/// what the agent said, read from the log as the replay reads it (`load`: the same bounds, `MOST_TEXT` of text and the newest of `MAX_REPLAY_MESSAGES`), so that the replay that takes their place
+/// tells the same words. Empty where there is no log, it cannot be decoded or it has nothing said in it.
+pub fn tail_rows(cwd: &Path, session_id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+    match load(session_id, cwd) {
+        Some(history) => rows_of(&history, exchanges),
+        None => Vec::new(),
+    }
+}
+
+/// The words of the replay `history`, as rows of a preview: the person's messages and the agent's, and no tool call, thought or note. The mandate that a superagent gave a worker's session is a quiet note
+/// in the Thread (`Event::Mandate`) and not a message of the person's, so it is no row. A message of several blocks is one row, as it is one message in the Thread, and the oldest exchanges go as
+/// `sessions::tail::last_of` cuts them.
+pub(crate) fn rows_of(history: &History, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+    let mut rows: Vec<crate::chat::PreviewRow> = Vec::new();
+    let mut last_id: Option<&str> = None;
+    for update in &history.updates {
+        let user = match update.get("sessionUpdate").and_then(Value::as_str) {
+            Some("user_message_chunk") if update.get("mandate").and_then(Value::as_bool) != Some(true) => true,
+            Some("agent_message_chunk") => false,
+            _ => continue,
+        };
+        let Some(text) = update.pointer("/content/text").and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()) else { continue };
+        let id = update.get("messageId").and_then(Value::as_str);
+        let goes_on = id.is_some() && id == last_id && rows.last().is_some_and(|row| row.user == user);
+        if goes_on && let Some(row) = rows.last_mut() {
+            row.text.push_str("\n\n");
+            row.text.push_str(text);
+        } else {
+            // The replay's updates carry no time of the record: `at` stays none, and a window never puts the moment it loaded the session in its place (`PreviewRow::at`).
+            rows.push(crate::chat::PreviewRow { user, text: text.to_string(), at: None });
+        }
+        last_id = id;
+    }
+    crate::sessions::tail::last_of(rows, exchanges)
+}
+
 /// How many records from the head of a log `title_of` looks into for the title: a rename comes right after the session is made (a superagent names a worker's session for its ticket
 /// at once), and dsh's own title of a session is written after its first turn; a log is not read to its end for one.
 const TITLE_RECORDS: usize = 400;
