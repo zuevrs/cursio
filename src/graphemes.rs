@@ -195,15 +195,34 @@ fn extension(name: &str) -> &str {
     &name[dot..]
 }
 
-/// A name of the person's as the one line that a row of a list has: a line break, a tab or another control becomes one replacement mark, so that
-/// it stays on the line and does not push the rows under it down or write over them. What is drawn is changed and the name that is acted on is not.
+/// A name of the person's as the one line that a row of a list has: a line break (or a return) becomes the small sign of a return, a tab the small
+/// sign of a tab, and another control the replacement mark, one mark for each character, so that it stays on the line and does not push the rows
+/// under it down or write over them. The two signs read as a mark IN the name; the replacement mark reads as text that could not be decoded, and is
+/// kept for what is no more than that. What is drawn is changed and the name that is acted on is not.
 pub fn on_one_line(name: &str) -> std::borrow::Cow<'_, str> {
     if name.chars().any(char::is_control) {
-        std::borrow::Cow::Owned(name.chars().map(|ch| if ch.is_control() { '\u{fffd}' } else { ch }).collect())
+        std::borrow::Cow::Owned(name.chars().map(sign_on_a_line).collect())
     } else {
         std::borrow::Cow::Borrowed(name)
     }
 }
+
+/// What a character of a name is drawn as on one line (`on_one_line`): the sign of a return for `\n` and `\r`, the sign of a tab for `\t`,
+/// the replacement mark for any other control, and the character itself for what is none.
+fn sign_on_a_line(ch: char) -> char {
+    match ch {
+        '\n' | '\r' => RETURN_SIGN,
+        '\t' => TAB_SIGN,
+        ch if ch.is_control() => '\u{fffd}',
+        ch => ch,
+    }
+}
+
+/// The sign of a return (U+23CE), the one that the one-line editor of the command line (`ttyio::Line`) draws for a break in what is typed.
+const RETURN_SIGN: char = '\u{23ce}';
+
+/// The sign of a tab (U+21E5, the arrow to a bar that the Mac's menus put for the Tab key).
+const TAB_SIGN: char = '\u{21e5}';
 
 /// A character that takes no room and says nothing, or that makes text run the other way round: pasted into a name
 /// it would pass for nothing and change what the rest looks like. Here and not in `tabs` because the headless build (which has no
@@ -368,14 +387,28 @@ mod tests {
 
 #[cfg(test)]
 mod one_line_tests {
-    use super::on_one_line;
+    use super::{on_one_line, RETURN_SIGN, TAB_SIGN};
     use std::borrow::Cow;
 
     #[test]
     fn a_name_with_a_break_in_it_is_one_line_and_a_plain_name_is_left_as_it_is() {
-        assert_eq!(on_one_line("two\nlines.txt"), "two\u{fffd}lines.txt");
-        assert_eq!(on_one_line("tab\there\r\n\u{1b}[31mred"), "tab\u{fffd}here\u{fffd}\u{fffd}\u{fffd}[31mred");
+        // MENDED to the new fact: a line break (a return too) is the sign of a return and a tab the sign of a tab, as they were the replacement mark; the escape still is.
+        assert_eq!(on_one_line("two\nlines.txt"), "two\u{23ce}lines.txt");
+        assert_eq!(on_one_line("tab\there\r\n\u{1b}[31mred"), "tab\u{21e5}here\u{23ce}\u{23ce}\u{fffd}[31mred");
         assert!(matches!(on_one_line("na\u{ef}ve caf\u{e9} \u{43f}\u{440}\u{438}\u{432}\u{435}\u{442}.txt"), Cow::Borrowed(_)), "a name without a control is not copied");
         assert_eq!(on_one_line(""), "");
+    }
+
+    #[test]
+    fn a_break_and_a_tab_are_marks_of_their_own_and_only_another_control_is_the_replacement_mark() {
+        let name = "a\nb\rc\td\u{7}e";
+        let said: Vec<char> = on_one_line(name).chars().collect();
+        assert_eq!(said.len(), name.chars().count(), "one mark for each character, so that a row is as wide as its name is");
+        assert!(said.iter().all(|ch| !ch.is_control()), "nothing is left that moves the line: {said:?}");
+        assert_eq!((said[1], said[3]), (RETURN_SIGN, RETURN_SIGN), "a line break and a return are the one sign");
+        assert_eq!(said[5], TAB_SIGN);
+        assert_ne!(RETURN_SIGN, TAB_SIGN, "a tab is not drawn as a break");
+        assert!(![RETURN_SIGN, TAB_SIGN].contains(&'\u{fffd}'), "neither reads as text that could not be decoded");
+        assert_eq!(said[7], '\u{fffd}', "a bell is still no more than the replacement mark");
     }
 }

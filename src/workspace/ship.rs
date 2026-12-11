@@ -3666,8 +3666,9 @@ mod shown_name_tests {
 
     #[test]
     fn a_changed_file_with_a_line_break_in_its_name_is_one_line_in_the_list() {
-        assert_eq!(shown_name("", "docs/two\nlines.md"), ("docs/".to_string(), "two\u{fffd}lines.md".to_string()));
-        assert_eq!(shown_name("", "odd\ndir/file.md"), ("odd\u{fffd}dir/".to_string(), "file.md".to_string()));
+        // MENDED to the new fact: the break is the sign of a return in the list (it was the replacement mark, which reads as text that could not be decoded).
+        assert_eq!(shown_name("", "docs/two\nlines.md"), ("docs/".to_string(), "two\u{23ce}lines.md".to_string()));
+        assert_eq!(shown_name("", "odd\ndir/file.md"), ("odd\u{23ce}dir/".to_string(), "file.md".to_string()));
         assert_eq!(shown_name("", "plain/name.md"), ("plain/".to_string(), "name.md".to_string()));
     }
 }

@@ -35,6 +35,22 @@ fn a_name_that_is_text_is_its_own_id_as_it_always_was() {
     assert_eq!(id_of(Path::new("")).to_string(), "");
 }
 
+/// A name with a line break or a tab in it is one line in the tree, as a sign of a return or of a tab and not as the mark that says text could not be decoded, and
+/// the row is still told apart (and acted on) by the name it really has.
+#[test]
+fn a_name_with_a_break_or_a_tab_is_a_label_of_one_line_and_its_id_keeps_the_name_it_has() {
+    use crate::files::Entry;
+    let name = "two\nlines\tof it.md";
+    let path = Path::new("/p").join(name);
+    let rows = [Row::Item { entry: Entry { name: name.into(), path: path.clone(), dir: false, link: false, ignored: false }, depth: 0, open: false }];
+    let items = items(&rows, Path::new("/p"));
+    let label = items[0].label.to_string();
+    assert!(!label.chars().any(|ch| ch.is_control() || ch == '\u{fffd}'), "{label:?}");
+    assert_eq!(label.chars().count(), name.chars().count());
+    assert_eq!(items[0].id.to_string(), id_of(&path).to_string());
+    assert!(items[0].id.to_string().ends_with(name), "the id is the path with its real name in it: {:?}", items[0].id);
+}
+
 /// The rows that stand for a folder with nothing to show are told from the folder by what they say, and two folders that are not text have rows of their own too.
 #[test]
 fn the_rows_that_stand_in_for_what_a_folder_has_are_told_apart_for_folders_that_are_not_text() {
