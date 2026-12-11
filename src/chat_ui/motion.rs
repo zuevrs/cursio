@@ -11,6 +11,14 @@ use widgets::{Curve, Dur, Tempo};
 /// than this (it was scrolled away, or the window was not shown) is drawn as it is now, and does not play what it missed.
 const STALE: Duration = Duration::from_secs(2);
 
+/// How long a disclosure may go unlooked at before `look` lets go of its record. A record that was last looked at more than `STALE` ago answers as no record does (the next look at it
+/// is a first look, and `way` of it is all open or all shut), so what is let go of changes nothing that is seen: it only stops a Thread that is kept open for days from carrying
+/// a record of every card it ever drew.
+const FORGET: Duration = Duration::from_secs(600);
+
+/// How many records the map holds before `look` first goes through it for old ones: a few hundred are cheaper kept than counted.
+const SWEEP_FROM: usize = 256;
+
 thread_local! {
     /// Whether the row that is being laid out is laid out for the list's overdraw and not to be seen (`out_of_sight`).
     static OUT_OF_SIGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -93,6 +101,8 @@ struct Seen {
 pub(super) struct Disclosures {
     seen: HashMap<String, Seen>,
     count: u32,
+    /// How many records the map may hold before `look` goes through it for the old ones again: twice what it held after it last did.
+    sweep_at: usize,
 }
 
 impl Disclosures {
@@ -106,6 +116,7 @@ impl Disclosures {
         }
         let unseen = laid_out_unseen();
         let Some(seen) = self.seen.get_mut(key) else {
+            self.let_go_of_the_old(now);
             self.seen.insert(key.to_string(), Seen { open, looked: now, moved: None });
             return None;
         };
@@ -153,6 +164,17 @@ impl Disclosures {
     /// All of it is let go of: the conversation began again.
     pub(super) fn clear(&mut self) {
         self.seen.clear();
+        self.sweep_at = 0;
+    }
+
+    /// Lets go of the records that were last looked at more than `FORGET` ago, when the map holds twice what it did after it last did (and at least `SWEEP_FROM`): going through it costs
+    /// about as much as the growth that called for it, so a look is no dearer for it on average, and the map stays about as large as what was drawn in the last ten minutes.
+    fn let_go_of_the_old(&mut self, now: Instant) {
+        if self.seen.len() < self.sweep_at.max(SWEEP_FROM) {
+            return;
+        }
+        self.seen.retain(|_, seen| now.saturating_duration_since(seen.looked) <= FORGET);
+        self.sweep_at = self.seen.len() * 2;
     }
 }
 
@@ -710,6 +732,93 @@ mod tests {
         assert_eq!(all.look("tool-6", true, OPEN, start, false), None);
         assert_eq!(all.look("tool-6", false, OPEN, at(start, 10), false), None, "a change is not a move");
         assert!(all.seen.is_empty(), "no memory is made for a run that has no motion");
+    }
+
+    /// The milliseconds of `FORGET`, for `at`.
+    fn forget_ms() -> u64 {
+        FORGET.as_millis() as u64
+    }
+
+    #[test]
+    fn what_is_not_looked_at_for_ten_minutes_is_let_go_and_comes_back_as_a_first_look() {
+        let (mut all, start) = (Disclosures::default(), Instant::now());
+        all.look("tool-old", true, OPEN, start, true);
+        // Cards come in ten minutes later, enough of them for the map to be gone through.
+        let later = at(start, forget_ms() + 1);
+        for n in 0..SWEEP_FROM {
+            all.look(&format!("tool-{n}"), false, OPEN, later, true);
+        }
+        assert!(!all.seen.contains_key("tool-old"), "ten minutes and more unlooked at: no record of it is kept");
+        assert!(all.seen.contains_key("tool-0"), "what was just looked at is kept");
+        assert_eq!(all.look("tool-old", false, OPEN, at(later, 16), true), None, "it comes back shut where it was open: a first look, not a move");
+        assert_eq!(all.look("tool-old", true, OPEN, at(later, 32), true).map(|moving| moving.open), Some(true), "and it moves from there, as any card does");
+    }
+
+    #[test]
+    fn what_is_let_go_of_answers_as_it_did_when_it_was_kept() {
+        let start = Instant::now();
+        // `kept` is never gone through; `swept` is, once its cards have grown in number and ten minutes have passed.
+        let mut kept = Disclosures { sweep_at: usize::MAX, ..Disclosures::default() };
+        let mut swept = Disclosures::default();
+        for n in 0..40u64 {
+            for all in [&mut kept, &mut swept] {
+                all.look(&format!("old-{n}"), n % 2 == 0, OPEN, at(start, n), true);
+                // Some of them were seen to change, and their moves are long over.
+                all.look(&format!("old-{n}"), n % 4 != 0, OPEN, at(start, 100 + n), true);
+            }
+        }
+        let later = forget_ms() + 5_000;
+        for n in 0..SWEEP_FROM as u64 {
+            for all in [&mut kept, &mut swept] {
+                all.look(&format!("new-{n}"), true, OPEN, at(start, later + n), true);
+            }
+        }
+        assert!(swept.seen.len() < kept.seen.len(), "the one that was gone through let go of the old cards: {} and {}", swept.seen.len(), kept.seen.len());
+        for n in 0..40u64 {
+            let key = format!("old-{n}");
+            for (step, open) in [(0, n % 2 == 0), (16, n % 2 != 0), (32, n % 2 != 0)] {
+                let when = at(start, later + 1_000 + step);
+                assert_eq!(kept.way(&key, open, OPEN, when), swept.way(&key, open, OPEN, when), "{key}: how open it is");
+                assert_eq!(kept.look(&key, open, OPEN, when, true), swept.look(&key, open, OPEN, when, true), "{key}: whether it moves");
+            }
+        }
+    }
+
+    #[test]
+    fn the_time_of_a_move_is_less_than_the_time_after_which_a_look_is_a_first_one() {
+        // A record that was looked at more than `STALE` ago has no move on its way left, for `look` to answer differently from a first look: that is what letting it go rests on.
+        // The two tempos that a disclosure of the Thread is looked at with are the cards' (`OPEN`) and the to-do drawer's.
+        for tempo in [Tempo::OPEN, Tempo::DRAWER] {
+            assert!(tempo.time + Dur::INSTANT <= STALE, "{:?} is over before {STALE:?}", tempo.time);
+        }
+        assert!(FORGET > STALE);
+    }
+
+    #[test]
+    fn the_map_keeps_what_was_drawn_in_the_last_ten_minutes_and_no_more_for_as_long_as_the_thread_lives() {
+        let (mut all, start) = (Disclosures::default(), Instant::now());
+        // A card for each second, each looked at once, for hours.
+        let turns = 20_000u64;
+        for turn in 0..turns {
+            all.look(&format!("tool-{turn}"), false, OPEN, at(start, turn * 1_000), true);
+        }
+        let ten_minutes = FORGET.as_secs();
+        for turn in turns - ten_minutes..turns {
+            assert!(all.seen.contains_key(&format!("tool-{turn}")), "card {turn} was looked at less than ten minutes ago");
+        }
+        assert!(all.seen.len() <= 2 * (ten_minutes as usize + 1) + 1, "the map holds {} records of the {turns} cards that were drawn", all.seen.len());
+    }
+
+    #[test]
+    fn the_map_is_gone_through_again_only_when_it_has_doubled_and_begins_again_with_a_conversation() {
+        let (mut all, start) = (Disclosures::default(), Instant::now());
+        for n in 0..=SWEEP_FROM {
+            all.look(&format!("fold-{n}"), true, OPEN, at(start, n as u64), true);
+        }
+        assert_eq!(all.seen.len(), SWEEP_FROM + 1, "all of them were looked at a moment ago: none went");
+        assert_eq!(all.sweep_at, 2 * SWEEP_FROM, "the next going-through waits for twice as many");
+        all.clear();
+        assert!(all.seen.is_empty() && all.sweep_at == 0, "a new conversation is not held to the size of the last one");
     }
 
     #[test]
