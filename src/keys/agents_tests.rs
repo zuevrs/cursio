@@ -201,3 +201,55 @@ fn every_agent_that_was_recorded_turned_on_the_brackets_of_a_paste_so_that_a_pas
         assert!(term.mode().contains(TermMode::BRACKETED_PASTE), "{}: its screen does not take a paste in brackets", stream.stem());
     }
 }
+
+/// modifyOtherKeys (`CSI > 4 ; N m`) is not implemented, and pi and omp do not need it: read in their own sources, each pushes its kitty flags or asks `CSI ? u` and ends with the question for
+/// the device attributes, takes ANY kitty answer for the terminal having the protocol, and turns modifyOtherKeys on only when the device answer comes first or the kitty answer says no flags (pi
+/// takes it back when a kitty answer comes after). So the emulator answers the kitty question before the device one, with the flags that were pushed, a request for modifyOtherKeys changes
+/// nothing, and with the flags on, the keys that the two ask for (a new line in the box, a word to the left) are told in the kitty words that the tests above pin. OpenCode turns it on at its start
+/// whatever the answer (`CSI > 4 ; 1 m`, in its recording) and what it pushes after the answer is owed to a run that answers (`owed_runs.tsv`).
+#[test]
+fn the_probe_of_pi_and_omp_is_answered_in_the_order_that_makes_them_take_the_kitty_keys() {
+    use alacritty_terminal::event::{Event as PtyEvent, EventListener};
+    use alacritty_terminal::term::Osc52;
+    use alacritty_terminal::vte::ansi::{Processor, StdSyncHandler};
+    use std::sync::{Arc, Mutex};
+    #[derive(Clone, Default)]
+    struct Replies(Arc<Mutex<Vec<String>>>);
+    impl EventListener for Replies {
+        fn send_event(&self, event: PtyEvent) {
+            if let PtyEvent::PtyWrite(text) = event {
+                self.0.lock().unwrap().push(text);
+            }
+        }
+    }
+    struct Size;
+    impl alacritty_terminal::grid::Dimensions for Size {
+        fn total_lines(&self) -> usize {
+            34
+        }
+        fn screen_lines(&self) -> usize {
+            34
+        }
+        fn columns(&self) -> usize {
+            110
+        }
+    }
+    let emulator = || {
+        let replies = Replies::default();
+        (alacritty_terminal::term::Term::new(crate::osc::emulator(100, Osc52::Disabled), &Size, replies.clone()), replies)
+    };
+    for (who, bytes, kitty) in [("pi", &b"\x1b[>7u\x1b[?u\x1b[c"[..], "\x1b[?7u"), ("omp", &b"\x1b[?u\x1b[c"[..], "\x1b[?0u")] {
+        let (mut term, replies) = emulator();
+        Processor::<StdSyncHandler>::new().advance(&mut term, bytes);
+        assert_eq!(*replies.0.lock().unwrap(), [kitty, "\x1b[?6c"], "{who}: the kitty answer comes first, then the device attributes");
+    }
+    let (mut term, replies) = emulator();
+    let mut parser = Processor::<StdSyncHandler>::new();
+    parser.advance(&mut term, b"\x1b[>7u");
+    let on = *term.mode();
+    parser.advance(&mut term, b"\x1b[>4;2m\x1b[>4;1m\x1b[>4;0m");
+    assert_eq!(*term.mode(), on, "a request for modifyOtherKeys changes nothing on the screen");
+    assert!(replies.0.lock().unwrap().is_empty(), "and is not answered");
+    assert_eq!(told("shift-enter", on, Event::Press).as_deref(), Some("\x1b[13;2u"), "a new line in the box");
+    assert_eq!(told("alt-left", on, Event::Press).as_deref(), Some("\x1b[1;3D"), "a word to the left");
+}
