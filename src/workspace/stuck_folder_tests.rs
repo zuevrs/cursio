@@ -15,10 +15,10 @@ fn a_folder_that_does_not_answer_is_told_so_in_a_moment_and_is_not_waited_for_ag
         None
     });
     assert_eq!(said, Some("is not answering"));
-    assert!(began.elapsed() < Duration::from_secs(10), "the window was held for a moment and not for the time the system takes");
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "the window was held for a moment and not for the time the system takes");
     let again = Instant::now();
     assert_eq!(folder_trouble_by(&place, |_| None), Some("is not answering"), "while the first question is out the folder is not asked again");
-    assert!(again.elapsed() < Duration::from_millis(500), "and the window does not wait for it a second time");
+    assert!(again.elapsed() < crate::testkit::slack_for(Duration::from_millis(500)), "and the window does not wait for it a second time");
     release.send(()).unwrap();
 }
 

@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::testkit::keys::parse;
-use crate::vendors::real_screens_tests::STREAMS;
+use crate::testkit::vendors::real_screens_tests::STREAMS;
 
 /// What an agent's recorded start asks of the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,10 +100,10 @@ fn the_table_is_what_the_recordings_of_the_agents_ask_of_the_keyboard() {
         }
     }
     let listed: Vec<&str> = AGENTS.iter().map(|(key, _)| *key).collect();
-    for card in crate::vendors::all() {
+    for card in crate::testkit::vendors::all() {
         assert!(listed.contains(&card.spec().key), "{} has a card and no row here", card.spec().key);
     }
-    assert_eq!(listed.len(), crate::vendors::all().len());
+    assert_eq!(listed.len(), crate::testkit::vendors::all().len());
 }
 
 #[test]

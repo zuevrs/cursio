@@ -24,7 +24,7 @@ pub struct Usage {
     pub web: u64,
     /// `adapters/`: the programs that start Claude Code, Codex and pi, a folder for each version that was installed.
     pub adapters: u64,
-    /// Of `adapters`, what `Remove old versions` gives back: the versions that no program runs from and that are not the newest (`adapters::old_bytes`). Said by `measure` alone.
+    /// Of `adapters`, what `Remove old versions` gives back: the versions that no program runs from and that are not the newest (`old_adapter_bytes`). Said by `measure` alone.
     pub old_adapters: u64,
     /// `updates/`: what an update that was downloaded left.
     pub updates: u64,
@@ -80,9 +80,16 @@ fn disk_of(meta: &std::fs::Metadata) -> u64 {
 pub fn measure(root: &Path) -> Usage {
     let mut usage = measure_up_to(root, MOST_ENTRIES);
     if usage.adapters > 0 {
-        usage.old_adapters = crate::adapters::old_bytes(&root.join("adapters")).min(usage.adapters);
+        usage.old_adapters = old_adapter_bytes(&root.join("adapters")).min(usage.adapters);
     }
     usage
+}
+
+/// The disk that taking away the old versions in the adapters' folder `adapters` would give back now, as the system counts it: none where it would take nothing (a version that a program
+/// runs from stays, and where the running programs cannot be listed nothing is taken). The folders are named by `adapters`; the counting of a folder is this file's.
+pub(crate) fn old_adapter_bytes(adapters: &Path) -> u64 {
+    let Some(used) = crate::adapters::prune::in_use(adapters) else { return 0 };
+    crate::adapters::prune::old_folders(adapters, &used).iter().map(|path| measure_up_to(path, usize::MAX).total).sum()
 }
 
 /// `measure` with the most entries given, so that a test can reach the end of it with a few files.

@@ -177,6 +177,8 @@ const NOT_UNIX: Table = Table {
         // A new row, the table mended to the NEW fact: the last line that a close says to the agent is kept for the handler of a signal, and Windows has none.
         ("src/acp/close_cancel.rs", 1, "`keep` keeps no last line on Windows, which has no handler of a signal to say it from, so a Thread that is closed there with a turn at work is ended as it is, with no Stop said first, until M4 (the end of the loop, `say_at_end`, says it there too)"),
         ("src/acp/warm.rs", 2, "`elsewhere` holds no warm adapter (a Unix holds it on a socket), so every Thread of a Windows starts cold"),
+        // A new row, the table mended to the NEW fact: the old versions of an adapter stay while a program runs from them, and only a Unix lists the programs that run.
+        ("src/adapters_prune.rs", 1, "`in_use` lists no program on Windows, so `remove_old` takes no old version away there and the sweep by the clock (a day after a newer one took its place) is all it has"),
         ("src/complete.rs", 1, "`is_executable` asks `os_fs::is_executable`, which reads the extension of the name against `PATHEXT` where a Unix reads the mode bits: the same answer"),
         ("src/config/project.rs", 1, "`identity` has no inode to give, so two names of one folder are told apart by their words alone"),
         // A new row (b1702): the fence is the Mac's own profile of `sandbox-exec`.

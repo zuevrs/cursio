@@ -7,7 +7,7 @@
 //! session that can be resumed needs no older one.
 //!
 //! The running programs are listed from the system (as `workspace::auto_clean` lists their folders): their command lines are read for the one path under the adapters' folder and nothing of
-//! them is shown, kept or sent. Where they cannot be listed (a PC) nothing is taken away from here and `old_bytes` says none, so the clock's rule is all there is.
+//! them is shown, kept or sent. Where they cannot be listed (a PC) nothing is taken away from here and the Storage card counts none, so the clock's rule is all there is.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -98,12 +98,4 @@ pub(crate) fn remove_old(home: &Path) -> usize {
         forget_warmed(home, &adapter);
     }
     gone
-}
-
-/// The disk that `remove_old` would give back now, as the system counts it: none where it would take nothing. Only the window's Storage card asks, so it is built with the window (the
-/// counting of a folder is `storage.rs`, which the window alone has).
-#[cfg(feature = "gui")]
-pub(crate) fn old_bytes(home: &Path) -> u64 {
-    let Some(used) = in_use(home) else { return 0 };
-    old_folders(home, &used).iter().map(|path| crate::storage::measure_up_to(path, usize::MAX).total).sum()
 }

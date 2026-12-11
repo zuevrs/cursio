@@ -58,13 +58,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod own;
 pub use own::{fetch_plan, is_fetching, npx_fetch_plan, stop_fetch};
 
-/// The old versions of the adapters, taken away by what runs from them and not by the clock (`adapters_prune.rs`).
+/// The old versions of the adapters, taken away by what runs from them and not by the clock (`adapters_prune.rs`). What taking them away would give back is counted by the window's own
+/// Storage code, which reads the folders from here.
 #[path = "adapters_prune.rs"]
-mod prune;
+pub(crate) mod prune;
 pub(crate) use prune::remove_old;
-// What `remove_old` would give back: the Storage card of the window says it, and nothing else asks.
-#[cfg(feature = "gui")]
-pub(crate) use prune::old_bytes;
 
 /// A newer adapter is looked for at most this often.
 pub const LOOK_EVERY: Duration = Duration::from_secs(24 * 3600);

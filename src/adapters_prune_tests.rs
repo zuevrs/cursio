@@ -2,7 +2,7 @@
 //! temporary folder; no adapter is installed and no real agent is started (the one program that runs is a `sh` that sleeps).
 
 #[cfg(feature = "gui")]
-use super::prune::old_bytes;
+use crate::storage::old_adapter_bytes;
 use super::prune::{old_folders, rank};
 use super::*;
 use crate::testkit::scratch::Scratch;
@@ -154,9 +154,9 @@ fn the_disk_that_would_be_given_back_is_the_old_folders_alone() {
         fs::write(home.join(name).join("big"), vec![1u8; 512 * 1024]).unwrap();
     }
     write_pointer(&home, "claude", "current", "claude-7.115.1").unwrap();
-    let old = old_bytes(&home);
+    let old = old_adapter_bytes(&home);
     let whole = crate::storage::measure_up_to(&home, usize::MAX).total;
     assert!(old >= 512 * 1024 && old < whole, "one of two folders: {old} of {whole}");
     remove_old(&home);
-    assert_eq!(old_bytes(&home), 0, "nothing is left to take");
+    assert_eq!(old_adapter_bytes(&home), 0, "nothing is left to take");
 }

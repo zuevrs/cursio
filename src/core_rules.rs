@@ -36,7 +36,8 @@ mod test_edges_tests;
 /// Some modules stand here that only the window asks for, because they are plain text and files with no window in them: the chores of an agent's page and of the
 /// library (`agent_sheet`, `customize`, `library_*`, `omp_config`, `suggest`, `schedule_*`), the prices (`pricing`), the tools of a chat (`chat_tools`), the finder of a
 /// file (`file_find`), the names of a tab (`tab_names`), the words of a refusal (`refusal_words`), the words of the Thread's states (`thread_states`), the offers of the field (`chat_offer`), the keys of the system-wide
-/// hotkey (`hotkey`) and the installer layout on Windows (`win_install`). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
+/// hotkey (`hotkey`), the installer layout on Windows (`win_install`), the readout of how the window starts (`start_log`: a clock and a file, which `watch` writes a step to) and the
+/// question that a stuck folder is asked on a thread of its own (`stuck_disk`: a thread and a channel). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
 const CORE: &[&str] = &[
     "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
     "answer_files", "appearance", "ask", "asked", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
@@ -60,8 +61,9 @@ const CORE: &[&str] = &[
     "schedule_agent_word", "schedule_check", "schedule_cmd", "schedule_make", "schedule_words", "scheduler",
     "screen", "scrollsave", "server",
     "server_cmd", "session_index", "sessions", "setting_cli", "sha256", "shellint", "sign_in_refused", "small_jobs", "snapshot",
-    "ssh_agent", "ssh_ask", "start_folder", "start_prompt", "stdio", "stop_watch", "suggest", "switch_timeline",
-    "tab_names", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles", "thread_usage", "transfer", "tsp",
+    "ssh_agent", "ssh_ask", "start_folder", "start_log", "start_prompt", "stdio", "stop_watch", "stuck_disk", "suggest",
+    "switch_timeline", "tab_names", "term_images", "text_find", "thread_scratch", "thread_states", "thread_titles",
+    "thread_usage", "transfer", "tsp",
     "tsp_cards", "ttyio", "turn_check", "typeahead", "update_check", "update_version", "vendors", "wait_ladder", "waiting", "wake",
     "watch", "welcome", "win_exit_words", "win_git", "win_help", "win_install", "window_log", "wire", "worker_word",
     "workflow_run", "worktree", "zone",
