@@ -500,12 +500,20 @@ pub(super) fn state_words(said: Option<&str>, folder: Option<&str>, branch: Opti
 }
 
 /// What became of a pane that is no longer as it was, in the words of its line: the session server went away, cannot be reached, is
-/// being reached again, or the program ended with a code. A pane that is well has none.
-pub(super) fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, waits_for_a_person: bool) -> Option<String> {
+/// being reached again, or the program ended with a code. A pane that is well has none. A pane of a Computer (`machine`) names the
+/// Computer in the two lines about reaching it, as the banner over the pane does: a person knows the name of the Computer and has
+/// never heard of the server that runs there. A pane of this Mac has no name to give and keeps the sentence about the server.
+pub(super) fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, waits_for_a_person: bool, machine: Option<&str>) -> Option<String> {
     match (exited, lost) {
         _ if lost => Some(tr!("Cursio's background server went away").to_string()),
-        _ if reconnecting && waits_for_a_person => Some(tr!("cannot reach Cursio's background server").to_string()),
-        _ if reconnecting => Some(tr!("reconnecting to Cursio's background server\u{2026}").to_string()),
+        _ if reconnecting && waits_for_a_person => Some(match machine {
+            Some(machine) => tr_f!("Cannot reach {machine}", machine = machine),
+            None => tr!("cannot reach Cursio's background server").to_string(),
+        }),
+        _ if reconnecting => Some(match machine {
+            Some(machine) => tr_f!("Reconnecting to {machine}\u{2026}", machine = machine),
+            None => tr!("reconnecting to Cursio's background server\u{2026}").to_string(),
+        }),
         (Some(code), _) => Some(tr_f!("exited with code {code}", code = code)),
         _ => None,
     }
@@ -1001,7 +1009,12 @@ impl Workspace {
             .and_then(head_sentence)
             .filter(|_| !asking && keeps_line);
         let waits_for_a_person = matches!(self.link_as_shown(cx), crate::session::Condition::Stuck { .. });
-        let quiet = quiet_words(ended_words(exited, lost, reconnecting, waits_for_a_person).or_else(|| self.replay_words(id, cx)), dir, branch, sentence);
+        let quiet = quiet_words(
+            ended_words(exited, lost, reconnecting, waits_for_a_person, self.machine.as_deref()).or_else(|| self.replay_words(id, cx)),
+            dir,
+            branch,
+            sentence,
+        );
         let helpers = if exited.is_none() && !lost {
             status.as_ref().map_or(0, |status| status.subagents.iter().filter(|sub| !sub.done).count())
         } else {
@@ -1616,7 +1629,7 @@ impl Workspace {
         let float_why = self.float_hand(id).why_not();
         let waits_for_a_person = matches!(self.link_as_shown(cx), crate::session::Condition::Stuck { .. });
         // What became of a pane that ended or lost its server is what its head says, and not a wait.
-        let ended = ended_words(exited, lost, reconnecting, waits_for_a_person);
+        let ended = ended_words(exited, lost, reconnecting, waits_for_a_person, self.machine.as_deref());
         let ended_is_said = ended.is_some();
         // While the pane's other form is on its way the head says so (`switch_wait`): the words in the place of the folder, the mark breathing and a line that sweeps under the head.
         let waiting = if ended.is_none() { self.switch_wait(id, cx) } else { None };
@@ -3194,15 +3207,32 @@ mod tests {
 
     #[test]
     fn what_became_of_a_pane_is_all_its_line_says_and_a_pane_that_is_well_says_where_it_is() {
-        assert_eq!(ended_words(None, false, false, false), None);
-        assert_eq!(ended_words(Some(1), false, false, false).as_deref(), Some("exited with code 1"));
-        assert_eq!(ended_words(Some(0), true, false, false).as_deref(), Some("Cursio's background server went away"), "a lost pane is lost, whatever its code");
-        assert_eq!(ended_words(None, false, true, false).as_deref(), Some("reconnecting to Cursio's background server\u{2026}"));
-        assert_eq!(ended_words(None, false, true, true).as_deref(), Some("cannot reach Cursio's background server"));
+        // Mended to the new call (`ended_words` is also told the Computer the pane is on): these are the panes of this Mac, which have none, and their lines are as they were.
+        assert_eq!(ended_words(None, false, false, false, None), None);
+        assert_eq!(ended_words(Some(1), false, false, false, None).as_deref(), Some("exited with code 1"));
+        assert_eq!(ended_words(Some(0), true, false, false, None).as_deref(), Some("Cursio's background server went away"), "a lost pane is lost, whatever its code");
+        assert_eq!(ended_words(None, false, true, false, None).as_deref(), Some("reconnecting to Cursio's background server\u{2026}"));
+        assert_eq!(ended_words(None, false, true, true, None).as_deref(), Some("cannot reach Cursio's background server"));
         let well = quiet_words(None, Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
         assert_eq!((well.place.as_deref(), well.branch.as_deref(), well.sentence.as_deref()), (Some("~/projects/alpha"), Some("main"), Some("Done")));
-        let ended = quiet_words(ended_words(Some(1), false, false, false), Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
+        let ended = quiet_words(ended_words(Some(1), false, false, false, None), Some("~/projects/alpha".into()), Some("main".into()), Some("Done".into()));
         assert_eq!((ended.place.as_deref(), ended.branch, ended.sentence), (Some("exited with code 1"), None, None));
+    }
+
+    #[test]
+    fn a_pane_of_a_computer_says_the_computer_where_it_is_reached_again_and_where_it_cannot_be_reached() {
+        let of_this_mac = |waits| ended_words(None, false, true, waits, None).unwrap();
+        for waits in [false, true] {
+            let said = ended_words(None, false, true, waits, Some("devbox")).unwrap();
+            assert!(said.contains("devbox"), "the line names the Computer, as the banner does: {said}");
+            assert_ne!(said, of_this_mac(waits), "and not the server that a person has never heard of");
+        }
+        // A try that is made and a wait for the person stay two lines.
+        assert_ne!(ended_words(None, false, true, false, Some("devbox")), ended_words(None, false, true, true, Some("devbox")));
+        // What is not about reaching the Computer is said as it was, wherever the pane is.
+        assert_eq!(ended_words(None, false, false, false, Some("devbox")), None);
+        assert_eq!(ended_words(Some(1), false, false, false, Some("devbox")), ended_words(Some(1), false, false, false, None));
+        assert_eq!(ended_words(Some(0), true, true, false, Some("devbox")), ended_words(Some(0), true, true, false, None), "a lost pane is lost");
     }
 
     #[test]

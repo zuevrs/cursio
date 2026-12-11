@@ -5533,6 +5533,8 @@ Pane number {number} copied	Номер панели {number} скопирова�
 Cursio's background server went away	Фоновый сервер Cursio пропал
 cannot reach Cursio's background server	не удаётся связаться с фоновым сервером Cursio
 reconnecting to Cursio's background server…	переподключаемся к фоновому серверу Cursio…
+Reconnecting to {machine}…	Переподключаемся к {machine}…
+Cannot reach {machine}	Не удаётся связаться с {machine}
 exited with code {code}	завершился с кодом {code}
 Its agent was let go to save memory.	Его агент был отпущен, чтобы освободить память.
 # src/workspace/pane_ended_card.rs
