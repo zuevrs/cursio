@@ -1,4 +1,4 @@
-//! The line that stands where a folder that cannot be opened would show what it holds (`Cannot be opened: permission was denied`) is one line of a row whose height is fixed: a panel that is too
+//! The line that stands where a folder that did not open would show what it holds (`The folder did not open: permission was denied`) is one line of a row whose height is fixed: a panel that is too
 //! narrow for all of it keeps what comes first, and the whole line is the tooltip's.
 
 use super::*;

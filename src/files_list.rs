@@ -447,7 +447,7 @@ fn name_width(window: &Window, text: &str) -> f32 {
 const NOTE_SIZE: f32 = 11.5;
 
 /// The words of a row that stands where a file or a folder would be, as one line of the panel holds them: all of them where `fits` says they do, else what comes before the colon
-/// (`Cannot be opened`; the cause is what follows it), which is a row's own `truncate` to cut where even that is too wide. The whole line is the row's tooltip then (`name_tip`).
+/// (`The folder did not open`; the cause is what follows it), which is a row's own `truncate` to cut where even that is too wide. The whole line is the row's tooltip then (`name_tip`).
 fn note_shown(words: &str, fits: impl Fn(&str) -> bool) -> String {
     if fits(words) {
         return words.to_string();
