@@ -23,8 +23,9 @@ mod close_cancel;
 // How busy the computer is that an agent starts on, and the longer wait for `initialize` that a busy one is given.
 pub(crate) mod computer_load;
 mod dialect;
-// Whether a kind of call is one that nothing of the Thread has a word for: the Thread gives such a call, where it was given words, the row of a tool of a server.
-#[cfg(feature = "gui")]
+// Whether a kind of call is one that nothing of the Thread has a word for: the Thread gives such a call, where it was given words, the row of a tool of a server. The function has no gate; only the
+// window reads it through here, so a build with no window leaves the line unused.
+#[allow(unused_imports)]
 pub(crate) use dialect::is_unheard_kind;
 mod direct;
 pub(crate) mod dsh_history;
