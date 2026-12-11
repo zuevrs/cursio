@@ -6,45 +6,33 @@
 use super::*;
 use std::path::Path;
 
-/// What the search of Settings is matched against for the block, beside its title.
+/// The name of the row.
+pub(super) const TERMINAL_COMMAND_TITLE: &str = tr_const!("Terminal command");
+
+/// What the search of Settings is matched against for the row, beside its title.
 pub(super) const TERMINAL_COMMAND_WORDS: &str =
     "terminal command program shell login shell start new terminal pane run instead default fish nushell tmux zsh bash command line";
 
 impl SettingsView {
-    /// The block: its title, the field with its two buttons, and the line under them (which says what a new pane runs, so the title carries no line of its own).
-    pub(super) fn terminal_command_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The row: its name, what a new pane runs as the line under it, and at its right the field with `Use` and `Reset`.
+    pub(super) fn terminal_command_row(&self, window: &Window, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
-        let field = self.text_box("terminal-command-field", &self.terminal_command, false, window, cx).flex_1();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(self.block_title(tr!("Terminal command"), ""))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(field)
-                    .child(named(
-                        widgets::button("terminal-command-use", tr!("Use"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_terminal_command(window, cx))),
-                        || "terminal-command-use".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("terminal-command-clear", tr!("Reset"), Kind::Quiet, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_terminal_command(window, cx))),
-                        || "terminal-command-clear".to_string(),
-                    )),
+        let field = self.text_box("terminal-command-field", &self.terminal_command, false, window, cx);
+        let acts = vec![
+            named(
+                widgets::button("terminal-command-use", tr!("Use"), Kind::Secondary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_terminal_command(window, cx))),
+                || "terminal-command-use".to_string(),
             )
-            .child(
-                div()
-                    .px(px(controls::MD))
-                    .text_size(px(12.0))
-                    .text_color(theme.text_dim)
-                    .child(SharedString::from(self.terminal_command_words())),
+            .into_any_element(),
+            named(
+                widgets::button("terminal-command-clear", tr!("Reset"), Kind::Quiet, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_terminal_command(window, cx))),
+                || "terminal-command-clear".to_string(),
             )
+            .into_any_element(),
+        ];
+        self.calm_field(tr!(TERMINAL_COMMAND_TITLE), Some((self.terminal_command_words(), theme.text_dim)), TERMINAL_COMMAND_WORDS, field, acts)
     }
 
     /// What a new Terminal pane does with the setting as it is now, in one line: the login shell, the program it runs, or why it cannot and what

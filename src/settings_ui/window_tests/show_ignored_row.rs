@@ -1,4 +1,4 @@
-//! The switch `Show ignored files` of the Projects page (`show_ignored_files`): one row after the Editor row, which is the other row of the Files panel, and not at the head of the page; on
+//! The switch `Show ignored files` of the Projects page (`show_ignored_files`): one row after the Editor row, which is the other row of the Files panel, in sight and not behind a fold; on
 //! until the file says it is off (mended: it was off until the file said on), and a press picks the other end. The words under the title say what the Files panel lists then, a search finds
 //! the row by the words a person looks for it by, and the line that a script reads says the state. What the key does to the tree is in `disk_ignored_tests`. Nothing here pins a size, a colour or a word.
 
@@ -14,11 +14,11 @@ fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 }
 
 #[gpui_kit::test]
-fn the_row_is_the_first_behind_more_after_the_editor_row_and_not_in_sight(cx: &mut TestAppContext) {
+fn the_row_stands_in_sight_right_after_the_editor_row(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
-    fold_open(cx, handle, &view, super::roots::MORE_ID);
     let items = items_of(cx, handle, &view);
-    assert!(!items.iter().any(|item| matches!(item, Item::Row(row) if row.title == "Show ignored files")), "the row is behind `More`, not in sight");
+    // MENDED to the new fact: the row is the other row of the Files panel and stands with the Editor row; it is no longer the first of the rows behind `More`.
+    assert!(items.iter().any(|item| matches!(item, Item::Row(row) if row.title == "Show ignored files")), "the row is in sight, not behind a fold");
     let titles: Vec<&str> = flat_rows(&items).into_iter().map(|row| row.title).collect();
     let at = |title: &str| titles.iter().position(|have| *have == title).unwrap_or_else(|| panic!("{title} is a row of the page: {titles:?}"));
     assert_eq!(at("Show ignored files"), at("Editor") + 1, "the Files panel's rows stand together: {titles:?}");

@@ -23,38 +23,32 @@ fn fault_words(fault: PrefixFault) -> &'static str {
 }
 
 impl SettingsView {
-    /// The block: its title, the field with its two buttons, what is refused, and the line that says what a branch is called now.
-    pub(super) fn branch_prefix_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The row: its name, what the prefix makes (or why the one typed is refused) as the line under it, and at its right the field with `Use` and `Reset`.
+    pub(super) fn branch_prefix_row(&self, window: &Window, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
         let typed = self.fields.branch_prefix.read(cx).text().trim().to_string();
-        let refused = worktree::prefix_fault(&typed).map(|fault| SharedString::from(fault_words(fault)));
-        let field = self.text_box("branch-prefix-field", &self.fields.branch_prefix, refused.is_some(), window, cx).flex_1();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            // The title says what the field is and the line under the field shows the name it makes, so no sentence stands between them.
-            .child(self.block_title(tr!(BRANCH_TITLE), ""))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(field)
-                    .child(named(
-                        widgets::button("branch-prefix-use", tr!("Use"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_branch_prefix(window, cx))),
-                        || "branch-prefix-use".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("branch-prefix-reset", tr!("Reset"), Kind::Quiet, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_branch_prefix(window, cx))),
-                        || "branch-prefix-reset".to_string(),
-                    )),
+        let refused = worktree::prefix_fault(&typed).map(fault_words);
+        let field = self.text_box("branch-prefix-field", &self.fields.branch_prefix, refused.is_some(), window, cx);
+        let acts = vec![
+            named(
+                widgets::button("branch-prefix-use", tr!("Use"), Kind::Secondary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_branch_prefix(window, cx))),
+                || "branch-prefix-use".to_string(),
             )
-            .child(self.note_under_field(refused))
-            .child(div().px(px(controls::MD)).text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(self.branch_prefix_line())))
+            .into_any_element(),
+            named(
+                widgets::button("branch-prefix-reset", tr!("Reset"), Kind::Quiet, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.reset_branch_prefix(window, cx))),
+                || "branch-prefix-reset".to_string(),
+            )
+            .into_any_element(),
+        ];
+        // The line under the name is where a refusal is told, so that nothing moves when what was typed is refused.
+        let line = match refused {
+            Some(why) => (why.to_string(), theme.danger),
+            None => (self.branch_prefix_line(), theme.text_dim),
+        };
+        self.calm_field(tr!(BRANCH_TITLE), Some(line), BRANCH_WORDS, field, acts)
     }
 
     /// What is said under the field: a branch of a new Task as the prefix in use makes it, with the name that the words of a message make.

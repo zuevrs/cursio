@@ -12,8 +12,14 @@ cmd:Settings: open plugins page	cmd:Open plugins
 cmd:Usage and limits	cmd:Open usage and limits
 cmd:Tools for agents	cmd:Open tools for agents
 # Shorter titles of the terminal output commands and of the two tab list switches: a pick that was kept under the long title is the pick of the short one.
-cmd:Select the output of the last command	cmd:Select the last output
-cmd:Copy the output of the last command	cmd:Copy the last output
-cmd:Select the output of the command under the pointer	cmd:Select output under the pointer
-cmd:Show only what the agents do in the tab list	cmd:Tab list: agents only
+cmd:Select the output of the last command	cmd:Select last output
+cmd:Copy the output of the last command	cmd:Copy last output
+cmd:Select the output of the command under the pointer	cmd:Select hovered output
+cmd:Show only what the agents do in the tab list	cmd:Show agents only
 cmd:Hide the tab list until it is needed	cmd:Auto-hide the tab list
+# Three words at most for a title: the four output and tab list titles of the line above were four or five words. A pick kept under any of the earlier titles is the pick of the new one (one step, as above).
+cmd:Select the last output	cmd:Select last output
+cmd:Copy the last output	cmd:Copy last output
+cmd:Select output under the pointer	cmd:Select hovered output
+cmd:Tab list: agents only	cmd:Show agents only
+cmd:Tab list: every tab	cmd:Show every tab

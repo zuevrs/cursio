@@ -241,6 +241,11 @@ pub(super) const HINT_SIZE: f32 = 12.0;
 pub(super) const HINT_LINE: f32 = 16.0;
 /// The line between two rows of a card is this far from each side of it, as it is where Rex Beta and Cursor have it.
 pub(super) const RULE_INSET: f32 = controls::MD;
+/// How wide the line to type of a row is (`calm_field`): one width for the Terminal command, the words that send, the prefix of a branch and the commands of a Worktree.
+pub(super) const FIELD_WIDTH: f32 = 220.0;
+/// The room the line under the name of such a row asks for before its field may stand beside it: more than a page of 680 leaves beside a field with `Use` and `Reset` (about 280), so the field goes
+/// under the words at every width and the line is never cut.
+pub(super) const FIELD_WORDS_ROOM: f32 = 360.0;
 /// The title of a group: 13 points on a line of 18, semibold; the room under it before the card is the one of every label of the settings (`rhythm::LABEL_TO_CARD`).
 pub(super) const GROUP_SIZE: f32 = 13.0;
 pub(super) const GROUP_LINE: f32 = 18.0;
@@ -459,6 +464,28 @@ impl SettingsView {
         }
     }
 
+    /// A calm row whose line under the name is made when the page is drawn and is READ, not a tip on the name: what a setting that holds a line to type does as it stands (what a new Terminal
+    /// pane runs, what a refused prefix says). The line is cut at the limit like every other, and nothing stands under the name where it is empty. The name is given as `row` takes it, said in the
+    /// person's language already.
+    pub(super) fn calm_drawn(&self, name: &'static str, hint: Option<(String, Hsla)>, words: &'static str, control: impl IntoElement + 'static) -> Item {
+        let told = hint.filter(|(text, _)| !text.is_empty()).map(|(text, ink)| (SharedString::from(cut_hint(&text)), ink));
+        match self.row_told(name, told, words, control) {
+            Item::Row(made) => Item::Row(super::Row { calm: true, tipped: false, ..made }),
+            other => other,
+        }
+    }
+
+    /// A calm row that holds a line to type: the name with its line under it, and the field with its acts under that, so that the line is read whole at every width. Beside the
+    /// field a hint had 280 points on the widest page and was cut after half a sentence (`FIELD_WORDS_ROOM` is more than the room that is left there, so the field never stands beside it).
+    pub(super) fn calm_field(&self, name: &'static str, hint: Option<(String, Hsla)>, words: &'static str, field: Stateful<Div>, acts: Vec<AnyElement>) -> Item {
+        words_room(self.calm_drawn(name, hint, words, self.field_control_of(FIELD_WIDTH, field, acts)), FIELD_WORDS_ROOM)
+    }
+
+    /// The same for a line to type that needs more than a command's width (what a plugin is added from: a link, a folder or a name).
+    pub(super) fn field_control_of(&self, width: f32, field: Stateful<Div>, acts: Vec<AnyElement>) -> Div {
+        div().flex().items_center().gap(px(controls::SM)).child(div().w(px(width)).flex_none().child(field.w_full())).children(acts)
+    }
+
     /// A group of calm rows under a title of at most two words; a group with no title is the page's one card, which the next item follows without a break.
     pub(super) fn calm_group(&self, group: Group, rows: Vec<Item>) -> Vec<Item> {
         if group.title.is_empty() {
@@ -610,8 +637,9 @@ impl SettingsView {
         let tip = if row.tipped { row.detail.as_ref().map(|(detail, _)| detail.to_string()) } else { None };
         // A control with a picture to choose by, or chips that wrap, makes its row as tall as it is.
         let tall = row.fit != super::RowFit::Line;
-        // A row that asks for room for its words (`words_room`) puts its control under them where the line is too short for both; any other row does it only where the window is narrow.
-        let words_least = row.words_least;
+        // A row that asks for room for its words (`words_room`) puts its control under them where the line is too short for both; any other row does it only where the window is narrow. The
+        // room is for words that are drawn: where the hint is a tip on the name, the control stays at the right of the row, as it does in every other.
+        let words_least = row.words_least.filter(|_| told);
         let wrap = self.rows_wrap.get() || self.rows_in_column.get() || words_least.is_some();
         let (title, flip, pointed) = (row.title, row.flip.clone(), row.pointed.clone());
         let (dim, mark) = match row.differs {

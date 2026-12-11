@@ -59,13 +59,14 @@ fn remove_asks_first_and_names_what_stays_and_only_the_second_press_takes_the_pr
 }
 
 #[gpui_kit::test]
-fn more_is_open_by_itself_while_a_project_is_out_and_lists_it_with_its_way_back(cx: &mut TestAppContext) {
+fn a_project_that_is_out_is_listed_under_the_projects_with_its_way_back_and_opens_no_fold(cx: &mut TestAppContext) {
     let (alpha, beta) = (kit::folder("out-alpha"), kit::folder("out-beta"));
     let config = Config::parse(&format!("[projects.\"{}\"]\nremoved = true\n", crate::testkit::in_toml(&alpha))).unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &config);
     known(cx, handle, &view, &[alpha, beta]);
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(Page::Projects, window, cx))).expect("the window is open");
-    assert!(items.iter().any(|item| matches!(item, Item::Advanced(group) if group.id == MORE_ID && group.open)), "open: a project is out");
+    // MENDED to the new fact: the projects that were taken out stand under the list they came from, in sight, and the fold of the Worktrees has nothing of theirs to open for.
+    assert!(!items.iter().any(|item| matches!(item, Item::Advanced(group) if group.id == MORE_ID && group.open)), "the fold of the Worktrees stays shut: a project that is out is no reason to open it");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("your-project-back-1"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(said(cx, &view).contains("  your projects: 1 listed, 0 given words\n"), "a project that is out is not one of those the form is about: {}", said(cx, &view));

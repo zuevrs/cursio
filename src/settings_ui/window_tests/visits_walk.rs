@@ -118,7 +118,7 @@ fn a_page_that_the_search_took_the_window_to_is_a_visit_and_back_comes_from_it(c
     let (_guard, handle, view) = opened(cx);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
-            view.type_search("restore all defaults", window, cx);
+            view.type_search("key sequence hints", window, cx);
         })
     })
     .expect("the window is open");

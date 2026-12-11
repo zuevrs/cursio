@@ -12,7 +12,7 @@ use super::*;
 use crate::config::ScheduleConfig;
 use crate::runs::{self, Run, Status};
 use crate::schedule::Spec;
-use crate::schedule_words::{guard_words, history_of, history_words, last_words, next_words, unix_now, what_words, when_line, when_words, word_of};
+use crate::schedule_words::{guard_words, history_of, history_row_words, last_words, next_words, unix_now, what_words, when_line, when_words, word_of};
 use std::time::Duration;
 
 /// How often the history is read again while the page is open.
@@ -64,17 +64,10 @@ fn run_told(text: &str) -> Option<u64> {
     text.strip_prefix("run ")?.split(' ').next()?.parse().ok()
 }
 
-/// A line of the history under a row. The newest run is what the row's "Last:" line is about, and when that line told what the run
-/// said (the reason of a failure), the history does not tell it a second time: a failure is told once.
-fn history_line(run: &Run, row_tells_it: bool, now: i64) -> String {
-    let line = history_words(run, now);
-    let told_above = row_tells_it && matches!(run.status, Status::Failed | Status::NeedsYou | Status::Skipped);
-    let reason = run.note.as_deref().and_then(|note| note.lines().map(str::trim).find(|line| !line.is_empty()));
-    let without = reason.and_then(|reason| line.strip_suffix(&format!(": {reason}"))).map(str::to_string);
-    match without {
-        Some(without) if told_above => without,
-        _ => line,
-    }
+/// A line of the history under a row. The newest run is what the closed row above is about: it says how that run went when it is not the quiet kind (`status_told`), and the line under it says
+/// why a failure failed (`said_told`), so the history does not tell either a second time and keeps what the row does not: when the run was and how long it took.
+fn history_line(run: &Run, status_told: bool, said_told: bool, now: i64) -> String {
+    history_row_words(run, now, status_told, said_told)
 }
 
 /// What a row says that takes the clock and the history to say: made once for each second and each change of the list, not for
@@ -179,9 +172,9 @@ fn agent_of(schedule: &ScheduleConfig) -> Option<&'static str> {
     crate::vendors::by_name(word).map(|vendor| vendor.spec().display_name)
 }
 
-/// What an open row says first: when the automation comes next, as "Next: tomorrow 03:00 (in 3h)". An event has no next time (its own
-/// words are on the line), and one that is off has none either: its switch says that. One that is due at once or never due says so.
-fn next_line(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<String> {
+/// What an automation says of its next run, as "Next: tomorrow 03:00 (in 3h)". An event has no next time (its own words are on the line), and one that is off has none either: its switch says
+/// that. One that is due at once or never due says so.
+fn next_said(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<String> {
     if !schedule.enabled || schedule.spec().is_ok_and(|spec| spec.is_event()) {
         return None;
     }
@@ -193,12 +186,19 @@ fn next_line(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<Str
     Some(if next.contains(" (in ") { tr_f!("Next: {next}", next = next) } else { tr_f!("Next: {}", next.to_lowercase()) })
 }
 
-/// What the line of a row says of the next run, in the room it has: how long to it (`in 13h`, the words that the open row's `Next:` has in its
-/// brackets) or `Due now` for one that missed its time. Nothing for what has no next time (off, an event, a moment that has run, a time that never
-/// comes): its switch and its own words say it. Nothing either for a moment that is still ahead: its words are the moment (`Once, 15 Jun 2031 09:00`),
-/// and `in 1681d 12h` beside them says nothing more (and is another picture every hour).
+/// What the open row says of the next run: only what its line at rest does not (`next_short`: how long to it, or `Due now`) and what the words of its time do not (a moment that is still ahead
+/// is the moment). That is a time that never comes, which has no span to say on the line.
+fn next_line(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<String> {
+    let said = next_said(schedule, history, now)?;
+    let once = schedule.spec().is_ok_and(|spec| matches!(spec, crate::schedule::Spec::Once { .. }));
+    (!once && next_short(schedule, history, now).is_none()).then_some(said)
+}
+
+/// What the line of a row says of the next run, in the room it has: how long to it (`in 13h`, the words that `next_said` has in its brackets) or `Due now` for one that missed its time. Nothing
+/// for what has no next time (off, an event, a moment that has run, a time that never comes): its switch and its own words say it. Nothing either for a moment that is still ahead: its words
+/// are the moment (`Once, 15 Jun 2031 09:00`), and `in 1681d 12h` beside them says nothing more (and is another picture every hour).
 fn next_short(schedule: &ScheduleConfig, history: &[Run], now: i64) -> Option<String> {
-    next_line(schedule, history, now)?;
+    next_said(schedule, history, now)?;
     let due = crate::schedule_cmd::next_due(schedule, history, now)?;
     if due <= now {
         return Some(tr!("Due now").to_string());
@@ -397,7 +397,12 @@ impl SettingsView {
                 return vec![top];
             }
             let body = self.schedule_templates(cx).into_any_element();
-            return vec![top, Item::Block { label: tr!("Start from a template"), #[cfg(test)] words: TEMPLATE_WORDS, body }];
+            // The word over the four is the page's own kind of title, as every other group of rows has; the longer words stay the name a search finds the block by.
+            return vec![
+                top,
+                Item::Heading(tr!("Templates")),
+                Item::Block { label: tr!("Start from a template"), #[cfg(test)] words: TEMPLATE_WORDS, body },
+            ];
         }
         vec![top, Item::Block { label: tr!("Your automations"), #[cfg(test)] words: SCHEDULE_WORDS, body: self.schedule_list(cx).into_any_element() }]
     }
@@ -407,7 +412,7 @@ impl SettingsView {
     /// opens the form with it.
     fn schedule_templates(&self, cx: &mut Context<Self>) -> Div {
         let rows = TEMPLATES.iter().enumerate().map(|(ix, template)| self.template_row(ix, template, cx)).collect();
-        div().flex_none().flex().flex_col().gap(px(controls::SM)).child(self.block_title(tr!("Start from a template"), "")).child(self.list_card(rows))
+        div().flex_none().flex().flex_col().gap(px(controls::SM)).child(self.list_card(rows))
     }
 
     fn template_row(&self, ix: usize, template: &Template, cx: &mut Context<Self>) -> Div {
@@ -570,7 +575,7 @@ impl SettingsView {
         let n = ix + 1;
         let thread = has_thread.then(|| {
             named(
-                widgets::button(("schedule-thread", ix), tr!("Open Thread"), Kind::Quiet, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenRun(id)))),
+                widgets::button(("schedule-thread", ix), tr!("Open Thread"), Kind::Secondary, theme).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenRun(id)))),
                 move || format!("schedule-thread-{n}"),
             )
         });
@@ -611,7 +616,8 @@ impl SettingsView {
         let sure = self.schedules.form.sure.as_deref() == Some(name.as_str());
         let line = |text: String, color: Hsla| div().text_size(px(12.0)).line_height(px(17.0)).text_color(color).child(SharedString::from(text));
         let runs_shown = history_of(history, &name, MOST_HISTORY);
-        // The line under the row has told why the newest run failed: the history does not tell it again.
+        // The closed row has said how the newest run went when it is not the quiet kind, and the line under it has told why a failure failed: the history does not say either again.
+        let status_told = matches!(cached.standing, Standing::Failed | Standing::Asks | Standing::Going);
         let why_told = cached.standing == Standing::Failed;
         let (run_name, edit_name, delete_name) = (name.clone(), name.clone(), name.clone());
         let n = ix + 1;
@@ -671,7 +677,7 @@ impl SettingsView {
                     .when(runs_shown.is_empty(), |lines| lines.child(tr!("No runs yet")))
                     // A run whose check said nothing is a grey line: there was nothing to read.
                     .children(runs_shown.iter().enumerate().map(|(at, run)| {
-                        div().when(run.status == Status::Quiet, |line| line.text_color(theme.text_faint)).child(SharedString::from(history_line(run, why_told && at == 0, now)))
+                        div().when(run.status == Status::Quiet, |line| line.text_color(theme.text_faint)).child(SharedString::from(history_line(run, status_told && at == 0, why_told && at == 0, now)))
                     })),
             )
             .when_some(said, |column, said| column.child(line(said.text, if said.wrong { theme.danger } else { theme.ok })))
@@ -881,6 +887,7 @@ impl SettingsView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schedule_words::history_words;
 
     fn run(id: u64, schedule: &str, status: Status) -> Run {
         Run { id, schedule: schedule.to_string(), started: 1, finished: Some(2), status, why: "manual".into(), seats: Vec::new(), note: None, read: false }
@@ -913,15 +920,17 @@ mod tests {
     }
 
     #[test]
-    fn the_line_of_a_row_says_when_it_runs_and_the_open_row_says_when_it_comes_next() {
+    fn the_line_of_a_row_says_when_it_runs_and_how_long_to_the_next_run_and_the_open_row_does_not_say_it_again() {
         // NOW is 08:53 on UTC, so the next 03:00 is tomorrow's.
         assert_eq!(when_words(&daily().when), "Every day at 03:00");
-        let next = next_line(&daily(), &[], NOW).expect("a time on the clock has a next one");
+        let next = next_said(&daily(), &[], NOW).expect("a time on the clock has a next one");
         assert!(next.starts_with("Next: tomorrow 03:00 (in "), "{next}");
         assert!(!next.contains("cargo test") && !next.contains("Runs "), "what it starts has a line of its own: {next}");
+        assert_eq!(next_line(&daily(), &[], NOW), None, "the line of the row says how long to it, so the open row has no line for it");
         let every = entries("[[schedule]]\nname = \"s\"\nwhen = \"every 2h\"\ncommand = \"git status -sb\"\n").remove(0);
         assert_eq!(when_words(&every.when), "Every 2 hours");
-        assert!(next_line(&every, &[], NOW).is_some_and(|line| line.starts_with("Next: ") && !line.contains("git status")));
+        assert!(next_said(&every, &[], NOW).is_some_and(|line| line.starts_with("Next: ") && !line.contains("git status")));
+        assert_eq!(next_line(&every, &[], NOW), None);
     }
 
     #[test]
@@ -950,9 +959,13 @@ mod tests {
 
     #[test]
     fn what_is_missed_is_due_now_and_one_that_is_off_or_an_event_has_no_next_line() {
-        // It ran on its own two days ago and nothing ran it since: it is overdue.
+        // It ran on its own two days ago and nothing ran it since: it is overdue, and the line of its row says so.
         let missed = [on_time(1, "oops", NOW - 2 * 86_400)];
-        assert_eq!(next_line(&daily(), &missed, NOW).as_deref(), Some("Next: due now"));
+        assert_eq!(next_said(&daily(), &missed, NOW).as_deref(), Some("Next: due now"));
+        assert_eq!(next_line(&daily(), &missed, NOW), None);
+        // A moment that is still ahead is the words of its time, which the open row has first; one that never comes is the one case that has a line of its own.
+        let ahead = entries("[[schedule]]\nname = \"later\"\nwhen = \"at 2031-06-15 09:00\"\ntz = \"UTC\"\ncommand = \"true\"\n").remove(0);
+        assert_eq!(next_line(&ahead, &[], NOW), None);
         // Off says it by its switch, and an event says when it comes by its own words on the line.
         let off = ScheduleConfig { enabled: false, ..daily() };
         assert_eq!(next_line(&off, &[], NOW), None);
@@ -975,24 +988,28 @@ mod tests {
     }
 
     /// The failure of a run was in the row ("Last: Failed 3s ago: oops-3/run ended with code 3") and again in the first line under it
-    /// when the history was opened.
+    /// when the history was opened: its word, and its reason.
     #[test]
     fn a_failure_is_told_once_in_the_row_and_not_again_in_the_first_line_of_the_history() {
         let failed = Run { note: Some("oops-3/run ended with code 3\nmore of it".into()), ..run(3, "oops", Status::Failed) };
         let row = last_words(std::slice::from_ref(&failed), "oops", NOW);
         assert!(row.starts_with("Failed ") && row.ends_with(": oops-3/run ended with code 3"), "{row}");
-        let first = history_line(&failed, true, NOW);
-        assert!(first.starts_with("Failed, ") && first.ends_with(", by hand") && !first.contains("ended with code 3"), "the row has the reason: {first}");
-        // An older run is told in the history alone, so its line keeps what it said.
-        let older = history_line(&failed, false, NOW);
-        assert!(older.ends_with(": oops-3/run ended with code 3"), "{older}");
-        // The row does not tell what a run that went well said, so the history does.
+        // The row has the word and the line under it has the reason: what is left of the newest run is when it was, how long it took and what started it.
+        let first = history_line(&failed, true, true, NOW);
+        assert!(!first.starts_with("Failed") && first.ends_with(", by hand") && first.contains(", took ") && !first.contains("ended with code 3"), "the row has the word and the reason: {first}");
+        // An older run is told in the history alone, so its line keeps its word and what it said.
+        let older = history_line(&failed, false, false, NOW);
+        assert!(older.starts_with("Failed, ") && older.ends_with(": oops-3/run ended with code 3"), "{older}");
+        // The row does not tell what a run that went well said, so the history does; and a row that asks says the word and not what the run said.
         let done = Run { note: Some("all 12 passed".into()), ..run(4, "oops", Status::Done) };
         assert!(!last_words(std::slice::from_ref(&done), "oops", NOW).contains("all 12 passed"));
-        assert!(history_line(&done, true, NOW).ends_with(": all 12 passed"));
-        // A run that said nothing has nothing to cut.
+        assert!(history_line(&done, false, false, NOW).starts_with("Said, ") && history_line(&done, false, false, NOW).ends_with(": all 12 passed"));
+        assert!(history_line(&done, true, false, NOW).ends_with(": all 12 passed") && !history_line(&done, true, false, NOW).starts_with("Said"));
+        // A run that said nothing has nothing to cut, and a run of a kind that every run of the schedule is (`on its time`) does not say what started it.
         let silent = run(5, "oops", Status::Failed);
-        assert_eq!(history_line(&silent, true, NOW), history_words(&silent, NOW));
+        assert_eq!(history_line(&silent, false, false, NOW), history_words(&silent, NOW));
+        let on_its_time = Run { why: "schedule".into(), ..run(6, "oops", Status::Done) };
+        assert!(history_words(&on_its_time, NOW).ends_with(", on its time") && !history_line(&on_its_time, false, false, NOW).contains("on its time"));
     }
 
     /// "run 3 of oops started" stayed in green under a row that already showed the run, failed, in red.

@@ -1,4 +1,4 @@
-//! The block `Branch prefix` of the Projects page (`worktree_branch_prefix`): it stands after the rows of Worktrees and not at the head of the page; its field shows the prefix that is in use
+//! The row `Branch prefix` of the Projects page (`worktree_branch_prefix`): it stands in sight right after the row of how a new Task starts, which is what its branch is made for; its field shows the prefix that is in use
 //! (`cursio/` while the file says none) so that it is changed by editing it; `Use` (and Return in the field) picks what was typed, and nothing when that is what is in use already; an empty
 //! field is the choice of no prefix; `Reset` takes the key out; a prefix that git would refuse is told and nothing is picked; and a search finds the block. What a prefix does to a branch
 //! is `worktree`'s. Nothing here pins a size, a colour or a word.
@@ -30,14 +30,13 @@ fn show(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 }
 
 #[gpui_kit::test]
-fn the_block_stands_after_the_rows_of_worktrees_and_a_search_finds_it(cx: &mut TestAppContext) {
+fn the_row_stands_in_sight_after_the_new_task_row_and_a_search_finds_it(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
-    fold_open(cx, handle, &view, super::roots::MORE_ID);
     let items = items_of(cx, handle, &view);
-    let items = flat_items_with_folds(&items);
-    let at_block = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == "Branch prefix")).expect("the page has the block");
+    // MENDED to the new fact: the block with a grey title over its field is a row with the field at its right, and it stands with the row of how a new Task starts, not behind the fold of the Worktrees.
+    let at_block = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Branch prefix")).expect("the page has the row in sight");
     let at_row = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("the page has the row {title}"));
-    assert!(at_block > at_row("New Task Worktree") && at_block > at_row("Clean merged Tasks"), "after the rows of Worktrees, and not at the head of the page");
+    assert_eq!(at_block, at_row("New Task Worktree") + 1, "right after the row of how a new Task starts");
     let boxes = drawn(cx, handle);
     for name in ["branch-prefix-field", "branch-prefix-use", "branch-prefix-reset"] {
         assert!(boxes.has(name), "{name} is on the page: {:?}", boxes.0.keys().collect::<Vec<_>>());

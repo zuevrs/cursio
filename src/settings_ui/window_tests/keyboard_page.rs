@@ -400,7 +400,8 @@ fn the_search_finds_every_command_by_its_name_and_the_page_by_what_it_is_for(cx:
         let want = crate::settings_ui::keyboard_page::family_label(row.id).unwrap_or(row.words);
         assert!(found.contains(&(Page::Shortcuts, want)), "{}: the search for its name finds {found:?}", row.id);
     }
-    for typed in ["keyboard", "rebind", "restore all"] {
+    // `restore all` is not here: the row that restores every key is drawn, and so found, only once a key was changed (`keyboard_page::keys_changed`); at rest it would do nothing.
+    for typed in ["keyboard", "rebind", "preset"] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 view.search.update(cx, |field, cx| field.clear(window, cx));

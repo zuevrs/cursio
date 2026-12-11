@@ -162,15 +162,18 @@ impl SettingsView {
         line_of(&self.editor_ask(), &found_now())
     }
 
-    /// The row, and under it, at the width of the page and not in the column of the row's words, what a project on another computer needs, said
-    /// only where the config names a computer (with none it is a line about nothing the person has). The choice is Auto and the editors that are
+    /// The row, and under it the row that points to the computers, only where the config names one (with none it is a row about nothing the person has). The choice is Auto and the editors that are
     /// installed, as words in a pill while they fit in one (`fits_a_pill`), else a list that opens. With none installed the row has a link and
     /// no choice.
     pub(super) fn editor_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let found = found_now();
         let theme = self.theme;
         let line = Some((SharedString::from(line_of(&self.editor_ask(), &found)), theme.text_dim));
-        let remote = (!self.config.machines.is_empty()).then_some(Item::About(editor::REMOTE_LINE));
+        // A project on another computer is opened over ssh: where the config names a computer, a row says so and is the way to the page where the computers are.
+        let remote = (!self.config.machines.is_empty()).then(|| {
+            let door = self.pointer(tr!("Other computers"), tr!(editor::REMOTE_LINE), "link-computers", tr!("Open Computers"), Page::Computers, cx);
+            calm::drawn(vec![door]).remove(0)
+        });
         let opened = self.editor_more;
         let mut items = Vec::new();
         match stands(&found) {
@@ -198,8 +201,8 @@ impl SettingsView {
                 items.push(self.row_told(tr!("Editor"), line, EDITOR_WORDS, control));
             }
         }
-        items.extend(not_installed_line(&found, opened).map(|line| Item::About(kept(line))));
         items.extend(remote);
+        items.extend(not_installed_line(&found, opened).map(|line| Item::About(kept(line))));
         items
     }
 

@@ -63,17 +63,9 @@ pub(super) fn set_test_home(home: Option<PathBuf>) {
     TEST_HOME.with(|slot| *slot.borrow_mut() = home);
 }
 
-/// A card that a fold is to hold: a fold draws rows and blocks, so the card's body stands as a block of the same name.
-fn as_block(item: Item) -> Item {
-    match item {
-        Item::Card { label, #[cfg(test)] words, body } => Item::Block { label, #[cfg(test)] words, body },
-        other => other,
-    }
-}
-
 impl SettingsView {
-    /// What is on the Projects page: the sentence, the card of the folders, and the Editor row (the line about another computer comes
-    /// after it only where the config has one).
+    /// What is on the Projects page: the sentence, the projects (and the ones that were taken out, with the way back, under them), the folders that hold projects under their own word, the
+    /// rows that a person reaches for (a new Task's Worktree and its branch, the Editor, the Files panel's list) and, behind a fold, everything about the Worktrees.
     pub(super) fn project_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let rows = self.root_rows(cx);
@@ -115,6 +107,8 @@ impl SettingsView {
             Item::About(what_it_is()),
             // The projects themselves come first: one line for each, and what is done to one is under its line.
             self.projects_list(window, cx),
+            // The folders that hold projects have a word over them, as the card of the projects does not need one: it is what the page is.
+            Item::Heading(tr!("Project folders")),
             Item::Card {
                 label: tr!("Project folders"),
                 #[cfg(test)]
@@ -130,41 +124,33 @@ impl SettingsView {
                     .when(typing, |column| column.child(self.root_add_row(window, cx)))
                     .into_any_element(),
             },
-            // How a new Task starts is the setting of the page that a person reaches for, so it stands in sight with the Editor row.
+            // How a new Task starts is the setting of the page that a person reaches for, so it stands in sight with the Editor row; what its branch begins with is the next thing it asks.
             self.task_row(cx),
+            self.branch_prefix_row(window, cx),
         ];
+        // The projects that were taken out are the way back for the list above, so they stand under it and not at the foot of a fold.
+        items.splice(2..2, self.projects_taken_out(cx));
         items.extend(self.editor_items(cx).into_iter().map(calm::calmed));
-        // Behind `More`, what is set once and not looked at again: the Files panel's other row, where the Worktrees are made, when a merged or an idle Task's Worktree is cleaned away and the
-        // most that are kept, the two commands of a Worktree, what the branch of a new Task begins with, and the projects that were taken out. Nothing above it moves for it (a fold is a card of
-        // its own).
-        let mut more = vec![self.show_ignored_row(cx)];
-        more.extend(self.clean_items(cx));
+        items.push(self.show_ignored_row(cx));
+        // Behind the fold, everything about the Worktrees, which is set once and not looked at again: where they are made, when a merged or an idle Task's is cleaned away, the most that are kept
+        // and the two commands of a Worktree. Nothing above it moves for it (a fold is a card of its own).
+        let mut more = self.clean_items(cx);
         more.extend(self.cap_items(cx));
-        more.push(as_block(self.worktree_commands_card(window, cx)));
-        more.push(Item::Block {
-            label: tr!(branch_prefix_row::BRANCH_TITLE),
-            #[cfg(test)]
-            words: branch_prefix_row::BRANCH_WORDS,
-            body: self.branch_prefix_block(window, cx).into_any_element(),
-        });
-        more.extend(self.projects_taken_out(cx));
-        let things = more.iter().filter(|item| !matches!(item, Item::Block { label: "", .. })).count();
-        items.push(self.calm_more_of(calm::MoreFold { id: MORE_ID }, things, more, cx));
+        more.extend(self.worktree_command_rows(window, cx));
+        items.push(self.calm_fold(calm::MoreFold { id: MORE_ID }, tr_const!("Worktrees"), more, cx));
         // Which program opens each kind of file is a fold of its own after it, shut until a kind is named: its rows are eight selects and a fold has no fold in it.
         items.extend(self.editor_kinds_items(cx));
         items
     }
 
-    /// Whether anything behind `More` of the page is set, so that the fold is open when the page is: a project was taken out of the list, a cap or a
-    /// clean-up is on, a command or a prefix is written, the Files panel leaves out what git ignores, or the Worktrees are made in a folder of the person's choice.
+    /// Whether anything behind the fold of the page is set, so that the fold is open when the page is: a cap or a clean-up is on, a command is written, or the Worktrees are made in a folder
+    /// of the person's choice.
     pub(super) fn projects_more_is_set(config: &Config) -> bool {
-        your_projects::some_are_out(config)
-            || config.worktree_max_count > 0
+        config.worktree_max_count > 0
             || config.worktree_max_gb > 0
             || config.worktree_clean_days > 0
             || config.worktree_idle_days > 0
             || config.merge_drop_agent_line
-            || !config.show_ignored_files
             || config.worktree_dir.as_deref().is_some_and(|dir| !dir.trim().is_empty())
             || config.worktree_made_command.as_deref().is_some_and(|command| !command.trim().is_empty())
             || config.worktree_removed_command.as_deref().is_some_and(|command| !command.trim().is_empty())
@@ -178,13 +164,15 @@ impl SettingsView {
             (tr!(your_projects::YOURS_TITLE), String::new(), your_projects::YOURS_WORDS, None),
             (tr!("Project folders"), String::new(), ROOT_WORDS, None),
             self.task_searchable(),
+            (tr!(branch_prefix_row::BRANCH_TITLE), self.branch_prefix_line(), branch_prefix_row::BRANCH_WORDS, None),
             (tr!("Editor"), self.editor_detail(), editor_row::EDITOR_WORDS, None),
             self.show_ignored_searchable(),
         ];
         rows.extend(self.clean_searchable());
         rows.extend(self.cap_searchable());
-        rows.push((super::worktree_command_rows::COMMANDS_TITLE, String::new(), super::worktree_command_rows::COMMANDS_WORDS, more));
-        rows.push((tr!(branch_prefix_row::BRANCH_TITLE), String::new(), branch_prefix_row::BRANCH_WORDS, more));
+        for which in [super::worktree_command_rows::Which::Made, super::worktree_command_rows::Which::Removed] {
+            rows.push((which.title(), which.says().to_string(), super::worktree_command_rows::COMMANDS_WORDS, more));
+        }
         rows.extend(self.editor_kinds_searchable());
         rows
     }

@@ -618,8 +618,8 @@ Show activity in tabs	Показывать активность во вклад�
 Activity in tabs	Активность во вкладках
 The dot and the turning dots on a tab that say how its agent is	Точка и вращающиеся точки на вкладке показывают, как дела у её агента
 # The two titles of the palette's command for the funnel of the tab list (b2515), which its key in the table of keys asks for too
-Tab list: agents only	Список вкладок: только агенты
-Tab list: every tab	Список вкладок: все вкладки
+Show agents only	Показать только агентов
+Show every tab	Показать все вкладки
 Tab icon tint	Оттенок значков вкладок
 Which color the pictures on the tab icons are drawn in	Каким цветом рисуются картинки на значках вкладок
 Accent	Акцент
@@ -925,13 +925,12 @@ In {folder}, one folder for each project	В {folder}, по одной папке
 {folder} is not a whole path: choose a folder	{folder} — не полный путь: выберите папку
 Choose folder…	Выбрать папку…
 Choose	Выбрать
-Commands of a Worktree	Команды рабочего дерева
 A command, like npm install	Команда, например npm install
-A command, like docker compose down	Команда, например docker compose down
-Command for a new Worktree	Команда для нового рабочего дерева
-Command before a Worktree is removed	Команда перед удалением рабочего дерева
-Runs in each new Worktree, after the project's own setup. The Worktree is kept if it does not end well.	Выполняется в каждом новом рабочем дереве после собственной настройки проекта. Если команда завершилась неудачно, рабочее дерево остаётся.
-Runs in the Worktree just before it is taken away, by you or by the clean-up. It is taken away if the command does not end well.	Выполняется в рабочем дереве прямо перед тем, как его уберёте вы или очистка. Дерево убирается, даже если команда завершилась неудачно.
+A command, like make clean	Команда, например make clean
+New Worktree command	Команда для нового рабочего дерева
+Removal command	Команда перед удалением рабочего дерева
+Runs in each new Worktree after the project's setup; it stays if this fails	Выполняется в новом рабочем дереве после настройки проекта; при ошибке оно остаётся
+Runs before a Worktree is taken away; it is taken away even if this fails	Выполняется перед удалением рабочего дерева; оно удаляется и при ошибке
 Off: no limit on the number of Worktrees a Project keeps	Выключено: число рабочих деревьев проекта не ограничено
 Off: no limit on the room the Worktrees take together	Выключено: место, которое занимают все рабочие деревья, не ограничено
 Days without use	Дней без использования
@@ -1154,7 +1153,6 @@ Show recent paths	Показывать недавние пути
 Insert recent path also lists paths of commands you ran, not only your panes' folders	Вставка недавнего пути показывает и пути команд, которые вы запускали, а не только папки панелей
 Set on the Agents page	Задаётся на странице «Агенты»
 Open Agents	Открыть агентов
-New Terminal pane	Новая панель терминала
 Terminal command	Команда терминала
 Use	Применить
 Reset	Сбросить
@@ -1168,7 +1166,7 @@ What starts it, like my-agent --fast	Что его запускает, напр�
 Name	Название
 Search	Поиск
 Search Settings	Искать в настройках
-A program, like fish or tmux new -A -s main	Программа, например fish или tmux new -A -s main
+A program, like fish or tmux	Например, fish или tmux
 A command or a key	Команда или клавиша
 e.g., send, submit	например, send, submit
 Advanced	Дополнительно
@@ -1530,12 +1528,9 @@ Answers in {time}	Отвечает за {time}
 {n} pane, kept by a server that goes with the window	{n} панель, её держит сервер, который закроется вместе с окном	{n} панели, их держит сервер, который закроется вместе с окном	{n} панелей, их держит сервер, который закроется вместе с окном
 Explain	Объяснение
 Runs	Запуски
-Schemes you made or brought from another terminal	Схемы, которые вы сделали или принесли из другого терминала
 Filter your schemes	Фильтр ваших схем
-No scheme of your own yet	Своих схем пока нет
-Choose + New over a strip above, or import another terminal’s colors below	Нажмите «+ Новая» над полосой выше или импортируйте цвета другого терминала ниже
+None yet: press + New above, or import colors below	Пока нет: нажмите «+ Новая» выше или импортируйте цвета ниже
 No scheme matches	Нет подходящих схем
-Clear the filter to see all of yours	Очистите фильтр, чтобы увидеть все свои
 Couldn’t import a theme: {why}	Не удалось импортировать тему: {why}
 Choose the key	Выберите клавишу
 Press it in any app to take the window that is in front	Нажмите её в любом приложении, чтобы снять окно впереди
@@ -1664,7 +1659,6 @@ Plugins	Плагины
 Turn on a plugin	Включите плагин
 No plugins yet	Плагинов пока нет
 Installed plugins	Установленные плагины
-Get plugins	Получить плагины
 {} found	Найдено: {}
 What macOS lets Cursio do.	Что macOS позволяет Cursio.
 Copy link	Копировать ссылку
@@ -4663,7 +4657,6 @@ Shows the 5-hour and weekly limits. Off puts your own status line back	Пока�
 # Settings: src/settings_ui/trusted_links.rs
 Ask first shows a card with the address; web links and files never ask	«Сначала спросить» показывает карточку с адресом; веб-ссылки и файлы не спрашивают никогда
 No trusted links	Доверенных ссылок нет
-Kinds of link that open another program without asking	Виды ссылок, которые открывают другую программу без вопросов
 
 # Settings: src/theme/custom/by_hand.rs
 name, extends, family, background, foreground, cursor, selection, accent and ansi	name, extends, family, background, foreground, cursor, selection, accent и ansi
@@ -8025,9 +8018,9 @@ Go to your next message	Перейти к вашему следующему со
 Scroll the Thread up a page	Прокрутить Тред на страницу вверх
 Scroll the Thread down a page	Прокрутить Тред на страницу вниз
 Go to the start of the Thread	Перейти к началу Треда
-Select the last output	Выделить последний вывод
-Copy the last output	Скопировать последний вывод
-Select output under the pointer	Выделить вывод под указателем
+Select last output	Выделить последний вывод
+Copy last output	Скопировать последний вывод
+Select hovered output	Выделить вывод под указателем
 Emoji and symbols	Эмодзи и символы
 New Thread on computer	Новый Тред на компьютере
 Pin tab	Закрепить вкладку
@@ -9912,7 +9905,6 @@ Open Thread	Открыть Тред
 An agent writes it for you	Его напишет агент
 Changed since you turned it on	Изменился после включения
 Looks at where each plugin came from	Смотрит, откуда пришёл каждый плагин
-New plugin	Новый плагин
 Reads every plugin from its folder again	Заново читает каждый плагин из его папки
 For plugin authors	Для авторов плагинов
 How a plugin is written and what it may fill	Как пишут плагин и что он может занять в окне
@@ -9928,3 +9920,9 @@ The server could not update itself: {why}. Your panes keep running.	Сервер
 Its header is not closed: the second --- line is missing	Заголовок не закрыт: нет второй строки ---
 Did not load	Не загрузилось
 The {noun} {name} did not load	Не загрузилось: {noun} {name}
+Other computers	Другие компьютеры
+Worktrees	Рабочие деревья
+Templates	Шаблоны
+Add a plugin	Добавить плагин
+Write one	Написать новый
+Agent plugins	Плагины агентов

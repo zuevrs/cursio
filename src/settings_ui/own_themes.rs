@@ -1,13 +1,10 @@
 //! Settings, Appearance: the list `Your schemes` (b3509). The schemes that a person made or brought from another terminal (`theme::custom`, the folder `schemes/` beside the config) were only in
 //! the pickers of the window; this list stands at the end of the Appearance page, a row for each with its swatch, its name and a `Use`, and over the rows a field that narrows them by what is
-//! typed (the name, the id, or `dark` and `light`), as the list of themes in Rex Beta's settings has one. Cursio's own looks are not in it: they are not a person's. With none of one's own the card
-//! says where they come from.
+//! typed (the name, the id, or `dark` and `light`), as the list of themes in Rex Beta's settings has one. Cursio's own looks are not in it: they are not a person's. With none of one's own the
+//! block is one line that says where they come from, not a card of its own with two sentences in it.
 
 use super::*;
 use crate::theme::{Appearance, Scheme};
-
-/// What the block says under its title.
-pub(super) const ABOUT: &str = tr_const!("Schemes you made or brought from another terminal");
 
 /// What the search of the settings finds the block by, besides its title.
 pub(super) const WORDS: &str = "your schemes own custom themes looks colours colors made imported brought folder filter find narrow list use wear dark light swatch";
@@ -15,10 +12,8 @@ pub(super) const WORDS: &str = "your schemes own custom themes looks colours col
 /// What the field says while it is empty.
 pub(super) const FILTER_HINT: &str = tr_const!("Filter your schemes");
 
-const NONE_TITLE: &str = tr_const!("No scheme of your own yet");
-const NONE_HINT: &str = tr_const!("Choose + New over a strip above, or import another terminal\u{2019}s colors below");
-const NO_MATCH_TITLE: &str = tr_const!("No scheme matches");
-const NO_MATCH_HINT: &str = tr_const!("Clear the filter to see all of yours");
+const NONE_LINE: &str = tr_const!("None yet: press + New above, or import colors below");
+const NO_MATCH_LINE: &str = tr_const!("No scheme matches");
 
 /// The looks of the folder of looks, in the order of the list: the ones that a person made or brought, and none of Cursio's own.
 pub(super) fn own_looks() -> Vec<&'static Scheme> {
@@ -54,16 +49,15 @@ impl SettingsView {
         Item::Block { label: tr!("Your schemes"), #[cfg(test)] words: WORDS, body: self.own_themes_block(window, cx).into_any_element() }
     }
 
-    /// Its title and sentence, the field that narrows (there while there is a look to narrow), and under it the card of rows, or the card that says there is none or that none is left.
+    /// Its title, the field that narrows (there while there is a look to narrow), and under it the card of rows, or the card of one line that says there is none or that none is left.
     fn own_themes_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
         let own = own_looks();
         let typed = self.own_filter.read(cx).text().to_string();
         let shown = matching(&own, &typed);
         let card = if own.is_empty() {
-            self.list_card(vec![div().child(controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!(NONE_TITLE), &theme).hint(tr!(NONE_HINT)).named("state-own-themes-empty"))])
+            self.list_card(vec![self.empty_line(tr!(NONE_LINE), "state-own-themes-empty")])
         } else if shown.is_empty() {
-            self.list_card(vec![div().child(controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!(NO_MATCH_TITLE), &theme).hint(tr!(NO_MATCH_HINT)).named("state-own-themes-no-match"))])
+            self.list_card(vec![self.empty_line(tr!(NO_MATCH_LINE), "state-own-themes-no-match")])
         } else {
             self.list_card(self.own_theme_rows(&shown, cx))
         };
@@ -72,7 +66,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(tr!("Your schemes"), tr!(ABOUT)))
+            .child(self.block_title(tr!("Your schemes"), ""))
             .when(!own.is_empty(), |block| block.child(self.own_themes_filter(window, cx)))
             .child(named(card, || "own-themes".to_string()))
     }

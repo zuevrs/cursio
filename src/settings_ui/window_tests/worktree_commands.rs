@@ -1,5 +1,6 @@
-//! The card `Commands of a Worktree` on the Projects page (`worktree_command_rows`): two fields, the command that runs in a new Worktree once it is made and the one that runs in a Worktree just
-//! before it is taken away, each with `Use` and `Reset` and, once a command is set, one quiet line under it. What a press picks is heard from the window; nothing is written and no command is run.
+//! The rows `New Worktree command` and `Removal command` on the Projects page (`worktree_command_rows`): two fields, the command that runs in a new Worktree once it is made and the one that runs in a
+//! Worktree just before it is taken away, each with `Use` and `Reset` and the one quiet line under its name that says when it runs. What a press picks is heard from the window; nothing is written and no
+//! command is run.
 
 use super::keyboard_page::touch;
 use super::*;
@@ -22,7 +23,7 @@ fn typed(cx: &mut TestAppContext, view: &Entity<SettingsView>, which: Which) -> 
 }
 
 #[gpui_kit::test]
-fn the_card_stands_after_the_clean_up_row_with_a_field_and_two_buttons_for_each_command_and_says_that_nothing_runs(cx: &mut TestAppContext) {
+fn the_two_rows_stand_after_the_clean_up_row_with_a_field_and_two_buttons_for_each_command_and_say_that_nothing_runs(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     fold_open(cx, handle, &view, super::roots::MORE_ID);
     let boxes = drawn(cx, handle);
@@ -109,7 +110,7 @@ fn the_fields_start_with_what_the_file_says_and_the_lines_follow_the_file(cx: &m
 }
 
 #[gpui_kit::test]
-fn the_card_can_be_found_by_the_search_on_the_projects_page(cx: &mut TestAppContext) {
+fn the_two_rows_can_be_found_by_the_search_on_the_projects_page(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for query in ["worktree command", "install", "remove worktree"] {
         cx.update_window(handle, |_, window, cx| {
@@ -122,6 +123,6 @@ fn the_card_can_be_found_by_the_search_on_the_projects_page(cx: &mut TestAppCont
         .expect("the window is open");
         drawn(cx, handle);
         let found = cx.update(|cx| view.read(cx).results_shown.clone());
-        assert!(found.iter().any(|(page, title, ..)| *page == Page::Projects && *title == "Commands of a Worktree"), "{query:?}: {found:?}");
+        assert!(found.iter().any(|(page, title, ..)| *page == Page::Projects && ["New Worktree command", "Removal command"].contains(title)), "{query:?}: {found:?}");
     }
 }

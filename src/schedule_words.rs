@@ -255,6 +255,36 @@ pub fn history_words(run: &Run, now: i64) -> String {
     }
 }
 
+/// Whether the reason a run was started is news in a list of the runs of one schedule: the reasons that each of its runs has by the kind of schedule it is (its time, a change in the files, an agent that
+/// finished or failed) are what the words of its time already say, and a line of the list that said them again would be the same words six times.
+fn why_is_news(why: &str) -> bool {
+    !matches!(why, "schedule" | "file_changed" | "agent_done" | "agent_failed")
+}
+
+/// A line of a schedule's history as the open row of the settings window draws it, where the closed row above has already said some of it: `status_told` leaves out the word of how the run
+/// ended (the closed row says it for the newest run when it is not the quiet kind), `said_told` leaves out the first line of the run's note (the line under the closed row has the reason of a
+/// failure), and the reason a run was started is left out where it is the schedule's own kind (`why_is_news`). What is left of the newest run is when it was and how long it took.
+pub fn history_row_words(run: &Run, now: i64, status_told: bool, said_told: bool) -> String {
+    if run.is_guard() {
+        return history_words(run, now);
+    }
+    let when = ago(now - run.at());
+    let timed = match (run.finished, !matches!(run.status, Status::Skipped | Status::Quiet)) {
+        (Some(end), true) => tr_f!("{ago}, took {took}", ago = when, took = took_secs(end - run.started)),
+        _ => when,
+    };
+    let mut parts = Vec::new();
+    if !status_told {
+        parts.push(word_of(run).to_string());
+    }
+    parts.push(timed);
+    if why_is_news(&run.why) {
+        parts.push(why_words(&run.why));
+    }
+    let said = if run.status == Status::Quiet || said_told { String::new() } else { first_line(&run.note).map(|line| format!(": {line}")).unwrap_or_default() };
+    format!("{}{said}", parts.join(", "))
+}
+
 /// What a schedule starts, in words: `Runs sh -c 'echo hi' in ~/app`, `Starts claude in ~/app`; and on
 /// which computer, when it is not this one.
 pub fn what_words(schedule: &ScheduleConfig) -> String {

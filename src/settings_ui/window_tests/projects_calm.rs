@@ -138,11 +138,13 @@ fn a_script_that_types_a_path_finds_the_field_where_it_types(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
-fn the_line_about_another_computer_is_drawn_only_where_the_config_has_one(cx: &mut TestAppContext) {
-    let remote = |items: &[Item]| items.iter().filter(|item| matches!(item, Item::About(line) if *line == crate::editor::REMOTE_LINE)).count();
+fn the_row_about_another_computer_is_drawn_only_where_the_config_has_one(cx: &mut TestAppContext) {
+    // MENDED to the new fact: the sentence about ssh was a loose line under the Editor row and is a row of its own now, with the way to the page of the computers.
+    let is_remote = |item: &Item| matches!(item, Item::Pointer(row) if row.title == "Other computers" && row.detail.as_ref().is_some_and(|(line, _)| line.as_ref() == crate::editor::REMOTE_LINE));
+    let remote = |items: &[Item]| items.iter().filter(|item| is_remote(item)).count();
 
-    // the calm Projects page (build6_settings_pages2): with no `[[machine]]` the ssh paragraph is not on the page, and it is not said by
-    // the dump either; the Editor row and the sentence are.
+    // the calm Projects page (build6_settings_pages2): with no `[[machine]]` the ssh row is not on the page, and it is not said by
+    // the dump either; the Editor row is.
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     let items = items_of(cx, handle, &view);
     assert_eq!(remote(&items), 0, "the page tells of ssh with no computer to reach");
@@ -155,10 +157,10 @@ fn the_line_about_another_computer_is_drawn_only_where_the_config_has_one(cx: &m
     let config = Config::parse("[[machine]]\nname = \"studio\"\nhost = \"me@studio\"\n").expect("valid config");
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &config);
     let items = items_of(cx, handle, &view);
-    assert_eq!(remote(&items), 1, "one line about ssh");
+    assert_eq!(remote(&items), 1, "one row about ssh");
     let editor = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Editor")).expect("the Editor row");
-    assert!(matches!(items.get(editor + 1), Some(Item::About(line)) if *line == crate::editor::REMOTE_LINE), "it is under the Editor row");
-    assert!(items.len() > editor + 2, "the Worktrees group is after the line, and the line is not the last thing now");
+    assert!(items.get(editor + 1).is_some_and(is_remote), "it is under the Editor row");
+    assert!(items.len() > editor + 2, "the Worktrees group is after the row, and the row is not the last thing now");
     assert!(said(cx, &view).contains("[ssh line: shown]"));
 }
 

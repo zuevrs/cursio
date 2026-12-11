@@ -138,7 +138,7 @@ mod terminal_command_row;
 mod trusted_links;
 // The Computers page's block `Name this Mac` (`this_mac_name`, `build132_rex_small_parity` t2, b649).
 mod this_mac_name_row;
-// The card `Commands of a Worktree` at the end of the Worktrees rows of the Projects page (`worktree_made_command`, `worktree_removed_command`).
+// The rows `New Worktree command` and `Removal command` at the end of the Worktrees rows of the Projects page (`worktree_made_command`, `worktree_removed_command`).
 mod worktree_command_rows;
 // The block of the Computers page about the agent that ssh asks for keys (A1065, his Rex Beta survey of 2026-11-22: b3513 to b3516, b3581).
 mod ssh_agent_block;
@@ -932,6 +932,7 @@ const ADVANCED_AGENT_RULES: &str = "agent-rules";
 fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static str> {
     match page {
         Page::Terminal => terminal_folds::folds_set(config),
+        Page::Appearance if long_pages::appearance_more_is_set(config) => vec![ADVANCED_APPEARANCE],
         Page::Shortcuts => keyboard_page::folds_set(config),
         Page::General if long_pages::general_more_is_set(config) => vec![general_page::MORE_ID],
         Page::Dictation if long_pages::dictation_more_is_set(config) => vec![dictation_page::MORE_ID],
@@ -1402,7 +1403,7 @@ pub struct SettingsView {
     terminal_command: Entity<Field>,
     /// The field of the Computers page's block `Name this Mac` (`this_mac_name_row.rs`, the key `this_mac_name`).
     this_mac_name: Entity<Field>,
-    /// The fields of the card `Commands of a Worktree` of the Projects page (`worktree_command_rows.rs`).
+    /// The fields of the rows `New Worktree command` and `Removal command` of the Projects page (`worktree_command_rows.rs`).
     worktree_commands: worktree_command_rows::WorktreeCommands,
     /// The fold `Your projects` of the Projects page (`your_projects.rs`): the projects the window lists, and the one that its form is about.
     yours: your_projects::Yours,
@@ -1450,7 +1451,7 @@ impl SettingsView {
         let machine_host = cx.new(|cx| Field::new(page_words::MACHINE_HOST_HINT, theme, 13.0, window, cx));
         let search = cx.new(|cx| Field::new(tr!("Search Settings"), theme, 13.0, window, cx));
         let terminal_command = cx.new(|cx| {
-            let mut field = Field::new(tr!("A program, like fish or tmux new -A -s main"), theme, 13.0, window, cx);
+            let mut field = Field::new(tr!("A program, like fish or tmux"), theme, 13.0, window, cx);
             field.preset(&config.terminal_command, window, cx);
             field
         });
@@ -3544,16 +3545,6 @@ impl SettingsView {
         }
     }
 
-    /// A row whose control is chips that wrap (`RowFit::Chips`): the row is as tall as its chips are, one line or several, and its words
-    /// stand at its head.
-    fn row_chips(&self, title: &'static str, detail: &'static str, words: &'static str, control: impl IntoElement + 'static) -> Item {
-        let told = (!detail.is_empty()).then(|| (SharedString::from(detail), self.theme.text_dim));
-        match self.row_told(title, told, words, control) {
-            Item::Row(row) => Item::Row(Row { fit: RowFit::Chips, ..row }),
-            other => other,
-        }
-    }
-
     /// The row of a setting that only a Mac can keep (`mac_only`): as it always was where the system is a Mac or Linux, and on Windows the same
     /// row (its title, the words under it, what the search is matched against) with one quiet line where the control stood. The control is made
     /// only where it is shown, so that a control that is not there leaves nothing of the Tab key behind it.
@@ -3863,8 +3854,9 @@ impl SettingsView {
                         }
                         _ => "",
                     };
-                    // Over calm rows the title is the calm group's: two words at most, over a card of one-line rows.
-                    let calm_group = about.is_empty() && matches!(items.peek(), Some(Item::Row(row)) if row.calm);
+                    // Over calm rows, a box that narrows them or a card the page made calm, the title is the calm group's: two words at most. Only a row made the old way keeps the
+                    // small label of its group, and so does a head that has a line of its own.
+                    let calm_group = about.is_empty() && !matches!(items.peek(), Some(Item::Row(row) | Item::Pointer(row)) if !row.calm);
                     let words = if calm_group {
                         calm::group_title(title, &theme).mt(px(if last == Laid::Nothing { 0.0 } else { calm::GROUP_GAP })).into_any_element()
                     } else {
@@ -4118,6 +4110,13 @@ impl SettingsView {
     /// lists of computers, of folders, of programs and of agents are all this.
     fn list_card(&self, rows: Vec<Div>) -> Div {
         controls::settings_card(&self.theme).children(rows)
+    }
+
+    /// The one row of a list that has nothing in it (or nothing left): what is missing, in the quiet ink and in the size of a row's name, where a plate with a title and a sentence stood. The row is
+    /// known as `name` and its words as `name-title`.
+    fn empty_line(&self, words: &'static str, name: &'static str) -> Div {
+        let words = div().text_size(px(calm::NAME_SIZE)).line_height(px(calm::NAME_LINE)).text_color(self.theme.text_dim).child(words);
+        div().child(named(self.list_row().child(named(words, move || format!("{name}-title"))), move || name.to_string()))
     }
 
     /// One line of such a list: room to read it, and what can be done with it at the right. Its corners are round for the wash
@@ -4606,8 +4605,8 @@ impl SettingsView {
         // The box is the first thing under the head: it narrows the commands under it, and an empty box is the whole list.
         commands_items.push(self.keys_filter_item(window, cx));
         commands_items.extend(self.keyboard_items(cx));
-        // What is seldom wanted stands behind `More`: the click on the icon of the menu bar, talking after the picture, the key of dictation (set on its own page), the prefix and the
-        // switches of the sequences and of the palette, the presets, and the line that puts every key back.
+        // What is seldom wanted stands behind `More`: the click on the icon of the menu bar, talking after the picture, the way to the key of dictation, the prefix and the switches of the
+        // sequences and of the palette, the presets, and the line that puts every key back (drawn once a key has been changed: before that there is nothing for it to do).
         let mut more = Vec::new();
         // What a click on the icon in the menu bar opens: a row only where there is such an icon (`Show app icon: Dock only` takes it away, and a choice on the row could never act).
         if general_page::menu_bar_click_applies(&self.config) {
@@ -4627,8 +4626,8 @@ impl SettingsView {
             ));
         }
         more.extend(self.region_talk_row(cx));
-        // The key of dictation is set where dictation is (it is one setting, on one page): here is the way to it. Dictation is a Mac's alone (`mac_only`), and a PC has no
-        // key of it to be sent to.
+        // The key of dictation is set where dictation is (it is one setting, on one page): here is the way to it. Dictation is a Mac's alone (`mac_only`), and a PC has no key of it to be
+        // sent to.
         if !mac_only::windows_here() {
             more.push(self.pointer(
                 shortcut_name(Shortcut::Dictation),
@@ -4921,7 +4920,7 @@ impl SettingsView {
                 if self.config.region.enabled && !mac_only::windows_here() {
                     entries.push((tr!("Talk after picture"), String::new(), "voice microphone region screenshot", more));
                 }
-                entries.extend(keyboard_page::more_entries());
+                entries.extend(keyboard_page::more_entries(&self.config));
                 entries.extend(keyboard_page::entries());
                 entries.extend(keyboard_page::extra_entries(&self.config.keys));
                 entries
@@ -4964,7 +4963,7 @@ impl SettingsView {
                             dictation_page::DEVICE_WORDS,
                             Some(dictation_page::MORE_ID),
                         ),
-                        (tr!("Words that send"), String::new(), send_words_row::SEND_WORDS_WORDS, Some(dictation_page::MORE_ID)),
+                        (tr!(send_words_row::SEND_WORDS_TITLE), self.send_words_line(), send_words_row::SEND_WORDS_WORDS, Some(dictation_page::MORE_ID)),
                     ]);
                 }
                 entries
@@ -4994,6 +4993,7 @@ impl SettingsView {
                 ),
                 (tr!("Web links"), tr!("Where a click on a web link in a pane opens it").to_string(), trusted_links::WEB_LINKS_WORDS, None),
                 (tr!("App links"), trusted_links::APP_LINKS.0.to_string(), trusted_links::APP_LINKS.1, None),
+                terminal_folds::group(tr!("Trusted links")),
                 (tr!("Trusted links"), String::new(), trusted_links::TRUSTED_LINKS_WORDS, None),
                 terminal_folds::group(tr!("Keyboard")),
                 (tr!(crate::os_words::system_words(tr_const!("Option as Meta"))), tr!(terminal_page::OPTION_KEY.0).to_string(), terminal_page::OPTION_KEY.1, None),
@@ -5165,8 +5165,7 @@ impl SettingsView {
                 (tr!("Record agent panes"), tr!(terminal_page::PANE_TAPE.0).to_string(), terminal_page::PANE_TAPE.1, None),
                 (tr!("Show recent paths"), tr!(terminal_page::RECENT_PATHS.0).to_string(), terminal_page::RECENT_PATHS.1, None),
                 (tr!("History file"), String::new(), "history file histfile path commands where zsh bash fish", None),
-                terminal_folds::group(tr!("New Terminal pane")),
-                (tr!("Terminal command"), String::new(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
+                (tr!(terminal_command_row::TERMINAL_COMMAND_TITLE), self.terminal_command_words(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
                 ],
                 &[tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select"), tr_const!("Terminal command")],
             ),
@@ -5338,8 +5337,8 @@ impl SettingsView {
                 } else {
                     entries.push((tr!(plugins_list::INSTALLED_TITLE), String::new(), plugins_list::INSTALLED_WORDS, None));
                 }
-                entries.push((tr!("New plugin"), tr!("An agent writes it for you").to_string(), plugins_list::NEW_WORDS, None));
-                entries.push((tr!("Get plugins"), String::new(), "plugins get install url github repository folder catalog catalogue", None));
+                entries.push((tr!("Add a plugin"), String::new(), plugins_get::GET_WORDS, None));
+                entries.push((tr!("Write one"), tr!("An agent writes it for you").to_string(), plugins_list::NEW_WORDS, None));
                 if !self.plugins.catalog_entries.is_empty() {
                     entries.push((tr!(plugins_list::CATALOGUE_TITLE), String::new(), plugins_list::CATALOGUE_WORDS, None));
                 }

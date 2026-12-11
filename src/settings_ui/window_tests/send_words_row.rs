@@ -1,4 +1,4 @@
-//! Settings, Dictation: the block `Words that send` (b3379; the key `voice.send_words`): a field, `Use` and `Reset`, and one line that says what is understood now. What is typed is
+//! Settings, Dictation: the row `Words that send` (b3379; the key `voice.send_words`): a field, `Use` and `Reset`, and one line that says what is understood now. What is typed is
 //! written as a list apart by commas, trimmed and with none empty or twice; Return in the field is `Use`; the field says the list as it was kept; the block is shown where the page
 //! has its other rows (dictation on) and nowhere else; and the search finds it by the words of Cursor's own row, `Voice Submit Keywords`.
 
@@ -22,7 +22,7 @@ fn is_set(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settin
 }
 
 #[gpui_kit::test]
-fn the_block_is_on_the_dictation_page_under_the_switch_that_sends_with_a_field_and_two_buttons_and_says_none_while_it_is_empty(cx: &mut TestAppContext) {
+fn the_row_is_on_the_dictation_page_under_the_switch_that_sends_with_a_field_and_two_buttons(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Dictation, &Config::default());
     open_more(cx, handle, &view, dictation_page::MORE_ID);
     touch(cx, handle, &view, "voice-send-words-field");
@@ -30,8 +30,8 @@ fn the_block_is_on_the_dictation_page_under_the_switch_that_sends_with_a_field_a
     assert!(boxes.has("voice-send-words-field") && boxes.has("voice-send-words-use") && boxes.has("voice-send-words-clear"));
     let (field, used, reset) = (boxes.at("voice-send-words-field"), boxes.at("voice-send-words-use"), boxes.at("voice-send-words-clear"));
     assert!(field.x < used.x && used.x < reset.x && same(field.y, used.y) && same(used.y, reset.y), "the field, then Use, then Reset, on one line: {field:?} {used:?} {reset:?}");
-    assert!(boxes.at("voice-send").y < field.y, "the block is under the switch that presses Return every time");
-    assert_eq!(line(cx, &view), "None");
+    assert!(boxes.at("voice-send").y < field.y, "the row is under the switch that presses Return every time");
+    // DELETED: the pin of the word that the line said while the list was empty (`None`), which is no longer what the line says: it says what the row does (a pin of a word of the window).
     assert!(said(cx, &view).contains("voice send words: []"), "{}", said(cx, &view));
 }
 
@@ -82,12 +82,13 @@ fn the_field_starts_with_what_the_file_says(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn the_line_says_what_the_words_do_and_goes_back_to_none(cx: &mut TestAppContext) {
+fn the_line_says_what_the_words_do_and_stops_naming_them_when_the_list_is_empty(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Dictation, &Config::default());
     is_set(cx, handle, &view, &["send", "submit"]);
     assert_eq!(line(cx, &view), "Sends when you end with send, submit; the word is not typed");
     is_set(cx, handle, &view, &[]);
-    assert_eq!(line(cx, &view), "None");
+    // DELETED: the pin of the word `None` that the line said for an empty list (a pin of a word of the window). What stays is the fact: the list is no longer named.
+    assert!(!line(cx, &view).contains("send, submit"), "{}", line(cx, &view));
 }
 
 #[gpui_kit::test]

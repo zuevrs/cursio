@@ -82,7 +82,7 @@ pub(super) fn neighbours(days: u32) -> (Option<u32>, Option<u32>) {
 
 impl SettingsView {
     /// The row of how a new Task starts: with a Worktree that its chip can turn off (Ask, what a Task always did), with a Worktree and no chip (Always), or in the folder itself (Never). It stands in
-    /// sight on the Projects page; the rows of `clean_items` are behind its `More`.
+    /// sight on the Projects page; the rows of `clean_items` are behind the fold `Worktrees`.
     pub(super) fn task_row(&self, cx: &mut Context<Self>) -> Item {
         let how = self.config.task_worktree;
         let ways = [(tr!("Ask"), TaskWorktree::Ask), (tr!("Always"), TaskWorktree::Always), (tr!("Never"), TaskWorktree::Never)];
@@ -91,7 +91,7 @@ impl SettingsView {
     }
 
     /// The row of the folder that the Worktrees are made in (`worktree_folder_row`), the switch of the clean-up of merged Tasks and, with it on, its number's row, the switch of the agent's line in the
-    /// message of a merge (`merge_line_row`), the switch of the rule for a Task that nobody has used and, with it on, its number's row. They are the page's rows behind `More`, with no head over
+    /// message of a merge (`merge_line_row`), the switch of the rule for a Task that nobody has used and, with it on, its number's row. They are the page's rows behind the fold `Worktrees`, with no head over
     /// them: each name says what it is. Where `This project` is chosen the four rows of the clean-up show the project's own days (`project_scope.rs`).
     pub(super) fn clean_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let view = self.shown();

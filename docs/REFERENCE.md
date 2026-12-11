@@ -627,8 +627,8 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Paste a picture where an agent runs in the pane's own screen and the clipboard holds only a picture | ⌘V (the agent gets its own Ctrl+V; in a shell nothing is sent; a program that Cursio does not know as an agent is told so once, in a quiet line of the pane that says the picture was not pasted and that a file dropped on the pane types its path) |
 | Clear the screen | ⌘K |
 | Previous and next prompt | ⌘↑ and ⌘↓ |
-| Select the last output | ⇧⌘↑ |
-| Copy the last output | ⇧⌘C |
+| Select last output | ⇧⌘↑ |
+| Copy last output | ⇧⌘C |
 | Copy the link of this Thread (in a Thread; in an agent's own screen the same key copies the last output) | ⇧⌘C |
 | Select the output of a block | ⇧⌘↓ |
 | Start of a Thread | Home or ⇧⌘↑ |

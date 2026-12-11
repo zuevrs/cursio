@@ -1,7 +1,7 @@
 //! What a person does to ONE project, from its line in the list at the head of the Projects page (`projects_list.rs`): the projects the window lists, one at a time. A project is called by its folder's name
 //! until the person gives it a name, and has no logo until they give it one; both are written in the project's own table of the config (`[projects."/folder"]`, `name` and `logo`,
 //! `config/project.rs`, `About`) and every place that draws the project draws them (`Config::project_label`). The open line has a name and a logo in two fields, `Use` (and Return in a field) and
-//! `Use the folder's name`, which takes both keys out; under them where the project is set up and `Remove`, and the projects that were taken out are behind `More` with `Put back`
+//! `Use the folder's name`, which takes both keys out; under them where the project is set up and `Remove`, and the projects that were taken out stand under the list with `Put back`
 //! (`your_projects_remove.rs`).
 
 use super::*;
@@ -28,11 +28,6 @@ pub(super) struct Yours {
     pub(super) open: bool,
     /// The project whose removal was asked for and waits for the second press (`your_projects_remove.rs`): the question is under the form while it is the one of the form.
     pub(super) asking: Option<PathBuf>,
-}
-
-/// Whether the config takes a project out of the list: what opens the fold `More` of the page by itself, for the way back is there.
-pub(super) fn some_are_out(config: &Config) -> bool {
-    !config.projects_removed().is_empty()
 }
 
 /// Why what is typed cannot be a name and a logo, or nothing when it can.

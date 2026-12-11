@@ -255,18 +255,20 @@ impl SettingsView {
         Some(col)
     }
 
-    /// The block `Get plugins`: one field and `Install` beside it, and the line that says how an install, an update or a check goes (non-blocking progress, or the error). What is typed also narrows the
-    /// catalogue below it (`plugins_catalogue`), so the one field finds a plugin by its name and takes a link to one that is not listed.
-    pub(super) fn plugins_get_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// How wide the line that a plugin is added from is: wide enough for what its empty field says (a link, `owner/repo`, a folder or a name of the catalogue).
+    const ADD_FIELD_WIDTH: f32 = 300.0;
+
+    /// The rows that add a plugin, as one card: the field that takes a link, a folder or a name (what is typed also narrows the catalogue below it, so the one field finds a plugin by its name and
+    /// takes a link to one that is not listed), the way to have an agent write one, and the way to the plugins that the agents keep for themselves. The line that says how an install, an update or a check
+    /// goes (non-blocking progress, or the error) stands under the card, where a long error has the room it needs.
+    pub(super) fn plugins_add_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let busy_install = self.plugins.progress.as_ref().is_some_and(|p| !p.done && p.what.starts_with("install:"));
-        let field_el: AnyElement = if let Some(field) = self.plugins.install_field.clone() {
+        let field_box = div().id("plugins-install-field-box");
+        let field_el = if let Some(field) = self.plugins.install_field.clone() {
             let state = if field.read(cx).focus.is_focused(window) { controls::FieldState::Focused } else { controls::FieldState::Rest };
             named(
-                div()
-                    .id("plugins-install-field-box")
-                    .flex_1()
-                    .min_w(px(200.0))
+                field_box
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                         if event.keystroke.key == "enter" {
                             this.trigger_install_from_field(cx);
@@ -276,9 +278,8 @@ impl SettingsView {
                     .child(controls::field_well(&theme, state).child(field)),
                 || "plugins-install-field".to_string(),
             )
-            .into_any_element()
         } else {
-            div().flex_1().into_any_element()
+            field_box
         };
         // Nothing to install from: the button is dim and does not take a click, and not a press that does nothing and says nothing.
         let nothing_typed = self.plugins.install_field.as_ref().is_none_or(|field| field.read(cx).text().trim().is_empty());
@@ -290,9 +291,21 @@ impl SettingsView {
                 })),
             || "plugins-install".to_string(),
         );
-        let mut block = div().w_full().flex_none().flex().flex_col().gap(px(controls::SM)).child(
-            div().w_full().flex().items_center().gap(px(controls::SM)).px(px(controls::MD)).child(field_el).child(install_btn),
-        );
+        let add = self.calm_drawn(tr!("Add a plugin"), None, GET_WORDS, self.field_control_of(Self::ADD_FIELD_WIDTH, field_el, vec![install_btn.into_any_element()]));
+        let mut items = vec![add, self.plugins_new_row(cx)];
+        // The plugins of the agents are theirs and are kept in Customize: a row that says so and opens it, where the page used to have a sentence.
+        let agents = page_leads::after_lead(Page::Plugins, tr!(plugins_page::LEAD)).trim_end_matches('.');
+        if !agents.is_empty() {
+            let door = named(
+                widgets::button("plugins-customize", tr!("Customize agents\u{2026}"), Kind::Quiet, theme).on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenCustomize))),
+                || "plugins-customize".to_string(),
+            );
+            let row = self.calm_drawn(tr!("Agent plugins"), Some((agents.to_string(), theme.text_dim)), CUSTOMIZE_WORDS, door);
+            items.push(match row {
+                Item::Row(made) => Item::Pointer(made),
+                other => other,
+            });
+        }
         if let Some(ref prog) = self.plugins.progress
             && !prog.text.is_empty()
         {
@@ -304,8 +317,13 @@ impl SettingsView {
                 theme.text_dim
             };
             let text = plugin_words::cut(&prog.text, 180);
-            block = block.child(div().px(px(controls::MD)).text_size(px(12.0)).text_color(color).child(SharedString::from(text)));
+            let body = div().px(px(controls::MD)).text_size(px(12.0)).text_color(color).child(SharedString::from(text));
+            items.push(Item::Block { label: "", #[cfg(test)] words: "", body: named(body, || "plugins-progress".to_string()).into_any_element() });
         }
-        block
+        items
     }
 }
+
+/// The words that find the row that adds a plugin, and the one that points to the plugins of the agents.
+pub(super) const GET_WORDS: &str = "plugins plugin add get install url github repository folder catalog catalogue";
+pub(super) const CUSTOMIZE_WORDS: &str = "plugins plugin agents agent customize claude codex skills commands hooks";

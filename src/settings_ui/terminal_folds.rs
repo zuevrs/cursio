@@ -31,9 +31,10 @@ pub(super) struct Fold {
     own: fn(&mut Config, &Config),
 }
 
-/// The folds, in the order of the page. Every group that has rows behind the first card is in one of them; the group `New Terminal pane` has only the row of the first card.
+/// The folds, in the order of the page. Every group that has rows behind the first card is in one of them. A group's name stays over its rows only where its fold holds more than one group, so
+/// `Trusted links`, whose card has no row of the page's own over it, is a group of the fold that its link settings are in.
 pub(super) static FOLDS: [Fold; 10] = [
-    Fold { id: PASTING_ID, title: tr_const!("Pasting and links"), groups: &[tr_const!("Copy and paste")], own: pasting },
+    Fold { id: PASTING_ID, title: tr_const!("Pasting and links"), groups: &[tr_const!("Copy and paste"), tr_const!("Trusted links")], own: pasting },
     Fold { id: KEYS_ID, title: tr_const!("Keys"), groups: &[tr_const!("Keyboard")], own: keys },
     Fold { id: DISPLAY_ID, title: tr_const!("Display"), groups: &[tr_const!("Display")], own: display },
     Fold { id: SCROLLING_ID, title: tr_const!("Scrolling and resizing"), groups: &[tr_const!("Scrolling"), tr_const!("Resizing")], own: scrolling },
@@ -326,7 +327,6 @@ mod tests {
                 row(tr!("Scrollback lines")),
                 group(tr!("Resizing")),
                 row(tr!("Smooth resizing")),
-                group(tr!("New Terminal pane")),
                 row(tr!("Terminal command")),
             ],
             &[tr_const!("Copy on select"), tr_const!("Scrollback lines"), tr_const!("Terminal command")],

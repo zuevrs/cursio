@@ -47,8 +47,9 @@ impl SettingsView {
             let target = target.clone();
             this.update(cx, |this, cx| this.toggle_project(target, window, cx))
         });
+        // A project is where a project's own settings are kept, so where `This project` is chosen its line is not one that is "the same for every project": it is not dimmed and carries no note.
         let row = match self.row_told(name, Some((SharedString::from(calm::cut_hint(&hint)), theme.text_dim)), YOURS_WORDS, control) {
-            Item::Row(row) => Item::Row(super::Row { calm: true, flip: Some(flip), ..row }),
+            Item::Row(row) => Item::Row(super::Row { calm: true, flip: Some(flip), differs: project_scope::Differs::May, ..row }),
             other => other,
         };
         let under = open.then(|| named(self.project_detail(ix, root, window, cx), move || format!("project-detail-{ix}")).into_any_element());

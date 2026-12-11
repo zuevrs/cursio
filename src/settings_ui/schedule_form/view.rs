@@ -42,7 +42,7 @@ impl SettingsView {
                 || "schedules-empty".to_string(),
             )
         } else {
-            div().flex_1().min_w_0().child(self.block_title(tr!("Your automations"), ""))
+            div().flex_1().min_w_0().child(super::super::calm::group_title(tr!("Your automations"), &theme))
         };
         // The button ends where the switches of the rows do: the room of one row at the right of it, as the title has at the left.
         top.child(named(

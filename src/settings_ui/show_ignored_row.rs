@@ -19,7 +19,7 @@ impl SettingsView {
 
     /// The row as the search reads it, in the order of `project_items`.
     pub(super) fn show_ignored_searchable(&self) -> (&'static str, String, &'static str, Option<&'static str>) {
-        (tr!(IGNORED_TITLE), tr!(IGNORED_ABOUT).to_string(), IGNORED_WORDS, Some(roots::MORE_ID))
+        (tr!(IGNORED_TITLE), tr!(IGNORED_ABOUT).to_string(), IGNORED_WORDS, None)
     }
 
     /// The line a script reads: whether the Files panel lists what git leaves out.

@@ -116,6 +116,46 @@ pub(super) fn terminal_more_is_set(config: &crate::config::Config) -> bool {
     rest(config) != rest(&start)
 }
 
+/// Whether a row behind the `More` of the Appearance page holds something that was set, as the config says it: the fold is open with the page then (`advanced_set`), and a value that a person
+/// changed is not behind a line. The rows of the first card (the look, the place of the tabs, the style, the size, the compact layout) stand outside the fold and are not counted. The
+/// looks themselves (the schemes of each mode, the person's own, the scene of the background) are blocks that say what is chosen in their own words and are not read here.
+pub(super) fn appearance_more_is_set(config: &crate::config::Config) -> bool {
+    let start = crate::config::Config::default();
+    config.agent_icons != start.agent_icons
+        || config.tab_icon_colour != start.tab_icon_colour
+        || config.shell_icons != start.shell_icons
+        || config.file_icons != start.file_icons
+        || config.tab_status != start.tab_status
+        || config.tab_icon_tint != start.tab_icon_tint
+        || config.tab_icon_count != start.tab_icon_count
+        || config.tab_facts != start.tab_facts
+        || config.tabs_hide != start.tabs_hide
+        || config.window_follows_list != start.window_follows_list
+        || config.tabs_wheel != start.tabs_wheel
+        || config.nav_buttons != start.nav_buttons
+        || config.list_rows != start.list_rows
+        || config.project_order != start.project_order
+        || config.list_buttons != start.list_buttons
+        || config.sidebar_text_size != start.sidebar_text_size
+        || config.activity_idle != start.activity_idle
+        || config.activity_each_process != start.activity_each_process
+        || config.tabs_fill != start.tabs_fill
+        || config.tab_numbers != start.tab_numbers
+        || config.tab_bounce != start.tab_bounce
+        || config.tab_words() != start.tab_words()
+        || config.glass_amount != start.glass_amount
+        || config.pane_glass != start.pane_glass
+        || config.text_contrast != start.text_contrast
+        || config.tint_with_theme != start.tint_with_theme
+        || config.font_smoothing != start.font_smoothing
+        || config.animation_style != start.animation_style
+        || config.diff_colours != start.diff_colours
+        || config.chrome_shows() != start.chrome_shows()
+        || config.pane_head != start.pane_head
+        || config.thread_background != start.thread_background
+        || config.ui_font != start.ui_font
+}
+
 /// Whether the fold `More` of General holds something that was set: the artwork of the icon, the mask for a screen share, one of the three questions that a press asks first.
 pub(super) fn general_more_is_set(config: &crate::config::Config) -> bool {
     let start = crate::config::Config::default();

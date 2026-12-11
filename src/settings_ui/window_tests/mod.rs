@@ -714,7 +714,7 @@ mod thinking_summaries_row;
 mod agent_model_rows;
 // The line `Program and flags` at the foot of the page of an agent: the field, `Use` and `Reset`, and what the dump says of the line that is saved.
 mod agent_program_row;
-// The card `Commands of a Worktree` of the Projects page: two fields (one for a new Worktree, one before one is taken away), each with `Use` and `Reset` and a line, and what a press picks.
+// The rows `New Worktree command` and `Removal command` of the Projects page: two fields (one for a new Worktree, one before one is taken away), each with `Use` and `Reset` and a line, and what a press picks.
 mod worktree_commands;
 // The row `Worktree folder` of the Projects page: where the Worktrees of the Tasks are made, chosen with the picker and taken back with Reset (`worktree_dir`).
 mod worktree_folder_row;
@@ -774,7 +774,7 @@ mod diff_colours_row;
 mod glass_amount_row;
 // The row `Stroke weight` of `Spacing and weight`, under `Font style` (the weight, `Thicker text` and `Thinner text` were three rows of it; his A1163d): Thinner, Normal and Thicker; a press picks the word of `font.stroke_weight`, and a pane is drawn by it.
 mod font_stroke_weight_row;
-// The switch `Hide emails and custom model names`, the last row of the card of General: a press picks `hide_private`, and the search finds it.
+// The switch `Hide private info`, a row of General: a press picks `hide_private`, and the search finds it.
 mod hide_private_row;
 // The rows `Code font` and `Code size` in the card `Code, diffs and previews` under the font of the Terminal page: a choice of a family and the arrows of the size pick the keys of `font`, and the search finds them.
 mod code_font_row;

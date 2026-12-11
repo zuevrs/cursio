@@ -91,12 +91,7 @@ impl SettingsView {
             self.row(tr!(SEND_TITLE), page_words::SENDS_AT_ONCE, SEND_WORDS, voice_send),
         ]);
         rows.push(self.calm_row(calm::Row::new(DEVICE_TITLE).hint(DEVICE_ABOUT).words(DEVICE_WORDS), voice_device));
-        rows.push(Item::Block {
-            label: tr!("Words that send"),
-            #[cfg(test)]
-            words: send_words_row::SEND_WORDS_WORDS,
-            body: self.send_words_block(window, cx).into_any_element(),
-        });
+        rows.push(self.send_words_row(window, cx));
         rows
     }
 }

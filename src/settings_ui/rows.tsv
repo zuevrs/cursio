@@ -101,7 +101,6 @@ shortcuts	keyboard-more	Prefix
 shortcuts	keyboard-more	Key sequence hints
 shortcuts	keyboard-more	Keep palette text
 shortcuts	keyboard-more	Panes in palette
-shortcuts	keyboard-more	Restore all defaults
 shortcuts	-	Filter	search keys, find command, find key, commands
 dictation	-	Dictation	voice, speech, speak, microphone, transcribe, talk
 dictation	-	Dictation key	push to talk, hold key, voice key, hotkey, mic key
@@ -115,15 +114,16 @@ projects	-	Your projects	rename project, logo, icon, remove project, hidden
 projects	-	Project folders	roots, code folder, workspace folder, repos, directory, where projects
 projects	-	New Task Worktree	git worktree, isolated, branch per task, checkout, copy
 projects	-	Editor	ide, open in, vscode, code editor, external editor, cursor
-projects	projects	Show ignored files
+projects	-	Show ignored files
 projects	projects	Worktree folder
 projects	projects	Clean merged Tasks
 projects	projects	Drop agent credit
 projects	projects	Clean idle Tasks
 projects	projects	Most Worktrees
 projects	projects	Most room (GB)
-projects	projects	Commands of a Worktree
-projects	projects	Branch prefix	git branch, naming, prefix, feature branch, name branches
+projects	projects	New Worktree command	setup, npm install, after create, post create
+projects	projects	Removal command	cleanup, before delete, teardown, stop services
+projects	-	Branch prefix	git branch, naming, prefix, feature branch, name branches
 projects	editor-kinds	Rust
 projects	editor-kinds	Python
 projects	editor-kinds	JavaScript and TypeScript

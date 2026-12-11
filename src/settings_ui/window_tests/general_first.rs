@@ -68,7 +68,7 @@ fn general_has_six_rows_under_app_after_the_updates_line_and_what_is_set_once_be
     // Mended to the new fact (the page in the calm shape): the word over the rows is `App`, and the rows that a person sets once are behind `More`, after the six.
     assert_eq!(head, Some("App"), "the word over the rows");
     // Mended to the new fact (his A1062f): the row `Display language` stands after the four, in the same group.
-    // MENDED to the new fact (`hide_private`, his screen share): the switch `Hide emails and custom model names` is the last row of that group, after the language.
+    // MENDED to the new fact (`hide_private`, his screen share): the switch `Hide private info` is the last row of that group, after the language.
     // MENDED to the new fact (the Updates page): the rows of the Software Update card went to the page `Updates`, and the one line that points to it is a pointer, no row, so the rows of `GENERAL`
     // are the first rows.
     assert_eq!(titles[..GENERAL.len()], GENERAL, "the rows of General, in the order the page has them: six, and behind More the six that are set once");

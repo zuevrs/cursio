@@ -167,16 +167,28 @@ pub(super) fn is_meant<'a>(typed: &str, titles: impl IntoIterator<Item = &'a str
 
 /// What a search is given of the rows behind `More`, in the order of `keys_more_rows`: the prefix and the three switches of the palette and of the sequences, the presets, and the line
 /// that puts every key back.
-pub(super) fn more_entries() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+pub(super) fn more_entries(config: &Config) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
     let fold = Some(MORE_ID);
-    vec![
+    let mut entries = vec![
         (tr!(PREFIX_TITLE), tr!(PREFIX_OFF).to_string(), PREFIX_WORDS, fold),
         (tr!(HINTS_TITLE), tr!(HINTS_ABOUT).to_string(), HINTS_WORDS, fold),
         (tr!(KEEPS_TITLE), tr!(KEEPS_ABOUT).to_string(), KEEPS_WORDS, fold),
         (tr!(PANES_TITLE), tr!(PANES_ABOUT).to_string(), PANES_WORDS, fold),
-        (tr!(PRESET_TITLE), String::new(), PRESET_WORDS, fold),
-        (tr!(RESTORE_TITLE), tr!("Every command has the keys Cursio gives it").to_string(), "keyboard shortcuts reset defaults restore undo all keys", fold),
-    ]
+        (tr!(PRESET_TITLE), key_preset_about(&config.keys).to_string(), PRESET_WORDS, fold),
+    ];
+    // The line that puts every key back is drawn once a key has been changed (`keys_more_rows`), so a search finds it only then.
+    if keys_changed(config) {
+        entries.push((tr!(RESTORE_TITLE), tr!("Every command has the keys Cursio gives it").to_string(), "keyboard shortcuts reset defaults restore undo all keys", fold));
+    }
+    entries
+}
+
+/// Whether any command has other keys than Cursio gives it, so that `Restore all defaults` has something to put back. An entry that types a key or turns a key mode on or off is no command's key
+/// and Restore leaves it, so it is not something to restore.
+fn keys_changed(config: &Config) -> bool {
+    table::all().iter().any(|row| edit::is_changed(row, &config.keys))
+        || config.keys.rows.keys().any(|id| !id.starts_with(crate::keymap::send::PREFIX) && !id.starts_with(crate::config_edit::KEY_MODE_PREFIX))
+        || config.keys.prefix.is_some()
 }
 
 /// The folds of the page that hold something that was set, which are open when the page is: the panel's own rows while its switch is on, and `More` while a prefix is set, a switch of it is
@@ -307,11 +319,12 @@ pub(super) struct KeysPage {
 }
 
 impl SettingsView {
-    /// A command's row: its name, its keys as caps, and what can be done to them.
+    /// A command's row: its name, its keys as caps, and what can be done to them. It is the calm row of every other page (one line, 36 high, a rule between two), so that the groups of
+    /// commands read as the card `Anywhere` does.
     fn key_row(&self, row: &'static Row, cx: &mut Context<Self>) -> Item {
         let detail = self.key_detail(row);
         let item = self.row_told(row.title(), detail, KEY_WORDS, self.key_control(row, cx));
-        match self.key_pointed(row.id, item, cx) {
+        match calm::calmed(self.key_pointed(row.id, item, cx)) {
             // A command that the table writes no row for is on the page for a person who goes to it, but no search lists it: a hundred and thirty rows more would be a hundred and thirty
             // more answers to every word, and the palette's `Change keybinding...` comes to the row by its id.
             #[cfg(test)]
@@ -575,25 +588,23 @@ impl SettingsView {
 
     /// The rows behind `More`, which a person seldom wants: the prefix and the switches of the key sequences and of the palette, the presets, and the line that puts every key back.
     pub(super) fn keys_more_rows(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut rows = vec![self.key_prefix_row(cx), self.key_hints_row(cx), self.key_keeps_row(cx), self.key_panes_row(cx), self.key_preset_item(cx)];
-        // An entry that types a key or turns a key mode on or off is no command's key and Restore leaves it, so it is not something to restore.
-        let changed = table::all().iter().any(|row| edit::is_changed(row, &self.config.keys))
-            || self.config.keys.rows.keys().any(|id| !id.starts_with(crate::keymap::send::PREFIX) && !id.starts_with(crate::config_edit::KEY_MODE_PREFIX))
-            || self.config.keys.prefix.is_some();
-        let asked = self.keys_page.restore_asked;
-        rows.push(self.row(
-            tr!(RESTORE_TITLE),
-            tr!("Every command has the keys Cursio gives it"),
-            "keyboard shortcuts reset defaults restore undo all keys",
-            div().when(changed, |holder| {
+        let mut rows = vec![self.key_prefix_row(cx), self.key_hints_row(cx), self.key_keeps_row(cx), self.key_panes_row(cx)];
+        rows.extend(self.key_preset_items(cx));
+        // A line whose button would stand in no place is no row: it is drawn once a key has been changed.
+        if keys_changed(&self.config) {
+            let asked = self.keys_page.restore_asked;
+            rows.push(self.row(
+                tr!(RESTORE_TITLE),
+                tr!("Every command has the keys Cursio gives it"),
+                "keyboard shortcuts reset defaults restore undo all keys",
                 // It puts every command's keys back and asks first: the first press says so in the button, and the second does it.
-                holder.child(named(
+                named(
                     controls::destructive_button("key-restore-all", if asked { tr!("Sure? Restore") } else { tr!("Restore") }, asked, self.theme)
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.keys_restore_all(cx))),
                     || "key-restore-all".to_string(),
-                ))
-            }),
-        ));
+                ),
+            ));
+        }
         calm::calmed_all(rows)
     }
 
@@ -975,41 +986,30 @@ const PRESET_WORDS: &str = "keyboard shortcuts preset presets ghostty kitty tmux
 /// How many lines of what changes are drawn before the rest is counted.
 const PRESET_LINES: usize = 12;
 
-impl SettingsView {
-    /// The presets: the keys of another terminal, looked at before they are applied. They stand before the groups of commands, under the card of
-    /// the keys that work from anywhere and over `In the window` (`shortcut_items`), because they choose all the keys of the groups at once.
-    pub(super) fn key_preset_item(&self, cx: &mut Context<Self>) -> Item {
-        Item::Block { label: tr!(PRESET_TITLE), #[cfg(test)] words: PRESET_WORDS, body: self.key_preset_block(cx).into_any_element() }
-    }
-
-    /// What is said over the choices: whose keys these are now.
-    fn key_preset_about(&self) -> &'static str {
-        match presets::current(&self.config.keys) {
-            Some(now) if now.id == "cursio" => {
-                tr!("Start from another terminal's keys. Changes are shown first.")
-            }
-            Some(_) => tr!("Another preset adds its keys to these."),
-            None => tr!("A preset adds its keys to yours and takes none away."),
+/// What is said of the choices of presets: whose keys these are now. The row says it under its name and the search reads the same line.
+fn key_preset_about(keys: &crate::config::KeysConfig) -> &'static str {
+    match presets::current(keys) {
+        Some(now) if now.id == "cursio" => {
+            tr!("Start from another terminal's keys. Changes are shown first.")
         }
+        Some(_) => tr!("Another preset adds its keys to these."),
+        None => tr!("A preset adds its keys to yours and takes none away."),
     }
+}
 
-    /// The row of presets and, under it, what the one that is looked at would change.
-    fn key_preset_block(&self, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
+impl SettingsView {
+    /// The presets: the keys of another terminal, looked at before they are applied. One row, as every setting is, behind `More` over the groups of commands, because a preset chooses all the
+    /// keys of the groups at once; what the one that is looked at would change stands under it.
+    pub(super) fn key_preset_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let looked_at = self.keys_page.preview.and_then(presets::by_id);
         let lit = looked_at.or_else(|| presets::current(&self.config.keys));
-        let mut block = div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(self.block_title(tr!(PRESET_TITLE), self.key_preset_about()))
-            // The track is as wide as its choices, not as the card (a block is a column, which stretches what it holds).
-            .child(self.key_preset_bar(lit.map(|preset| preset.id), cx).self_start());
+        let bar = self.key_preset_bar(lit.map(|preset| preset.id), cx);
+        let about = Some((SharedString::from(key_preset_about(&self.config.keys)), self.theme.text_dim));
+        let mut items = calm::calmed_all(vec![self.row_told(tr!(PRESET_TITLE), about, PRESET_WORDS, bar)]);
         if let Some(preset) = looked_at {
-            block = block.child(self.key_preset_preview(preset, cx));
+            items.push(Item::Block { label: "", #[cfg(test)] words: "", body: self.key_preset_preview(preset, cx).into_any_element() });
         }
-        block.text_color(theme.text)
+        items
     }
 
     /// The choices, as the library's row of them: one stop of the Tab key, the arrows choose inside it. A choice only looks; nothing is written

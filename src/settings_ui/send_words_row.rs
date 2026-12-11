@@ -4,48 +4,39 @@
 
 use super::*;
 
-/// What the search of Settings is matched against for the block, beside its title.
+/// The name of the row.
+pub(super) const SEND_WORDS_TITLE: &str = tr_const!("Words that send");
+
+/// What the search of Settings is matched against for the row, beside its title.
 pub(super) const SEND_WORDS_WORDS: &str = "voice submit keywords send words submit say said spoken phrase dictation dictate return enter custom";
 
 impl SettingsView {
-    /// The block: its title, the field with its two buttons, and the line under them.
-    pub(super) fn send_words_block(&self, window: &Window, cx: &mut Context<Self>) -> Div {
+    /// The row: its name, what is understood now as the line under it, and at its right the field with `Use` and `Reset`.
+    pub(super) fn send_words_row(&self, window: &Window, cx: &mut Context<Self>) -> Item {
         let theme = self.theme;
-        let field = self.text_box("voice-send-words-field", &self.send_words, false, window, cx).flex_1();
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(self.block_title(
-                tr!("Words that send"),
-                tr!("Said last, one of these presses Return and is not typed"),
-            ))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(controls::SM))
-                    .child(field)
-                    .child(named(
-                        widgets::button("voice-send-words-use", tr!("Use"), Kind::Secondary, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_send_words(window, cx))),
-                        || "voice-send-words-use".to_string(),
-                    ))
-                    .child(named(
-                        widgets::button("voice-send-words-clear", tr!("Reset"), Kind::Quiet, theme)
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_send_words(window, cx))),
-                        || "voice-send-words-clear".to_string(),
-                    )),
+        let field = self.text_box("voice-send-words-field", &self.send_words, false, window, cx);
+        let acts = vec![
+            named(
+                widgets::button("voice-send-words-use", tr!("Use"), Kind::Secondary, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.use_send_words(window, cx))),
+                || "voice-send-words-use".to_string(),
             )
-            .child(div().px(px(controls::MD)).text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(self.send_words_line())))
+            .into_any_element(),
+            named(
+                widgets::button("voice-send-words-clear", tr!("Reset"), Kind::Quiet, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.clear_send_words(window, cx))),
+                || "voice-send-words-clear".to_string(),
+            )
+            .into_any_element(),
+        ];
+        self.calm_field(tr!(SEND_WORDS_TITLE), Some((self.send_words_line(), theme.text_dim)), SEND_WORDS_WORDS, field, acts)
     }
 
-    /// What is understood now, in one line under the field: none, or the words and what they do.
+    /// What is understood now, in the line under the name: what the words do, or, while there are none, what such a word would do.
     pub(super) fn send_words_line(&self) -> String {
         let words = &self.config.voice.send_words;
         if words.is_empty() {
-            return tr!("None").to_string();
+            return tr!("Said last, one of these presses Return and is not typed").to_string();
         }
         tr_f!("Sends when you end with {words}; the word is not typed", words = crate::dictation::words_line(words))
     }

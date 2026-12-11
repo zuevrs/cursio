@@ -720,7 +720,7 @@ pub enum Command {
     /// own (the new pane's folder, what a zoomed or a floating pane does): the new pane is made where `Split right` makes it and is then taken to the other side of the pane.
     SplitLeft,
     /// Splits the pane that has the keyboard as `Split down` does, and puts the new pane ABOVE it (Rex's `pane.split.up`). Rex gives it Command-Shift-Up, which is the key of a Terminal
-    /// pane's `Select the last output` here, so it has no key of its own unless a person gives it one (`split-up` of `keymap/table.rs`).
+    /// pane's `Select last output` here, so it has no key of its own unless a person gives it one (`split-up` of `keymap/table.rs`).
     SplitUp,
     /// Draws the head of the pane that has the keyboard whole, or puts it back as the setting `pane_head` has it (Rex's `Reveal Pane Header`). It is listed while the heads are not all drawn
     /// whole already. It has no key of its own.
@@ -1457,9 +1457,9 @@ impl Command {
             Command::NextPrompt => tr_const!("Go to the next prompt"),
             Command::ThreadPreviousPrompt => tr_const!("Go to your previous message"),
             Command::ThreadNextPrompt => tr_const!("Go to your next message"),
-            Command::SelectLastOutput => tr_const!("Select the last output"),
-            Command::CopyLastOutput => tr_const!("Copy the last output"),
-            Command::SelectBlockOutput => tr_const!("Select output under the pointer"),
+            Command::SelectLastOutput => tr_const!("Select last output"),
+            Command::CopyLastOutput => tr_const!("Copy last output"),
+            Command::SelectBlockOutput => tr_const!("Select hovered output"),
             Command::FoldLongOutput => tr_const!("Fold or unfold long output"),
             Command::TreeLens => tr_const!("Show output as tree"),
             Command::ListingLens => tr_const!("Show output as table"),
@@ -1591,7 +1591,7 @@ impl Command {
             Command::CheckForUpdates => tr_const!("Check for updates"),
             Command::ToggleListModel => tr_const!("Show model under Threads"),
             Command::ToggleFileIcons => tr_const!("Use color file icons"),
-            Command::ToggleActivity => tr_const!("Tab list: agents only"),
+            Command::ToggleActivity => tr_const!("Show agents only"),
             Command::MinimizeFloatingPane => tr_const!("Minimize floating pane"),
             Command::MinimizeAllFloatingPanes => tr_const!("Minimize all floating panes"),
             Command::NewFloatingPane => tr_const!("New floating pane"),
@@ -1737,7 +1737,7 @@ impl Command {
             Command::ToggleFileIcons => tr!("Use calm file icons"),
             Command::ToggleOnlyOnline => tr!("Show every computer"),
             Command::ToggleTabStatus => tr!("Hide activity in tabs"),
-            Command::ToggleActivity => tr!("Tab list: every tab"),
+            Command::ToggleActivity => tr!("Show every tab"),
             Command::TabsSide => tr!("Put the tab list on the left"),
             Command::TabsStripAt => tr!("Put the tabs at the top"),
             Command::TogglePromptBar => tr!("Disable prompt bar"),
@@ -7106,7 +7106,7 @@ mod tests {
         // share a pane, `keymap::edit::overlap`).
         // Mended again to the new fact where Archive session (b3700) met Copy mode (b3462): both have Shift-Command-E, Copy mode in the Terminal's context and Archive session in the
         // Thread's, so the key is one key for each kind of pane, as the two above are.
-        // Mended again to the new fact in b3588: Copy link to this Thread is the key of the Terminal's Copy the last output, Shift-Command-C, in the Thread's own context, and its
+        // Mended again to the new fact in b3588: Copy link to this Thread is the key of the Terminal's Copy last output, Shift-Command-C, in the Thread's own context, and its
         // row is listed over a Thread only (`workspace/palette.rs`), so the key is again one key for each kind of pane.
         // Mended again to the new fact: Go to recent folder has Command-G, which Find next has: the pane's own key context `Prompt` (a shell that waits for a command and no find bar open) gives it
         // the key where it is there, and Find next keeps it everywhere else, so each of the two rows says the key it has where it is listed.

@@ -64,7 +64,8 @@ pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
 /// (`Config::default()`): what it is, how many today, and why it stays. THE TABLE ONLY SHRINKS.
 pub(crate) const KINDS_AT_REST: &[(&str, usize, &str)] = &[
     (TRACK_OF_FOUR, 0, "a track of four words or more is a select (`choices` makes it one): there were eight rows of 255 to 376 points"),
-    (CHIP_ROWS, 1, "the two cards of the interface style, which go onto a second line where the room ends (Light and Dark are a select each since build170 p1)"),
+    // Mended to the new fact: the two cards of the interface style are a tall row now (the name stands in the middle of its pictures, as it does for the theme and the tabs), so no row lays out chips of its own.
+    (CHIP_ROWS, 0, "the two cards of the interface style are a tall row like the pictures of the theme and of the tabs, and a row of chips is not made any more"),
 ];
 
 /// The names of the kinds in `KINDS_AT_REST`, which the measure in `window_tests/kit_rules.rs` counts by.

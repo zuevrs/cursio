@@ -29,26 +29,16 @@ pub(super) fn kind_words(scheme: &str) -> String {
 }
 
 impl SettingsView {
-    /// The block: its title, and under it the card of the kinds or the card that says there is none. It reads the list as it is each time it
+    /// The card of the kinds, or the card that says there is none (the page puts its title over it, as it does over every other part of a fold). It reads the list as it is each time it
     /// is drawn, so a kind that a pane's card just added is there.
-    pub(super) fn trusted_links_block(&self, cx: &mut Context<Self>) -> Div {
-        let theme = self.theme;
+    pub(super) fn trusted_links_block(&self, cx: &mut Context<Self>) -> AnyElement {
         let schemes = apps::trusted();
         let list = if schemes.is_empty() {
-            self.list_card(vec![div().child(
-                controls::state_block(controls::Phase::Empty, controls::Room::Panel, tr!(NO_TRUSTED_LINKS), &theme)
-                    .named("state-trusted-links-empty"),
-            )])
+            self.empty_line(tr!(NO_TRUSTED_LINKS), "state-trusted-links-empty")
         } else {
             self.list_card(self.trusted_link_rows(&schemes, cx))
         };
-        div()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::SM))
-            .child(self.block_title(tr!("Trusted links"), tr!("Kinds of link that open another program without asking")))
-            .child(named(list, || "trusted-links".to_string()))
+        named(list, || "trusted-links".to_string()).into_any_element()
     }
 
     /// A row for each kind: how its links begin, and a Remove at the end of the line.

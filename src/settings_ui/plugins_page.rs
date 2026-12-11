@@ -399,10 +399,10 @@ impl SettingsView {
             items.push(Item::Trouble(SharedString::from(tr!(plugin_words::OLDER_SERVER))));
             return items;
         }
-        // The head has said what a plugin is; what is left of the lead (where the plugins of the agents are) is one line under it.
-        let rest = self.plugins_lead_line();
-        if !rest.is_empty() {
-            items.push(Item::About(rest));
+        // The head has said what a plugin is. Where it does not (a window too low for it) the body says it, and where the plugins of the agents are is a row of the card that adds one.
+        let agents = page_leads::after_lead(Page::Plugins, tr!(LEAD));
+        if let Some(first) = self.plugins_lead_line().strip_suffix(agents).map(str::trim_end).filter(|first| !first.is_empty()) {
+            items.push(Item::About(first));
         }
         if let Some(asking) = self.plugins.asking.clone()
             && let Some(plugin) = self.plugins.list.iter().find(|plugin| plugin.id == asking).cloned()
@@ -434,13 +434,7 @@ impl SettingsView {
         } else {
             items.push(self.plugins_installed(window, cx));
         }
-        items.push(self.plugins_new_row(cx));
-        items.push(Item::Block {
-            label: tr!("Get plugins"),
-            #[cfg(test)]
-            words: "plugins get install url github repository folder catalog catalogue",
-            body: self.plugins_get_block(window, cx).into_any_element(),
-        });
+        items.extend(self.plugins_add_items(window, cx));
         items.extend(self.plugins_catalogue(cx));
         let more = self.plugins_more_rows(cx);
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));

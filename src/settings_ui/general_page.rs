@@ -40,7 +40,7 @@ pub(super) const APP_ICON_ART_ABOUT: &str = tr_const!("Shown in the Dock while C
 pub(super) const APP_ICON_ART_ABOUT_ON_FILE: &str = tr_const!("Shown in the Dock, Finder and Launchpad. Automatic follows the Mac's look");
 /// What finds the row `App icon artwork`, beside its title.
 pub(super) const APP_ICON_ART_WORDS: &str =
-    "app icon artwork art picture logo image dock light dark appearance look automatic follow mac theme colourway colorway colour color ember moss slate orange red green grey gray blue creature mascot";
+    "app icon artwork art picture logo image dock finder launchpad light dark appearance look automatic follow mac theme colourway colorway colour color ember moss slate orange red green grey gray blue creature mascot";
 
 // Whether the choice of artwork stays on the app's own file. The Dock and the file of an app are the Mac's, and a page of Windows has no row for the artwork (`mac_only`), so there the line is never asked.
 #[cfg(target_os = "macos")]
@@ -156,7 +156,7 @@ impl SettingsView {
     }
 }
 
-/// What the row `Hide emails and custom model names` says under its title: what stands where they were.
+/// What the row `Hide private info` says under its title: what stands where emails and custom model names were.
 pub(super) const HIDE_PRIVATE_ABOUT: &str = tr_const!("Masks emails and custom model names while you share the screen");
 
 /// The words that find the row besides its title.

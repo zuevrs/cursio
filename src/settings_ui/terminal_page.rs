@@ -866,7 +866,7 @@ impl SettingsView {
             // The two interface styles, a picture of each (build119): a tall row that stands AFTER every row that a script clicks without scrolling
             // in a window 700 high (`what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it`), as the row `Compact layout` does.
             Item::Heading(tr!("Window style")),
-            self.row_chips(tr!("Interface style"), "", INTERFACE_STYLE_WORDS, interface_style),
+            self.row_tall(tr!("Interface style"), "", INTERFACE_STYLE_WORDS, interface_style),
             // How much of the desktop shows through the Glass (`glass_amount`): under the two cards that say what the Glass is, before the rows that open lists (a row above the cards would push
             // them down a page that the scripts of the suite read).
             self.row(tr!("Glass amount"), glass_amount_about(), GLASS_AMOUNT_WORDS, glass_amount),
@@ -1225,11 +1225,12 @@ impl SettingsView {
             // What a program's link may do on this Mac stands with what a program may copy to it: a card of its own over one row is not a card
             // (`terminal_calm.rs`), so the row is the last of this one and the kinds that were said Always for (`trusted_links.rs`) follow it.
             self.row(tr!("App links"), super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
+            Item::Heading(tr!("Trusted links")),
             Item::Block {
                 label: tr!("Trusted links"),
                 #[cfg(test)]
                 words: super::trusted_links::TRUSTED_LINKS_WORDS,
-                body: self.trusted_links_block(cx).into_any_element(),
+                body: self.trusted_links_block(cx),
             },
             Item::Heading(tr!("Keyboard")),
             self.row(tr!(crate::os_words::system_words(tr_const!("Option as Meta"))), tr!(OPTION_KEY.0), OPTION_KEY.1, meta),
@@ -1365,14 +1366,8 @@ impl SettingsView {
                 words: "history file histfile path commands where zsh bash fish",
                 body: self.history_file_block(window, cx).into_any_element(),
             },
-            // What a new Terminal pane runs: the block is at the foot, under its own heading, so that nothing above it moves (`terminal_command_row.rs`). The page takes it up to its first card.
-            Item::Heading(tr!("New Terminal pane")),
-            Item::Block {
-                label: tr!("Terminal command"),
-                #[cfg(test)]
-                words: super::terminal_command_row::TERMINAL_COMMAND_WORDS,
-                body: self.terminal_command_block(window, cx).into_any_element(),
-            },
+            // What a new Terminal pane runs: a row like the others, at the foot so that nothing above it moves (`terminal_command_row.rs`). The page takes it up to its first card.
+            self.terminal_command_row(window, cx),
         ])
         .collect();
         // The six things a person comes to this page for stand first; the rest of the page is behind folds that have a name and a count each, holding the groups it had (`terminal_folds`). A row that hangs

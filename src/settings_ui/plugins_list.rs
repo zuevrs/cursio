@@ -391,14 +391,14 @@ impl SettingsView {
         ]
     }
 
-    /// The row that asks an agent to write a plugin.
+    /// The row that asks an agent to write a plugin: the second way to add one, under the field that takes a link.
     pub(super) fn plugins_new_row(&self, cx: &mut Context<Self>) -> Item {
         let new = named(
             widgets::button("plugins-new", tr!("Create"), Kind::Secondary, self.theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_do(PluginDo::New, cx))),
             || "plugins-new".to_string(),
         );
-        self.calm_row(calm::Row::new(tr!("New plugin")).hint(tr!("An agent writes it for you")).words(NEW_WORDS), new)
+        self.calm_row(calm::Row::new(tr!("Write one")).hint(tr!("An agent writes it for you")).words(NEW_WORDS), new)
     }
 }
 
