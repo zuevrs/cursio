@@ -771,6 +771,11 @@ mod tests {
     fn a_skill_of_one_file_says_one_file_and_one_of_two_says_two() {
         let (home, folders, library) = fixture("one_file");
         assert_eq!(run(&library, &folders, "add skill pdf --text Steps --description 'Make a PDF'").0, 0);
+        // Mended to the fact that stood before this test (`library::tests::a_skill_is_written_here_or_taken_from_a_folder_and_marked_as_cursios`): a skill that Cursio writes is two files, its
+        // `SKILL.md` and the marker that says it is Cursio's, and the count takes in both. The skill of one file here is one without the marker, as a folder that a person put in by hand has it.
+        let (_, out, _) = run(&library, &folders, "show skill pdf");
+        assert!(out.contains("2 files, "), "{out}");
+        std::fs::remove_file(library.skill_dir("pdf").join(crate::library::MARKER)).unwrap();
         let (code, out, err) = run(&library, &folders, "show skill pdf");
         assert_eq!((code, err.as_str()), (0, ""), "{out}");
         assert!(out.contains("1 file, ") && !out.contains("1 files"), "{out}");

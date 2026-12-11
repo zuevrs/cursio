@@ -10,6 +10,9 @@
 //! start (`initialize` or `session/new`). The window draws a control for a `Yes` and for an `Unknown`, and none for a `No`, greyed or not; an `Unknown` that fails because the
 //! agent has no such method says so in one line and is a `No` for the rest of that run (`Run::learn_no`).
 //!
+//! A note puts the name of a capture, of a test and of the agent's own message between backticks, as the program's other strings do for a file or a command: the lint of the words
+//! (`words_insiders_tests`) reads what is outside them, and the notes are for the person who reads the table, never drawn in the window.
+//!
 //! What the agent says at its start is stronger than the card (`Run`): a program that is newer or older than the capture is not held to it. The card is what the Thread believes
 //! before the agent has spoken, and where it says nothing.
 
@@ -238,22 +241,22 @@ impl Run {
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
         let loads = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         let resumes = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
-        self.hear(Which::Resume, loads || resumes, "the agent says so in initialize", "the agent says so in initialize: neither loadSession nor resume");
+        self.hear(Which::Resume, loads || resumes, "the agent says so in `initialize`", "the agent says so in `initialize`: neither loadSession nor resume");
         let image = can.get("promptCapabilities").and_then(|prompts| prompts.get("image")).and_then(Value::as_bool).unwrap_or(false);
-        self.hear(Which::Images, image, "the agent says so in initialize", "the agent says so in initialize: promptCapabilities.image is not true");
+        self.hear(Which::Images, image, "the agent says so in `initialize`", "the agent says so in `initialize`: promptCapabilities.image is not true");
     }
 
     /// What the agent listed when its session began: a model, a level of effort, a mode that plans. Only a `Yes` is told by what is listed; what is not there yet is nothing said.
     pub fn at_settings(&mut self, settings: &[Setting]) {
         let plans = |setting: &Setting| is_mode(setting) && setting.choices.iter().any(|choice| is_plan_word(&choice.value) || is_plan_word(&choice.name));
         if settings.iter().any(is_model) {
-            self.hear(Which::Model, true, "the agent says so in session/new", "");
+            self.hear(Which::Model, true, "the agent says so in `session/new`", "");
         }
         if settings.iter().any(is_effort) {
-            self.hear(Which::Effort, true, "the agent says so in session/new", "");
+            self.hear(Which::Effort, true, "the agent says so in `session/new`", "");
         }
         if settings.iter().any(plans) {
-            self.hear(Which::PlanEnter, true, "the agent says so in session/new", "");
+            self.hear(Which::PlanEnter, true, "the agent says so in `session/new`", "");
         }
     }
 
@@ -302,229 +305,229 @@ impl Run {
 use Cap::{No, Yes};
 
 const CLAUDE: Row = &[
-    (Which::PlanEnter, Yes("proved: capture src/acp/tests/wires/claude-0.99.0-handshake.jsonl (mode plan); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::PlanCard, Yes("proved: test acp::tests::plan_body::a_plan_that_claude_asks_to_approve_reaches_the_window_whole_as_written")),
-    (Which::PlanApprove, Yes("proved: test chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own")),
-    (Which::PlanReject, Yes("proved: test chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own")),
-    (Which::PlanEdit, Yes("proved: test chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/acp/tests/wires/claude-0.99.0-handshake.jsonl (loadSession and resume)")),
-    (Which::Model, Yes("proved: capture src/acp/tests/wires/claude-0.99.0-handshake.jsonl (option model); test acp::tests::real_options")),
-    (Which::Effort, Yes("proved: capture src/acp/tests/wires/claude-0.99.0-handshake.jsonl (option effort); capture src/acp/tests/captures/claude-background-command.jsonl (the option effort, and the levels of four of its five models); test acp::tests::real_effort_levels::a_real_claude_code_says_the_levels_of_effort_of_four_of_its_five_models_and_lists_an_option_of_effort_too; test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::AllowOnce, Yes("proved: test acp::tests::ask_cells::a_permission_is_answered_with_the_id_of_an_option_that_the_agent_listed_whichever_way_it_is_dismissed")),
-    (Which::AllowAlways, Yes("proved: test acp::tests::ask_cells::a_permission_is_answered_with_the_id_of_an_option_that_the_agent_listed_whichever_way_it_is_dismissed")),
-    (Which::Deny, Yes("proved: test acp::tests::ask_cells::a_permission_is_answered_with_the_id_of_an_option_that_the_agent_listed_whichever_way_it_is_dismissed")),
-    (Which::Questions, Yes("proved: test acp::tests::ask_cells::claude_code_asks_one_question_and_the_card_has_all_of_it_and_not_only_its_label")),
-    (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
-    (Which::Helpers, Yes("proved: test acp::tests::claude_helpers_visible")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/acp/tests/wires/claude-0.99.0-handshake.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/acp/tests/wires/claude-0.99.0-handshake.jsonl (44 commands in available_commands_update); test acp::tests::recorded_handshakes::the_thread_shows_what_a_real_claude_agent_says_of_its_modes_models_effort_and_ultracode")),
+    (Which::PlanEnter, Yes("proved: capture `src/acp/tests/wires/claude-0.99.0-handshake.jsonl` (mode plan); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::PlanCard, Yes("proved: test `acp::tests::plan_body::a_plan_that_claude_asks_to_approve_reaches_the_window_whole_as_written`")),
+    (Which::PlanApprove, Yes("proved: test `chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own`")),
+    (Which::PlanReject, Yes("proved: test `chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own`")),
+    (Which::PlanEdit, Yes("proved: test `chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it`")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/acp/tests/wires/claude-0.99.0-handshake.jsonl` (loadSession and resume)")),
+    (Which::Model, Yes("proved: capture `src/acp/tests/wires/claude-0.99.0-handshake.jsonl` (option model); test `acp::tests::real_options`")),
+    (Which::Effort, Yes("proved: capture `src/acp/tests/wires/claude-0.99.0-handshake.jsonl` (option effort); capture `src/acp/tests/captures/claude-background-command.jsonl` (the option effort, and the levels of four of its five models); test `acp::tests::real_effort_levels::a_real_claude_code_says_the_levels_of_effort_of_four_of_its_five_models_and_lists_an_option_of_effort_too`; test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::AllowOnce, Yes("proved: test `acp::tests::ask_cells::a_permission_is_answered_with_the_id_of_an_option_that_the_agent_listed_whichever_way_it_is_dismissed`")),
+    (Which::AllowAlways, Yes("proved: test `acp::tests::ask_cells::a_permission_is_answered_with_the_id_of_an_option_that_the_agent_listed_whichever_way_it_is_dismissed`")),
+    (Which::Deny, Yes("proved: test `acp::tests::ask_cells::a_permission_is_answered_with_the_id_of_an_option_that_the_agent_listed_whichever_way_it_is_dismissed`")),
+    (Which::Questions, Yes("proved: test `acp::tests::ask_cells::claude_code_asks_one_question_and_the_card_has_all_of_it_and_not_only_its_label`")),
+    (Which::Cancel, Yes("proved: test `acp::tests::stop_cancel_first`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::claude_helpers_visible`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/acp/tests/wires/claude-0.99.0-handshake.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/acp/tests/wires/claude-0.99.0-handshake.jsonl` (44 commands in available_commands_update); test `acp::tests::recorded_handshakes::the_thread_shows_what_a_real_claude_agent_says_of_its_modes_models_effort_and_ultracode`")),
 ];
 
 const CODEX: Row = &[
-    (Which::PlanEnter, Yes("proved: capture src/acp/tests/wires/codex-2.3.0-handshake.jsonl (option collaboration_mode, value plan); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::PlanCard, Yes("proved: test acp::tests::plan_body::the_plan_that_codex_asks_to_implement_is_read_from_its_raw_input_and_the_card_has_it_once")),
-    (Which::PlanApprove, Yes("proved: test chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own")),
-    (Which::PlanReject, Yes("proved: test chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own")),
-    (Which::PlanEdit, Yes("proved: test chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/acp/tests/wires/codex-2.3.0-handshake.jsonl (loadSession and resume)")),
-    (Which::Model, Yes("proved: capture src/acp/tests/wires/codex-2.3.0-handshake.jsonl (option model); test acp::tests::real_options::codexs_fast_mode_and_collaboration_mode_are_learned_whole_and_each_is_changed_in_its_own_shape")),
-    (Which::Effort, Yes("proved: capture src/acp/tests/wires/codex-2.3.0-handshake.jsonl (option reasoning_effort); capture src/acp/tests/captures/codex-2.13.0-command-stopped.jsonl (the newer Codex lists no option of effort and says the levels in the _meta of eleven of its twelve models); test acp::tests::real_effort_levels::a_real_codex_says_the_levels_of_effort_of_eleven_of_its_twelve_models_and_lists_no_option_of_effort; test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Questions, Yes("proved: test acp::tests::ask_cells::codex_asks_in_its_plan_mode_and_the_card_has_each_question_its_rows_and_a_line_of_its_own")),
-    (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
-    (Which::Helpers, Yes("proved: test acp::tests::codex_helper_card")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/acp/tests/wires/codex-2.3.0-handshake.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/acp/tests/captures/codex-2.13.0-command-stopped.jsonl (18 commands in available_commands_update); test acp::tests::options::the_commands_of_the_agent_are_told_to_a_window_once_and_again_to_one_that_comes_later")),
+    (Which::PlanEnter, Yes("proved: capture `src/acp/tests/wires/codex-2.3.0-handshake.jsonl` (option collaboration_mode, value plan); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::PlanCard, Yes("proved: test `acp::tests::plan_body::the_plan_that_codex_asks_to_implement_is_read_from_its_raw_input_and_the_card_has_it_once`")),
+    (Which::PlanApprove, Yes("proved: test `chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own`")),
+    (Which::PlanReject, Yes("proved: test `chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own`")),
+    (Which::PlanEdit, Yes("proved: test `chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it`")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/acp/tests/wires/codex-2.3.0-handshake.jsonl` (loadSession and resume)")),
+    (Which::Model, Yes("proved: capture `src/acp/tests/wires/codex-2.3.0-handshake.jsonl` (option model); test `acp::tests::real_options::codexs_fast_mode_and_collaboration_mode_are_learned_whole_and_each_is_changed_in_its_own_shape`")),
+    (Which::Effort, Yes("proved: capture `src/acp/tests/wires/codex-2.3.0-handshake.jsonl` (option reasoning_effort); capture `src/acp/tests/captures/codex-2.13.0-command-stopped.jsonl` (the newer Codex lists no option of effort and says the levels in the _meta of eleven of its twelve models); test `acp::tests::real_effort_levels::a_real_codex_says_the_levels_of_effort_of_eleven_of_its_twelve_models_and_lists_no_option_of_effort`; test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Questions, Yes("proved: test `acp::tests::ask_cells::codex_asks_in_its_plan_mode_and_the_card_has_each_question_its_rows_and_a_line_of_its_own`")),
+    (Which::Cancel, Yes("proved: test `acp::tests::stop_cancel_first`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::codex_helper_card`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/acp/tests/wires/codex-2.3.0-handshake.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/acp/tests/captures/codex-2.13.0-command-stopped.jsonl` (18 commands in available_commands_update); test `acp::tests::options::the_commands_of_the_agent_are_told_to_a_window_once_and_again_to_one_that_comes_later`")),
 ];
 
 const OMP: Row = &[
-    (Which::PlanEnter, No("the agent says so: over rpc, its default, omp offers no mode (test chat_ui::window_tests::omp_plan_held); over omp acp it lists plan (capture src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl)")),
-    (Which::PlanCard, No("the agent says so: no plan mode over rpc (test chat_ui::window_tests::omp_plan_held)")),
-    (Which::PlanApprove, No("the agent says so: no plan mode over rpc (test chat_ui::window_tests::omp_plan_held)")),
-    (Which::PlanReject, No("the agent says so: no plan mode over rpc (test chat_ui::window_tests::omp_plan_held)")),
-    (Which::PlanEdit, No("the agent says so: no plan mode over rpc (test chat_ui::window_tests::omp_plan_held)")),
-    (Which::Resume, Yes("proved: test acp::tests::omp_resume_id; capture src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl (loadSession and resume)")),
-    (Which::Model, Yes("proved: test acp::tests::omp_chip_once; capture src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl (option model)")),
-    (Which::Effort, Yes("proved: capture src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl (option thinking); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Questions, Yes("proved: test acp::tests::ask_cells::omp_asks_in_its_rpc_ui_mode_and_the_card_has_the_questions_and_omp_is_answered_in_its_own_frame")),
-    (Which::Helpers, Yes("proved: test acp::tests::omp_helper_card")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl (promptCapabilities.image, over omp acp)")),
-    (Which::Commands, Yes("proved: test acp::tests::omp_chip_once (the commands of a Thread's start)")),
+    (Which::PlanEnter, No("the agent says so: over rpc, its default, omp offers no mode (test `chat_ui::window_tests::omp_plan_held`); over omp acp it lists plan (capture `src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl`)")),
+    (Which::PlanCard, No("the agent says so: no plan mode over rpc (test `chat_ui::window_tests::omp_plan_held`)")),
+    (Which::PlanApprove, No("the agent says so: no plan mode over rpc (test `chat_ui::window_tests::omp_plan_held`)")),
+    (Which::PlanReject, No("the agent says so: no plan mode over rpc (test `chat_ui::window_tests::omp_plan_held`)")),
+    (Which::PlanEdit, No("the agent says so: no plan mode over rpc (test `chat_ui::window_tests::omp_plan_held`)")),
+    (Which::Resume, Yes("proved: test `acp::tests::omp_resume_id`; capture `src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl` (loadSession and resume)")),
+    (Which::Model, Yes("proved: test `acp::tests::omp_chip_once`; capture `src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl` (option model)")),
+    (Which::Effort, Yes("proved: capture `src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl` (option thinking); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Questions, Yes("proved: test `acp::tests::ask_cells::omp_asks_in_its_rpc_ui_mode_and_the_card_has_the_questions_and_omp_is_answered_in_its_own_frame`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::omp_helper_card`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl` (promptCapabilities.image, over omp acp)")),
+    (Which::Commands, Yes("proved: test `acp::tests::omp_chip_once` (the commands of a Thread's start)")),
 ];
 
 const PI: Row = &[
-    (Which::PlanEnter, No("the agent says so: session/new lists no plan mode (capture src/vendors/traces/pi/pi_first.jsonl)")),
-    (Which::PlanCard, No("the agent says so: no plan mode (capture src/vendors/traces/pi/pi_first.jsonl)")),
-    (Which::PlanApprove, No("the agent says so: no plan mode (capture src/vendors/traces/pi/pi_first.jsonl)")),
-    (Which::PlanReject, No("the agent says so: no plan mode (capture src/vendors/traces/pi/pi_first.jsonl)")),
-    (Which::PlanEdit, No("the agent says so: no plan mode (capture src/vendors/traces/pi/pi_first.jsonl)")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/acp/tests/wires/pi-0.0.34-handshake-unsigned.jsonl (loadSession; no Thread of pi was seen to come back with its history)")),
-    (Which::Model, Yes("proved: capture src/vendors/traces/pi/pi_first.jsonl (option model); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Effort, Yes("proved: capture src/vendors/traces/pi/pi_first.jsonl (option thought_level); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
+    (Which::PlanEnter, No("the agent says so: session/new lists no plan mode (capture `src/vendors/traces/pi/pi_first.jsonl`)")),
+    (Which::PlanCard, No("the agent says so: no plan mode (capture `src/vendors/traces/pi/pi_first.jsonl`)")),
+    (Which::PlanApprove, No("the agent says so: no plan mode (capture `src/vendors/traces/pi/pi_first.jsonl`)")),
+    (Which::PlanReject, No("the agent says so: no plan mode (capture `src/vendors/traces/pi/pi_first.jsonl`)")),
+    (Which::PlanEdit, No("the agent says so: no plan mode (capture `src/vendors/traces/pi/pi_first.jsonl`)")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/acp/tests/wires/pi-0.0.34-handshake-unsigned.jsonl` (loadSession; no Thread of pi was seen to come back with its history)")),
+    (Which::Model, Yes("proved: capture `src/vendors/traces/pi/pi_first.jsonl` (option model); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Effort, Yes("proved: capture `src/vendors/traces/pi/pi_first.jsonl` (option thought_level); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
     (Which::AllowOnce, No("the agent says so: it has no approval step and runs a tool call without asking (as src/vendors/pi.rs quotes it)")),
     (Which::AllowAlways, No("the agent says so: it has no approval step and runs a tool call without asking (as src/vendors/pi.rs quotes it)")),
     (Which::Deny, No("the agent says so: it has no approval step and runs a tool call without asking (as src/vendors/pi.rs quotes it)")),
-    (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
+    (Which::Cancel, Yes("proved: test `acp::tests::stop_cancel_first`")),
     (Which::Helpers, No("the agent says so: its own readme says it has no subagents, on purpose (as src/vendors/pi.rs quotes it)")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/acp/tests/wires/pi-0.0.34-handshake-unsigned.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/vendors/traces/pi/pi_first.jsonl (9 commands in available_commands_update); test acp::trace_cells_tests::cells_replay_expected_events")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/acp/tests/wires/pi-0.0.34-handshake-unsigned.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/vendors/traces/pi/pi_first.jsonl` (9 commands in available_commands_update); test `acp::trace_cells_tests::cells_replay_expected_events`")),
 ];
 
 const CURSOR: Row = &[
-    (Which::PlanEnter, Yes("proved: capture src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl (option mode, value plan); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::PlanCard, Yes("proved: test acp::tests::dialects::cursors_plan_is_shown_and_accepted_or_not")),
-    (Which::PlanApprove, Yes("proved: test acp::tests::dialects::cursors_plan_is_shown_and_accepted_or_not")),
-    (Which::PlanReject, Yes("proved: test acp::tests::dialects::cursors_plan_is_shown_and_accepted_or_not")),
-    (Which::PlanEdit, Yes("proved: test acp::tests::ask_cells::a_plan_is_answered_in_the_words_of_its_agent_and_a_dismissed_one_is_answered_cancelled")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl (loadSession)")),
-    (Which::Model, Yes("proved: capture src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl (option model); test acp::tests::cursor_pairs; test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::AllowOnce, Yes("proved: test acp::tests::ask_cells::cursor_agent_is_answered_with_the_ids_it_listed_and_the_words_of_the_person_as_free_text")),
-    (Which::AllowAlways, Yes("proved: test acp::tests::ask_cells::cursor_agent_is_answered_with_the_ids_it_listed_and_the_words_of_the_person_as_free_text")),
-    (Which::Deny, Yes("proved: test acp::tests::ask_cells::cursor_agent_is_answered_with_the_ids_it_listed_and_the_words_of_the_person_as_free_text")),
-    (Which::Questions, Yes("proved: test acp::tests::dialects::cursors_questions_are_asked_one_after_the_other_and_answered_together")),
-    (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
-    (Which::Helpers, Yes("proved: test acp::tests::cursor_helper_blocks")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl (19 commands in available_commands_update); test acp::tests::options::the_commands_of_the_agent_are_told_to_a_window_once_and_again_to_one_that_comes_later")),
+    (Which::PlanEnter, Yes("proved: capture `src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl` (option mode, value plan); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::PlanCard, Yes("proved: test `acp::tests::dialects::cursors_plan_is_shown_and_accepted_or_not`")),
+    (Which::PlanApprove, Yes("proved: test `acp::tests::dialects::cursors_plan_is_shown_and_accepted_or_not`")),
+    (Which::PlanReject, Yes("proved: test `acp::tests::dialects::cursors_plan_is_shown_and_accepted_or_not`")),
+    (Which::PlanEdit, Yes("proved: test `acp::tests::ask_cells::a_plan_is_answered_in_the_words_of_its_agent_and_a_dismissed_one_is_answered_cancelled`")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl` (loadSession)")),
+    (Which::Model, Yes("proved: capture `src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl` (option model); test `acp::tests::cursor_pairs`; test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::AllowOnce, Yes("proved: test `acp::tests::ask_cells::cursor_agent_is_answered_with_the_ids_it_listed_and_the_words_of_the_person_as_free_text`")),
+    (Which::AllowAlways, Yes("proved: test `acp::tests::ask_cells::cursor_agent_is_answered_with_the_ids_it_listed_and_the_words_of_the_person_as_free_text`")),
+    (Which::Deny, Yes("proved: test `acp::tests::ask_cells::cursor_agent_is_answered_with_the_ids_it_listed_and_the_words_of_the_person_as_free_text`")),
+    (Which::Questions, Yes("proved: test `acp::tests::dialects::cursors_questions_are_asked_one_after_the_other_and_answered_together`")),
+    (Which::Cancel, Yes("proved: test `acp::tests::stop_cancel_first`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::cursor_helper_blocks`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl` (19 commands in available_commands_update); test `acp::tests::options::the_commands_of_the_agent_are_told_to_a_window_once_and_again_to_one_that_comes_later`")),
 ];
 
 const OPENCODE: Row = &[
-    (Which::PlanEnter, Yes("proved: capture src/vendors/traces/opencode/opencode_helpers.jsonl (option mode, value plan); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Resume, Yes("proved: capture src/vendors/traces/opencode/opencode_helpers.jsonl (loadSession); test acp::tests::asleep_opencode")),
-    (Which::Model, Yes("proved: capture src/vendors/traces/opencode/opencode_helpers.jsonl (option model); test acp::tests::opencode_model_ids; test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Effort, Yes("proved: capture src/vendors/traces/opencode/opencode_helpers.jsonl (option effort); test acp::tests::session_picks_load; test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::AllowOnce, Yes("proved: test acp::tests::ask_cells (opencode_permission: once, always, reject)")),
-    (Which::AllowAlways, Yes("proved: test acp::tests::ask_cells (opencode_permission: once, always, reject)")),
-    (Which::Deny, Yes("proved: test acp::tests::ask_cells (opencode_permission: once, always, reject)")),
-    (Which::Cancel, Yes("proved: capture src/vendors/traces/opencode/opencode_helper_stop.jsonl; test acp::trace_cells_tests::cells_replay_expected_events")),
-    (Which::Helpers, Yes("proved: test acp::tests::opencode_helpers")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/vendors/traces/opencode/opencode_helpers.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/vendors/traces/opencode/opencode_helpers.jsonl (8 commands in available_commands_update); test acp::trace_cells_tests::cells_replay_expected_events")),
+    (Which::PlanEnter, Yes("proved: capture `src/vendors/traces/opencode/opencode_helpers.jsonl` (option mode, value plan); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Resume, Yes("proved: capture `src/vendors/traces/opencode/opencode_helpers.jsonl` (loadSession); test `acp::tests::asleep_opencode`")),
+    (Which::Model, Yes("proved: capture `src/vendors/traces/opencode/opencode_helpers.jsonl` (option model); test `acp::tests::opencode_model_ids`; test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Effort, Yes("proved: capture `src/vendors/traces/opencode/opencode_helpers.jsonl` (option effort); test `acp::tests::session_picks_load`; test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::AllowOnce, Yes("proved: test `acp::tests::ask_cells` (opencode_permission: once, always, reject)")),
+    (Which::AllowAlways, Yes("proved: test `acp::tests::ask_cells` (opencode_permission: once, always, reject)")),
+    (Which::Deny, Yes("proved: test `acp::tests::ask_cells` (opencode_permission: once, always, reject)")),
+    (Which::Cancel, Yes("proved: capture `src/vendors/traces/opencode/opencode_helper_stop.jsonl`; test `acp::trace_cells_tests::cells_replay_expected_events`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::opencode_helpers`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/vendors/traces/opencode/opencode_helpers.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/vendors/traces/opencode/opencode_helpers.jsonl` (8 commands in available_commands_update); test `acp::trace_cells_tests::cells_replay_expected_events`")),
 ];
 
 const GEMINI: Row = &[
-    (Which::PlanEnter, Yes("proved: capture src/vendors/traces/gemini/gemini_read.jsonl (mode plan, Gemini CLI 0.68.0); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::PlanCard, Yes("proved: test acp::tests::gemini_plan_card::the_approval_to_leave_plan_mode_is_the_plan_that_the_session_wrote_to_the_file_it_names_and_its_title_says_no_path")),
-    (Which::PlanApprove, Yes("proved: test chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own")),
-    (Which::PlanReject, Yes("proved: test chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own")),
-    (Which::PlanEdit, Yes("proved: test chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/vendors/traces/gemini/gemini_resume.jsonl (loadSession)")),
-    (Which::Model, Yes("proved: test acp::tests::gemini_dialect::the_mode_and_the_model_of_gemini_are_asked_for_with_the_older_methods_that_its_page_names")),
-    (Which::Effort, No("the agent says so: session/new lists no thought level (capture src/vendors/traces/gemini/gemini_read.jsonl)")),
-    (Which::AllowOnce, Yes("proved: capture src/acp/tests/real_asks/gemini-0.72.1-shell.json (allow_once); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
-    (Which::AllowAlways, Yes("proved: capture src/acp/tests/real_asks/gemini-0.72.1-shell.json (allow_always); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
-    (Which::Deny, Yes("proved: capture src/acp/tests/real_asks/gemini-0.72.1-shell.json (reject_once); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
-    (Which::Questions, Yes("proved: test acp::tests::gemini_question_tool")),
-    (Which::Cancel, Yes("proved: capture src/vendors/traces/gemini/gemini_question_stop.jsonl; test acp::trace_cells_tests::cells_replay_expected_events")),
-    (Which::Helpers, Yes("proved: test acp::tests::gemini_helper_card")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/vendors/traces/gemini/gemini_helper.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/vendors/traces/gemini/gemini_helper.jsonl (20 commands in available_commands_update); test acp::trace_cells_tests::cells_replay_expected_events")),
+    (Which::PlanEnter, Yes("proved: capture `src/vendors/traces/gemini/gemini_read.jsonl` (mode plan, Gemini CLI 0.68.0); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::PlanCard, Yes("proved: test `acp::tests::gemini_plan_card::the_approval_to_leave_plan_mode_is_the_plan_that_the_session_wrote_to_the_file_it_names_and_its_title_says_no_path`")),
+    (Which::PlanApprove, Yes("proved: test `chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own`")),
+    (Which::PlanReject, Yes("proved: test `chat_ui::window_tests::plan_answer::keep_planning_lets_the_plan_go_with_the_offer_it_had_and_implement_approves_it_with_its_own`")),
+    (Which::PlanEdit, Yes("proved: test `chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it`")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/vendors/traces/gemini/gemini_resume.jsonl` (loadSession)")),
+    (Which::Model, Yes("proved: test `acp::tests::gemini_dialect::the_mode_and_the_model_of_gemini_are_asked_for_with_the_older_methods_that_its_page_names`")),
+    (Which::Effort, No("the agent says so: session/new lists no thought level (capture `src/vendors/traces/gemini/gemini_read.jsonl`)")),
+    (Which::AllowOnce, Yes("proved: capture `src/acp/tests/real_asks/gemini-0.72.1-shell.json` (allow_once); test `acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too`")),
+    (Which::AllowAlways, Yes("proved: capture `src/acp/tests/real_asks/gemini-0.72.1-shell.json` (allow_always); test `acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too`")),
+    (Which::Deny, Yes("proved: capture `src/acp/tests/real_asks/gemini-0.72.1-shell.json` (reject_once); test `acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too`")),
+    (Which::Questions, Yes("proved: test `acp::tests::gemini_question_tool`")),
+    (Which::Cancel, Yes("proved: capture `src/vendors/traces/gemini/gemini_question_stop.jsonl`; test `acp::trace_cells_tests::cells_replay_expected_events`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::gemini_helper_card`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/vendors/traces/gemini/gemini_helper.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/vendors/traces/gemini/gemini_helper.jsonl` (20 commands in available_commands_update); test `acp::trace_cells_tests::cells_replay_expected_events`")),
 ];
 
 const GROK: Row = &[
-    (Which::PlanEnter, No("the agent says so: session/new lists the option model only and no mode (capture src/vendors/traces/grok/grok_helper.jsonl); a program that lists a mode that plans says so when it starts, and the Thread follows it")),
-    (Which::PlanCard, No("the agent says so: session/new lists no mode that plans, so it asks for no plan to read (capture src/vendors/traces/grok/grok_helper.jsonl)")),
-    (Which::PlanApprove, No("the agent says so: session/new lists no mode that plans, so there is no plan to approve (capture src/vendors/traces/grok/grok_helper.jsonl)")),
-    (Which::PlanReject, No("the agent says so: session/new lists no mode that plans, so there is no plan to turn down (capture src/vendors/traces/grok/grok_helper.jsonl)")),
-    (Which::PlanEdit, No("the agent says so: session/new lists no mode that plans, so there is no plan to change (capture src/vendors/traces/grok/grok_helper.jsonl)")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/vendors/traces/grok/grok_helper.jsonl (loadSession and resume)")),
-    (Which::Model, Yes("proved: capture src/vendors/traces/grok/grok_helper.jsonl (option model); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Effort, No("the agent says so: session/new lists the option model only (capture src/vendors/traces/grok/grok_helper.jsonl)")),
-    (Which::AllowOnce, Yes("proved: capture src/acp/tests/real_asks/grok-1.0.106-bash.json (allow_once); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
-    (Which::AllowAlways, Yes("proved: capture src/acp/tests/real_asks/grok-1.0.106-bash.json (allow_always); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
-    (Which::Deny, Yes("proved: capture src/acp/tests/real_asks/grok-1.0.106-bash.json (reject_once and reject_always); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
-    (Which::Questions, Yes("proved: test acp::tests::grok_ask_question")),
-    (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
-    (Which::Helpers, Yes("proved: test acp::tests::grok_helper_meta")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/vendors/traces/grok/grok_helper.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/vendors/traces/grok/grok_helper.jsonl (9 commands in available_commands_update); test acp::trace_cells_tests::cells_replay_expected_events")),
+    (Which::PlanEnter, No("the agent says so: session/new lists the option model only and no mode (capture `src/vendors/traces/grok/grok_helper.jsonl`); a program that lists a mode that plans says so when it starts, and the Thread follows it")),
+    (Which::PlanCard, No("the agent says so: session/new lists no mode that plans, so it asks for no plan to read (capture `src/vendors/traces/grok/grok_helper.jsonl`)")),
+    (Which::PlanApprove, No("the agent says so: session/new lists no mode that plans, so there is no plan to approve (capture `src/vendors/traces/grok/grok_helper.jsonl`)")),
+    (Which::PlanReject, No("the agent says so: session/new lists no mode that plans, so there is no plan to turn down (capture `src/vendors/traces/grok/grok_helper.jsonl`)")),
+    (Which::PlanEdit, No("the agent says so: session/new lists no mode that plans, so there is no plan to change (capture `src/vendors/traces/grok/grok_helper.jsonl`)")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/vendors/traces/grok/grok_helper.jsonl` (loadSession and resume)")),
+    (Which::Model, Yes("proved: capture `src/vendors/traces/grok/grok_helper.jsonl` (option model); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Effort, No("the agent says so: session/new lists the option model only (capture `src/vendors/traces/grok/grok_helper.jsonl`)")),
+    (Which::AllowOnce, Yes("proved: capture `src/acp/tests/real_asks/grok-1.0.106-bash.json` (allow_once); test `acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too`")),
+    (Which::AllowAlways, Yes("proved: capture `src/acp/tests/real_asks/grok-1.0.106-bash.json` (allow_always); test `acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too`")),
+    (Which::Deny, Yes("proved: capture `src/acp/tests/real_asks/grok-1.0.106-bash.json` (reject_once and reject_always); test `acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too`")),
+    (Which::Questions, Yes("proved: test `acp::tests::grok_ask_question`")),
+    (Which::Cancel, Yes("proved: test `acp::tests::stop_cancel_first`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::grok_helper_meta`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/vendors/traces/grok/grok_helper.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/vendors/traces/grok/grok_helper.jsonl` (9 commands in available_commands_update); test `acp::trace_cells_tests::cells_replay_expected_events`")),
 ];
 
 const DSH: Row = &[
-    (Which::PlanEnter, Yes("proved: test acp::tests::dsh_sdk_wired::commands::choosing_plan_in_the_mode_control_asks_dsh_for_its_own_plan_mode_and_agent_takes_it_off (over its SDK route, off until the person turns it on)")),
-    (Which::PlanCard, Yes("proved: test acp::tests::dsh_sdk_wired::plan_card::the_plan_that_dsh_writes_is_the_card_of_a_plan_that_approve_answers (over its SDK route, off until the person turns it on)")),
-    (Which::PlanApprove, Yes("proved: test acp::tests::dsh_sdk_wired::plan_card::the_plan_that_dsh_writes_is_the_card_of_a_plan_that_approve_answers (over its SDK route, off until the person turns it on)")),
-    (Which::PlanReject, Yes("proved: test acp::tests::dsh_sdk_wired::plan_card::a_plan_that_is_sent_back_is_answered_with_the_label_that_asks_for_more_planning (over its SDK route, off until the person turns it on)")),
-    (Which::PlanEdit, Yes("proved: test chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it (over its SDK route, off until the person turns it on)")),
-    (Which::Resume, Yes("proved: test acp::dsh_sdk::tests::stop::the_new_process_opens_the_server_and_takes_the_session_back_by_the_same_id_before_it_does_anything_else (over its SDK route, off until the person turns it on)")),
-    (Which::Model, Yes("proved: capture src/acp/tests/wires/dsh-0.0.1-handshake.jsonl (option model, over its acp profile); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Effort, Yes("proved: capture src/acp/tests/wires/dsh-0.0.1-handshake.jsonl (option reasoning_effort, over its acp profile); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::AllowOnce, Yes("proved: test acp::dsh_sdk::tests::asks::a_decision_is_a_card_with_two_choices_and_no_third_in_the_words_of_the_agent (over its SDK route, off until the person turns it on)")),
-    (Which::AllowAlways, No("the agent says so: its decision has two choices and no third, over its SDK route that is off until the person turns it on (test acp::dsh_sdk::tests::asks::a_decision_is_a_card_with_two_choices_and_no_third_in_the_words_of_the_agent)")),
-    (Which::Deny, Yes("proved: test acp::dsh_sdk::tests::asks::what_the_person_chooses_is_what_the_server_is_told_and_what_is_not_a_choice_is_a_refusal (over its SDK route, off until the person turns it on)")),
-    (Which::Questions, Yes("proved: test acp::dsh_sdk::tests::asks::what_the_person_answers_to_a_question_is_told_by_the_label_of_each_choice_and_by_the_id_of_each_question (over its SDK route, off until the person turns it on)")),
-    (Which::Cancel, Yes("proved: capture src/acp/tests/wires/dsh-0.0.1-cancel.jsonl (over its acp profile, a Stop ends the running command and the turn); test acp::tests::recorded_dsh::a_real_dsh_that_is_stopped_ends_the_long_command_stopped_and_the_turn_stopped; test acp::dsh_sdk::tests::stop::a_stop_answers_the_turn_cancelled_at_once_and_asks_for_the_process_to_end_and_begin_again (over its SDK route, off until the person turns it on)")),
-    (Which::Helpers, Yes("proved: test acp::tests::dsh_sdk_wired::helper_card (over its SDK route, off until the person turns it on)")),
-    (Which::Images, No("the agent says so: promptCapabilities.image is false over its acp profile, the route that is on by default (capture src/acp/tests/wires/dsh-0.0.1-handshake.jsonl); over its SDK route it takes pictures (test acp::dsh_sdk::tests::steer::a_picture_the_server_cannot_take_is_said_and_not_dropped_in_silence)")),
-    (Which::Commands, Yes("proved: test acp::tests::dsh_sdk_wired::commands (over its SDK route, off until the person turns it on)")),
+    (Which::PlanEnter, Yes("proved: test `acp::tests::dsh_sdk_wired::commands::choosing_plan_in_the_mode_control_asks_dsh_for_its_own_plan_mode_and_agent_takes_it_off` (over its SDK route, off until the person turns it on)")),
+    (Which::PlanCard, Yes("proved: test `acp::tests::dsh_sdk_wired::plan_card::the_plan_that_dsh_writes_is_the_card_of_a_plan_that_approve_answers` (over its SDK route, off until the person turns it on)")),
+    (Which::PlanApprove, Yes("proved: test `acp::tests::dsh_sdk_wired::plan_card::the_plan_that_dsh_writes_is_the_card_of_a_plan_that_approve_answers` (over its SDK route, off until the person turns it on)")),
+    (Which::PlanReject, Yes("proved: test `acp::tests::dsh_sdk_wired::plan_card::a_plan_that_is_sent_back_is_answered_with_the_label_that_asks_for_more_planning` (over its SDK route, off until the person turns it on)")),
+    (Which::PlanEdit, Yes("proved: test `chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it` (over its SDK route, off until the person turns it on)")),
+    (Which::Resume, Yes("proved: test `acp::dsh_sdk::tests::stop::the_new_process_opens_the_server_and_takes_the_session_back_by_the_same_id_before_it_does_anything_else` (over its SDK route, off until the person turns it on)")),
+    (Which::Model, Yes("proved: capture `src/acp/tests/wires/dsh-0.0.1-handshake.jsonl` (option model, over its acp profile); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Effort, Yes("proved: capture `src/acp/tests/wires/dsh-0.0.1-handshake.jsonl` (option reasoning_effort, over its acp profile); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::AllowOnce, Yes("proved: test `acp::dsh_sdk::tests::asks::a_decision_is_a_card_with_two_choices_and_no_third_in_the_words_of_the_agent` (over its SDK route, off until the person turns it on)")),
+    (Which::AllowAlways, No("the agent says so: its decision has two choices and no third, over its SDK route that is off until the person turns it on (test `acp::dsh_sdk::tests::asks::a_decision_is_a_card_with_two_choices_and_no_third_in_the_words_of_the_agent`)")),
+    (Which::Deny, Yes("proved: test `acp::dsh_sdk::tests::asks::what_the_person_chooses_is_what_the_server_is_told_and_what_is_not_a_choice_is_a_refusal` (over its SDK route, off until the person turns it on)")),
+    (Which::Questions, Yes("proved: test `acp::dsh_sdk::tests::asks::what_the_person_answers_to_a_question_is_told_by_the_label_of_each_choice_and_by_the_id_of_each_question` (over its SDK route, off until the person turns it on)")),
+    (Which::Cancel, Yes("proved: capture `src/acp/tests/wires/dsh-0.0.1-cancel.jsonl` (over its acp profile, a Stop ends the running command and the turn); test `acp::tests::recorded_dsh::a_real_dsh_that_is_stopped_ends_the_long_command_stopped_and_the_turn_stopped`; test `acp::dsh_sdk::tests::stop::a_stop_answers_the_turn_cancelled_at_once_and_asks_for_the_process_to_end_and_begin_again` (over its SDK route, off until the person turns it on)")),
+    (Which::Helpers, Yes("proved: test `acp::tests::dsh_sdk_wired::helper_card` (over its SDK route, off until the person turns it on)")),
+    (Which::Images, No("the agent says so: promptCapabilities.image is false over its acp profile, the route that is on by default (capture `src/acp/tests/wires/dsh-0.0.1-handshake.jsonl`); over its SDK route it takes pictures (test `acp::dsh_sdk::tests::steer::a_picture_the_server_cannot_take_is_said_and_not_dropped_in_silence`)")),
+    (Which::Commands, Yes("proved: test `acp::tests::dsh_sdk_wired::commands` (over its SDK route, off until the person turns it on)")),
 ];
 
 const DROID: Row = &[
-    (Which::PlanEnter, Yes("proved: capture src/vendors/traces/droid/droid_helper.jsonl (option autonomy_level, value spec); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::PlanCard, Yes("proved: test acp::tests::plan_body::the_spec_that_droid_asks_to_approve_has_its_plan_from_the_raw_input_and_each_of_its_five_offers_answers_with_its_own_id")),
-    (Which::PlanApprove, Yes("proved: test acp::tests::plan_body::the_spec_that_droid_asks_to_approve_has_its_plan_from_the_raw_input_and_each_of_its_five_offers_answers_with_its_own_id")),
-    (Which::PlanReject, Yes("proved: test acp::tests::plan_body::the_spec_that_droid_asks_to_approve_has_its_plan_from_the_raw_input_and_each_of_its_five_offers_answers_with_its_own_id")),
-    (Which::PlanEdit, Yes("proved: test chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/vendors/traces/droid/droid_helper.jsonl (loadSession and resume); capture src/vendors/traces/droid/droid_resume.jsonl")),
-    (Which::Model, Yes("proved: capture src/vendors/traces/droid/droid_helper.jsonl (option model); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Effort, Yes("proved: capture src/vendors/traces/droid/droid_helper.jsonl (option reasoning_effort); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::AllowOnce, Yes("proved: capture src/acp/tests/real_asks/droid-1.25.0-normal.json (allow_once); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
-    (Which::AllowAlways, Yes("proved: capture src/acp/tests/real_asks/droid-1.25.0-normal.json (allow_always); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
-    (Which::Deny, Yes("proved: capture src/acp/tests/real_asks/droid-1.25.0-normal.json (reject_once); test acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too")),
-    (Which::Questions, Yes("proved: capture src/acp/tests/captures/droid-1.25.0-ask-user-and-read.jsonl (a form of four choices came by elicitation/create, the Thread answered with the first, and the call ended with that answer); test acp::tests::capture_rows::every_call_of_every_recording_is_a_row_that_says_what_the_agent_said_of_it")),
-    (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
-    (Which::Helpers, Yes("proved: test acp::tests::droid_helpers_held")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/vendors/traces/droid/droid_helper.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/vendors/traces/droid/droid_helper.jsonl (18 commands in available_commands_update); test acp::trace_cells_tests::cells_replay_expected_events")),
+    (Which::PlanEnter, Yes("proved: capture `src/vendors/traces/droid/droid_helper.jsonl` (option autonomy_level, value spec); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::PlanCard, Yes("proved: test `acp::tests::plan_body::the_spec_that_droid_asks_to_approve_has_its_plan_from_the_raw_input_and_each_of_its_five_offers_answers_with_its_own_id`")),
+    (Which::PlanApprove, Yes("proved: test `acp::tests::plan_body::the_spec_that_droid_asks_to_approve_has_its_plan_from_the_raw_input_and_each_of_its_five_offers_answers_with_its_own_id`")),
+    (Which::PlanReject, Yes("proved: test `acp::tests::plan_body::the_spec_that_droid_asks_to_approve_has_its_plan_from_the_raw_input_and_each_of_its_five_offers_answers_with_its_own_id`")),
+    (Which::PlanEdit, Yes("proved: test `chat_ui::window_tests::plan_answer::words_in_the_field_let_the_plan_go_and_go_on_as_a_steer_and_never_implement_it`")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/vendors/traces/droid/droid_helper.jsonl` (loadSession and resume); capture `src/vendors/traces/droid/droid_resume.jsonl`")),
+    (Which::Model, Yes("proved: capture `src/vendors/traces/droid/droid_helper.jsonl` (option model); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Effort, Yes("proved: capture `src/vendors/traces/droid/droid_helper.jsonl` (option reasoning_effort); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::AllowOnce, Yes("proved: capture `src/acp/tests/real_asks/droid-1.25.0-normal.json` (allow_once); test `acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too`")),
+    (Which::AllowAlways, Yes("proved: capture `src/acp/tests/real_asks/droid-1.25.0-normal.json` (allow_always); test `acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too`")),
+    (Which::Deny, Yes("proved: capture `src/acp/tests/real_asks/droid-1.25.0-normal.json` (reject_once); test `acp::tests::real_asks::every_option_of_the_three_real_asks_goes_back_by_the_id_its_agent_gave_it_the_ones_that_say_always_or_never_too`")),
+    (Which::Questions, Yes("proved: capture `src/acp/tests/captures/droid-1.25.0-ask-user-and-read.jsonl` (a form of four choices came by elicitation/create, the Thread answered with the first, and the call ended with that answer); test `acp::tests::capture_rows::every_call_of_every_recording_is_a_row_that_says_what_the_agent_said_of_it`")),
+    (Which::Cancel, Yes("proved: test `acp::tests::stop_cancel_first`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::droid_helpers_held`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/vendors/traces/droid/droid_helper.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/vendors/traces/droid/droid_helper.jsonl` (18 commands in available_commands_update); test `acp::trace_cells_tests::cells_replay_expected_events`")),
 ];
 
 const HERMES: Row = &[
-    (Which::PlanEnter, No("the agent says so: session/new lists the modes default, accept_edits and dont_ask (capture src/vendors/traces/hermes/hermes_attachments.jsonl)")),
-    (Which::PlanCard, No("the agent says so: no plan mode (capture src/vendors/traces/hermes/hermes_attachments.jsonl)")),
-    (Which::PlanApprove, No("the agent says so: no plan mode (capture src/vendors/traces/hermes/hermes_attachments.jsonl)")),
-    (Which::PlanReject, No("the agent says so: no plan mode (capture src/vendors/traces/hermes/hermes_attachments.jsonl)")),
-    (Which::PlanEdit, No("the agent says so: no plan mode (capture src/vendors/traces/hermes/hermes_attachments.jsonl)")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/vendors/traces/hermes/hermes_attachments.jsonl (loadSession and resume)")),
-    (Which::Model, Yes("proved: capture src/vendors/traces/hermes/hermes_attachments.jsonl (option model); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Effort, Yes("proved: capture src/vendors/traces/hermes/hermes_attachments.jsonl (option reasoning_effort); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::AllowOnce, Yes("proved: capture src/acp/tests/captures/hermes-0.23.2-search-run-read-write.jsonl (allow_once was taken twice and both calls went on); test acp::tests::capture_rows::the_write_that_hermes_was_approved_shows_the_change_it_was_asked_with")),
-    (Which::Deny, Yes("proved: capture src/acp/tests/captures/hermes-0.23.2-search-run-read-write.jsonl (reject_once, whose id is deny); test acp::tests::permission_ways::a_card_of_a_captured_ask_that_is_let_go_of_is_answered_with_the_agents_own_no_and_nothing_is_allowed_by_itself")),
-    (Which::Questions, Yes("proved: test acp::tests::hermes_question_tool")),
-    (Which::Cancel, Yes("proved: capture src/vendors/traces/hermes/hermes_question_stop.jsonl; test acp::trace_cells_tests::cells_replay_expected_events")),
-    (Which::Helpers, Yes("proved: test acp::tests::hermes_helper_card")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/vendors/traces/hermes/hermes_attachments.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/vendors/traces/hermes/hermes_attachments.jsonl (14 commands in available_commands_update); test acp::trace_cells_tests::cells_replay_expected_events")),
+    (Which::PlanEnter, No("the agent says so: session/new lists the modes default, accept_edits and dont_ask (capture `src/vendors/traces/hermes/hermes_attachments.jsonl`)")),
+    (Which::PlanCard, No("the agent says so: no plan mode (capture `src/vendors/traces/hermes/hermes_attachments.jsonl`)")),
+    (Which::PlanApprove, No("the agent says so: no plan mode (capture `src/vendors/traces/hermes/hermes_attachments.jsonl`)")),
+    (Which::PlanReject, No("the agent says so: no plan mode (capture `src/vendors/traces/hermes/hermes_attachments.jsonl`)")),
+    (Which::PlanEdit, No("the agent says so: no plan mode (capture `src/vendors/traces/hermes/hermes_attachments.jsonl`)")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/vendors/traces/hermes/hermes_attachments.jsonl` (loadSession and resume)")),
+    (Which::Model, Yes("proved: capture `src/vendors/traces/hermes/hermes_attachments.jsonl` (option model); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Effort, Yes("proved: capture `src/vendors/traces/hermes/hermes_attachments.jsonl` (option reasoning_effort); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::AllowOnce, Yes("proved: capture `src/acp/tests/captures/hermes-0.23.2-search-run-read-write.jsonl` (allow_once was taken twice and both calls went on); test `acp::tests::capture_rows::the_write_that_hermes_was_approved_shows_the_change_it_was_asked_with`")),
+    (Which::Deny, Yes("proved: capture `src/acp/tests/captures/hermes-0.23.2-search-run-read-write.jsonl` (reject_once, whose id is deny); test `acp::tests::permission_ways::a_card_of_a_captured_ask_that_is_let_go_of_is_answered_with_the_agents_own_no_and_nothing_is_allowed_by_itself`")),
+    (Which::Questions, Yes("proved: test `acp::tests::hermes_question_tool`")),
+    (Which::Cancel, Yes("proved: capture `src/vendors/traces/hermes/hermes_question_stop.jsonl`; test `acp::trace_cells_tests::cells_replay_expected_events`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::hermes_helper_card`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/vendors/traces/hermes/hermes_attachments.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/vendors/traces/hermes/hermes_attachments.jsonl` (14 commands in available_commands_update); test `acp::trace_cells_tests::cells_replay_expected_events`")),
 ];
 
 const ANTIGRAVITY: Row = &[
-    (Which::PlanEnter, Yes("proved: capture src/vendors/traces/antigravity/antigravity_helper.jsonl (mode plan); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::PlanCard, Yes("proved: test acp::tests::antigravity_plan::the_plan_is_its_words_and_the_file_has_no_row_and_the_turn_ends_with_a_card_of_one_button")),
-    (Which::PlanApprove, Yes("proved: test acp::tests::antigravity_plan::proceed_in_plan_mode_goes_out_of_plan_into_the_mode_before_it_and_says_the_words")),
-    (Which::PlanReject, No("the agent says so: its plan is a file and asks nothing, so the card has Proceed only (test acp::tests::antigravity_plan::a_card_that_is_let_go_of_sends_nothing_and_leaves_the_thread_where_it_was)")),
-    (Which::PlanEdit, Yes("proved: test acp::tests::antigravity_plan::a_message_that_is_sent_instead_puts_the_card_away_and_is_the_only_thing_sent")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/vendors/traces/antigravity/antigravity_helper.jsonl (loadSession and resume); capture src/vendors/traces/antigravity/antigravity_resume.jsonl")),
-    (Which::Model, Yes("proved: capture src/vendors/traces/antigravity/antigravity_helper.jsonl (option model); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Effort, Yes("proved: capture src/vendors/traces/antigravity/antigravity_helper.jsonl (option thought_level); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::AllowOnce, Yes("proved: test acp::trace_tests::a_held_request_is_answered_with_the_first_offer_that_allows_once_so_the_trace_goes_on; capture src/vendors/traces/antigravity/antigravity_tools.jsonl (allow_once)")),
-    (Which::AllowAlways, No("the agent says so: its one captured ask lists Allow and Deny only (capture src/vendors/traces/antigravity/antigravity_tools.jsonl)")),
-    (Which::Deny, Yes("proved: capture src/vendors/traces/antigravity/antigravity_tools.jsonl (reject_once); test acp::tests::permission_ways::every_option_of_a_captured_ask_is_told_with_the_way_its_own_kind_says_in_the_agents_order")),
-    (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
-    (Which::Helpers, Yes("proved: test acp::tests::antigravity_helper_card")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/vendors/traces/antigravity/antigravity_helper.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/vendors/traces/antigravity/antigravity_helper.jsonl (11 commands in available_commands_update); test acp::trace_cells_tests::cells_replay_expected_events")),
+    (Which::PlanEnter, Yes("proved: capture `src/vendors/traces/antigravity/antigravity_helper.jsonl` (mode plan); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::PlanCard, Yes("proved: test `acp::tests::antigravity_plan::the_plan_is_its_words_and_the_file_has_no_row_and_the_turn_ends_with_a_card_of_one_button`")),
+    (Which::PlanApprove, Yes("proved: test `acp::tests::antigravity_plan::proceed_in_plan_mode_goes_out_of_plan_into_the_mode_before_it_and_says_the_words`")),
+    (Which::PlanReject, No("the agent says so: its plan is a file and asks nothing, so the card has Proceed only (test `acp::tests::antigravity_plan::a_card_that_is_let_go_of_sends_nothing_and_leaves_the_thread_where_it_was`)")),
+    (Which::PlanEdit, Yes("proved: test `acp::tests::antigravity_plan::a_message_that_is_sent_instead_puts_the_card_away_and_is_the_only_thing_sent`")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/vendors/traces/antigravity/antigravity_helper.jsonl` (loadSession and resume); capture `src/vendors/traces/antigravity/antigravity_resume.jsonl`")),
+    (Which::Model, Yes("proved: capture `src/vendors/traces/antigravity/antigravity_helper.jsonl` (option model); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Effort, Yes("proved: capture `src/vendors/traces/antigravity/antigravity_helper.jsonl` (option thought_level); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::AllowOnce, Yes("proved: test `acp::trace_tests::a_held_request_is_answered_with_the_first_offer_that_allows_once_so_the_trace_goes_on`; capture `src/vendors/traces/antigravity/antigravity_tools.jsonl` (allow_once)")),
+    (Which::AllowAlways, No("the agent says so: its one captured ask lists Allow and Deny only (capture `src/vendors/traces/antigravity/antigravity_tools.jsonl`)")),
+    (Which::Deny, Yes("proved: capture `src/vendors/traces/antigravity/antigravity_tools.jsonl` (reject_once); test `acp::tests::permission_ways::every_option_of_a_captured_ask_is_told_with_the_way_its_own_kind_says_in_the_agents_order`")),
+    (Which::Cancel, Yes("proved: test `acp::tests::stop_cancel_first`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::antigravity_helper_card`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/vendors/traces/antigravity/antigravity_helper.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/vendors/traces/antigravity/antigravity_helper.jsonl` (11 commands in available_commands_update); test `acp::trace_cells_tests::cells_replay_expected_events`")),
 ];
 
 const DEVIN: Row = &[
-    (Which::PlanEnter, Yes("proved: capture src/vendors/traces/devin/devin_helper.jsonl (mode plan); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
-    (Which::Resume, Yes("the agent says so in initialize: capture src/vendors/traces/devin/devin_helper.jsonl (loadSession)")),
-    (Which::Model, No("the agent says so: session/new lists the option model with no model in it, so there is none to choose (capture src/vendors/traces/devin/devin_helper.jsonl)")),
-    (Which::Effort, No("the agent says so: session/new lists the options mode and model only (capture src/vendors/traces/devin/devin_helper.jsonl)")),
-    (Which::AllowOnce, Yes("proved: capture src/acp/tests/captures/devin-3000.14-background-sleep-and-read-shell.jsonl (allow_once was taken and the call went on); test acp::tests::capture_rows::every_call_of_every_recording_is_a_row_that_says_what_the_agent_said_of_it")),
-    (Which::AllowAlways, Yes("proved: capture src/acp/tests/captures/devin-3000.14-background-command-cancel.jsonl (four options of kind allow_always: this session, this project, all projects and bypass mode); test acp::tests::permission_ways::whichever_option_of_a_captured_ask_is_chosen_goes_back_by_the_id_the_agent_gave_it")),
-    (Which::Deny, Yes("proved: capture src/acp/tests/captures/devin-3000.14-background-command-cancel.jsonl (reject_once); test acp::tests::permission_ways::a_card_of_a_captured_ask_that_is_let_go_of_is_answered_with_the_agents_own_no_and_nothing_is_allowed_by_itself")),
-    (Which::Cancel, Yes("proved: test acp::tests::stop_cancel_first")),
-    (Which::Helpers, Yes("proved: test acp::tests::devin_helper_card")),
-    (Which::Images, Yes("the agent says so in initialize: capture src/vendors/traces/devin/devin_helper.jsonl (promptCapabilities.image)")),
-    (Which::Commands, Yes("proved: capture src/vendors/traces/devin/devin_helper.jsonl (21 commands in available_commands_update); test acp::trace_cells_tests::cells_replay_expected_events")),
+    (Which::PlanEnter, Yes("proved: capture `src/vendors/traces/devin/devin_helper.jsonl` (mode plan); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
+    (Which::Resume, Yes("the agent says so in `initialize`: capture `src/vendors/traces/devin/devin_helper.jsonl` (loadSession)")),
+    (Which::Model, No("the agent says so: session/new lists the option model with no model in it, so there is none to choose (capture `src/vendors/traces/devin/devin_helper.jsonl`)")),
+    (Which::Effort, No("the agent says so: session/new lists the options mode and model only (capture `src/vendors/traces/devin/devin_helper.jsonl`)")),
+    (Which::AllowOnce, Yes("proved: capture `src/acp/tests/captures/devin-3000.14-background-sleep-and-read-shell.jsonl` (allow_once was taken and the call went on); test `acp::tests::capture_rows::every_call_of_every_recording_is_a_row_that_says_what_the_agent_said_of_it`")),
+    (Which::AllowAlways, Yes("proved: capture `src/acp/tests/captures/devin-3000.14-background-command-cancel.jsonl` (four options of kind allow_always: this session, this project, all projects and bypass mode); test `acp::tests::permission_ways::whichever_option_of_a_captured_ask_is_chosen_goes_back_by_the_id_the_agent_gave_it`")),
+    (Which::Deny, Yes("proved: capture `src/acp/tests/captures/devin-3000.14-background-command-cancel.jsonl` (reject_once); test `acp::tests::permission_ways::a_card_of_a_captured_ask_that_is_let_go_of_is_answered_with_the_agents_own_no_and_nothing_is_allowed_by_itself`")),
+    (Which::Cancel, Yes("proved: test `acp::tests::stop_cancel_first`")),
+    (Which::Helpers, Yes("proved: test `acp::tests::devin_helper_card`")),
+    (Which::Images, Yes("the agent says so in `initialize`: capture `src/vendors/traces/devin/devin_helper.jsonl` (promptCapabilities.image)")),
+    (Which::Commands, Yes("proved: capture `src/vendors/traces/devin/devin_helper.jsonl` (21 commands in available_commands_update); test `acp::trace_cells_tests::cells_replay_expected_events`")),
 ];
 
 #[cfg(test)]
@@ -610,7 +613,7 @@ mod tests {
                 let name = format!("{} {}", id.spec().display_name, which.key());
                 match cap {
                     Cap::Yes(why) => assert!(
-                        why.starts_with("proved: ") || why.starts_with("the agent says so in initialize") || why.starts_with("the agent says so in session/new"),
+                        why.starts_with("proved: ") || why.starts_with("the agent says so in `initialize`") || why.starts_with("the agent says so in `session/new`"),
                         "{name}: {why}"
                     ),
                     Cap::No(why) => assert!(why.starts_with("the agent says so"), "{name}: {why}"),
@@ -620,6 +623,12 @@ mod tests {
                 assert!(!words.contains(".par") && !words.contains("AGENTS"), "{name}: {words}");
             }
         }
+    }
+
+    /// What stands between a pair of backticks, alone. A note names a file or a test in that form, so that the lint of the program's words (`words_insiders_tests`) leaves the name of a
+    /// recorded file alone and does not read `wires` or `handshake` in it as a word of the window.
+    fn in_ticks(word: &str) -> Option<&str> {
+        word.strip_prefix('`')?.strip_suffix('`')
     }
 
     /// The words that follow `label` in `text`, each up to the next space, `;`, `,` or `)`, where the label stands at the head of a word or of a bracket.
@@ -668,9 +677,11 @@ mod tests {
                 let (Cap::Yes(why) | Cap::No(why)) = cap else { continue };
                 let name = format!("{} {}", id.spec().display_name, which.key());
                 for file in after(why, "capture ") {
+                    let file = in_ticks(file).unwrap_or_else(|| panic!("{name}: the capture {file} is not between backticks"));
                     assert!(root.join(file).is_file(), "{name}: the capture {file} is not there");
                 }
                 for path in after(why, "test ") {
+                    let path = in_ticks(path).unwrap_or_else(|| panic!("{name}: the test {path} is not between backticks"));
                     let (file, test) = file_of_test(path).unwrap_or_else(|| panic!("{name}: {path} is no place that this table knows"));
                     let text = std::fs::read_to_string(root.join(&file)).unwrap_or_else(|why| panic!("{name}: {file}: {why}"));
                     if let Some(test) = test {

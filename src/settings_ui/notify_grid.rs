@@ -91,11 +91,6 @@ fn state_glyph(state: State) -> &'static str {
         State::Done => assets::CHECK,
     }
 }
-/// How big the picture of a state is drawn inside its square: the tick takes less of its own square than the other three, so at the same size it reads smaller than they do and is
-/// drawn a quarter larger. The square (`ICON_SMALL`) is the same for the four, so that the names after them stand in one line.
-fn glyph_size(state: State) -> f32 {
-    if matches!(state, State::Done) { controls::ICON_SMALL * 1.25 } else { controls::ICON_SMALL }
-}
 impl SettingsView {
     /// The heading, the line under it and the card of the grid, for the Notifications page.
     pub(super) fn notify_grid_items(&self, told: &config::NotificationConfig, cx: &mut Context<Self>) -> Vec<Item> {
@@ -230,7 +225,12 @@ impl SettingsView {
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        .child(glyph(state_glyph(state), glyph_size(state), dot)),
+                                        // The tick takes less of its own square than the other three, so at the same size it reads smaller than they do: it is drawn one step up
+                                        // the ladder of sizes, and the square (`ICON_SMALL`) is the same for the four, so that the names after them stand in one line.
+                                        .child(match state {
+                                            State::Done => glyph(state_glyph(state), controls::ICON, dot),
+                                            _ => glyph(state_glyph(state), controls::ICON_SMALL, dot),
+                                        }),
                                 ),
                         )
                         .child(
@@ -281,6 +281,7 @@ impl SettingsView {
                 .w(px(PLACE.0))
                 .h(px(PLACE.1))
                 .shaped(Form::Chip)
+                // accent: press — the place that is chosen is what is on, filled as a switch that is on is
                 .when(on, |place| place.bg(theme.accent))
                 .when(!on, |place| place.bg(quiet).eased_hover_press_tone(&theme, Tone::Floating));
             let (found_across, found_down) = (PLACE.0.max(controls::HIT), PLACE.1.max(controls::HIT));

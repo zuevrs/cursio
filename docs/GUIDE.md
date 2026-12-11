@@ -226,7 +226,7 @@ project = "~/app"
 
 4. `cursio schedule list` says when each Automation is next. The session server keeps them, so they run when the window is shut.
 
-A `when` can also be `every 30m`, `daily 09:00`, a cron line, `on file_changed`, `on agent_done`, `on agent_failed` (a rescuer for an agent that stopped because something went wrong: it starts once for each failure, and not again for an agent that fails straight after it, before it has finished a turn) or `on github pr_opened` (also `review_requested` and `checks_failed`: it asks the `gh` you are signed in with, in the entry's `project`, and each pull request that is news starts one run). [REFERENCE.md](REFERENCE.md#settings) has every key of `[[schedule]]`.
+A `when` can also be `every 30m`, `daily 09:00`, a cron line, `on file_changed`, `on agent_done`, `on agent_failed` or `on github pr_opened`. `on agent_failed` is a rescuer for an agent that stopped because something went wrong: it starts once for each failure, and not again for an agent that fails straight after it, before it has finished a turn. `on github pr_opened` (also `review_requested` and `checks_failed`) asks the `gh` you are signed in with, in the entry's `project`, and each pull request that is news starts one run. [REFERENCE.md](REFERENCE.md#settings) has every key of `[[schedule]]`.
 
 **Next:** [The window](#the-window), if you want to know how the parts fit together.
 

@@ -59,7 +59,7 @@ const AGAIN_WORDS: &str = "agents plugins look again check refresh reload rescan
 const REPORT_WORDS: &str = "report issue bug problem copy clipboard paste support diagnostics doctor";
 // `is` stays in the words: a search wants every typed word somewhere, and `where is the config` has lost the one that the longer line under the row used to give.
 const FILE_WORDS: &str = "settings file config file path copy config toml location where is folder cursio editor open find paste clipboard diagnostics";
-const FOLDER_WORDS: &str = "session server folder address path socket where diagnostics";
+const FOLDER_WORDS: &str = "session server folder address path connection where diagnostics";
 const STORAGE_WORDS: &str = "storage disk space size how much big full data folder kept state clear cleanup free gigabytes megabytes finder show reveal diagnostics";
 const CHECKPOINTS_WORDS: &str = "storage disk space checkpoints undo all shadow copies folders git size big diagnostics";
 const PICTURES_WORDS: &str = "storage disk space pictures images pasted captures screenshots size big diagnostics";

@@ -90,7 +90,6 @@ fn ssh_is_asked_for_a_login_that_asks_nothing_and_trusts_no_host_it_does_not_kno
                 "forwardx11trusted",
                 "permitlocalcommand",
                 "localcommand",
-                "remotecommand",
                 "identityfile",
                 "checkhostip",
                 "verifyhostkeydns",
@@ -100,6 +99,11 @@ fn ssh_is_asked_for_a_login_that_asks_nothing_and_trusts_no_host_it_does_not_kno
                 "dynamicforward",
             ] {
                 assert_ne!(key, never, "{what}: {option}");
+            }
+            // Mended to the new fact (`remote::tests::remote_command`): `RemoteCommand=none` is no command of Cursio's. It takes away the one that the person's own ssh config would run on every
+            // login (a tmux that it attaches), which ssh refuses to carry beside a command that is given on its line. Any other value would run something here, and is still a fault.
+            if key == "remotecommand" {
+                assert!(option.eq_ignore_ascii_case("RemoteCommand=none"), "{what}: {option}");
             }
         }
         for flag in flags {
