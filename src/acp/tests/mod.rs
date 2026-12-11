@@ -224,6 +224,7 @@ pub(super) fn options(interactive: bool) -> Options {
         omp_rpc: false,
         client_terminal: false,
         start_factor: 1,
+        unspoken: false,
     }
 }
 
@@ -1399,3 +1400,6 @@ mod stopped_command_words;
 mod filed_output;
 // A file that changed in its line ends alone is told with an entry of its own and not as a file with no lines.
 mod ends_only;
+// A call that ended with nothing under it and says what it printed in a telling after its end is told to end once more, with the words (Codex and Droid, when a session is told again).
+mod ended_then_told;
+mod unspoken_flag;

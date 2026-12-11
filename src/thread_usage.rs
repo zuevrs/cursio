@@ -498,6 +498,7 @@ mod tests {
             omp_rpc: false,
             client_terminal: false,
             start_factor: 1,
+            unspoken: false,
         });
         let mut now = Duration::from_millis(50);
         let _ = engine.on(Ev::Start, now);

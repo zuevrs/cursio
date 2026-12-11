@@ -180,6 +180,9 @@ pub struct Tool {
     stopped: bool,
     /// Whether the words of a stopped command's `failed` telling were told.
     stop_word_told: bool,
+    /// What the end of the call told, while that end is open to words that come after it: it had nothing under it, or only what the call streamed (`_meta.terminal_output_delta`). A telling that comes later and
+    /// brings what the call printed has the end told once more (`Transcript::tool_call`, `retell`). None for a call that has not ended by its own telling and for one whose end had words of their own.
+    ended_with: Option<Vec<Detail>>,
     /// The place of this call's end among the calls of the transcript that ended in their own telling, the first being 1 (0 while it has not ended, and for a call that was closed by something else's end): it tells which
     /// of two writes of one file is the last (`Transcript::last_written_to`).
     ended_at: u64,
@@ -402,18 +405,29 @@ impl Tool {
 
     /// What a call that writes a file whole tells of the change where its agent tells none of its own (SEEN on dsh 0.0.1 and on OpenCode: `write` is handed the path and the text of the file, and its result is one line
     /// of words): the text that it was handed is the new text of the file, so it is told as a diff that says no old text, which `fill_before` gives what the file held where it was read, as for an agent that
-    /// tells its own. A call that has a diff already, one that is not a whole write, one that names no file, and a text that is past `MOST_WRITTEN` are left as they are.
-    fn told_as_diff(&self, content: &mut Vec<Value>) {
+    /// tells its own. A call that has a diff already, one that is not a whole write and one that names no file are left as they are. A text that is past `MOST_WRITTEN` is told by its first lines, as a change of that
+    /// size is (`cap`), and the number of lines that are left out is given back for the words that say so (`Detail::Cut`); the file that it overwrites is not read in that case, for a change of its first part
+    /// against the whole of the old file would say that every later line was taken away.
+    fn told_as_diff(&mut self, content: &mut Vec<Value>) -> usize {
         if !self.writes_whole() || content.iter().any(|entry| text(entry, "type") == Some("diff")) {
-            return;
+            return 0;
         }
-        let (Some(file), Some(Value::Object(input))) = (self.named_file(), &self.input) else { return };
+        let (Some(file), Some(Value::Object(input))) = (self.named_file(), &self.input) else { return 0 };
         let handed = ["content", "contents", "file_text", "file_content"]
             .iter()
             .find_map(|name| input.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).and_then(|(_, value)| value.as_str()));
-        if let Some(new) = handed.filter(|new| new.len() <= MOST_WRITTEN) {
+        let Some(new) = handed else { return 0 };
+        if new.len() <= MOST_WRITTEN {
             content.push(json!({"type": "diff", "path": file, "oldText": Value::Null, "newText": new}));
+            return 0;
         }
+        // The first part, in whole lines where it has one, and how many lines of the text it leaves out.
+        let part = crate::graphemes::head_bytes(new, MOST_WRITTEN);
+        let part = part.rfind('\n').map_or(part, |at| &part[..=at]);
+        let left_out = new.lines().count().saturating_sub(part.lines().count());
+        content.push(json!({"type": "diff", "path": file, "oldText": Value::Null, "newText": part}));
+        self.before = None;
+        left_out
     }
 
     /// The lines in colour that are lines of what the call is shown with: its details, and the whole of what it printed where that is told. A line that is said in colour and is
@@ -620,7 +634,7 @@ const MOST_INKS: usize = crate::escapes::MOST_INKED;
 const MOST_SIGHTED: usize = 64;
 /// How large a file may be for the text it held to be read before an agent writes it whole (`Tool::look_before`): a file past this is told as the agent told it.
 const MOST_BEFORE: u64 = 256 * 1024;
-/// How long the text of a whole write may be for it to be told as a change where the agent tells none (`Tool::told_as_diff`): a longer one is a row that names the file and has no lines.
+/// How long the text of a whole write may be for it to be told as a change where the agent tells none (`Tool::told_as_diff`): a longer one is told by its first lines and the words that the rest is left out.
 const MOST_WRITTEN: usize = 1024 * 1024;
 /// How many notes of the agent's own making (its notices, its compactions, the links it opens) one turn tells as rows, of each of the two kinds, the
 /// quiet and the red. A runaway agent that writes a notice for each of a million rounds of a loop would give the Thread a row for each, and the
@@ -1973,6 +1987,7 @@ impl Transcript {
         // an agent that says the whole of what a command printed in each of its updates says the same words again and again, and neither a copy of them
         // nor a reading of the whole of them is owed for a telling that changes none of it (b2714).
         let stood = (tool.kind.clone(), tool.status.clone(), tool.live, tool.streamed_output.len());
+        let exit_before = tool.exit_code;
         let mut said_more = new;
         // The lines that the agent said in colour, as `wire::parse` found them: what the card of the call is drawn in when it ends.
         if let Some(table) = update.get(super::wire::INK) {
@@ -2226,12 +2241,20 @@ impl Transcript {
         // A command that the person stopped says `failed` once the Stop has ended its row (Codex: the code of the signal that ended it; Hermes: `[Command interrupted]`). The row stays stopped and takes those
         // words, told as the call's end is told, so that it says what a session that is loaded says of the same command.
         let after_stop = tool.stopped && !tool.stop_word_told && tool.kind == "execute" && tool.status == "failed";
-        if parent_ended || after_stop {
+        // A call that ended with nothing under it and says what it printed in a telling AFTER its end is told to end once more, with what it printed. A session that is told again says a command so: Codex's adapter
+        // tells the call as completed and the command's output in the next update (`_meta.terminal_output_delta`, SEEN in `codex-2026-12-10-history-reopen`), and Droid tells the output of a command in the update
+        // after the call (`droid-2026-12-10-history-reopen`). A helper's card and a call that the agent only closed keep what they had: only a call whose own end was told bare is told again, and only when it has words or a code of exit now (the roster's end of a job comes before the call's own word, which carries the code).
+        let retell = !parent_ended
+            && tool.ended_with.is_some()
+            && !is_root_subagent
+            && tool.agent.is_none()
+            && ((said_more && !new) || tool.streamed_output.len() != stood.3 || tool.exit_code != exit_before);
+        if parent_ended || after_stop || retell {
             if parent_ended {
                 tool.ended = true;
                 self.ended_calls += 1;
                 tool.ended_at = self.ended_calls;
-            } else {
+            } else if after_stop {
                 tool.stop_word_told = true;
             }
             let mut shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
@@ -2242,8 +2265,9 @@ impl Transcript {
             }
             // A file that was written whole by an agent that tells no change of its own is told by the text that it was handed (`Tool::told_as_diff`), and over the one that was there as the lines that differ
             // (`Tool::look_before`).
+            let mut left_out = 0;
             if parent_ok {
-                tool.told_as_diff(&mut shown.content);
+                left_out = tool.told_as_diff(&mut shown.content);
                 tool.told_deleted(&mut shown.content);
             }
             tool.fill_before(&mut shown.content, &self.folder);
@@ -2252,7 +2276,9 @@ impl Transcript {
                 child::without_model_words(&mut shown.content, self.handbacks.remove(id));
             }
             // The same where the content has only the block that names the call's terminal: the words that the call streamed are what it printed (SEEN on `codex-acp` 2.13.0, told that the client takes them).
+            let mut from_stream = false;
             if details_of(&shown.content, false).is_empty() && !tool.streamed_output.trim().is_empty() {
+                from_stream = true;
                 shown.content.push(json!({
                     "type": "content",
                     "content": {"type": "text", "text": tool.streamed_output.trim_matches(['\r', '\n'])}
@@ -2306,23 +2332,33 @@ impl Transcript {
             // How a command ended, when not with 0: after what it printed, which is cut in its middle and not at its end.
             let exit: Vec<Detail> = shown.exit.filter(|code| *code != 0).map(Detail::Exit).into_iter().collect();
             let mut details = cap(in_window.clone().unwrap_or_else(|| on_screen.clone()));
+            // The lines of a text that was too long to be told whole are said as left out, after the lines of it that are told (a change of that size is cut so).
+            let cut = (left_out > 0).then_some(Detail::Cut { added: left_out, removed: 0, files: 0 });
+            details.extend(cut.clone());
             details.extend(exit.iter().cloned());
             let printed = in_window.map(|_| {
                 let mut lines = cap(on_screen);
+                lines.extend(cut);
                 lines.extend(exit);
                 lines
             });
             // What it printed in colour, for the lines that the card shows or opens to (`Draw::Ink`): told after them.
             let inked = tool.inked_in(&details, whole.as_deref());
-            draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: parent_ok, details, printed });
-            if let Some(lines) = whole {
-                draws.push(Draw::Output { id: id.to_string(), lines });
-                if let Some((name, lines)) = filed {
-                    draws.push(Draw::Filed { id: id.to_string(), name, lines });
+            // The end stays open to what comes after it while it has said nothing, or only what the call streamed.
+            let told_before = tool.ended_with.take();
+            tool.ended_with = (details.is_empty() || from_stream).then(|| details.clone());
+            // An end that is told again and has nothing more to say than the one before is not told.
+            if !(retell && told_before.as_ref() == Some(&details)) {
+                draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: parent_ok, details, printed });
+                if let Some(lines) = whole {
+                    draws.push(Draw::Output { id: id.to_string(), lines });
+                    if let Some((name, lines)) = filed {
+                        draws.push(Draw::Filed { id: id.to_string(), name, lines });
+                    }
                 }
-            }
-            if !inked.is_empty() {
-                draws.push(Draw::Ink { id: id.to_string(), lines: inked });
+                if !inked.is_empty() {
+                    draws.push(Draw::Ink { id: id.to_string(), lines: inked });
+                }
             }
         }
         if is_root_subagent {
@@ -2395,6 +2431,15 @@ impl Transcript {
         tool.ended = true;
         tool.status = "completed".to_string();
         Some(Draw::Ended { id, title: tool.title.clone(), ok: true, details: Vec::new(), printed: None })
+    }
+
+    /// The call `id` ended by a word that is not its own, as `ok`: a job of the roster that names it is over (`VendorAcpQuirks::task_end_ends_its_call`). It ends as the agent's own bare word `completed` or `failed`
+    /// would end it, with what the call printed. Nothing where no call of this turn bears the id, or one that has ended already (its own end said how it went).
+    pub(super) fn end_call(&mut self, id: &str, ok: bool) -> Vec<Draw> {
+        if self.tools.get(&self.live_id(id)).is_none_or(|tool| tool.ended) {
+            return Vec::new();
+        }
+        self.tool_call(&json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": if ok { "completed" } else { "failed" }}))
     }
 
     pub(super) fn tool_title(&self, id: &str) -> Option<&str> {

@@ -745,6 +745,11 @@ impl VendorAcpQuirks for CodexQuirks {
         title.trim() == "closeAgent"
             && states.is_some_and(|states| !states.is_empty() && states.values().all(|state| state.get("status").and_then(Value::as_str) == Some("completed")))
     }
+
+    /// A command that a helper put in the background is told by a bare word of its call and by the roster, and its end is told by the roster only (SEEN on 2.13.0, `async_task_state_update`): the end of the job is the end of the call.
+    fn task_end_ends_its_call(&self) -> bool {
+        true
+    }
 }
 
 /// The start of the id that Codex's adapter gives the call of a review of a command, then the review's own id: `guardian_assessment:a6eacad6-46be-4e02-9d89-356ce344c1a6` (SEEN on the adapter 2.13.0 on

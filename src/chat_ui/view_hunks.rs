@@ -720,7 +720,10 @@ impl ChatView {
         {
             let cleaned = raw_path.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
             let direct = Path::new(cleaned);
-            let exists = if direct.is_absolute() {
+            // A file that the turn deleted is not there, and is made again from the lines that were taken out of it (`chat_tools::takes_a_file_away`).
+            let exists = if chat_tools::takes_a_file_away(&hunk) {
+                true
+            } else if direct.is_absolute() {
                 // A share or a device of Windows is not asked about (the disk would be the network): `revert_hunk` refuses it in its own words.
                 crate::os_fs::is_far_from(direct, Some(cwd.as_path())) || direct.exists()
             } else {
@@ -900,6 +903,10 @@ impl ChatView {
             let pending_at: Vec<usize> = pending_at.iter().zip(&outside).filter(|(_, out)| !**out).map(|(at, _)| *at).collect();
             let pending_hunks: Vec<(Option<String>, chat_tools::ToolHunk)> = pending_hunks.into_iter().zip(&outside).filter(|(_, out)| !**out).map(|(pair, _)| pair).collect();
             let any_exists = pending_hunks.iter().any(|(fallback, hunk)| {
+                // A file that the turn deleted is not there, and is made again from the lines that were taken out of it (`chat_tools::takes_a_file_away`).
+                if chat_tools::takes_a_file_away(hunk) {
+                    return true;
+                }
                 hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
                     let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
                     let direct = Path::new(cleaned);

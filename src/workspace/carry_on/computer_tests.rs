@@ -58,6 +58,13 @@ fn thread_line(product: Product, session: &str) -> String {
     format!("{}\r", crate::agents::with_chat_tools(&line, crate::config::ChatTools::Panes))
 }
 
+/// `thread_line` for a Thread that nothing was said in (one that only said hello): its line says so (`--unspoken`), for an agent that goes back to a session tells nothing of what was said in
+/// it (`carry_on::with_unspoken`).
+fn unspoken_thread_line(product: Product, session: &str) -> String {
+    let line = with_unspoken(&product.chat_with_args::<&str>(Some(session), &[]).expect("the agent has a Thread"));
+    format!("{}\r", crate::agents::with_chat_tools(&line, crate::config::ChatTools::Panes))
+}
+
 /// The layout that a window saved, with one tab of the panes in a row (each in `/tmp`) and the record of the agent that was in each pane that had one,
 /// written by a server whose number is not that of the one that is there now.
 fn layout(panes: &[(u32, Option<SavedAgent>)]) -> State {

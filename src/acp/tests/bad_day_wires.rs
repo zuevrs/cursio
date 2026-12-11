@@ -12,8 +12,9 @@
 //! second time, and each try is one more request on the person's account). A row of the third is read through the log that the window reads (`ended_from_log`, `stopped_line`).
 //! What the real agents say on these days stays owed where it was never recorded (`owed_runs.tsv`); what is proved here is the Thread's side. No agent runs.
 //!
-//! Hermes Agent is not in the first table on purpose: its adapter does not answer a failed turn with an error. It says the failure as the text of its answer and ends the turn well
-//! (`acp_adapter/server.py`, `prompt`, with the words of `agent/turn_failure_copy.py`), and the card has no reader for that yet (the backlog row of this pack).
+//! Hermes Agent is not in the first table on purpose: its adapter does not answer a failed turn with an error alone. It says the failure as the text of its answer and ends the turn well (its own
+//! failure copy, `agent/turn_failure_copy.py`): the two tests at the end of this file say that to the Thread, the card reading it (`failure_in_answer`); the words are another client's reading of
+//! Hermes, and what Hermes says on a real day is owed (`owed_runs.tsv`). The bare `Internal error` that follows an answer is read by `hermes_signed_out.rs`.
 
 use super::dialect_helpers::{say, thread_of};
 use super::*;
@@ -316,4 +317,48 @@ fn a_program_that_ended_at_its_start_for_want_of_its_helper_is_told_by_what_the_
             Stopped::Honest => assert_eq!(line, ended_line(who, ended.code, Why::Stopped), "{name}: the band says what is known and no more"),
         }
     }
+}
+
+// ---- Hermes Agent: the failure that it says as its answer
+
+/// The agent streams `said` as its answer and then answers the prompt with `end` (the fields of a JSON-RPC answer: `result` or `error`); what the Thread was told from then to three minutes later.
+fn answers_then(talk: &mut Talk, said: &str, end: Value) -> Vec<chat::Event> {
+    talk.update(json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": said}}));
+    let id = last_prompt(talk);
+    let mut frame = json!({"jsonrpc": "2.0", "id": id});
+    frame.as_object_mut().expect("an object").extend(end.as_object().expect("an object").clone());
+    talk.hears(frame);
+    for _ in 0..36 {
+        talk.later(Duration::from_secs(5));
+        talk.ev(Ev::Tick);
+    }
+    talk.heard()
+}
+
+#[test]
+fn the_sentences_of_the_failure_copy_of_hermes_end_the_turn_once_as_a_failure_and_are_not_sent_again() {
+    let notices = [
+        "Your request was not processed. Send it again if you still want me to carry it out.",
+        "This turn did not complete. Some actions may already have run; verify their effects before resending.",
+        "An automated delivery was interrupted and was not run again. Some actions may already have run; verify their effects.",
+    ];
+    let well = json!({"result": {"stopReason": "end_turn"}});
+    for notice in notices {
+        for said in [notice.to_string(), format!("I began on the build.\n\n{notice}")] {
+            let name = format!("Hermes (shape of its failure copy) {said:?}");
+            let mut talk = at_work(VendorId::Hermes);
+            let told = answers_then(&mut talk, &said, well.clone());
+            let words = ended_for_good(&name, &talk, &told);
+            assert!(words.contains(notice), "{name}: the failure says the sentence: {words:?}");
+        }
+    }
+}
+
+#[test]
+fn an_answer_of_hermes_that_only_mentions_its_failure_copy_ends_the_turn_well() {
+    let mut talk = at_work(VendorId::Hermes);
+    let said = "The message says: Your request was not processed. That is the text I put in the log.";
+    let told = answers_then(&mut talk, said, json!({"result": {"stopReason": "end_turn"}}));
+    let (how, _) = the_end(&told);
+    assert_eq!(how, chat::How::Fine, "{told:?}");
 }

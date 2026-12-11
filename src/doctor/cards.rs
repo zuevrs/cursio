@@ -61,7 +61,7 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "helper_asks",
         ],
     ),
-    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer", "own_program", "learn_vendor_commands", "typed_as_words", "helper_asks", "review_of", "says_terminal_output_delta", "helper_over_by"]),
+    (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer", "own_program", "learn_vendor_commands", "typed_as_words", "helper_asks", "review_of", "says_terminal_output_delta", "helper_over_by", "task_end_ends_its_call"]),
     (
         VendorId::Omp,
         &[
@@ -100,7 +100,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `reword_call` says a step that a helper made by what it did (`Read README.md first line: read` becomes the file it read), where OpenCode titles it by the helper's own title.
     // Mended to the new fact (the real wire of `opencode_helpers`): `helper_frame` holds the call that launches a helper at work while the helper runs, and `holds_helpers_by_turn` says that the roster keeps that helper at work through the turn after the one that launched it.
     // Mended to the new fact: `own_programs` names `opencode-pty`, the manager of the terminals of OpenCode's commands, as the agent's own machinery and no leaving of a command (SEEN on a real run).
-    (VendorId::OpenCode, &["steer_into_turn_request", "starts_own_turns", "asks_by_itself", "read_result_without_numbers", "provider_retry", "extract_task_subagent", "reword_call", "silent_start_note", "own_log", "own_programs", "warm_initialize", "warm_on_screen", "failure_in_answer", "helper_frame", "holds_helpers_by_turn"]),
+    // Mended to the new fact: the card gives the sentence of its provider's free-limit refusal as it stands (`provider_refusal`).
+    (VendorId::OpenCode, &["steer_into_turn_request", "starts_own_turns", "asks_by_itself", "read_result_without_numbers", "provider_retry", "extract_task_subagent", "reword_call", "silent_start_note", "own_log", "own_programs", "warm_initialize", "warm_on_screen", "failure_in_answer", "helper_frame", "holds_helpers_by_turn", "provider_refusal"]),
     // Gemini CLI's card says the two words that it writes in the replay of a saved session and nobody typed (b4736, moved here from the transcript): its own context and the placeholder of the answer of a tool.
     // Mended to the new fact (b5380): Gemini CLI words a tool of a server as `TOOL (SERVER MCP Server)`, and the card says it the way the window reads it (`reword_call`).
     // Gemini CLI tells a change of its mode as a message of its own (`[MODE_UPDATE] plan`) and no `current_mode_update`: the card says the one word of it, and the engine says the mode where a mode is said.
@@ -194,6 +195,10 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "start_waits_for",
             // Mended to the new fact (its recorded write of a file): `asked_change_is_made_by_another_call` says that the change it asks about is held by the call `Approve edit: PATH` and the file is written by `write_file`, whose row is given that change.
             "asked_change_is_made_by_another_call",
+            // Mended to the new fact: `failure_in_answer` reads the three sentences of its failure copy that close a turn with no reply as a failed turn.
+            "failure_in_answer",
+            // Mended to the new fact: `replayed_change` gives the end of a write that a loaded session tells with words only the text that its database keeps for the call, so the loaded row has the lines of the live one.
+            "replayed_change",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).

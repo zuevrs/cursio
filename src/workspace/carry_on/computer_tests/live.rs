@@ -137,7 +137,8 @@ fn the_agents_in_the_lost_panes_come_back_by_themselves_on_the_programs_the_comp
     let started = started_when(cx, &ws, |started| started.iter().filter(|line| line.is_some()).count() == 2);
     assert_eq!(
         started,
-        [Some(screen_line(Product::Claude, "sess-screen-1")), Some(thread_line(Product::Codex, "sess-chat-2")), None],
+        // The Thread of this window only said hello, so what it is begun again with says that nothing was said in it.
+        [Some(screen_line(Product::Claude, "sess-screen-1")), Some(unspoken_thread_line(Product::Codex, "sess-chat-2")), None],
         "each agent goes back to its own session in the pane it was in, with no click and no line typed by the person, and the shell is left as it is"
     );
     assert_eq!(

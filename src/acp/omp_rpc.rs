@@ -7365,6 +7365,7 @@ mod tests {
             omp_rpc: true,
             client_terminal: false,
             start_factor: 1,
+            unspoken: false,
         };
         let mut engine = Engine::new(opts);
         let mut bridge = OmpRpcBridge::new();
@@ -8347,6 +8348,7 @@ modelPresets:
             omp_rpc: true,
             client_terminal: false,
             start_factor: 1,
+            unspoken: false,
         };
         let mut engine = Engine::new(opts);
         let start_outs = engine.on(Ev::Start, Duration::ZERO);

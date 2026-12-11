@@ -96,3 +96,23 @@ fn a_shell_that_does_not_start_is_not_asked_a_second_time() {
     assert_eq!(has.unanswered, Some(Why::NotStarted), "{has:?}");
     assert!(started.elapsed() < slack_below(Duration::from_secs(5), Duration::from_secs(20)), "there was no second ask to wait for: {:?}", started.elapsed());
 }
+
+#[cfg(unix)]
+#[test]
+fn a_program_is_found_through_a_shell_that_was_slow_the_first_time_as_the_list_of_agents_finds_it() {
+    let scratch = Scratch::new("login-shell-has-slow");
+    let dir = scratch.create().to_path_buf();
+    let mark = dir.join("asked-once");
+    // The first ask makes the mark and sleeps, as a shell with a heavy startup does on a Mac that has just started; the second finds the mark and answers.
+    let body = format!("#!/bin/sh\n[ $# -eq 0 ] && exit 0\nif [ -e '{m}' ]; then echo cursio-agent:agent-one; exit 0; fi\n: > '{m}'\nsleep 20\n", m = mark.display());
+    let shell = staged(&dir.join("sh"), &body);
+    assert!(shell_has_within(&shell, "agent-one", Duration::from_millis(700), Duration::from_secs(10)), "the second ask found it");
+    assert!(mark.exists(), "the first ask was made and was not done in its time");
+    // One that has not got it is not found, and one that never answers has none (what was known of it is the caller's to keep).
+    std::fs::create_dir_all(dir.join("quiet")).unwrap();
+    std::fs::create_dir_all(dir.join("slow")).unwrap();
+    let quiet = staged(&dir.join("quiet").join("sh"), "#!/bin/sh\n[ $# -eq 0 ] && exit 0\nexit 0\n");
+    assert!(!shell_has_within(&quiet, "agent-one", Duration::from_secs(5), Duration::from_secs(5)));
+    let slow = staged(&dir.join("slow").join("sh"), SLOW);
+    assert!(!shell_has_within(&slow, "agent-one", Duration::from_millis(400), Duration::from_millis(500)));
+}

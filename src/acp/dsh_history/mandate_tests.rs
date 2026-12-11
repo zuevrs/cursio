@@ -246,6 +246,7 @@ fn the_thread_that_goes_back_into_such_a_session_opens_with_the_mandate() {
         side: None,
         client_terminal: false,
         start_factor: 1,
+        unspoken: false,
         list: false,
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),

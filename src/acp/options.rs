@@ -109,6 +109,10 @@ pub struct Options {
     /// `computer_load::MOST_START_FACTOR` the most. It is read once, where the program that runs the Thread begins (`cli::command`), and carried here, so that the engine never asks the
     /// computer anything and every test, replay and recording of it keeps the usual wait: `parse_args` leaves it 1.
     pub start_factor: u32,
+    /// The Thread's own record says that nobody ever spoke in the session that `--resume` goes back to (`--unspoken`, which the window puts on the line that brings a Thread back, from `SavedAgent::spoken`). An agent
+    /// that only resumes a session (`session/resume`) tells nothing of what was said in it, so the wire cannot say that nothing was: this does, and the session is then one that was made and never spoken to
+    /// (`Engine::resumed_unprompted`), which is still owed the briefing and the standing instructions of a first turn.
+    pub unspoken: bool,
 }
 
 thread_local! {
@@ -252,6 +256,8 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   --resume ID         go back to a session the agent had (by the id it gave
                       it), with what was said in it shown again, instead of
                       beginning one; for the agents that can (`loadSession`)
+  --unspoken          with --resume: nothing was ever said in that session, so it
+                      still gets what a first message brings
   --fork ID           make another session from one the agent had (by the id it
                       gave it) and go on in that, with what was said in it shown;
                       the first stays as it was; for the agents that say they can
@@ -396,6 +402,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
         side: None,
         client_terminal: false,
         start_factor: 1,
+        unspoken: false,
     };
     // The words are cut once, as the reading of a helper's start line cuts them (`walk_options`): the options that stand before the agent, each with the word that it takes, and the agent's own
     // words after them.
@@ -479,6 +486,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                 super::tools::remember_parsed_scope(Some(scope));
             }
             "--once" => options.once = true,
+            "--unspoken" => options.unspoken = true,
             "--list" => options.list = true,
             "--thoughts" => options.thoughts = true,
             "--omp-rpc" => options.omp_rpc = true,
@@ -526,6 +534,9 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     }
     if options.fork.is_some() && options.resume.is_some() {
         return Err("--fork makes a session of one, and --resume goes back to one: not both".to_string());
+    }
+    if options.unspoken && options.resume.is_none() {
+        return Err("--unspoken says that nothing was ever said in the session that --resume goes back to: give the session to go back to too".to_string());
     }
     if options.fork_at.is_some() && options.fork.is_none() {
         return Err("--fork-point names the message of a --fork: give the session to fork too".to_string());

@@ -1358,6 +1358,12 @@ fn outside_the_folder(raw: &str) -> String {
 }
 
 fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::PathBuf, String> {
+    resolve_hunk_place(cwd, raw, false)
+}
+
+/// `resolve_hunk_path`, for a hunk that may be of a file that is not there any more (`takes_a_file_away`: a file that the turn deleted is put back by its lines): the place of a file that is gone is the folder that
+/// held it, made real, with its name after it, and it is held to the same rule as any other: it must lie inside the folder of the Thread.
+fn resolve_hunk_place(cwd: &std::path::Path, raw: &str, may_be_gone: bool) -> Result<std::path::PathBuf, String> {
     if cwd.as_os_str().is_empty() {
         return Err(tr!("No folder for hunk path").to_string());
     }
@@ -1387,7 +1393,11 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
         return Err(tr_f!("Refused symlink path: {raw}", raw = raw));
     }
     let canon_cwd = crate::os_fs::canonical(cwd).map_err(|err| tr_f!("Resolving the folder failed: {}", crate::io_words::why(&err)))?;
-    let canon_target = crate::os_fs::canonical(&candidate).map_err(|err| tr_f!("Reading {raw} failed: {}", crate::io_words::why(&err), raw = raw))?;
+    let canon_target = match crate::os_fs::canonical(&candidate) {
+        Ok(real) => real,
+        Err(err) if may_be_gone && err.kind() == std::io::ErrorKind::NotFound => real_place(&candidate),
+        Err(err) => return Err(tr_f!("Reading {raw} failed: {}", crate::io_words::why(&err), raw = raw)),
+    };
     // By the words of the places: a real path of 248 letters or more keeps the `\\?\` in front that the folder, which is shorter, has not (`canonical`).
     if !crate::os_fs::is_within(&canon_target, &canon_cwd) {
         return Err(outside_the_folder(raw));
@@ -1582,6 +1592,38 @@ fn read_for_a_hunk(target: &std::path::Path) -> std::io::Result<String> {
     std::fs::read_to_string(target)
 }
 
+/// Whether a hunk is lines that were taken out and nothing else: no line put in and no line of the file left standing beside them. That is what a file that a turn deleted says of itself (a patch that deletes
+/// it, a command that removes it, a `Delete` of the agent's own), and the lines are the whole of what the file held. Putting such a hunk back makes the file again where it is gone.
+pub fn takes_a_file_away(hunk: &ToolHunk) -> bool {
+    let mut taken = false;
+    for line in &hunk.lines {
+        match line {
+            Detail::Removed(_) => taken = true,
+            Detail::Added(_) | Detail::Same(_) => return false,
+            _ => {}
+        }
+    }
+    taken
+}
+
+/// What the file of a hunk holds now, for a hunk that is put back: the text, or nothing for a file that is not there where the hunk is one that took the file away (`takes_a_file_away`). The second is whether the
+/// file was missing, which is told so that it is made and not written over.
+fn read_for_putting_back(target: &std::path::Path, hunk: &ToolHunk, reverse: bool) -> std::io::Result<(String, bool)> {
+    match read_for_a_hunk(target) {
+        Ok(text) => Ok((text, false)),
+        Err(err) if reverse && err.kind() == std::io::ErrorKind::NotFound && takes_a_file_away(hunk) => Ok((String::new(), true)),
+        Err(err) => Err(err),
+    }
+}
+
+/// Makes a file that is not there, whole or not at all, in the folder that held it (and the folders above it that a turn took away with it), with the mode that a new file has.
+fn write_new(target: &std::path::Path, text: &str) -> std::io::Result<()> {
+    if let Some(folder) = target.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    crate::atomic_file::write(target, text.as_bytes(), crate::atomic_file::Mode::Usual)
+}
+
 /// Applies (`reverse = false`) or reverts (`reverse = true`) a single hunk on disk in `cwd`, checking for conflicts first.
 pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &ToolHunk, reverse: bool) -> Result<std::path::PathBuf, String> {
     let raw_path = hunk
@@ -1589,8 +1631,8 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
         .as_deref()
         .or(fallback_path)
         .ok_or_else(|| tr!("No file path associated with hunk").to_string())?;
-    let target = resolve_hunk_path(cwd, raw_path)?;
-    let content = read_for_a_hunk(&target).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?;
+    let target = resolve_hunk_place(cwd, raw_path, reverse && takes_a_file_away(hunk))?;
+    let (content, missing) = read_for_putting_back(&target, hunk, reverse).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?;
     let updated = patch_content_with_hunk(&content, raw_path, hunk, reverse)?;
     if reverse && updated.is_empty() && !content.is_empty() {
         // The lines of the hunk are the whole of the file: a file that the turn wrote whole, and what a card that takes lines out would put back of it is an empty file. One that the call made
@@ -1602,7 +1644,8 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
             left_words(raw_path)
         });
     }
-    write_whole(&target, &updated).map_err(|err| tr_f!("Writing {raw_path} failed: {}", crate::io_words::why(&err), raw_path = raw_path))?;
+    let written = if missing { write_new(&target, &updated) } else { write_whole(&target, &updated) };
+    written.map_err(|err| tr_f!("Writing {raw_path} failed: {}", crate::io_words::why(&err), raw_path = raw_path))?;
     Ok(target)
 }
 
@@ -1716,6 +1759,12 @@ fn write_whole(target: &std::path::Path, text: &str) -> std::io::Result<()> {
     crate::atomic_file::write(target, text.as_bytes(), crate::atomic_file::Mode::Exact(mode))
 }
 
+/// The names, as the hunks give them, of the files that a hunk of the turn takes away (`takes_a_file_away`). Another hunk of the same file, one that came before it, finds the file missing too while the
+/// turn is put back from its end, and is held to the same rule: the place of a file that is gone is the folder that held it, and it must lie inside the folder of the Thread.
+fn files_taken_away_by(hunks: &[(Option<String>, ToolHunk)]) -> std::collections::HashSet<&str> {
+    hunks.iter().filter(|(_, hunk)| takes_a_file_away(hunk)).filter_map(|(fallback, hunk)| hunk.path.as_deref().or(fallback.as_deref())).collect()
+}
+
 /// Reverts a single hunk on disk in `cwd` (inverse patch application with conflict check).
 pub fn revert_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &ToolHunk) -> Result<std::path::PathBuf, String> {
     apply_hunk(cwd, fallback_path, hunk, true)
@@ -1731,33 +1780,34 @@ pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHu
 /// of the hunk was written. A file that comes to nothing from something is a file that the turn wrote whole: one that it made is taken away, and counts as written; one that is not
 /// known to be made is left as it is (`apply_hunk`), so its hunks are false: what a window marks as put back is what was.
 pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> Result<(usize, Vec<bool>), String> {
-    // (the file, its name in the hunk, what it comes to, whether it had text when this began, and whether the turn made it)
-    let mut staged: Vec<(std::path::PathBuf, String, String, bool, bool)> = Vec::new();
+    // (the file, its name in the hunk, what it comes to, whether it had text when this began, whether the turn made it, and whether it was missing: a file that the turn deleted is made again)
+    let mut staged: Vec<(std::path::PathBuf, String, String, bool, bool, bool)> = Vec::new();
     // The file of each hunk, in the order that they were given.
     let mut targets = vec![std::path::PathBuf::new(); hunks.len()];
+    let taken_away = files_taken_away_by(hunks);
     for (at, (fallback, hunk)) in hunks.iter().enumerate().rev() {
         let raw_path = hunk
             .path
             .as_deref()
             .or(fallback.as_deref())
             .ok_or_else(|| tr!("No file path associated with hunk").to_string())?;
-        let target = resolve_hunk_path(cwd, raw_path)?;
+        let target = resolve_hunk_place(cwd, raw_path, taken_away.contains(raw_path))?;
         targets[at] = target.clone();
-        let current = if let Some((_, _, content, ..)) = staged.iter().find(|(p, ..)| *p == target) {
-            content.clone()
+        let (current, missing) = if let Some((_, _, content, ..)) = staged.iter().find(|(p, ..)| *p == target) {
+            (content.clone(), false)
         } else {
-            read_for_a_hunk(&target).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?
+            read_for_putting_back(&target, hunk, true).map_err(|err| tr_f!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err), raw_path = raw_path))?
         };
         let next = patch_content_with_hunk(&current, raw_path, hunk, true)?;
         if let Some(entry) = staged.iter_mut().find(|(p, ..)| *p == target) {
             entry.2 = next;
             entry.4 |= hunk.made;
         } else {
-            staged.push((target, raw_path.to_string(), next, !current.is_empty(), hunk.made));
+            staged.push((target, raw_path.to_string(), next, !current.is_empty(), hunk.made, missing));
         }
     }
     let mut written: Vec<std::path::PathBuf> = Vec::new();
-    for (target, raw_path, content, had_text, made) in staged {
+    for (target, raw_path, content, had_text, made, missing) in staged {
         // A file that comes to nothing from something is a file that the turn wrote whole: one that it made is taken away, and is not written empty; one that is not known to be made is left
         // as it is (see `apply_hunk`).
         if content.is_empty() && had_text {
@@ -1767,7 +1817,8 @@ pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>
             }
             continue;
         }
-        write_whole(&target, &content).map_err(|err| tr_f!("Writing {raw_path} failed: {}", crate::io_words::why(&err), raw_path = raw_path))?;
+        let done = if missing { write_new(&target, &content) } else { write_whole(&target, &content) };
+        done.map_err(|err| tr_f!("Writing {raw_path} failed: {}", crate::io_words::why(&err), raw_path = raw_path))?;
         written.push(target);
     }
     let put_back = targets.iter().map(|target| written.contains(target)).collect();
@@ -1777,23 +1828,24 @@ pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>
 /// Reverts any non-conflicting files' hunks from a turn in reverse order on disk, skipping files whose hunks conflict.
 /// Returns the number of distinct files written.
 pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> usize {
-    // (the file, what it comes to, whether it had text when this began, and whether the turn made it)
-    let mut staged: Vec<(std::path::PathBuf, String, bool, bool)> = Vec::new();
+    // (the file, what it comes to, whether it had text when this began, whether the turn made it, and whether it was missing: a file that the turn deleted is made again)
+    let mut staged: Vec<(std::path::PathBuf, String, bool, bool, bool)> = Vec::new();
     let mut conflicted: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
+    let taken_away = files_taken_away_by(hunks);
     for (fallback, hunk) in hunks.iter().rev() {
         let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref()) else {
             continue;
         };
-        let Ok(target) = resolve_hunk_path(cwd, raw_path) else {
+        let Ok(target) = resolve_hunk_place(cwd, raw_path, taken_away.contains(raw_path)) else {
             continue;
         };
         if conflicted.contains(&target) {
             continue;
         }
-        let current = if let Some((_, content, ..)) = staged.iter().find(|(p, ..)| *p == target) {
-            content.clone()
+        let (current, missing) = if let Some((_, content, ..)) = staged.iter().find(|(p, ..)| *p == target) {
+            (content.clone(), false)
         } else {
-            let Ok(disk) = read_for_a_hunk(&target) else {
+            let Ok(disk) = read_for_putting_back(&target, hunk, true) else {
                 conflicted.insert(target);
                 continue;
             };
@@ -1805,7 +1857,7 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
                     entry.1 = next;
                     entry.3 |= hunk.made;
                 } else {
-                    staged.push((target, next, !current.is_empty(), hunk.made));
+                    staged.push((target, next, !current.is_empty(), hunk.made, missing));
                 }
             }
             Err(_) => {
@@ -1815,7 +1867,7 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
         }
     }
     let mut written = 0;
-    for (target, content, had_text, made) in staged {
+    for (target, content, had_text, made, missing) in staged {
         // A file that comes to nothing from something is a file that the turn wrote whole: one that it made is taken away, and is not written empty; one that is not known to be made is
         // left as it is (see `apply_hunk`).
         if content.is_empty() && had_text {
@@ -1824,13 +1876,16 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
             }
             continue;
         }
-        if write_whole(&target, &content).is_ok() {
+        let done = if missing { write_new(&target, &content) } else { write_whole(&target, &content) };
+        if done.is_ok() {
             written += 1;
         }
     }
     written
 }
 
+#[cfg(test)]
+mod deleted_file_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

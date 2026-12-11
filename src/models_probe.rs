@@ -361,7 +361,7 @@ fn by_login_shell(program: &str, args: &[String], dirs: &[PathBuf], shell: Optio
     if program.contains('/') || crate::agents::find(program, dirs).is_some() {
         return None;
     }
-    if !crate::agents::ask_shell(shell, &[program.to_string()]).contains(program) {
+    if !crate::agents::shell_has(shell, program) {
         return None;
     }
     Some((shell.to_path_buf(), crate::os_shell::command_line(shell, program, args)))

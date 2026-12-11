@@ -251,6 +251,8 @@ impl Engine {
             self.window(out, chat::Event::Loading { total });
         }
         let mut child_session: Option<&str> = None;
+        // The session of a call that the Thread holds because its ask was put to the person, where nothing of that session is a helper that the Thread knows (`holds_asked_call`).
+        let mut unknown_session = false;
         if let (Some(mine), Some(theirs)) = (self.session.as_deref(), text(params, "sessionId"))
             && mine != theirs
         {
@@ -258,9 +260,12 @@ impl Engine {
             let known_child = standard
                 || self.chat.roster.agents().iter().any(|agent| agent.id == theirs)
                 || self.transcript.tools.contains_key(theirs);
-            if !known_child {
+            // What an unknown session says is left out, except of a call whose ask the Thread showed (Grok's goal helper asks in a session of its own and says nothing else of itself): that call has its row,
+            // and what the agent says of it is what ends the row.
+            if !known_child && !self.holds_asked_call(update) {
                 return;
             }
+            unknown_session = !known_child;
             // A child's options are its own: its model is the label of its card, and the rest of them is not the Thread's (`child_model`).
             if text(update, "sessionUpdate") == Some("config_option_update") {
                 self.child_model(theirs, update, out);
@@ -323,6 +328,7 @@ impl Engine {
         }
         let mut routed_update: Option<Value> = None;
         if let Some(parent_id) = child_session
+            && !unknown_session
             && matches!(text(update, "sessionUpdate"), Some("tool_call" | "tool_call_update"))
             && child::parent_of(update).is_none()
             && let Some(mut obj) = update.as_object().cloned()
@@ -355,6 +361,13 @@ impl Engine {
         // What a card's program writes into the words of a result for the model's sake is not for the card of the call: the unified Cursor Agent's helper blocks (`result_without_marks`).
         let unmarked = self.vendor().and_then(|card| card.acp_quirks.result_without_marks(update));
         let update = unmarked.as_ref().unwrap_or(update);
+        // The end of a write that a session which is loaded tells with words only, given the change that the agent's own record of the session keeps for it (`VendorAcpQuirks::replayed_change`).
+        let recorded = if self.replaying && text(update, "sessionUpdate") == Some("tool_call_update") {
+            self.session.as_deref().and_then(|session| self.vendor().and_then(|card| card.acp_quirks.replayed_change(session, update)))
+        } else {
+            None
+        };
+        let update = recorded.as_ref().unwrap_or(update);
         // A call that hands work to a helper, and the words of a helper's life that are no call, as the card of an agent that words them in a way of its own says them (`helper_frame`).
         let (worded, fact) = match self.helper_frame_taken(update, out) {
             Taken::Spent => return,
@@ -601,6 +614,18 @@ impl Engine {
                             .collect(),
                     );
                     self.show(Draw::Ended { id: id.clone(), title: title.clone(), ok, details, printed: None }, out);
+                }
+                // The end of a job that its call never ends (a command that a helper put in the background, for the agents whose card says so) is the end of the call's row: the roster is the only word that says
+                // the command is over, and the row would turn for good.
+                if done
+                    && task
+                    && matches!(agent_status, plan::AgentStatus::Completed | plan::AgentStatus::Failed)
+                    && let Some(call) = text(update, "toolCallId")
+                    && self.vendor().is_some_and(|card| card.acp_quirks.task_end_ends_its_call())
+                {
+                    for draw in self.transcript.end_call(call, agent_status == plan::AgentStatus::Completed) {
+                        self.show(draw, out);
+                    }
                 }
                 let note = crate::wire::SubagentNote {
                     id,
@@ -903,6 +928,13 @@ impl Engine {
         if child_session.is_none() {
             self.learn_background(update, out);
         }
+    }
+
+    /// Whether `update` is a frame of a call that the Thread already holds: the ask about it was put to the person (`permission` makes the row of the call that an ask is about, whichever session asked), so the
+    /// row is the Thread's own, and what the agent says of the call is what ends it. A call that the Thread does not hold is of a session that it does not know, and what that session says is left out.
+    fn holds_asked_call(&self, update: &Value) -> bool {
+        matches!(text(update, "sessionUpdate"), Some("tool_call" | "tool_call_update"))
+            && text(update, "toolCallId").is_some_and(|id| self.transcript.tools.contains_key(&self.transcript.live_id(id)))
     }
 
     /// The mode that an agent said in words (`VendorAcpQuirks::mode_said_in_words`) is its mode now, as what `current_mode_update` says is: the mode chip and the setting take it, and the hold of a mode that the

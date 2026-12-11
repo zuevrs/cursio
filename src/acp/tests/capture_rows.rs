@@ -28,6 +28,8 @@ mod left_at_work;
 mod edits_told;
 // The corpus traces of omp and pi, which have no recording here: held against the same rules, in a table of their own, so that `CASES` stays the list of the recordings in the order of their names.
 mod corpus;
+// What the Thread shows of the calls that Grok's goal helper asks about from a session of its own.
+mod goal_helper;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
@@ -153,13 +155,7 @@ const CASES: &[Case] = &[
     Case { name: "grok-1206-helper-and-read", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-list-write-read-plan-run", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-question-list-run", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "grok-1206-run-search-edit-read", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[
-        // T1 and T4 are calls of the goal helper's own session (S4, not the Thread's): the Thread draws a row for each, and the agent's `completed` word for them never ends it.
-        ("T1", "state", "a fault: a call of the goal helper's session is drawn as a row of the Thread, and the agent's `completed` word for it does not end it; the row stays at work"),
-        ("T1", "output", "the same fault: what the command printed is told with the `completed` word that does not reach the row"),
-        ("T4", "state", "the same fault as T1: the edit's row stays at work after the agent said it was done"),
-        ("T4", "diff", "the same fault as T1: the change is told with the `completed` word that does not reach the row"),
-    ] },
+    Case { name: "grok-1206-run-search-edit-read", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-sleep-second-prompt", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-2026-12-11-edit", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-2026-12-11-history", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
@@ -184,13 +180,13 @@ const CASES: &[Case] = &[
     Case { name: "hermes-0.23.2-sleep-second-prompt", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-tool-search", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-1.0.0-edit", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
-        ("T4", "history", "its row shows the change that the person was asked about (T5) while the Thread is live, though the write names the file by a short path and the question by a whole one; a session that is loaded has no question to take it from"),
-        ("T6", "history", "the same for the patch (asked about in T7)"),
+        ("T4", "history", "its row shows the change that the person was asked about (T5) while the Thread is live, though the write names the file by a short path and the question by a whole one; a session that is loaded has no question to take it from, and takes the text from the agent's own database instead (`edits_told.rs` runs that with a database; this table's replay has none)"),
+        ("T6", "history", "the same for the patch (asked about in T7); what the database keeps of a patch call has not been seen, so its loaded row stays bare"),
         ("T5", "history", "the question about the write: its row, with the whole file as the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
         ("T7", "history", "the same for the question about the patch"),
     ] },
     Case { name: "hermes-1.0.0-history", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
-        ("T3", "history", "its row shows the change that the person was asked about (T4) while the Thread is live; a session that is loaded has no question to take it from"),
+        ("T3", "history", "its row shows the change that the person was asked about (T4) while the Thread is live; a session that is loaded has no question to take it from, and takes the text from the agent's own database instead (this table's replay has none)"),
         ("T4", "history", "the question about the write: its row, with the whole file as the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
     ] },
     Case { name: "hermes-1.0.0-image", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },

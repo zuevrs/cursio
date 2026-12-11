@@ -59,7 +59,7 @@ use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{folder_file, project_file};
-use super::{CallWords, Reworded, SettingsSheet, StoppedCall, VendorAcpQuirks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, SaidFailure, SettingsSheet, StoppedCall, VendorAcpQuirks, VendorId, VendorSpec};
 use crate::hooks::text;
 use serde_json::{Value, json};
 
@@ -328,6 +328,18 @@ impl VendorAcpQuirks for HermesQuirks {
         Some(if count == 1 { "The helper goes on.".to_string() } else { format!("{count} helpers go on.") })
     }
 
+    /// A turn that Hermes closed with no reply is told in the sentence of its own failure copy as the end of the answer (`agent/turn_failure_copy.py`, read in `FAILED_TURN_NOTICES`), and the prompt that follows says
+    /// `end_turn`, so a turn that failed would end green and Done. The notice is the whole answer or the line that ends it; the words before it, where the turn said some, stay in the Thread as the agent's.
+    fn failure_in_answer(&self, answer: &str) -> Option<SaidFailure> {
+        failed_turn_notice(answer)
+    }
+
+    /// Its replay of a write says `✅ write_file completed for ...` and none of the text that was written (the question that held it is not asked again); its database keeps the arguments of the call, and the
+    /// text is read from them by the call's id (`hermes_written`), so a session that is loaded shows the lines of a write as the live Thread did.
+    fn replayed_change(&self, session: &str, update: &Value) -> Option<Value> {
+        super::hermes_written::told_again(session, update)
+    }
+
     /// SEEN on 0.23.6 (2026-12-05, its own `gateway.log` beside the Thread's timeline): a start of a Thread took 47.5 s, 6.7 s of them to answer `initialize` and then about 34 s for the gateway that every screen and Thread of one
     /// home shares to start, because none ran (it leaves after ten minutes with no client): its imports, its plugins, then the MCP servers of the person's own Hermes (8.5 s, one of them fetched by `npx`), then its tools. Nothing was downloaded.
     ///
@@ -433,6 +445,23 @@ const NOT_CONNECTED: &str = "is not connected to any AI provider yet";
 
 /// What the failure that follows that line says of itself (SEEN on the same run: `Internal error`, with the details `admitted_turn_failed`).
 const TURN_FAILED: &str = "admitted_turn_failed";
+
+/// The sentences that Hermes Agent's failure copy closes a turn with when the turn ended without a reply (`agent/turn_failure_copy.py` of 0.22.2: the notice of a turn that failed, of one that failed after some of its
+/// actions ran, and of an automated delivery that was cut), as another client of Hermes quotes them. Not SEEN on a recording of ours: what Hermes says on a real day of model gone, signed out or a cap is owed.
+const FAILED_TURN_NOTICES: [&str; 3] = [
+    "Your request was not processed. Send it again if you still want me to carry it out.",
+    "This turn did not complete. Some actions may already have run; verify their effects before resending.",
+    "An automated delivery was interrupted and was not run again. Some actions may already have run; verify their effects.",
+];
+
+/// The notice of `FAILED_TURN_NOTICES` that `answer`, the whole of what the agent said since its last step, ends with as a line of its own, as a failure with no cause (the words say none). A sentence that stands in
+/// the middle of other words, or on the line of other words, is an answer.
+fn failed_turn_notice(answer: &str) -> Option<SaidFailure> {
+    let said = answer.trim();
+    let notice = FAILED_TURN_NOTICES.iter().find(|notice| said.ends_with(**notice))?;
+    let before = &said[..said.len() - notice.len()];
+    (before.is_empty() || before.ends_with('\n')).then(|| SaidFailure { cause: None, said: (*notice).to_string() })
+}
 
 /// The mark that the adapter puts before the result of a call: a bullet whose key is `result`, and a space.
 const RESULT_MARK: &str = "- **result:** ";

@@ -1034,6 +1034,7 @@ mod tests {
                 side: None,
                 client_terminal: false,
                 start_factor: 1,
+                unspoken: false,
                 list: false,
                 tools: crate::config::ChatTools::None,
                 mcp_servers: Vec::new(),

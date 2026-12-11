@@ -166,8 +166,11 @@ pub(crate) fn decide(
     }
 
     if saved.chat {
+        // A Thread that nobody ever spoke in goes back with the word that says so (`--unspoken`): an agent that only resumes a session tells nothing of what was said in it, and the
+        // wire cannot say that nothing was, so the Thread's own record does.
+        let unspoken = |command: String| if saved.spoken { command } else { with_unspoken(&command) };
         if let Some((_, after_dash)) = custom_acp {
-            let command = format!("\"$CURSIO_BIN\" acp --name \"{label}\" --resume {session} -- {after_dash}");
+            let command = unspoken(format!("\"$CURSIO_BIN\" acp --name \"{label}\" --resume {session} -- {after_dash}"));
             return WhatToDo::Chat {
                 command,
                 session: session.to_string(),
@@ -182,7 +185,7 @@ pub(crate) fn decide(
                 .unwrap_or_default();
             if let Some(command) = product.chat_with_args(Some(session), &extra) {
                 return WhatToDo::Chat {
-                    command,
+                    command: unspoken(command),
                     session: session.to_string(),
                     label,
                 };
@@ -252,6 +255,11 @@ pub(crate) fn decide_with_rows(
             None => WhatToDo::MissingSession { label, session, note },
         },
     }
+}
+
+/// The line that goes back to a session (`cursio acp ... --resume ID -- AGENT ...`) with the word that says nothing was ever said in it, put before the `--` that ends Cursio's own options.
+fn with_unspoken(command: &str) -> String {
+    command.replacen(" -- ", " --unspoken -- ", 1)
 }
 
 /// The line that begins a Thread of this agent anew, with no session to go back to, when the saved record says how: a custom agent's own `acp` line (the one `decide` rebuilds
@@ -1314,6 +1322,9 @@ impl Workspace {
 
 #[cfg(test)]
 mod hostile_tests;
+
+#[cfg(test)]
+mod unspoken_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod computer_tests;

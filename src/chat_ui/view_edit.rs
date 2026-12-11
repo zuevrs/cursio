@@ -194,6 +194,10 @@ impl ChatView {
         }
         if self.local && !patch_hunks.is_empty() {
             let any_exists = patch_hunks.iter().any(|(fallback, hunk)| {
+                // A file that the turn deleted is not there, and is made again from the lines that were taken out of it (`chat_tools::takes_a_file_away`).
+                if chat_tools::takes_a_file_away(hunk) {
+                    return true;
+                }
                 hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
                     let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
                     let direct = Path::new(cleaned);

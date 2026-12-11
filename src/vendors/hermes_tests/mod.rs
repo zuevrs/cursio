@@ -22,6 +22,7 @@ mod seen;
 mod read_numbers;
 mod mode_kinds;
 mod first_start_screen;
+mod failure_words;
 
 /// The card of Hermes Agent, as a word of a person's finds it.
 fn hermes() -> &'static VendorSpec {

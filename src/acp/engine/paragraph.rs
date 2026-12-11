@@ -72,8 +72,8 @@ impl Engine {
     /// prompt: every agent whose card does not say it takes the field, and the others where they did not advertise it. The briefing only while the config's `client_prompt` is
     /// on, as it is in the field; the instructions only where there are some. Said once, so a turn that is sent again carries the
     /// note it was sent with and no second one. A Thread that goes back to a session or forks one is not told again: that session has had its first turn. The one
-    /// exception is a session that was gone back to by a load that told no message of the person (`resumed_unprompted`): it was made and never spoken to, so it was never
-    /// given the note, and the note goes with the first words that the person says in it. A
+    /// exception is a session that was gone back to by a load that told no message of the person, or that the Thread's own record says was never spoken in (`resumed_unprompted`,
+    /// `Options::unspoken`: an agent that only resumes tells nothing of what was said): it was made and never spoken to, so it was never given the note, and the note goes with the first words that the person says in it. A
     /// first turn that is a command of the agent (`/review`; `!ls` of omp) goes as it is, since a command is read from the first character of what is sent,
     /// and the note goes with the next turn. What a window shows of the turn is the person's words, with no note in them.
     pub(super) fn with_instructions_note(&mut self, mut prompt: Saying) -> Saying {

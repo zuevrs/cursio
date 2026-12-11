@@ -24,6 +24,7 @@ pub mod gemini;
 pub mod grok;
 pub mod hermes;
 mod hermes_tail;
+mod hermes_written;
 pub mod devin;
 mod devin_tail;
 mod droid_tail;
@@ -1258,6 +1259,13 @@ pub trait VendorAcpQuirks: Send + Sync {
         None
     }
 
+    /// The end of a call that a session which is loaded tells again with words only, given the change that the agent's own record of the session keeps for it (`session` is the session that is
+    /// loaded): Hermes Agent's replay of a write says `✅ write_file completed for ...` and none of the text that was written, which its database holds as the call's arguments (`hermes_written`).
+    /// `None` where the card has no record to read, the record has nothing of the call, or the update is not the end of such a call: it is then left as the agent told it. Asked only while a session is told again.
+    fn replayed_change(&self, _session: &str, _update: &serde_json::Value) -> Option<serde_json::Value> {
+        None
+    }
+
     /// The size of the context window of each model that the agent lists when it makes a session (`session/new`), as the model's id and its tokens, for a program that says no
     /// `usage_update` and gives the window of its models instead. Empty where the card reads none, as it is for every card's but one.
     fn model_windows(&self, _said: &serde_json::Value) -> Vec<(String, u64)> {
@@ -1951,6 +1959,14 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// program that does not know a word of the line ends the start, which the window says is too old.
     fn flags_an_older_program_lacks(&self) -> &'static [&'static str] {
         &[]
+    }
+
+    /// Whether the end of a task that the roster tells (`async_task_state_update` with `completed` or `failed`) ends the call that the task names (`toolCallId`) when that call is still at work. SEEN on `codex-acp`
+    /// 2.13.0 (a shell that a helper put in the background, 2026-12-10): the call is told once by a word of its own with nothing in it but the note that it went to the background, then the task's start and the
+    /// task's end, so the end of the job in the roster is the only word that says the command is over, and the call's row stayed at work after the job had ended. The default says no: another agent's call ends by a
+    /// frame of its own before the task is told, and a call that has ended is left as it was.
+    fn task_end_ends_its_call(&self) -> bool {
+        false
     }
 }
 

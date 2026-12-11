@@ -23,9 +23,9 @@ const DECISIONS: [(&str, &str, Reading); 7] = [
     ("antigravity-1.5.14-command-permission-second-prompt", "T1", Reading::Over),
     ("antigravity-1.5.14-run-and-schedule", "T2", Reading::Over),
     // Codex says a helper's end in its roster, not on the call: the call that the Stop cut is over. A shell that its helper put in the background is told by a bare word and by the roster (`async_task_spawned`,
-    // `async_task_state_update`): its job ends in the roster, and its row is not ended by that, nor is the turn after it over: the row of a job that is over is left turning (a fault, filed).
+    // `async_task_state_update`): its job ends in the roster, and that end is the end of its row (`VendorAcpQuirks::task_end_ends_its_call`), which was left turning before.
     ("codex-2.13.0-helper-running-stop", "T1", Reading::Over),
-    ("codex-2.13.0-helper-running-stop", "T2", Reading::Wheel),
+    ("codex-2.13.0-helper-running-stop", "T2", Reading::Over),
     ("codex-2.13.0-helper-spawn-wait-close", "T1", Reading::Over),
     // Devin leaves a command running after its turn and after a Stop, and its roster keeps the job: the call's row is over with its turn. A step of its helper that is never ended is closed with the helper's card.
     ("devin-3000.14-background-command-cancel", "T1", Reading::Over),
@@ -133,4 +133,12 @@ fn each_card_does_with_a_call_that_its_agent_never_ends_what_the_table_of_decisi
         assert_eq!(*reading, decided, "{line}\nall that were read:\n{all}");
     }
     assert_eq!(read.len(), DECISIONS.len(), "every call that a case leaves at work has its decision, and no decision is for a call that is gone:\n{all}");
+}
+
+#[test]
+fn the_end_of_a_job_of_the_roster_ends_its_call_only_where_the_card_says_so() {
+    // The roster's word is what the engine reads (`Engine::updated`), and only a card that says that its jobs' ends are the ends of their calls lets it close one: the table above is what
+    // the card that says so does, and no other card is asked to do it.
+    let says_so: Vec<VendorId> = crate::vendors::all().iter().copied().filter(|id| id.spec().acp_quirks.task_end_ends_its_call()).collect();
+    assert_eq!(says_so, [VendorId::Codex], "one card says that the end of a job of the roster is the end of its call");
 }

@@ -171,10 +171,13 @@ fn a_whole_write_that_has_its_own_diff_a_failed_one_and_one_too_long_are_told_as
     broke["content"] = json!([{"type": "content", "content": {"type": "text", "text": "permission denied"}}]);
     let details = end_of(&mut failed, broke);
     assert_eq!(change_of(&details).1, Vec::<&str>::new(), "{details:?}");
-    // A text past the bound is a row that names the file and has no lines of it.
+    // A text past the bound is told by its first lines, and by the words that count the lines that are left out (it was a row with no lines at all before).
     let long = "x\n".repeat(MOST_WRITTEN / 2 + 1);
     let mut big = live(&dir);
     big.update(&writes("b1", "edit", "write", &path, &long));
     let details = end_of(&mut big, done("b1", "Created file"));
-    assert_eq!(change_of(&details).1, Vec::<&str>::new(), "a text over the bound is not told as lines");
+    let (files, added, _) = change_of(&details);
+    assert_eq!(files, vec![path.as_str()], "the row names the file");
+    assert!(!added.is_empty() && added.iter().all(|line| *line == "x"), "a text over the bound is told by its first lines: {} lines", added.len());
+    assert!(details.iter().any(|detail| matches!(detail, Detail::Cut { added: 1, removed: 0, files: 0 })), "and words count the line that is left out: {:?}", details.last());
 }

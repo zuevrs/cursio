@@ -21,10 +21,8 @@ type KnownLine = (&'static str, &'static str, &'static str);
 
 /// What the second start of a case gets wrong today: the name of the case, and its lines as those of `Case::known`.
 const REOPEN_KNOWN: &[(&str, &[KnownLine])] = &[
-    ("codex-2026-12-10-history", &[("T1", "output", "a fault: this agent tells the command of a loaded session as completed, and what it printed in a later update (`terminal_output_delta`), when the call has ended in the Thread's own telling and takes no more: the row has no words of what it printed, as a live one has")]),
-    ("droid-2026-12-10-history", &[("T2", "output", "a fault: this agent tells the command of a loaded session as completed, and what it printed in an update after that, when the call has ended in the Thread's own telling and takes no more: the row has no words of what it printed, as a live one has")]),
     ("dsh-0.0.1-history", &[("session", "history", "dsh tells nothing of the past in `session/load` (its answer is all it says): what was said is read from dsh's own log of the session (`dsh_history`), which this replay has not")]),
-    ("gemini-2026-12-11-history", &[("session", "history", "the replay of Gemini CLI words a call by its tool (`ReadFile`, `Shell`) with no input, where the live Thread says the file and the command (`hello.txt`, `echo done`): nothing in the replay says which, so a loaded session shows other words for them")]),
+    ("gemini-2026-12-11-history", &[("session", "history", "the replay of Gemini CLI words a call by its tool (`ReadFile`, `Shell`) with no input, where the live Thread says the file and the command (`hello.txt`, `echo done`): nothing in the replay says which, so a loaded session shows other words for them; the agent's own chat file of the session may hold the input of each call, but no such file has been seen here yet, so a real one is owed before a card reads it")]),
 ];
 
 fn reopen_known(name: &str) -> &'static [KnownLine] {

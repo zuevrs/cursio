@@ -1075,7 +1075,9 @@ impl Engine {
         let loaded = std::mem::replace(&mut self.replaying, false);
         // A session that was gone back to by a load, told no message of the person and was not one that failed to tell, was made and never spoken to: it has had no first turn, so the note of the
         // first turn is still owed to it (`with_instructions_note`). A fork, and a session that is only gone on from (`session/resume`: it tells none of what was said), has had its turns.
-        self.resumed_unprompted = loaded && self.opts.resume.is_some() && self.opts.fork.is_none() && replay_failed.is_none() && !self.replay_told_person;
+        // An agent that only resumes tells nothing of what was said, so the wire cannot say that nothing was: the Thread's own record does (`Options::unspoken`), and a person's message that the agent did tell outweighs it.
+        self.resumed_unprompted = (loaded && self.opts.resume.is_some() && self.opts.fork.is_none() && replay_failed.is_none() && !self.replay_told_person)
+            || (self.opts.unspoken && self.opts.resume.is_some() && self.opts.fork.is_none() && !self.replay_told_person);
         // What could not be read of the history is said once, after its rows (`waits.rs`).
         if loaded {
             self.tell_unread_lines(out);
@@ -1522,6 +1524,7 @@ pub(crate) fn learned_settings(said: &Value) -> Vec<chat::Setting> {
         side: None,
         client_terminal: false,
         start_factor: 1,
+        unspoken: false,
         list: false,
         tools: crate::config::ChatTools::None,
         mcp_servers: Vec::new(),

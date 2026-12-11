@@ -63,3 +63,29 @@ fn a_session_that_is_only_gone_on_from_tells_nothing_of_what_was_said_and_is_not
     say(&mut talk, "carry on");
     assert_eq!(blocks_sent(&talk), [["carry on"]], "{:?}", talk.sent_methods());
 }
+
+#[test]
+fn a_session_that_is_only_gone_on_from_gets_the_note_when_the_threads_own_record_says_nobody_spoke_in_it() {
+    // The same agent that tells nothing of what was said (`session/resume`), but the Thread was closed before its first message and its own record says so (`--unspoken`).
+    let capabilities = json!({"sessionCapabilities": {"resume": {}}});
+    let mut talk = begun(Options { resume: Some("old".into()), unspoken: true, ..bare_thread_of("omp") }, capabilities, mine);
+    assert_eq!(talk.sent_methods().last().map(String::as_str), Some("session/resume"), "{:?}", talk.sent_methods());
+    answers_the_last_request(&mut talk);
+    say(&mut talk, "carry on");
+    assert_eq!(blocks_sent(&talk), [[note_of(VendorId::Omp, ChatTools::None, TEXT), "carry on".to_string()]], "{:?}", talk.sent_methods());
+    // The note is said once: the turn after it has none.
+    finish(&mut talk);
+    say(&mut talk, "and then");
+    assert_eq!(blocks_sent(&talk)[1], ["and then"]);
+}
+
+#[test]
+fn a_message_of_the_person_that_the_agent_tells_outweighs_the_record_that_nobody_spoke() {
+    let capabilities = json!({"loadSession": true, "sessionCapabilities": {"resume": {}}});
+    let mut talk = begun(Options { resume: Some("old".into()), unspoken: true, ..bare_thread_of("omp") }, capabilities, mine);
+    in_session(&mut talk, "old", user_said("m1", "fix the parser"));
+    in_session(&mut talk, "old", said("Done."));
+    answers_the_last_request(&mut talk);
+    say(&mut talk, "carry on");
+    assert_eq!(blocks_sent(&talk), [["carry on"]], "the agent says that the session had its first turn: {:?}", talk.sent_methods());
+}

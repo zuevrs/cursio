@@ -111,12 +111,50 @@ fn codex_that_moves_or_deletes_a_file_with_its_own_tool_has_the_lines_of_the_cha
     }
 }
 
+/// The home of a Hermes Agent that has made no database: where a loaded session of it has nothing to read the text of a write from.
+fn hermes_home_without_a_database() -> (std::path::PathBuf, String) {
+    let folder = crate::testkit::scratch::fresh("hermes-home-no-database");
+    let home = folder.to_string_lossy().to_string();
+    (folder, home)
+}
+
 #[test]
 fn a_session_of_hermes_that_is_loaded_has_no_question_to_take_the_change_from() {
-    // What the agent says of the call when its session is told again is words (`✅ write_file completed`): the question that held the change is not told, so the row has the file and no lines.
+    // What the agent says of the call when its session is told again is words (`✅ write_file completed`): the question that held the change is not told, so the row has the file and no lines, unless the
+    // agent's own database keeps the text (the next test): in a home with no database it does not.
+    let (_folder, home) = hermes_home_without_a_database();
+    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[("HERMES_HOME", home.as_str())]);
     let rig = loaded("hermes-1.0.0-edit", VendorId::Hermes);
     for id in ["T4", "T6"] {
         let (_, put, took) = change_of(&rig, id);
         assert!(put.is_empty() && took.is_empty(), "{id}: {put:?} {took:?}");
     }
+}
+
+#[test]
+fn a_session_of_hermes_that_is_loaded_shows_the_lines_of_a_write_that_its_database_keeps() {
+    use crate::sessions::opencode_fixture::{can_run, sqlite};
+    if !can_run("a_session_of_hermes_that_is_loaded_shows_the_lines_of_a_write_that_its_database_keeps") {
+        return;
+    }
+    // Hermes Agent keeps the arguments of every call of a session in `state.db` (the model's message lists its calls as `{id, function: {name, arguments}}`), and the recording's session is `S1` and its write `T4`.
+    let (folder, home) = hermes_home_without_a_database();
+    let calls = serde_json::json!([
+        {"id": "T4", "type": "function", "function": {"name": "write_file", "arguments": serde_json::json!({"path": "big.txt", "content": "alpha\nbeta\ngamma"}).to_string()}},
+        {"id": "T6", "type": "function", "function": {"name": "patch", "arguments": serde_json::json!({"path": "big.txt", "old_string": "alpha", "new_string": "ALPHA"}).to_string()}},
+    ]);
+    let sql = format!(
+        "create table messages (id integer primary key autoincrement, session_id text not null, role text not null, content text, tool_call_id text, tool_calls text, tool_name text, timestamp real not null);\n\
+         insert into messages (session_id, role, content, tool_calls, timestamp) values ('S1', 'assistant', '', '{}', 1.5);\n",
+        calls.to_string().replace('\'', "''")
+    );
+    assert!(sqlite(&folder.join("state.db"), &sql).is_some(), "sqlite3 made the database");
+    let _environment = crate::vendors::forced_effort::pin_environment_in_test(&[("HERMES_HOME", home.as_str())]);
+    let rig = loaded("hermes-1.0.0-edit", VendorId::Hermes);
+    let (files, put, took) = change_of(&rig, "T4");
+    assert_eq!((put, took), (strings(&["alpha", "beta", "gamma"]), Vec::new()), "the write shows the text that the database keeps for it, every line as a line put in ({files:?})");
+    assert!(files.len() == 1 && files[0].ends_with("big.txt"), "{files:?}");
+    // The patch is another tool, whose arguments have not been seen: its row stays as the agent told it.
+    let (_, put, took) = change_of(&rig, "T6");
+    assert!(put.is_empty() && took.is_empty(), "T6: {put:?} {took:?}");
 }

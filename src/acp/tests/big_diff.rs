@@ -94,3 +94,44 @@ fn a_change_of_eighty_hunks_of_one_line_keeps_a_card_and_says_what_is_left() {
     assert!(kept.len() <= MOST_DETAIL * 5, "{} entries", kept.len());
     assert!(matches!(kept.last(), Some(Detail::Cut { .. })), "the last words say what the rest comes to: {:?}", kept.last());
 }
+
+/// A call that writes a file whole, for an agent that tells no change of its own (`write` is handed the path and the text, and says nothing but that it wrote).
+fn write_of(text: &str) -> Value {
+    json!({"sessionUpdate": "tool_call", "toolCallId": "w1", "title": "Write big.txt", "kind": "edit", "name": "write", "status": "completed", "rawInput": {"file_path": "big.txt", "content": text}})
+}
+
+fn end_details(transcript: &mut Transcript, update: &Value) -> Vec<Detail> {
+    let ended: Vec<Draw> = transcript.update(update).into_iter().filter(|draw| matches!(draw, Draw::Ended { .. })).collect();
+    let [Draw::Ended { details, .. }] = &ended[..] else { panic!("one end: {ended:?}") };
+    details.clone()
+}
+
+#[test]
+fn a_whole_write_of_more_than_a_megabyte_is_told_by_its_first_lines_and_the_words_that_the_rest_is_left_out() {
+    let text = lines("new", 100_000);
+    assert!(text.len() > 1024 * 1024, "{} bytes", text.len());
+    let details = end_details(&mut Transcript::default(), &write_of(&text));
+    assert!(matches!(details.first(), Some(Detail::File(path)) if path == "big.txt"), "{:?}", details.first());
+    assert!(matches!(details.get(1), Some(Detail::Added(first)) if first == "new line 0"), "the lines that are told are the first: {:?}", details.get(1));
+    assert_eq!(size_of(&details), (100_000, 0), "the size is the true one: the lines that are told and the lines that the words count");
+    // The words stand at the end of the lines that are told, and count the lines of the text that are past the first megabyte.
+    let part = &text[..1024 * 1024];
+    let told = part[..=part.rfind('\n').unwrap()].lines().count();
+    assert!(matches!(details.last(), Some(Detail::Cut { added, removed: 0, files: 0 }) if *added == 100_000 - told), "{:?}", details.last());
+}
+
+#[test]
+fn a_write_that_fits_is_told_whole_and_with_no_words_of_a_cut() {
+    let details = end_details(&mut Transcript::default(), &write_of(&lines("new", 20)));
+    assert_eq!(size_of(&details), (20, 0));
+    assert!(!details.iter().any(|detail| matches!(detail, Detail::Cut { .. })), "{details:?}");
+}
+
+#[test]
+fn a_write_of_a_single_line_past_a_megabyte_is_told_as_that_line_cut() {
+    let line = "x".repeat(1024 * 1024 + 100);
+    let details = end_details(&mut Transcript::default(), &write_of(&line));
+    let [Detail::File(_), Detail::Added(told)] = &details[..] else { panic!("the file and the head of its one line: {details:?}") };
+    assert!(told.ends_with('\u{2026}') && told.chars().count() <= MOST_LINE, "a line is cut as any line is: {} characters", told.chars().count());
+}
+

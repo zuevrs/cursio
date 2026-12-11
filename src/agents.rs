@@ -954,8 +954,21 @@ pub(crate) fn ask_shell_patiently(shell: &Path, binaries: &[String], first: Dura
 
 /// `ask_login_shell` for the shell that the caller names: the person's login shell, or the stand-in of a test (the environment is a
 /// process's, shared by every test that runs beside this one, so a test never sets `SHELL`). Asked once, with `FIRST_ASK`: a shell that was not done is told as one that has none of them.
+/// Nothing but the tests of the asks asks it so: what runs asks `shell_has` or `ask_login_shell_patiently`.
+#[cfg(test)]
 pub(crate) fn ask_shell(shell: &Path, binaries: &[String]) -> HashSet<String> {
     ask_shell_once(shell, binaries, FIRST_ASK).found
+}
+
+/// Whether `shell` has `program`, asked as the list of agents asks (`ask_login_shell_patiently`): a shell that is slow to start when the Mac has just begun or is busy is asked once more with
+/// time to spare, and is not taken for a shell that has none. The read of an agent's models through the login shell (`models_probe::by_login_shell`) asks so too.
+pub(crate) fn shell_has(shell: &Path, program: &str) -> bool {
+    shell_has_within(shell, program, FIRST_ASK, SECOND_ASK)
+}
+
+/// `shell_has` with the time of each ask given, for a test that cannot wait six seconds and then thirty.
+pub(crate) fn shell_has_within(shell: &Path, program: &str, first: Duration, second: Duration) -> bool {
+    ask_shell_patiently(shell, &[program.to_string()], first, second).found.contains(program)
 }
 
 /// One ask of `shell` for `binaries`, with `wait` to answer; a shell that did not end by itself is told in `unanswered`.
