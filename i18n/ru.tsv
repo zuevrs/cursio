@@ -281,7 +281,7 @@ No Chromium browser was found on this computer	Браузер на основе 
 The browser you chose is used: {}	Используется выбранный вами браузер: {}
 This folder has {what}, which is too many for undo to keep.	В этой папке {what}: это слишком много файлов, чтобы отмена могла их сохранить.
 This folder has {what}, which is too much for undo to keep.	В этой папке {what}: это слишком большой объём, чтобы отмена могла его сохранить.
-To keep more, raise {key} in the config file.	Чтобы сохранять больше, увеличьте {key} в файле настроек.
+To keep more, raise {key} in the settings file.	Чтобы сохранять больше, увеличьте {key} в файле настроек.
 # The Thread's words that src/chat_ui/tests/language_thread_a.rs reads in Russian, one for each kind of text that had to be put behind the language by hand: a counted noun (src/chat_tools.rs), a sentence with a hole (src/chat_offer.rs) and the text of a const (src/chat_ui/agent_list.rs)
 {n} call	{n} вызов	{n} вызова	{n} вызовов
 /{name} is not available in a Thread.	Команда /{name} недоступна в Треде.
@@ -780,7 +780,7 @@ Needs you sound	Звук «ждёт вас»
 Error sound	Звук ошибки
 Done sound	Звук завершения
 Play this sound	Проиграть этот звук
-{n} problem with the keys in the config file	{n} проблема с клавишами в файле настроек	{n} проблемы с клавишами в файле настроек	{n} проблем с клавишами в файле настроек
+{n} problem with the keys in the settings file	{n} проблема с клавишами в файле настроек	{n} проблемы с клавишами в файле настроек	{n} проблем с клавишами в файле настроек
 and {} more	и ещё {}
 Menu bar click	Щелчок по значку
 
@@ -899,7 +899,7 @@ Use the folder's name	Использовать название папки
 Drawn as {drawn}	Рисуется как {drawn}
 Taken out of the list	Убрано из списка
 Folder: {}	Папка: {}
-Config file: {}	Файл настроек: {}
+Settings file: {}	Файл настроек: {}
 Worktrees: {}	Рабочие деревья: {}
 Take {label} out of the list? Nothing is deleted: {folder} and the Worktrees in {holder} stay.	Убрать {label} из списка? Ничего не удаляется: {folder} и рабочие деревья в {holder} остаются.
 Take {label} out of the list? Nothing is deleted: {folder} stays.	Убрать {label} из списка? Ничего не удаляется: {folder} остаётся.
@@ -1190,8 +1190,7 @@ Homepage and command	Домашняя страница и команда
 Customize agents…	Настроить агентов…
 Not read yet	Ещё не читается
 Open file	Открыть файл
-Settings file	Файл настроек агента
-Config file	Файл настроек
+Settings file	Файл настроек
 Sign in	Войти
 Update	Обновить
 Version	Версия
@@ -1694,7 +1693,7 @@ No listing here	Здесь нет списка
 No JSON here	Здесь нет JSON
 No stack trace here	Здесь нет трассы стека
 Session ID copied	ID сессии скопирован
-The config file could not be opened: {}	Не удалось открыть файл настроек: {}
+The settings file could not be opened: {}	Не удалось открыть файл настроек: {}
 # src/workspace/agent_switch.rs
 {name} is not installed	{name} не установлен
 The line that installs it is copied; paste it in a Terminal, then choose {name} again: {line}	Команда установки скопирована: вставьте её в терминал, затем снова выберите {name}: {line}
@@ -2344,7 +2343,7 @@ Previous Computer	Предыдущий компьютер
 Help	Справка
 Welcome and Setup…	Приветствие и настройка…
 Cursio Guide	Руководство по Cursio
-Open Config File	Открыть файл конфигурации
+Open Settings File	Открыть файл настроек
 Release Notes	Примечания к выпуску
 Copy Version Info	Скопировать сведения о версии
 # src/catalogue.rs
@@ -3689,7 +3688,7 @@ On the Mac	На Mac
 Paste into a PowerShell opened with Run as administrator:	Вставьте в PowerShell, открытый через «Запуск от имени администратора»:
 In the box of Add a computer, on the Computers page:	В поле «Добавить компьютер» на странице «Компьютеры»:
 Or, where the Mac cannot find the name of this PC, its address:	Или, если Mac не находит имя этого ПК, его адрес:
-In the entry of that Computer in the config file:	В записи этого компьютера в файле настроек:
+In the entry of that Computer in the settings file:	В записи этого компьютера в файле настроек:
 The name of this PC and the place of Cursio could not be read.	Имя этого ПК и место Cursio прочитать не удалось.
 To do	Нужно сделать
 Not sure	Неясно
@@ -4280,7 +4279,7 @@ Applies to the next Thread, with the MCP servers that are on; a running Thread k
 Threads in Cursio and each agent	Треды в Cursio и у каждого агента
 Applies to the next Thread. Restart a running agent to give it the change.	Применяется со следующего Треда. Перезапустите работающего агента, чтобы он получил изменение.
 user@host, or a name from your ssh config	user@host или имя из вашей конфигурации ssh
-The list is kept in the config file. Cursio connects to a computer when you open a tab on it, press Check or Try again, or turn on Watch for it	Список хранится в файле настроек. Cursio подключается к компьютеру, когда вы открываете на нём вкладку, нажимаете «Проверить» или «Повторить» либо включаете для него «Следить»
+The list is kept in the settings file. Cursio connects to a computer when you open a tab on it, press Check or Try again, or turn on Watch for it	Список хранится в файле настроек. Cursio подключается к компьютеру, когда вы открываете на нём вкладку, нажимаете «Проверить» или «Повторить» либо включаете для него «Следить»
 Open, and Allow or Deny for a short permission	«Открыть», а для короткого запроса разрешения — «Разрешить» или «Запретить»
 One banner, with Continue, when a Thread that stopped at its agent’s limit can go on	Один баннер с кнопкой «Продолжить», когда Тред, остановленный лимитом агента, может идти дальше
 A stopped Thread says continue by itself when its limit resets, if the agent said when	Остановленный Тред сам отправляет «continue», когда его лимит сбрасывается, если агент сказал когда
@@ -4449,7 +4448,7 @@ Asking Cursio's background server	Спрашиваем фоновый серве
 Start from a template	Начать с шаблона
 Run now	Запустить сейчас
 No runs yet	Запусков пока нет
-Delete {name}? It is taken out of the config file.	Удалить {name}? Она будет убрана из файла настроек.
+Delete {name}? It is taken out of the settings file.	Удалить {name}? Она будет убрана из файла настроек.
 Keep	Не удалять
 An automation	Автоматизация без имени
 Not read	Не прочитано
@@ -5523,7 +5522,7 @@ from this computer	с этого компьютера
 Switch to dark	Переключить на тёмную
 Switch to light	Переключить на светлую
 No tab was closed lately	Недавно ни одна вкладка не закрывалась
-No automation is written in the config file: the Automations page of the settings says how	В файле конфигурации нет ни одной автоматизации: как их добавить, сказано на странице «Автоматизации» в настройках
+No automation is written in the settings file: the Automations page of the settings says how	В файле настроек нет ни одной автоматизации: как их добавить, сказано на странице «Автоматизации» в настройках
 {}: plan left	{}: остаток по плану
 {state}, the default	{state}, по умолчанию
 # src/workspace/pane_number.rs
@@ -5861,7 +5860,7 @@ The Thread did not start: select the text and ask again	Тред не запус
 # src/workspace/setting_commands.rs
 {why}: nothing was changed	{why}: ничего не изменено
 # src/workspace/settings_path.rs
-Copied the config file path	Путь к файлу настроек скопирован
+Copied the settings file path	Путь к файлу настроек скопирован
 # src/workspace/ship.rs
 Amending…	Исправляем коммит…
 Committing…	Делаем коммит…
@@ -8263,14 +8262,14 @@ Let the tab list close	Дать списку вкладок закрыться
 Open a link on the screen…	Открыть ссылку на экране…
 Open SSH config file	Открыть файл конфигурации SSH
 Unarchive session	Вернуть сессию из архива
-Copy config file path	Скопировать путь к файлу настроек
+Copy settings file path	Скопировать путь к файлу настроек
 Show model under Threads	Показывать модель под Тредами
 Use color file icons	Использовать цветные значки файлов
 Minimize floating pane	Свернуть плавающую панель
 Minimize all floating panes	Свернуть все плавающие панели
 Put the tab list on the right	Поместить список вкладок справа
 Zoom window	Развернуть окно
-Open config file	Открыть файл настроек
+Open settings file	Открыть файл настроек
 Show the toolbar on hover	Показывать панель инструментов при наведении
 Hide the toolbar	Скрыть панель инструментов
 Reveal toolbar	Показать панель инструментов
@@ -8506,7 +8505,7 @@ archive session thread agent chat put away hide fold tidy done finished close fi
 unarchive session thread agent chat bring back restore show fold undo archived archive list sessions panel current open pane	вернуть из архива сессию тред агент чат вернуть восстановить показать развернуть отменить архив список панель сессий текущая открытая панель
 install update when idle updates newer new version download restart relaunch upgrade later quiet agents working stop finished wait waiting accept cursio	установить обновление в простое обновления новая версия скачать перезапуск позже тихо агенты работают остановить завершено ждать принять
 split pane divide shape wide tall fit best auto automatic right down	разделить панель форма широкая высокая подходящий лучший авто автоматически вправо вниз
-copy config file path settings path settings file toml where is the config folder location clipboard paste edit open find cursio	скопировать путь к файлу настроек путь к настройкам конфигурация файл где папка конфигурации расположение буфер обмена вставить править открыть найти
+copy settings file path config file settings path toml where is the config folder location clipboard paste edit open find cursio	скопировать путь к файлу настроек путь к настройкам конфигурация файл где папка конфигурации расположение буфер обмена вставить править открыть найти
 check for updates update updates newer new version look now latest release github download available upgrade cursio	проверить обновления обновление новая версия посмотреть сейчас последний выпуск скачать доступно
 toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch	переключить показать скрыть модель под тредами строки тредов список вертикальные вкладки панель сессий вторая строка имя агента
 toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance	переключить цветные спокойные значки файлов дерево список изменений оттенок тип язык расширение глиф тихо серый настройки внешний вид
@@ -8521,7 +8520,7 @@ minimize minimise window taskbar away shrink	свернуть окно пане�
 zoom window maximize maximise restore fullscreen full screen bigger size	развернуть окно увеличить восстановить полный экран больше размер
 next computer machine remote switch other host ssh	следующий компьютер машина удалённый переключить другой хост
 previous computer machine remote switch other host ssh back	предыдущий компьютер машина удалённый переключить другой хост назад
-open config file settings toml edit text editor configuration	открыть файл конфигурации настройки править текстовый редактор конфигурация
+open settings file config file toml edit text editor configuration	открыть файл настроек файл конфигурации настройки править текстовый редактор конфигурация
 open ssh config configuration file hosts host computers computer remote edit text editor identity agent keys	открыть конфигурацию ssh файл хосты хост компьютеры удалённый править текстовый редактор идентификация агент ключи
 full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation	полный экран полноэкранный переключить войти выйти весь экран без рамки погружение презентация
 toolbar show on hover top bar buttons chrome window lights traffic pointer mouse over hide away reveal appear quiet title row strip tabs sidebar	панель инструментов показать при наведении верхняя панель кнопки окно светофор указатель мышь скрыть убрать появляться тихо строка заголовка полоса вкладки боковая панель

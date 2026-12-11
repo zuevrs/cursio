@@ -36,7 +36,7 @@ fn a_keys_table_with_a_slip_opens_the_keyboard_page_with_a_banner_that_says_it_a
         })
     });
     touch(cx, handle, &view, "keys-banner-config");
-    assert_eq!(opened.get(), 1, "the link opens the config file");
+    assert_eq!(opened.get(), 1, "the link opens the settings file");
     assert!(picked.borrow().is_empty(), "opening the file changes no setting: {:?}", picked.borrow());
 }
 

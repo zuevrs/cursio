@@ -745,7 +745,7 @@ pub(super) fn undo_state(error: &checkpoint::Error) -> chat::Quiet {
             (
                 reason,
                 tr!("Open the Thread in a smaller folder.").to_string(),
-                tr_f!("To keep more, raise {key} in the config file.", key = key),
+                tr_f!("To keep more, raise {key} in the settings file.", key = key),
             )
         }
         Error::BadName(name) => (
@@ -1150,7 +1150,7 @@ mod tests {
             (
                 "This folder has more than 50000 files, which is too many for undo to keep.",
                 "Open the Thread in a smaller folder.",
-                "To keep more, raise checkpoints_max_files in the config file."
+                "To keep more, raise checkpoints_max_files in the settings file."
             )
         );
         assert_eq!(
@@ -1158,7 +1158,7 @@ mod tests {
             (
                 "This folder has more than 2.0 GiB of files, which is too much for undo to keep.",
                 "Open the Thread in a smaller folder.",
-                "To keep more, raise checkpoints_max_mib in the config file."
+                "To keep more, raise checkpoints_max_mib in the settings file."
             )
         );
         assert_eq!(words(5), ("The name of this Thread cannot be used to keep its files.", "Open a new Thread.", "The name is a b"));

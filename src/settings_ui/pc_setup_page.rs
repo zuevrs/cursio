@@ -34,7 +34,7 @@ const MAC_ABOUT: &str = tr_const!("Type these on the Mac once the three above ar
 const PASTE: &str = tr_const!("Paste into a PowerShell opened with Run as administrator:");
 const HOST_CAPTION: &str = tr_const!("In the box of Add a computer, on the Computers page:");
 const ADDRESS_CAPTION: &str = tr_const!("Or, where the Mac cannot find the name of this PC, its address:");
-const COMMAND_CAPTION: &str = tr_const!("In the entry of that Computer in the config file:");
+const COMMAND_CAPTION: &str = tr_const!("In the entry of that Computer in the settings file:");
 const WAITING_FOR_LOOK: &str = tr_const!("The name of this PC and the place of Cursio could not be read.");
 
 const PC_WORDS: &str = "set up this pc windows computer ssh mac remote check again steps ready checklist reaches over changes nothing";

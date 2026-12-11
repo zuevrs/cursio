@@ -566,8 +566,8 @@ pub enum Command {
     /// of those two (the new pane's folder, what a zoomed or a floating pane does) are theirs. In a terminal pane it has Command-Return (`split-best-fit` of
     /// `keymap/table.rs`), which the palette does not write beside the row: there Command-Return splits the row that is lit.
     SplitBestFit,
-    /// Puts the path of the config file (`config::config_path`) on the clipboard, whole and on one line, and says `Copied the config file path`
-    /// (Rex's `Copy Settings Path`, said with the one word the window has for its file; `build132`, b649). The About page of Settings has a button for the
+    /// Puts the path of the settings file (`config::config_path`) on the clipboard, whole and on one line, and says `Copied the settings file path`
+    /// (Rex's `Copy Settings Path`, said with the one name the window has for its file; `build132`, b649). The Diagnostics page of Settings has a button for the
     /// same line. It has no key of its own.
     CopySettingsPath,
     /// Looks for a newer Cursio now, whatever day the last answer came: the daily check's own question of the same place, at most once a minute, not
@@ -631,7 +631,7 @@ pub enum Command {
     NextComputer,
     /// The line `Previous Computer` of the Mac's Window menu: the other way round. Listed only where there is no menu bar. It has no key of its own here.
     PreviousComputer,
-    /// The line `Open Config File` of the Mac's Help menu: the settings file, as text, in the editor of the machine (`config::open_settings`). Listed only
+    /// The line `Open Settings File` of the Mac's Help menu: the settings file, as text, in the editor of the machine (`config::open_settings`). Listed only
     /// where there is no menu bar. It has no key of its own.
     OpenConfigFile,
     /// The sessions are opened with their fold of the archived sessions open: where a person finds what they put away (`build201_tabs_calm` t4, A670). It is the same
@@ -1572,7 +1572,7 @@ impl Command {
             Command::UnarchiveSession => tr_const!("Unarchive session"),
             Command::InstallUpdateWhenIdle => tr_const!("Install update when idle"),
             Command::SplitBestFit => tr_const!("Split pane best fit"),
-            Command::CopySettingsPath => tr_const!("Copy config file path"),
+            Command::CopySettingsPath => tr_const!("Copy settings file path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),
             Command::ToggleListModel => tr_const!("Show model under Threads"),
             Command::ToggleFileIcons => tr_const!("Use color file icons"),
@@ -1588,7 +1588,7 @@ impl Command {
             Command::ZoomWindow => tr_const!("Zoom window"),
             Command::NextComputer => tr_const!("Next computer"),
             Command::PreviousComputer => tr_const!("Previous computer"),
-            Command::OpenConfigFile => tr_const!("Open config file"),
+            Command::OpenConfigFile => tr_const!("Open settings file"),
             Command::ToggleFullScreen => tr_const!("Enter full screen"),
             Command::ToolbarOnHover => tr_const!("Show the toolbar on hover"),
             Command::ToolbarAlways => tr_const!("Always show the toolbar"),
@@ -2562,7 +2562,7 @@ impl Command {
             Command::UnarchiveSession => tr_const!("unarchive session thread agent chat bring back restore show fold undo archived archive list sessions panel current open pane"),
             Command::InstallUpdateWhenIdle => tr_const!("install update when idle updates newer new version download restart relaunch upgrade later quiet agents working stop finished wait waiting accept cursio"),
             Command::SplitBestFit => tr_const!("split pane divide shape wide tall fit best auto automatic right down"),
-            Command::CopySettingsPath => tr_const!("copy config file path settings path settings file toml where is the config folder location clipboard paste edit open find cursio"),
+            Command::CopySettingsPath => tr_const!("copy settings file path config file settings path toml where is the config folder location clipboard paste edit open find cursio"),
             Command::CheckForUpdates => tr_const!("check for updates update updates newer new version look now latest release github download available upgrade cursio"),
             Command::ToggleListModel => tr_const!("toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch"),
             Command::ToggleFileIcons => tr_const!("toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance"),
@@ -2578,7 +2578,7 @@ impl Command {
             Command::ZoomWindow => tr_const!("zoom window maximize maximise restore fullscreen full screen bigger size"),
             Command::NextComputer => tr_const!("next computer machine remote switch other host ssh"),
             Command::PreviousComputer => tr_const!("previous computer machine remote switch other host ssh back"),
-            Command::OpenConfigFile => tr_const!("open config file settings toml edit text editor configuration"),
+            Command::OpenConfigFile => tr_const!("open settings file config file toml edit text editor configuration"),
             Command::OpenSshConfig => tr_const!("open ssh config configuration file hosts host computers computer remote edit text editor identity agent keys"),
             Command::ToggleFullScreen => tr_const!("full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation"),
             Command::ToolbarOnHover => tr_const!("toolbar show on hover top bar buttons chrome window lights traffic pointer mouse over hide away reveal appear quiet title row strip tabs sidebar"),

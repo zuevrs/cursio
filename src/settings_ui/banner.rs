@@ -31,7 +31,7 @@ const KEYS_LINES_MOST: usize = 4;
 /// there are). A pure function, so that a test reads the words and not the strip.
 pub(super) fn keys_banner_words(problems: &[String]) -> (String, Vec<String>) {
     let count = problems.len();
-    let title = tr_n!(count, "{n} problem with the keys in the config file", "{n} problems with the keys in the config file");
+    let title = tr_n!(count, "{n} problem with the keys in the settings file", "{n} problems with the keys in the settings file");
     let mut lines: Vec<String> = problems.iter().take(KEYS_LINES_MOST).cloned().collect();
     if count > KEYS_LINES_MOST {
         lines.push(tr_f!("and {} more", count - KEYS_LINES_MOST));

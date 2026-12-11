@@ -10,8 +10,8 @@ use super::*;
 use std::cell::{Cell, RefCell};
 use crate::design::{Form, Shaped};
 
-/// What the way to the config file is called: the link at the foot of the list of pages.
-pub(super) const FILE_LINK: &str = tr_const!("Open config file");
+/// What the way to the settings file is called: the link at the foot of the list of pages.
+pub(super) const FILE_LINK: &str = tr_const!("Open settings file");
 
 /// A key on a row of choices: the choice it goes to from the one at `at` of `count`, by the one rule of the arrows (`controls::walk`):
 /// they go round, Home and End go to the ends, and a key that is held stops at an end, so that a finger that stays on it does not
@@ -164,7 +164,7 @@ impl SettingsView {
         cx.stop_propagation();
     }
 
-    /// The way to the config file, the same wherever it stands: a file and its name, quiet until it is pointed at or has the
+    /// The way to the settings file, the same wherever it stands: a file and its name, quiet until it is pointed at or has the
     /// keyboard. `on` is the tone of what it stands on, `id` what a script calls it. `shared` is for the row of the wide list,
     /// where the way to the docs stands beside it: the same words with less room round them. `shown` is what is written where the whole name is more than the room that the way to the docs
     /// leaves (`rail_label::foot_words`: the start of its whole words and an ellipsis); the tip says the whole name then.
@@ -269,20 +269,21 @@ mod tests {
 
     /// One name for one thing: the way to the file reads `FILE_LINK` wherever it stands, and no page spells it another way.
     #[test]
-    fn the_config_file_has_one_name_in_the_settings() {
+    fn the_settings_file_has_one_name_in_the_settings() {
         let src = crate::testkit::tree::root().join("src");
         let mut files = vec![src.join("settings_ui.rs")];
         files.extend(std::fs::read_dir(src.join("settings_ui")).unwrap().map(|entry| entry.unwrap().path()));
         files.retain(|file| file.extension().is_some_and(|ext| ext == "rs"));
         assert!(files.len() > 5, "the sources of the settings are found");
-        let old = [concat!("Open config", ".toml"), concat!("Open the config", " file"), concat!("Open the", " config.toml")];
+        let old = [concat!("Open config", ".toml"), concat!("Open the config", " file"), concat!("Open the", " config.toml"), concat!("Open config", " file"), concat!("Open Config", " File")];
         for file in files {
             let text = std::fs::read_to_string(&file).unwrap();
             for name in old {
                 assert!(!text.contains(name), "{} still says {name:?}; the one name is {FILE_LINK:?}", file.display());
             }
         }
-        assert_eq!(FILE_LINK, "Open config file");
+        // MENDED to the new fact: the one name of the file is `settings file` (the palette, the Help menu, the foot of the pages and the toast say it so).
+        assert_eq!(FILE_LINK, "Open settings file");
     }
 
     #[test]

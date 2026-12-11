@@ -1,5 +1,5 @@
-//! `Copy config file path` (`build132_rex_small_parity` t2, b649): the palette finds it by the words a person would say (the old ones too), Return puts the path of the
-//! config file on the clipboard (what `config::config_path()` says, whole) and says so, the method is one for every way in, and a person's own
+//! `Copy settings file path` (`build132_rex_small_parity` t2, b649): the palette finds it by the words a person would say (the old ones too), Return puts the path of the
+//! settings file on the clipboard (what `config::config_path()` says, whole) and says so, the method is one for every way in, and a person's own
 //! clipboard is replaced only by the path.
 use super::door_tests::quiet_workspace;
 use super::popover_kit::{drawn, window};

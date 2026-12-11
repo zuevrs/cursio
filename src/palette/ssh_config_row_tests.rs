@@ -22,5 +22,6 @@ fn the_words_of_the_file_find_it_first_and_the_older_command_keeps_its_own() {
     for query in ["open ssh config file", "ssh configuration file"] {
         assert_eq!(first(query), Some(Choice::Command(Command::OpenSshConfig)), "{query}");
     }
-    assert_eq!(first("open config file"), Some(Choice::Command(Command::OpenConfigFile)), "the settings file of Cursio is not taken by it");
+    // MENDED to the new fact: the settings file of Cursio is `Open settings file` now, so it is its own words that find it first, and `open ssh config file` is still the ssh file's own.
+    assert_eq!(first("open settings file"), Some(Choice::Command(Command::OpenConfigFile)), "the settings file of Cursio is not taken by the ssh file's command");
 }

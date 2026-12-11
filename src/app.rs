@@ -976,7 +976,7 @@ pub(crate) fn set_menus(cx: &mut gpui_kit::App) {
         Menu::new(tr!("Help")).items([
             MenuItem::action(tr!("Welcome and Setup…"), OpenWelcome),
             MenuItem::action(tr!("Cursio Guide"), OpenGuide),
-            MenuItem::action(tr!("Open Config File"), OpenConfigFile),
+            MenuItem::action(tr!("Open Settings File"), OpenConfigFile),
             MenuItem::action(tr!("Release Notes"), ReleaseNotes),
             MenuItem::action(tr!("Copy Version Info"), CopyVersionInfo),
             MenuItem::action(tr!("Copy Recent Events"), CopyDiagnostics),
@@ -1545,7 +1545,7 @@ mod tests {
         assert!(menu_action(cx, "Cursio", "Customize Agents…").partial_eq(&OpenCustomize), "the one place for what the agents can use");
         assert!(menu_action(cx, "Help", "Welcome and Setup…").partial_eq(&OpenWelcome));
         assert!(menu_action(cx, "Help", "Cursio Guide").partial_eq(&OpenGuide), "the guide that the palette opens with `Open the guide`");
-        assert!(menu_action(cx, "Help", "Open Config File").partial_eq(&OpenConfigFile));
+        assert!(menu_action(cx, "Help", "Open Settings File").partial_eq(&OpenConfigFile));
         assert!(menu_action(cx, "Help", "Release Notes").partial_eq(&ReleaseNotes), "the Help menu has the page of the version that runs");
         assert!(menu_action(cx, "Help", "Copy Version Info").partial_eq(&CopyVersionInfo), "and the line that says which build this is, to paste into an issue");
     }

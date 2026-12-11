@@ -9,7 +9,7 @@ const STAND_IN: [(Command, &str); 6] = [
     (Command::ZoomWindow, "Zoom window"),
     (Command::NextComputer, "Next computer"),
     (Command::PreviousComputer, "Previous computer"),
-    (Command::OpenConfigFile, "Open config file"),
+    (Command::OpenConfigFile, "Open settings file"),
 ];
 
 #[test]

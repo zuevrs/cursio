@@ -843,7 +843,7 @@ impl Workspace {
             .iter()
             .map(|schedule| Entry::schedule(&schedule.name, &crate::schedule_words::when_words(&schedule.when), !schedule.enabled))
             .collect();
-        let nothing = tr!("No automation is written in the config file: the Automations page of the settings says how").to_string();
+        let nothing = tr!("No automation is written in the settings file: the Automations page of the settings says how").to_string();
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::schedules(entries, nothing, theme, window, cx));
         self.show_palette(palette, window, cx);

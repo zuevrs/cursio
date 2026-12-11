@@ -30,7 +30,7 @@ impl SettingsView {
     pub(super) fn project_setup_lines(&self, root: &Path) -> Vec<String> {
         let (folder, holder) = self.project_places(root);
         let file = crate::projects::shown(&crate::config::config_path(), super::roots::home().as_deref());
-        let mut lines = vec![tr_f!("Folder: {}", folder), tr_f!("Config file: {}", file)];
+        let mut lines = vec![tr_f!("Folder: {}", folder), tr_f!("Settings file: {}", file)];
         lines.extend(holder.map(|holder| tr_f!("Worktrees: {}", holder)));
         lines
     }

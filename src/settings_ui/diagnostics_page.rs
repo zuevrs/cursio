@@ -26,7 +26,7 @@ const LEVEL_TITLE: &str = tr_const!("Log level");
 const PLUGINS_TITLE: &str = tr_const!("Plugin check");
 const AGAIN_TITLE: &str = tr_const!("Agents and plugins");
 const REPORT_TITLE: &str = tr_const!("Issue report");
-const FILE_TITLE: &str = tr_const!("Config file");
+const FILE_TITLE: &str = tr_const!("Settings file");
 const FILE_ABOUT: &str = tr_const!("Where these settings are kept; paste the path into an editor");
 const FOLDER_TITLE: &str = tr_const!("Server folder");
 /// The fold at the foot of the page.
@@ -313,7 +313,7 @@ impl SettingsView {
         }
     }
 
-    /// `Open log`: the window's own log is opened where the system opens a file as text, as `Open config file` opens the config.
+    /// `Open log`: the window's own log is opened where the system opens a file as text, as `Open settings file` opens the settings file.
     fn diagnostics_open_log(&mut self) {
         crate::files::open(&crate::window_log::path(), crate::files::Open::Text);
     }

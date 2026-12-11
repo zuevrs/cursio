@@ -30,7 +30,7 @@ const LONE: [(&str, &str, &str); 23] = [
     ("Zoom", "Zoom window", "the palette row that stands in for the menu line; Win+Up and the title bar are the system's"),
     ("Welcome and Setup…", "Set up agents", "the palette"),
     ("Cursio Guide", "Open the guide", "the palette"),
-    ("Open Config File", "Open config file", "the palette row that stands in for the menu line"),
+    ("Open Settings File", "Open settings file", "the palette row that stands in for the menu line"),
     ("Release Notes", "Release notes", "the palette"),
     ("Copy Version Info", "Copy version info", "the palette"),
     ("Copy Recent Events", "Copy recent events", "the palette"),
