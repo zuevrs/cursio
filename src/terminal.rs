@@ -520,6 +520,9 @@ pub struct Terminal {
     /// The shell that starts the agent of this pane was still starting when the wait for it ended, which the server notes (`Stage::ShellSlow`) and the window reads
     /// while the start goes on (`slow_shell`): the card of the start says why the agent takes long. Each start of the agent begins without it.
     slow_shell: bool,
+    /// What the start of the agent of this pane waits for now, by the last stage that the programs of the pane noted (`Stage::awaiting`, read by the window while the start goes on):
+    /// the line of the start names it once its count has begun. None where nothing is known of it (a pane of another computer, whose notes are not on this one) and once the agent is up.
+    awaiting: Option<crate::switch_timeline::Awaiting>,
 
     cols: u16,
     rows: u16,
@@ -823,6 +826,7 @@ impl Terminal {
             born: Instant::now(),
             start_began: crate::widgets::now(),
             slow_shell: false,
+            awaiting: None,
             cols,
             rows,
             cell_w: 8.0,
@@ -1095,6 +1099,7 @@ impl Terminal {
             // The first thing a pane hears of a Thread begins its start, whatever the pane was before.
             self.start_began = crate::widgets::now();
             self.slow_shell = false;
+            self.awaiting = None;
         }
         // A Thread that a window attached to is told `Reset`, `Hello` and only then its rows: the window's own notes of the session that a file holds wait for
         // them before the first one comes (`b987`).
@@ -1118,6 +1123,7 @@ impl Terminal {
         if !was_starting && self.chat.as_ref().is_some_and(|chat| chat.is_starting()) {
             self.start_began = crate::widgets::now();
             self.slow_shell = false;
+            self.awaiting = None;
         }
         self.keep_thread_title(titled, cx);
         // The session is told from its beginning again: the rows above it are put in the log that was made new, and filed once the session is known.

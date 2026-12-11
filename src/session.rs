@@ -240,6 +240,21 @@ pub enum Holder {
     Server(crate::remote::Build),
 }
 
+/// What a window knows of its server turning into this build in place, with the panes running (`Request::Upgrade`, `server_swap`), for the `Server` row of About (`Session::turn`).
+#[cfg(any(feature = "gui", test))]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Turn {
+    /// Nothing was asked and nothing happened: the server is of this build, or it is one that cannot turn.
+    #[default]
+    Rest,
+    /// The server was asked to turn into this build, or said that it begins: the panes keep running.
+    Turning,
+    /// The server turned into this build, and every pane runs on.
+    Done,
+    /// The server said why it will not turn, in one line.
+    Refused(String),
+}
+
 /// Hands the terminal's events over to the UI thread. Redraw requests are
 /// collapsed: a program that prints a lot produces thousands of them a
 /// second, and one pending is enough.
@@ -539,6 +554,17 @@ const ASK_AGAIN_AFTER: Duration = Duration::from_millis(1500);
 /// How long the ask over a connection of its own waits for a word of the server before it gives up (the same as the one `cursio server stop` makes).
 const ASK_AGAIN_LISTENS: Duration = Duration::from_secs(5);
 
+/// How long a window keeps what is typed while the server turns into another build: the turn takes a moment, and a key that is said after this long would be said to a screen that has moved on.
+const TURN_LASTS: Duration = Duration::from_secs(20);
+/// How many words a window keeps for a turn of the server (what is typed is a word for each piece, and the rest that waits as it does for a link that is mended).
+const TURN_KEEPS: usize = 1024;
+/// How long the window waits before it asks the server again, after the first refusal, the second and the third: what a server refuses for (a program that is being started, a pane that is being replaced) ends in seconds.
+#[cfg(not(test))]
+const TURN_AGAIN: [Duration; 3] = [Duration::from_secs(3), Duration::from_secs(10), Duration::from_secs(30)];
+/// A test does not wait seconds for what it is about: the same count of asks, a hundred times as quick.
+#[cfg(test)]
+const TURN_AGAIN: [Duration; 3] = [Duration::from_millis(30), Duration::from_millis(100), Duration::from_millis(300)];
+
 /// What `cursio server stop` does, with the server that has this key file: a connection of its own says hello and then `Shutdown`. It is made on a thread of its own so that the wait goes on, and it
 /// asks nothing of any session's conversation. It is only ever given a path that the window was given for its own server (`Workspace::end_panes` gives `config::socket_path()`; a test gives its own).
 fn ask_to_end_over_a_new_connection(key_file: &std::path::Path) {
@@ -779,6 +805,81 @@ struct Waiting {
 /// The most that is kept for a conversation that is down.
 const WAITING: usize = 64;
 
+/// What a window keeps of the server turning into another build in place (`Request::Upgrade`, `server_swap`). The server says that it begins (`SwapNews::Begins`), and its connections end a moment later: what is typed and what else
+/// is said meanwhile is kept here, in the order it was said, and said again to the same server when the window has found it (`resume`), or at once when the server says that it does not turn after all.
+#[derive(Default)]
+struct Turning {
+    /// Whether the server said that it begins and has not said how it ended: the window keeps what it says.
+    on: AtomicBool,
+    /// What was said meanwhile, as a link that is mended keeps it.
+    held: Mutex<Vec<Waiting>>,
+    /// When the server said that it began: a turn that is not over after `TURN_LASTS` is not waited for.
+    since: Mutex<Option<Instant>>,
+    /// How many times this window asked the server to turn: it asks again after a refusal a few times (`TURN_AGAIN`) and no more.
+    asked: AtomicU32,
+    /// The reason that the server gave when it did not turn, as the row `Server` of About says it. Taken away when a turn begins.
+    refused: Mutex<Option<String>>,
+    /// Whether this window saw the server turn into its own build.
+    done: AtomicBool,
+}
+
+impl Turning {
+    /// The server says that it begins: what is said from now on is kept.
+    fn begin(&self) {
+        let mut held = lock(&self.held);
+        held.clear();
+        *lock(&self.since) = Some(Instant::now());
+        *lock(&self.refused) = None;
+        self.done.store(false, Ordering::Release);
+        self.on.store(true, Ordering::Release);
+    }
+
+    /// Keeps `frame` for the server that is back, when the server is turning and the word is one that a mended link keeps (`fate`), or is typing into `pane`. Says whether it kept it.
+    fn keeps(&self, frame: &[u8], fate: &Fate, typing: Option<u32>) -> bool {
+        if !self.on.load(Ordering::Acquire) {
+            return false;
+        }
+        let (starts, of) = match (fate, typing) {
+            (Fate::Drop, None) => return false,
+            (Fate::Drop, Some(pane)) => (None, Some(pane)),
+            (Fate::Keep, _) => (None, None),
+            (Fate::KeepFor(pane), _) => (None, Some(*pane)),
+            (Fate::Start(pane), _) => (Some(*pane), None),
+        };
+        let mut held = lock(&self.held);
+        if !self.on.load(Ordering::Acquire) {
+            return false;
+        }
+        // A server that has not come back by now is not one that is coming: what was kept would be said minutes late.
+        if lock(&self.since).is_some_and(|since| since.elapsed() > TURN_LASTS) {
+            self.on.store(false, Ordering::Release);
+            held.clear();
+            return false;
+        }
+        if held.len() >= TURN_KEEPS {
+            return false;
+        }
+        held.push(Waiting { frame: frame.to_vec(), starts, of });
+        true
+    }
+
+    /// Ends the keeping and gives what was kept, with whether the server had said that it began. The caller says it under the lock of the link, so that nothing slips in between.
+    fn take(&self) -> (bool, Vec<Waiting>) {
+        let mut held = lock(&self.held);
+        let was = self.on.swap(false, Ordering::AcqRel);
+        (was, std::mem::take(&mut *held))
+    }
+}
+
+/// How a word that was kept is said again: as it was kept.
+fn fate_of(waiting: &Waiting) -> Fate {
+    match (waiting.starts, waiting.of) {
+        (Some(pane), _) => Fate::Start(pane),
+        (None, Some(pane)) => Fate::KeepFor(pane),
+        (None, None) => Fate::Keep,
+    }
+}
+
 enum Link {
     /// Talking: what is sent goes to the thread that writes.
     Up(mpsc::Sender<Vec<u8>>),
@@ -905,6 +1006,10 @@ struct Shared {
     /// A pane with a long history is sent as ONE frame, and a line that is slow is a long while in bringing it: the heartbeat reads this to tell
     /// a line that is slow from one that is silent (`watch`).
     received: AtomicU64,
+    /// The process number of the server, as its welcome said it (the last connection's): what the end of a server that did not end when it was asked is made by (`Session::shutdown_and_wait`).
+    server_pid: AtomicU32,
+    /// What the window keeps while the server turns into another build in place (`Turning`).
+    turning: Turning,
 }
 
 /// A connection that has been greeted.
@@ -930,6 +1035,8 @@ struct Open {
     build: Option<String>,
     /// The server's main network interface MAC and broadcast address (`Reply::Welcome::wake`).
     wake: Option<crate::wake::WakeInfo>,
+    /// The process number of the server (`Reply::Welcome::pid`).
+    pid: u32,
 }
 
 /// The far end was ready, and is gone before it said welcome.
@@ -985,10 +1092,10 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
     .map_err(|error| no_welcome(error, wait, &late))?;
     let said = wire::read_raw(&mut reader).and_then(|raw| raw.into_outgoing());
     drop(welcomed);
-    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, build, wake) = match said.map_err(|error| no_welcome(error, wait, &late))? {
+    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, build, wake, pid) = match said.map_err(|error| no_welcome(error, wait, &late))? {
         Outgoing::Reply(Reply::Welcome {
-            server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, build, wake, ..
-        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, build, wake),
+            server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, build, wake, pid, ..
+        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, build, wake, pid),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
@@ -1022,6 +1129,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         reads,
         build,
         wake,
+        pid,
     })
 }
 
@@ -1179,9 +1287,13 @@ impl Session {
             backs: Mutex::new(std::collections::VecDeque::new()),
             held_backs: Mutex::new(Vec::new()),
             received: AtomicU64::new(0),
+            server_pid: AtomicU32::new(open.pid),
+            turning: Turning::default(),
         });
         standing::enter(&shared);
         Session::listen(&shared, open.reader)?;
+        // A server of this Mac that can turn into another build in place is told that this window wants to hear of it, and asked to turn when it is of another build than this window.
+        hear_of_turns(&shared);
         // The managers and any parent with children that were there already: what their panes did is asked for, and told as it goes on.
         let mut feed_heads: Vec<u32> = lock(&shared.managers)
             .iter()
@@ -1537,6 +1649,8 @@ impl Session {
                 backs: Mutex::new(std::collections::VecDeque::new()),
                 held_backs: Mutex::new(Vec::new()),
                 received: AtomicU64::new(0),
+                server_pid: AtomicU32::new(0),
+                turning: Turning::default(),
             }),
         }
     }
@@ -1714,7 +1828,8 @@ impl Session {
     }
 
     /// The build of the server this window met, as its welcome said (`Reply::Welcome::build`; `crate::BUILD` is the one of this window). An update leaves the server and its panes
-    /// running, so a new window meets the server of the build before it, and this is how it can tell. None where the server is of a build from before the word, which says nothing of it.
+    /// running, so a new window meets the server of the build before it, and this is how it can tell; a server that reads `upgrade` is then asked to turn into the window's build in
+    /// place (`ask_to_turn`), and the build here is the new one once it has. None where the server is of a build from before the word, which says nothing of it.
     /// Built for the window and for tests only: the `Server` row of Settings, About, tells it (`holder`), and a build with no window has no page to tell it on (`dead_rules.rs`: an item
     /// that only one shape of the build calls is not built into the other).
     #[cfg(any(feature = "gui", test))]
@@ -1733,11 +1848,37 @@ impl Session {
         }
     }
 
-    /// What holds this window's panes, as the `Server` row of Settings, About tells it: a window that runs its panes itself (a server of its own that goes with it) has no other
+    /// What holds this window's panes, as the row `Session server` of Settings, Updates tells it: a window that runs its panes itself (a server of its own that goes with it) has no other
     /// server to be older than it, and a session server that outlives the window is told by the build it named against this window's.
     #[cfg(any(feature = "gui", test))]
     pub fn holder(&self) -> Holder {
         if self.persistent() { Holder::Server(self.server_build_against(crate::BUILD)) } else { Holder::ThisWindow }
+    }
+
+    /// Whether the server says that it can turn into another build in place, with its panes running (`upgrade` among what it reads): one that does not (a build from before it) needs a person to end it and start it anew, once.
+    #[cfg(any(feature = "gui", test))]
+    pub fn server_turns(&self) -> bool {
+        self.serves(wire::READS_UPGRADE)
+    }
+
+    /// How the server stands with turning into this window's build, for the `Server` row of About: the panes keep running through all of it.
+    #[cfg(any(feature = "gui", test))]
+    pub fn turn(&self) -> Turn {
+        let turning = &self.shared.turning;
+        if turning.on.load(Ordering::Acquire) {
+            return Turn::Turning;
+        }
+        if let Some(why) = lock(&turning.refused).clone() {
+            return Turn::Refused(why);
+        }
+        if turning.done.load(Ordering::Acquire) {
+            return Turn::Done;
+        }
+        // Asked, and not answered yet: a server that is of another build and was asked is about to begin.
+        if turning.asked.load(Ordering::Acquire) > 0 && self.server_build_against(crate::BUILD) != crate::remote::Build::Same {
+            return Turn::Turning;
+        }
+        Turn::Rest
     }
 
     /// Tells the server that the pane floats over its tab, or no more: the word it keeps for `cursio ps` and for a window that comes up later.
@@ -1980,6 +2121,14 @@ impl Session {
     /// Types into a pane. Says whether it was sent: while the conversation is down it is not, and not kept either
     /// (a key that is said minutes late, to a screen that has moved on, does harm), so what shows the pane has to say so.
     pub fn input(&self, pane: u32, bytes: &[u8]) -> bool {
+        // While the server turns into another build what is typed is kept, and said to it as soon as it is back: nothing typed in that moment is lost, and the person is not told that anything was not sent.
+        if self.shared.turning.on.load(Ordering::Acquire) {
+            let link = lock(&self.shared.link);
+            if !lock(&self.shared.gone).contains(&pane) && self.shared.turning.keeps(&wire::input(pane, bytes), &Fate::Drop, Some(pane)) {
+                drop(link);
+                return true;
+            }
+        }
         let sent = send_about(&self.shared, pane, wire::input(pane, bytes), Fate::Drop);
         if sent && matches!(self.shared.reach, Some(Reach { pace: Pace::Far { .. }, .. })) {
             ask_after_key(&self.shared);
@@ -2053,6 +2202,7 @@ impl Session {
         }
         let began = Instant::now();
         let mut asked_again = false;
+        let mut ending = end_server::Ending::default();
         while key_file.exists() {
             let waited = began.elapsed();
             if waited >= within {
@@ -2062,6 +2212,8 @@ impl Session {
                 asked_again = true;
                 ask_to_end_over_a_new_connection(key_file);
             }
+            // A server of a build from before the turn in place may not hear the word at all: a person who pressed `End all panes` is not left with it, and it is ended by the system's own signals.
+            ending.step(key_file, waited);
             std::thread::sleep(Duration::from_millis(10));
         }
         Ok(())
@@ -2280,7 +2432,12 @@ fn watch(shared: &Arc<Shared>, quiet: Duration, answer: Duration) -> std::io::Re
 
 /// Says something to the server, or keeps it for when the conversation is back, as its fate has it. Whether it went.
 fn send_on(shared: &Shared, frame: Vec<u8>, fate: Fate) -> bool {
-    send_through(&mut lock(&shared.link), frame, fate)
+    let mut link = lock(&shared.link);
+    // While the server turns into another build the words that a mended link keeps are kept the same way, though the link is still up: the server's connections end in a moment and the words would end with them.
+    if shared.turning.keeps(&frame, &fate, None) {
+        return false;
+    }
+    send_through(&mut link, frame, fate)
 }
 
 /// The same, for whoever holds the link already.
@@ -2310,6 +2467,9 @@ fn send_through(link: &mut Link, frame: Vec<u8>, fate: Fate) -> bool {
 fn send_about(shared: &Shared, pane: u32, frame: Vec<u8>, fate: Fate) -> bool {
     let mut link = lock(&shared.link);
     if lock(&shared.gone).contains(&pane) {
+        return false;
+    }
+    if shared.turning.keeps(&frame, &fate, None) {
         return false;
     }
     send_through(&mut link, frame, fate)
@@ -2475,6 +2635,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         reads,
         build,
         wake,
+        pid,
     } = open;
     if let Some(name) = lock(&shared.machine).clone() {
         crate::wake::clear_sent(&name);
@@ -2493,7 +2654,9 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     shared.manager.store(manager, Ordering::Release);
     shared.park.store(park, Ordering::Release);
     *lock(&shared.reads) = reads;
+    let ours = build.as_deref() == Some(crate::BUILD);
     *lock(&shared.build) = build;
+    shared.server_pid.store(pid, Ordering::Release);
     // What a server that hosts no plugins (an older one came up in the place of the one that went) has to show of them is nothing.
     if !plugins && !std::mem::take(&mut *lock(&shared.plugin_list)).is_empty() {
         bring_news(shared, News::Plugins(Vec::new()));
@@ -2544,10 +2707,19 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     // Under the lock that everything sent goes through, so that nothing
     // slips in between what waited and what comes after.
     let mut link = lock(&shared.link);
-    let waiting = match std::mem::replace(&mut *link, Link::Up(writer.clone())) {
+    let mut waiting = match std::mem::replace(&mut *link, Link::Up(writer.clone())) {
         Link::Mending(waiting) => waiting,
         _ => Vec::new(),
     };
+    // What was said while the server turned into another build comes after what waited, and goes to the same server: that it is the one that turned is the number of the server, which it kept.
+    let (turned, kept) = shared.turning.take();
+    waiting.extend(kept);
+    if turned && same && ours {
+        shared.turning.done.store(true, Ordering::Release);
+    }
+    if lock(&shared.reads).iter().any(|word| word == wire::READS_UPGRADE) && is_near(shared) {
+        let _ = writer.send(wire::control(&Request::UpgradeNews));
+    }
     if let Some(colors) = lock(&shared.palette).clone() {
         let _ = writer.send(wire::control(&Request::Palette { dark: wire::ground_is_dark(&colors), colors }));
     }
@@ -2621,6 +2793,8 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         let _ = writer.send(wire::control(&Request::List));
     }
     drop(link);
+    // A server of another build than this window's that can turn is asked to again, where that is allowed (`ask_to_turn`).
+    ask_to_turn(shared);
     if watching && !serves_runs && !std::mem::take(&mut *lock(&shared.workflows)).is_empty() {
         bring_news(shared, News::Workflow);
     }
@@ -2630,6 +2804,72 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         lock(&shared.sinks).retain(|id, _| !lost.contains(id));
     }
     reader
+}
+
+/// Whether this window's server is the standalone one of this Mac: the one that outlives the window and that the window may ask to turn into its own build.
+fn is_near(shared: &Shared) -> bool {
+    shared.persistent && matches!(shared.reach, Some(Reach { pace: Pace::Near, .. }))
+}
+
+/// Says to the server of this Mac, when it can turn into another build in place, that this window wants to hear of it (`Request::UpgradeNews`), and asks it to turn where it is of another build than this window's.
+fn hear_of_turns(shared: &Arc<Shared>) {
+    if !is_near(shared) || !lock(&shared.reads).iter().any(|word| word == wire::READS_UPGRADE) {
+        return;
+    }
+    send_on(shared, wire::control(&Request::UpgradeNews), Fate::Drop);
+    ask_to_turn(shared);
+}
+
+/// Asks the server of this Mac to turn into the build that this window is, in place and with every pane running (`Request::Upgrade`), when it says that it can and is of another build. The ask is made a few times at
+/// most: once, and again after the refusals (`TURN_AGAIN`), for what a server refuses at the moment ends within seconds.
+fn ask_to_turn(shared: &Arc<Shared>) {
+    if shared.closed.load(Ordering::Acquire) || !is_near(shared) || shared.turning.on.load(Ordering::Acquire) {
+        return;
+    }
+    if !lock(&shared.reads).iter().any(|word| word == wire::READS_UPGRADE) {
+        return;
+    }
+    // The ids have no order: a server that is not of this build is asked, and it says whether it can turn into it. One that names none is from before the word, and does not read the ask.
+    if lock(&shared.build).as_deref().is_none_or(|build| build == crate::BUILD) {
+        return;
+    }
+    let asked = shared.turning.asked.fetch_add(1, Ordering::AcqRel);
+    if asked as usize > TURN_AGAIN.len() {
+        shared.turning.asked.fetch_sub(1, Ordering::AcqRel);
+        return;
+    }
+    let Ok(binary) = std::env::current_exe() else {
+        return;
+    };
+    send_on(shared, wire::control(&Request::Upgrade { binary: binary.to_string_lossy().into_owned() }), Fate::Drop);
+}
+
+/// What the server said of turning into another build (`Reply::Swap`).
+fn heard_swap(shared: &Arc<Shared>, news: wire::SwapNews) {
+    match news {
+        wire::SwapNews::Begins => shared.turning.begin(),
+        wire::SwapNews::Off(why) => {
+            eprintln!("cursio: the session server did not turn into this build: {why}");
+            // What was kept is said now, in the order it was said: the server goes on as it was.
+            {
+                let mut link = lock(&shared.link);
+                let (_, kept) = shared.turning.take();
+                for waiting in kept {
+                    let fate = fate_of(&waiting);
+                    send_through(&mut link, waiting.frame, fate);
+                }
+            }
+            *lock(&shared.turning.refused) = Some(why);
+            let asked = shared.turning.asked.load(Ordering::Acquire) as usize;
+            if let Some(&pause) = TURN_AGAIN.get(asked.saturating_sub(1)) {
+                let shared = shared.clone();
+                let _ = std::thread::Builder::new().name("session-asks-to-turn".into()).spawn(move || {
+                    std::thread::sleep(pause);
+                    ask_to_turn(&shared);
+                });
+            }
+        }
+    }
 }
 
 /// What a pane is told, once, when it says a conversation that cannot be heard because its server gives chats no key,
@@ -2746,7 +2986,7 @@ impl<R: std::io::Read> std::io::Read for Counting<'_, R> {
 }
 
 /// Reads from the server until the conversation breaks.
-fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
+fn listen_until_broken(shared: &Arc<Shared>, reader: &mut BufReader<UnixStream>) {
     let sink = |pane: u32| lock(&shared.sinks).get(&pane).cloned();
     while let Ok(frame) =
         wire::read_raw(&mut Counting { inner: &mut *reader, total: &shared.received }).and_then(|raw| raw.into_outgoing())
@@ -2972,6 +3212,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
             Outgoing::Reply(Reply::Attached { others, away, away_for_ms }) => {
                 bring_news(shared, News::Attached { others, away, away_for: away_for_ms.map(Duration::from_millis) });
             }
+            Outgoing::Reply(Reply::Swap(news)) => heard_swap(shared, news),
             // The ground that the programs chose for, against the ground that this window sent with its palette: where they differ, the first key typed here takes the palette over (`Session::input`).
             Outgoing::Reply(Reply::ProgramsFor { dark }) => {
                 let own = lock(&shared.palette).as_deref().and_then(wire::ground_is_dark);
@@ -3086,6 +3327,10 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
 /// The sessions of this process as the rows of the Diagnostics page, and what the stream of events is told of them (`links_now`).
 #[path = "session_standing.rs"]
 mod standing;
+
+/// The end of a server that was asked to end and did not, by the signals of the system (`Session::shutdown_and_wait`).
+#[path = "session_end_server.rs"]
+mod end_server;
 
 pub(crate) use standing::links_now;
 #[cfg(all(test, feature = "offscreen"))]
@@ -5516,3 +5761,13 @@ mod end_tests;
 #[cfg(test)]
 #[path = "session_build_tests.rs"]
 mod build_tests;
+
+/// The window's part of the server turning into this build in place: what it keeps while the server turns, what it asks, asks again and says to the row of About (`Turning`, `ask_to_turn`, `heard_swap`).
+#[cfg(test)]
+#[path = "session_turn_tests.rs"]
+mod turn_tests;
+
+/// The press of End all panes on a server that does not end when it is asked: told by a signal, then killed, with a real program that hears nothing (`end_server`).
+#[cfg(all(test, unix))]
+#[path = "session_end_server_tests.rs"]
+mod end_server_tests;

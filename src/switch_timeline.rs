@@ -212,6 +212,30 @@ impl Stage {
         }
     }
 
+    /// What a start waits for next when this is the last stage that its pane noted: none once the agent is up (`Ready` and after) and for a stage that only the window marks (the rows of
+    /// a preview and the like come while the agent is still starting, and say nothing of what is waited for). Where nothing at all was noted yet the start waits for the shell
+    /// (`workspace::switch_timeline::look_at_notes`).
+    pub fn awaiting(self) -> Option<Awaiting> {
+        match self {
+            Stage::Press | Stage::Decided | Stage::OldEnded | Stage::ShellSlow | Stage::ShellUp | Stage::LineTyped => Some(Awaiting::Shell),
+            Stage::AcpStarted | Stage::AdapterSpawned | Stage::Hello => Some(Awaiting::Agent),
+            Stage::Initialized | Stage::LoadSent => Some(Awaiting::Session),
+            Stage::FirstUpdate => Some(Awaiting::Replay),
+            Stage::FieldReady
+            | Stage::PreviewShown
+            | Stage::ReplayQuiet
+            | Stage::Ready
+            | Stage::SwapDone
+            | Stage::FirstRow
+            | Stage::ComposerReady
+            | Stage::TuiFirstScreen
+            | Stage::UserSaid
+            | Stage::PromptSent
+            | Stage::FirstReply
+            | Stage::TailShown => None,
+        }
+    }
+
     /// Whether the stage is of the first message and not of the start: `cursio acp` notes it for the pane after what a start waits for, and whoever times the
     /// first words reads it from the pane's notes. It is never a mark of a start's own record (`Clock::external`).
     pub fn is_of_the_first_message(self) -> bool {
@@ -395,6 +419,20 @@ fn lenient_stopped<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<Sto
     Ok(value.as_str().map(Stopped::from_word))
 }
 
+/// What a start that has not ended waits for next, read from the last stage that the programs of its pane noted (`Stage::awaiting`): the Thread's line of the start names it once the count has
+/// begun (`chat_ui::cards::awaiting_words`), so that `Starting Claude Code… 14s` says what the fourteen seconds are spent on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Awaiting {
+    /// The shell has not read the line that starts the agent yet.
+    Shell,
+    /// `cursio acp` has the adapter running and waits for its answer to `initialize`.
+    Agent,
+    /// The adapter answered and the agent is asked for a session (a new one, or the one the Thread goes back to), which it has not opened.
+    Session,
+    /// The agent is replaying the session's earlier messages.
+    Replay,
+}
+
 /// A stage and how many milliseconds after the press it came.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mark {
@@ -426,6 +464,13 @@ pub struct Record {
     /// Why the start did not finish (`Stopped`): said by the window when it stops looking, never on a row that is `done`, and none on a row that a build before the key wrote.
     #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "lenient_stopped")]
     pub stopped: Option<Stopped>,
+    /// A start that did not finish: how many milliseconds after the press it went on until it ended. The last mark says how far it got, which is a different thing (a start whose last mark is
+    /// `field_ready` at 54 ms may have been waited for a minute). None for a start that finished and for a record of a build before the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lived_ms: Option<u64>,
+    /// The Thread was started to go back to a session (a line with `--resume`): a start of that kind has the agent's replay in it and is read apart from a new Thread.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub session: bool,
 }
 
 impl Record {
@@ -473,6 +518,10 @@ pub struct Clock {
     carry: Option<(Carried, Why)>,
     /// Why the start did not come to its last stage, as the window said it when it stopped looking (`stopped`).
     stopped: Option<Stopped>,
+    /// The Thread goes back to a session (`Record::session`).
+    session: bool,
+    /// How long the start went on, said by the window when it stops looking (`lived`); the record keeps it only if the start did not finish.
+    lived: Option<u64>,
 }
 
 impl Clock {
@@ -487,6 +536,8 @@ impl Clock {
             marks: Vec::new(),
             carry: None,
             stopped: None,
+            session: false,
+            lived: None,
         };
         clock.mark(Stage::Press, 0);
         clock
@@ -521,6 +572,16 @@ impl Clock {
     /// Says why the start is ending without its last stage (`Record::stopped`). A start that did come to its last stage keeps none of it: `finish` lets it go.
     pub fn stopped_by(&mut self, stopped: Stopped) {
         self.stopped = Some(stopped);
+    }
+
+    /// The Thread of this start goes back to a session (`Record::session`).
+    pub fn goes_back_to_a_session(&mut self) {
+        self.session = true;
+    }
+
+    /// The window stops looking at the start `ms` after the press. The record keeps it only where the start did not finish.
+    pub fn lived(&mut self, ms: u64) {
+        self.lived = Some(ms);
     }
 
     /// Whether a stage was marked.
@@ -574,6 +635,8 @@ impl Clock {
             carried: carry.map(|(carried, _)| carried),
             why: carry.map(|(_, why)| why),
             stopped: self.stopped.filter(|_| !done),
+            lived_ms: self.lived.filter(|_| !done),
+            session: self.session,
         }
     }
 }
@@ -648,18 +711,27 @@ pub fn table(records: &[Record]) -> String {
     let mut out = String::new();
     for record in records {
         let how = if record.how.is_empty() { String::new() } else { format!(", adapter {}", record.how) };
-        let end = match (record.done, record.stopped) {
-            (true, _) => String::new(),
-            (false, Some(stopped)) => format!(", not finished: {}", stopped.label()),
-            (false, None) => ", not finished".to_string(),
+        let back = if record.session { " (back to a session)" } else { "" };
+        // The last mark of a start that did not finish says how far it got; how long it was waited for and why it ended are in the same line where the record has them.
+        let end = match (record.done, record.stopped, record.lived_ms) {
+            (true, ..) => String::new(),
+            (false, Some(stopped), Some(lived)) => format!(", not finished after {}: {}", spoken(lived), stopped.label()),
+            (false, Some(stopped), None) => format!(", not finished: {}", stopped.label()),
+            (false, None, Some(lived)) => format!(", not finished after {}", spoken(lived)),
+            (false, None, None) => ", not finished".to_string(),
         };
-        out.push_str(&format!("{}, {}{how}: {} ms{end}\n", record.way.label(), record.agent, record.total()));
+        out.push_str(&format!("{}{back}, {}{how}: {} ms{end}\n", record.way.label(), record.agent, record.total()));
         out.push_str(&format!("  {:<28} {:>11} {:>8}\n", "stage", "since press", "took"));
         for (stage, since, took) in record.steps() {
             out.push_str(&format!("  {:<28} {:>8} ms {:>5} ms\n", stage.label(), since, took));
         }
     }
     out
+}
+
+/// A time of the table in the words of a person: `540 ms` under a second, else the seconds to a tenth.
+fn spoken(ms: u64) -> String {
+    if ms < 1000 { format!("{ms} ms") } else { format!("{}.{} s", ms / 1000, ms % 1000 / 100) }
 }
 
 /// What the doctor says of the last starts, ready to print.
@@ -788,6 +860,19 @@ pub fn shell_was_slow(pane: u32) -> Option<bool> {
     shell_was_slow_in(&notes_dir(), pane)
 }
 
+/// What the start of a pane waits for now, by the last stage that the programs of the pane noted (`Stage::awaiting`): the shell while nothing has been noted yet, and none once the agent is up.
+/// The file is left as it is, as `shell_was_slow` leaves it. A pane of another computer has no notes here, and the window does not ask for it.
+pub fn awaiting(pane: u32) -> Option<Awaiting> {
+    awaiting_in(&notes_dir(), pane)
+}
+
+pub(crate) fn awaiting_in(dir: &Path, pane: u32) -> Option<Awaiting> {
+    match last_note_in(dir, pane) {
+        None => Some(Awaiting::Shell),
+        Some((stage, _)) => stage.awaiting(),
+    }
+}
+
 pub(crate) fn shell_was_slow_in(dir: &Path, pane: u32) -> Option<bool> {
     let text = text_of(&notes_file(dir, pane))?;
     text.lines().filter_map(|line| serde_json::from_str::<Line>(line).ok()).find_map(|line| match line {
@@ -843,3 +928,7 @@ mod carry_tests;
 #[cfg(test)]
 #[path = "switch_timeline_stopped_tests.rs"]
 mod stopped_tests;
+
+#[cfg(test)]
+#[path = "switch_timeline_lived_tests.rs"]
+mod lived_tests;

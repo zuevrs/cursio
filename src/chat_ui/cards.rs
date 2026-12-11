@@ -73,9 +73,40 @@ pub(super) fn short(value: &str, most: usize) -> String {
 /// line stands under that one with what is known of why (`silent_words`); the spinner stays, and the line goes with the first word of the agent, as the
 /// first line does. It is not a state of the Thread: nothing in it gives up on the agent.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme: Theme, preparing: Option<u32>, bad: Option<&'static str>, so_far: SoFar, printed: Option<String>) -> AnyElement {
-    Starting { who: who.to_string(), command: command.map(str::to_string), local, theme, preparing, bad, already: so_far.already, slow_shell: so_far.slow_shell, printed }.into_any_element()
+pub(super) fn starting_view(
+    who: &str,
+    command: Option<&str>,
+    local: bool,
+    theme: Theme,
+    preparing: Option<u32>,
+    bad: Option<&'static str>,
+    so_far: SoFar,
+    printed: Option<String>,
+    stop: Option<OnStopWaiting>,
+) -> AnyElement {
+    Starting {
+        who: who.to_string(),
+        command: command.map(str::to_string),
+        local,
+        theme,
+        preparing,
+        bad,
+        already: so_far.already,
+        slow_shell: so_far.slow_shell,
+        awaiting: so_far.awaiting,
+        goes_back: so_far.goes_back,
+        printed,
+        stop,
+    }
+    .into_any_element()
 }
+
+/// What a press of `Stop waiting` runs. Shared, because the line is built again on every frame and the press has to outlive each build.
+pub(super) type OnStopWaiting = std::rc::Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
+
+/// How long a start has gone on when its line offers `Stop waiting`: the first start of most agents ends well inside it, and one that is still going on is one the person may want to be
+/// done with, whatever its card says a typical start is (the engine gives up on its own at 30 s, and for the agents whose first start is long at two minutes).
+pub(super) const STOP_WAITING_FROM: Duration = Duration::from_secs(10);
 
 /// What the start has gone through before this frame: how long it has gone on (`Terminal::start_age`) and whether the shell that starts the agent was slow
 /// (`Terminal::slow_shell`), which the line under `Starting` says (`SLOW_SHELL`).
@@ -83,6 +114,10 @@ pub(super) fn starting_view(who: &str, command: Option<&str>, local: bool, theme
 pub(super) struct SoFar {
     pub(super) already: Duration,
     pub(super) slow_shell: bool,
+    /// What the start waits for now, by the notes of the pane (`Terminal::awaiting`): none where they are not on this computer.
+    pub(super) awaiting: Option<crate::switch_timeline::Awaiting>,
+    /// The Thread goes back to a session (`Terminal::thread_goes_back_to`): what it waits for at the session is to open that one and not to begin one.
+    pub(super) goes_back: bool,
 }
 
 /// What is known of the version of the program that a Thread's agent starts, for the line of a silent start (`known_bad`, A3): not asked yet,
@@ -470,6 +505,11 @@ struct Starting {
     /// The line that the agent's program printed last (`ChatLog::printing`): said under the count once the count begins, and under the line of a first-time install (Hermes Agent's dependency
     /// sync), so that a start that is quiet shows that something goes on.
     printed: Option<String>,
+    /// What the start waits for now (`SoFar::awaiting`), said under the count once it begins.
+    awaiting: Option<crate::switch_timeline::Awaiting>,
+    goes_back: bool,
+    /// The way out of a start that goes on (`STOP_WAITING_FROM`): none where the program that would be told is not up (the shell has not started it) or is not known to be.
+    stop: Option<OnStopWaiting>,
 }
 
 /// A run of frames that the line of the start was drawn in (a keyed state lasts as long as the frames follow each other, and the line is not
@@ -482,7 +522,7 @@ struct Silent {
 impl RenderOnce for Starting {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme;
-        let first = |words: String| {
+        let first = |words: String, door: Option<AnyElement>| {
             named(
                 div()
                     .flex()
@@ -493,7 +533,8 @@ impl RenderOnce for Starting {
                     .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-starting"))
                     // The words are set in digits of one width, so that the count that a long start has (`Starting omp… 14s`) changes where it stands, a second at a time, and moves nothing
                     // beside it; it is plain text and rolls no more.
-                    .child(named(div().min_w_0().font_features(motion::tabular()).child(SharedString::from(words)), || "chat-starting-words".to_string())),
+                    .child(named(div().min_w_0().font_features(motion::tabular()).child(SharedString::from(words)), || "chat-starting-words".to_string()))
+                    .children(door),
                 || "chat-starting".to_string(),
             )
         };
@@ -524,7 +565,7 @@ impl RenderOnce for Starting {
         // A slow shell is a fact of the start and not of the time that went by: a picture that takes no count and no silent line has it.
         let slow = self.slow_shell && self.preparing.is_none();
         if steady() {
-            let line = first(starting_words_for(&self.who, self.preparing));
+            let line = first(starting_words_for(&self.who, self.preparing), None);
             return if slow { stacked(line, under(tr!(SLOW_SHELL).to_string())) } else { line.into_any_element() };
         }
         let now = widgets::now();
@@ -534,7 +575,7 @@ impl RenderOnce for Starting {
         // not silent, and the install's own time is not counted against it (b865). Its wait for a word begins when the install is over.
         if self.preparing.is_some() {
             state.update(cx, |silent, _| *silent = Silent { since: now, looked: Duration::ZERO });
-            let line = first(starting_words_for(&self.who, self.preparing));
+            let line = first(starting_words_for(&self.who, self.preparing), None);
             // An agent that says it is getting itself ready and whose card knows why its start is long (`slow_start_reason`: Hermes Agent sets up the dependencies of a data root that has none, which took minutes) says it under
             // that line too, so that the seconds do not read as a hang. The first install of an adapter that Cursio makes (`pi`) has no such card and keeps the line alone.
             // What the agent printed last stands under both: a dependency sync that goes on for minutes is the start that most needs the one sign of life (`Event::Printing` is told while the install lasts too).
@@ -545,7 +586,16 @@ impl RenderOnce for Starting {
         }
         let waited = now.saturating_duration_since(state.read(cx).since);
         let after = silent_after(&self.who, self.command.as_deref());
-        let line = first(starting_words_from(&self.who, self.preparing, waited, from));
+        // `Stop waiting`, at the end of the line, once the start has gone on past `STOP_WAITING_FROM`: where the program that is waited for is up (the notes say the shell has started it, and the
+        // press is told to it) and no fetch card has its own Stop. The line is drawn again each second, so the door comes in the frame after the tenth.
+        let door = self
+            .stop
+            .clone()
+            .filter(|_| waited >= STOP_WAITING_FROM && self.preparing.is_none() && self.awaiting.is_some_and(|awaiting| awaiting != crate::switch_timeline::Awaiting::Shell))
+            .map(|stop| stop_waiting_button(theme, stop, cx));
+        let line = first(starting_words_from(&self.who, self.preparing, waited, from), door);
+        // What the start waits for, from the moment its count begins: a slow shell is the fact that says it already, and a silent agent's own line begins by saying that it has not answered.
+        let awaiting = self.awaiting.filter(|awaiting| !(slow && *awaiting == crate::switch_timeline::Awaiting::Shell)).map(|awaiting| (awaiting, awaiting_words(&self.who, awaiting, self.goes_back)));
         // The line is different from what is drawn at a few moments (when its count begins, at each change of it, at the end of the wait), and no one
         // else asks for a frame then (the spinner does not where motion is off): look again at the next one, once, when none is asked for already.
         if let Some(at) = next_look_from(waited, after, self.preparing.is_none(), from)
@@ -572,7 +622,10 @@ impl RenderOnce for Starting {
                 match (slow, long) {
                     (true, _) => stacked(line, under(tr!(SLOW_SHELL).to_string())),
                     (false, Some(long)) => stacked(line, under(long)),
-                    (false, None) => line.into_any_element(),
+                    (false, None) => match awaiting.filter(|_| waited >= from) {
+                        Some((_, words)) => stacked(line, under(words)),
+                        None => line.into_any_element(),
+                    },
                 },
             );
         }
@@ -581,7 +634,38 @@ impl RenderOnce for Starting {
             Some(long) => format!("{long} {silent}"),
             None => silent,
         };
+        // The agent's own silence says that it has not answered, which is what waiting for its answer to `initialize` is: only the stages after that add something to it.
+        let silent = match awaiting {
+            Some((awaiting, words)) if awaiting != crate::switch_timeline::Awaiting::Agent => format!("{words} {silent}"),
+            _ => silent,
+        };
         printed(waited, stacked(line, under(under_starting(slow, silent))))
+    }
+}
+
+/// The `Stop waiting` of the line of a start (`STOP_WAITING_FROM`): a pill of the Thread's own shape, as the Stop of a wait for a failed turn to be sent again is, which ends the wait the way the
+/// engine ends it when its own time runs out, with the card of a Thread that did not start and the ways on from it.
+fn stop_waiting_button(theme: Theme, stop: OnStopWaiting, cx: &App) -> AnyElement {
+    named(
+        error_button(Button::new("chat-start-stop").label(tr!("Stop waiting")), theme, cx)
+            .key_context(crate::controls::stop_context("chat-start-stop"))
+            .on_click(move |event: &ClickEvent, window, cx| stop(event, window, cx)),
+        || "chat-start-stop".to_string(),
+    )
+    .into_any_element()
+}
+
+/// What the line under `Starting` says the start waits for (`Terminal::awaiting`), once the count has begun: the stage of the start that the notes of the pane say it has got to. `goes_back` is
+/// whether the Thread was asked for a session that was kept, whose opening is waited for, and not for a new one.
+pub(super) fn awaiting_words(who: &str, awaiting: crate::switch_timeline::Awaiting, goes_back: bool) -> String {
+    use crate::switch_timeline::Awaiting;
+    let who = if who.trim().is_empty() { tr!("the agent") } else { who.trim() };
+    match awaiting {
+        Awaiting::Shell => tr_f!("Waiting for the shell to start {who}.", who = who),
+        Awaiting::Agent => tr_f!("Waiting for {who} to answer.", who = who),
+        Awaiting::Session if goes_back => tr_f!("Waiting for {who} to open the session.", who = who),
+        Awaiting::Session => tr_f!("Waiting for {who} to begin a session.", who = who),
+        Awaiting::Replay => tr_f!("Reading the earlier messages from {who}.", who = who),
     }
 }
 

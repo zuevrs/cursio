@@ -1,4 +1,4 @@
-//! The window's look at the shell that starts the agent of a pane on the clock (`Workspace::look_at_shell`, `ShellLook`): the notes of the server are asked
+//! The window's look at the shell that starts the agent of a pane on the clock (`Workspace::look_at_notes`, `ShellLook`): the notes of the server are asked
 //! for by their size at each look and read only when they have grown, until they have said whether the shell was slow; a shell that was slow is told to the
 //! pane, which the card of the start says (`cards::SLOW_SHELL`). The notes are real files of the test's own pane numbers; nothing is spawned.
 
@@ -46,13 +46,13 @@ fn the_window_tells_the_pane_that_its_shell_was_slow_once_the_server_has_noted_i
     let pressed = Instant::now();
     with(cx, handle, &workspace, |ws, _, cx| {
         let clock = Clock::press(Way::NewThread, "claude", switch_timeline::unix_ms());
-        GOING.with(|all| all.borrow_mut().insert(pane, Going { clock, pressed, local: true, shell: ShellLook::default() }));
-        ws.look_at_shell(pane, cx);
+        GOING.with(|all| all.borrow_mut().insert(pane, Going { clock, pressed, local: true, shell: ShellLook::default(), waits: WaitLook::default(), last: Seen::default() }));
+        ws.look_at_notes(pane, cx);
         assert!(!ws.panes[&pane].terminal.read(cx).slow_shell(), "nothing is noted: the shell is not said to be slow");
         // The server noted a shell that was still starting when the wait for it ended.
         let unix = switch_timeline::unix_ms();
         switch_timeline::notes(pane, &[(Stage::ShellSlow, unix), (Stage::LineTyped, unix + 8)]);
-        ws.look_at_shell(pane, cx);
+        ws.look_at_notes(pane, cx);
         assert!(ws.panes[&pane].terminal.read(cx).slow_shell(), "the notes said so, and the pane knows");
         GOING.with(|all| {
             assert!(all.borrow()[&pane].shell.said, "and the window does not read them again for this start");
@@ -75,11 +75,11 @@ fn a_shell_that_was_not_slow_and_a_pane_of_another_computer_are_not_said_to_be_s
         switch_timeline::notes(far, &[(Stage::ShellSlow, unix), (Stage::LineTyped, unix + 8)]);
         GOING.with(|all| {
             let mut all = all.borrow_mut();
-            all.insert(up, Going { clock: Clock::press(Way::NewThread, "claude", unix), pressed, local: true, shell: ShellLook::default() });
-            all.insert(far, Going { clock: Clock::press(Way::NewThread, "claude", unix), pressed, local: false, shell: ShellLook::default() });
+            all.insert(up, Going { clock: Clock::press(Way::NewThread, "claude", unix), pressed, local: true, shell: ShellLook::default(), waits: WaitLook::default(), last: Seen::default() });
+            all.insert(far, Going { clock: Clock::press(Way::NewThread, "claude", unix), pressed, local: false, shell: ShellLook::default(), waits: WaitLook::default(), last: Seen::default() });
         });
-        ws.look_at_shell(up, cx);
-        ws.look_at_shell(far, cx);
+        ws.look_at_notes(up, cx);
+        ws.look_at_notes(far, cx);
         assert!(!ws.panes[&up].terminal.read(cx).slow_shell(), "a shell that came up in time says nothing");
         GOING.with(|all| {
             assert!(all.borrow()[&up].shell.said, "it was read and is said");

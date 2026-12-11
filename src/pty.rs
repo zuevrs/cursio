@@ -682,6 +682,115 @@ pub fn read_timeout(file: &WinPtyHandle, buffer: &mut [u8], timeout_ms: i32) -> 
     Ok(file.read_timeout(buffer, timeout_ms))
 }
 
+/// What a wait for output of a terminal came to (`wait_readable`).
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// There is something to read, or the program has gone and the next read says so: a read now does not wait.
+    Output,
+    /// Nothing came in the time, or the wait was cut short by a signal.
+    Idle,
+    /// The system does not know how to wait for this descriptor (`POLLNVAL`): the only way to find out is to read, which may wait.
+    Unknown,
+}
+
+/// Waits, for at most `timeout_ms` (a negative number: for as long as it takes), until a read of `file` would not wait, and holds nothing while it does. The reader of a pane waits here and takes the lock of
+/// the pane only when there is something to read, so that whoever holds that lock holds every byte the program has printed: none is in a buffer of the reader that nobody can see.
+#[cfg(unix)]
+pub fn wait_readable(file: &File, timeout_ms: i32) -> io::Result<Heard> {
+    let mut poll = libc::pollfd {
+        fd: file.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one valid pollfd.
+    let ready = unsafe { libc::poll(&mut poll, 1, timeout_ms) };
+    if ready < 0 {
+        let error = io::Error::last_os_error();
+        return if error.kind() == io::ErrorKind::Interrupted { Ok(Heard::Idle) } else { Err(error) };
+    }
+    if ready == 0 {
+        return Ok(Heard::Idle);
+    }
+    // A program that has ended is `POLLHUP` (with `POLLIN` where its last words are still there): both read at once, with the words or with the end.
+    if poll.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
+        Ok(Heard::Output)
+    } else {
+        Ok(Heard::Unknown)
+    }
+}
+
+/// Whether `fd` is still open in this program after another program is put over it (`exec`): by default a descriptor is not, and a swap of the server (`server_swap`) is the one place that wants some to be. Says
+/// whether it could be set.
+#[cfg(unix)]
+pub fn keep_over_exec(fd: std::os::fd::RawFd, keep: bool) -> io::Result<()> {
+    // SAFETY: plain fcntl calls on a descriptor number; a bad one is an error and nothing else.
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFD);
+        if flags < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let wanted = if keep { flags & !libc::FD_CLOEXEC } else { flags | libc::FD_CLOEXEC };
+        if wanted != flags && libc::fcntl(fd, libc::F_SETFD, wanted) < 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    Ok(())
+}
+
+/// The master end of a terminal that an earlier image of this server held open and handed over, taken as the pane's own: it is made to close on exec again, which is what a descriptor of the server is, so that
+/// no program the server starts from here on holds a terminal of another pane. Errors if the number is no terminal.
+#[cfg(unix)]
+pub fn adopt_master(fd: std::os::fd::RawFd) -> io::Result<File> {
+    // SAFETY: a descriptor number is only asked about; a bad one is an error.
+    if unsafe { libc::isatty(fd) } != 1 {
+        return Err(io::Error::other(format!("descriptor {fd} is no terminal")));
+    }
+    keep_over_exec(fd, false)?;
+    // SAFETY: it is open (it was just asked about) and nobody else in this image owns it: it came over the exec.
+    Ok(unsafe { File::from_raw_fd(fd) })
+}
+
+/// Waits until the program with process number `pid`, a child of this process, has ended, and does not take its status: the program stays as it is, ended and not yet waited for, until a wait takes it. A server that is
+/// to be put over by another build waits so, and takes the status only inside its gate (`server_swap`): a status that has been taken is gone with the image that is put over, and the new one could not ask for it. It
+/// returns at once where there is no such child.
+#[cfg(unix)]
+pub fn wait_ended(pid: u32) {
+    loop {
+        // SAFETY: `info` is room for what the system writes and is not read; the program is waited for without being taken (`WNOWAIT`).
+        let said = unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT)
+        };
+        if said == 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+            return;
+        }
+    }
+}
+
+/// Windows has no turn of the server into another build, and its waiter takes the status as it always did.
+#[cfg(not(unix))]
+pub fn wait_ended(_pid: u32) {}
+
+/// Waits for the end of the program with process number `pid`, a child of this process that this image did not start (the server was put over by a new build with the panes' programs running, `server_swap`, so
+/// they are children of the process and no `Child` of this image's): the status it ended with, or `None` where there is no such child.
+#[cfg(unix)]
+pub fn wait_pid(pid: u32) -> Option<std::process::ExitStatus> {
+    use std::os::unix::process::ExitStatusExt as _;
+    loop {
+        let mut status: libc::c_int = 0;
+        // SAFETY: waits for one process of ours; the out-pointer is valid.
+        let got = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, 0) };
+        if got == pid as libc::pid_t {
+            return Some(std::process::ExitStatus::from_raw(status));
+        }
+        if got < 0 && io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
+            continue;
+        }
+        return None;
+    }
+}
+
 /// The exit code of a finished child: its own, or 128 plus the signal.
 #[cfg(unix)]
 pub fn exit_code(status: std::process::ExitStatus) -> i32 {

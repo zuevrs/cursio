@@ -1561,6 +1561,20 @@ impl Engine {
         self.fatal(crate::adapters::not_put_in_place_note(crate::adapters::Reason::Stopped), out);
     }
 
+    /// The person pressed `Stop waiting` on the line of a start that goes on past ten seconds (`chat::Input::StopWaiting`): the first start is given up here, as it is when its own time runs
+    /// out (`start_given_up`, `session_within`), and the Thread says it was the person's. It ends only a wait for the agent's first answers, `initialize` and the first session: a press that comes
+    /// after them (the agent answered while the press was on its way), or in a Thread that is up and opening a session in its place (`swap`), ends nothing. `stop_the_start` (`waits.rs`) is the
+    /// same act from the other place a person can press it, the Stop of the line over the rows (`chat::Input::Cancel`): it also ends a start that waits in the sign-in of the protocol
+    /// (`Phase::Auth`), which this one leaves alone, and keeps other words in the Thread. Both end the start through `fatal`.
+    pub(super) fn stop_waiting_for_start(&mut self, out: &mut Vec<Out>) {
+        if !matches!(self.phase, Phase::Init(_) | Phase::Session(_)) || self.swap.is_some() {
+            return;
+        }
+        let name = self.vendor().map_or_else(|| self.who.clone(), |card| card.display_name.to_string());
+        let name = if name.trim().is_empty() { tr!("the agent").to_string() } else { name };
+        self.fatal(tr_f!("you stopped waiting for {name} to start", name = name), out);
+    }
+
     /// How long the agent may say nothing after it is asked for a session: `SESSION_WITHIN`, and for the first session of a run that is made from nothing (the Thread has no session and
     /// is not opening one in another: a swap, and a session that is gone back to, are of a home that has been used) as long as the card says its first start takes, where that is more
     /// (`VendorSpec::first_session_within_secs`, b2793). The engine names no agent: a card that says nothing keeps `SESSION_WITHIN`.

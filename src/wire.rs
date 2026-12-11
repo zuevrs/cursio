@@ -873,6 +873,14 @@ pub enum Request {
     /// long as the wait lasts), and it is told by its key, `Reply::Start`, and not answered with `Launched` or `Error`. One start of a connection is held at a time: a second that asks while one waits is made or refused at once.
     /// A `Launch` with no key or no Manager is answered as it always was. Not answered. Only a server that said `queued_apart` in `Welcome::reads` can read it.
     QueuesApart { patience_secs: u32 },
+    /// This window can be told that the server is about to turn into another build (`Reply::Swap`): from now on, and until the connection ends, the server tells it first, so that it keeps what is typed meanwhile and
+    /// looks for the server again. A window says it once after the welcome, and again when it has mended the connection (the server keeps the word with the connection). Not answered. Only a server that said `upgrade`
+    /// in `Welcome::reads` can read it.
+    UpgradeNews,
+    /// The window of a build that is not the server's asks it to turn into that build in place (`server_swap`): the server runs the program at `binary` over itself, keeping its process, its panes and their programs, and
+    /// the windows find it again within a moment. Answered, to the asker only, with `Reply::Swap(SwapNews::Off(why))` where it will not (nothing has changed then); where it will, every window that said `UpgradeNews` is told
+    /// `SwapNews::Begins` and the connection ends. Only a server that said `upgrade` in `Welcome::reads` can read it, and only a server on a Unix: where a program cannot be put over a running one it is not said.
+    Upgrade { binary: String },
 }
 
 /// What a `Request::Workflow` asks.
@@ -1063,6 +1071,7 @@ impl Request {
             Request::ArrangesMore => Some(READS_ARRANGE_MORE),
             Request::Queues { .. } => Some(READS_QUEUED),
             Request::QueuesApart { .. } => Some(READS_QUEUED_APART),
+            Request::UpgradeNews | Request::Upgrade { .. } => Some(READS_UPGRADE),
             _ => None,
         }
     }
@@ -1106,6 +1115,9 @@ pub const READS_EVENTS_MORE: &str = "events_more";
 pub const READS_QUEUED: &str = "queued";
 /// A server that says this reads `Request::QueuesApart`: a start of a window that every place for helpers refuses is held in a thread of the server's own and told `Reply::Start` by its key, not refused.
 pub const READS_QUEUED_APART: &str = "queued_apart";
+/// A server that says this reads `Request::Upgrade` and `Request::UpgradeNews`: it turns into the build of the window that asks, in place, with its panes and their programs where they were, and tells the windows that said
+/// `UpgradeNews` when it does (`Reply::Swap`). A server of a Windows never says it, and one from before it hangs up on the words, so a window sends them to no other.
+pub const READS_UPGRADE: &str = "upgrade";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
@@ -1128,6 +1140,8 @@ pub fn reads() -> Vec<String> {
         READS_EVENTS_MORE.to_string(),
         READS_QUEUED.to_string(),
         READS_QUEUED_APART.to_string(),
+        #[cfg(unix)]
+        READS_UPGRADE.to_string(),
     ]
 }
 
@@ -1523,8 +1537,9 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         reads: Vec<String>,
         /// The build of this server (`CURSIO_BUILD`: the commit it was made from). An update leaves the server and its panes running, so a new window meets the server of the
-        /// build before it, and this is how it can tell which one it has met. The ids have no order: they say the same or another, never which is newer. A server from before this
-        /// word says none.
+        /// build before it, and this is how it can tell which one it has met: where the server reads `upgrade` (`reads`) the window asks it to turn into its own build in place
+        /// (`Request::Upgrade`), and where it does not, this is how the row of About says that it is another one. The ids have no order: they say the same or another, never which
+        /// is newer. A server from before this word says none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         build: Option<String>,
     },
@@ -1884,6 +1899,18 @@ pub enum Reply {
     /// News about a `Launch` of a connection that said `Request::QueuesApart`, told by the key that the `Launch` carried (`idem`) and the Manager that it names (`parent`): it waits for a place, was made, or was refused.
     /// `Made` and `Refused` end it: nothing more is told of that key until the window asks with it again.
     Start { key: String, parent: u32, what: StartNews },
+    /// News of a turn into another build (`Request::Upgrade`), told to a connection that said `Request::UpgradeNews` and, as `SwapNews::Off`, to the one that asked.
+    Swap(SwapNews),
+}
+
+/// What the server says of turning into another build in place (`Reply::Swap`).
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub enum SwapNews {
+    /// The server turns into the other build now: its connections end in a moment and it is found again at the same place, as the same server with the same panes. What a person types meanwhile is kept by the window and
+    /// said once the server is back.
+    Begins,
+    /// It did not turn, or will not, and why in one line: nothing has changed, the server and its panes go on as they were.
+    Off(String),
 }
 
 /// What has become of a start that the server holds apart (`Reply::Start`).

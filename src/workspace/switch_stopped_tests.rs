@@ -30,7 +30,7 @@ fn kept_after(cx: &mut TestAppContext, pane: PaneId, agent: &str, local: bool, t
         }
         let began = Instant::now().checked_sub(GIVE_UP + Duration::from_secs(1)).expect("the computer has been up for more than a minute and a half");
         let clock = Clock::press(Way::NewThread, agent, switch_timeline::unix_ms());
-        GOING.with(|all| all.borrow_mut().insert(pane, Going { clock, pressed: began, local, shell: ShellLook::default() }));
+        GOING.with(|all| all.borrow_mut().insert(pane, Going { clock, pressed: began, local, shell: ShellLook::default(), waits: WaitLook::default(), last: Seen::default() }));
         assert!(!ws.look_at_start(pane, cx), "the start ended at this look and is off the clock");
     });
     drop(guard);

@@ -86,6 +86,9 @@ mod omp_windows;
 mod roster_thousands;
 mod account_restart;
 mod start_stages;
+// The budget of each stage of a start (the stand-in's own delay and the half of it that the engine may add), and `Stop waiting` on the line of a start that goes on.
+mod start_budget;
+mod stop_waiting;
 mod slow_start;
 mod bidi_words;
 mod side;

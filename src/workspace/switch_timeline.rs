@@ -70,6 +70,10 @@ struct Going {
     local: bool,
     /// What the window has read of the shell that starts the agent (`ShellLook`).
     shell: ShellLook,
+    /// What the window has read of the stage that the start waits at (`WaitLook`).
+    waits: WaitLook,
+    /// What the last look that found the pane saw of it: what the start was like when its pane went away (`Stopped`).
+    last: Seen,
 }
 
 /// What the window knows of the shell that starts the agent of a pane: whether the notes of the server say it was slow (`Stage::ShellSlow`). The notes
@@ -110,6 +114,40 @@ impl ShellLook {
     pub(super) fn heard(&mut self, was_slow: Option<bool>) -> Option<bool> {
         self.said |= was_slow.is_some();
         was_slow
+    }
+}
+
+/// What the window knows of the stage that the start waits at: the notes are read when they have grown (a stage came) and once at the first look, so that a start that has noted nothing yet is
+/// known to wait for its shell. Like the shell's look it asks for the size of the notes only when the folder of the notes has changed since it last did (`moved_under`), and unlike it
+/// it goes on for the whole start, since a stage can come after the shell has been said.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct WaitLook {
+    looked: bool,
+    size: u64,
+    /// When the folder of the notes had last changed at the last time that the size was asked for: none before it was asked for at all, and `Some(None)` for a folder that was not there.
+    under: Option<Option<SystemTime>>,
+}
+
+impl WaitLook {
+    /// Whether the size of the notes is to be asked for, given when the folder of the notes last changed (`switch_timeline::notes_stamp`; `None` where nobody looked at the folder, and then it is asked for): not
+    /// while the folder is as it was at the last time, since a file of notes is written by putting a new one in the folder. It has no end, as `ShellLook::moved_under` has when the shell has been said.
+    pub(super) fn moved_under(&mut self, folder: Option<Option<SystemTime>>) -> bool {
+        let Some(now) = folder else { return true };
+        if self.under == Some(now) {
+            return false;
+        }
+        self.under = Some(now);
+        true
+    }
+
+    /// Whether the notes are to be read now, given their size: at the first look, and whenever they have grown since the last.
+    pub(super) fn is_to_read(&mut self, size: u64) -> bool {
+        if self.looked && size == self.size {
+            return false;
+        }
+        self.looked = true;
+        self.size = size;
+        true
     }
 }
 
@@ -169,6 +207,7 @@ fn advance(going: &mut HashMap<PaneId, Going>, id: PaneId, seen: Option<Seen>, n
         let way = this.clock.way();
         let mut ended = seen.is_none() || ms >= GIVE_UP.as_millis() as u64;
         if let Some(seen) = seen {
+            this.last = seen;
             if seen.field && way != Way::ToTerminal {
                 this.clock.mark(Stage::FieldReady, ms);
             }
@@ -191,6 +230,10 @@ fn advance(going: &mut HashMap<PaneId, Going>, id: PaneId, seen: Option<Seen>, n
             // The program behind the pane is over: nothing more comes of this start, and it is not looked at for the minute and a half that is left.
             ended |= seen.over || this.clock.has(Stage::last_for(way));
         }
+        // A start that ends says how long it went on: the last mark only says how far it got (the clock lets it go when the start did come to its last stage).
+        if ended {
+            this.clock.lived(ms);
+        }
         ended
     };
     if !ended {
@@ -199,7 +242,7 @@ fn advance(going: &mut HashMap<PaneId, Going>, id: PaneId, seen: Option<Seen>, n
     let mut finished = going.remove(&id)?;
     let taken = if finished.local { switch_timeline::take(id) } else { switch_timeline::Taken::default() };
     let silent = finished.local && taken.stages.is_empty() && taken.how.is_none();
-    finished.clock.stopped_by(stopped_by(seen, silent));
+    finished.clock.stopped_by(stopped_by(finished.last, seen.is_none(), silent));
     for (stage, at) in taken.stages {
         finished.clock.external(stage, at);
     }
@@ -209,16 +252,21 @@ fn advance(going: &mut HashMap<PaneId, Going>, id: PaneId, seen: Option<Seen>, n
     Some(finished.clock.finish())
 }
 
-/// Why a start that has ended did not come to its last stage, from the last look at its pane (none: the pane is gone). `silent` is whether the pane is of this
-/// computer and no program of it noted anything. What the program said of how it ended is the card's and the Thread's, never the record's: the record gets a word of a closed list.
-/// A start that did come to its last stage has no cause, and the clock lets this one go (`Clock::finish`).
-fn stopped_by(seen: Option<Seen>, silent: bool) -> Stopped {
-    match seen {
-        None => Stopped::PaneClosed,
-        Some(seen) if seen.over => Stopped::AgentEnded,
-        Some(seen) if seen.login => Stopped::SignIn,
-        Some(_) if silent => Stopped::Silent,
-        Some(_) => Stopped::GaveUp,
+/// Why a start that has ended did not come to its last stage, from the last look that found its pane (`last`) and whether the pane was gone at the look that ended it (`gone`). A program that
+/// ended before the Thread was up, or a Thread that asked to be signed in, is what the pane showed, whichever of the two ended the clock; else a pane that went away was closed, and one that was
+/// still there when the time ran out was silent (`silent`: it is of this computer and no program of it noted anything) or did not come in time. What the program said of how it ended is the
+/// card's and the Thread's, never the record's: the record gets a word of a closed list. A start that did come to its last stage has no cause, and the clock lets this one go (`Clock::finish`).
+fn stopped_by(last: Seen, gone: bool, silent: bool) -> Stopped {
+    if last.over {
+        Stopped::AgentEnded
+    } else if last.login {
+        Stopped::SignIn
+    } else if gone {
+        Stopped::PaneClosed
+    } else if silent {
+        Stopped::Silent
+    } else {
+        Stopped::GaveUp
     }
 }
 
@@ -241,7 +289,11 @@ impl Workspace {
         for &(stage, at) in early {
             clock.mark(stage, at.saturating_duration_since(pressed.at).as_millis() as u64);
         }
-        let going = Going { clock, pressed: pressed.at, local: self.machine.is_none(), shell: ShellLook::default() };
+        // A Thread that goes back to a session has the agent's replay in its start: its record says so, and is read apart from a new Thread's.
+        if self.panes.get(&id).is_some_and(|pane| pane.terminal.read(cx).thread_goes_back_to().is_some()) {
+            clock.goes_back_to_a_session();
+        }
+        let going = Going { clock, pressed: pressed.at, local: self.machine.is_none(), shell: ShellLook::default(), waits: WaitLook::default(), last: Seen::default() };
         if GOING.with(|all| register(&mut all.borrow_mut(), id, going, Instant::now())) {
             if !self.start_looks.panes.contains(&id) {
                 self.start_looks.panes.push(id);
@@ -324,26 +376,37 @@ impl Workspace {
 
     /// A look at the notes of the pane `id` that a test asks for by hand, where the folder of the notes was not looked at: the size of the notes is asked for.
     #[cfg(test)]
-    fn look_at_shell(&mut self, id: PaneId, cx: &mut Context<Self>) {
-        self.look_at_shell_under(id, None, cx);
+    fn look_at_notes(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        self.look_at_notes_under(id, None, cx);
     }
 
-    /// Whether the shell that starts the agent of the pane `id` was slow: the server notes it once the line is typed (`Stage::ShellSlow`), and the card of
-    /// the start says why the agent takes long (`Terminal::set_slow_shell`). Only a pane of this computer has notes here. `notes` is when the folder of the notes last changed (`switch_timeline::notes_stamp`) where a round
+    /// What the notes of the pane `id` say of the start, read when they have grown: whether the shell that starts the agent was slow (the server notes it once the line is typed,
+    /// `Stage::ShellSlow`, and the card of the start says why the agent takes long, `Terminal::set_slow_shell`), and the stage that the start waits at (`Terminal::set_awaiting`, which
+    /// the line under `Starting` names once its count begins). Only a pane of this computer has notes here. `notes` is when the folder of the notes last changed (`switch_timeline::notes_stamp`) where a round
     /// of looks asked for it once for all the panes: a pane whose notes were asked for since the folder last changed is not asked again.
-    fn look_at_shell_under(&mut self, id: PaneId, notes: Option<Option<SystemTime>>, cx: &mut Context<Self>) {
-        let read = GOING.with(|all| {
-            all.borrow_mut().get_mut(&id).is_some_and(|going| going.local && going.shell.moved_under(notes) && going.shell.is_to_read(switch_timeline::notes_len(id)))
-        });
-        if !read {
+    fn look_at_notes_under(&mut self, id: PaneId, notes: Option<Option<SystemTime>>, cx: &mut Context<Self>) {
+        let Some(len) = GOING.with(|all| {
+            let mut all = all.borrow_mut();
+            let going = all.get_mut(&id).filter(|going| going.local)?;
+            // Both looks are given the time of the folder at each look, so that the shell's, which ends once the shell has been said, does not hold back the stage's, which does not.
+            let (shell, waits) = (going.shell.moved_under(notes), going.waits.moved_under(notes));
+            (shell || waits).then(|| switch_timeline::notes_len(id))
+        }) else {
             return;
+        };
+        let (shell, waits) = GOING.with(|all| all.borrow_mut().get_mut(&id).map_or((false, false), |going| (going.shell.is_to_read(len), going.waits.is_to_read(len))));
+        if shell {
+            let heard = switch_timeline::shell_was_slow(id);
+            let slow = GOING.with(|all| all.borrow_mut().get_mut(&id).and_then(|going| going.shell.heard(heard)));
+            if slow == Some(true)
+                && let Some(pane) = self.panes.get(&id)
+            {
+                pane.terminal.update(cx, |terminal, cx| terminal.set_slow_shell(cx));
+            }
         }
-        let heard = switch_timeline::shell_was_slow(id);
-        let slow = GOING.with(|all| all.borrow_mut().get_mut(&id).and_then(|going| going.shell.heard(heard)));
-        if slow == Some(true)
-            && let Some(pane) = self.panes.get(&id)
-        {
-            pane.terminal.update(cx, |terminal, cx| terminal.set_slow_shell(cx));
+        if waits && let Some(pane) = self.panes.get(&id) {
+            let awaiting = switch_timeline::awaiting(id);
+            pane.terminal.update(cx, |terminal, cx| terminal.set_awaiting(awaiting, cx));
         }
     }
 
@@ -353,9 +416,9 @@ impl Workspace {
         self.look_at_start_under(id, None, cx)
     }
 
-    /// One look, and whether the pane is still to be looked at; `notes` is when the folder of the notes last changed, where the round of looks has asked for it (`look_at_shell_under`).
+    /// One look, and whether the pane is still to be looked at; `notes` is when the folder of the notes last changed, where the round of looks has asked for it (`look_at_notes_under`).
     fn look_at_start_under(&mut self, id: PaneId, notes: Option<Option<SystemTime>>, cx: &mut Context<Self>) -> bool {
-        self.look_at_shell_under(id, notes, cx);
+        self.look_at_notes_under(id, notes, cx);
         let seen = self.panes.get(&id).map(|pane| {
             let terminal = pane.terminal.read(cx);
             let (rows, ready, field, preview, swapped, login) = terminal.chat().map_or((false, false, false, false, false, false), |log| {
@@ -417,3 +480,7 @@ mod stopped_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_looks_tests.rs"]
 mod looks_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_lived_tests.rs"]
+mod lived_tests;

@@ -2204,6 +2204,7 @@ impl Engine {
             // A Stop on the line of a start that has gone on long gives the start up, where a window asked the engine to watch its waits (`stop_the_start`).
             chat::Input::Cancel if self.start_may_be_stopped() => self.stop_the_start(out),
             chat::Input::Cancel => self.cancel(out),
+            chat::Input::StopWaiting => self.stop_waiting_for_start(out),
             chat::Input::Resend => self.window_resend(out),
             chat::Input::Unqueue { at, text } => self.unqueue(at, &text, out),
             // A line that the window wants kept with the conversation (what it did with it: handed it to another agent).

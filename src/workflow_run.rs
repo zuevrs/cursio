@@ -375,8 +375,25 @@ impl Runs {
 
     /// `load`, asking again for no longer than `patience` while another program holds the file (none: it is asked once).
     pub fn load_within(path: &Path, now: u64, patience: Duration) -> (Runs, lineage::Read) {
+        let (mut runs, read) = Runs::read_file(path, patience);
+        runs.start_over(now);
+        (runs, read)
+    }
+
+    /// The runs of a server that takes the place of another build of itself with every pane still running (`server_swap`): what the file says, with a run that works still working and its agent still in
+    /// the pane that it was in (the pane numbers are the same), where a start over the file interrupts it.
+    pub fn load_carrying(path: &Path) -> (Runs, lineage::Read) {
+        let (mut runs, read) = Runs::read_file(path, HELD_FOR);
+        for run in runs.runs.iter_mut().filter(|run| run.state == State::Running) {
+            run.here = true;
+        }
+        (runs, read)
+    }
+
+    /// What the file at `path` says, with none of what a start over it does (`start_over`), and what that is.
+    fn read_file(path: &Path, patience: Duration) -> (Runs, lineage::Read) {
         use lineage::Read;
-        let (mut runs, read) = match lineage::read_bytes(path, patience) {
+        match lineage::read_bytes(path, patience) {
             Ok(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => (Runs::default(), Read::Missing),
             Ok(bytes) => match Runs::parse(&bytes) {
                 Ok(runs) => (runs, Read::Whole),
@@ -393,9 +410,7 @@ impl Runs {
             }
             // The file is there and nothing is known of what it holds: it is not taken for a damaged one, which a write would put over.
             Err(_) => (Runs::default(), Read::Unreadable),
-        };
-        runs.start_over(now);
-        (runs, read)
+        }
     }
 
     /// What `bytes` say, or why they say nothing. The version is read first and alone, so that a file of a newer shape is known for what it is.

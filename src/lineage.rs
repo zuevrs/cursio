@@ -281,7 +281,20 @@ impl Lineage {
 
     /// `load`, asking again for no longer than `patience` while another program holds the file (none: it is asked once).
     pub fn load_within(path: &Path, now: u64, patience: Duration) -> (Lineage, Read) {
-        let (mut lineage, read) = match read_bytes(path, patience) {
+        let (mut lineage, read) = Lineage::read_file(path, patience);
+        lineage.start(now);
+        (lineage, read)
+    }
+
+    /// The memory of a server that takes the place of another build of itself with every pane still running (`server_swap`): what the file says, as it says it, with the run and the helpers that are open left
+    /// as they are, for the panes that they are of did not end and the numbers are the same. Nothing is turned into `Lost`, and the run is not counted up.
+    pub fn load_carrying(path: &Path) -> (Lineage, Read) {
+        Lineage::read_file(path, HELD_FOR)
+    }
+
+    /// What the file at `path` says, with none of what a start over it does (`start`), and what that is.
+    fn read_file(path: &Path, patience: Duration) -> (Lineage, Read) {
+        match read_bytes(path, patience) {
             Ok(bytes) if bytes.iter().all(u8::is_ascii_whitespace) => (Lineage::default(), Read::Missing),
             Ok(bytes) => match Lineage::parse(&bytes) {
                 Ok(lineage) => (lineage, Read::Whole),
@@ -298,9 +311,7 @@ impl Lineage {
             }
             // The file is there and nothing is known of what it holds: it is not taken for a damaged one, which a write would put over.
             Err(_) => (Lineage::default(), Read::Unreadable),
-        };
-        lineage.start(now);
-        (lineage, read)
+        }
     }
 
     /// What a server that began over a file that it could not read (`Read::Unreadable`) has learned since, put after what the file has now

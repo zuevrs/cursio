@@ -186,9 +186,9 @@ impl Shell {
         cx: &mut App,
     ) -> Entity<SettingsView> {
         let local = self.local();
-        let (theme, choice, standing, updates, last_editor, server, running) = {
+        let (theme, choice, standing, updates, last_editor, server, turn, running) = {
             let workspace = local.read(cx);
-            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_holder(), workspace.panes_running(cx))
+            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_holder(), workspace.server_turn(), workspace.panes_running(cx))
         };
         let config = self.config.clone();
         let trouble = self.problems();
@@ -223,8 +223,10 @@ impl Shell {
                 view.set_subscriptions(source, month, cx);
             }
             view.set_last_editor(last_editor, cx);
-            // What holds this Mac's panes: the About page's `Server` row says its build, and where it is older than the window, offers to end it.
+            // What holds this Mac's panes: the row `Session server` of the Updates page is there where it is older than the window, or of another build, and offers to end it.
             view.set_server(server, cx);
+            // And whether that server is turning into this build in place, did, or would not: the row says it, and has no button while the server is on its way.
+            view.set_server_turn(turn.0, turn.1, cx);
             // How many panes run: where a server outlives the window the same row says that `Quit` leaves them and what `Quit and End All Panes` does (b2275).
             view.set_panes_running(running, cx);
             // The place on the page, the words of the search, the folds and `This project` as they were left: after the project in front is known, before the view is drawn.

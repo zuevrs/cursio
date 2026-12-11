@@ -1,6 +1,6 @@
 //! The line under `Starting` for a start whose shell was slow (`cards::SLOW_SHELL`, `Terminal::slow_shell`): the line that starts the agent is typed to the
 //! shell when the wait for it gives up and is read when the shell has got through its startup files, so the agent starts late whatever it does. The server notes
-//! it and the window tells the pane (`Workspace::look_at_shell`); here the pane is told by hand. The sentence stands under the first line as soon as it is known,
+//! it and the window tells the pane (`Workspace::look_at_notes`); here the pane is told by hand. The sentence stands under the first line as soon as it is known,
 //! before the wait for the agent's first word is over (and in a picture that takes no clock), the agent's own line follows it after that wait, and it goes with the
 //! agent's first word. A start that begins again has none, and nor has the first install of an adapter, which is its own wait. The wait is counted on the clock
 //! that the test moves (`widgets::advance_clock`), as in `silent_start`.

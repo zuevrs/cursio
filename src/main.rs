@@ -996,11 +996,19 @@ fn main() {
                     std::process::exit(1);
                 }
             }
-            if let Err(error) = server::run_daemon() {
+            // `--resume FILE` is the server that takes the place of another build of itself with the panes running (`server_swap`): the file is what the old one handed over.
+            let resume = args.iter().position(|word| word.as_str() == "--resume").and_then(|at| args.get(at + 1)).map(std::path::PathBuf::from);
+            let ran = match resume {
+                Some(file) => server::run_daemon_resumed(&file),
+                None => server::run_daemon(),
+            };
+            if let Err(error) = ran {
                 eprintln!("cursio: session server: {}", crate::io_words::why(&error));
                 std::process::exit(1);
             }
         }
+        // What this build reads of the file that a server hands over, and the language it speaks: asked by the server that is to turn into it (`server_swap`).
+        Some("--resume-formats") => println!("{}", server::resume_formats_line()),
         Some("--stdio") => {
             if let Err(error) = stdio::run() {
                 eprintln!("cursio: {}", io_words::why(&error));

@@ -78,11 +78,7 @@ fn a_program_that_ends_at_the_hang_up_is_said_no_other_word_and_is_not_waited_fo
     let left = hard_end::end_programs(std::slice::from_ref(&program), stand_in::say, stand_in::over, short(10_000, 10_000, 10_000));
     assert_eq!(left, 0);
     assert_eq!(*program.said.borrow(), vec![Word::HangUp]);
-    assert!(
-        began.elapsed() < crate::testkit::slack_for(Duration::from_secs(5)),
-        "a program that is over is not waited for to the end of its time: {:?}",
-        began.elapsed()
-    );
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(5), Duration::from_secs(10)), "a program that is over is not waited for to the end of its time: {:?}", began.elapsed());
 }
 
 #[cfg(unix)]
@@ -127,7 +123,7 @@ fn no_program_at_all_is_ended_at_once_with_no_word() {
     let began = Instant::now();
     let left = hard_end::end_programs::<u8>(&[], |_, _| panic!("no word to nobody"), |_| true, hard_end::GRACES);
     assert_eq!(left, 0);
-    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_millis(500)));
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_millis(500), hard_end::GRACES[0]));
 }
 
 #[test]

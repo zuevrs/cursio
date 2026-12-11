@@ -30,6 +30,7 @@ pub mod script_interpreters;
 pub mod slow_list;
 pub mod text_folding_pairs;
 pub mod child_runs;
+pub mod quiet_child;
 pub mod computers;
 pub mod mac_words;
 pub mod os_lines;

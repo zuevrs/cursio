@@ -32,6 +32,7 @@ impl Terminal {
         // A pane that was a Terminal for an hour and becomes a Thread starts now: the quiet of a start is counted from here.
         self.start_began = crate::widgets::now();
         self.slow_shell = false;
+        self.awaiting = None;
         self.launch();
         cx.emit(TerminalEvent::Chat);
         cx.notify();
@@ -110,6 +111,20 @@ impl Terminal {
     /// `Reconnecting`, and offers `Reconnect now` once it is old (`wait_ladder`).
     pub fn reconnecting_for(&self) -> Option<std::time::Duration> {
         self.reconnecting.then(|| self.reconnect_began.map_or(std::time::Duration::ZERO, |began| crate::widgets::now().saturating_duration_since(began)))
+    }
+
+    /// What the start of the agent waits for now (`awaiting`), as the window read it from the notes of the pane: the line of the start names it once its count has begun
+    /// (`chat_ui::cards::awaiting_words`). A change draws the line again, and a look that finds the same stage changes nothing.
+    pub fn set_awaiting(&mut self, awaiting: Option<crate::switch_timeline::Awaiting>, cx: &mut Context<Self>) {
+        if self.awaiting != awaiting {
+            self.awaiting = awaiting;
+            cx.notify();
+        }
+    }
+
+    /// What the start waits for, when the window has read it (`set_awaiting`).
+    pub fn awaiting(&self) -> Option<crate::switch_timeline::Awaiting> {
+        self.awaiting
     }
 
     /// How long ago the start of the agent began, on the clock that the window's waits are counted on (`start_began`): the age of the start of a Thread whose

@@ -1414,6 +1414,7 @@ A fault, a request or a question: the project’s page opens in your browser	О�
 The licenses of the software that Cursio is made of	Лицензии программ, из которых сделан Cursio
 Open	Открыть
 Install updates automatically	Устанавливать обновления автоматически
+Your panes run in a server of another build that cannot update itself. They keep running; after one restart, later updates keep them running.	Ваши панели работают в сервере другой сборки, который не может обновиться сам. Они продолжают работать; после одного перезапуска следующие обновления уже не остановят панели.
 Quit leaves {n} pane running; Quit and End All Panes ends it	Выход оставит {n} панель работающей, а выход с завершением всех панелей завершит её	Выход оставит {n} панели работающими, а выход с завершением всех панелей завершит их	Выход оставит {n} панелей работающими, а выход с завершением всех панелей завершит их
 Quit ({quit}) leaves {n} pane running; Quit and End All Panes ({end}) ends it	Выход ({quit}) оставит {n} панель работающей, а выход с завершением всех панелей ({end}) завершит её	Выход ({quit}) оставит {n} панели работающими, а выход с завершением всех панелей ({end}) завершит их	Выход ({quit}) оставит {n} панелей работающими, а выход с завершением всех панелей ({end}) завершит их
 Looking at this computer…	Смотрим на этот компьютер…
@@ -3985,6 +3986,7 @@ Checked once Cursio has looked for updates	Проверяется, когда Cu
 The release's list could not be fetched; Cursio asks again tomorrow	Список релиза не удалось получить; Cursio спросит снова завтра
 Check now	Проверить сейчас
 Another build holds your panes	Другая сборка держит ваши панели
+Cursio updates it by itself and keeps your panes running. If it cannot, press to open Updates: end all panes there and open Cursio again	Cursio обновляет его сам и не останавливает ваши панели. Если не получится, нажмите, чтобы открыть «Обновления»: завершите там все панели и снова откройте Cursio
 This server is older than the window; panes keep running.	Сервер старее окна; панели продолжают работать.
 End all panes and restart server	Завершить все панели и перезапустить сервер
 End all panes and quit? Open Cursio again for a new server.	Завершить все панели и выйти? Откройте Cursio снова, чтобы запустить новый сервер.
@@ -6597,6 +6599,13 @@ The Mac is busy (load {})	Mac занят (нагрузка {})
 It has not answered yet.{download}{busy} Its Terminal may show why.	Он ещё не ответил.{download}{busy} Его Терминал может показать причину.
 It has not answered yet.{download}{busy}	Он ещё не ответил.{download}{busy}
 Your shell is slow to start.	Ваша оболочка медленно запускается.
+Waiting for the shell to start {who}.	Ждём, пока оболочка запустит {who}.
+Waiting for {who} to answer.	Ждём ответа от {who}.
+Waiting for {who} to open the session.	Ждём, пока {who} откроет сессию.
+Waiting for {who} to begin a session.	Ждём, пока {who} начнёт сессию.
+Reading the earlier messages from {who}.	Читаем прежние сообщения от {who}.
+Stop waiting	Перестать ждать
+you stopped waiting for {name} to start	вы перестали ждать запуск {name}
 The first start takes about a minute.	Первый запуск занимает около минуты.
 The first start takes about {time}.	Первый запуск занимает около {time}.
 Add to your message	Добавить к сообщению
@@ -9583,8 +9592,6 @@ Fetches and checks a newer Cursio; Cursio never installs or replaces itself	Ск
 Fetches and checks a newer Cursio; Update opens it beside this version	Скачивает и проверяет новую версию; «Обновить» откроет её рядом с этой
 Fetches and checks a newer Cursio; Update puts it in place of this one	Скачивает и проверяет новую версию; «Обновить» поставит её вместо этой
 When you are away and nothing runs; a version that ends the panes asks first	Когда вас нет и ничего не идёт; версия, что завершит панели, спросит
-An update keeps them running. Press to open Updates: end all panes there and open Cursio again to start a server of this version	Обновление их не останавливает. Нажмите, чтобы открыть «Обновления»: завершите там все панели и откройте Cursio снова, чтобы запустить сервер этой версии
-Your panes run in a server of another build; they keep running	Ваши панели работают в сервере другой сборки; они продолжают работать
 Copy version	Скопировать версию
 The libraries under the window write to the log from this level on	Библиотеки под окном пишут в журнал начиная с этого уровня
 Issue report	Отчёт о проблеме
@@ -9747,3 +9754,6 @@ Type these on the Mac once the three above are ready.	Введите это на
 Off while Look for updates is off	Выключено, пока выключено «Проверять обновления»
 OpenSSH Server	Сервер OpenSSH
 Catalog	Каталог
+Updating the server to this version. Your panes keep running.	Сервер обновляется до этой версии. Ваши панели продолжают работать.
+The server was updated to this version. Your panes kept running.	Сервер обновлён до этой версии. Ваши панели продолжали работать.
+The server could not update itself: {why}. Your panes keep running.	Сервер не смог обновиться сам: {why}. Ваши панели продолжают работать.

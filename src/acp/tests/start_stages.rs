@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 const BASE: u64 = 1_000_000;
 
-type Marks = Arc<Mutex<Vec<(Stage, u64)>>>;
+pub(super) type Marks = Arc<Mutex<Vec<(Stage, u64)>>>;
 
 fn watcher() -> (stages::Stages, Marks) {
     let marks: Marks = Arc::default();
@@ -18,23 +18,23 @@ fn watcher() -> (stages::Stages, Marks) {
 }
 
 /// The milliseconds after the start at which `stage` was noted.
-fn at(marks: &Marks, stage: Stage) -> Option<u64> {
+pub(super) fn at(marks: &Marks, stage: Stage) -> Option<u64> {
     marks.lock().unwrap().iter().find(|(noted, _)| *noted == stage).map(|(_, at)| at - BASE)
 }
 
 /// A conversation that is watched the way `cli::run` watches it: what the engine says, what the agent says and what the engine tells the window go
 /// past the observer.
-struct Watched {
-    talk: Talk,
-    stages: stages::Stages,
-    marks: Marks,
+pub(super) struct Watched {
+    pub(super) talk: Talk,
+    pub(super) stages: stages::Stages,
+    pub(super) marks: Marks,
     told: usize,
     /// How many of the events that the engine told the window have gone past the observer (fix209: `cli::run` shows it those too).
     window_told: usize,
 }
 
 impl Watched {
-    fn new(options: Options) -> Watched {
+    pub(super) fn new(options: Options) -> Watched {
         let (stages, marks) = watcher();
         Watched { talk: Talk::new(options), stages, marks, told: 0, window_told: 0 }
     }
@@ -53,23 +53,23 @@ impl Watched {
         }
     }
 
-    fn start(&mut self) {
+    pub(super) fn start(&mut self) {
         self.talk.ev(Ev::Start);
         self.engine_said();
     }
 
-    fn agent_says(&mut self, value: Value) {
+    pub(super) fn agent_says(&mut self, value: Value) {
         let ev = Ev::Agent(parse(&value.to_string()).expect("a message"));
         self.talk.hears(value);
         self.stages.heard(&ev, self.talk.now);
         self.engine_said();
     }
 
-    fn after(&mut self, by: Duration) {
+    pub(super) fn after(&mut self, by: Duration) {
         self.talk.later(by);
     }
 
-    fn initialize_answer(capabilities: Value) -> Value {
+    pub(super) fn initialize_answer(capabilities: Value) -> Value {
         json!({"jsonrpc": "2.0", "id": 1, "result": {
             "protocolVersion": 1,
             "agentInfo": {"name": "fake", "title": "Fake Agent", "version": "1.2"},
@@ -79,7 +79,7 @@ impl Watched {
     }
 }
 
-fn update(session: &str, n: usize) -> Value {
+pub(super) fn update(session: &str, n: usize) -> Value {
     json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": session, "update": said(&format!("line {n}"))}})
 }
 

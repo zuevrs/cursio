@@ -1425,6 +1425,9 @@ pub enum Input {
     /// `Keep waiting` on the notice of an agent that has said nothing for too long (`Event::Silent`): the notice goes, and the engine says it again after twice the time, up to an hour. A program that does not
     /// know this word does nothing with it.
     KeepWaiting,
+    /// `Stop waiting` on the line of a start that has gone on past ten seconds (`chat_ui::cards::STOP_WAITING_FROM`): the first start of the agent is given up now, as it is when its own time runs out,
+    /// and the Thread says so (`Phase::Init` and the wait for the first session). A program that does not know this word, or whose agent is up, does nothing with it.
+    StopWaiting,
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -5383,6 +5386,7 @@ mod tests {
             Input::Attach { ask: 3, files: vec![] },
             Input::OpenLater { ask: 7 },
             Input::SendNowStopping { at: 1, text: "go first".into() },
+            Input::StopWaiting,
         ] {
             let written = input_command(&input);
             let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();

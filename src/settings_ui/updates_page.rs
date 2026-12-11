@@ -14,9 +14,10 @@
 
 use super::about_page::{
     AgentNewer, Apart, CHANNEL_WORDS, CHECKING_LABEL, CHECK_LABEL, DOWNLOAD_WORDS, INSTALL_DETAIL, INSTALL_TITLE, INSTALL_WORDS, LOOK_DETAIL, LOOK_WORDS, SERVER_END, SERVER_NO,
-    SERVER_WORDS, SERVER_YES, UPDATE_WORDS, channel_detail, download_detail, installs_itself, server_line, server_row, version_word,
+    SERVER_WORDS, SERVER_YES, UPDATE_WORDS, channel_detail, download_detail, installs_itself, server_line, server_row, server_turn_line, version_word,
 };
 use super::*;
+use crate::session::Turn;
 use crate::update_check::download::Standing;
 use crate::update_check::follow::Said;
 use gpui_kit::ClipboardItem;
@@ -139,6 +140,18 @@ fn offline_reason(sentence: &str) -> String {
     }
 }
 
+/// How the session server stands, as the one word of its row where the row is drawn: a server that turns into this build by itself is `Updating`, one that did is `Up to date` (the line under the
+/// name says that it was updated and that the panes kept running), one that would not has stopped where only the person can go on (`Needs you`; the line says why and the button is the way left), and
+/// one that cannot turn waits for the one end and start that is left (`Ready to restart`).
+pub(super) fn server_says(apart: Apart, turn: &Turn, turns: bool) -> Says {
+    match (apart, turn) {
+        (Apart::Not, _) => Says::UpToDate,
+        (_, Turn::Refused(_)) => Says::NeedsYou,
+        (_, Turn::Rest | Turn::Turning) if turns => Says::Updating,
+        _ => Says::Ready,
+    }
+}
+
 /// One thing that can be updated, before it is drawn.
 struct Thing {
     /// What the names of its controls end in: `cursio`, `server`, or the key of the agent's card.
@@ -238,24 +251,33 @@ impl SettingsView {
         Thing { key: "cursio", name: tr!(CURSIO_NAME), hint, says, buttons }
     }
 
-    /// The line under the name of the row of the session server, which is there only where the window knows that the server is not of its own build: why, the question while the row asks, or
-    /// why the last ending did not take (that is said first, in the words of the window; the question comes after the next press). None where no row is drawn.
+    /// The line under the name of the row of the session server, which is there where the window knows that the server is not of its own build, and once where the server has turned into it in place
+    /// (`SERVER_TURNED`). Where the server is on its way to this build the line says so and that the panes keep running, and where it would not turn it says why (`server_turn_line`); otherwise it is
+    /// what is plain of the build, or the question while the row asks. Why the last ending did not take is said first, in the words of the window; the question comes after the next press. None where no row
+    /// is drawn.
     pub(super) fn server_hint(&self) -> Option<String> {
         let says = server_row(self.about.server.as_ref(), crate::BUILD);
-        if says.apart == Apart::Not {
+        if says.apart == Apart::Not && !matches!(self.about.turn, Turn::Done) {
             return None;
         }
         let asking = self.about.ending;
         Some(match (&self.about.end_failed, asking) {
             (Some(words), false) => words.clone(),
-            _ => server_line(says.apart, asking).unwrap_or_default(),
+            (_, true) => server_line(says.apart, true).unwrap_or_default(),
+            _ => server_turn_line(says.apart, &self.about.turn, self.about.turns).or_else(|| server_line(says.apart, false)).unwrap_or_default(),
         })
     }
 
-    /// The row of the session server, drawn only where the window knows that the server is not of its own build: the line says that the panes keep running, and the button ends them all
-    /// and restarts the server, after a question that the row asks where it stands and that nothing is ended before (`about.ending`).
+    /// The row of the session server, drawn where the window knows that the server is not of its own build and once where it has turned into it: the line says that the panes keep running, and the button
+    /// ends them all and restarts the server, after a question that the row asks where it stands and that nothing is ended before (`about.ending`). A server that is on its way to this build, or that
+    /// got there, has no button: nothing is asked of a person then (`About::offers_to_end`).
     fn updates_server(&self, cx: &mut Context<Self>) -> Option<Thing> {
         let hint = self.server_hint()?;
+        let says = server_says(server_row(self.about.server.as_ref(), crate::BUILD).apart, &self.about.turn, self.about.turns);
+        // Nothing to press while the server turns into this build or once it did: the word and the line are the row.
+        if !self.about.offers_to_end() {
+            return Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says, buttons: Vec::new() });
+        }
         let asking = self.about.ending;
         let mut buttons = Vec::new();
         let theme = self.theme;
@@ -277,7 +299,7 @@ impl SettingsView {
             );
             buttons.push(end.into_any_element());
         }
-        Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says: Says::Ready, buttons })
+        Some(Thing { key: "server", name: tr!(SERVER_NAME), hint, says, buttons })
     }
 
     /// The row of one agent: what runs and, where it is another, the newest; or what the window says of the update it follows. `Update` types the agent's own update line (the window runs it in place),

@@ -73,6 +73,11 @@ struct Row {
 }
 
 impl PlaceBook {
+    /// Whether any start waits for a place, held for a command line or apart for a window: the server does not turn into another build while one does, for its connection would end and the start with it (`server_swap`).
+    pub(super) fn any_waiting(&self) -> bool {
+        !self.rows.is_empty() || self.apart.values().any(|apart| !apart.held.is_empty())
+    }
+
     /// Whether no start of the Manager `parent` waits.
     pub(super) fn is_clear(&self, parent: u32) -> bool {
         !self.rows.iter().any(|row| row.parent == parent)

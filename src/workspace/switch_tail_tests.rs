@@ -7,7 +7,7 @@ use crate::switch_timeline::{Stage, Way};
 fn on_the_clock(id: PaneId, ago: Duration) {
     let pressed = Instant::now() - ago;
     GOING.with(|all| {
-        all.borrow_mut().insert(id, Going { clock: Clock::press(Way::ToThread, "opencode", 5_000), pressed, local: false, shell: ShellLook::default() });
+        all.borrow_mut().insert(id, Going { clock: Clock::press(Way::ToThread, "opencode", 5_000), pressed, local: false, shell: ShellLook::default(), waits: WaitLook::default(), last: Seen::default() });
     });
 }
 

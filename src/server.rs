@@ -1932,6 +1932,8 @@ pub struct Server {
     arrange_book: Mutex<arranging::ArrangeBook>,
     /// The command lines that said `Request::Queues` and the windows that said `Request::QueuesApart`, and the starts that they have waiting for a place (`server_place`).
     place_book: Mutex<placing::PlaceBook>,
+    /// What lets this server turn into another build of itself with its panes running: the gate that holds requests still for a moment, the windows that are told, and what is handed on (`server_swap`).
+    swap: swap::Swap,
 }
 
 #[derive(Default)]
@@ -2188,8 +2190,14 @@ impl Server {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|time| time.as_nanos() as u64)
             .unwrap_or(1);
+        Server::with_id(standalone, (nanos ^ (u64::from(std::process::id()) << 40)).max(1))
+    }
+
+    /// A server with the number `id`, which is what a window knows it by: the one that takes the place of another build of itself keeps the number of the one it replaces, so that the windows find the same server
+    /// again and hold on to their panes (`server_swap`).
+    fn with_id(standalone: bool, id: u64) -> Arc<Server> {
         Arc::new(Server {
-            id: (nanos ^ (u64::from(std::process::id()) << 40)).max(1),
+            id,
             panes: Mutex::new(HashMap::new()),
             clients: Mutex::new(Vec::new()),
             palette: Mutex::new(Vec::new()),
@@ -2238,6 +2246,7 @@ impl Server {
             listeners: pane_events::Listeners::default(),
             arrange_book: Mutex::new(arranging::ArrangeBook::default()),
             place_book: Mutex::new(placing::PlaceBook::default()),
+            swap: swap::Swap::default(),
         })
     }
 
@@ -2302,6 +2311,8 @@ impl Server {
         use crate::plugin_proto::{
             ERR_BAD_PARAMS, ERR_BUSY_TYPING, ERR_CAP_REACHED, ERR_REFUSED, ERR_TIMEOUT, HostCall,
         };
+        // A plugin's call waits while the server turns into another build (`server_swap`), as a window's request does.
+        let _busy = self.swap.enter();
         match call {
             HostCall::HostInfo => Err((ERR_REFUSED.into(), "handled by engine".into())),
             HostCall::KvGet { .. } | HostCall::KvSet { .. } | HostCall::KvDelete { .. } | HostCall::SettingsGet => {
@@ -3120,6 +3131,8 @@ impl Server {
         check_agent_caps: bool,
         carried: Option<Vec<u8>>,
     ) -> Result<(), String> {
+        // No pane is started while the server turns into another build (`server_swap`): its program would be one that the new build does not know. The start waits, and goes on if the turn is given up.
+        let _busy = self.swap.enter();
         if lock(&self.panes).contains_key(&spec.pane) {
             return Err(format!("pane {} exists", spec.pane));
         }
@@ -6003,6 +6016,9 @@ impl Server {
             }
             // A script listens: it is told what happens in the panes it asked for from now on (`server_events`).
             Request::Events { panes, kinds } => self.listen_for_events(client, panes, kinds),
+            // A window that can be told that the server turns into another build, and the ask for it (`server_swap`).
+            Request::UpgradeNews => self.swap.listen(client),
+            Request::Upgrade { binary } => self.upgrade(client, &binary),
         }
         true
     }
@@ -6323,11 +6339,16 @@ impl Server {
         while client.alive.load(Ordering::Acquire) {
             match wire::read_raw(&mut reader).and_then(|raw| raw.into_incoming()) {
                 Ok(Incoming::Request(request)) => {
+                    // A request is held still for the moment that the server turns into another build and reads no pane (`server_swap`); the ask for the turn is the one that is not.
+                    let _busy = swap::gated(&request).then(|| self.swap.enter());
                     if !self.handle(&client, request) {
                         break;
                     }
                 }
-                Ok(Incoming::Input { pane, data }) => self.window_typed(pane, data),
+                Ok(Incoming::Input { pane, data }) => {
+                    let _busy = self.swap.enter();
+                    self.window_typed(pane, data)
+                }
                 Err(_) => break,
             }
         }
@@ -6344,6 +6365,7 @@ impl Server {
         self.forget_presence(&client);
         self.forget_appearance(&client);
         self.forget_events_of(client.id);
+        self.swap.forget_news_of(client.id);
         let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
         for pane in panes {
             self.leave_pane(&pane, client.id);
@@ -6490,6 +6512,17 @@ fn plugins_told_of_cwd(told: &mut Option<String>, now: Option<&str>) -> Option<S
     Some(dir.to_string())
 }
 
+/// A synchronized update that never ends is cut short when its time is over: the screen is drawn as it is, and what was asked inside the update is answered now and not with the next output.
+fn end_sync_if_due(server: &Server, pane: &Pane) {
+    let mut guard = lock(&pane.inner);
+    let inner = &mut *guard;
+    if inner.parser.sync_timeout().sync_timeout().is_some_and(|d| d <= Instant::now()) {
+        inner.wake();
+        inner.parser.stop_sync(&mut inner.term);
+        answer(server, pane, inner);
+    }
+}
+
 /// Reads what the program prints, keeps the server's terminal up to date, and
 /// passes the bytes on to every window that is looking.
 fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master) {
@@ -6499,48 +6532,12 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master) {
     loop {
         // A synchronized update that never ends is cut short, as in the window.
         let deadline = lock(&pane.inner).parser.sync_timeout().sync_timeout();
-        let read = match deadline {
-            None => {
-                use std::io::Read as _;
-                let mut file = &file;
-                match file.read(&mut buffer) {
-                    Ok(read) => Some(read),
-                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => None,
-                    Err(_) => break,
-                }
-            }
-            Some(deadline) => {
-                let wait = deadline.saturating_duration_since(Instant::now());
-                match pty::read_timeout(&file, &mut buffer, wait.as_millis().min(1000) as i32 + 1)
-                {
-                    Ok(Some(read)) => Some(read),
-                    Ok(None) => {
-                        let mut guard = lock(&pane.inner);
-                        let inner = &mut *guard;
-                        if inner
-                            .parser
-                            .sync_timeout()
-                            .sync_timeout()
-                            .is_some_and(|d| d <= Instant::now())
-                        {
-                            inner.wake();
-                            inner.parser.stop_sync(&mut inner.term);
-                            // What was asked inside the update is answered now, and not with the next output.
-                            answer(&server, &pane, inner);
-                        }
-                        None
-                    }
-                    Err(_) => break,
-                }
-            }
+        // What was read is in `buffer`, and the pane is locked from the read to the end of what is made of it: no byte of the program is in the reader's hand where the lock of the pane cannot see it (`swap::hear`).
+        let (read, mut guard) = match swap::hear(&server, &pane, &file, &mut buffer, deadline) {
+            swap::Heard::Bytes(read, guard) => (read, guard),
+            swap::Heard::Nothing => continue,
+            swap::Heard::Over => break,
         };
-        let Some(read) = read else {
-            continue;
-        };
-        if read == 0 {
-            break;
-        }
-        let mut guard = lock(&pane.inner);
         let inner = &mut *guard;
         // What a program that asks for the colours in this read is told (`CSI ? 996 n`).
         inner.taps.ground = server.ground();
@@ -6714,8 +6711,18 @@ fn write_pane_counted(mut file: pty::Master, input: Receiver<Vec<u8>>, unread: A
 /// Notices when the shell has ended and tells the windows, after the last of
 /// its output, and the feed of the pane that started it, and the plugins that listen.
 fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: pty::Process) {
+    // The program is waited for without taking its status, and the status is taken inside the server's gate: a turn into another build that has shut it then leaves the program ended and not taken, and the new
+    // build takes it (`server_swap`). A status that was taken and not yet written into the pane would be lost with the image that is put over this one.
+    pty::wait_ended(pane.pid);
+    let _inside = server.swap.enter();
     let status = child.wait();
     let code = status.map(pty::exit_code).unwrap_or(-1);
+    finish_wait(&server, &pane, code);
+}
+
+/// What `wait_pane` does once the program of the pane has ended with `code`, and what the waiter of a pane that came over a turn of the server does (`swap::wait_adopted`): the last of the output is let through, and the
+/// pane is told as ended.
+fn finish_wait(server: &Arc<Server>, pane: &Arc<Pane>, code: i32) {
     // What it printed last is still in the pipe; let it through first.
     for _ in 0..60 {
         if pane.drained.load(Ordering::Acquire) {
@@ -6723,12 +6730,12 @@ fn wait_pane(server: Arc<Server>, pane: Arc<Pane>, mut child: pty::Process) {
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    server.pane_exited(&pane, code);
+    server.pane_exited(pane, code);
     // A pane whose program ends with the agent of its start line never having said a word is no helper that was at work: it is told on its own, after
     // the grace that lets the start call of its Manager close it first (`ends::Unstarted`).
     let unstarted = lock(&pane.inner).unstarted_to_tell();
     if unstarted {
-        server.tell_unstarted(&pane, ends::SHELL_BACK_GRACE);
+        server.tell_unstarted(pane, ends::SHELL_BACK_GRACE);
     }
 }
 
@@ -7333,11 +7340,40 @@ pub fn run_daemon() -> std::io::Result<()> {
     note_pid(&dir);
     // The tapes that a server left when it was killed are of panes that are gone: this one has none yet.
     pane_tape::sweep(&dir);
+    // A file that a turn into another build left, which no server will read now (`server_swap`).
+    swap::forget_leftover(&dir);
     let server = Server::new(true);
     // Who started whom is read before any pane is: a helper that was open when the last server went is Lost, and a Manager is known again.
     server.remember_in(&dir);
     // The workflow runs of the last server: a run that worked then is interrupted now, and waits for its agent to take it up again.
     server.workflows_in(&dir);
+    serve_standalone(server, listener, _turn, dir)
+}
+
+/// The standalone server that takes the place of another build of itself with the panes running, from the file that the old one handed over (`server_swap`). On a system where a program cannot be put over a running one
+/// there is no such file, and this says so.
+pub fn run_daemon_resumed(file: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return swap::run_resumed(file);
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        Err(std::io::Error::other("this system does not turn a running server into a new build"))
+    }
+}
+
+/// What `cursio --resume-formats` prints: the layouts of the handover file that this build reads and the language of its wire, as one line of JSON (`server_swap`).
+pub fn resume_formats_line() -> String {
+    swap::formats_line()
+}
+
+/// What a standalone server does once it holds its socket and its panes, as a new one or as the one that took the place of another build of itself (`swap::run_resumed`): the plugin host, the signals, the watches, the
+/// schedules, the thread that ends the server when there is nothing left to keep, and the loop that takes the connections, which is what ends this call.
+fn serve_standalone(server: Arc<Server>, listener: UnixListener, turn: Option<std::fs::File>, dir: PathBuf) -> std::io::Result<()> {
+    // The socket and the turn are held as long as the server lives, and are what a turn into another build hands over (`server_swap`).
+    #[cfg(unix)]
+    server.swap.inherits(listener.as_raw_fd(), turn.as_ref().map(|file| file.as_raw_fd()));
+    let _turn = turn;
     let _ = server.plugin_host();
     install_shutdown_signals(&server);
     // The watch of the panes is the one timer of the housekeeping: it hands the thread of `start_saving` a round once a second, and that thread keeps no clock of its own.
@@ -8337,6 +8373,10 @@ mod placing_tests;
 #[cfg(test)]
 #[path = "server_place_apart_tests.rs"]
 mod placing_apart_tests;
+
+/// How the server turns into another build of itself with every pane running: the gate, the news to the windows, the file that is handed over and the program put over the server (`Request::Upgrade`).
+#[path = "server_swap.rs"]
+mod swap;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

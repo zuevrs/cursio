@@ -5,7 +5,7 @@ use super::*;
 use crate::switch_timeline::{Mark, Record, Stage, Way};
 
 fn going(way: Way, pressed: Instant, local: bool) -> Going {
-    Going { clock: Clock::press(way, "claude", 5_000), pressed, local, shell: ShellLook::default() }
+    Going { clock: Clock::press(way, "claude", 5_000), pressed, local, shell: ShellLook::default(), waits: WaitLook::default(), last: Seen::default() }
 }
 
 fn started(way: Way, local: bool) -> (HashMap<PaneId, Going>, Instant) {

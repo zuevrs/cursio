@@ -105,8 +105,17 @@ impl Server {
     /// worked into an interrupted one (the server that held it is gone), and writes at once. A file that another program holds open is read when it lets go; one that is held
     /// for good is not read and not written over, and what this server learns is kept until the file can be read. What the reading found.
     pub(super) fn workflows_in(&self, dir: &std::path::Path) -> crate::lineage::Read {
+        self.workflows_from(dir, |path| Runs::load(path, scrollsave::now()))
+    }
+
+    /// `workflows_in` for a server that takes the place of another build of itself with the panes still running: a run that worked goes on (`Runs::load_carrying`).
+    pub(super) fn workflows_carrying(&self, dir: &std::path::Path) -> crate::lineage::Read {
+        self.workflows_from(dir, Runs::load_carrying)
+    }
+
+    fn workflows_from(&self, dir: &std::path::Path, load: impl FnOnce(&std::path::Path) -> (Runs, crate::lineage::Read)) -> crate::lineage::Read {
         let path = dir.join(workflow_run::FILE);
-        let (runs, read) = Runs::load(&path, scrollsave::now());
+        let (runs, read) = load(&path);
         let unread = read == crate::lineage::Read::Unreadable;
         if unread {
             eprintln!("cursio: {} cannot be read now (another program has it open), so it is left as it is and what is learned is kept in memory until it can be read", path.display());

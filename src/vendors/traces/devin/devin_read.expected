@@ -4,7 +4,7 @@ Forkable can=false
 {"t":"takes_in_turn","can":true}
 Takes image=true
 Wakeable can=false
-{"t":"settings","items":[{"id":"mode","name":"Session Mode","category":"mode","current":"accept-edits","choices":[{"value":"accept-edits","name":"Code","note":"Write and edit code","group":""},{"value":"smart","name":"Smart","note":"Auto-approve actions the model judges safe","group":""},{"value":"ask","name":"Ask","note":"Answer questions without code changes","group":""},{"value":"plan","name":"Plan","note":"Plan changes before implementing","group":""},{"value":"bypass","name":"Bypass Permissions","note":"Auto-approve all tool calls unless your organization's policy requires approval","group":""}],"note":""}]}
+{"t":"settings","items":[{"id":"mode","name":"Session Mode","category":"mode","current":"accept-edits","choices":[{"value":"accept-edits","name":"Code","note":"Write and edit code","group":""},{"value":"smart","name":"Smart","note":"Auto-approve actions the model judges safe","group":""},{"value":"ask","name":"Ask","note":"Answer questions without code changes","group":""},{"value":"plan","name":"Plan","note":"Plan changes before implementing","group":""},{"value":"bypass","name":"Bypass Permissions","note":"Auto-approve all tool calls unless your organization's policy requires approval","group":""}],"note":""},{"id":"model","name":"Model","category":"model","current":"swe-1-6-fast","choices":[{"value":"swe-1-6-fast","name":"swe-1-6-fast","note":"","group":""}],"note":"AI model to use"}]}
 Hello who="Devin" cwd="/work/project" ready=true session="flash-deer"
 User queued=false text="read notes.txt"
 Started

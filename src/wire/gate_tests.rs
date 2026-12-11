@@ -65,6 +65,9 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::Queues { patience_secs: 60 }, "queued"),
         // A window that wants its own starts held while every place for helpers is taken says so only to a server that said `queued_apart`, which an older one would hang up on.
         (Request::QueuesApart { patience_secs: 60 }, "queued_apart"),
+        // A window that asks a server of another build to turn into its own (`Upgrade`) and one that wants to hear how the turn goes (`UpgradeNews`) ask only a server that said `upgrade`, which an older one would hang up on.
+        (Request::UpgradeNews, "upgrade"),
+        (Request::Upgrade { binary: "/Applications/Cursio.app/Contents/MacOS/cursio".into() }, "upgrade"),
     ]);
     later
 }
@@ -115,6 +118,9 @@ fn each_request_waits_at_its_listed_gate_and_the_welcome_says_each_word_and_no_o
     // Mended to the NEW fact: `events_more` is a word of the welcome that no kind of request waits at by itself. `Events` waits at `events`, and the kinds that came after the first seven (`EventKind::MORE`) are told
     // only by a server that also says `events_more`. (`arrange_more` is waited at by `ArrangesMore`, which `later()` lists, so it needs no line here.) The words themselves are pinned in `arrange_more_tests.rs`.
     words.push("events_more");
+    // `upgrade` is a word that only the server of a Unix says: one of a Windows cannot put another program over itself, so its welcome never has the word, though the two requests that wait at it are there.
+    #[cfg(not(unix))]
+    words.retain(|word| *word != "upgrade");
     words.sort_unstable();
     // Mended to the NEW fact: three requests (`Arrange`, `Arranges`, `ArrangeDone`) wait at the one word `arrange`, so a word may be listed more than once above; the welcome says it once.
     words.dedup();

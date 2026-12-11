@@ -154,8 +154,17 @@ impl Server {
     /// program holds open is read when it lets go; one that is held for good is not read and not written over, and what this server learns is kept
     /// until the file can be read (`lineage_flush`). What the reading found.
     pub(super) fn remember_in(&self, dir: &std::path::Path) -> lineage::Read {
+        self.remember_from(dir, |path| Lineage::load(path, scrollsave::now()))
+    }
+
+    /// `remember_in` for a server that takes the place of another build of itself with the panes still running: the helpers that were open stay open (`Lineage::load_carrying`).
+    pub(super) fn remember_carrying(&self, dir: &std::path::Path) -> lineage::Read {
+        self.remember_from(dir, Lineage::load_carrying)
+    }
+
+    fn remember_from(&self, dir: &std::path::Path, load: impl FnOnce(&std::path::Path) -> (Lineage, lineage::Read)) -> lineage::Read {
         let path = dir.join(lineage::FILE);
-        let (lineage, read) = Lineage::load(&path, scrollsave::now());
+        let (lineage, read) = load(&path);
         let unread = read == lineage::Read::Unreadable;
         if unread {
             eprintln!("cursio: {} cannot be read now (another program has it open), so it is left as it is and what is learned is kept in memory until it can be read", path.display());

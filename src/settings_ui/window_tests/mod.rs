@@ -618,6 +618,8 @@ mod agent_icons_words;
 mod rail_labels;
 // The row `Server` of About: what holds the panes, and the one line and the button that stand only where the server is known to be older (`build281_about_server_row`).
 mod about_server_row;
+// The same row while the server turns into this build in place, after it did, and when it would not.
+mod about_server_turn;
 // The General page, first in the list: its four rows and where scripts find them, and the rows that Appearance no longer has (`build242`, item 3).
 mod general_first;
 // The row `Bar when the list is away` is gone (his A1163d): the tests say that the page has none, and that a search for its title or its words lands on `Tab list`.

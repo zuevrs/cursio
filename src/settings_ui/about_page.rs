@@ -8,7 +8,7 @@ use super::*;
 use super::about_server_log::ServerLog;
 use crate::catalogue::Entry;
 use crate::remote::Build;
-use crate::session::Holder;
+use crate::session::{Holder, Turn};
 use crate::update_check::download::{self, Standing};
 use crate::update_check::official::{self, Verdict};
 use crate::update_check::signed::{self, Trust};
@@ -147,15 +147,19 @@ pub(super) fn version_word(version: &str) -> &str {
 pub(super) const CHECK_LABEL: &str = tr_const!("Check now");
 pub(super) const CHECKING_LABEL: &str = tr_const!("Checking\u{2026}");
 
-/// What the row `Server` says, offers and asks (`build281_about_server_row`, b2275). An update leaves the session server and its panes running, so a new window meets the server of the build
-/// before it (`docs/INSTALL.md`, section 7). Where the window KNOWS that the server is not of its own build the row says so in one plain line (`SERVER_OLDER` for a server that names no build,
-/// `server_other` for one of another build) and has `SERVER_END`. The press asks first, in the row (`SERVER_ASK`, then `SERVER_YES` or `SERVER_NO`), and ends nothing until the yes: then the window
-/// does what `Quit and End All Panes` does, which quits the app too (the app does not start itself again), so the question says it. Under that line, while panes run in a server that outlives the
-/// window, the row says what the two Quits do with them (`quit_line`); nothing is asked at `Quit`. The line over the list of pages that says the server is not of this build says the same in a
-/// tooltip (`SERVER_APART_TIP` and `SERVER_APART_HINT`, `server_status_line`), so that a person who has just updated reads, where he first sees it, what it means, what is kept and what a new server costs.
+/// What the row `Session server` of the page `Updates` says, offers and asks (`build281_about_server_row`, b2275). An update leaves the session server and its panes running, and a new window meets the
+/// server of the build before it (`docs/INSTALL.md`, section 7): the window asks that server to turn into its own build in place, with every pane running, and the row says that it is doing so
+/// (`SERVER_TURNING`), that it did (`SERVER_TURNED`) or why it would not (`server_not_turned`), and has no button while it is doing so. Where the window KNOWS that the server is not of its own build
+/// and cannot turn (a server from before the turn in place says nothing of it) the row says so in one plain line (`SERVER_OLDER` for a server that names no build, `server_other` for one of another
+/// build) and has `SERVER_END`: one end and one start of the server, the last that an update will ask. The press asks first, in the row (`SERVER_ASK`, then `SERVER_YES` or `SERVER_NO`), and ends
+/// nothing until the yes: then the window does what `Quit and End All Panes` does, which quits the app too (the app does not start itself again), so the question says it. What the two Quits do
+/// with panes that run is said in Diagnostics (`quit_line`); nothing is asked at `Quit`. The line over the list of pages that says the server is not of this build says the same in a tooltip
+/// (`SERVER_APART_TIP` and `SERVER_APART_HINT`, `server_status_line`), so that a person who has just updated reads, where he first sees it, what it means, what is kept and what a new server costs.
 pub(super) const SERVER_APART_TIP: &str = tr_const!("Another build holds your panes");
 pub(super) const SERVER_APART_HINT: &str =
-    tr_const!("An update keeps them running. Press to open Updates: end all panes there and open Cursio again to start a server of this version");
+    tr_const!("Cursio updates it by itself and keeps your panes running. If it cannot, press to open Updates: end all panes there and open Cursio again");
+pub(super) const SERVER_TURNING: &str = tr_const!("Updating the server to this version. Your panes keep running.");
+pub(super) const SERVER_TURNED: &str = tr_const!("The server was updated to this version. Your panes kept running.");
 pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window; panes keep running.");
 pub(super) const SERVER_END: &str = tr_const!("End all panes and restart server");
 pub(super) const SERVER_ASK: &str = tr_const!("End all panes and quit? Open Cursio again for a new server.");
@@ -272,11 +276,29 @@ pub(super) fn server_status(told: Option<&Holder>) -> Option<(&'static str, bool
     }
 }
 
-/// The one line for a server of another build, which is what a person meets right after an update (an update leaves the server and its panes running, `docs/INSTALL.md`, section 7): that the
-/// panes keep running in the server that another build started. The ids of two builds have no order, so it says another build started the server and never which of the two is newer; the
+/// The one line for a server of another build that cannot turn into this one by itself (one that started before that was possible says nothing of it, so it is what a person meets right after the update
+/// that brings it, `docs/INSTALL.md`, section 7): that the panes keep running in the server that another build started, that it cannot update itself, and what brings a server of this version: ending
+/// all panes and opening Cursio again, after which updates keep the panes. The ids of two builds have no order, so it says another build started the server and never which of the two is newer; the
 /// version of this window is the row of Cursio above it on the page `Updates`.
 pub(super) fn server_other() -> String {
-    tr!("Your panes run in a server of another build; they keep running").to_string()
+    tr!("Your panes run in a server of another build that cannot update itself. They keep running; after one restart, later updates keep them running.").to_string()
+}
+
+/// What the row says of a server that turns into this build in place, or did, or would not (`Session::turn`): where it has something to say, and none where the row has nothing to add to the plain
+/// facts (a server of this build that never turned, or one that cannot, which `server_line` words). `turns` is whether the server says that it can turn.
+pub(super) fn server_turn_line(apart: Apart, turn: &Turn, turns: bool) -> Option<String> {
+    match (apart, turn) {
+        (Apart::Not, Turn::Done) => Some(tr!(SERVER_TURNED).to_string()),
+        (Apart::Not, _) => None,
+        (_, Turn::Refused(why)) => Some(server_not_turned(why)),
+        (_, Turn::Rest | Turn::Turning) if turns => Some(tr!(SERVER_TURNING).to_string()),
+        _ => None,
+    }
+}
+
+/// What the row says when the server would not turn into this build: its own words of why, in one line, and that the panes run on.
+pub(super) fn server_not_turned(why: &str) -> String {
+    tr_f!("The server could not update itself: {why}. Your panes keep running.", why = why.trim().trim_end_matches('.'))
 }
 
 /// The words under the title of the row `Session server` about its build: the one line that says the server is older or of another build, or the question while the row asks; none where there is
@@ -348,6 +370,9 @@ pub(super) struct About {
     /// What the window last told the page of what holds its panes (`SettingsView::set_server`): none until it is told, and the row `Server` says it does not know then. The page keeps it
     /// when it is read again.
     pub(super) server: Option<Holder>,
+    /// What the window last told the page of the server turning into this build in place (`SettingsView::set_server_turn`), and whether the server says that it can. The page keeps both when it is read again.
+    pub(super) turn: Turn,
+    pub(super) turns: bool,
     /// How many panes the window last told the page that run (`SettingsView::set_panes_running`, b2275): the row `Server` says what the two Quits do with them while a server outlives the window.
     /// None until it is told. The page keeps it when it is read again.
     pub(super) panes: usize,
@@ -386,6 +411,8 @@ impl About {
             told: None,
             said: Vec::new(),
             server: None,
+            turn: Turn::Rest,
+            turns: false,
             panes: 0,
             ending: false,
             end_failed: None,
@@ -407,7 +434,7 @@ impl About {
         let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
         // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
         let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
-        About { installed, newer, agents, looks, newest_bad, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, panes: 0, ending: false, end_failed: None, log: ServerLog::default() }
+        About { installed, newer, agents, looks, newest_bad, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default() }
     }
 
     /// `5 minutes ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -430,6 +457,8 @@ impl About {
             told: self.told.clone(),
             said: self.said.clone(),
             server: self.server.clone(),
+            turn: self.turn.clone(),
+            turns: self.turns,
             panes: self.panes,
             end_failed: self.end_failed.clone(),
             log: self.log.clone(),
@@ -440,6 +469,15 @@ impl About {
     /// What is said of the download: the window's own word when it told one, else what the record and the folder say.
     pub(super) fn download(&self) -> &Standing {
         self.told.as_ref().unwrap_or(&self.standing)
+    }
+}
+
+impl About {
+    /// Whether the row `Session server` of the page `Updates` has its button: the server is not of this build, and it is not one that is turning into it (the panes run on and nothing is asked of a person then). A server that would not turn, or
+    /// that cannot, has it: ending all panes and opening Cursio again is the way left.
+    pub(super) fn offers_to_end(&self) -> bool {
+        let apart = server_row(self.server.as_ref(), crate::BUILD).apart;
+        apart != Apart::Not && !(self.turns && matches!(self.turn, Turn::Rest | Turn::Turning))
     }
 }
 
@@ -547,6 +585,14 @@ impl SettingsView {
     /// The window tells the page what holds its panes (`Session::holder`): the row `Server` says it, and where the server is older than the window, or of another build, it says that and has its button.
     pub fn set_server(&mut self, holder: Holder, cx: &mut Context<Self>) {
         self.about.server = Some(holder);
+        cx.notify();
+    }
+
+    /// The window tells the page how the server stands with turning into this build in place (`Session::turn`) and whether it says that it can (`Session::server_turns`): the row `Session server` of the page `Updates` says it, and a server that
+    /// is on its way to this build has no button.
+    pub fn set_server_turn(&mut self, turn: Turn, turns: bool, cx: &mut Context<Self>) {
+        self.about.turn = turn;
+        self.about.turns = turns;
         cx.notify();
     }
 

@@ -1112,4 +1112,9 @@ impl Workspace {
     pub fn server_holder(&self) -> crate::session::Holder {
         self.session.holder()
     }
+
+    /// How the server that holds this window's panes stands with turning into this window's build in place, and whether it says that it can: what the `Server` row of About says beside the holder.
+    pub fn server_turn(&self) -> (crate::session::Turn, bool) {
+        (self.session.turn(), self.session.server_turns())
+    }
 }

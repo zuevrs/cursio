@@ -130,6 +130,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/schedule_check.rs", 1, "root", "`run` starts the system's plain shell (`os_shell::plain_shell`, `/bin/sh` written out from the root on a Unix) with the check line of an Automation, in its folder and with no input, and ends it with all it started when it has not ended in its time"),
     ("src/screen.rs", 3, "root", "`front`, `capture` and `resize` run `/usr/bin/lsappinfo`, `/usr/sbin/screencapture` and `/usr/bin/sips`"),
     ("src/server.rs", 1, "own", "`start_daemon` starts this program (`current_exe`) as the standalone server"),
+    // A new row (the server turns into the build that updated it): before the server puts another program in its own place it asks that program once which formats it reads.
+    ("src/server_swap.rs", 1, "own", "`turn::ask_formats` runs the program that the asking window named, which is that window's own `current_exe` in its newer build, once with `--resume-formats` and nothing else, after `check_program` found it a plain executable file of the person's that others cannot write"),
     ("src/sessions/codex.rs", 1, "find", "`ask_database` runs `agents::on_path(\"sqlite3\")` to read Codex's own database"),
     // build272 (a new row, the table is mended to the new fact): the Sessions panel's group `Running` lists Cursor Agent's persistent sessions by the one question that
     // its own list asks, `tmux list-sessions` of its server (a listing starts no server, attaches to nothing and writes nothing). `persistent_in` hands `ask` the

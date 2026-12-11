@@ -1424,8 +1424,17 @@ impl ChatView {
                     theme,
                     preparing,
                     self.silent_bad.words(),
-                    cards::SoFar { already: terminal.start_age(), slow_shell: terminal.slow_shell() },
+                    cards::SoFar {
+                        already: terminal.start_age(),
+                        slow_shell: terminal.slow_shell(),
+                        awaiting: terminal.awaiting(),
+                        goes_back: terminal.thread_goes_back_to().is_some(),
+                    },
                     terminal.chat().and_then(|log| log.printing.clone()),
+                    // `Stop waiting` is the engine's own way of giving a start up: it ends it with the card of a Thread that did not start.
+                    Some(std::rc::Rc::new(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.tell(&crate::chat::Input::StopWaiting, cx);
+                    }))),
                 )
             })
         };
