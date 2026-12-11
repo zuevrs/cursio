@@ -4,7 +4,8 @@
 //! a mark that is not closed as the letters that it is made of, so the answer showed a raw `**` or a backtick, and `](https://exam` with half an address,
 //! until the rest came and the line turned into bold, code or a link: a flash of the syntax at the end of every answer that has any. What is in view of an
 //! answer that is being said (`code_blocks::ensure_said`, while `SaidStore::held`) is mended here for the view alone: the marks that are open at its end are
-//! closed (`the **very**`), a mark that has just been typed and has nothing after it is not shown, and an address that is not whole is not shown (`the docs`).
+//! closed (`the **very**`), a mark that has just been typed and has nothing after it is not shown, and an address that is not whole is not shown (`the docs`), as long as it can be an address
+//! (`address_goes_on`: words that go on after `](` are words, and are in view).
 //! What is stored, copied and found is never mended: the text of the answer is what the agent said, and when it has said all of it nothing is mended any more.
 //!
 //! Only the last paragraph can be open (the lines after the last blank line that stands outside a code fence); a code fence that is not closed is the code
@@ -126,6 +127,25 @@ fn names_a_file(rest: &str) -> bool {
 /// The most of a paragraph that the words of a link that is not whole are held back for (`Open::bracket`): a `[` that stands farther back than this is a character of the text, as in `the range [0, 10)`.
 const MOST_LINK_TEXT: usize = 80;
 
+/// The most that an address that does not end yet is waited for: what follows `](` and is longer than this is words, as an address is a few hundred characters at the most.
+const MOST_ADDRESS: usize = 400;
+
+/// Whether `after`, what follows the `](` of a link and has no closing bracket in it yet, can still be the address of one: it is not longer than an address is, it has no line break in it, and it has
+/// no white space in it that is not followed by the quotation of a title (an address has none, and a text that goes on in words after `](` is the text of a paragraph, not an address that is
+/// waited for: everything after it would be left out of view until a bracket came, which may be never).
+fn address_goes_on(after: &str) -> bool {
+    if after.len() > MOST_ADDRESS || after.contains('\n') {
+        return false;
+    }
+    if after.starts_with('<') {
+        return true;
+    }
+    match after.find(char::is_whitespace) {
+        None => true,
+        Some(space) => after[space..].trim_start().chars().next().is_none_or(|next| matches!(next, '"' | '\'' | '(')),
+    }
+}
+
 /// Whether the `[` at `at` can begin the words of a link: it stands where a mark may open, and the character after it is not a space (`- [ ] a task` is a box, `a[0]` an index).
 fn opens_link(tail: &str, at: usize) -> bool {
     may_open_after(tail[..at].chars().next_back()) && tail[at + 1..].chars().next().is_none_or(|next| !next.is_whitespace())
@@ -181,10 +201,12 @@ fn scan(tail: &str) -> Open<'_> {
                     // The address ends at its closing bracket; where it does not, it is not whole yet.
                     match tail[here + 2..].find(')') {
                         Some(end) => skip = place + 2 + end + 1,
-                        None => {
+                        None if address_goes_on(&tail[here + 2..]) => {
                             open.link = opened.map(|opened| (opened, here));
                             break 'lines;
                         }
+                        // Words after `](` that are no address: nothing is left out of view for them.
+                        None => {}
                     }
                 }
                 ']' => {

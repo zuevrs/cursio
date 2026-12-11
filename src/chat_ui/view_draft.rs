@@ -813,6 +813,8 @@ impl ChatView {
         // that waits behind it is not its end (`ChatLog::writing_item`).
         self.said_blocks.set_writing(log.writing_item());
         self.reveal.advance(log, &self.said_blocks, away, reveal::allowed(), reveal::clock(cx));
+        // The row of the answer that is let into view grows with the rows that came after it below it: the end of the list begins at it for a moment (`glide`).
+        self.glide.pace_looked(self.reveal.paced_item(), widgets::now());
         // Whom it is with, and where the head of an agent is wanted: ONE rule, read off the log each time (`heads::of`), so that a Thread has the same
         // heads however it came to be. A list that only grew (another agent began to speak) has the new place drawn from here on; one that changed any
         // other way (a second agent came where there was one, so the first has a head now) is made again whole: the slots that were set before it
@@ -1089,6 +1091,11 @@ impl ChatView {
             let kept_rows = before_rows.iter().zip(&self.rows).take_while(|(a, b)| a.same_layout(**b)).count();
             let old_len = before_rows.len();
             let new_len = self.rows.len();
+            // The turn ended while the last words of its answer were being let out: the next block of the answer is put in above the footer, and comes by the glide (see `glide`).
+            let came = super::glide::parts_that_came_before_rows(&before_rows, &self.rows, lead);
+            if !came.is_empty() {
+                self.glide.grew(came, widgets::now());
+            }
             self.list.update(cx, |list, cx| {
                 list.splice(lead + kept_rows..lead + old_len, new_len - kept_rows, cx);
                 if scrolled_up && goes {

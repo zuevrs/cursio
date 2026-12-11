@@ -1028,9 +1028,9 @@ fn the_plan_is_over_the_field_only_while_its_card_is_out_of_sight_and_is_gone_wh
         view.update(cx, |view, cx| view.sync(cx));
     })
     .unwrap();
-    // The answer is written with the pace of `chat_ui/reveal`: a long one comes into view over at most 0.3 s of the clock (a few frames, not the
+    // The answer is written with the pace of `chat_ui/reveal`: a long one comes into view over about a second of the clock (a few frames, not the
     // first), and the card is out of sight when it has.
-    for _ in 0..4 {
+    for _ in 0..14 {
         cx.executor().advance_clock(std::time::Duration::from_millis(100));
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| {

@@ -2221,6 +2221,13 @@ impl ChatView {
             },
             // The words that are selected in the field, and whether the keyboard is in it, are what the bar over them follows (`view_format.rs`).
             cx.observe_in(&composer, window, |this, _, window, cx| this.format_follows(window, cx)),
+            // A window that is covered or minimised is paced for nobody: the answer that is being written lets go of its pace (`reveal`).
+            {
+                let this = cx.weak_entity();
+                window.observe_window_visibility(move |visibility, _, cx| {
+                    this.update(cx, |this, cx| this.window_seen(visibility.is_visible(), cx)).ok();
+                })
+            },
         ];
         let spans = cursor::Seen::default();
         let rail = history_rail::HistoryRail::entity(&terminal, &spans, &list, cx.weak_entity(), theme, cx);

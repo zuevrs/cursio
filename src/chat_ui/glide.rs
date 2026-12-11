@@ -17,6 +17,9 @@ const LONG_ABOVE: f32 = 28.0;
 /// Two heights this near are one: the layout does not measure to the last bit.
 const SAME: f32 = 0.01;
 
+/// How long after its words were last let into view an answer stays part of the end of the list: the longest move of a row (`Tempo::FOLLOW_LONG`) is over by then.
+const PACED_FOR: Duration = widgets::Dur::NORMAL;
+
 /// How tall the box of the row at the end is, from how tall the row is. The box is as tall as the row was when it was last laid out until
 /// the row says it is taller or shorter, and then goes to the new height over a `Tempo::FOLLOW`, from where it is (a move that is changed
 /// on its way goes on from the height that was laid out last, and not from an end).
@@ -107,7 +110,7 @@ struct Glide {
     /// The item and the part of it, for the recording's note of how tall the row is.
     at: (usize, usize),
     came: bool,
-    /// How much room under the answer above it went when the row came (`ChatView::room_gone_before`), for a row that came.
+    /// How much room the row above gave up when this one came (`room_at_start`), for a row that came.
     room: f32,
     /// Whether the row is cut off at the bottom of its box (see `State::clip_before`).
     clip: bool,
@@ -218,25 +221,87 @@ fn wrap(row: AnyElement, entry: RowEntry, came: bool, room: f32, on: bool, clip:
 }
 
 /// What the window knows of the end of its list: which row it is while the list follows its end and motion is wanted (the item and the
-/// list row, set in each frame), and the rows that were added to a run of the parts of one answer a moment ago (blocks of a long answer that
+/// list row, set in each frame), and the rows that were added to the parts of one answer a moment ago (blocks of a long answer that
 /// is written as it goes), with the time: what tells a row that came from one that was there.
 #[derive(Default)]
 pub(super) struct State {
     end: Option<(usize, usize)>,
-    part: Option<(std::ops::Range<usize>, Instant)>,
+    /// What `end` was in the frame before: the rows from it on were in boxes then, and a box that was there goes on from the height it had.
+    was_end: Option<(usize, usize)>,
+    /// The rows that came, in the runs in which they came (the rows of one frame are one run), oldest first, each run with its time. A run that follows the one
+    /// before it is another run of the same parts: the parts that came a few frames apart are in their boxes together, and a part is let out of its box when
+    /// its own time is gone, and not when the next one comes while it is still on its way.
+    part: Vec<(std::ops::Range<usize>, Instant)>,
     /// The rows of the end that come before this list row are in boxes that cut them off at the bottom: when words come faster than frames, two
     /// or three blocks of an answer arrive in one, and each of them is in a box of its own, so that none is drawn over the one after it. Zero
     /// where only the last row glides.
     clip_before: usize,
+    /// The answer whose words are let into view at a pace (`reveal`), and when it was last looked at: its row grows while they come, and when a row that
+    /// came after it stands below it (a call, or the footer of the turn) that growth is a move of the end like any other, and glides.
+    paced: Option<(usize, Instant)>,
 }
 
 impl State {
+    /// The pace of the answers was looked at: `item` is the answer whose words are being let into view, none where no answer is.
+    pub fn pace_looked(&mut self, item: Option<usize>, now: Instant) {
+        if let Some(item) = item {
+            self.paced = Some((item, now));
+        }
+    }
+
+    /// The answer whose words were let into view a moment ago: for as long as the move of its row takes, it is part of the end, though other rows came after it.
+    fn paced_item(&self, now: Instant) -> Option<usize> {
+        let (item, when) = self.paced.as_ref()?;
+        (now.saturating_duration_since(*when) < PACED_FOR).then_some(*item)
+    }
+
     /// The list grew by the rows `rows` (none where no row of it came: see `parts_that_came`): they are the next parts of an answer that was already in
     /// parts, which come by the glide, and not the first part of an answer that is cut for the first time, whose earlier part gets shorter by what it hands
     /// on (that is no row that came).
     pub fn grew(&mut self, rows: std::ops::Range<usize>, now: Instant) {
-        self.part = (!rows.is_empty()).then_some((rows, now));
+        // A run whose time is gone is a part that is where it is.
+        self.part.retain(|(_, when)| now.saturating_duration_since(*when) < ARRIVED);
+        if rows.is_empty() {
+            self.part.clear();
+        } else if self.part.last().is_some_and(|(last, _)| last.end == rows.start) {
+            self.part.push((rows, now));
+        } else {
+            self.part = vec![(rows, now)];
+        }
     }
+
+    /// The list row where the parts of an answer that came a moment ago begin, when they lead up to the list row `end` (where the rows that follow them
+    /// begin): the parts that came in one frame glide together, and so do those that came in the frames just before, while each has its time.
+    fn part_before(&self, end: usize, now: Instant) -> Option<usize> {
+        if self.part.last()?.0.end != end {
+            return None;
+        }
+        self.part.iter().find(|(parts, when)| !parts.is_empty() && now.saturating_duration_since(*when) < ARRIVED).map(|(parts, _)| parts.start)
+    }
+
+    /// Whether the list row `at` came a moment ago as a part of an answer.
+    fn came(&self, at: usize, now: Instant) -> bool {
+        self.part.iter().any(|(parts, when)| parts.contains(&at) && now.saturating_duration_since(*when) < ARRIVED)
+    }
+
+    /// Whether the list row `at` is the first of a run of parts that came together: the answer above it gave up the room of its copy line when they came, once.
+    fn begins_run(&self, at: usize, now: Instant) -> bool {
+        self.part.iter().any(|(parts, when)| parts.start == at && now.saturating_duration_since(*when) < ARRIVED)
+    }
+
+    /// Whether the row above the list row `at` was in a box in the frame before and is in one now: its box goes on from the height it had, and the line of its room that goes
+    /// when a part comes goes with the box, little by little, so the part that comes begins at nothing. Where it was not in a box before (the turn was over and the end was the
+    /// footer), the row is as tall as it is from its first frame, and the part that comes begins at the room that went.
+    fn above_goes_on(&self, at: usize) -> bool {
+        at > 0 && self.end.is_some_and(|(_, row)| row < at) && self.was_end.is_some_and(|(_, row)| row < at)
+    }
+}
+
+/// Where the end of the list begins when parts of an answer came a moment ago, the first of them being the list row `first` and the rows of the answer's item beginning
+/// at `from`: at the part that was the last before they came, which has its own box and may be on its way to the height of the words it was given last. A part that is let
+/// out of its box while it is on its way goes to its height in one frame, by what is left of the way (131 points in the frame recording of a wall of text).
+fn with_the_part_before(first: usize, from: usize) -> usize {
+    first.saturating_sub(1).max(from)
 }
 
 /// The list rows that came as further parts of an answer that was already cut into rows, when the rows went from `before` to `after` by appending (`lead` is the
@@ -249,6 +314,23 @@ pub(super) fn parts_that_came(before: &[RowEntry], after: &[RowEntry], lead: usi
         return at..at;
     }
     at..at + after[before.len()..].iter().take_while(|row| row.ix == first.ix).count()
+}
+
+/// The list rows that came as further parts of an answer that was already cut into rows, when they were put in before the rows that follow it: the turn ended
+/// while the last words of the answer were still being let out, so the footer of the turn is a row already and the next block of the answer is laid out above it
+/// (`lead` is as in `parts_that_came`). Empty where what changed is not that.
+pub(super) fn parts_that_came_before_rows(before: &[RowEntry], after: &[RowEntry], lead: usize) -> std::ops::Range<usize> {
+    let same = |a: &RowEntry, b: &RowEntry| a.ix == b.ix && a.part == b.part;
+    let front = before.iter().zip(after).take_while(|(a, b)| same(a, b)).count();
+    let back = before[front..].iter().rev().zip(after[front..].iter().rev()).take_while(|(a, b)| same(a, b)).count();
+    let came = after.len().saturating_sub(front + back);
+    let at = lead + front;
+    // Rows were put in the middle and none went, and the rows before them end with an answer that was in parts.
+    let Some(answer) = front.checked_sub(1).map(|last| before[last]).filter(|last| last.parts_len > 1) else { return at..at };
+    if front + back != before.len() || !after[front..front + came].iter().all(|row| row.ix == answer.ix) {
+        return at..at;
+    }
+    at..at + came
 }
 
 impl ChatView {
@@ -266,16 +348,38 @@ impl ChatView {
         let rows = self.list_rows_of(item)?;
         if log.working.is_some() {
             let last = rows.end.checked_sub(1)?;
-            // The parts of an answer that came together in one frame glide together: the end begins at the first of them.
-            let first = self.glide.part.as_ref().filter(|(parts, when)| parts.end == rows.end && !parts.is_empty() && widgets::now().saturating_duration_since(*when) < ARRIVED);
-            return Some((item, first.map_or(last, |(parts, _)| parts.start.min(last))));
+            // The parts of an answer that came together in one frame, or in the frames just before, glide together: the end begins at the part before the first of them, which may still be on its way.
+            let first = self.glide.part_before(rows.end, widgets::now());
+            return Some((item, self.paced_start(item, first.map_or(last, |first| with_the_part_before(first, rows.start).min(last)))));
         }
         if !self.turn_just_ended(log) {
             return None;
         }
         // The end of a turn is its footer and what hangs under it (a checkpoint, a note of the undo): the rows of the end, each in a box of its own, and the glide is theirs from the first of them.
         let first = (0..=item).rev().take_while(|at| log.items.get(*at).is_some_and(|it| kind_of(it) == Kind::End)).last().unwrap_or(item);
-        Some((first, self.list_rows_of(first)?.start))
+        let start = self.list_rows_of(first)?.start;
+        // The words of an answer are let out at a pace and go on coming after the work has ended: a block of them that is laid out in the frames of the turn's end comes above the footer, and glides with it from
+        // the first of them. It used to come by its whole height in one frame and took every row above it up by as much (59 points in the frame recording of a reply).
+        let start = self.glide.part_before(start, widgets::now()).map_or(start, |part| part.saturating_sub(1).min(start));
+        Some((first, self.paced_start(first, start)))
+    }
+
+    /// Where the end begins when the answer whose words are being let into view stands above the item `item`, which begins it: at the last row of that answer. Its
+    /// words come at a pace and go on coming after a call has begun or the turn has ended, so its row grows with rows below it, and that growth is a move of the end
+    /// as the growth of the last row is: the rows above it rise over a moment with it and do not jump by a line in one frame (42 points in the frame recording of a
+    /// sentence and the call that follows it). The rows below it come with no room of their own then (`tail`: the answer's box lets its own go).
+    fn paced_start(&self, item: usize, start: usize) -> usize {
+        let now = widgets::now();
+        self.glide
+            .paced_item(now)
+            .filter(|answer| *answer < item)
+            .and_then(|answer| self.list_rows_of(answer))
+            .and_then(|rows| {
+                let last = rows.end.checked_sub(1)?;
+                // The parts of that answer that came a moment ago and lead up to its last row are on their way too.
+                Some(self.glide.part_before(rows.end, now).map_or(last, |first| with_the_part_before(first, rows.start).min(last)))
+            })
+            .map_or(start, |first| first.min(start))
     }
 
     /// Whether the turn ended a moment ago: its footer is among the last three items (what hangs under the footer, its checkpoint and the note of the undo, come with it) and came less than
@@ -289,17 +393,20 @@ impl ChatView {
     /// part of an answer that is in parts.
     fn came_to_end(&self, entry: RowEntry, at: usize) -> bool {
         let whole = entry.part == 0 && entry.parts_len == 1 && self.arrival(entry.ix).is_some();
-        whole || self.glide.part.as_ref().is_some_and(|(parts, when)| parts.contains(&at) && widgets::now().saturating_duration_since(*when) < ARRIVED)
+        whole || self.glide.came(at, widgets::now())
     }
 
     /// Sets what is the end of the list in this frame (see `follows_end`).
     pub(super) fn find_end(&mut self, cx: &App) {
+        self.glide.was_end = self.glide.end;
         self.glide.end = self.follows_end(cx);
-        // Only while the agent works: the rows of the end of a turn that is over each glide, and are not cut off.
+        // Each row above the last of the end is in a box that cuts it off at the bottom, so that it is not drawn over the row under it while it opens: the blocks of an answer that came in one frame, and
+        // the blocks that came above the footer of a turn that is over. The footer and the rows that hang under it are not cut off.
         let working = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some());
         self.glide.clip_before = match self.glide.end {
             Some(_) if working => last_drawn(&self.slots).and_then(|item| self.list_rows_of(item)).map_or(0, |rows| rows.end.saturating_sub(1)),
-            _ => 0,
+            Some((item, row)) => self.list_rows_of(item).map_or(0, |rows| if row < rows.start { rows.start } else { 0 }),
+            None => 0,
         };
     }
 }
@@ -308,26 +415,38 @@ impl ChatView {
 /// under it, the live line where it is the last (`live_line::hang`): that overflows the box with the row and goes up with it.
 pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (end, came, room, clip) = view
-        .read_with(cx, |this, cx| {
+        .read_with(cx, |this, _| {
             let came = this.came_to_end(entry, at);
             // The room that the row above gave up when this one came: an answer keeps the room of its copy line whether a row follows it or not, so a row that comes after an answer takes no
             // room from it. The part of an answer above a part that came is the one that gives its room up: the last part carries the copy line and the part that comes makes it the part
             // before the last, so its line goes in the frame the new part is laid out in. The box of the part starts at that room, and the rows above stay where they were instead of going down
             // by it and up again as the box eases. Only the first row of the end has it: the room went once, and the rows of the end that follow it (a footer's checkpoint) have none of their own.
-            let first = this.glide.end.is_none_or(|(_, row)| row >= at);
-            // The footer of a turn that is over has none either: the copy line of the answer above it did not go, it is the line of a finished answer (`closes_last`), taller by a few points than
-            // the one it kept while the agent wrote, and the footer's box that began at the room of a line that was still there moved every row over it by that room in its first frame.
-            let over = this.terminal.read(cx).chat().is_some_and(|log| log.working.is_none());
-            let room = match (came, entry.part) {
-                (false, _) => 0.0,
-                (true, _) if !first || over => 0.0,
-                (true, 0) => 0.0,
-                (true, _) => STRIP,
+            // The end of the list begins at the part before the parts that came, so it is the first of the parts that came together, and not the first row of the end, that has the room of a part.
+            let first = if came && entry.parts_len > 1 {
+                this.glide.begins_run(at, widgets::now()) && !this.glide.above_goes_on(at)
+            } else {
+                this.glide.end.is_none_or(|(_, row)| row >= at)
             };
+            let room = room_at_start(came, entry.part, first);
             (this.glide.end.is_some_and(|(_, row)| row <= at), came, room, at < this.glide.clip_before)
         })
         .unwrap_or((false, false, 0.0, false));
     wrap(row, entry, came, room, end, clip)
+}
+
+/// How tall the box of a row that came is in its first frame: the room that the row above gave up (`tail`). `first` is that this is the first row of the end, or the first of the parts that came
+/// together. A row that comes after an answer takes no room from it, while the agent works or when the turn is over: the answer keeps the room of its copy line, and the footer of a turn that
+/// is over has none to take either (the line of the answer above it did not go, it is the line of a finished answer, `closes_last`, taller by a few points than the one it kept while the agent
+/// wrote). A part of an answer takes the copy line from the part before it whether the agent works or the turn is over: the last words of an answer are let into view at a pace and go on coming
+/// after the footer is there, and a part that began then started at nothing while the part before it lost its line in the same frame, so every row over them went down by the line and up
+/// again as the part rose (a dip of 20 points in the frame record of a long answer's end).
+fn room_at_start(came: bool, part: usize, first: bool) -> f32 {
+    match (came, part) {
+        (false, _) => 0.0,
+        (true, _) if !first => 0.0,
+        (true, 0) => 0.0,
+        (true, _) => STRIP,
+    }
 }
 
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
@@ -598,9 +717,112 @@ mod tests {
         let start = Instant::now();
         let mut state = State::default();
         state.grew(9..10, start);
-        assert_eq!(state.part, Some((9..10, start)));
+        assert_eq!(state.part, vec![(9..10, start)]);
         state.grew(10..10, after(start, 20));
-        assert_eq!(state.part, None, "where the earlier part gets shorter by what it hands on, no row came");
+        assert!(state.part.is_empty(), "where the earlier part gets shorter by what it hands on, no row came");
+    }
+
+    #[test]
+    fn parts_that_came_a_few_frames_apart_are_in_their_boxes_together_until_each_has_had_its_time() {
+        let start = Instant::now();
+        let mut state = State::default();
+        // A wall of text: a block of the answer came, and two more in the frame after it, while the first is still on its way to its height.
+        state.grew(5..6, start);
+        state.grew(6..8, after(start, 30));
+        assert_eq!(state.part_before(8, after(start, 40)), Some(5), "the part that came a frame before is not let out of its box when the next ones come");
+        assert!(state.came(5, after(start, 40)) && state.came(6, after(start, 40)) && state.came(7, after(start, 40)), "all three came");
+        assert!(state.begins_run(5, after(start, 40)) && state.begins_run(6, after(start, 40)), "each frame's rows are a run, and the first of each has the room of the part before it");
+        assert!(!state.begins_run(7, after(start, 40)), "the second of two blocks that came together has none");
+        // The first has had its time, the two that came after it have not.
+        assert_eq!(state.part_before(8, after(start, 310)), Some(6));
+        assert!(!state.came(5, after(start, 310)) && state.came(6, after(start, 310)));
+        assert_eq!(state.part_before(8, after(start, 335)), None, "all of them are where they are");
+        // A row that does not follow the parts that came begins them again.
+        state.grew(5..6, after(start, 400));
+        state.grew(9..10, after(start, 420));
+        assert_eq!(state.part_before(10, after(start, 430)), Some(9));
+        assert_eq!(state.part_before(6, after(start, 430)), None, "the end of the earlier run leads to nothing now");
+        assert!(!state.came(5, after(start, 430)));
+        // Rows that are not parts of the answer, or are not added, end the run.
+        state.grew(10..10, after(start, 440));
+        assert_eq!(state.part_before(10, after(start, 450)), None);
+    }
+
+    #[test]
+    fn a_part_that_comes_begins_at_nothing_where_the_part_before_it_goes_on_in_its_box_and_at_the_room_that_went_where_it_does_not() {
+        let mut state = State { end: Some((6, 8)), was_end: Some((6, 8)), ..State::default() };
+        assert!(state.above_goes_on(9), "the row above was in a box in the frame before and is in one now: the line it gives up goes with its box, little by little");
+        state.was_end = Some((6, 9));
+        assert!(!state.above_goes_on(9), "the row above was not in a box before (the end was the footer): it is as tall as it is from its first frame");
+        state.was_end = None;
+        assert!(!state.above_goes_on(9), "nothing was in a box");
+        state.end = Some((6, 9));
+        state.was_end = Some((6, 8));
+        assert!(!state.above_goes_on(9), "the row above is let out of its box now");
+        assert!(!state.above_goes_on(0), "there is no row above the first");
+    }
+
+    #[test]
+    fn the_end_of_the_list_begins_at_the_part_before_the_parts_that_came_and_not_before_the_answer() {
+        assert_eq!(with_the_part_before(7, 3), 6, "the last part before them, which may be on its way to the height of its last words");
+        assert_eq!(with_the_part_before(3, 3), 3, "the first row of the answer is the first there is: the row before it is another item's");
+        assert_eq!(with_the_part_before(0, 0), 0);
+    }
+
+    #[test]
+    fn rows_put_in_before_the_footer_are_parts_of_the_answer_that_came_and_nothing_else_is() {
+        let row = |ix, part, parts_len| RowEntry { ix, part, parts_len, sig: 0 };
+        // A question, an answer in three parts and the footer of its turn (the list has two rows before these: the lead).
+        let before = [row(0, 0, 1), row(1, 0, 3), row(1, 1, 3), row(1, 2, 3), row(2, 0, 1)];
+        // The last words of the answer were let out after the turn ended: the block is laid out above the footer, and the block before it is no longer the last.
+        let one = [row(0, 0, 1), row(1, 0, 4), row(1, 1, 4), row(1, 2, 4), row(1, 3, 4), row(2, 0, 1)];
+        assert_eq!(parts_that_came_before_rows(&before, &one, 2), 6..7, "one more block of the answer, above the footer");
+        let two = [row(0, 0, 1), row(1, 0, 5), row(1, 1, 5), row(1, 2, 5), row(1, 3, 5), row(1, 4, 5), row(2, 0, 1)];
+        assert_eq!(parts_that_came_before_rows(&before, &two, 2), 6..8, "two blocks that came in one frame");
+        let other = [row(0, 0, 1), row(1, 0, 3), row(1, 1, 3), row(1, 2, 3), row(3, 0, 1), row(2, 0, 1)];
+        assert!(parts_that_came_before_rows(&before, &other, 2).is_empty(), "a row of another item is no part of the answer");
+        assert!(parts_that_came_before_rows(&before, &before, 2).is_empty(), "nothing was put in");
+        let gone = [row(0, 0, 1), row(1, 0, 2), row(1, 1, 2), row(2, 0, 1)];
+        assert!(parts_that_came_before_rows(&before, &gone, 2).is_empty(), "rows that went are no rows that came");
+        // The first cut of an answer: the one row of it becomes two, and the first of them is the row that was there.
+        let whole = [row(0, 0, 1), row(1, 0, 1), row(2, 0, 1)];
+        let cut = [row(0, 0, 1), row(1, 0, 2), row(1, 1, 2), row(2, 0, 1)];
+        assert!(parts_that_came_before_rows(&whole, &cut, 0).is_empty(), "the first cut of an answer is no row that came");
+    }
+
+    #[test]
+    fn the_end_of_a_turn_begins_at_the_parts_that_came_up_to_its_footer_and_at_nothing_else() {
+        let start = Instant::now();
+        let mut state = State::default();
+        state.grew(5..6, start);
+        assert_eq!(state.part_before(6, after(start, 50)), Some(5), "a part that came right before the footer glides with it");
+        assert_eq!(state.part_before(7, after(start, 50)), None, "rows between the part and the footer are not what the part leads to");
+        assert_eq!(state.part_before(6, start + ARRIVED), None, "a part that came a while ago is where it is");
+        state.grew(5..5, after(start, 60));
+        assert_eq!(state.part_before(6, after(start, 70)), None, "no part came");
+    }
+
+    #[test]
+    fn the_answer_whose_words_are_let_into_view_is_part_of_the_end_for_a_moment_after_it_was_last_looked_at() {
+        let start = Instant::now();
+        let mut state = State::default();
+        assert_eq!(state.paced_item(start), None, "no answer was looked at");
+        state.pace_looked(Some(7), start);
+        assert_eq!(state.paced_item(after(start, 50)), Some(7), "it is looked at while its words are let out, and a call that came after it is below it");
+        assert_eq!(state.paced_item(start + PACED_FOR), None, "a moment after the last look it is a row like the others");
+        state.pace_looked(None, after(start, 400));
+        assert_eq!(state.paced_item(after(start, 410)), None, "a look at no pace keeps no answer in the end");
+        state.pace_looked(Some(9), after(start, 500));
+        assert_eq!(state.paced_item(after(start, 520)), Some(9), "the answer that is paced now is the one");
+    }
+
+    #[test]
+    fn a_part_that_comes_after_the_turn_has_ended_starts_at_the_line_that_the_part_before_it_gave_up_and_a_footer_starts_at_nothing() {
+        assert_eq!(room_at_start(true, 3, true), STRIP, "a part that comes takes the copy line from the part before it, while the agent works and in the frames after the footer too, as the last words are let into view");
+        // Mended to the new fact: an answer keeps the room of its copy line whether a row follows it or not, so a row that comes after an answer, the footer of a turn that is over too, takes none from it.
+        assert_eq!(room_at_start(true, 0, true), 0.0, "a row that comes after an answer has none: the line of the answer above it stays");
+        assert_eq!(room_at_start(true, 3, false), 0.0, "the room went once: the rows of the end after the first have none");
+        assert_eq!(room_at_start(false, 3, true), 0.0, "a row that did not come has none");
     }
 
     #[test]
@@ -643,7 +865,8 @@ mod tests {
             // The last two blocks came in one frame.
             view.update(cx, |view, _| view.glide.grew(rows.end - 2..rows.end, widgets::now()));
             frame(&view, start, 50, window, cx);
-            assert_eq!(view.read(cx).glide.end, Some((6, rows.end - 2)), "the end is the first of the two rows that came, and both are in boxes");
+            // MENDED with the box that a part keeps while it is on its way: the end begins at the part before the two that came, which may be on its way to the height of its last words.
+            assert_eq!(view.read(cx).glide.end, Some((6, rows.end - 3)), "the end is the part before the two rows that came, and all three are in boxes");
             assert_eq!(view.read(cx).glide.clip_before, rows.end - 1, "the first of them is cut off at its box and the last is not");
             frame(&view, start, 100, window, cx);
             STEPPED.with(|stepped| stepped.set(None));

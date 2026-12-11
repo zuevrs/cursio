@@ -1,18 +1,22 @@
 //! How the answer that is being written comes into view (`design20_thread_reveal`, the owner's of 2026-10-25 15:54: the words of a running
-//! Thread come "abruptly, jerkily").
+//! Thread come "abruptly, jerkily"; and again of the answer that should flow at a steady, readable pace however its words arrive).
 //!
-//! An agent's words come in pieces with long pauses and sudden bursts between them (see `governor`), and shown as they come, each burst is on
+//! An agent's words come in pieces with long pauses and sudden walls between them (see `pacer`), and shown as they come, each wall is on
 //! the screen in one frame and the list jumps by what it holds. Here the answer that is being written (the last item of a turn that is at
-//! work, while the reader is at its end) is cut at what `Governor` says is in view, and nothing else of the Thread knows: the blocks of the
+//! work, while the reader is at its end) is cut at what `Pacer` says is in view, and nothing else of the Thread knows: the blocks of the
 //! answer, its rows and their signatures go by the cut (`SaidStore::shown`), so a row that is paced is measured again when more of it comes
 //! into view and by no other rule.
 //!
 //! What is paced and what is not:
-//! - Only the last item, a `Said`, of a turn that is at work, while the reader is at the end of the list and motion is wanted
-//!   (`widgets::moves`: not for reduced motion, not in a scripted run that does not ask for motion). An answer that is finished, one that
+//! - Only the last item, a `Said`, of a turn that is at work, while the reader is at the end of the list, the window can be seen and motion is
+//!   wanted (`widgets::moves`: not for reduced motion, not in a scripted run that does not ask for motion). An answer that is finished, one that
 //!   was restored with the session, a message of the user and a thought are shown as they always were.
-//! - When the turn ends, something else follows the answer (a tool, a plan), the reader scrolls away from the end or motion is turned off, what
-//!   is left comes into view within a hundred milliseconds and a step, and the pace lets go.
+//! - When the turn ends or something else follows the answer (a tool, a plan), what is left comes into view within a quarter of a second and
+//!   a step, and the pace lets go. An answer of some length that comes in the very look in which its turn ends (an agent that does not write by the
+//!   word, or a wall and its end read together) is brought in the same way (`Reveal::advance`, `WHOLE_AT_END`), so that it is not one frame.
+//!   When the reader scrolls away from the end, the window is covered or minimised, or motion is turned off,
+//!   all that came is in view at once: no pace is kept for nobody, and no timer runs for a window that is not drawn.
+//! - A text that is not the one the pace knows with more after it (the answer was cut or written again) begins a new pace (`Pacer::extends`).
 //! - The pace that begins again in the look after one that ended begins from all that came and not from the rows, which are made again of it only after the look
 //!   (`Reveal::ended`, b1005).
 //! - The reader is away when the list is scrolled up (`ChatView::reader_is_away`): a message that was sent goes to the end like every other and the answer grows
@@ -22,8 +26,8 @@
 //! - Selection is of what the text view draws, which is what is in view: what has not come into view cannot be selected. The Copy under an
 //!   answer (it shows when the pointer is over the answer, also while it is written) copies what is in view and not the words that came and
 //!   are not on the screen yet (`ChatView::copy_message`); the copy of a whole turn is the end of the turn's, when all is in view.
-//! - Find searches all that came (the log's own words, as the history rail does), and so counts a word a third of a second before it is on
-//!   the screen at the most; its ring stays on the part of the answer that is in view.
+//! - Find searches all that came (the log's own words, as the history rail does), and so counts a word that is a moment from the screen
+//!   at the most; its ring stays on the part of the answer that is in view.
 //! - The list follows the end as it did (`glide`): the row grows in its box over a moment and the rows above rise with it.
 //!
 //! The pace asks for a frame only while something is left to come into view (one task asleep until the next step), and for none when all is
@@ -37,13 +41,13 @@ mod cut;
 mod fade;
 #[cfg(all(test, feature = "offscreen"))]
 mod fade_tests;
-mod governor;
+mod pacer;
 #[cfg(all(test, feature = "offscreen"))]
 mod tests;
 
 use super::*;
 pub(super) use fade::{given_to, mark as fade_mark, motion_for};
-use governor::Governor;
+use pacer::Pacer;
 use gpui_kit::Task;
 
 /// Whether motion is wanted at all: it is not for reduced motion, and not in a scripted run that does not ask for it.
@@ -57,10 +61,14 @@ pub(super) fn clock(cx: &App) -> Instant {
     if widgets::step_mode() { widgets::now() } else { cx.background_executor().now() }
 }
 
-/// The answer that is paced: its item, and the governor of its words.
+/// How many characters an answer must have that comes in the look in which its turn ends before it is let in by the pace of an end, and not shown whole: a few
+/// lines come as one frame and nobody minds, a screenful does.
+const WHOLE_AT_END: usize = 1200;
+
+/// The answer that is paced: its item, and the pace of its words.
 struct Active {
     ix: usize,
-    gov: Governor,
+    pace: Pacer,
 }
 
 /// What a look at the log found.
@@ -77,22 +85,46 @@ pub(super) struct Outcome {
 /// The pace of the answer that is being written in one Thread.
 #[derive(Default)]
 pub(super) struct Reveal {
+    /// The window cannot be seen (covered, minimised, on a sleeping display): nothing is paced, as nobody would see it (`ChatView::window_seen`).
+    hidden: bool,
     epoch: Option<Instant>,
     active: Option<Active>,
     /// The answer whose pace ended in the last look, and how many bytes of it were in view then (all that came). The
     /// rows are made again of it after that look, and the look that follows in the same frame (`ChatView::sync`) begins a pace for the same answer from where the rows say
     /// they were made, which is for less: it begins from this instead. It is read once, by the next look.
     ended: Option<(usize, usize)>,
+    /// How many times the rows were replaced whole and how many items there were at the look before: what stands after them is new, and the first look (and the first after
+    /// the rows were replaced) sees nothing new, so that a Thread that is opened late shows what it has as it always did.
+    looked: Option<(u64, usize)>,
     /// What is in view moved while the log did not change: the list is to be set again (`ChatView::sync` looks at it).
     pub(super) dirty: bool,
     /// The one task that is asleep until the next step, and the time it is set for: dropping it calls it off.
     wake: Option<(u64, Task<()>)>,
 }
 
+/// How many characters of the answer at `ix` are in view: what the rows were last made for (nothing, for an answer that begins), and all that came when a pace ended in the look
+/// before (`Reveal::ended`), though the rows are not made again yet. The words that are more than that are the ones that come into view.
+fn seen_of(cache: &SaidCache, ended: Option<(usize, usize)>, ix: usize, text: &str) -> usize {
+    let seen = cache.borrow().get(&ix).map_or(0, |cached| cached.len);
+    let seen = ended.filter(|(at, _)| *at == ix).map_or(seen, |(_, bytes)| seen.max(bytes));
+    if seen <= text.len() && text.is_char_boundary(seen) { cut::chars_of(&text[..seen]) } else { 0 }
+}
+
 impl Reveal {
     /// Whether no answer is paced: a frame has nothing to ask of it.
     pub(super) fn is_idle(&self) -> bool {
         self.active.is_none()
+    }
+
+    /// The item whose words are being let into view, if any: its row grows while they come, and the list lets the end of the list begin at it
+    /// when rows that came after it stand below it (`glide`).
+    pub(super) fn paced_item(&self) -> Option<usize> {
+        self.active.as_ref().map(|active| active.ix)
+    }
+
+    /// Tells that the window cannot be seen, or can again; whether that is a change.
+    pub(super) fn set_hidden(&mut self, hidden: bool) -> bool {
+        std::mem::replace(&mut self.hidden, hidden) != hidden
     }
 
     /// Looks at the log at `now`: begins to pace the answer that is being written, tells the pace of the words that came, ends it when the
@@ -103,6 +135,9 @@ impl Reveal {
         let ms = now.saturating_duration_since(epoch).as_millis() as u64;
         let before = cache.cut();
         let ended = self.ended.take();
+        let looked = self.looked.replace((log.swaps, log.items.len())).filter(|(swaps, _)| *swaps == log.swaps).map(|(_, len)| len);
+        // A window that cannot be seen is a reader who is away: what comes is shown as it comes, and nothing is asked of the clock.
+        let away = away || self.hidden;
         // The answer that is being written: the last item of a turn that is at work, while the reader is at the end (a message that waits behind it is not its end: `ChatLog::writing_item`).
         let writing = log.writing_item().filter(|_| allowed && !away);
         if !allowed {
@@ -111,8 +146,10 @@ impl Reveal {
         if let Some(active) = self.active.as_mut() {
             match log.items.get(active.ix) {
                 Some(Item::Said(_)) if writing == Some(active.ix) => {}
-                // The turn is over, something follows the answer, or the reader went away from the end: what is left comes into view.
-                Some(Item::Said(_)) => active.gov.end(ms),
+                // The reader went away from the end, or the window cannot be seen: all that came is in view at once.
+                Some(Item::Said(_)) if away => active.pace.end_at_once(ms),
+                // The turn is over, or something follows the answer: what is left comes into view.
+                Some(Item::Said(_)) => active.pace.end(ms),
                 // The item is gone: the conversation began again, or was cut.
                 _ => self.active = None,
             }
@@ -121,21 +158,38 @@ impl Reveal {
             && let Some(ix) = writing
             && let Some(Item::Said(text)) = log.items.get(ix)
         {
-            // What was in view of it is what the rows were last made for (nothing, for an answer that begins): its words that are more than
-            // that are the ones that come into view. A pace that ended in the look before left all that came in view (`ended`), though the rows are not made again yet.
-            let seen = cache.borrow().get(&ix).map_or(0, |cached| cached.len);
-            let seen = ended.filter(|(at, _)| *at == ix).map_or(seen, |(_, bytes)| seen.max(bytes));
-            let seen = if seen <= text.len() && text.is_char_boundary(seen) { cut::chars_of(&text[..seen]) } else { 0 };
-            self.active = Some(Active { ix, gov: Governor::begin(ms, seen) });
+            self.active = Some(Active { ix, pace: Pacer::begin(ms, seen_of(cache, ended, ix, text)) });
+        }
+        // An answer that came in the look in which its turn ended was never at work in one: it comes into view as an end does, in the quarter of a second and a step, and not as one frame.
+        // The footer that stands after it is new (`looked`) and the answer is the item before it; a Thread that was opened with its turn over, or whose rows were replaced whole, has no look before it.
+        if self.active.is_none()
+            && writing.is_none()
+            && allowed
+            && !away
+            && let Some(looked) = looked
+            && let Some(footer) = log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
+            && footer >= looked
+            && let Some(ix) = footer.checked_sub(1)
+            && let Some(Item::Said(text)) = log.items.get(ix)
+        {
+            let seen = seen_of(cache, ended, ix, text);
+            if cut::chars_of(text).saturating_sub(seen) >= WHOLE_AT_END {
+                let mut pace = Pacer::begin(ms, seen);
+                pace.arrive(ms, text);
+                // The first words are in view in this look, as they are for every answer, and what is left comes from there.
+                let _ = pace.show(ms, text);
+                pace.end(ms);
+                self.active = Some(Active { ix, pace });
+            }
         }
         let mut outcome = Outcome { changed: false, next: None, now: ms };
         let mut cut_now = None;
         if let Some(active) = self.active.as_mut() {
             match log.items.get(active.ix) {
-                Some(Item::Said(text)) if cut::chars_of(text) >= active.gov.arrived() => {
-                    active.gov.arrive(ms, cut::chars_of(text));
-                    let frame = active.gov.show(ms, text);
-                    let done = active.gov.is_ending() && frame.next.is_none() && frame.chars == active.gov.arrived();
+                Some(Item::Said(text)) if active.pace.extends(text) => {
+                    active.pace.arrive(ms, text);
+                    let frame = active.pace.show(ms, text);
+                    let done = active.pace.is_ending() && frame.next.is_none() && frame.chars == active.pace.arrived();
                     outcome.next = frame.next;
                     if done {
                         self.ended = Some((active.ix, text.len()));
@@ -144,7 +198,7 @@ impl Reveal {
                         cut_now = Some((active.ix, frame.bytes));
                     }
                 }
-                // Its words are fewer than they were: it began again.
+                // Its words are fewer than they were, or are not the ones that came: it began again.
                 _ => self.active = None,
             }
         }
@@ -192,7 +246,7 @@ impl Reveal {
     /// How many of the answer's characters are not in view yet, and how many came: for the tests and the study of the pace.
     #[cfg(test)]
     pub(super) fn waiting(&self) -> usize {
-        self.active.as_ref().map_or(0, |active| active.gov.waiting())
+        self.active.as_ref().map_or(0, |active| active.pace.waiting())
     }
 
 }
@@ -213,6 +267,15 @@ impl ChatView {
             self.sync(cx);
         }
         self.reveal.sleep_until(outcome.next, outcome.now, cx);
+    }
+
+    /// The window was covered, minimised or shown again (`WindowVisibility`): a window that cannot be seen is paced for nobody, so the pace of the answer lets go
+    /// at once and no timer runs for it; when it can be seen again, what comes after is paced from what is in view.
+    pub(super) fn window_seen(&mut self, seen: bool, cx: &mut Context<Self>) {
+        if self.reveal.set_hidden(!seen) {
+            self.reveal_frame(cx);
+            cx.notify();
+        }
     }
 
     /// Whether the reader is away from the end of the Thread, which is what the pace of the answer (and the count of what is new) asks: the list is scrolled up for the kit.

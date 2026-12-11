@@ -6,7 +6,7 @@
 use super::super::code_blocks::{SaidCache, SaidStore};
 use super::super::window_tests::chat_window;
 use super::fade::{self, alpha_at, motion, motion_for};
-use super::tests::{at, done, in_view, log_of, open_at, running, said, step, tell, user, words};
+use super::tests::{at, done, in_view, log_of, open_at, running, said, settle, step, tell, user, words};
 use super::*;
 use crate::chat::Event;
 use crate::probe;
@@ -103,7 +103,7 @@ fn the_views_of_the_answer_that_is_being_written_are_given_the_fade_and_no_other
     assert!(fading(2), "the burst too");
     // The end of the turn lets go of the pace, and no row is given the fade after the frame that sees it.
     tell(cx, handle, &terminal, &view, &[done()]);
-    step(cx, handle, &view, 200);
+    step(cx, handle, &view, 300);
     probe::forget_named("chat-said-fade-");
     step(cx, handle, &view, 16);
     assert!(!fading(2), "a finished answer is given none: {}", probe::all());
@@ -147,9 +147,7 @@ fn every_text_view_of_the_answer_is_given_the_fade_and_the_block_of_code_that_th
     tell(cx, handle, &terminal, &view, &[said("A first paragraph of the answer.\n\n", true)]);
     fade::forget_given_in_test();
     tell(cx, handle, &terminal, &view, &[said(&a_whole_answer(), false)]);
-    for _ in 0..40 {
-        step(cx, handle, &view, 16);
-    }
+    settle(cx, handle, &view);
     assert_eq!(in_view(&view, cx).0, in_view(&view, cx).1, "all of it is in view");
     let given = fade::given_in_test();
     let names: std::collections::BTreeSet<&str> = given.iter().map(|(name, _)| *name).collect();

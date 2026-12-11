@@ -159,3 +159,19 @@ fn an_answer_that_is_being_said_is_given_the_mended_text_and_one_that_is_not_is_
     let over = ensure_said(&cache, 0, said);
     assert!(matches!(&over.blocks[0], SharedBlock::Prose(text) if &**text == said), "when it is said what the agent said is all there is: nothing is mended");
 }
+
+#[test]
+fn an_address_that_is_not_whole_is_waited_for_with_its_title_and_in_angle_brackets() {
+    assert_eq!(mend("see [the docs](https://example.com/a \"the ti").as_deref(), Some("see the docs"), "a title is waited for with the address");
+    assert_eq!(mend("see [the docs](<https://example.com/a b").as_deref(), Some("see the docs"), "an address in angle brackets may have a space in it");
+    assert_eq!(mend("see [the docs](https://example.com) and **more").as_deref(), Some("see [the docs](https://example.com) and **more**"), "a bracket that comes closes it");
+}
+
+#[test]
+fn words_that_go_on_after_an_open_address_are_words_and_nothing_is_left_out_of_view_for_them() {
+    let words = "see [the docs](https://exam and then forty lines of words come that never have a closing bracket in them at all";
+    assert_eq!(mend(words), None, "an address has no white space in it: all of the words are in view");
+    assert_eq!(mend("see [the docs](https://exam\nLine 1 of the answer\nLine 2 of the answer"), None, "an address has no line break in it");
+    let long = format!("see [the docs](https://exam{}", "x".repeat(500));
+    assert_eq!(mend(&long), None, "an address that is longer than an address is is words");
+}

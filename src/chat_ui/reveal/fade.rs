@@ -1,5 +1,5 @@
 //! The words of the answer that is being written come in faint and clear over `Tempo::WORD_IN` (150 ms): each step that the pace lets into view
-//! (`governor`) fades in from the moment it came, so the tail of the answer is an even trail of words, the newest the faintest, and none jumps.
+//! (`pacer`) fades in from the moment it came, so the tail of the answer is an even trail of words, the newest the faintest, and none jumps.
 //!
 //! The way is the library's: its text view fades the words that an update adds (`TextViewMotion`: the rendered words that the new text has more
 //! than the old start transparent, as `HighlightStyle::fade_out`, and reach full colour over the time they are given). That is paint and never
