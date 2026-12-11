@@ -292,25 +292,6 @@ impl ChatView {
         whole || self.glide.part.as_ref().is_some_and(|(parts, when)| parts.contains(&at) && widgets::now().saturating_duration_since(*when) < ARRIVED)
     }
 
-    /// How much room under the answer above the row of the item `ix` went when that row came: an answer keeps the room for its copy line
-    /// while nothing follows it, and gives it up when a row does (`Slot::over`), which would move the rows above by it at once, in the one
-    /// frame, where the row that came moves them by its height over a moment. What stands between the answer and the row without a height
-    /// (the end of a turn that has nothing to show) is passed over; the answer's room is `STRIP`.
-    fn room_gone_before(&self, ix: usize, cx: &App) -> f32 {
-        let Some(log) = self.terminal.read(cx).chat() else { return 0.0 };
-        for at in (0..ix.min(self.slots.len())).rev() {
-            if matches!(self.slots[at].shown, Shown::Hidden) {
-                continue;
-            }
-            match log.items.get(at) {
-                Some(item) if kind_of(item) == Kind::End => continue,
-                Some(Item::Said(_)) if self.slots[at].over => return STRIP,
-                _ => return 0.0,
-            }
-        }
-        0.0
-    }
-
     /// Sets what is the end of the list in this frame (see `follows_end`).
     pub(super) fn find_end(&mut self, cx: &App) {
         self.glide.end = self.follows_end(cx);
@@ -329,10 +310,10 @@ pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntit
     let (end, came, room, clip) = view
         .read_with(cx, |this, cx| {
             let came = this.came_to_end(entry, at);
-            // The room that the row above gave up when this one came: the answer above it keeps room for its copy line until a row follows it (`room_gone_before`), and the part of an answer
-            // above a part that came is the same: the last part carries the copy line and the part that comes makes it the part before the last, so its line goes in the frame the new part
-            // is laid out in. The box of the part starts at that room, and the rows above stay where they were instead of going down by it and up again as the box eases.
-            // Only the first row of the end has it: the room went once, and the rows of the end that follow it (a footer's checkpoint) come after the footer, with none of their own.
+            // The room that the row above gave up when this one came: an answer keeps the room of its copy line whether a row follows it or not, so a row that comes after an answer takes no
+            // room from it. The part of an answer above a part that came is the one that gives its room up: the last part carries the copy line and the part that comes makes it the part
+            // before the last, so its line goes in the frame the new part is laid out in. The box of the part starts at that room, and the rows above stay where they were instead of going down
+            // by it and up again as the box eases. Only the first row of the end has it: the room went once, and the rows of the end that follow it (a footer's checkpoint) have none of their own.
             let first = this.glide.end.is_none_or(|(_, row)| row >= at);
             // The footer of a turn that is over has none either: the copy line of the answer above it did not go, it is the line of a finished answer (`closes_last`), taller by a few points than
             // the one it kept while the agent wrote, and the footer's box that began at the room of a line that was still there moved every row over it by that room in its first frame.
@@ -340,7 +321,7 @@ pub(super) fn tail(row: AnyElement, entry: RowEntry, at: usize, view: &WeakEntit
             let room = match (came, entry.part) {
                 (false, _) => 0.0,
                 (true, _) if !first || over => 0.0,
-                (true, 0) => this.room_gone_before(entry.ix, cx),
+                (true, 0) => 0.0,
                 (true, _) => STRIP,
             };
             (this.glide.end.is_some_and(|(_, row)| row <= at), came, room, at < this.glide.clip_before)
@@ -564,7 +545,7 @@ mod tests {
     }
 
     #[gpui_kit::test]
-    fn the_line_of_the_last_answer_stays_at_its_edge_when_a_note_comes_and_the_list_that_follows_its_end_does_not_jump_by_the_room_that_went(
+    fn the_line_of_the_last_answer_stays_at_its_edge_when_a_note_comes_and_the_list_that_follows_its_end_takes_nothing_off_what_is_new(
         cx: &mut TestAppContext,
     ) {
         let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
@@ -597,13 +578,12 @@ mod tests {
                 tops.push((ms, now_answer.1));
             }
             // Mended to the new fact (`build120_thread_calm`, t4): nobody works, so the ease is not asked for (`follows_end`) and the list is at its end in
-            // the frame in which the note comes. That frame takes it up by all that is new, the note and its room above it less the room that went
-            // (the room of the line under the answer, `STRIP_HANG`: it does not make it jump, it is taken out of what the new row asks), and no frame
-            // after it moves it again. Mended to the new fact: the room above a note that comes under an answer is a step, not a `NOTE`, so that the
-            // answer's copy line, which hangs over that room, has the whole step and not the words of the note under it (`list_slots::mark_strips_over`).
+            // the frame in which the note comes. That frame takes it up by all that is new, the note and the step above it, and no frame after it moves it again.
+            // Mended to the new fact again: the room of the line under the answer (`STRIP_HANG`) stays where it is whether a row follows or not, so nothing is
+            // taken out of what the new row asks, and the room above a note that comes under an answer is a step, not a `NOTE` (`list_slots::mark_strips_over`).
             let first = tops[0].1;
             let note = box_of("chat-note-48");
-            let new = STEP + note.3 - STRIP_HANG;
+            let new = STEP + note.3;
             assert!((answer.1 - first - new).abs() <= 1.0, "the frame that the note comes in takes the list up by what is new, {new} for a note {} tall: {} to {first}", note.3, answer.1);
             for (ms, top) in &tops {
                 assert!((top - first).abs() <= 1.0, "{ms} ms: the list stays where the first frame put it: {tops:?}");

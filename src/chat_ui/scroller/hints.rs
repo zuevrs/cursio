@@ -218,6 +218,17 @@ impl Hints {
         Some(Extent { content: content as f32, offset: offset as f32 })
     }
 
+    /// How tall `rows` are together, in a pane `width` wide, when every one of them was drawn at that width at some time: none where one was not (its height is not known, and a mean would be
+    /// a guess that a decision is not to be made on).
+    pub fn span(&self, width: f32, rows: Range<usize>) -> Option<f32> {
+        let (column, _) = self.column(width)?;
+        let mut sum = 0.0_f64;
+        for row in rows {
+            sum += f64::from(*column.heights.get(&row)?);
+        }
+        Some(sum as f32)
+    }
+
     /// Where the list goes when the thumb is put at `offset` points of the content, in a pane `width` wide whose list is `viewport` tall: the row that is `offset` points from the start, and how
     /// far into it. None where `extent` is none.
     pub fn spot_at(&self, width: f32, viewport: f32, offset: f32) -> Option<Spot> {

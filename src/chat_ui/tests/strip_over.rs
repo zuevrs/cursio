@@ -71,7 +71,7 @@ fn the_checkpoint_of_a_turn_that_changed_no_file_is_an_end_of_no_height_and_the_
     let none = [turn("one", 0), turn("two", 0)].concat();
     // 0 user, 1 the older answer, 2 its footer, 3 its checkpoint, 4 user, 5 the last answer, 6 its footer, 7 its checkpoint.
     assert_eq!(overs(&none), [false, true, true, false, false, false, false, false], "past a checkpoint of no file the older answer is over its edge");
-    // A checkpoint of files that no card of the footer speaks for is a line of its own (`Undo`): the line hangs over the step above it, as over the step above any row.
+    // A checkpoint of files that no card of the footer speaks for is a line of its own (`Undo`): it is a visible row, and a step from the answer, as any row is.
     let some = [turn("one", 2), turn("two", 0)].concat();
     assert!(overs(&some)[1], "a checkpoint with a line is a visible end, and a row that follows");
 }
@@ -107,15 +107,15 @@ fn rows_that_can_follow_an_answer() -> Vec<(&'static str, Item)> {
     ]
 }
 
-/// The copy line of an older answer hangs over the step between the answer and the row after it, and its icon stands in the middle of that step. So the row has the whole step above it,
-/// whatever it is: a note stood a `NOTE` from the answer and the end of a turn flush against it (`gap_above`), and the icon was drawn over their words (the caption `Continued with ...`
-/// of a Thread that went on with another agent had the copy icon of the answer above it on top of it).
+/// The copy line of an answer is in the answer's own row, and the row after the answer is a step from it. So the row has the whole step above it, whatever it is: a note stood a `NOTE`
+/// from the answer and the end of a turn flush against it (`gap_above`), and the icon was drawn over their words (the caption `Continued with ...` of a Thread that went on with another
+/// agent had the copy icon of the answer above it on top of it).
 #[test]
 fn whatever_row_comes_under_an_older_answer_is_a_step_from_it() {
     for (what, row) in rows_that_can_follow_an_answer() {
         let set = slots(&[user(), said("older"), row], &[]);
-        assert!(set[1].over, "{what}: the answer has a row after it, so its copy line hangs over the step above that row");
-        assert!(set[2].gap >= STEP, "{what} stands {} under the answer: the step above it is what the copy line hangs over", set[2].gap);
+        assert!(set[1].over, "{what}: the answer has a row after it, so that row has a whole step above it");
+        assert!(set[2].gap >= STEP, "{what} stands {} under the answer: a step is what a row has under the room of the copy line", set[2].gap);
     }
 }
 
@@ -152,10 +152,10 @@ fn the_row_after_an_older_answer_has_no_room_for_the_line_and_no_other_row_chang
     // 0 user, 1 the older answer, 2 its end (no height), 3 user, 4 the last answer, 5 its end.
     let two = slots(&[a_turn("one"), a_turn("two")].concat(), &[]);
     // DELETED (rule 8, pins of look, b4720): `two[3].gap == STRIP_GAP` and the line's `STRIP_HANG + STRIP_AIR` and `STRIP_HANG == STRIP`, the room above the row after an older answer for its copy
-    // line, and the same for a note after it and for the second of two answers in one turn; no row has more above it than a step because of the line now: it hangs over the step, and a row that
-    // has less than a step (a note, the end of a turn) is given the step (`whatever_row_comes_under_an_older_answer_is_a_step_from_it`).
+    // line, and the same for a note after it and for the second of two answers in one turn; no row has more above it than a step because of the line now: the line is in the answer's own row, and a row
+    // that has less than a step (a note, the end of a turn) is given the step (`whatever_row_comes_under_an_older_answer_is_a_step_from_it`).
     assert_eq!((two[1].gap, two[5].gap), (STEP, 0.0), "the answer has what it had, and so has the end of a turn");
-    assert!(two[1].over, "and its line hangs over the step above the row that follows it");
+    assert!(two[1].over, "and a row follows it, which has the step above it");
     let two_answers = slots(&[user(), said("one"), said("two"), footer(How::Fine)], &[]);
     assert!(two_answers[1].over, "an answer that another answer follows in the same turn is an older one");
     assert_eq!(two_answers[3].gap, 0.0);

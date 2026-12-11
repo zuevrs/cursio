@@ -41,7 +41,7 @@ pub(in crate::chat_ui) const ROW_GAPS: &[Allowed] = &[
     // The line of the agent at work hangs `live_line::AIR` under the end of the row above it, and that is `STEP` itself since the work lines went to Cursor's pitch (his A1188: a row of
     // 24 and a gap of 14, 38 from top to top), so it has no number of its own here any more: it was 12 (b2492), a row of this set that only the live line spoke for.
     allowed(list_slots::STEP, "STEP", "the room between rows, and the room the live line hangs under the row above it (`live_line::AIR` is this number): Cursor's `AGENT_TRANSCRIPT_ROW_GAP_PX`, 14 (`list_slots::STEP`)"),
-    allowed(list_slots::STRIP_HANG, "STRIP_HANG", "the copy line of the last answer of the Thread takes this room under it, in flow, and the end of the last turn keeps the same room under its line, so that the last row of a Thread has air over the strip of the field (`list_slots::STRIP_HANG`): the one strip that takes room"),
+    allowed(list_slots::STRIP_HANG, "STRIP_HANG", "the copy line of every answer takes this room under it, in its own row, and the end of the last turn keeps the same room under its line, so that the last row of a Thread has air over the strip of the field (`list_slots::STRIP_HANG`)"),
 ];
 
 /// The room between two blocks of one answer: a paragraph, a list, a heading, a rule, a block of code, a quotation, a call or a fold.

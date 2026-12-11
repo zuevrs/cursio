@@ -212,6 +212,8 @@ mod undrawn;
 mod continue_where;
 mod ask_hide;
 mod history_rail;
+mod history_window;
+mod send_top;
 mod prompt_cache;
 mod prompt_card;
 mod prompt_end;
@@ -739,7 +741,6 @@ mod tray_own;
 mod tray_servers;
 // Which key sends from the field of a Thread and what the key that sends does while the agent works, read from the keys themselves (`send_with`, `send_while_working`).
 mod send_keys;
-mod send_to_the_end;
 // How wide the column of a Thread is and whether the long lines of code and of a diff wrap, as an open Thread takes them up (`thread_width`, `wrap_code`).
 mod column_look;
 // The choice `Hide calls` in a Thread that is open: the rows of the calls that worked, of all of them and of the thoughts go and come back, and the live line says what the agent does where its call has no row (`hide_calls`).

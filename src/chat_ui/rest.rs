@@ -194,6 +194,8 @@ pub(super) struct State {
     pub(super) marks: Rc<Marks>,
     /// The end of the list and the message that was sent and has not come in yet (see `latest`).
     pub(super) latest: super::latest::Latest,
+    /// The message that was sent stands at the top of the list, with the room under it (see `send_top`).
+    pub(super) top: super::send_top::Top,
     /// The room that the rows stood on when a turn whose work folds ended, and the time of that frame: the end keeps all of it until the work has folded (`ChatView::room_for_rows`).
     folded: Option<(f32, Instant)>,
     /// Whether the turn was at work in the frame that laid the rows out last.

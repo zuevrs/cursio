@@ -120,10 +120,41 @@ pub(super) fn turn_last_item(items: &[Item], user: usize, history: usize) -> usi
     items.len().saturating_sub(1)
 }
 
-/// How far below the top of the list a turn's drawn rows must reach for its prompt to stick:
-/// enough to clear a four-line sticky card (`S2 + 96`) and still leave readable lines of the turn
-/// uncovered underneath it.
-const STICKY_MIN_REACH: f32 = 160.0;
+/// What the card that sticks to the top is asked of one turn, in the points of the window, by what the last frame drew of the list.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Reading {
+    /// Where the list is.
+    pub(super) top: f32,
+    pub(super) bottom: f32,
+    /// Whether the message that begins the turn can be read where it stands (`Spans::in_sight`).
+    pub(super) prompt_in_sight: bool,
+    /// Where the next message of the person begins, when its row was drawn.
+    pub(super) next: Option<f32>,
+    /// Where the turn ends (the top of the row after it, or the bottom of its last row where the list ends there); none where it goes on under the rows that were drawn.
+    pub(super) end: Option<f32>,
+    /// How tall the whole turn is, when every one of its rows was drawn at this width at some time.
+    pub(super) whole: Option<f32>,
+}
+
+/// Whether the message of a turn sticks over the top of the list. The card answers one thing: a person has scrolled into a long answer and no longer sees what he asked. So it is shown only
+/// while the message is out of sight and the answer goes on under the top of the list by more than half of the list's height, and never where the message and the answer would be in the list
+/// together (nothing is lost by a scroll up), nor where the next message is in sight (the answer that he reads ends above it).
+pub(super) fn sticks(reading: Reading) -> bool {
+    let height = reading.bottom - reading.top;
+    !reading.prompt_in_sight
+        && reading.next.is_none_or(|next| next >= reading.bottom)
+        && reading.end.is_none_or(|end| end - reading.top > height / 2.0)
+        && reading.whole.is_none_or(|whole| whole > height)
+}
+
+/// The turn that the card on show is asked about: its message and its last item, the next message of the person after it, and how tall the turn is where that is known.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct TurnAsk {
+    pub(super) user: usize,
+    pub(super) last: usize,
+    pub(super) next: Option<usize>,
+    pub(super) whole: Option<f32>,
+}
 
 /// What the card says of a message: its words, or how many files went with them where it has no words. A prompt that another agent sent has its mark in front of its words (`control::tagged`),
 /// which the row of the Thread leaves off (the head over it says who sent it), so the card leaves it off as well.
@@ -150,11 +181,9 @@ pub(super) struct Spans {
     first: Option<usize>,
     shown: Option<usize>,
     asked: bool,
-    /// The `(user, last)` item range of the turn checked by `sticky_card` on the last render, and whether its drawn rows reached
-    /// `STICKY_MIN_REACH` below `top`.
-    turn_range: Option<(usize, usize)>,
-    shown_reached: bool,
-    reached: bool,
+    /// The turn that `sticky_card` asked about on the last render, and whether the card was made for it (`sticks_for`): when the frame that draws the list says otherwise, one more is asked for.
+    turn: Option<TurnAsk>,
+    shown_sticks: bool,
     /// Every row that was drawn, as the item it is and the height it reaches from and to.
     rows: Vec<(usize, f32, f32)>,
     /// The last list row of each item whose final block was drawn on this frame, so `end_of` knows whether the bottom of a split
@@ -188,13 +217,12 @@ impl Spans {
         self.bottom = bottom;
         self.first = None;
         self.asked = false;
-        self.reached = false;
         self.rows.clear();
         self.ends.clear();
     }
 
     /// The row `ix` was drawn from `top` to `bottom`. Whether one more frame is wanted: the row is the first that reaches below the top of
-    /// the list, and it is not the one that the card on show was made for, or the active turn crossed `STICKY_MIN_REACH`.
+    /// the list, and it is not the one that the card on show was made for.
     #[cfg(test)]
     fn note(&mut self, ix: usize, top: f32, bottom: f32) -> bool {
         self.note_part(ix, top, bottom, true)
@@ -217,33 +245,34 @@ impl Spans {
                 wanted = true;
             }
         }
-        if let Some((user, last)) = self.turn_range {
-            if ix > user && ix <= last && bottom - self.top >= STICKY_MIN_REACH {
-                self.reached = true;
-                if !self.shown_reached {
-                    wanted = true;
-                }
-            }
-            if self.shown_reached && is_end && ix >= last && !self.reached {
-                wanted = true;
-            }
-        }
         let fire = wanted && !self.asked;
         self.asked |= fire;
         fire
     }
 
-    /// Whether the drawn rows of the turn `(user..=last]` reach far enough below the top of the list
-    /// for the sticky prompt card not to cover the turn's remaining content or the next turn below it.
-    pub(super) fn turn_reaches(&mut self, user: usize, last: usize) -> bool {
-        let ok = self
-            .rows
-            .iter()
-            .filter(|(ix, ..)| *ix > user && *ix <= last)
-            .any(|(_, _, bottom)| *bottom - self.top >= STICKY_MIN_REACH);
-        self.turn_range = Some((user, last));
-        self.shown_reached = ok;
-        ok
+    /// What the last frame says of the turn `ask`, as `sticks` reads it.
+    fn reading(&self, ask: &TurnAsk) -> Reading {
+        let end = match self.rows.iter().find(|(ix, ..)| *ix > ask.last) {
+            Some((_, top, _)) => Some(*top),
+            None => self.rows.last().map(|(_, _, bottom)| *bottom).filter(|bottom| *bottom < self.bottom - 1.0),
+        };
+        Reading {
+            top: self.top,
+            bottom: self.bottom,
+            prompt_in_sight: self.in_sight(ask.user),
+            next: ask.next.and_then(|next| self.rows.iter().find(|(ix, ..)| *ix == next).map(|(_, top, _)| *top)),
+            end,
+            whole: ask.whole,
+        }
+    }
+
+    /// Whether the message of the turn `ask` sticks over the top of the list, as the last frame drew it. The turn is kept, so that the frame that draws the list next can say whether the card
+    /// that was made is the card that it wants (`card_moved`).
+    pub(super) fn sticks_for(&mut self, ask: TurnAsk) -> bool {
+        let now = sticks(self.reading(&ask));
+        self.turn = Some(ask);
+        self.shown_sticks = now;
+        now
     }
 
     /// Whether the card of the item `ix` is in sight, as the last frame drew the list: `IN_SIGHT` points of it, or all of it where it is
@@ -286,7 +315,8 @@ impl Spans {
     /// The rows of the list have all said where they are: whether what was watched is in sight otherwise than the window took it to be,
     /// so that one more frame is wanted (once for a frame).
     fn card_moved(&mut self) -> bool {
-        let moved = [self.card, self.line].into_iter().flatten().any(|(ix, was)| self.sighted(ix) != was);
+        let moved = [self.card, self.line].into_iter().flatten().any(|(ix, was)| self.sighted(ix) != was)
+            || self.turn.as_ref().is_some_and(|ask| sticks(self.reading(ask)) != self.shown_sticks);
         let fire = moved && !self.asked;
         self.asked |= fire;
         fire
@@ -353,11 +383,11 @@ impl Spans {
     }
 
     /// The first row in sight, as the last frame drew the list; the card that is made of it is the one on show. No turn is watched until
-    /// `turn_reaches` is asked about one: the turn of an older card, kept past the card, would ask for another frame at every frame.
+    /// `sticks_for` is asked about one: the turn of an older card, kept past the card, would ask for another frame at every frame.
     pub(super) fn first_shown(&mut self) -> Option<usize> {
         self.shown = self.first;
-        self.turn_range = None;
-        self.shown_reached = false;
+        self.turn = None;
+        self.shown_sticks = false;
         self.first
     }
 }
@@ -475,14 +505,21 @@ impl ChatView {
         if !self.sticky_prompt {
             return None;
         }
-        let (at, last, words) = {
+        let (at, last, next, words) = {
             let log = self.terminal.read(cx).chat()?;
             let at = sticky_for(&log.items, first, log.history)?;
             let last = turn_last_item(&log.items, at, log.history);
+            let next = log.items.iter().enumerate().skip(last + 1).find(|(_, item)| matches!(item, Item::User { queued: false, .. })).map(|(ix, _)| ix);
             let Item::User { text, files, .. } = &log.items[at] else { return None };
-            (at, last, prompt_words(text, files.len()))
+            (at, last, next, prompt_words(text, files.len()))
         };
-        if words.is_empty() || !self.spans.borrow_mut().turn_reaches(at, last) {
+        if words.is_empty() {
+            return None;
+        }
+        // Whether the message sticks is a rule of the rows that the last frame drew and of how tall the turn is (`sticks`): not where the message can be read where it stands, not while the
+        // next message is in sight, and not where the message and its answer would be in the list together.
+        let whole = self.list_rows_range(at, last + 1 - at).and_then(|rows| self.list.read(cx).rows_height(rows));
+        if !self.spans.borrow_mut().sticks_for(TurnAsk { user: at, last, next, whole }) {
             return None;
         }
         // What is shown of the words is cut at the card's own lines before it is laid out: `line_clamp` counts only the lines that a wrap makes and never the
@@ -1925,15 +1962,57 @@ mod tests {
     }
 
     #[test]
-    fn a_short_turn_does_not_reach_far_enough_below_the_top_for_its_prompt_to_cover_its_answer() {
+    fn the_prompt_sticks_only_while_it_is_out_of_sight_and_the_answer_goes_on_for_more_than_half_a_list() {
+        // The list runs from 100 to 800, 700 tall. (what the frame says, whether the message sticks, why)
+        let base = Reading { top: 100.0, bottom: 800.0, prompt_in_sight: false, next: None, end: None, whole: None };
+        let table = [
+            (base, true, "the message is out of sight and the answer goes on under the list"),
+            (Reading { prompt_in_sight: true, ..base }, false, "the message can be read where it stands"),
+            (Reading { next: Some(600.0), ..base }, false, "the next message is in sight, so what is read ends above it"),
+            (Reading { next: Some(799.0), ..base }, false, "and a point of it is enough"),
+            (Reading { end: Some(449.0), ..base }, false, "the answer ends 349 under the top, which is less than half of 700"),
+            (Reading { end: Some(450.0), ..base }, false, "exactly half is not more than half"),
+            (Reading { end: Some(451.0), ..base }, true, "351 under the top is more"),
+            (Reading { whole: Some(650.0), ..base }, false, "the message and its answer fit in one list: a scroll up shows both"),
+            (Reading { whole: Some(700.0), ..base }, false, "as tall as the list is a fit"),
+            (Reading { whole: Some(701.0), ..base }, true, "a point taller is not"),
+            (Reading { end: Some(700.0), whole: Some(1500.0), next: Some(750.0), ..base }, false, "a long turn whose next message has come into sight"),
+            (Reading { end: Some(700.0), whole: Some(1500.0), ..base }, true, "the same turn before it has"),
+        ];
+        for (reading, want, why) in table {
+            assert_eq!(sticks(reading), want, "{why}: {reading:?}");
+        }
+    }
+
+    #[test]
+    fn the_turn_that_the_card_was_asked_for_is_read_from_the_rows_of_the_frame_and_one_more_frame_is_asked_for_when_they_change_the_answer() {
+        let frame = |spans: &mut Spans, rows: &[(usize, f32, f32)]| {
+            spans.begin(100.0, 800.0);
+            for (ix, top, bottom) in rows {
+                spans.note(*ix, *top, *bottom);
+            }
+        };
+        // Item 0 is the message, 1 to 3 are its answer and its footer, 4 is the next message.
+        let ask = TurnAsk { user: 0, last: 3, next: Some(4), whole: Some(2000.0) };
         let mut spans = Spans::default();
-        spans.begin(115.0, 395.0);
-        spans.note(7, 149.0, 200.0);
-        spans.note(8, 200.0, 200.0);
-        assert!(!spans.turn_reaches(6, 8), "a 1-line answer ending 85px below list top would be hidden by the sticky card");
-        spans.begin(115.0, 395.0);
-        spans.note(7, 149.0, 320.0);
-        assert!(spans.turn_reaches(6, 8), "a long turn reaching >= 160px below list top leaves room for the sticky card and prose");
+        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 1400.0)]);
+        spans.first_shown();
+        assert!(spans.sticks_for(ask), "the message is not drawn and the turn goes on under the list");
+        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 1400.0)]);
+        assert!(!spans.card_moved(), "the frame draws what the card was made of");
+        // The list is scrolled and the turn ends in sight, with the next message under it.
+        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 400.0), (3, 400.0, 460.0), (4, 460.0, 540.0)]);
+        assert!(spans.card_moved(), "the next message came into sight: one more frame, which leaves the card out");
+        assert!(!spans.card_moved(), "once for a frame");
+        assert!(!spans.sticks_for(ask));
+        // The message itself is drawn at the top: it can be read, and the card is not asked for.
+        frame(&mut spans, &[(0, 60.0, 180.0), (1, 180.0, 700.0), (2, 700.0, 1400.0)]);
+        assert!(!spans.sticks_for(ask), "the message is in sight");
+        // A turn whose last row ends in the list and whose answer is short: nothing is under the top by more than half a list.
+        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 380.0)]);
+        assert!(!spans.sticks_for(ask), "the answer ends 280 under the top of a list that is 700 tall");
+        frame(&mut spans, &[(1, -500.0, 150.0), (2, 150.0, 600.0)]);
+        assert!(spans.sticks_for(ask), "and 500 is more than half");
     }
 
     #[test]

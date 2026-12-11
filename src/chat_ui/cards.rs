@@ -2186,8 +2186,6 @@ pub(super) fn closes_last_turn(items: &[Item], history: usize, last_footer: Opti
 pub(super) struct StripFacts {
     pub(super) actions: Vec<Action>,
     pub(super) copied: bool,
-    /// The buttons have no room of their own under the answer: they stand in the room that the next row has above it (`Slot::over`).
-    pub(super) over: bool,
     /// The answer has no buttons at all: the agent went on to work right after it (`list_slots::work_follows`), and the line of copy is under the answer that ends the turn.
     pub(super) lineless: bool,
     pub(super) focus: FocusHandle,
@@ -2264,7 +2262,7 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         let lineless = over && super::list_slots::work_follows(&log.items, log.history, &this.slots, ix);
         let running = by_user && chat_msgs::turn_runs(log, ix);
         let reviewing = if actions.contains(&Action::Review) { this.review_going_at(ix, cx) } else { None };
-        Some(StripFacts { actions, copied, over, lineless, focus, confirm, stamp, stamped_at, worked, asking, then, can_edit, running, reviewing })
+        Some(StripFacts { actions, copied, lineless, focus, confirm, stamp, stamped_at, worked, asking, then, can_edit, running, reviewing })
     })
     .ok()
     .flatten()
@@ -2432,7 +2430,7 @@ pub(super) fn pointer_here(ix: usize, view: &WeakEntity<ChatView>) -> AnyElement
 /// the time that its turn ended is quiet, right after the last button (one cluster at the left, not a column away at the other edge). What the user
 /// said has its buttons in the corner of its box instead (`user_row`).
 pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let StripFacts { actions, copied, over, lineless, focus, confirm, stamped_at, worked, asking, then, reviewing, .. } = strip_facts(ix, item, view, cx)?;
+    let StripFacts { actions, copied, lineless, focus, confirm, stamped_at, worked, asking, then, reviewing, .. } = strip_facts(ix, item, view, cx)?;
     // The sentence that the agent went on from to work has no line of buttons under it (`list_slots::work_follows`).
     if actions.is_empty() || lineless {
         return None;
@@ -2469,26 +2467,10 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
     let time = stamped_at.map(|at| Ago { ix, at, worked, theme }.into_any_element());
     // While a question is under the message, its buttons stay in sight.
     let questions = revert_questions(ix, confirm, asking, then, theme, view);
-    // An older answer has no room for a line that is not there: the line hangs over the step between the answer and the row after it, in the middle of it
-    // (`STRIP_HANG`), so that no row is moved when it shows and every row stands a step from the one before it. The pointer that goes from the answer
-    // down to the line leaves the answer's group where the line begins, and the line is lit by being the thing the pointer is on. The press that lands on it
-    // does not give it the focus: a line that is drawn over the next row would take the keyboard from whoever had it, and be lit for good, each time the words
-    // were pressed (the buttons are stops themselves).
-    let over = over && questions.is_none();
-    let line = div().id(("msg-strip", ix)).track_focus(&focus);
-    let line = if over {
-        // The row has the room of the text edge at its left (`user_box::TEXT_IN`), which an absolute child does not stand inside of: the line is put there by hand.
-        line.absolute()
-            .left(px(super::user_box::TEXT_IN))
-            .right_0()
-            .bottom(px(-STRIP_HANG))
-            .h(px(STRIP))
-            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .hover(|style| style.opacity(1.0))
-    } else {
-        // The line of the last answer stands where the hanging one does against the answer, and its room is what it has below that edge (`STRIP_HANG`): nothing moves when a row comes after it.
-        line.w_full().h(px(STRIP)).mt(px(-S2 - (STRIP - STRIP_HANG)))
-    };
+    // The line is a row of the answer's own, under its last line and always in the flow, so that the room for it is there whether the pointer is on the answer or not and no
+    // row that comes after the answer takes it away or lies over it: the row after an answer is a step from this room, as it is from any row (`STRIP_HANG` is how far under the
+    // answer's bottom edge the foot of the line stands).
+    let line = div().id(("msg-strip", ix)).track_focus(&focus).w_full().h(px(STRIP)).mt(px(-S2 - (STRIP - STRIP_HANG)));
     let line = named(line, move || format!("msg-strip-{ix}"));
     let line = line
         .flex()

@@ -440,16 +440,20 @@ fn the_tick_that_is_read_follows_the_wheel(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn a_thread_of_500_has_31_ticks_the_first_and_the_last_among_them_and_a_card_for_each(cx: &mut TestAppContext) {
+fn a_thread_of_500_has_31_ticks_for_its_last_31_messages_and_a_card_for_each(cx: &mut TestAppContext) {
+    // Mended: the 31 ticks were a sample of all 500 messages, the first and the last among them; they are one tick for each of the last 31 now (the window of the strip goes along the
+    // messages, `history_window.rs`), so the first message has no tick until the window is taken there.
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(500, 1));
     size_to(cx, handle, 1280.0, 900.0);
     let rest = boxes(cx, handle);
-    assert_eq!(dashes_in(&rest), 31, "Cursor's 31, of the 500 messages, thinned");
-    assert!(rest.contains_key("history-tick-0") && rest.contains_key("history-tick-499"), "the first and the last are always there");
+    assert_eq!(dashes_in(&rest), 31, "Cursor's 31, of the 500 messages");
+    assert!(rest.contains_key("history-tick-469") && rest.contains_key("history-tick-499"), "the ticks are the messages 469 to 499");
+    assert!(!rest.contains_key("history-tick-468") && !rest.contains_key("history-tick-0"), "and no sample of the others");
     assert_eq!(rest["history-rail"].3, frame_height(31));
-    // The pointer on the first and on the last: a card by each, inside the room.
+    assert_eq!(rest["history-rail-active"], rest["history-tick-499"], "at the end the last is the one that is read");
+    // The pointer on the first tick and on the last: a card by each, inside the room.
     let room = rest["chat-transcript"];
-    for k in [0, 499] {
+    for k in [469, 499] {
         let tick = boxes(cx, handle)[&format!("history-tick-{k}")];
         cx.update_window(handle, |_, window, cx| move_to(window, cx, tick.0 + 2.0, tick.1 + tick.3 / 2.0)).unwrap();
         glide(cx, handle);

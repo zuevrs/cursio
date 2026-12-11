@@ -128,8 +128,8 @@ fn a_thought_with_no_row_is_hidden_and_the_rows_round_it_are_neighbours() {
         assert_eq!(off[at].gap, 0.0, "and asks no room");
         assert!(!matches!(on[at].shown, Shown::Hidden), "with the thoughts shown it has one");
     }
-    // The answers are neighbours: the room between two of them is the room that a step of the list has, as with no thought at all (the copy line of the older one hangs over it:
-    // mended to the new fact, b4720; it asked for more room before).
+    // The answers are neighbours: the room between two of them is the room that a step of the list has, as with no thought at all (the copy line of the older one is in
+    // its own row: mended to the new fact, b4720; it asked for more room before).
     for at in [4, 6] {
         assert_eq!(off[at].gap, gap_above(Some(Kind::Voice), Kind::Voice, false), "the answer {at} is set under the one before it");
     }

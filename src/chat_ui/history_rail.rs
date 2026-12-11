@@ -5,19 +5,20 @@
 //! Sessions panel. It stands at the left, which leaves the right edge to the scroll bar alone.
 //!
 //! What the strip shows comes from the items of the log (`log.items`) and never from the rows that are drawn: the list is virtual and a
-//! long Thread is built from its last items only (`chat_msgs::FIRST`), so the ticks of a Thread of 500 are all there (thinned to what the room holds), and
-//! a press on one of the older ones builds the earlier rows first (`reveal` does). This file has three layers: the plain rules (no drawing: what counts as a
+//! long Thread is built from its last items only (`chat_msgs::FIRST`), so the messages of a Thread of 500 are all there for the strip to go along (it draws a window of them, one tick
+//! for each, `window.rs`), and a press on one of the older ones builds the earlier rows first (`reveal` does). This file has four layers: the plain rules (no drawing: what counts as a
 //! message, where the person is, when the strip hides, what a row says), which the unit tests of `tests/history_rail.rs` hold; the ticks as numbers
-//! (`ticks.rs`, held by `tests/strip_ticks.rs`); and the strip's own view, with its card (`card.rs`).
+//! (`ticks.rs`, held by `tests/strip_ticks.rs`); which messages the ticks are for (`window.rs`, held by `tests/history_window.rs`); and the strip's own view, with its card (`card.rs`).
 
 use super::*;
-use gpui_kit::canvas;
+use gpui_kit::{ScrollEvent, canvas};
 use std::cell::Cell;
 use std::rc::Rc;
 use crate::design::{Form, Shaped};
 
 mod card;
 mod ticks;
+pub(super) mod window;
 
 // The card's numbers and its text are for the drawing inside `card.rs` and for the tests, which reach them through this module.
 #[cfg(test)]
@@ -39,10 +40,10 @@ pub(super) const AIR: f32 = 16.0;
 /// How many messages there must be for the strip to be of any use: two, a message and the one to move to (a Thread of one has nowhere to go,
 /// and a pane that holds no Thread has none). DSH Desktop, the program the owner named first, draws its strip from two messages as well.
 pub(super) const LEAST: usize = 2;
-/// How many ticks the stack has at most: more messages are thinned (`thinned`). Cursor's strip has 31.
+/// How many ticks the strip has at most: a Thread of more messages is gone along through a window of this many (`window`). Cursor's strip has 31.
 pub(super) const MOST: usize = 31;
-/// The fewest ticks that a thinned stack is cut to: the first, the last and the one that is read. It is a rule of thinning and not of how
-/// many messages the strip needs (`LEAST`): a stack cut to fewer could not keep all of them, and a Thread of `LEAST` messages is never cut.
+/// The fewest ticks that the window of a Thread of more messages is cut to when the room is low: a message, the one before it and the one after. It is a rule of the room and not of how
+/// many messages the strip needs (`LEAST`): a Thread of `LEAST` messages is drawn whole at any height.
 const THINNEST: usize = 3;
 /// How close to the end of the list the person is, in points, for the strip to say that the person is at the last message.
 pub(super) const BOTTOM: f32 = 25.0;
@@ -167,24 +168,6 @@ fn answers_from(items: &[Item], from: usize) -> Vec<usize> {
 /// above every row there is, and a press on it widens the built part before it goes there.
 pub(super) fn older_than_cut(ix: usize, from: usize) -> bool {
     ix < from
-}
-
-/// At most `most` of the `n` ticks, evenly spread, with the first, the last and the active one always among them.
-pub(super) fn thinned(n: usize, active: usize, most: usize) -> Vec<usize> {
-    if n <= most || most < THINNEST {
-        return (0..n).collect();
-    }
-    let mut keep: Vec<usize> = (0..most).map(|i| (i * (n - 1) + (most - 1) / 2) / (most - 1)).collect();
-    keep.dedup();
-    if !keep.contains(&active) {
-        // The nearest of the middle ones gives way: the first and the last never do.
-        let last = keep.len() - 1;
-        let at = (1..last).min_by_key(|&i| keep[i].abs_diff(active)).unwrap_or(1);
-        keep[at] = active;
-        keep.sort_unstable();
-        keep.dedup();
-    }
-    keep
 }
 
 // ---- where the person is ----------------------------------------------------------------------------------------------------------
@@ -556,6 +539,12 @@ pub(super) struct HistoryRail {
     /// How many ticks the last frame drew, which a move of the pointer is read against, and how the lengths of the ticks glide (`ticks::Growth`).
     drawn: usize,
     growth: Growth,
+    /// Which message the first tick of the last frame was for (an index into `marks`): the window of ticks (`window`) goes on from where it was, and a tick of it is a message by this and its place.
+    start: usize,
+    /// Where the window is held while the pointer rests on the strip or the wheel has moved it: it does not move by itself under the pointer. None when the pointer is not on the strip.
+    held: Option<usize>,
+    /// What is left of the turns of the wheel that did not make a whole tick, in points (`window::wheel_ticks`).
+    spin: f32,
     /// Escape shut the card: it stays shut until the pointer has left.
     shut: bool,
     /// Whether the card was up at the last frame, to know when it comes.
@@ -621,6 +610,9 @@ impl HistoryRail {
             pointer: None,
             drawn: 0,
             growth: Growth::default(),
+            start: 0,
+            held: None,
+            spin: 0.0,
             shut: false,
             was_open: false,
             focus,
@@ -680,9 +672,11 @@ impl HistoryRail {
     fn over(&mut self, over: bool, cx: &mut Context<Self>) {
         self.over_frame = over;
         if !over {
-            // Where it was is not known now, and Escape's word is over: the card comes again at the next visit.
+            // Where it was is not known now, and Escape's word is over: the card comes again at the next visit. The window goes on after what is read again.
             self.pointer = None;
             self.shut = false;
+            self.held = None;
+            self.spin = 0.0;
         }
         cx.notify();
     }
@@ -752,7 +746,7 @@ impl HistoryRail {
     }
 
     /// The tick that is lit while the card is up: the one under the pointer, or, where only the keyboard is on the strip, the one of the marked message
-    /// (the nearest that is drawn, where the stack is thinned).
+    /// (the window follows the marked message, so it is one of the ticks; the nearest is taken where the room is so low that it is not).
     fn lit(&self, shown: &[usize]) -> Lighted {
         match self.pointer.filter(|_| self.over_frame) {
             Some(y) => lit_at(y, shown.len()),
@@ -762,6 +756,31 @@ impl HistoryRail {
                 Lighted { tick, above: true }
             }
         }
+    }
+
+    /// Which message the first tick is for in this frame, the ticks being `size` of the `count` messages (`window`). Under a pointer that rests on the strip the window stands where it was when the
+    /// pointer came, or where the wheel put it; otherwise it goes after the marked message (the one that is read, or the one the keys went to).
+    fn window_start(&mut self, count: usize, size: usize) -> usize {
+        let latest = count.saturating_sub(size);
+        let hovered = self.over_frame && self.pointer.is_some();
+        let start = if hovered { self.held.unwrap_or(self.start).min(latest) } else { window::follow(self.start, size, count, self.marked()) };
+        self.held = hovered.then_some(start);
+        start
+    }
+
+    /// The wheel on the strip moves its window along the messages, a tick for each `PITCH` points of it, and takes no part of the turn from the Thread under it: the Thread stays where it is.
+    fn wheel(&mut self, event: &ScrollEvent, window: &Window, cx: &mut Context<Self>) {
+        let by = -f32::from(event.delta.pixel_delta(window.line_height()).y);
+        let (ticks, spin) = window::wheel_ticks(self.spin, by);
+        self.spin = spin;
+        let (count, size) = (self.marks.len(), self.drawn);
+        let from = self.held.unwrap_or(self.start);
+        let to = window::moved(from, size, count, ticks);
+        if ticks != 0 && to != from {
+            self.held = Some(to);
+            cx.notify();
+        }
+        cx.stop_propagation();
     }
 
     /// Enter or Space on the frame: the Thread goes to the marked message.
@@ -779,10 +798,16 @@ impl HistoryRail {
         if keys.modifiers.control || keys.modifiers.platform || keys.modifiers.alt || keys.modifiers.shift {
             return;
         }
-        if matches!(keys.key.as_str(), "up" | "down" | "home" | "end") {
-            if let Some(to) = crate::controls::walk(&keys.key, self.marked(), self.marks.len(), event.is_held) {
+        if matches!(keys.key.as_str(), "up" | "down" | "home" | "end" | "pageup" | "pagedown") {
+            let (marked, count) = (self.marked(), self.marks.len());
+            // A page is the ticks that the strip shows, and stops at the ends as the page keys of every list do.
+            let to = crate::controls::walk(&keys.key, marked, count, event.is_held).or_else(|| crate::controls::walk_page(&keys.key, marked, count, self.drawn.max(1)));
+            if let Some(to) = to {
                 self.cursor = Some(to);
                 self.pressed = false;
+                // The keys have the strip now: the window goes after the marked message, and the pointer that rests on the strip does not light a tick against it.
+                self.held = None;
+                self.pointer = None;
                 cx.notify();
             }
             cx.stop_propagation();
@@ -896,6 +921,10 @@ impl Render for HistoryRail {
             self.picked = None;
             self.flash = None;
             self.growth = Growth::default();
+            // A Thread that comes after this one is gone along from its first message.
+            self.start = 0;
+            self.held = None;
+            self.spin = 0.0;
             if self.focused {
                 // The stop the keyboard was on is gone (the window lets go of a focus that has no element in the frame): it goes back to the
                 // field, where it came from, unless it has gone somewhere of its own in the meantime.
@@ -925,8 +954,13 @@ impl Render for HistoryRail {
                 self.cursor = None;
             }
         }
+        // The tick of the message that is read is the one that stays dark (a window that a pointer or the wheel holds may not have it).
         let at = self.read_you().min(self.marks.len() - 1);
-        let shown = thinned(self.marks.len(), at, fit_most(room.1));
+        // One tick for each message of the window, which goes along the messages (`window`): the first of them is for the message `start`.
+        let size = window::size(self.marks.len(), fit_most(room.1));
+        let start = self.window_start(self.marks.len(), size);
+        self.start = start;
+        let shown: Vec<usize> = (start..start + size).collect();
         self.drawn = shown.len();
         // The tick that is lit, how long every tick is for it, and the lengths as they glide there (a frame is asked for while they do).
         let lit = open.then(|| self.lit(&shown));
@@ -964,6 +998,7 @@ impl Render for HistoryRail {
             .hover_listener_mode(gpui_kit::HoverListenerMode::InputModalityIndependent)
             .on_hover(cx.listener(|this, over: &bool, _, cx| this.over(*over, cx)))
             .on_mouse_move(cx.listener(|this, event: &gpui_kit::MouseMoveEvent, _, cx| this.moved(f32::from(event.position.y), cx)))
+            .on_scroll(cx.listener(|this, event: &ScrollEvent, window, cx| this.wheel(event, window, cx)))
             .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| match event.mouse_position() {
                 Some(at) => {
                     let y = f32::from(at.y) - this.frame.get().1;
@@ -976,7 +1011,9 @@ impl Render for HistoryRail {
         let levels = levels(theme);
         for (t, &k) in shown.iter().enumerate() {
             let (on, under) = (k == at, lit.is_some_and(|lit| lit.tick == t));
-            let tick = div().w(px(long[t])).h(px(THICK)).shaped(Form::Round).bg(ink(theme, levels.of(on || under)));
+            // The tick of the message that is read, and the one that the pointer is on, are whole whatever end of the window they are at.
+            let across = if on || under { long[t] } else { long[t] * window::reach(t, size, start, self.marks.len()) };
+            let tick = div().w(px(across)).h(px(THICK)).shaped(Form::Round).bg(ink(theme, levels.of(on || under)));
             let tick = named(tick, move || format!("history-tick-{k}"));
             let tick = if on { named(tick, || "history-rail-active".to_string()) } else { tick };
             let tick = if under { named(tick, || "history-tick-lit".to_string()) } else { tick };

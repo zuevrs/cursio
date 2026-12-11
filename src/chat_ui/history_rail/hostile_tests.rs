@@ -1,4 +1,4 @@
-//! Text that is not ASCII, put through what makes a row of the strip of messages and thins its dashes (Russian, Chinese, an emoji with a joiner, a letter apart from its accent):
+//! Text that is not ASCII, put through what makes a row of the strip of messages, and the numbers of its window put through every count (Russian, Chinese, an emoji with a joiner, a letter apart from its accent):
 //! no panic, and what comes out is cut between letters and is what the helper says it is.
 
 use super::*;
@@ -22,25 +22,32 @@ fn the_words_of_a_row_of_the_strip_are_two_lines_on_one_line_in_so_many_letters(
 }
 
 #[test]
-fn the_dashes_of_the_strip_are_thinned_to_the_room_whatever_the_numbers_are() {
-    for n in 0..40 {
-        for most in 0..14 {
-            for active in 0..n + 3 {
-                let kept = thinned(n, active, most);
-                if n <= most || most < THINNEST {
-                    assert_eq!(kept, (0..n).collect::<Vec<_>>());
-                    continue;
+fn the_window_of_the_strip_is_inside_the_messages_whatever_the_numbers_are() {
+    for count in 0..40 {
+        for fit in 0..14 {
+            let size = window::size(count, fit);
+            assert!(size <= count && size <= fit, "{count} messages, room for {fit}: {size}");
+            for start in 0..count + 3 {
+                for anchor in 0..count + 3 {
+                    let at = window::follow(start, size, count, anchor);
+                    assert!(at + size <= count.max(size), "{count} messages, {size} ticks, from {start}, to {anchor}: begins at {at}");
+                    if count > 0 && size > 0 {
+                        let anchor = anchor.min(count - 1);
+                        assert!((at..at + size).contains(&anchor), "the message that is followed is a tick: {at}+{size} of {count}, {anchor}");
+                    }
                 }
-                assert!(kept.len() <= most, "{kept:?} of {n} in {most}");
-                if active < n {
-                    assert!(kept.windows(2).all(|pair| pair[0] < pair[1]) && kept.iter().all(|&k| k < n), "{kept:?}");
-                    assert!(kept.contains(&0) && kept.contains(&(n - 1)) && kept.contains(&active), "{kept:?} of {n}, {active} active");
+                for ticks in [isize::MIN, -1000, -1, 0, 1, 1000, isize::MAX] {
+                    assert!(window::moved(start, size, count, ticks) + size <= count.max(size));
                 }
             }
         }
     }
     for height in [f32::NAN, f32::NEG_INFINITY, -50.0, 0.0, 0.5, 1e9, f32::INFINITY] {
         let _ = fit_most(height);
+    }
+    for by in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 1e30, -1e30] {
+        let (ticks, left) = window::wheel_ticks(3.0, by);
+        assert!(left.is_finite() || ticks == 0, "{by}");
     }
 }
 

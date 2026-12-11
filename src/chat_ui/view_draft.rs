@@ -1286,13 +1286,12 @@ impl ChatView {
             let prev = self.read_mark.unwrap_or(len).min(len);
             self.read_mark = Some(unread::mark_after(prev, len, true, true, motion::Came::You));
         }
-        // A message that is sent goes where every message goes: the list is put to the end and follows it, and nothing else moves (see `latest`).
+        // A message that is sent goes to the top of the list when it comes into the Thread, with the room for the answer under it (see `send_top`): the list is not moved before, so that
+        // the one move that the reader sees is the page turning, and the message is never drawn at the foot first.
         let from_end = !self.list.read(cx).is_scrolled_up();
         self.rest.latest.sent(from_end, waits, items_before);
+        self.rest.top.sent(waits, items_before);
         self.sync(cx);
-        if !waits {
-            self.list.update(cx, |list, cx| list.scroll_to_end(cx));
-        }
         self.empty = true;
         // A draft that was put aside (`draft_stash`) comes back into the field now that the message is gone.
         self.stash_bring(window, cx);

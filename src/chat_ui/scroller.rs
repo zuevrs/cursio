@@ -74,6 +74,7 @@ use crate::design::{Form, Shaped};
 
 pub(in crate::chat_ui) mod hints;
 pub(in crate::chat_ui) mod jump;
+pub(in crate::chat_ui) mod page;
 pub(in crate::chat_ui) mod reflow;
 pub(in crate::chat_ui) mod wheel;
 
@@ -86,6 +87,7 @@ mod relatch_tests;
 
 use hints::{Hints, Spot};
 use jump::{Pager, Way};
+use page::PageEnd;
 use reflow::Reflow;
 use wheel::{Landing, Room, Wheel};
 
@@ -226,6 +228,8 @@ pub struct MessageScrollerState {
     touch: Touch,
     /// A press on a row has let go of the end and holds the list where it stands while the row moves (`press`): until when, and how many times a hand had moved the list at the press.
     held: Option<(Instant, u32)>,
+    /// The row that a page is held on (`hold_page`): the list does not follow its end, and the rows from this one on stand at the top of its box.
+    pinned: Option<usize>,
 }
 
 impl MessageScrollerState {
@@ -247,7 +251,7 @@ impl MessageScrollerState {
         });
 
         let hints = Rc::new(RefCell::new(Hints::new(item_count)));
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default(), held: None }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default(), held: None, pinned: None }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -264,11 +268,31 @@ impl MessageScrollerState {
         self.list_state.logical_scroll_top()
     }
 
-    /// Whether the reader has scrolled away from the latest content.
+    /// Whether the reader has scrolled away from the latest content. A list that stands on the page that it holds is at its end: what is under the rows is the room that the answer
+    /// is to grow into (`page`), and nothing of the Thread.
     pub fn is_scrolled_up(&self) -> bool {
-        self.list_state.max_offset_for_scrollbar().y > px(0.)
+        !self.page_in_place()
+            && self.list_state.max_offset_for_scrollbar().y > px(0.)
             && !self.list_state.is_following_tail()
             && !self.list_state.is_scrolled_to_end().unwrap_or(false)
+    }
+
+    /// The row that a page is held on, if one is (`hold_page`).
+    pub(in crate::chat_ui) fn page_row(&self) -> Option<usize> {
+        self.pinned
+    }
+
+    /// Whether a page is held and the list stands on its row, at the top of its box.
+    fn page_in_place(&self) -> bool {
+        self.pinned.is_some_and(|row| {
+            let top = self.list_state.logical_scroll_top();
+            top.item_ix == row && top.offset_in_item < px(0.5)
+        })
+    }
+
+    /// Whether a page is held and the reader has moved the list off it (the room stays as it was, and nothing takes him back to the page).
+    pub(in crate::chat_ui) fn page_away(&self) -> bool {
+        self.pinned.is_some() && !self.page_in_place()
     }
 
     /// Whether the list follows its end.
@@ -294,6 +318,13 @@ impl MessageScrollerState {
     /// How many times a hand has moved the list, and when it did last: none before the first (`Touch`).
     pub fn hand(&self) -> (u32, Option<Instant>) {
         self.touch.0.get()
+    }
+
+    /// How tall the rows `rows` are together, at the width that the list has now, when every one of them was drawn at it at some time (`Hints::span`): what a turn that is partly
+    /// out of the box measures, which the list itself does not say of rows that are over its top.
+    pub(in crate::chat_ui) fn rows_height(&self, rows: std::ops::Range<usize>) -> Option<f32> {
+        let width = f32::from(self.list_state.viewport_bounds().size.width);
+        (width > 0.0).then(|| self.hints.borrow().span(width, rows)).flatten()
     }
 
     /// How tall the box of the list was laid out, and how tall the content is that its scrollbar measures (`Thumb`: the rows without the blank under their end, and the
@@ -332,6 +363,7 @@ impl MessageScrollerState {
     pub fn reset(&mut self, item_count: usize, cx: &mut Context<Self>) {
         self.list_state.reset(item_count);
         self.list_state.set_follow_mode(FollowMode::Tail);
+        self.pinned = None;
         self.generation += 1;
         self.jumps.replaced_from(0);
         self.settling.clear();
@@ -506,7 +538,7 @@ impl MessageScrollerState {
     /// so that what the frame that is being laid out has grown at the end is followed too. `busy` is a move of the wheel or a key that is on its way, which has the list; `allowed` is
     /// whether this list takes its end back by itself (`with_idle_relatch`), and a press that holds the list (`press`) keeps it too. True when the end was taken.
     fn relatch(&mut self, now: Instant, busy: bool, allowed: bool) -> bool {
-        if !allowed || busy || self.held.is_some() || self.list_state.is_following_tail() {
+        if !allowed || busy || self.held.is_some() || self.pinned.is_some() || self.list_state.is_following_tail() {
             return false;
         }
         let hand_idle = self.touch.0.get().1.map(|at| now.saturating_duration_since(at));
@@ -540,10 +572,46 @@ impl MessageScrollerState {
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.list_state.set_follow_mode(FollowMode::Tail);
         self.list_state.scroll_to_end();
+        self.pinned = None;
         self.jumps.excuse();
         self.wheel.cancel();
         self.held = None;
         cx.notify();
+    }
+
+    /// A page is held on the row `row`: the list is put on it with its top at the top of the box, and it does not follow its end from here on (the rows under the page are laid out
+    /// forward from it, and the room that the box has left under them is the last row's, `page`). Whatever moves the list from here, the reader's hand or a jump, is no part of the page:
+    /// it is not taken back to it. The put is not a jump of the page that the record of one is to say (`scroll_jumps`): the reader sent the message.
+    pub(in crate::chat_ui) fn hold_page(&mut self, row: usize, cx: &mut Context<Self>) {
+        if row >= self.list_state.item_count() {
+            return;
+        }
+        self.list_state.set_follow_mode(FollowMode::Normal);
+        self.list_state.scroll_to(ListOffset { item_ix: row, offset_in_item: px(0.) });
+        self.pinned = Some(row);
+        self.jumps.excuse();
+        self.wheel.cancel();
+        self.held = None;
+        cx.notify();
+    }
+
+    /// The page is given up, and the list is what it was before it: the list follows its end from the latest row when `to_end`; where it is not, it stands where it stands and does not
+    /// follow (a reader who moved the list off the page keeps his place); `quiet` is for a list that something else has taken from the page already (its end is followed, or its rows are
+    /// others), which is left as it is.
+    pub(in crate::chat_ui) fn end_page(&mut self, how: PageEnd, cx: &mut Context<Self>) {
+        if self.pinned.take().is_none() {
+            return;
+        }
+        match how {
+            PageEnd::Follow => self.scroll_to_end(cx),
+            PageEnd::Stay => {
+                let top = self.list_state.logical_scroll_top();
+                self.list_state.set_follow_mode(FollowMode::Tail);
+                self.list_state.scroll_to(top);
+                cx.notify();
+            }
+            PageEnd::Quiet => {}
+        }
     }
 
     /// What is left of a move that is on its way (a wheel, a page key, a jump) is let go of, and the rows stay where they are: another mover has the list.
@@ -1057,6 +1125,8 @@ pub struct MessageScroller {
     reader_name: Option<SharedString>,
     /// Whether a list that stands within `RETAKE` points of its end, with no hand on it for `IDLE`, takes the end back in this frame (`with_idle_relatch`, `MessageScrollerState::relatch`).
     relatch: bool,
+    /// What the rows say to the page that is held (`with_page`); none: the rows are laid out as they are.
+    page: Option<Rc<page::Shared>>,
 }
 
 impl MessageScroller {
@@ -1082,7 +1152,14 @@ impl MessageScroller {
             slow_kind: None,
             reader_name: None,
             relatch: false,
+            page: None,
         }
+    }
+
+    /// The rows tell `page` how tall they are, and the last of them has the room that a page held on the list wants (`page`). Nothing is changed in a frame in which no page is held.
+    pub fn with_page(mut self, page: Rc<page::Shared>) -> Self {
+        self.page = Some(page);
+        self
     }
 
     /// The list takes its end back by itself when a hand left it a few points short of it and has been off it for `IDLE` (`takes_the_end_back`).
@@ -1243,6 +1320,11 @@ impl RenderOnce for MessageScroller {
         // borrow it again. The count is stable within one render pass.
         let item_count = list_state.item_count();
         let row_reflow = reflow.clone();
+        // The padding that the page works its room out from (`page::last_row_min`), and the page itself where one is held: a frame without a page lays the rows out as it always did.
+        let page = self.page;
+        if let Some(page) = &page {
+            page.pad(f32::from(self.padding.0), f32::from(self.padding.1));
+        }
         let list = list(list_state.clone(), move |index, window, cx| {
             #[cfg(test)]
             rows_asked::one();
@@ -1260,7 +1342,12 @@ impl RenderOnce for MessageScroller {
                 .child(built)
                 .into_any_element();
             // A row that was on the screen when the pane's width changed is held in a box that goes to its new height (`reflow`); every other row is as it is.
-            reflow::wrap(&row_reflow, index, row)
+            let row = reflow::wrap(&row_reflow, index, row);
+            // A page is held: the row says how tall it is, and the last of them is as tall as the room of the page wants (`page`).
+            match &page {
+                Some(page) if page.row().is_some() => page::counted(row, index, index + 1 == item_count, page),
+                _ => row,
+            }
         })
         .size_full()
         .min_h_0()

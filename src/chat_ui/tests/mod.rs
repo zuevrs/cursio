@@ -10,6 +10,7 @@ mod fold_failures;
 mod loaded_runs;
 mod perf_thread;
 mod history_rail;
+mod history_window;
 mod prompt_index;
 mod prompt_walk;
 // The Thread's words in the language of the window: the text that a const holds, a sentence with holes, a counted noun, and the names that never stand behind the language.

@@ -140,6 +140,8 @@ pub(crate) use omp_settings::stand_in_for_omp;
 mod omp_sheets;
 // Whether the way back to the latest is offered, and the message that was sent and has not come into the conversation yet: the whole of what the end of the list keeps between frames.
 mod latest;
+// The message that the reader sent stands at the top of the Thread, with the room that the answer grows into under it (the page of `scroller::page`).
+mod send_top;
 // What a real window does with the way back to the latest, one line each time its raw word flips (`pill-flips.jsonl`): for the blink over the field while an agent works.
 mod pill_flips;
 // The detector of a flash for scripts and tests (`flashes.jsonl`): every frame written down as a table of places, and one pure function that says what vanished, moved,

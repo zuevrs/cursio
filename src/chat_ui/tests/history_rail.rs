@@ -75,30 +75,6 @@ fn a_message_is_older_than_the_cut_when_it_is_before_the_first_item_that_was_bui
     assert!(!older_than_cut(0, 0), "nothing is left out of a Thread that was built whole");
 }
 
-#[test]
-fn thinning_keeps_the_first_the_last_and_the_active_one_and_never_more_than_asked() {
-    // Mended for build167: the stack holds 31 ticks (Cursor's), where it held 20 dashes, so 32 is the first that is thinned.
-    for n in [32, 40, 100, 500] {
-        for active in [0, 1, n / 3, n / 2, n - 2, n - 1] {
-            let keep = thinned(n, active, MOST);
-            assert!(keep.len() <= MOST, "{n} messages, at {active}: {} ticks", keep.len());
-            assert_eq!(keep.first(), Some(&0), "{n} {active}");
-            assert_eq!(keep.last(), Some(&(n - 1)), "{n} {active}");
-            assert!(keep.contains(&active), "{n} {active}: the tick that the person is at is always there");
-            assert!(keep.windows(2).all(|pair| pair[0] < pair[1]), "{n} {active}: in order, none twice");
-        }
-    }
-}
-
-#[test]
-fn a_stack_of_31_or_less_is_not_thinned() {
-    assert_eq!(MOST, 31, "Cursor's strip has 31 ticks");
-    assert_eq!(thinned(12, 4, MOST), (0..12).collect::<Vec<_>>());
-    assert_eq!(thinned(MOST, 7, MOST), (0..MOST).collect::<Vec<_>>());
-    assert_eq!(thinned(3, 1, MOST), vec![0, 1, 2]);
-    assert!(thinned(0, 0, MOST).is_empty());
-}
-
 // ---- where the person is ---------------------------------------------------------------------------------------------------------
 
 /// The rows of the turns 1 and 2 of `four_turns` (the items 3 to 8) as a list drawn them, each 60 points tall, the first beginning at `top`.
@@ -341,18 +317,18 @@ fn a_low_room_holds_fewer_ticks_but_never_fewer_than_three_or_more_than_31() {
 }
 
 #[test]
-fn a_stack_of_two_is_drawn_whole_at_any_height_and_a_longer_one_is_never_cut_to_fewer_than_it_can_keep() {
-    // A Thread of `LEAST` messages is never thinned: both ticks, whether the room holds a hundred or none.
+fn a_stack_of_two_is_drawn_whole_at_any_height_and_a_longer_one_is_never_cut_to_fewer_than_three_ticks() {
+    // A Thread of `LEAST` messages has a tick for each, whether the room holds a hundred or none.
     for height in [0.0, 30.0, 60.0, 200.0, 900.0] {
-        for active in 0..LEAST {
-            assert_eq!(thinned(LEAST, active, fit_most(height)), vec![0, 1], "{height} points, at {active}");
-        }
+        assert_eq!(window::size(LEAST, fit_most(height)), LEAST, "{height} points");
     }
-    // A longer one in a room that hardly holds one keeps the first, the last and the one that is read. `thinned` gives every tick back when it
-    // is asked for fewer than it can keep, so a `fit_most` that fell to `LEAST` would draw all ten ticks into a room that holds none.
-    let keep = thinned(10, 4, fit_most(0.0));
-    assert_eq!(keep.len(), 3, "{keep:?}");
-    assert!(keep.contains(&0) && keep.contains(&9) && keep.contains(&4), "{keep:?}");
+    // A longer one in a room that hardly holds one has the least window, three ticks, and the message that is read is one of them.
+    let size = window::size(10, fit_most(0.0));
+    assert_eq!(size, 3);
+    for read in 0..10 {
+        let start = window::follow(0, size, 10, read);
+        assert!((start..start + size).contains(&read), "message {read} of 10 is in the window that begins at {start}");
+    }
 }
 
 #[test]

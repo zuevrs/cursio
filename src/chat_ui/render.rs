@@ -439,6 +439,8 @@ impl ChatView {
             self.page = None;
             cx.emit(ChatEvent::PageDone);
         }
+        // The message that was sent has come, or the page that it stands on goes on or ends: before the list is read and built (`send_top`).
+        self.send_top_step(cx);
         // Back at the end of the conversation, there is nothing in it that was not seen.
         if self.unread > 0 && !self.list.read(cx).is_scrolled_up() {
             self.unread = 0;
@@ -676,7 +678,9 @@ impl ChatView {
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin)).pr(px(margin)))
             .with_list_padding(px(S4 + todos_room), px(END))
-            .with_log_room(room)
+            // The room of the page that a message that was sent stands on is the end of the list, and no Thread: the scrollbar leaves it out (`send_top`).
+            .with_page(self.rest.top.shared.clone())
+            .with_log_room(room + self.rest.top.shared.room())
             .with_reader_name(tr!("Thread messages"))
             .with_kind(move |row, cx| kinds.read_with(cx, |this, cx| this.row_kind(row, cx)).unwrap_or("other"))
             .with_slow_kind(move |row, cx| fine_kinds.read_with(cx, |this, cx| this.row_kind_fine(row, cx)).unwrap_or("other"))
@@ -1639,9 +1643,20 @@ impl ChatView {
                                     // A selection, in what the agent said or in his words, is finished where the pointer is let go.
                                     .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.look_at_selection(event.position, window, cx)))
                                     .child(cursor::top_of_list(&self.spans))
+                                    // How tall the box of the list is in this very pass, before any row is laid out: what the room of a page is worked out from (`send_top`).
+                                    .child(super::scroller::page::view_mark(&self.rest.top.shared))
                                     .child(rest::card_mark(&marks, &view))
                                     .child(rows)
                                     .child(cursor::end_of_list(&self.spans, &view))
+                                    .child(super::scroller::page::settle_mark(&self.rest.top.shared, {
+                                        let view = view.clone();
+                                        move |cx| {
+                                            let view = view.clone();
+                                            cx.defer(move |cx| {
+                                                view.update(cx, |_, cx| cx.notify()).ok();
+                                            });
+                                        }
+                                    }))
                                     .child(history_rail)
                                     // The message that is being answered sticks to the top, with the drawer of to-dos docked under it. What
                                     // they stand on is the pane's own ground from the top of the list to their foot, with the eight points of

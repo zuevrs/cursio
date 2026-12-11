@@ -1,8 +1,8 @@
 //! The end of the Thread's list: whether the way back to the latest is offered, and a message that was sent and has not come into the conversation yet.
 //!
-//! A message that is sent goes where every message goes. The list is put to the end and follows it, and nothing else moves: no room is made under the end, no message is
-//! scrolled to the top and no hold is put on the follow. Cursor's list does the same: after a message is added, `submitChat` ends in `triggerScrollToBottom`, and the room that
-//! its list keeps under the last row is one number that is worked out from the box of the field and the box of the list, never from the frame before.
+//! A message that is sent goes to the top of the list when it comes into the Thread, with the room for the answer under it (`send_top`), and the list is not moved before: the one move
+//! that the reader sees is that. Everything else about the end is here: a list that follows its end goes on following it, and the room that the page keeps under its last row is one number
+//! that is worked out from the box of the field and the box of the list in the very pass that lays the rows out, never from the frame before (Cursor's list works its room out the same way).
 //!
 //! The way back to the latest is asked of the numbers of the list and of nothing that was drawn (`pill`): the reader is above the end when the list does not follow it and
 //! its end is further below its box than `RETAKE` points, the measure by which the list itself gives the end back to a hand that comes down to it. Cursor does the same
