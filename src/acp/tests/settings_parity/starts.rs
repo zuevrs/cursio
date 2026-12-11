@@ -5,7 +5,6 @@
 
 use super::kit::*;
 use super::modes::modes_of_agent;
-use super::*;
 
 #[test]
 fn a_new_thread_asks_its_agent_for_nothing_and_shows_what_the_agent_said_it_begins_in() {
