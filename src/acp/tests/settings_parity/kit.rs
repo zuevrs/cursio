@@ -1,6 +1,9 @@
 //! What the parity tests share: a recording of an agent read for what it OFFERED when its session began, a Thread of that agent's own card that is told exactly that, and
 //! the words that say what the Thread made of it (the settings it learned, the controls of the footer, the slash list).
 
+// The tables that use these helpers follow in the next files of this folder; until each is in, a helper may stand unused.
+#![allow(dead_code)]
+
 use super::*;
 use crate::chat_offer;
 use crate::chat_options::{self, Footer};

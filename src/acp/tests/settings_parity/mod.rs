@@ -5,4 +5,3 @@
 use super::*;
 
 mod kit;
-mod probe;
