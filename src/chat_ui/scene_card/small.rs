@@ -12,7 +12,6 @@ use super::TILE;
 use crate::picture_cache::{self, Picture};
 use crate::widgets;
 use gpui_kit::{App, BorrowAppContext as _, EntityId, Global, ImageCacheError, ImageSource, RenderImage, Window};
-use image::imageops::{self, FilterType};
 use image::{Frame, RgbaImage};
 use std::collections::HashMap;
 use std::io::Read as _;
@@ -92,28 +91,7 @@ pub fn kept_size(have: (u32, u32), lay: Lay, room: (u32, u32)) -> (u32, u32) {
 /// The pixels of `picture` (colour first, alpha last) at `to`, shrunk by the mean of the texels that fall in each new one, each as much as it can be seen: a see-through texel is black in most files,
 /// and a mean that took its colour in would run a dark line along every edge of a layer that is cut out of its background. The picture itself where it is that size already.
 pub fn shrunk(picture: RgbaImage, to: (u32, u32)) -> RgbaImage {
-    if to.0 == 0 || to.1 == 0 || (picture.width(), picture.height()) == to {
-        return picture;
-    }
-    let mut weighted = picture;
-    for pixel in weighted.pixels_mut() {
-        let alpha = u32::from(pixel.0[3]);
-        for part in 0..3 {
-            pixel.0[part] = ((u32::from(pixel.0[part]) * alpha + 127) / 255) as u8;
-        }
-    }
-    let mut smaller = imageops::resize(&weighted, to.0, to.1, FilterType::Triangle);
-    for pixel in smaller.pixels_mut() {
-        let alpha = u32::from(pixel.0[3]);
-        if alpha == 0 {
-            pixel.0 = [0; 4];
-            continue;
-        }
-        for part in 0..3 {
-            pixel.0[part] = ((u32::from(pixel.0[part]) * 255 + alpha / 2) / alpha).min(255) as u8;
-        }
-    }
-    smaller
+    picture_cache::shrunk(picture, to)
 }
 
 /// The picture in the file as the card keeps it: read, checked for the size its head says (`plugin_proto::picture::MOST_PIXELS`, as the window checked it when it read the scene), shrunk to what

@@ -425,7 +425,15 @@ pub(super) fn block(node: &MarkdownNode, theme: Theme, door: &WeakEntity<ChatVie
         Held::File(url) => match prose_of(url) {
             Prose::File(path) => {
                 let pixels = file_pixels(&path);
-                Some((crate::picture_cache::source(path.clone()), pixels, ThreadPicture::file(path, node.as_text())))
+                // Held at the size of its box: a Thread of many pictures holds what they show, not what their files are.
+                let source = match pixels {
+                    Some(pixels) => {
+                        let (width, ratio) = prose_box(pixels);
+                        crate::picture_cache::source_fitted(path.clone(), (width, width / ratio))
+                    }
+                    None => crate::picture_cache::source(path.clone()),
+                };
+                Some((source, pixels, ThreadPicture::file(path, node.as_text())))
             }
             _ => None,
         },
@@ -661,7 +669,7 @@ fn tool_thumb_file(path: PathBuf, ix: usize, at: usize, theme: Theme, door: &Wea
                 press_door.update(cx, |this, cx| this.view_picture(pressed.clone(), cx)).ok();
             }
         })
-        .child(laid_over(crate::picture_cache::source(path), move || {
+        .child(laid_over(crate::picture_cache::source_fitted(path, (width, width / ratio)), move || {
             fell.set(true);
             tool_unavailable(gone.clone(), theme)
         }));

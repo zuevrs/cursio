@@ -94,6 +94,6 @@ fn a_second_scene_whose_layer_is_the_same_picture_under_another_name_is_drawn_fr
     assert_eq!(layers.len(), 3);
     assert_eq!(layers[0].id, layers[1].id, "the same pixels under another name: one copy, made once");
     assert_ne!(layers[0].id, layers[2].id, "other pixels: a copy of their own");
-    let decoded_first = cx.update(|cx| cx.global::<Pictures>().held.iter().find(|held| held.path == first).and_then(|held| held.item.get()).and_then(Result::ok).map(|image| image.id));
+    let decoded_first = cx.update(|cx| cx.global::<Pictures>().held.iter().find(|held| held.path == first).and_then(|held| held.decoded()).and_then(Result::ok).map(|image| image.id));
     assert_ne!(decoded_first, Some(layers[0].id), "and what is drawn is the mended copy, not the picture that was decoded");
 }

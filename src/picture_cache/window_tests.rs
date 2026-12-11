@@ -31,7 +31,7 @@ impl Pictures {
 
     /// Whether the picture of `path` is held and has been read.
     fn is_ready(&self, path: &Path) -> bool {
-        self.held.iter().any(|held| held.path == path && matches!(held.item.get(), Some(Ok(_))))
+        self.held.iter().any(|held| held.path == path && matches!(held.decoded(), Some(Ok(_))))
     }
 }
 

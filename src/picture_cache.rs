@@ -12,7 +12,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::term_images::{Drawn, ImageStore, StoredImage};
-use gpui_kit::{App, BorrowAppContext as _, Global, ImageCacheError, ImageCacheItem, ImageSource, RenderImage, Resource, Window};
+use gpui_kit::{App, BorrowAppContext as _, EntityId, Global, ImageCacheError, ImageCacheItem, ImageSource, RenderImage, Resource, Window};
+use image::imageops::{self, FilterType};
 use image::{Frame, RgbaImage};
 
 /// What the window does with a picture that a terminal's store holds: it draws the PNG into a texture of GPUI the first time the picture is painted, and the store keeps the texture
@@ -87,17 +88,69 @@ const _: () = assert!(SAFE < MOST);
 /// One picture that is held: where it is read from, what GPUI made of it, and when a frame last asked for it.
 struct Held {
     path: PathBuf,
-    item: ImageCacheItem,
+    /// The room, in device pixels, that the picture is drawn in when it is drawn smaller than its file (`source_fitted`); none for one that is drawn at the size of its file.
+    fit: Option<(u32, u32)>,
+    /// The load of the file. None once the copy at the size it is drawn at has taken its place (`Fitting::Small`): the decoded picture of the whole file is let go then.
+    item: Option<ImageCacheItem>,
+    /// How far the picture is on its way to being held at the size it is drawn at.
+    fitting: Fitting,
     drawn: Instant,
     /// The picture as the layers of a scene are drawn from it (`bled`), made when the first of them asks and kept beside the original, which stays what every other picture is drawn from. None
     /// until a layer asks; then the mended picture, or none when the picture had nothing to mend and the original is the one drawn.
     mended: Option<Option<Arc<RenderImage>>>,
 }
 
+/// Where a picture that is drawn in a box smaller than its file stands in being held at the size of the box.
+enum Fitting {
+    /// The picture is drawn at the size of its file (`fit` is none), or it has not been decoded yet.
+    Untouched,
+    /// The decoded picture is being shrunk in the background; the views that drew it are drawn again when that is done.
+    Shrinking(Vec<EntityId>),
+    /// The copy at the size it is drawn at, which is what is drawn and what is held from now on.
+    Small(Arc<RenderImage>),
+    /// Nothing to shrink (the picture is no larger than its box needs, has more than one frame, or could not be shrunk): it is drawn as it was decoded.
+    Whole,
+}
+
 impl Held {
+    /// The picture as it is held now: the copy at the size of its box when there is one, else what the load has made of the file.
+    fn decoded(&self) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+        match &self.fitting {
+            Fitting::Small(small) => Some(Ok(small.clone())),
+            _ => self.item.as_ref().and_then(ImageCacheItem::get),
+        }
+    }
+
+    /// The picture has been decoded (`image`) and is drawn in a room of `room` pixels: begins, once, to shrink it in the background where that takes a good part of its pixels away. The views that
+    /// draw it are told when it is done.
+    fn begin_shrinking(&mut self, image: &Arc<RenderImage>, room: (u32, u32), view: EntityId, cx: &mut App) {
+        match &mut self.fitting {
+            Fitting::Untouched => {
+                let Some(to) = shrunk_size(image, room) else {
+                    self.fitting = Fitting::Whole;
+                    return;
+                };
+                self.fitting = Fitting::Shrinking(vec![view]);
+                let (path, whole) = (self.path.clone(), image.clone());
+                let shrinking = cx.background_executor().spawn(async move { shrink(&whole, to) });
+                cx.spawn(async move |cx| {
+                    let small = shrinking.await;
+                    cx.update(|cx| arrived(cx, &path, room, small));
+                })
+                .detach();
+            }
+            Fitting::Shrinking(views) => {
+                if !views.contains(&view) {
+                    views.push(view);
+                }
+            }
+            Fitting::Small(_) | Fitting::Whole => {}
+        }
+    }
+
     /// The bytes that this picture holds, pixels and texture: the original's and the mended copy's.
     fn weight(&self) -> usize {
-        let original = self.item.get().and_then(Result::ok).map_or(0, |image| weight_of(&image));
+        let original = self.decoded().and_then(Result::ok).map_or(0, |image| weight_of(&image));
         original + self.mended.iter().flatten().map(|image| weight_of(image)).sum::<usize>()
     }
 }
@@ -155,19 +208,38 @@ fn weight_of(image: &RenderImage) -> usize {
 
 impl Pictures {
     /// The picture of `path` for the frame being drawn, or none while it is read: it is held, or begins to be. For `layer` (a layer of a plugin's scene) it is the picture with its edge mended (`bled`).
-    fn load(&mut self, path: &Path, resource: &Resource, layer: bool, window: &mut Window, cx: &mut App) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
+    fn load(
+        &mut self,
+        path: &Path,
+        resource: &Resource,
+        layer: bool,
+        fit: Option<(u32, u32)>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<Result<Arc<RenderImage>, ImageCacheError>> {
         let now = crate::widgets::now();
-        let mut held = match self.held.iter().position(|held| held.path == path) {
+        let mut held = match self.held.iter().position(|held| held.path == path && held.fit == fit) {
             Some(at) => self.held.remove(at),
-            None => Held { path: path.to_path_buf(), item: ImageCacheItem::new(resource, cx), drawn: now, mended: None },
+            None => Held { path: path.to_path_buf(), fit, item: Some(ImageCacheItem::new(resource, cx)), fitting: Fitting::Untouched, drawn: now, mended: None },
         };
         held.drawn = now;
-        let picture = match held.item.use_image(window) {
-            Some(Ok(image)) if layer => {
-                let mended = held.mended.get_or_insert_with(|| self.mended_of(&image));
-                Some(Ok(mended.clone().unwrap_or(image)))
+        let picture = if let Fitting::Small(small) = &held.fitting {
+            Some(Ok(small.clone()))
+        } else {
+            match held.item.as_ref().and_then(|item| item.use_image(window)) {
+                Some(Ok(image)) if layer => {
+                    let mended = held.mended.get_or_insert_with(|| self.mended_of(&image));
+                    Some(Ok(mended.clone().unwrap_or(image)))
+                }
+                Some(Ok(image)) => {
+                    // It is drawn as it was decoded this time; the copy at the size of its box takes its place when the background has made it.
+                    if let Some(room) = fit {
+                        held.begin_shrinking(&image, room, window.current_view(), cx);
+                    }
+                    Some(Ok(image))
+                }
+                other => other,
             }
-            other => other,
         };
         self.held.push(held);
         self.let_go(ROOM, window, cx);
@@ -206,7 +278,7 @@ impl Pictures {
         let facts: Vec<(usize, Duration)> = self.held.iter().map(|held| (held.weight(), now.saturating_duration_since(held.drawn))).collect();
         let gone = how_many_go(&facts, room);
         for held in self.held.drain(..gone) {
-            if let Some(Ok(image)) = held.item.get() {
+            if let Some(Ok(image)) = held.decoded() {
                 cx.drop_image(image, Some(&mut *window));
             }
             if let Some(Some(mended)) = held.mended {
@@ -224,8 +296,128 @@ pub fn source(path: impl Into<PathBuf>) -> ImageSource {
         if !cx.has_global::<Pictures>() {
             cx.set_global(Pictures::default());
         }
-        cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(&path, &resource, false, window, cx))
+        cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(&path, &resource, false, None, window, cx))
     }))
+}
+
+/// The picture in the file at `path` for an `img` that draws it in a box of `points` across and down, held at the size that box shows and not at the size of its file. GPUI decodes a file whole
+/// (a screenshot of 1,100 by 700 pixels is 3 MB of pixels and as much of texture, and a thumbnail of it shows a third of that), and the bound above counts what is held, so a Thread of four hundred
+/// pictures held six times what its thumbnails can show. The picture is drawn as it was decoded the first time; the background shrinks it to what the box needs on this screen (`fitted_size`),
+/// the views that drew it are drawn again, and the decoded picture of the file and its texture are let go. One that is no larger than its box needs, or has more than one frame, is held as it was decoded.
+/// A picture that is looked at whole (the viewer, a preview) takes `source`: the same file held at two sizes is two entries.
+pub fn source_fitted(path: impl Into<PathBuf>, points: (f32, f32)) -> ImageSource {
+    let path: PathBuf = path.into();
+    let resource = Resource::from(path.clone());
+    ImageSource::Custom(Arc::new(move |window: &mut Window, cx: &mut App| {
+        if !cx.has_global::<Pictures>() {
+            cx.set_global(Pictures::default());
+        }
+        let room = room_pixels(points, window.scale_factor() * crate::scale::factor());
+        cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(&path, &resource, false, Some(room), window, cx))
+    }))
+}
+
+/// The steps, in pixels, that the room of a box is rounded up to: the scale of a screen at 1.5 and at 2 are not two sizes to hold a picture at.
+const FIT_STEP: u32 = 16;
+
+/// The size in device pixels of a box that is `points` across and down on a screen that has `scale` pixels to a point, rounded up to `FIT_STEP`. A box that is not a size (not a number, nought or less)
+/// is one step, and one beyond what a picture can be is held to that.
+fn room_pixels(points: (f32, f32), scale: f32) -> (u32, u32) {
+    let up = |length: f32| -> u32 {
+        let pixels = length * scale;
+        if !pixels.is_finite() || pixels <= 0.0 {
+            return FIT_STEP;
+        }
+        (pixels.min(16_384.0).ceil() as u32).div_ceil(FIT_STEP) * FIT_STEP
+    };
+    (up(points.0), up(points.1))
+}
+
+/// The size that a picture of `have` pixels is held at when it is drawn in a room of `room` pixels: the size at which it covers the room (both sides at least as long as the room's, so that a picture
+/// that is fitted to the room or cut to it shows every pixel that the room has), and never a larger one, since a picture that is smaller than its room is drawn larger by the screen.
+pub(crate) fn fitted_size(have: (u32, u32), room: (u32, u32)) -> (u32, u32) {
+    let (have_w, have_h) = (have.0.max(1), have.1.max(1));
+    let (room_w, room_h) = (room.0.max(1), room.1.max(1));
+    let share = (f64::from(room_w) / f64::from(have_w)).max(f64::from(room_h) / f64::from(have_h));
+    if share >= 1.0 {
+        return (have_w, have_h);
+    }
+    (((f64::from(have_w) * share).ceil() as u32).clamp(1, have_w), ((f64::from(have_h) * share).ceil() as u32).clamp(1, have_h))
+}
+
+/// What a decoded picture is shrunk to for a room of `room` pixels: none where it is not worth the work (it has more than one frame, or the size it would be held at has more than three fifths of
+/// its pixels), so that a picture that is a little larger than its box is drawn from the whole of it.
+fn shrunk_size(image: &RenderImage, room: (u32, u32)) -> Option<(u32, u32)> {
+    if image.frame_count() != 1 {
+        return None;
+    }
+    let size = image.size(0);
+    let have = (u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?);
+    let to = fitted_size(have, room);
+    let (kept, whole) = (u64::from(to.0) * u64::from(to.1), u64::from(have.0) * u64::from(have.1));
+    (whole > 0 && kept * 5 <= whole * 3).then_some(to)
+}
+
+/// The decoded picture at `to`: its pixels shrunk by the mean of the texels that fall in each new one. Run in the background.
+fn shrink(image: &RenderImage, to: (u32, u32)) -> Option<RenderImage> {
+    let size = image.size(0);
+    let picture = RgbaImage::from_raw(u32::try_from(size.width.0).ok()?, u32::try_from(size.height.0).ok()?, image.as_bytes(0)?.to_vec())?;
+    // The pixels are blue, green, red and alpha: the order does not matter to a mean taken of each of them, only that the alpha is the last.
+    Some(RenderImage::new(vec![Frame::new(shrunk(picture, to))]))
+}
+
+/// The pixels of `picture` (colour first, alpha last) at `to`, shrunk by the mean of the texels that fall in each new one, each as much as it can be seen: a see-through texel is black in most files,
+/// and a mean that took its colour in would run a dark line along every edge of a picture that is cut out of its background. The picture itself where it is that size already.
+pub(crate) fn shrunk(picture: RgbaImage, to: (u32, u32)) -> RgbaImage {
+    if to.0 == 0 || to.1 == 0 || (picture.width(), picture.height()) == to {
+        return picture;
+    }
+    let mut weighted = picture;
+    for pixel in weighted.pixels_mut() {
+        let alpha = u32::from(pixel.0[3]);
+        for part in 0..3 {
+            pixel.0[part] = ((u32::from(pixel.0[part]) * alpha + 127) / 255) as u8;
+        }
+    }
+    let mut smaller = imageops::resize(&weighted, to.0, to.1, FilterType::Triangle);
+    for pixel in smaller.pixels_mut() {
+        let alpha = u32::from(pixel.0[3]);
+        if alpha == 0 {
+            pixel.0 = [0; 4];
+            continue;
+        }
+        for part in 0..3 {
+            pixel.0[part] = ((u32::from(pixel.0[part]) * 255 + alpha / 2) / alpha).min(255) as u8;
+        }
+    }
+    smaller
+}
+
+/// A picture that was being shrunk is done (`small`) or could not be: the copy is held in the place of the decoded picture of the file, which goes with its texture, and the views that drew it are
+/// drawn again. A picture that was let go meanwhile, or is held again as another entry, is none of its business.
+fn arrived(cx: &mut App, path: &Path, room: (u32, u32), small: Option<RenderImage>) {
+    if !cx.has_global::<Pictures>() {
+        return;
+    }
+    cx.update_global::<Pictures, _>(|pictures, cx| {
+        let Some(held) = pictures.held.iter_mut().find(|held| held.path == path && held.fit == Some(room)) else { return };
+        let Fitting::Shrinking(views) = &mut held.fitting else { return };
+        let views = std::mem::take(views);
+        match small {
+            Some(small) => {
+                held.fitting = Fitting::Small(Arc::new(small));
+                if let Some(Ok(whole)) = held.item.take().and_then(|item| item.get()) {
+                    cx.drop_image(whole, None);
+                }
+            }
+            None => held.fitting = Fitting::Whole,
+        }
+        // It is wanted as it arrives: it is counted as drawn now, so that the next picture that is drawn does not let it go before it has been drawn once.
+        held.drawn = crate::widgets::now();
+        for view in views {
+            cx.notify(view);
+        }
+    });
 }
 
 /// Whether the cache holds the picture of the file at `path` now: for the test that says which pictures a screen asked for.
@@ -257,7 +449,7 @@ fn picture_of(path: &Path, layer: bool, window: &mut Window, cx: &mut App) -> Pi
         cx.set_global(Pictures::default());
     }
     let resource = Resource::from(path.to_path_buf());
-    match cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(path, &resource, layer, window, cx)) {
+    match cx.update_global::<Pictures, _>(|pictures, cx| pictures.load(path, &resource, layer, None, window, cx)) {
         None => Picture::Reading,
         Some(Err(_)) => Picture::Unreadable,
         Some(Ok(image)) => Picture::Ready(image),
@@ -361,10 +553,16 @@ pub(crate) fn bled_bytes(pixels: &[u8], width: usize, height: usize) -> Option<V
 mod tests;
 
 #[cfg(test)]
+mod fit_tests;
+
+#[cfg(test)]
 mod bleed_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod window_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod fit_window_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod bleed_window_tests;
