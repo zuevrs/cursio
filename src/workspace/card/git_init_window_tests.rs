@@ -135,3 +135,52 @@ fn a_question_that_nobody_answers_goes_away_by_itself_and_the_press_after_it_ask
     assert!(!root.join(".git").exists());
     assert!(said(cx, &view).contains("changes init: asked\n"), "{}", said(cx, &view));
 }
+
+/// A `.git` that leads to a repository that is gone is a repository that is damaged, and no button offers to start another one over it: what the panel says is one sentence, with what git said under it
+/// and the way to ask again.
+#[gpui_kit::test]
+fn a_repository_that_git_cannot_use_is_told_as_damaged_and_no_new_one_is_offered(cx: &mut TestAppContext) {
+    if crate::disk::git().is_none() {
+        return;
+    }
+    let folder = Scratch::new("git-damaged");
+    let root = folder.create().to_path_buf();
+    std::fs::write(root.join(".git"), format!("gitdir: {}\n", root.join("gone/.git/worktrees/task").display())).unwrap();
+    let (_guard, handle, view) = changes_of(cx, &root);
+    for _ in 0..4 {
+        settle(cx, handle);
+    }
+    let seen = spots(cx, handle, "");
+    assert!(seen.contains_key("state-changes-damaged"), "the panel says that the repository is damaged: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(!seen.contains_key("changes-git-init") && !seen.contains_key("state-changes-empty"), "no new repository is offered and no empty list is drawn: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(seen.contains_key("changes-try-again"), "the way to ask git again is there");
+    let told = said(cx, &view);
+    assert!(told.contains("ship: not read: this folder's git repository is damaged: "), "a script is told the same: {told}");
+    assert!(!told.contains("changes state:"), "and not that nothing has changed: {told}");
+}
+
+/// A list that git could not give is not git's word that nothing has changed: the panel reads again, and says `No changes` only where git has said so.
+#[gpui_kit::test]
+fn what_git_could_not_say_of_the_changes_is_not_told_as_no_changes(cx: &mut TestAppContext) {
+    let folder = Scratch::new("git-changes-unknown");
+    let root = folder.create().to_path_buf();
+    let (_guard, handle, view) = changes_of(cx, &root);
+    // Git was asked what has changed and could not be started: nothing was read, and the list is empty because nothing is known.
+    view.update(cx, |ws, cx| {
+        ws.files.card.ship.trouble = None;
+        ws.files.card.ship.read = None;
+        ws.files.tree.as_mut().expect("the folder is shown").fail_changes();
+        cx.notify();
+    });
+    let seen = spots(cx, handle, "state-changes");
+    assert!(!seen.contains_key("state-changes-empty"), "an empty list that git did not give is not `No changes`: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(seen.contains_key("state-changes-reading"), "the panel says that it is reading: {:?}", seen.keys().collect::<Vec<_>>());
+    // Git says, once it can, that nothing has changed: that is told.
+    view.update(cx, |ws, cx| {
+        let news = ws.files.tree.as_mut().expect("the folder is shown").set_changes(Vec::new());
+        assert!(!news, "an empty list again is no news");
+        cx.notify();
+    });
+    let seen = spots(cx, handle, "state-changes");
+    assert!(seen.contains_key("state-changes-empty"), "git's own empty list is `No changes`: {:?}", seen.keys().collect::<Vec<_>>());
+}

@@ -1262,10 +1262,14 @@ impl Workspace {
             self.files.changes_again = true;
             return;
         }
-        let news = match said {
-            Ok(list) => tree.set_changes(list),
-            Err(_) => false,
+        // A failure to say is no word of git that nothing has changed: what was known stays, and the Changes panel is told that it is not known (`card_changes`).
+        let (news, not_known) = match said {
+            Ok(list) => (tree.set_changes(list), false),
+            Err(_) => (false, tree.fail_changes()),
         };
+        if not_known {
+            cx.notify();
+        }
         // Only the changed ones were listed, and none are left: the tree is what there is to see.
         if !tree.has_changes() {
             self.files.changed_only = false;

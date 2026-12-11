@@ -67,6 +67,9 @@ pub struct Tree {
     far: bool,
     /// What git says has changed in the project, as it was last asked.
     changes: Changes,
+    /// The last time git was asked what has changed it could not say (it could not be started, or the other computer did not answer): `changes` is then what was known before, and an
+    /// empty list of it is not git's word that nothing has changed.
+    changes_failed: bool,
     /// What the ignore files leave out is listed too (the key `show_ignored_files`), in what is read here from now on.
     show_ignored: bool,
     /// Bumped whenever the open folders, their listings, the branch, or git changes are updated.
@@ -111,6 +114,7 @@ impl Tree {
             root,
             far: false,
             changes: Changes::default(),
+            changes_failed: false,
             show_ignored,
             version: 1,
             opened: Vec::new(),
@@ -136,7 +140,7 @@ impl Tree {
     pub fn far(root: PathBuf) -> Tree {
         let mut open = BTreeSet::new();
         open.insert(root.clone());
-        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default(), show_ignored: false, version: 1, opened: Vec::new() }
+        Tree { root, branch: None, open, listings: HashMap::new(), far: true, changes: Changes::default(), changes_failed: false, show_ignored: false, version: 1, opened: Vec::new() }
     }
 
     /// Monotonic revision counter bumped whenever the tree's open folders, listings, branch, or changes are modified.
@@ -464,6 +468,7 @@ impl Tree {
 
     /// What git said has changed in the project. Whether that is news.
     pub fn set_changes(&mut self, list: Vec<Change>) -> bool {
+        self.changes_failed = false;
         let now = Changes::new(list);
         if now == self.changes {
             return false;
@@ -471,6 +476,16 @@ impl Tree {
         self.changes = now;
         self.bump();
         true
+    }
+
+    /// Git could not say what has changed (`changes_failed`): what is kept is what was known. Whether that is news.
+    pub fn fail_changes(&mut self) -> bool {
+        !std::mem::replace(&mut self.changes_failed, true)
+    }
+
+    /// Whether the last asking of git what has changed ended in a failure to say: the list of changes may be empty and is no sign that nothing has changed.
+    pub fn changes_failed(&self) -> bool {
+        self.changes_failed
     }
 
     /// The files that have changed, as git said, in the order of the paths.

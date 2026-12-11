@@ -2799,7 +2799,8 @@ impl Workspace {
                         if counts.is_some() { " (counted)" } else { "" },
                         told.join(", ")
                     ));
-                    if tree.changed() == 0 {
+                    // A repository that is damaged is told by the line of the ship (`ship_describe`), and not as one with no changes.
+                    if tree.changed() == 0 && !matches!(self.files.card.ship.trouble, Some(crate::gitops::Error::Damaged { .. })) {
                         let in_repository = self.in_repository(tree);
                         out.push_str(&format!("changes state: {}\n", nothing_changed(in_repository)));
                         // A folder that is offered the button says the line that the panel says, and what the button is doing (`ready`, `asked`, `working`, `failed`).

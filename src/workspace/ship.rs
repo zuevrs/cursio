@@ -2549,7 +2549,7 @@ impl Workspace {
 
     /// Whether the Changes panel says in one sentence that the folder has no repository, or that there is no git, and so draws no foot (`card_changes`): the list of branches is drawn in the foot.
     pub(super) fn ship_foot_is_missing(&self) -> bool {
-        matches!(self.files.card.ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit))
+        matches!(self.files.card.ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit | gitops::Error::Damaged { .. }))
     }
 
     /// Option-Command-. (`OpenBranchPicker`) and the palette's row: the Changes panel is shown and the list of branches opens in it, with the keyboard in the field that finds one,
@@ -2742,6 +2742,11 @@ impl Workspace {
     /// What the scripted runs read: what the Changes view says and offers, in words.
     pub(super) fn ship_describe(&self, out: &mut String, cx: &gpui_kit::App) {
         let ship = &self.files.card.ship;
+        // A damaged repository or index is the whole of what the panel says, whatever was read before it was found out.
+        if let Some(error @ gitops::Error::Damaged { .. }) = &ship.trouble {
+            out.push_str(&format!("ship: not read: {error}\n"));
+            return;
+        }
         let Some(read) = &ship.read else {
             match &ship.trouble {
                 Some(error) => out.push_str(&format!("ship: not read: {error}\n")),

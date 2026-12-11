@@ -880,7 +880,7 @@ pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
 /// that did not answer).
 fn read_within(command: &mut std::process::Command, patience: Duration) -> Result<Vec<u8>, String> {
     command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut child = command.spawn().map_err(|problem| crate::io_words::why(&problem))?;
+    let mut child = command.spawn().map_err(|problem| crate::io_words::why_not_started(&problem))?;
     let mut out = child.stdout.take().ok_or("no output")?;
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();

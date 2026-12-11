@@ -9168,6 +9168,12 @@ nothing is staged, so there is nothing to commit	в индексе ничего 
 files are in conflict: settle them first	файлы в конфликте: сначала разрешите конфликты
 another git is at work in this project: try again in a moment	в этом проекте сейчас работает другой git: попробуйте чуть позже
 git cannot write in this project: {why}	git не может записывать в этом проекте: {why}
+git could not be started: {why}	git не удалось запустить: {why}
+this folder's git repository is damaged: {said}	git-репозиторий этой папки повреждён: {said}
+the index of this git repository is damaged: {said}	индекс git-репозитория этой папки повреждён: {said}
+an entry of it has no name	у одной из его записей нет имени
+This folder's git repository is damaged	Git-репозиторий этой папки повреждён
+The index of this git repository is damaged	Индекс git-репозитория повреждён
 {} cannot be read, so it was left out; everything else is staged	«{}» не удалось прочитать, поэтому он пропущен, всё остальное добавлено
 {count} files cannot be read, so they were left out; everything else is staged	Файлов, которые не удалось прочитать: {count}. Они пропущены, всё остальное добавлено
 The folder did not open: {why}	Папка не открылась: {why}

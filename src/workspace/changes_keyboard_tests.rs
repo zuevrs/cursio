@@ -155,6 +155,8 @@ fn the_changes_list_holds_the_handle_only_where_git_has_been_read(cx: &mut TestA
     assert!(!drawn(true, Some(gitops::Error::NotARepo), false), "not a repository: one sentence says so");
     assert!(!drawn(true, Some(gitops::Error::NotARepo), true), "not a repository, whatever was read before: `card_changes` returns the sentence first");
     assert!(!drawn(true, Some(gitops::Error::NoGit), false), "no git on the computer: one sentence says so");
+    let damaged = || Some(gitops::Error::Damaged { part: gitops::Damage::Index, said: "an entry of it has no name".to_string() });
+    assert!(!drawn(true, damaged(), true), "a damaged index, whatever was read before: `card_changes` returns the sentence first and keeps no list beside it");
     assert!(!drawn(true, failed(), false), "git failed and nothing was read: the sentence with the button to try again");
     assert!(drawn(true, failed(), true), "git failed after an earlier read: the list of that read is still drawn");
     assert!(!drawn(true, None, false), "git is still being asked: the panel says it reads, and the body of the card holds the handle until the list comes");

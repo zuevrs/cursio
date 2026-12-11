@@ -278,22 +278,37 @@ impl Workspace {
                 let (title, line) = no_git_words(self.machine.as_deref());
                 return StateBlock::failed(Room::Panel, title, Why::plain(line), again(cx), &theme).named("state-changes-nogit").into_any_element();
             }
+            // A repository that git cannot use is not a folder with no repository (no button starts one over it), and the files that a broken index lists are no list of what changed:
+            // the panel says one sentence and stops, with what git said under it, and keeps no list of an older reading beside it.
+            Some(gitops::Error::Damaged { part, said }) => {
+                let title = match part {
+                    gitops::Damage::Repository => tr!("This folder's git repository is damaged"),
+                    gitops::Damage::Index => tr!("The index of this git repository is damaged"),
+                };
+                let why = Why::said(said, SharedString::from(self.config.font.family.clone()));
+                return StateBlock::failed(Room::Panel, title, why, again(cx), &theme).named("state-changes-damaged").into_any_element();
+            }
             _ => {}
         }
         let low = one_column(height);
         let end = (low && ship.read.is_some()).then(|| self.ship_foot(window, cx, true));
         let list = match &ship.read {
             Some(_) => self.ship_list(width, end, window, cx),
-            None if tree.changes().is_empty() && ship.trouble.is_none() => self.changes_nothing(tree, theme, cx),
+            // What git said was nothing, or git has not been asked yet: not what git could not say (`changes_failed`), which is told as not known.
+            None if tree.changes().is_empty() && ship.trouble.is_none() && !tree.changes_failed() => self.changes_nothing(tree, theme, cx),
             // What git said is the line under the sentence, in the font of the terminal.
             None => match &ship.trouble {
                 Some(error) => {
-                    let why = Why::said(&error.to_string(), SharedString::from(self.config.font.family.clone()));
+                    // That git could not be started is not something that it said: the sentence is plain.
+                    let why = match error {
+                        gitops::Error::NotStarted { .. } => Why::plain(error.to_string()),
+                        _ => Why::said(&error.to_string(), SharedString::from(self.config.font.family.clone())),
+                    };
                     StateBlock::failed(Room::Panel, tr!("The changes did not load"), why, again(cx), &theme)
                         .named("state-changes-failed")
                         .into_any_element()
                 }
-                None => state_block(Phase::Loading, Room::Panel, tr!("Reading what has changed\u{2026}"), &theme).into_any_element(),
+                None => state_block(Phase::Loading, Room::Panel, tr!("Reading what has changed\u{2026}"), &theme).named("state-changes-reading").into_any_element(),
             },
         };
         // The box that narrows a long list is made after the list, which says what it drew; it stands over it and not in it, where the list's own keys do not take its letters.
@@ -2043,7 +2058,7 @@ impl Workspace {
     /// no element holds. Keep it as `card_changes` is: the two must say the same thing, or two elements hold one handle, or none does.
     pub(in crate::workspace) fn changes_list_is_drawn(&self) -> bool {
         let ship = &self.files.card.ship;
-        self.files.tree.is_some() && !matches!(ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit)) && ship.read.is_some()
+        self.files.tree.is_some() && !matches!(ship.trouble, Some(gitops::Error::NotARepo | gitops::Error::NoGit | gitops::Error::Damaged { .. })) && ship.read.is_some()
     }
 
     /// Opens the Changes panel if closed and puts keyboard focus on its changes list, selecting the peeked change or the current pick.

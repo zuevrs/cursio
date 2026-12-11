@@ -359,6 +359,7 @@ thread_local! {
 #[cfg(unix)]
 pub(crate) fn refuse_programs(on: bool) {
     REFUSED.set(on.then_some(0));
+    REFUSED_AS.set(None);
 }
 
 /// How many starts this thread has refused since `refuse_programs(true)`.
@@ -366,6 +367,21 @@ pub(crate) fn refuse_programs(on: bool) {
 #[cfg(unix)]
 pub(crate) fn programs_refused() -> usize {
     REFUSED.get().unwrap_or(0)
+}
+
+#[cfg(all(test, feature = "offscreen"))]
+thread_local! {
+    /// The number of the system's failure that a refused start is told with, where a test asked for one (`refuse_programs_as`): None is the one of a program that is not installed.
+    static REFUSED_AS: std::cell::Cell<Option<i32>> = const { std::cell::Cell::new(None) };
+}
+
+/// `refuse_programs(true)` where the start fails as the system fails it when it has no room for one more program (`libc::EAGAIN`: the limit of programs that a person may run is spent) or
+/// the like, and not as for a program that is not there. `refuse_programs(false)` ends both.
+#[cfg(all(test, feature = "offscreen"))]
+#[cfg(unix)]
+pub(crate) fn refuse_programs_as(code: i32) {
+    REFUSED.set(Some(0));
+    REFUSED_AS.set(Some(code));
 }
 
 /// Whether a start on this thread is refused now; a refused one is counted.
@@ -384,7 +400,7 @@ pub(crate) fn refused_here() -> bool {
 pub(crate) fn spawn_until(command: &mut Command, deadline: Instant) -> std::io::Result<std::process::Child> {
     #[cfg(all(test, feature = "offscreen"))]
     if refused_here() {
-        return Err(std::io::ErrorKind::NotFound.into());
+        return Err(REFUSED_AS.get().map_or_else(|| std::io::ErrorKind::NotFound.into(), std::io::Error::from_raw_os_error));
     }
     loop {
         match command.spawn() {

@@ -127,6 +127,8 @@ mod halfway_tests;
 mod head_file_tests;
 #[cfg(test)]
 mod unhappy_repos2_tests;
+#[cfg(test)]
+mod damaged_tests;
 pub use cli::command;
 pub use commit::{commit_changes, commit_patch};
 /// The files of a commit as the window draws its page (`cursio git diff --commit` says them through the command line, which names no type of them).
@@ -370,6 +372,23 @@ pub enum Error {
     /// The lock file of the index is there, nothing says that another git is at work, and it is old: a git that was ended by a crash or a power cut left it, and
     /// "try again in a moment" would be said for ever. `path` is the file; it is not deleted from here, for a git that waits in an editor holds the same lock.
     LeftBehind { path: String },
+    /// Git could not be started at all: the system had no room for one more program (the limit of programs that a person may run is spent, or the memory is) or would not run it.
+    /// `why` is the cause in the words of `io_words::why_not_started`, for a sentence that goes after a colon. It is told as this, and never as a folder with nothing changed in it or
+    /// as something that git said.
+    NotStarted { why: String },
+    /// The folder holds a repository that git cannot use, or the index of its repository is broken: what is shown of the folder cannot be trusted, and no new repository is offered over
+    /// it. `said` is the line that says what is the matter (git's own, or what was found in the index).
+    Damaged { part: Damage, said: String },
+}
+
+/// What of a repository is damaged (`Error::Damaged`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Damage {
+    /// The repository as a whole: a `.git` that leads to a repository that is gone, a `HEAD` that is no reference, the folder of objects taken away. Git says that the folder is no repository.
+    Repository,
+    /// The index, the list of what is staged: a file cut short, a file of another kind put in its place.
+    Index,
 }
 
 impl Error {
@@ -485,6 +504,9 @@ impl std::fmt::Display for Error {
                 _ => f.write_str(&tr_f!("{count} files cannot be read, so they were left out; everything else is staged", count = paths.len())),
             },
             Error::LeftBehind { path } => f.write_str(&tr_f!("git is stopped by a lock file that was left behind: delete {path} if no other git is running", path = one_line(path))),
+            Error::NotStarted { why } => f.write_str(&tr_f!("git could not be started: {why}", why = why)),
+            Error::Damaged { part: Damage::Repository, said } => f.write_str(&tr_f!("this folder's git repository is damaged: {said}", said = one_line(said))),
+            Error::Damaged { part: Damage::Index, said } => f.write_str(&tr_f!("the index of this git repository is damaged: {said}", said = one_line(said))),
         }
     }
 }
@@ -538,6 +560,12 @@ fn says_itself(said: &str, words: &[&str]) -> bool {
     })
 }
 
+/// What git says (`LC_ALL=C`) when it opens an index that is broken, as `read-cache.c` words it: `index file smaller than expected`, `index file corrupt` (with `bad signature` or
+/// `bad index version` before it), `bad index file sha1 signature`, `unknown index entry format`, `malformed name field in the index`. A file that cannot be mapped is not here: that is
+/// a disk or a memory that failed as often as a file that is wrong.
+const INDEX_DAMAGE: &[&str] =
+    &["index file smaller than expected", "index file corrupt", "bad index file sha1 signature", "bad index version", "unknown index entry format", "malformed name field in the index"];
+
 /// What a failing git said, as the kind of failure it is when it is one that is known (the words are git's with
 /// `LC_ALL=C`, which every call sets).
 fn known(said: &str, code: Option<i32>) -> Option<Error> {
@@ -546,6 +574,9 @@ fn known(said: &str, code: Option<i32>) -> Option<Error> {
     let output = || said.to_string();
     Some(if has(&["not a git repository"]) {
         Error::NotARepo
+    } else if says_itself(said, INDEX_DAMAGE) {
+        // The words of git for an index that it cannot read: the file is cut short, its checksum is not its own, it is of a kind that this git does not know.
+        Error::Damaged { part: Damage::Index, said: gist(said) }
     } else if has(&[
         "author identity unknown",
         "unable to auto-detect email address",
@@ -1084,6 +1115,8 @@ pub(crate) fn trouble(trouble: Trouble, patience: Duration, missing: Error) -> E
     match trouble {
         Trouble::Missing => missing,
         Trouble::Timeout => Error::Timeout { secs: patience.as_secs() },
+        // A git that could not be started has said nothing: the system had no room for it, or would not run it.
+        Trouble::Io(why) if matches!(missing, Error::NoGit) => Error::NotStarted { why },
         Trouble::Io(error) => Error::Failed { code: None, output: error },
     }
 }
@@ -1431,10 +1464,34 @@ pub fn parse_status(said: &[u8]) -> Status {
 /// What has changed in a project, in the index and in the folder, and which branch it is on.
 pub fn status(root: &Path) -> Result<Status, Error> {
     let started = Instant::now();
-    let ran = git_ok(root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"], QUICK, true, None)?;
+    let ran = git(root, &["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"], QUICK, true, None)?;
+    if !ran.ok() {
+        return Err(refused(root, &ran));
+    }
     // How long it took is kept in memory for the one line of Settings that says git is slow (`git_pace`).
     crate::git_pace::seen(root, started.elapsed());
-    Ok(status_of(&ran.stdout, ran.cut))
+    let status = status_of(&ran.stdout, ran.cut);
+    match unnamed(&status) {
+        Some(damage) => Err(damage),
+        None => Ok(status),
+    }
+}
+
+/// The damage of an index that git read without a word: a file that is cut short, or is another file, is read into entries that have no names, and a list of files with empty names is no
+/// list of what changed.
+fn unnamed(status: &Status) -> Option<Error> {
+    status.files.iter().any(|file| file.path.is_empty()).then(|| Error::Damaged { part: Damage::Index, said: tr!("an entry of it has no name").to_string() })
+}
+
+/// The error of a call that git refused in `root`. What git said is the kind of failure it is, except that `not a git repository` is the answer for two folders that are not alike: one that
+/// has no repository, and one that holds the marker of a repository that git cannot use (a `.git` that leads to a repository that is gone, a `HEAD` that is no reference, the objects taken
+/// away). The second is told as damaged, with the line git said, and no new repository is offered over it.
+fn refused(root: &Path, ran: &Ran) -> Error {
+    let error = failure(ran);
+    if error == Error::NotARepo && !matches!(disk::git_project_of(root, crate::procinfo::home().as_deref()), disk::GitLookup::None) {
+        return Error::Damaged { part: Damage::Repository, said: gist(&ran.said()) };
+    }
+    error
 }
 
 /// What `parse_status` makes of the output of git's status, which is `cut` when it was more than is kept. The entry that the cut
