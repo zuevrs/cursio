@@ -6850,14 +6850,19 @@ const DISK_TIDY_EVERY: Duration = Duration::from_secs(6 * 3600);
 /// Keeps the scrollback of each pane on disk while its program is quiet (see `scrollsave`), when the setting
 /// `scrollback_saved` is not 0; when it is, what was kept is taken away. The same thread keeps the tapes of the panes
 /// that an agent is in (`pane_tape`), by the setting `terminal.pane_tape`. Only for the standalone server: one inside a
-/// window is private to it, nothing of it outlives the window, and nothing of it is written.
-fn start_saving(server: &Arc<Server>) {
+/// window is private to it, nothing of it outlives the window, and nothing of it is written. The same thread looks whether the server has anything left to keep and ends it when it has not (`end_when_idle`).
+/// It has no clock: it sleeps until the watch of the panes hands it a round (`pace::Rounds`), so the standing server's one timer is the watch's and nothing here wakes the process on its own. What it
+/// returns is the end of the line that the rounds come by; none for a server that has no such thread.
+fn start_saving(server: &Arc<Server>) -> Option<SyncSender<()>> {
     if !server.standalone {
-        return;
+        return None;
     }
     let server = server.clone();
+    let (rounds, inbox) = mpsc::sync_channel::<()>(1);
+    // The file this server was started from, asked for once: where it was is where it is looked for again (a program that is taken away is no longer at the place the system gave it).
+    let program = std::env::current_exe().ok();
     std::thread::Builder::new()
-        .name("scrollback saves".into())
+        .name("housekeeping".into())
         .spawn(move || {
             let mut lines = scrollsave::DEFAULT_LINES;
             let mut taping = true;
@@ -6868,8 +6873,8 @@ fn start_saving(server: &Arc<Server>) {
             let mut looked = Instant::now();
             let mut log_looked = Instant::now();
             let mut disk_tidied = Instant::now();
-            loop {
-                std::thread::sleep(Duration::from_secs(1));
+            let mut empty_since: Option<Instant> = None;
+            while inbox.recv().is_ok() {
                 // A server that runs for weeks tidies again and again what grows behind it: the one tidy of its start was all it made, while a snapshot that comes to nothing leaves
                 // its objects at any time, and the programs that an agent runs add to the compile cache. It has a thread of its own for it, for a store of a few hundred megabytes takes
                 // seconds to take away, and the scrollback is saved on this one every second.
@@ -6909,9 +6914,11 @@ fn start_saving(server: &Arc<Server>) {
                 let _ = server.notes_flush();
                 // The runs that agents work: their helpers are found, a run whose agent is gone is interrupted, the windows are told, the file is written.
                 server.workflow_tick();
+                end_when_idle(&server, program.as_deref(), &mut empty_since);
             }
         })
-        .ok();
+        .ok()
+        .map(|_| rounds)
 }
 
 #[cfg(test)]
@@ -6963,7 +6970,14 @@ struct PortsLook {
 /// windows when it changes. The look at the program in front is made at every tick while a pane is not quiet, and at one tick in thirty while every pane is
 /// (`server_pace`): a program that starts in a quiet pane is seen up to twenty-one seconds later.
 fn watch_panes(watching: std::sync::Weak<Server>) {
+    watch_panes_handing(watching, None);
+}
+
+/// `watch_panes`, which also hands the housekeeping thread of the standing server a round (`start_saving`) each time one is due: the sleep of this loop is the one timer that the standing server keeps
+/// for its housekeeping, and the thread that does the rounds is awake only while it does one.
+fn watch_panes_handing(watching: std::sync::Weak<Server>, rounds: Option<SyncSender<()>>) {
     let mut pause = 200;
+    let mut handing = pace::Rounds::new();
     // What was last found of the foreground of each pane, so that a program is not asked its name again and again.
     let mut looked: HashMap<u32, procinfo::Looked> = HashMap::new();
     let mut ports_looks: HashMap<u32, PortsLook> = HashMap::new();
@@ -6978,6 +6992,12 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
         let Some(server) = watching.upgrade() else {
             return;
         };
+        // A round of housekeeping is handed over at most once a second; a thread that is still at its last round misses this one, which nobody waits for.
+        if handing.due(Instant::now()) {
+            if let Some(rounds) = &rounds {
+                let _ = rounds.try_send(());
+            }
+        }
         // The panes of closed tabs that were kept alive: one whose seconds are over, or whose program has ended, is ended as a close ends it (`server_keep`).
         server.end_kept(Instant::now());
         let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
@@ -7169,10 +7189,15 @@ fn serve_inside(server: Arc<Server>) -> UnixStream {
 }
 
 fn start_watching(server: &Arc<Server>) {
+    start_watching_handing(server, None);
+}
+
+/// The watch of the panes that also hands rounds to the housekeeping thread of the standing server (`start_saving`).
+fn start_watching_handing(server: &Arc<Server>, rounds: Option<SyncSender<()>>) {
     let server = Arc::downgrade(server);
     std::thread::Builder::new()
         .name("process watch".into())
-        .spawn(move || watch_panes(server))
+        .spawn(move || watch_panes_handing(server, rounds))
         .ok();
 }
 
@@ -7315,39 +7340,13 @@ pub fn run_daemon() -> std::io::Result<()> {
     server.workflows_in(&dir);
     let _ = server.plugin_host();
     install_shutdown_signals(&server);
-    start_watching(&server);
-    start_saving(&server);
+    // The watch of the panes is the one timer of the housekeeping: it hands the thread of `start_saving` a round once a second, and that thread keeps no clock of its own.
+    let rounds = start_saving(&server);
+    start_watching_handing(&server, rounds);
     // The schedules of the config are kept by this server: it is the one that runs when no window is open.
     crate::scheduler::standing();
 
-    // Ends itself once nothing is left to keep: no panes, no window and no schedule that is on; or no pane while the program file of this server is gone.
-    {
-        let server = server.clone();
-        // The file this server was started from, asked for once: where it was is where it is looked for again (a program that is taken away is no longer at the place the system gave it).
-        let program = std::env::current_exe().ok();
-        std::thread::Builder::new()
-            .name("idle".into())
-            .spawn(move || {
-                let mut idle = 0;
-                loop {
-                    std::thread::sleep(Duration::from_secs(1));
-                    // The panes are copied first: a pane's lock is waited for, and the list is not held meanwhile.
-                    let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
-                    let live = panes.iter().any(|pane| lock(&pane.inner).exited.is_none());
-                    let empty = nothing_to_keep(live, !lock(&server.clients).is_empty(), crate::scheduler::keeps_server(), program_is_gone(program.as_deref()));
-                    idle = if empty { idle + 1 } else { 0 };
-                    if idle >= 5 {
-                        let _ = server.flush_all_atomic(&config::data_dir());
-                        pane_tape::sweep(&config::data_dir());
-                        let _ = std::fs::remove_file(config::socket_path());
-                        #[cfg(windows)]
-                        let _ = std::fs::remove_file(config::data_dir().join(PID_FILE));
-                        std::process::exit(0);
-                    }
-                }
-            })
-            .ok();
-    }
+    // Ends itself once nothing is left to keep: the housekeeping thread looks at each round of it (`end_when_idle`).
 
     let ended = serve_connections(
         listener.incoming(),
@@ -7378,6 +7377,36 @@ pub fn run_daemon() -> std::io::Result<()> {
 /// runs schedules of a program that is not there.
 fn nothing_to_keep(pane_runs: bool, window_connected: bool, schedule_on: bool, program_gone: bool) -> bool {
     !pane_runs && (program_gone || (!window_connected && !schedule_on))
+}
+
+/// How long the server has had nothing to keep before it ends itself. It is longer than the look of the schedules' thread while no schedule is on (`scheduler::IDLE_TICK`), so that a schedule that was just
+/// switched on is heard of before the server is gone.
+const IDLE_BEFORE_EXIT: Duration = Duration::from_secs(4);
+
+/// How long the server has had nothing to keep, as of this look: none while the look finds something, and else the time since the first of the looks that found nothing in a row (`since`).
+fn empty_for(since: &mut Option<Instant>, empty: bool, now: Instant) -> Duration {
+    if !empty {
+        *since = None;
+        return Duration::ZERO;
+    }
+    now.saturating_duration_since(*since.get_or_insert(now))
+}
+
+/// The look that ends the standing server once nothing has been left to keep for `IDLE_BEFORE_EXIT`: no panes, no window and no schedule that is on; or no pane while the program file of this server is gone.
+/// It is made at each round of the housekeeping, about once a second, and the wait is counted in time, not in looks.
+fn end_when_idle(server: &Server, program: Option<&std::path::Path>, empty_since: &mut Option<Instant>) {
+    // The panes are copied first: a pane's lock is waited for, and the list is not held meanwhile.
+    let panes: Vec<Arc<Pane>> = lock(&server.panes).values().cloned().collect();
+    let live = panes.iter().any(|pane| lock(&pane.inner).exited.is_none());
+    let empty = nothing_to_keep(live, !lock(&server.clients).is_empty(), crate::scheduler::keeps_server(), program_is_gone(program));
+    if empty_for(empty_since, empty, Instant::now()) >= IDLE_BEFORE_EXIT {
+        let _ = server.flush_all_atomic(&config::data_dir());
+        pane_tape::sweep(&config::data_dir());
+        let _ = std::fs::remove_file(config::socket_path());
+        #[cfg(windows)]
+        let _ = std::fs::remove_file(config::data_dir().join(PID_FILE));
+        std::process::exit(0);
+    }
 }
 
 /// Whether the file that this server was started from is not there any more. A file that cannot be asked about (the answer is an error, not "no such file") and a path that is not known are
@@ -7693,6 +7722,11 @@ mod quiet_tests;
 #[cfg(test)]
 #[path = "server_pace_tests.rs"]
 mod pace_tests;
+
+/// The housekeeping of the standing server has no timer of its own: the watch of the panes hands it a round, so the process at rest is woken by the watch and by the look of the schedules' thread only.
+#[cfg(test)]
+#[path = "server_rounds_tests.rs"]
+mod rounds_tests;
 
 /// What an agent may press at a helper's ask (the owner's `orch_power` A of 2026-10-24): it answers the helper's questions, may refuse its
 /// asks and may read them, but what a helper asks to be allowed is the user's to allow (`gate_input`, `guard_answer`).
@@ -10145,6 +10179,7 @@ sleep 6
             config: Box::new(move || config.clone()),
             watched: None,
             tick: Duration::from_millis(100),
+            idle_tick: Duration::from_millis(100),
         };
         Some((dir, socket, history, crate::scheduler::start(setup), server))
     }

@@ -9,7 +9,7 @@
 //! the last look found. The veto of a Thread that is asked to sleep (`runs_for`, which reads the process list) is not touched.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The time between two ticks of the watch of the panes, in milliseconds.
 pub(super) const TICK_MS: u64 = 700;
@@ -95,5 +95,29 @@ impl<T: Clone> Fronts<T> {
             }
         }
         found
+    }
+}
+
+/// How seldom the housekeeping of the standing server is handed a round (the saving of the scrollback, the tapes, the look at whether the server has anything left to keep): once in this time, at a tick of the watch.
+/// It has no timer of its own; the watch of the panes ticks every `TICK_MS` anyway, and a round on every second tick is what a second asks for at a tick of 0.7 s.
+pub(super) const ROUND_EVERY: Duration = Duration::from_secs(1);
+
+/// When the watch hands the housekeeping a round: the first tick does, and then each tick that comes `ROUND_EVERY` or more after the last round.
+pub(super) struct Rounds {
+    last: Option<Instant>,
+}
+
+impl Rounds {
+    pub(super) fn new() -> Rounds {
+        Rounds { last: None }
+    }
+
+    /// Whether a round is due at this tick, made at `now`; a round that is due is counted as handed over.
+    pub(super) fn due(&mut self, now: Instant) -> bool {
+        let due = self.last.is_none_or(|last| now.saturating_duration_since(last) >= ROUND_EVERY);
+        if due {
+            self.last = Some(now);
+        }
+        due
     }
 }

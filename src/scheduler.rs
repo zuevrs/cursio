@@ -1305,6 +1305,10 @@ fn snapshot(glob: &str) -> BTreeMap<String, (u128, u64)> {
 
 // ---- the thread ----------------------------------------------------------------------------
 
+/// How often the thread looks while no schedule is on and no run goes: only to see whether the config changed, which a server that a window keeps up hears of in seconds. A look every second for that was a wake of the whole
+/// process each second for nothing. It is shorter than the time the standing server waits before it ends for having nothing to keep (`server::IDLE_BEFORE_EXIT`), so that a schedule that was just switched on is heard of in time.
+pub const IDLE_TICK: Duration = Duration::from_secs(3);
+
 /// What the scheduler thread is given.
 pub struct Setup {
     /// The socket of the session server whose panes the runs are in.
@@ -1316,9 +1320,16 @@ pub struct Setup {
     pub watched: Option<PathBuf>,
     /// How often the thread looks, at most; it sleeps in between.
     pub tick: Duration,
+    /// How often it looks while nothing is on and nothing goes (`Engine::wanted` is 0): see `IDLE_TICK`.
+    pub idle_tick: Duration,
 }
 
 impl Setup {
+    /// How long the thread sleeps before it looks again when `wanted` things keep the server (`Engine::wanted`): `tick` while any does, and the slow `idle_tick` while none does.
+    pub fn pause(&self, wanted: usize) -> Duration {
+        if wanted == 0 { self.idle_tick } else { self.tick }
+    }
+
     /// What the standing session server uses: its own socket, the user's config and the history next to its state.
     pub fn standing() -> Setup {
         Setup {
@@ -1327,6 +1338,7 @@ impl Setup {
             config: Box::new(|| Config::load().0),
             watched: Some(crate::config::config_path()),
             tick: Duration::from_secs(1),
+            idle_tick: IDLE_TICK,
         }
     }
 }
@@ -1441,7 +1453,7 @@ fn work(setup: Setup, inbox: Receiver<Message>) {
     let mut host = Live::new(config, setup.socket.clone());
     let mut seen = stamp(setup.watched.as_deref());
     loop {
-        match inbox.recv_timeout(setup.tick) {
+        match inbox.recv_timeout(setup.pause(engine.wanted())) {
             Err(RecvTimeoutError::Disconnected) => break,
             #[cfg(all(test, unix))]
             Ok(Message::Stop) => break,
