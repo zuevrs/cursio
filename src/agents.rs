@@ -1171,16 +1171,18 @@ pub fn with_no_daemon(input: &str) -> Option<String> {
 /// Whether the Codex that a terminal would start knows `--no-daemon`, which is
 /// to say whether it has a shared server to keep out of. Asked of the program
 /// itself, through the user's own shell (which has the PATH it needs), and
-/// remembered for a few minutes.
+/// remembered for a few minutes. The one who wants the answer is a pane that
+/// is being started, and a login shell may take its whole eight seconds: the
+/// ask is made by a thread of its own, the last answer is given at once while
+/// the next is found, and only the very first answer is waited for.
 pub fn codex_has_no_daemon() -> bool {
-    static ANSWER: std::sync::Mutex<Option<(Instant, bool)>> = std::sync::Mutex::new(None);
-    let mut known = ANSWER.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((when, answer)) = *known
-        && when.elapsed() < Duration::from_secs(300)
-    {
-        return answer;
-    }
-    let answer = crate::os_paths::login_shell_path().is_some_and(|shell| {
+    static ANSWER: remembered::Remembered = remembered::Remembered::new();
+    ANSWER.get(Duration::from_secs(300), Duration::from_secs(10), ask_for_no_daemon)
+}
+
+/// The ask itself: `codex --help`, through the person's login shell, for the flag.
+fn ask_for_no_daemon() -> bool {
+    crate::os_paths::login_shell_path().is_some_and(|shell| {
         let script = match shell.file_name().and_then(|name| name.to_str()) {
             Some("zsh" | "bash" | "sh" | "ksh" | "dash" | "fish") => {
                 "codex --help 2>/dev/null | grep -q -e --no-daemon && echo cursio-codex:no-daemon"
@@ -1190,9 +1192,7 @@ pub fn codex_has_no_daemon() -> bool {
         login_shell_output(&shell, script, Duration::from_secs(8))
             .lines()
             .any(|line| line.trim() == "cursio-codex:no-daemon")
-    });
-    *known = Some((Instant::now(), answer));
-    answer
+    })
 }
 
 /// The flag (with its trailing space, or `""` for a positional argument) with which an agent's own
@@ -1216,6 +1216,7 @@ fn parse_answer(text: &str) -> HashSet<String> {
 }
 
 mod node_dirs;
+mod remembered;
 #[cfg(all(test, feature = "offscreen"))]
 mod dsh_screen_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1258,6 +1259,9 @@ mod present_tests;
 // A shell that was too slow is told apart from one that had nothing to say, and is asked once more.
 #[cfg(test)]
 mod login_shell_silence_tests;
+// A pane that is being started is given the last answer of the ask of a slow shell at once, and does not wait for the next.
+#[cfg(test)]
+mod remembered_tests;
 
 #[cfg(test)]
 mod tests {
