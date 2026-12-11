@@ -191,6 +191,8 @@ mod droid_tools_round_trip;
 mod start_load;
 // A command that Droid, Hermes Agent, Grok, Gemini CLI or Devin put in the background goes on after its call, its turn and a Stop: the Thread keeps it as a row of the session until its end is said, or the program's.
 mod background_commands;
+// What each agent offers about its settings, held against what a Thread of it lets a person set (the recordings of all thirteen, read as the card of each agent reads them).
+mod settings_parity;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
