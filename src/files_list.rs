@@ -272,9 +272,9 @@ fn level(rows: &[Row], at: &mut usize, depth: usize, parent: &Path) -> Vec<TreeI
 pub(crate) fn shut_words(why: std::io::ErrorKind) -> String {
     match why {
         std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::NotFound => {
-            tr_f!("Cannot be opened: {why}", why = crate::io_words::why(&std::io::Error::from(why)))
+            tr_f!("The folder did not open: {why}", why = crate::io_words::why(&std::io::Error::from(why)))
         }
-        _ => tr!("Cannot be opened").to_string(),
+        _ => tr!("The folder did not open").to_string(),
     }
 }
 

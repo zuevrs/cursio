@@ -567,8 +567,6 @@ Shown in the Dock while Cursio is open. Automatic follows the Mac's look	Пок�
 Hide private info	Скрывать личные данные
 Masks emails and custom model names while you share the screen	Скрывает адреса почты и названия своих моделей, пока вы показываете экран
 Shown in the Dock, Finder and Launchpad. Automatic follows the Mac's look	Показывается в Dock, Finder и Launchpad. «Автоматически» следует оформлению Mac
-Hide emails and custom model names	Скрывать адреса почты и названия своих моделей
-A mask stands in their place while you share your screen	Пока вы показываете экран, на их месте стоит маска
 Ask first	Сначала спросить
 Ask before closing	Спрашивать перед закрытием
 A tab or pane with a program running in it asks once; close it again to confirm	Вкладка или панель с работающей программой спросит один раз; закройте её ещё раз, чтобы подтвердить
@@ -9169,8 +9167,8 @@ another git is at work in this project: try again in a moment	в этом про
 git cannot write in this project: {why}	git не может записывать в этом проекте: {why}
 {} cannot be read, so it was left out; everything else is staged	«{}» не удалось прочитать, поэтому он пропущен, всё остальное добавлено
 {count} files cannot be read, so they were left out; everything else is staged	Файлов, которые не удалось прочитать: {count}. Они пропущены, всё остальное добавлено
-Cannot be opened: {why}	Не открывается: {why}
-Cannot be opened	Не открывается
+The folder did not open: {why}	Папка не открылась: {why}
+The folder did not open	Папка не открылась
 Cursio could not save your tabs: {why}. They will not be there at the next start	Cursio не смог сохранить ваши вкладки: {why}. При следующем запуске их не будет
 a git hook stopped it: {}	это остановил хук git: {}
 this branch has no upstream yet: publish it first	у этой ветки ещё нет upstream: сначала опубликуйте её

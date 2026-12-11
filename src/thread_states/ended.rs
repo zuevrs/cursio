@@ -542,7 +542,7 @@ fn usage_error_in(log: &ChatLog, command: Option<&str>) -> bool {
 /// which is also a word of some start lines (`grok agent stdio`): a program that printed `unknown option '--verbose'` was taken for one that is too old for the Thread by the word of the sentence
 /// round it. So only what follows the engine's words is read there; any other note is a line of the program's, or of the card.
 fn printed_lines(text: &str) -> impl Iterator<Item = &str> {
-    let printed = ["the first it printed was: ", "the last it printed was: "].iter().find_map(|mark| text.split_once(mark)).map_or(text, |(_, printed)| printed);
+    let printed = text.split_once("the first it printed was: ").or_else(|| text.split_once("the last it printed was: ")).map_or(text, |(_, printed)| printed);
     printed.lines()
 }
 
