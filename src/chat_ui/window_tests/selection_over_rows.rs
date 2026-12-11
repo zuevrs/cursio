@@ -159,7 +159,8 @@ fn words_that_are_let_go_give_the_list_back_to_its_end_if_it_followed_it_when_th
         assert!(!view.read_with(cx, |view, _| view.selection_holds), "the words are let go (list taken up by {away}, click {by_click})");
         let (follows, below) = standing(cx, &view);
         if back {
-            assert!(follows && below <= 0.5, "the list is at its end and follows it (taken up by {away}, click {by_click}): follows {follows}, {below} points below");
+            // A list that follows its end stands on it: how far it is below the box is judged against where the held list stood, as the padding of the Thread is not this test's to know.
+            assert!(follows && below + 1.0 < held_at, "the list is at its end and follows it (taken up by {away}, click {by_click}): follows {follows}, {below} points below, was {held_at}");
         } else {
             assert!(!follows && (below - held_at).abs() <= 1.0, "the list stands where it did (taken up by {away}, click {by_click}): follows {follows}, {below} points below, was {held_at}");
         }

@@ -78,7 +78,8 @@ pub(crate) mod words {
     pub const DID_NOT_START: &str = tr_const!("The agent did not start in time");
 
     // A Thread that did not open: what the card says, and its buttons.
-    pub const DID_NOT_OPEN: &str = tr_const!("This Thread did not open");
+    /// The title of that card: "The agent" is the agent's name where the card is drawn (`did_not_open_line`), and the reason stands under it.
+    pub const DID_NOT_OPEN: &str = tr_const!("The agent did not open this Thread");
     pub const CONTINUE_IN_COPY: &str = tr_const!("Continue in a copy");
     pub const OPEN_IN_TERMINAL: &str = tr_const!("Open in Terminal");
     /// The button that goes to the Agents page of Settings from a start that went wrong for want of the right program (b2232).
@@ -613,7 +614,7 @@ pub fn describe_with_command(state: &State, who: &str, holder_tab: Option<&str>,
             } else {
                 reason_line(who, words)
             };
-            format!("failed: {}: {} [{} lines]", words::DID_NOT_OPEN, reason, detail_lines(words, details).len())
+            format!("failed: {}: {} [{} lines]", did_not_open_line(who), reason, detail_lines(words, details).len())
         }
         State::Silent { .. } => format!("silent: {}", silent_line(who)),
         State::Anew => format!("new: {}", anew_line(who)),
@@ -786,6 +787,13 @@ pub(crate) fn printed_first_of(said: &str) -> String {
 pub fn did_not_start_line(who: &str) -> String {
     let who = who.trim();
     if who.is_empty() { tr!(words::DID_NOT_START).to_string() } else { with_agent(who, tr!(words::DID_NOT_START)) }
+}
+
+/// The title of the card of a Thread that did not open, with the agent's name in the place of "The agent": which agent it was is the first thing a person asks of it, and the reason that the
+/// card gives (`reason_line`) stands under it.
+pub fn did_not_open_line(who: &str) -> String {
+    let who = who.trim();
+    if who.is_empty() { tr!(words::DID_NOT_OPEN).to_string() } else { with_agent(who, tr!(words::DID_NOT_OPEN)) }
 }
 
 /// How long the one line of a failure may be, in characters: more than that is cut at a word, and the whole is behind `more`.

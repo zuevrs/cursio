@@ -54,7 +54,8 @@ fn a_session_that_omp_was_started_in_and_does_not_have_is_the_card_of_a_session_
     }
     cx.update(|cx| {
         let line = room.states.read(cx).line(cx);
-        assert!(line.starts_with("failed: This Thread did not open: omp no longer has the earlier messages"), "{line}");
+        // Mended to the new fact: the title of the card names the agent.
+        assert!(line.starts_with("failed: omp did not open this Thread: omp no longer has the earlier messages"), "{line}");
         assert!(!line.contains(ID) && !line.contains("Error:") && !line.contains("os error"), "plain words, no id, no raw line: {line}");
     });
 }
@@ -67,7 +68,8 @@ fn a_failed_load_that_dumped_an_error_object_lists_its_words_behind_details_and_
     let seen = spots(cx, room.handle);
     assert!(seen.contains_key("chat-state-details"), "{seen:?}");
     assert!(!seen.contains_key("chat-state-detail-lines"), "closed until it is pressed: {seen:?}");
-    cx.update(|cx| assert_eq!(room.states.read(cx).line(cx), "failed: This Thread did not open: pi no longer has the earlier messages [3 lines]"));
+    // Mended to the new fact: the title of the card names the agent.
+    cx.update(|cx| assert_eq!(room.states.read(cx).line(cx), "failed: pi did not open this Thread: pi no longer has the earlier messages [3 lines]"));
     click(cx, room.handle, "chat-state-details");
     let [x, y, w, h] = spots(cx, room.handle)["chat-state-detail-lines"];
     cx.update_window(room.handle, |_, window, cx| {

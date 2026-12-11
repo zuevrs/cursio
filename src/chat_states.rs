@@ -944,7 +944,7 @@ impl States {
         // A start that was given up on for taking too long is told by one sentence that is the card's title (`Claude Code did not start in time`), with the
         // same buttons and the agent's own words behind `Details` (build240, his A710): no second line says it again.
         let timed_out = kind == DeadEnd::DidNotOpen && !held && is_start_timeout(words);
-        let title = if timed_out { did_not_start_line(who) } else { tr!(words::DID_NOT_OPEN).to_string() };
+        let title = if timed_out { did_not_start_line(who) } else { did_not_open_line(who) };
         let holder = held.then(|| self.holder_in_window(cx)).flatten();
         let reason_body: AnyElement = if held {
             self.held_sentence(who, holder.as_ref(), Tone::Sunken, false, cx)
@@ -1318,7 +1318,8 @@ mod tests {
             }
         );
         // The card says it did not open and why in plain words, and counts what is behind `Details`: what the program said, and what it printed.
-        assert_eq!(describe(&state_of(&failed, None, false), "Claude Code"), "failed: This Thread did not open: Claude Code could not load the earlier messages [4 lines]");
+        // Mended to the new fact: the title of the card names the agent.
+        assert_eq!(describe(&state_of(&failed, None, false), "Claude Code"), "failed: Claude Code did not open this Thread: Claude Code could not load the earlier messages [4 lines]");
         // Without the quiet note there are no details; without any note, a failure is still one.
         let bare = log(vec![hello(false, Some("old-1")), note("the agent ended (exit code 1)", true), Event::Over]);
         assert_eq!(state_of(&bare, None, false), State::Failed { words: "the agent ended (exit code 1)".into(), details: vec![] });
@@ -1689,7 +1690,8 @@ mod tests {
         assert_eq!(describe(&State::Plain, "A"), "plain");
         assert_eq!(describe(&State::Loading { waiting: None }, "A"), "loading");
         // MENDED to the new fact (`errors_form`): words that no row says are one line that the agent stopped with an error, and they are the first line behind `Details`.
-        assert_eq!(describe(&State::Failed { words: "boom".into(), details: vec!["x".into()] }, "A"), "failed: This Thread did not open: The agent stopped with an error [2 lines]");
+        // Mended again to the new fact: the title of the card names the agent.
+        assert_eq!(describe(&State::Failed { words: "boom".into(), details: vec!["x".into()] }, "A"), "failed: A did not open this Thread: The agent stopped with an error [2 lines]");
         assert_eq!(describe(&State::Silent { only_resumed: true }, "Codex"), "silent: Codex does not show the earlier messages, but it remembers them");
         assert_eq!(capitalised("waiting for it"), "Waiting for it");
         assert_eq!(capitalised(""), "");
@@ -1792,7 +1794,8 @@ mod tests {
         // The card of a Thread that did not open says it under its heading, with nothing behind `Details` to read.
         assert_eq!(
             describe(&State::Failed { words: String::new(), details: Vec::new() }, "Claude Code"),
-            "failed: This Thread did not open: The agent gave no reason [0 lines]"
+            // Mended to the new fact: the title of the card names the agent.
+            "failed: Claude Code did not open this Thread: The agent gave no reason [0 lines]"
         );
     }
 
@@ -1969,11 +1972,13 @@ mod tests {
         };
         assert_eq!(
             describe(&held_failed, "Codex"),
-            "failed: This Thread did not open: Another program has this conversation open. Codex lets only one write to it. [2 lines]"
+            // Mended to the new fact: the title of the card names the agent.
+            "failed: Codex did not open this Thread: Another program has this conversation open. Codex lets only one write to it. [2 lines]"
         );
         assert_eq!(
             describe_with(&held_failed, "Codex", Some("Tab 1")),
-            "failed: This Thread did not open: This conversation is open in Tab 1. Codex lets only one write to it. [2 lines]"
+            // Mended to the new fact: the title of the card names the agent.
+            "failed: Codex did not open this Thread: This conversation is open in Tab 1. Codex lets only one write to it. [2 lines]"
         );
     }
 

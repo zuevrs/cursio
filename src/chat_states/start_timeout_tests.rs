@@ -101,5 +101,6 @@ fn a_session_that_failed_for_another_reason_keeps_its_old_title_and_reason(cx: &
     let room = room_of(cx, true, told);
     let seen = spots(cx, room.handle);
     assert!(seen.contains_key("chat-state-reason") && seen.contains_key("chat-state-title"), "{seen:?}");
-    cx.update(|cx| assert!(room.states.read(cx).line(cx).starts_with("failed: This Thread did not open: Claude Code no longer has the earlier messages")));
+    // Mended to the new fact: the title of the card names the agent.
+    cx.update(|cx| assert!(room.states.read(cx).line(cx).starts_with("failed: Claude Code did not open this Thread: Claude Code no longer has the earlier messages")));
 }

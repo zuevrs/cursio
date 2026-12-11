@@ -1312,7 +1312,8 @@ fn a_held_session_shows_waiting_within_a_second_and_reaches_failed_in_about_ten_
         assert!(crate::thread_states::did_not_open(&log));
         assert_eq!(
             crate::thread_states::describe(&crate::thread_states::state_of(&log, None, false), "Codex"),
-            "failed: This Thread did not open: Another program has this conversation open. Codex lets only one write to it. [1 lines]"
+            // Mended to the new fact: the title of the card names the agent.
+            "failed: Codex did not open this Thread: Another program has this conversation open. Codex lets only one write to it. [1 lines]"
         );
     }
 }

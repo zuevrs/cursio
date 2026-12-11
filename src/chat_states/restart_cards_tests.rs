@@ -24,7 +24,8 @@ fn a_session_that_is_gone_is_the_card_of_a_thread_that_did_not_open_and_names_th
     let state = state_of(&log, None, false);
     assert!(matches!(state, State::Failed { .. }), "{state:?}");
     let said = describe(&state, "Codex");
-    assert!(said.starts_with("failed: This Thread did not open: Codex no longer has the earlier messages"), "the reason is the card's own, in the agent's name: {said}");
+    // Mended to the new fact: the title of the card names the agent.
+    assert!(said.starts_with("failed: Codex did not open this Thread: Codex no longer has the earlier messages"), "the reason is the card's own, in the agent's name: {said}");
 }
 
 #[test]

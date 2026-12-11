@@ -87,6 +87,22 @@ fn the_name_of_the_agent_stands_in_the_place_of_the_words_for_the_agent_that_a_s
     assert_eq!(ended::ended_line("Codex", None, ended::Why::TimedOut), "Codex не запустился вовремя");
 }
 
+/// The title of the card of a Thread that did not open, whatever the window speaks: it begins with the agent's name where the name is known and with the table's words for the agent where it is not.
+fn the_title_names_the_agent_as_far_as_it_is_known() {
+    for who in ["Codex", "Claude Code", " omp "] {
+        let title = did_not_open_line(who);
+        assert!(title.starts_with(who.trim()) && !title.contains(tr!("The agent")), "the agent's name is in the place of the words for the agent: {title}");
+    }
+    assert_eq!(did_not_open_line("  "), tr!(words::DID_NOT_OPEN), "no name, the words of the table");
+}
+
+#[test]
+fn the_title_of_a_thread_that_did_not_open_names_the_agent_in_either_language() {
+    the_title_names_the_agent_as_far_as_it_is_known();
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
+    the_title_names_the_agent_as_far_as_it_is_known();
+}
+
 #[test]
 fn a_note_of_a_press_that_could_not_be_carried_out_is_known_by_its_key_and_by_the_words_of_the_table() {
     for note in [NOT_SENT_NOT_OPEN, ended::NOT_RESUMED_BUSY, ended::NOT_RESUMED_RECONNECTING, ended::NOT_RESUMED_UNKNOWN] {
