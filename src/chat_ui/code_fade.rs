@@ -18,7 +18,7 @@ pub(super) fn edges_of(offset: f32, most: f32) -> (bool, bool) {
 }
 
 /// The name that a script knows an edge by while it is drawn: `chat-code-fade-ID-before` and `chat-code-fade-ID-after` for a block of code, `chat-table-fade-ID-after` for a table.
-fn edge_name_of(kind: &str, id: usize, after: bool) -> String {
+fn edge_name_of(kind: &str, id: impl std::fmt::Display, after: bool) -> String {
     format!("chat-{kind}-fade-{id}-{}", if after { "after" } else { "before" })
 }
 
@@ -28,34 +28,70 @@ fn edge_name_of(kind: &str, id: usize, after: bool) -> String {
 fn edges(kind: &'static str, id: usize, scroll: ScrollHandle, ground: Hsla, head: Option<(f32, Hsla)>) -> AnyElement {
     gpui_kit::canvas(
         |_, _, _| {},
-        move |bounds, _, window, _| {
-            let (before, after) = edges_of(f32::from(scroll.offset().x), f32::from(scroll.max_offset().x));
-            let band = gpui_kit::size(px(BAND).min(bounds.size.width), bounds.size.height);
-            let fade = |from: Hsla, to: Hsla| gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0));
-            let head_height = head.map_or(px(0.0), |(height, _)| px(height).min(band.height));
-            for (side, drawn) in [(false, before), (true, after)] {
-                let name = edge_name_of(kind, id, side);
-                if !drawn {
-                    crate::probe::forget_exact(&name);
-                    continue;
-                }
-                let origin = if side { gpui_kit::point(bounds.right() - band.width, bounds.origin.y) } else { bounds.origin };
-                for (top, height, ground) in [(px(0.0), head_height, head.map_or(ground, |(_, ground)| ground)), (head_height, band.height - head_height, ground)] {
-                    if height <= px(0.0) {
-                        continue;
-                    }
-                    let clear = Hsla { a: 0.0, ..ground };
-                    let piece = gpui_kit::Bounds::new(gpui_kit::point(origin.x, origin.y + top), gpui_kit::size(band.width, height));
-                    window.paint_quad(gpui_kit::fill(piece, if side { fade(clear, ground) } else { fade(ground, clear) }));
-                }
-                crate::probe::note(&name, gpui_kit::Bounds::new(origin, band));
-            }
-        },
+        move |bounds, _, window, _| paint_edges(kind, id, &scroll, bounds, ground, head.map(|(height, ground)| (px(height), ground)), window),
     )
     .absolute()
     .top_0()
     .left_0()
     .size_full()
+    .into_any_element()
+}
+
+/// The soft edges that `scroll` asks for, painted over `bounds`, the box of the lines: the edge of each side where there is more of the lines, in one piece or, where `head` is the height
+/// and ground of a head row, in two that meet where the two grounds do. A side that has none leaves no probe.
+fn paint_edges(kind: &str, id: impl std::fmt::Display, scroll: &ScrollHandle, bounds: gpui_kit::Bounds<gpui_kit::Pixels>, ground: Hsla, head: Option<(gpui_kit::Pixels, Hsla)>, window: &mut Window) {
+    let (before, after) = edges_of(f32::from(scroll.offset().x), f32::from(scroll.max_offset().x));
+    let band = gpui_kit::size(px(BAND).min(bounds.size.width), bounds.size.height);
+    let fade = |from: Hsla, to: Hsla| gpui_kit::linear_gradient(90.0, gpui_kit::linear_color_stop(from, 0.0), gpui_kit::linear_color_stop(to, 1.0));
+    let head_height = head.map_or(px(0.0), |(height, _)| height.max(px(0.0)).min(band.height));
+    for (side, drawn) in [(false, before), (true, after)] {
+        let name = edge_name_of(kind, &id, side);
+        if !drawn {
+            crate::probe::forget_exact(&name);
+            continue;
+        }
+        let origin = if side { gpui_kit::point(bounds.right() - band.width, bounds.origin.y) } else { bounds.origin };
+        for (top, height, ground) in [(px(0.0), head_height, head.map_or(ground, |(_, ground)| ground)), (head_height, band.height - head_height, ground)] {
+            if height <= px(0.0) {
+                continue;
+            }
+            let clear = Hsla { a: 0.0, ..ground };
+            let piece = gpui_kit::Bounds::new(gpui_kit::point(origin.x, origin.y + top), gpui_kit::size(band.width, height));
+            window.paint_quad(gpui_kit::fill(piece, if side { fade(clear, ground) } else { fade(ground, clear) }));
+        }
+        crate::probe::note(&name, gpui_kit::Bounds::new(origin, band));
+    }
+}
+
+/// The room that the soft edge of a table of the library leaves at the top and the bottom of its frame: a frame may have rounded corners, and what is painted over one would show as a
+/// notch of the table's ground in it. The words of a row begin about this far from its top (a row has 4 points of room and a line of 24 round a line of 15), so none is left unfaded.
+const FRAME_CORNER: f32 = 8.0;
+
+/// The soft edges of a table that the library sets and scrolls (a table of an answer in Markdown), for the hook that the library runs beside each table (`table_actions`). The library keeps the
+/// scroll of a table under the key `table-scroll` and the place of the table in its words, in the state of the window as the element ids stand where it sets the table, and the hook is run in the same place,
+/// so asking for that key gives the very handle that moves the table, which a host cannot be given otherwise. The edges are painted over the frame as the frame stands in this frame (the handle's
+/// `bounds` are set when the library lays the table out, before this is painted), inside its hairline, and the head row of the table is a line of the prose and the room round it. Where the table
+/// does not go sideways, or the key is not the library's any more, the handle is one that was never moved and nothing is painted. `ix` and `at` name the edges for a script, as they name the signs
+/// under the table.
+pub(super) fn over_library_table(ix: usize, at: usize, span_start: usize, ground: Hsla, head_ground: Hsla, window: &mut Window, cx: &mut App) -> AnyElement {
+    let scroll = window.use_keyed_state(ElementId::from(("table-scroll", span_start)), cx, |_, _| ScrollHandle::new()).read(cx).clone();
+    let name = format!("{ix}-{at}");
+    // The head row is a line and the room above and under it (`table_cell`: 4 points each, in the window's rems), with the hairline of the frame above them.
+    let head = |window: &Window| px(super::PROSE_LINE_DRAWN) + window.rem_size() * 0.5 + px(1.0);
+    gpui_kit::canvas(
+        |_, _, _| {},
+        move |_, _, window, _| {
+            let frame = scroll.bounds();
+            let (side, corner) = (px(1.0), px(FRAME_CORNER));
+            let inside = gpui_kit::Bounds::new(
+                gpui_kit::point(frame.origin.x + side, frame.origin.y + corner),
+                gpui_kit::size((frame.size.width - side * 2.0).max(px(0.0)), (frame.size.height - corner * 2.0).max(px(0.0))),
+            );
+            paint_edges("prose-table", &name, &scroll, inside, ground, Some((head(window) - corner, head_ground)), window);
+        },
+    )
+    .absolute()
+    .size_0()
     .into_any_element()
 }
 

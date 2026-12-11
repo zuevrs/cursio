@@ -755,6 +755,8 @@ mod secret_to_card;
 mod visual_html_card;
 // A table of a CSV block that has more columns than the pane has room for goes sideways, and says so, so that the swipe of the tab list is not begun over it; a short table does not.
 mod visual_table_sideways;
+// A table in the words of an answer that goes on past the pane (the library draws it) has the soft edge of a block of code where it goes on; one that fits has none.
+mod prose_table_edges;
 // A visual that is drawn live, with a stand-in for the web view: its view, its height, the line of what was refused, the page that stops answering, the most views a window keeps.
 #[cfg(target_os = "macos")]
 mod visual_html_live;

@@ -504,6 +504,16 @@ const ROWS_FIRST: usize = 30;
 const ROWS_STEP: usize = 100;
 /// The height of the head row of a table: it is on a ground of its own, so the soft edge of a table that goes sideways is laid in two pieces that meet at this height.
 const HEAD_ROW: f32 = 28.0;
+/// The least and the most that a column is wide, in points.
+const COLUMN_LEAST: f32 = 56.0;
+const COLUMN_MOST: f32 = 300.0;
+/// How many rows are looked at to say how wide a column must be: the head and the first of the rows.
+const WIDTH_ROWS: usize = 100;
+/// The room of a cell round its words, in points: `S2` at each side, and a hair more than the letters add up to, for a face that sets a word a little wider than that.
+const CELL_ROOM: f32 = 2.0 * S2 + 4.0;
+/// What a letter is wide on the average where nothing has been asked of the text system, in points at the size of a row (`THREAD_ROW`): a letter of the Thread's own face is eight points wide on the
+/// average and a figure more. At seven and a bit the longest cell of a column was cut short of its last letters (`column_01` came out as `column...`) in a column that was made for it.
+const LETTER_GUESS: f32 = 8.6;
 
 /// Cells in rows, the first row being the head.
 pub(super) struct Table {
@@ -511,10 +521,55 @@ pub(super) struct Table {
     rows: Vec<Vec<String>>,
     /// Which columns hold numbers only, to be set against the right edge.
     numeric: Vec<bool>,
-    /// How wide each column is, in points.
+    /// How wide each column is, in points, as the count of its letters says (`LETTER_GUESS`): what a table is drawn with until the text system has been asked, and where it cannot say.
     widths: Vec<f32>,
+    /// How wide each column is as the text system sets its cells, for the family of the window's words that it was asked in: kept by the first draw (`widths_in`).
+    measured: std::sync::Mutex<Option<(SharedString, Vec<f32>)>>,
     /// More than this was written than is kept (`MOST_ROWS`, `MOST_COLUMNS`).
     cut: bool,
+}
+
+/// How wide each column of a table is, in points: its widest cell (the head's and those of the first `WIDTH_ROWS` rows), as `width_of` says it is set, and the room round it, within the least and the
+/// most that a column is. Where the cells hold a line break the widest line is what a column needs.
+fn column_widths(header: &[String], rows: &[Vec<String>], mut width_of: impl FnMut(&str) -> f32) -> Vec<f32> {
+    (0..header.len())
+        .map(|c| {
+            let widest = std::iter::once(&header[c]).chain(rows.iter().take(WIDTH_ROWS).map(|row| &row[c])).map(|cell| width_of(cell)).fold(0.0, f32::max);
+            (widest + CELL_ROOM).clamp(COLUMN_LEAST, COLUMN_MOST)
+        })
+        .collect()
+}
+
+/// The face that the words of the window are drawn in, asked of the text system letter by letter, to say how wide a cell is before anything is drawn: the family that the library's theme names
+/// (`ui_font`), at the size of a row of the Thread. A letter is asked once; the sum of the letters never says a word narrower than the face sets it (kerning only takes room away).
+struct Face {
+    system: Arc<gpui_kit::TextSystem>,
+    font: gpui_kit::FontId,
+    known: std::cell::RefCell<HashMap<char, f32>>,
+}
+
+impl Face {
+    /// The family that the words of the window are drawn in, or none where the library has no theme (nothing is drawn then).
+    fn family_of(cx: &App) -> Option<SharedString> {
+        Some(cx.try_global::<gpui_kit::component::Theme>()?.font_family.clone())
+    }
+
+    /// The face of `family`, asked of the text system of the app.
+    fn new(cx: &App, family: SharedString) -> Face {
+        let system = cx.text_system().clone();
+        let font = system.resolve_font(&gpui_kit::font(family));
+        Face { system, font, known: Default::default() }
+    }
+
+    /// How wide a letter is at the size of a row, in points; a letter that the face has no advance for (one that another face is drawn in) is as wide as the size is high, which no letter is wider than.
+    fn letter(&self, ch: char) -> f32 {
+        *self.known.borrow_mut().entry(ch).or_insert_with(|| self.system.advance(self.font, gpui_kit::px(THREAD_ROW), ch).map_or(THREAD_ROW, |advance| f32::from(advance.width)))
+    }
+
+    /// How wide the widest line of `text` is, in points.
+    fn width(&self, text: &str) -> f32 {
+        text.split('\n').map(|line| line.chars().map(|ch| self.letter(ch)).sum::<f32>()).fold(0.0, f32::max)
+    }
 }
 
 impl Table {
@@ -554,15 +609,25 @@ impl Table {
                 !cells.is_empty() && cells.iter().all(|cell| is_number(cell))
             })
             .collect();
-        let widths = (0..columns)
-            .map(|c| {
-                let chars = std::iter::once(&header[c]).chain(rows.iter().take(100).map(|row| &row[c])).map(|cell| cell.chars().count()).max().unwrap_or(0);
-                // A letter of the Thread's own face is eight points wide on the average and a figure more: at seven and a bit the longest cell of a column was cut short of its last
-                // letters (`column_01` came out as `column...`) in a column that was made for it.
-                (chars as f32 * 8.6 + 22.0).clamp(56.0, 300.0)
-            })
-            .collect();
-        Some(Table { header, rows, numeric, widths, cut })
+        let widths = column_widths(&header, &rows, |cell| cell.split('\n').map(|line| line.chars().count()).max().unwrap_or(0) as f32 * LETTER_GUESS);
+        Some(Table { header, rows, numeric, widths, measured: Default::default(), cut })
+    }
+
+    /// How wide each column is, in points, for the window that draws it. The first draw asks the text system how wide the cells are set in the family of the window's words and keeps the answer
+    /// (until the family is another), so that a column is as wide as its words and not as wide as the count of its letters guesses: a column of narrow letters was a third too wide and one of capitals
+    /// was cut. Where there is no theme to name the family the guess stands.
+    fn widths_in(&self, cx: &App) -> Vec<f32> {
+        let Some(family) = Face::family_of(cx) else { return self.widths.clone() };
+        let mut held = self.measured.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some((measured_in, widths)) = held.as_ref()
+            && *measured_in == family
+        {
+            return widths.clone();
+        }
+        let face = Face::new(cx, family.clone());
+        let widths = column_widths(&self.header, &self.rows, |cell| face.width(cell));
+        *held = Some((family, widths.clone()));
+        widths
     }
 
     /// What the head says: how many rows and columns.
@@ -910,9 +975,10 @@ fn table_view(table: &Table, id: usize, theme: Theme, view: &WeakEntity<ChatView
     let steps = (1..).take_while(|step| view.read_with(cx, |this, _| this.is_open(&format!("visual-{id}-more-{step}"), false)).unwrap_or(false)).count();
     let shown = table.rows.len().min(ROWS_FIRST + steps * ROWS_STEP);
     let left = table.rows.len() - shown;
+    let widths = table.widths_in(cx);
     let cell = |c: usize, text: &str, head: bool| {
         div()
-            .w(px(table.widths[c]))
+            .w(px(widths[c]))
             .flex_none()
             .px(px(S2))
             .truncate()
@@ -1114,6 +1180,27 @@ mod tests {
         assert_eq!(table.rows.len(), MOST_ROWS - 1);
         // Mended for fix95 p4 (b215): the count of the rows that are shown has its commas (4,999+, and not 4999+).
         assert!(table.cut && table.about().starts_with(&format!("{}+", crate::diff::thousands(MOST_ROWS - 1))));
+    }
+
+    #[test]
+    fn a_column_is_as_wide_as_its_widest_line_and_the_room_round_it_within_what_a_column_may_be() {
+        let header = ["name".to_string(), "n".to_string(), "note".to_string()];
+        let rows = vec![vec!["a".to_string(), "1".to_string(), "x".repeat(100)], vec!["wide word\nand a longer second line".to_string(), "22".to_string(), String::new()]];
+        // Seven points a letter, as a face that is set narrower than the guess would say it.
+        let widths = column_widths(&header, &rows, |cell| cell.split('\n').map(|line| line.chars().count()).max().unwrap_or(0) as f32 * 7.0);
+        assert_eq!(widths[0], 24.0 * 7.0 + CELL_ROOM, "the widest line of the column is what it needs, and the room of a cell at each side of it");
+        assert_eq!(widths[1], COLUMN_LEAST, "a narrow column is no narrower than a column may be");
+        assert_eq!(widths[2], COLUMN_MOST, "and a wide one no wider");
+    }
+
+    #[test]
+    fn a_cell_after_the_first_rows_does_not_widen_its_column_and_the_head_does() {
+        let mut rows: Vec<Vec<String>> = (0..WIDTH_ROWS).map(|_| vec!["ab".to_string()]).collect();
+        rows.push(vec!["a cell that comes late and is the longest of them".to_string()]);
+        let by_letters = |cell: &str| cell.chars().count() as f32 * 7.0;
+        assert_eq!(column_widths(&["h".to_string()], &rows, by_letters), [COLUMN_LEAST], "the rows that are not looked at say nothing of the width");
+        let widths = column_widths(&["a head of eleven".to_string()], &rows, by_letters);
+        assert_eq!(widths, [16.0 * 7.0 + CELL_ROOM], "the head is looked at");
     }
 
     #[test]

@@ -1970,6 +1970,9 @@ mod float_next_corner_tests;
 mod lead_pane;
 // What wants the person, in the order it is taken: the longest wait first; a finish nobody looked at is news for a day; a pane looked at for a second is seen.
 mod needs_order;
+// A Thread that was opened a moment ago is saved by its start line before its program says a word, and a restart begins it again as a Thread (`saved_agent_for`).
+#[cfg(all(test, feature = "offscreen"))]
+mod saved_at_once_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

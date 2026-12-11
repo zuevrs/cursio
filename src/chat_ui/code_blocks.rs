@@ -1569,7 +1569,9 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
                 let holder = named(div().flex_none().child(sign), move || format!("chat-copy-table-{ix}-{at}"));
                 let cells = copy_as_cells(ix, at, table_cells(table), theme, window, cx);
                 let expand = (!in_the_sheet).then(|| table_big::expand_button(&tables, ix, at, SharedString::from(table.markdown.clone()), theme));
-                div().w_full().flex().items_center().justify_end().children(expand).child(cells).child(holder)
+                // The soft edges of a table that goes on past the pane, over its frame: the library draws the table and keeps its scroll where a host cannot ask for it but from here (`code_fade::over_library_table`).
+                let edges = table.span.as_ref().map(|span| super::code_fade::over_library_table(ix, at, span.start, block_ground(theme), table_head_ground(theme), window, cx));
+                div().w_full().flex().items_center().justify_end().children(expand).child(cells).child(holder).children(edges)
             });
         reveal::given_to(view, id, motion.as_ref())
     };
