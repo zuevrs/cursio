@@ -443,9 +443,9 @@ fn latin_for_cyrillic(ch: char) -> Option<char> {
     latin_for_cyrillic_on(ch, active_layout)
 }
 
-/// `latin_for_cyrillic`, with `layout` as the way to ask which layout is active. The letters of the Russian layout are the same on every layout that has them, so they never ask;
-/// the three that only the Ukrainian layout has stand on keys that the Russian layout gives to other letters, and the Belarusian layout puts one of them (`і`) on another key
-/// again, so a table of letters alone cannot say which key they are, and the layout is asked for them.
+/// `latin_for_cyrillic`, with `layout` as the way to ask which layout is active. The letters of the Russian layout are the same on every layout that has them (`и` apart: the plain
+/// Ukrainian layout of the system has it on another key), so they never ask; the letters that only the Ukrainian and the Belarusian layouts have stand on keys that the Russian
+/// layout gives to other letters, and each of the layouts puts them on keys of its own, so a table of letters alone cannot say which key they are, and the layout is asked for them.
 fn latin_for_cyrillic_on(ch: char, layout: impl FnOnce() -> Option<String>) -> Option<char> {
     let lower = ch.to_lowercase().next()?;
     Some(match lower {
@@ -476,25 +476,53 @@ fn latin_for_cyrillic_on(ch: char, layout: impl FnOnce() -> Option<String>) -> O
         'ч' => 'x',
         'с' => 'c',
         'м' => 'v',
-        'и' => 'b',
+        'и' => return Some(if layout().as_deref().and_then(Own::of) == Some(Own::Ukrainian) { 's' } else { 'b' }),
         'т' => 'n',
         'ь' => 'm',
         'б' => ',',
         'ю' => '.',
         'ё' => '`',
-        'і' | 'ї' | 'є' => return ukrainian_key(lower, layout().as_deref()),
+        'і' | 'ї' | 'є' | 'ў' => return own_key(lower, layout().as_deref().and_then(Own::of)),
         _ => return None,
     })
 }
 
-/// The key of a letter that the Ukrainian layout has and the Russian one does not (`і` where the Russian layout has `ы`, `ї` where it has `ъ`, `є` where it has `э`), when the layout
-/// named `id` (`com.apple.keylayout.Ukrainian`, `com.apple.keylayout.Ukrainian-PC`) is the one that is active. On any other layout, or with none known, the letter is not told as a key.
-fn ukrainian_key(letter: char, id: Option<&str>) -> Option<char> {
-    id.filter(|id| id.contains("Ukrainian"))?;
-    match letter {
-        'і' => Some('s'),
-        'ї' => Some(']'),
-        'є' => Some('\''),
+/// The layouts of the system that put letters of their own on keys of their own. `Ukrainian-QWERTY` and the other layouts that are laid out by sound are none of these.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Own {
+    Ukrainian,
+    UkrainianPc,
+    /// The system calls the Belarusian layout `Byelorussian`.
+    Belarusian,
+}
+
+impl Own {
+    /// The layout that the identifier of an input source (`com.apple.keylayout.Ukrainian`) names, when it is one of these.
+    fn of(id: &str) -> Option<Own> {
+        let name = id.strip_prefix("com.apple.keylayout.")?;
+        if name == "Ukrainian" {
+            Some(Own::Ukrainian)
+        } else if name == "Ukrainian-PC" {
+            Some(Own::UkrainianPc)
+        } else if name == "Byelorussian" {
+            Some(Own::Belarusian)
+        } else {
+            None
+        }
+    }
+}
+
+/// The key of a letter that only some layouts have (`і`, `ї`, `є`, `ў`), when `layout` is the one that is active. Where each stands was read from the system's own layout data
+/// (`UCKeyTranslate`, macOS 26.5.1, every Cyrillic layout installed): `ї` and `є` are where the Russian layout has `ъ` and `э` on both Ukrainian layouts, `і` is where the Russian layout
+/// has `ы` on the Ukrainian-PC layout and where it has `и` on the plain Ukrainian layout and on the Belarusian one, and `ў` is where the Russian layout has `щ`. On any other layout, or
+/// with none known, the letter is not told as a key.
+fn own_key(letter: char, layout: Option<Own>) -> Option<char> {
+    match (layout?, letter) {
+        (Own::Ukrainian | Own::Belarusian, 'і') => Some('b'),
+        (Own::UkrainianPc, 'і') => Some('s'),
+        (Own::Ukrainian | Own::UkrainianPc, 'ї') => Some(']'),
+        (Own::Ukrainian | Own::UkrainianPc, 'є') => Some('\''),
+        (Own::Belarusian, 'ў') => Some('o'),
         _ => None,
     }
 }
