@@ -162,6 +162,8 @@ fn call_words(tool: &Tool) -> String {
     let words = cut(words);
     match tool.state {
         ToolState::Failed => tr_f!("{words}, failed", words = words),
+        // A command that was stopped has the word in its own verb (`Stopped cargo test`): it is not said twice.
+        ToolState::Stopped if verb == tr!("Stopped") => words,
         ToolState::Stopped => tr_f!("{words}, stopped", words = words),
         ToolState::Running | ToolState::Done => words,
     }

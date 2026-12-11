@@ -864,8 +864,9 @@ pub(crate) fn format_reset_wait(secs: i64) -> String {
     crate::elapsed::span_fine(secs.max(1))
 }
 
-/// Formats the single quiet line shown when a turn was stopped by the person (`How::Stopped`):
-/// always `"Stopped"` (never silence, even when `words` is empty or `"cancelled"`), or
+/// Formats the single quiet line shown when a turn was stopped (`How::Stopped`): never silence. `"You stopped this"` where the agent ended the
+/// turn as `cancelled`, which is its answer to the person's Stop (the row of a command that the Stop met says `Stopped` beside it, and a line that
+/// only said `Stopped` left the person to guess who had done it); `"Stopped"` where the words are empty or say no more; or
 /// `"Stopped · <reason>"` when the agent gave a specific stop reason. The words of a Stop that left a command running
 /// (`chat::STOPPED_MAY_RUN`, `Stopped, may still be running`) are kept whole: the agent's card said them, and a person must not read `Stopped` of
 /// a command that goes on.
@@ -874,7 +875,10 @@ pub fn stopped_line_words(raw_words: &str) -> String {
     if trimmed == crate::chat::STOPPED_MAY_RUN {
         return trimmed.to_string();
     }
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("cancelled") || trimmed.eq_ignore_ascii_case("stopped") {
+    if stopped_by_you(trimmed) {
+        return tr!("You stopped this").to_string();
+    }
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("stopped") {
         return tr!("Stopped").to_string();
     }
     if let Some(rest) = trimmed.strip_prefix("stopped:").or_else(|| trimmed.strip_prefix("Stopped:")) {
@@ -893,13 +897,22 @@ pub fn after_words(secs: u64) -> Option<String> {
     (secs > 0).then(|| tr_f!("after {took}", took = crate::elapsed::took_secs(secs)))
 }
 
+/// Whether the words of a stopped turn are the agent's `cancelled`: the turn ended at the person's own Stop.
+fn stopped_by_you(trimmed: &str) -> bool {
+    trimmed.eq_ignore_ascii_case("cancelled")
+}
+
 /// `stopped_line_words`, with the time that the turn ran after its first word: `Stopped after 3m 12s`, `Stopped after 3m 12s · out of output tokens`,
-/// `Stopped after 3m 12s, may still be running`. A turn with no known time says the words of `stopped_line_words`, as it did.
+/// `Stopped after 3m 12s, may still be running`; the time of `You stopped this` comes at its end, as the sentence it is. A turn with no known time says
+/// the words of `stopped_line_words`, as it did.
 pub fn stopped_line_words_after(raw_words: &str, secs: u64) -> String {
     let plain = stopped_line_words(raw_words);
     let Some(after) = after_words(secs) else {
         return plain;
     };
+    if stopped_by_you(raw_words.trim()) {
+        return format!("{plain} {after}");
+    }
     // The first word is what ends at the first thing that is no letter (the comma of `Stopped, may still be running`, the space before a reason).
     let (head, tail) = plain.split_at(plain.find(|ch: char| !ch.is_alphabetic()).unwrap_or(plain.len()));
     format!("{head} {after}{tail}")

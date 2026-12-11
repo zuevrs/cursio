@@ -25,7 +25,8 @@ fn a_call_of_a_tool_of_a_server_has_the_verb_of_a_command_while_it_goes_when_it_
     assert_eq!(server_call_verb(ToolState::Done), "Ran");
     // A call that did not go well is said as the one that did, as every row of the Thread says it: the row marks the failure in its own way.
     assert_eq!(server_call_verb(ToolState::Failed), "Ran");
-    assert_eq!(server_call_verb(ToolState::Stopped), "Run");
+    // Mended to the new fact: a call that was stopped says so, as a command does, and not with the plain `Run` of a call that never began.
+    assert_eq!(server_call_verb(ToolState::Stopped), "Stopped");
     for state in [ToolState::Running, ToolState::Done, ToolState::Failed, ToolState::Stopped] {
         assert_eq!(server_call_verb(state), command_verb(state), "{state:?}: a call of a server's tool is worded as a command is");
     }

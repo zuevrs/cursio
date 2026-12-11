@@ -99,7 +99,9 @@ fn a_thought_a_call_and_a_plan_are_groups_that_say_what_they_are_about() {
 #[test]
 fn a_call_that_did_not_go_well_says_how_it_ended_because_its_row_only_marks_it() {
     assert_eq!(says(&tool("execute", "cargo test", ToolState::Failed), "").map(|(_, name)| name), Some("Ran cargo test, failed".to_string()));
-    assert_eq!(says(&tool("execute", "cargo test", ToolState::Stopped), "").map(|(_, name)| name), Some("Run cargo test, stopped".to_string()));
+    // Mended to the new fact: the verb of a command that was stopped says it (`Stopped`), so the reader is not told twice; a call of another kind keeps its ending.
+    assert_eq!(says(&tool("execute", "cargo test", ToolState::Stopped), "").map(|(_, name)| name), Some("Stopped cargo test".to_string()));
+    assert_eq!(says(&tool("edit", "Edit src/main.rs", ToolState::Stopped), "").map(|(_, name)| name), Some("Edit src/main.rs, stopped".to_string()));
 }
 
 #[test]
@@ -117,7 +119,8 @@ fn a_question_of_the_agent_says_what_it_asks_what_it_offers_and_then_what_it_was
 #[test]
 fn the_end_of_a_turn_that_went_well_says_nothing_and_the_others_say_how_they_ended() {
     assert_eq!(says(&Item::Footer { how: How::Fine, words: "done".into(), secs: 9 }, ""), None, "what it draws is the buttons of the answer");
-    assert_eq!(says(&Item::Footer { how: How::Stopped, words: "cancelled".into(), secs: 192 }, ""), Some((Role::Group, "Stopped after 3m 12s".to_string())));
+    // Mended to the new fact: the end of a turn that the person stopped says so, with the time at its end.
+    assert_eq!(says(&Item::Footer { how: How::Stopped, words: "cancelled".into(), secs: 192 }, ""), Some((Role::Group, "You stopped this after 3m 12s".to_string())));
     assert_eq!(says(&Item::Footer { how: How::Failed, words: "model\n overloaded".into(), secs: 4 }, ""), Some((Role::Group, "Failed: model overloaded".to_string())));
 }
 

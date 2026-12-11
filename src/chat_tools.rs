@@ -127,16 +127,17 @@ const RUNNING: &str = tr_const!("Running");
 /// The words that a title of a command may begin with, which are its verb and not part of the command (`Run`, `bash`, `$`).
 const COMMAND_VERBS: &[&str] = &["run", "running", "ran", "bash", "shell", "execute", "terminal", "$"];
 
-/// The verb of a command whose title has none of its own: `Running` while it goes, `Run` where it was stopped and `Ran` where it ended.
+/// The verb of a command whose title has none of its own: `Running` while it goes, `Stopped` where the person's Stop ended it and `Ran` where it ended. The plain `Run` that the other kinds use
+/// for a call that did not happen (`Edit`, `Search`) is not said of a command: beside the commands that ran it read as one that had finished, and nothing in its row said it was stopped.
 fn command_verb(state: ToolState) -> &'static str {
     match state {
         ToolState::Running => tr!(RUNNING),
-        ToolState::Stopped => tr!("Run"),
+        ToolState::Stopped => tr!("Stopped"),
         ToolState::Done | ToolState::Failed => tr!("Ran"),
     }
 }
 
-/// The verb of a call of a tool of a server, the one of a command (Cursor's line has the same verbs for both: `Ran search_issues in github`): `Running` while it goes, `Run` where it was stopped
+/// The verb of a call of a tool of a server, the one of a command (Cursor's line has the same verbs for both: `Ran search_issues in github`): `Running` while it goes, `Stopped` where it was stopped
 /// and `Ran` where it ended. The tool comes first and the server after it, joined by `server_call_joint`; the row draws the three as boxes (`chat_ui::rich::by_server`) and the live line says
 /// them as one text (`step_words`), so both ask here and cannot word the call apart.
 pub fn server_call_verb(state: ToolState) -> &'static str {
@@ -1873,6 +1874,8 @@ mod outside_words_tests;
 #[cfg(test)]
 mod outside_hunks_tests;
 #[cfg(test)]
+mod stopped_command_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::acp::Step;
@@ -1950,8 +1953,8 @@ mod tests {
         assert_eq!(said("execute", "`cargo test --release`", ToolState::Done), ("Ran".into(), "cargo test --release".into()));
         assert_eq!(said("execute", "Run cargo build", ToolState::Running), ("Running".into(), "cargo build".into()));
         assert_eq!(said("execute", "Bash: ls -la", ToolState::Failed), ("Ran".into(), "ls -la".into()));
-        // A call that was stopped did not do it: the verb says what it was to do.
-        assert_eq!(said("execute", "cargo build", ToolState::Stopped), ("Run".into(), "cargo build".into()));
+        // A call that was stopped did not do it: the verb says what it was to do. A command says it was stopped: its plain `Run` read as a command that had finished (mended to the new fact).
+        assert_eq!(said("execute", "cargo build", ToolState::Stopped), ("Stopped".into(), "cargo build".into()));
         assert_eq!(said("fetch", "Fetch https://a.io", ToolState::Stopped).0, "Fetch");
         assert_eq!(said("edit", "Edit src/chat.rs", ToolState::Done), ("Edited".into(), "src/chat.rs".into()));
         assert_eq!(said("edit", "Write NOTES.md", ToolState::Done), ("Wrote".into(), "NOTES.md".into()));

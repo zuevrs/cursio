@@ -230,7 +230,8 @@ fn the_verb_follows_the_state_of_the_call_and_a_command_at_work_opens_to_the_com
         let rest = drawn_at(window, cx, 860.0);
         let said = rich::command_rows_said();
         assert_eq!(said.get("chat-tool-1"), Some(&("Running".to_string(), "Wait for the build to settle".to_string())), "at work: {said:?}");
-        assert_eq!(said.get("chat-tool-2"), Some(&("Run".to_string(), "The tests".to_string())), "stopped, and the agent's `Run` that the verb says already is cut: {said:?}");
+        // Mended to the new fact: a command that was stopped says `Stopped` (its plain `Run` read as one that had finished); the agent's own `Run` is cut as before.
+        assert_eq!(said.get("chat-tool-2"), Some(&("Stopped".to_string(), "The tests".to_string())), "stopped, and the agent's `Run` that the verb says already is cut: {said:?}");
         assert_eq!(said.get("chat-tool-3"), Some(&("Ran".to_string(), "Check the code for mistakes".to_string())), "failed: {said:?}");
         // A code that is not zero is no word at the end of the failed row: it is the line at the foot of its box (`command_exit.rs` opens it).
         assert!(!rest.contains_key("chat-line-chip-3-0"), "the failed row has no word of its `exit 1`: {:?}", names_with(&rest, "chat-"));

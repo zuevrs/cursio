@@ -994,7 +994,7 @@ pub const CANCELLING: &str = "cancelling\u{2026}";
 
 /// The words of the line that ends a turn which a Stop cut short while a shell command ran, for an agent whose Stop leaves the command running
 /// (`VendorAcpQuirks::stop_leaves_commands`, `fix192` t4, b816). The engine says them as the turn's `Done` words and the window shows them whole
-/// (`chat_states::stopped_line_words`), where any other stop shows `Stopped`.
+/// (`chat_states::stopped_line_words`), where a Stop that the agent answered with `cancelled` shows `You stopped this`.
 pub const STOPPED_MAY_RUN: &str = "Stopped, may still be running";
 
 /// The note under a Stop whose end found a command that the turn had started and ended it (`build230`, `engine/command_end.rs`; for the cards that

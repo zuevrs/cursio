@@ -3845,6 +3845,7 @@ There is something in it that you have not looked at. Close it again to confirm	
 Git is slow here, often because an antivirus scans project folders. Leave them out of its scans.	Git здесь медленный, часто из-за антивируса, который проверяет папки проектов. Исключите их из проверки.
 Interrupted	Прервано
 Stopped	Остановлено
+You stopped this	Вы остановили это
 Workflow	Процесс
 {phase} {n} of {of}	{phase}, {n} из {of}
 {count} started	Запущено: {count}

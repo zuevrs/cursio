@@ -1871,12 +1871,13 @@ mod tests {
         assert_eq!(Action::SwitchModel.label(), "Switch model");
         assert_eq!(Action::SwitchAccount { profile: "work".into() }.label(), "Switch account");
         assert_eq!(Action::SignIn.label(), "Sign in");
-        // The line of a stopped turn: always "Stopped", and the reason where the agent gave one.
+        // The line of a stopped turn: always "Stopped" or more, and the reason where the agent gave one. Mended to the new fact: the agent's `cancelled` is the answer to the person's own
+        // Stop, and the line says so (`You stopped this`) where it said `Stopped` alone.
         assert_eq!(stopped_line_words(""), "Stopped");
-        assert_eq!(stopped_line_words("cancelled"), "Stopped");
+        assert_eq!(stopped_line_words("cancelled"), "You stopped this");
         assert_eq!(stopped_line_words("stopped"), "Stopped");
         assert_eq!(stopped_line_words("stopped: out of output tokens"), "Stopped \u{b7} out of output tokens");
-        // The words of a Stop that left a command running are kept whole (`fix192` t4): they are the one thing here that is not `Stopped` alone.
+        // The words of a Stop that left a command running are kept whole (`fix192` t4): they are the one thing here that does not say `Stopped` alone or who stopped it.
         assert_eq!(stopped_line_words(crate::chat::STOPPED_MAY_RUN), "Stopped, may still be running");
         assert_eq!(stopped_line_words("  Stopped, may still be running \n"), "Stopped, may still be running");
     }

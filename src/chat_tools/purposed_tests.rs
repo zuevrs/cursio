@@ -22,7 +22,8 @@ fn call(title: &str, kind: &str, purpose: Option<&str>) -> Tool {
 #[test]
 fn a_command_with_its_agents_words_says_them_after_the_verb_of_its_state_and_keeps_the_command_for_its_card() {
     let tool = call("Run cargo build --release", "execute", Some("Build the binary the e2e run needs"));
-    for (state, verb) in [(ToolState::Running, "Running"), (ToolState::Stopped, "Run"), (ToolState::Done, "Ran"), (ToolState::Failed, "Ran")] {
+    // Mended to the new fact: a command that was stopped says `Stopped`, not the plain `Run` that read as one that had finished.
+    for (state, verb) in [(ToolState::Running, "Running"), (ToolState::Stopped, "Stopped"), (ToolState::Done, "Ran"), (ToolState::Failed, "Ran")] {
         let row = purposed(&tool, state).expect("a command that has words says them");
         assert_eq!((row.verb.as_str(), row.object.as_str()), (verb, "Build the binary the e2e run needs"), "{state:?}");
         assert_eq!(row.raw.as_deref(), Some("cargo build --release"), "the command, without the verb that its title began with, is what the card opens to ({state:?})");
@@ -88,7 +89,7 @@ fn the_agents_run_that_the_verb_says_already_is_cut_and_the_first_letter_is_a_ca
         assert_eq!(purpose_words(said), row, "{said:?}");
     }
     let tool = call("Run cargo test", "execute", Some("Run the tests"));
-    for (state, verb) in [(ToolState::Running, "Running"), (ToolState::Stopped, "Run"), (ToolState::Done, "Ran")] {
+    for (state, verb) in [(ToolState::Running, "Running"), (ToolState::Stopped, "Stopped"), (ToolState::Done, "Ran")] {
         let row = purposed(&tool, state).unwrap();
         assert_eq!((row.verb.as_str(), row.object.as_str()), (verb, "The tests"), "the row says the words so ({state:?})");
     }

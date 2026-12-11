@@ -43,7 +43,8 @@ fn the_names_and_the_count_are_the_first_line_of_the_opened_row_and_a_call_given
 #[test]
 fn a_tool_of_that_name_on_another_server_and_another_tool_of_cursios_stay_rows_of_names() {
     // The verb of a tool of a server is the one of a command (Cursor's `Ran search_issues in github`, `chat_tools::server_call_verb`); a title that names no server keeps `Calling` and `Called`.
-    for (state, calling) in [(ToolState::Running, "Running"), (ToolState::Done, "Ran"), (ToolState::Failed, "Ran"), (ToolState::Stopped, "Run")] {
+    // A call that was stopped says `Stopped`, as a command does (mended to the new fact).
+    for (state, calling) in [(ToolState::Running, "Running"), (ToolState::Done, "Ran"), (ToolState::Failed, "Ran"), (ToolState::Stopped, "Stopped")] {
         // The same name on another server is that server's tool, in either wording.
         assert_eq!(server_row("Tool: github/ask_user_question", ARGS, state), tool(calling, "github", "ask_user_question"), "{state:?}");
         assert_eq!(server_row("mcp__github__ask_user_question", ARGS, state), tool(calling, "github", "ask_user_question"), "{state:?}");

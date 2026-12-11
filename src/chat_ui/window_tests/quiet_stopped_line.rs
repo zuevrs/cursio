@@ -34,7 +34,7 @@ fn the_last_stopped_line_holds_its_words_and_keeps_the_room_of_both_buttons_whet
         let at = name.trim_start_matches("chat-stopped-line-");
         let ways_name = format!("chat-retry-ways-{at}");
         let (line, ways, retry, go) = (rest[&name], *rest.get(&ways_name).unwrap_or_else(|| panic!("the two buttons are in one box that the pointer shows: {ways_name}")), rest["chat-retry"], rest["chat-stopped-continue"]);
-        // The words come first: the mark and `Stopped after 1s` stand between the edge of the line and the first button.
+        // The words come first: the mark and `You stopped this after 1s` stand between the edge of the line and the first button.
         assert!(retry.0 >= line.0 + 90.0, "the mark and its words stand before the buttons: {retry:?} {line:?}");
         // The buttons are on the line, in its row, one after the other, in the box that the pointer shows, and the line is no taller than they are.
         for (what, button) in [("Try again", retry), ("Continue", go)] {
@@ -56,7 +56,7 @@ fn the_last_stopped_line_holds_its_words_and_keeps_the_room_of_both_buttons_whet
 fn the_ways_and_the_time_of_the_stopped_line_are_inside_it_in_a_narrow_pane_where_they_go_under_the_words(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, stopped());
     cx.update_window(handle, |_, window, cx| {
-        // The words never wrap (`Stopped after 1s` is one line), so what a pane has no room for is the buttons' and the time's: they take a line of their own under the words, whole, and
+        // The words never wrap (`You stopped this after 1s` is one line), so what a pane has no room for is the buttons' and the time's: they take a line of their own under the words, whole, and
         // are never cut at the pane's edge (a Thread of 340 points had them past it).
         for width in (360u32..=860).step_by(20) {
             window.resize(gpui_kit::size(px(width as f32), px(900.0)));
