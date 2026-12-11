@@ -4,6 +4,7 @@
 
 use super::kit::*;
 use crate::sessions::Product;
+use crate::vendors::{VendorId, own_screen::Way};
 
 #[test]
 fn the_button_to_an_agents_own_screen_starts_the_program_that_show_terminal_starts() {
@@ -67,4 +68,42 @@ fn a_level_chosen_in_the_thread_is_the_level_its_screen_starts_with_where_the_pr
     }
     assert!(carried >= 6, "only {carried} levels were carried to a screen");
     no_faults(faults, "a level of the Thread that its screen does not begin at");
+}
+
+/// Words that a card sends to the agent's own screen although the agent lists the same word over its protocol, so that a Thread would send it to the agent as words. The door stays the
+/// screen's because nothing recorded says that the agent RUNS the word it lists the way Claude Code and Codex run `/mcp`; each needs one real run, and the day a run says it does the
+/// card's door becomes the Thread's and the line goes from here.
+const SCREEN_ALTHOUGH_LISTED: [(VendorId, &str); 4] = [(VendorId::Devin, "/logout"), (VendorId::Devin, "/mcp"), (VendorId::Gemini, "/extensions"), (VendorId::Gemini, "/memory")];
+
+#[test]
+fn a_word_sent_to_the_screen_is_one_the_agent_does_not_list_and_a_word_left_to_the_thread_is_one_it_lists() {
+    let mut faults = Vec::new();
+    let (mut on_screen, mut in_thread) = (0, 0);
+    for shape in &CANON {
+        let card = shape.agent.spec();
+        let listed: Vec<String> = Recording::read(shape.file).commands.iter().filter_map(|command| command["name"].as_str().map(str::to_string)).collect();
+        // omp says its commands in its own protocol and the recording of dsh lists none: there is nothing to hold their words to.
+        if listed.is_empty() {
+            continue;
+        }
+        let lists = |word: &str| listed.contains(&word.trim_start_matches('/').to_string());
+        for word in card.own_screen.words() {
+            on_screen += 1;
+            match (lists(word), SCREEN_ALTHOUGH_LISTED.contains(&(shape.agent, word))) {
+                (true, false) => faults.push(format!("{}: the card sends {word} to the screen and the agent lists it, so a Thread would send it as words: mend the door, or say why it stays", card.display_name)),
+                (false, true) => faults.push(format!("{}: {word} is held as listed and the agent no longer lists it: take it off the list", card.display_name)),
+                _ => {}
+            }
+        }
+        for way in [card.own_screen.servers, card.own_screen.plugins, card.own_screen.rules, card.own_screen.hooks, card.own_screen.allowed, card.own_screen.tasks] {
+            if let Way::Thread(word) = way {
+                in_thread += 1;
+                if !lists(word) {
+                    faults.push(format!("{}: the card leaves {word} to the Thread and the agent does not list it", card.display_name));
+                }
+            }
+        }
+    }
+    assert!(on_screen >= 20 && in_thread >= 3, "only {on_screen} words of a screen and {in_thread} words of a Thread were held to the agents' lists");
+    no_faults(faults, "a door of a card that its agent's own list of commands does not bear out");
 }
