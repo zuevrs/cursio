@@ -116,7 +116,7 @@ fn under_text() -> Facts {
 }
 
 #[test]
-fn the_line_is_never_drawn_under_the_text_and_its_room_is_kept_from_the_moment_it_would_have_come() {
+fn the_line_is_never_drawn_under_the_text_and_its_room_is_kept_from_the_first_frame_of_the_turn() {
     let (mut live, t0) = (Live::default(), Instant::now());
     let facts = under_text();
     for ms in (0..6_000).step_by(100) {
@@ -125,9 +125,9 @@ fn the_line_is_never_drawn_under_the_text_and_its_room_is_kept_from_the_moment_i
         assert!(laid.quiet, "{ms} ms: the line is quiet by the text, and the Thread is told so");
     }
     assert_eq!(live.lay(Some(&facts), at(t0, 6_000), true).room, ROOM, "the room stands under the text, so nothing moves when the line comes back");
-    // The room is not there at the first frame: the line would have come at 300 ms, and the room comes with that moment.
+    // MENDED to the new fact: the room was not there at the first frame, for the line would have come at 300 ms and the room came with that moment; it is the turn's, and is there in the first frame.
     let mut live = Live::default();
-    assert_eq!(live.lay(Some(&facts), t0, true).room, 0.0);
+    assert_eq!(live.lay(Some(&facts), t0, true).room, ROOM);
 }
 
 #[test]

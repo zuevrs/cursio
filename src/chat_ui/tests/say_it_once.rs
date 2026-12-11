@@ -49,13 +49,15 @@ fn a_thread_that_does_not_say_the_work_by_a_row_has_a_line_that_is_not_quiet() {
 }
 
 #[test]
-fn it_keeps_the_room_that_the_line_would_have_taken_from_the_moment_it_would_have_come() {
+fn it_keeps_the_room_that_the_line_would_have_taken_from_the_first_frame_of_the_turn() {
+    // MENDED to the new fact: the room used to begin at the moment the line would have come (300 ms in); it is the turn's own now and is there from its first frame, whether a row says
+    // the work or not. The frame of that moment is still asked for, for the notices that a quiet line makes are due from it.
     let (mut live, t0) = (Live::default(), Instant::now());
     let working = by_a_row("Running cargo test");
     for ms in [0, 100, 299] {
         let laid = live.lay(Some(&working), at(t0, ms), true);
-        assert_eq!(laid.room, 0.0, "the line would not be there yet at {ms} ms");
-        assert!(laid.frames, "and the frame in which the room begins is asked for ({ms} ms)");
+        assert_eq!(laid.room, ROOM, "the room is there at {ms} ms, before the line would have come");
+        assert!(laid.frames, "and the frame of the moment in which the line would have come is asked for ({ms} ms)");
     }
     live.lay(Some(&working), at(t0, 300), true);
     assert_eq!(live.lay(Some(&working), at(t0, 2000), true).room, ROOM, "the room is the box of the line, and the end of the Thread is where it was with the line");

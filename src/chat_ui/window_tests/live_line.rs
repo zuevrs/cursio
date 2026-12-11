@@ -309,17 +309,19 @@ fn where_the_rest_keeps_room_under_the_end_the_text_does_not_move_when_the_room_
 }
 
 #[gpui_kit::test]
-fn where_the_pane_keeps_no_room_the_end_rises_once_by_the_room_of_the_line_though_the_line_is_silent_and_the_room_is_in_view(cx: &mut TestAppContext) {
+fn where_the_pane_keeps_no_room_the_end_is_up_by_the_room_of_the_line_before_the_line_comes_and_does_not_rise_when_it_comes(cx: &mut TestAppContext) {
+    // MENDED to the new fact (the room is the turn's from its first frame, `Live::lay_with`): the end rose once by `ROOM` when the line would have come, 300 ms in, and moved the answer
+    // that a reader had in view; it is up in the turn's first frame now, with the message that began it, and the line comes into a room that is there and moves nothing.
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, long_thread(12));
     let before = settled(cx, handle, &view, 860.0, 560.0);
     let after = with_line(cx, handle, &view, 860.0, 560.0);
     let transcript = after["chat-transcript"];
     let (was, is) = (last_answer(&before), last_answer(&after));
-    let rise = was.1 - is.1;
     assert!(!after.contains_key("chat-live-line"), "the text says the work, so no line is drawn under it: {:?}", names(&after));
-    assert!((rise - crate::chat_ui::live_line::ROOM).abs() < 1.5, "the end rose by the room of the line, once: {was:?} then {is:?}; {:?}", said_boxes(&after));
-    assert!(is.1 + is.3 + crate::chat_ui::live_line::ROOM <= transcript.1 + transcript.3 + 0.5, "the room that the line keeps is in view, under the answer: {is:?}, {transcript:?}");
+    assert!((was.1 - is.1).abs() < 0.5, "the end did not rise when the line would have come: {was:?} then {is:?}; {:?}", said_boxes(&after));
+    assert!(was.1 + was.3 + crate::chat_ui::live_line::ROOM <= transcript.1 + transcript.3 + 0.5, "the room that the line keeps is in view, under the answer, before the line comes: {was:?}, {transcript:?}");
+    assert!(is.1 + is.3 + crate::chat_ui::live_line::ROOM <= transcript.1 + transcript.3 + 0.5, "and after: {is:?}, {transcript:?}");
     pass(5000);
     let later = drawn(cx, handle, &view, 860.0, 560.0);
     assert!((last_answer(&later).1 - is.1).abs() < 0.5, "and it stays there");

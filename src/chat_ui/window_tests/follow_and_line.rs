@@ -1,10 +1,9 @@
 //! A tool row that comes at the end of a Thread at work, in a window, and what moves the rows above it (`fix81_chat_follow_glide`). The row's
 //! own way (its box and the gap above it, 38 points: more than the 28 of `glide::LONG_ABOVE`) is followed on `Tempo::FOLLOW_LONG`. The line
-//! at the end of the Thread (`design18_thread_alive`) is a move of its own: in a pane that keeps no room under its end (this one is 560 points
-//! high) it lifts the end of the list by `ROOM` over `Tempo::LEAVE` in the frame in which it comes. Once the line has settled it
-//! adds nothing to the glide of the row; a row that comes in the very frame of the line goes up with both moves, and the track of the rows above
-//! holds their sum. This is what `chat_follow_gui.sh` reads in the app: 36.8 / 63.2 / 92.1 per cent at 17 / 33 / 67 ms is the row's own glide, and
-//! the 59.1 / 86.4 that were read before the script let the line settle (r94) are the two moves together. The time is the window's motion clock,
+//! at the end of the Thread (`design18_thread_alive`) keeps a room of its own: in a pane that keeps no room under its end (this one is 560 points
+//! high) the end of the list is up by `ROOM` from the first frame of the turn, with the message that began it, and no move comes when the line does (MENDED to the new fact: it used to
+//! lift the end over `Tempo::LEAVE` in the frame in which it came, and a row that came in that very frame went up with both moves). So the glide of a row is its own alone, whether the
+//! line has settled or is just coming. This is what `chat_follow_gui.sh` reads in the app: 36.8 / 63.2 / 92.1 per cent at 17 / 33 / 67 ms is the row's own glide. The time is the window's motion clock,
 //! pinned and moved by the test, so the numbers are the same in every run. The boxes the probe names are in whole points: each number that is
 //! compared here is rounded, and the tolerance of 2 points is for that and for nothing else. The window is brought to front, as a script says
 //! `active yes` (news that comes to a window that is behind gets the New line, 28 points more in the way of the row), and the call is a command, not
@@ -148,7 +147,7 @@ fn a_tool_row_that_comes_when_the_line_has_settled_is_followed_on_its_own_long_e
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(12));
     effort_card_frames::bring_to_front(cx, handle);
     drawn(cx, handle, &view);
-    // The line comes 300 ms after the first frame and lifts the end by its room over 200 ms: let it be over before the call comes.
+    // The line comes 300 ms after the first frame, into a room that is there since that frame: let it have come before the call comes.
     pass(300);
     drawn(cx, handle, &view);
     pass(500);
@@ -170,25 +169,27 @@ fn a_tool_row_that_comes_when_the_line_has_settled_is_followed_on_its_own_long_e
 }
 
 #[gpui_kit::test]
-fn a_tool_row_that_comes_in_the_frame_in_which_the_line_comes_goes_with_the_rise_of_the_line_and_the_rows_above_hold_both_moves(cx: &mut TestAppContext) {
+fn a_tool_row_that_comes_in_the_frame_in_which_the_line_comes_goes_by_its_own_way_alone_for_the_room_of_the_line_was_there_before(cx: &mut TestAppContext) {
+    // MENDED to the new fact (the room of the line is the turn's from its first frame, `Live::lay_with`): the line lifted the end by `ROOM` when it came, a row that came in the same frame
+    // went up with both moves and the track of the rows above held their sum. The end is up already when the line comes, so the rows above hold the row's own way and no more.
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(12));
     effort_card_frames::bring_to_front(cx, handle);
     drawn(cx, handle, &view);
-    // The frame in which the line comes, and in the same instant of the clock the call: the line has not yet begun to rise on the screen.
+    // The frame in which the line comes, and in the same instant of the clock the call.
     pass(300);
     let came = drawn(cx, handle, &view);
     assert!(came.contains_key("chat-live-line"), "the line came in this frame");
     let above = question(&came);
     let seen = track(cx, handle, &terminal, &view, &above, vec![began("t1", "cargo test", "execute")]);
     let total = seen.total();
-    assert!((total - (seen.way + ROOM)).abs() <= ROUNDED, "the rows above went by the row, {}, and by the room of the line, {ROOM}: {total}; {:?}", seen.way, seen.tops);
-    let (long, leave) = (Tempo::FOLLOW_LONG, Tempo::LEAVE);
+    assert!((total - seen.way).abs() <= ROUNDED, "the rows above went by the row, {}, and by no room of the line, {ROOM}, which was there before the line came: {total}; {:?}", seen.way, seen.tops);
+    let long = Tempo::FOLLOW_LONG;
     for ms in MARKS {
-        let (rose, expected) = (seen.rose(ms), seen.way * along(long, ms) + ROOM * along(leave, ms));
-        assert!((rose - expected).abs() <= ROUNDED, "{ms} ms: the rows above have gone {rose} points, the two moves have gone {expected:.1}: {:?}", seen.tops);
+        let (rose, expected) = (seen.rose(ms), seen.way * along(long, ms));
+        assert!((rose - expected).abs() <= ROUNDED, "{ms} ms: the rows above have gone {rose} points, the row's own move has gone {expected:.1}: {:?}", seen.tops);
     }
     for pair in seen.tops.windows(2) {
-        assert!(pair[1].1 <= pair[0].1, "the rows above only go up while the two come: {:?}", seen.tops);
+        assert!(pair[1].1 <= pair[0].1, "the rows above only go up while the row comes: {:?}", seen.tops);
     }
 }

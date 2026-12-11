@@ -846,7 +846,9 @@ pub(super) struct Laid {
 }
 
 /// The room under the last row that the line keeps, and the move it makes between none and `ROOM`: where the Thread itself leaves room under its end (a short Thread in a tall
-/// pane) the line costs nothing, and in every pane that the Thread fills the end rises once by `ROOM` when the line comes and falls once when it goes, over `Tempo::LEAVE`.
+/// pane) the line costs nothing, and in every pane that the Thread fills the end rises once by `ROOM`, in the first frame of a turn at work (`Reserve::set`: the frame in which the
+/// message that began it is drawn, whose own arrival moves the end already), and falls once when the turn ends, over `Tempo::LEAVE`. It does not wait for the line, which comes
+/// `COME_AFTER` later: the end would rise a second time, under a reader's eyes, for a line that is not drawn yet.
 #[derive(Default)]
 struct Reserve {
     to: f32,
@@ -855,6 +857,11 @@ struct Reserve {
 }
 
 impl Reserve {
+    /// The room is `to` from this frame, with no move: the first frame of a turn at work.
+    fn set(&mut self, to: f32) {
+        (self.to, self.from, self.began) = (to, to, None);
+    }
+
     fn at(&self, now: Instant) -> f32 {
         let Some(began) = self.began else { return self.to };
         let done = now.saturating_duration_since(began).as_secs_f32() / widgets::Tempo::LEAVE.time.as_secs_f32();
@@ -897,6 +904,8 @@ pub(super) struct Live {
     gap: Option<Instant>,
     /// That the line has had its room in this stretch of work: it is kept while a row says the work in its place.
     kept: bool,
+    /// Whether the last frame was a turn at work (a start is not one: `Facts::start`): the first frame of it has the room at once (`Reserve::set`).
+    worked: bool,
     reserve: Reserve,
 }
 
@@ -1069,7 +1078,14 @@ impl Live {
                 }
             }
         };
-        self.reserve.aim(if line.is_some() || self.kept { ROOM } else { 0.0 }, now, moves);
+        // The room of a turn at work is there from its first frame and does not come with the line, `COME_AFTER` later: the end of a Thread that fills the pane moves in that frame for the
+        // message that was sent, and the room moves with it, so it never rises again when the line first shows. The line of a start keeps its own wait: the room comes with it.
+        let at_work = facts.is_some_and(|facts| !facts.start);
+        if at_work && !self.worked {
+            self.reserve.set(ROOM);
+        }
+        self.worked = at_work;
+        self.reserve.aim(if at_work || line.is_some() || self.kept { ROOM } else { 0.0 }, now, moves);
         frames |= line.as_ref().is_some_and(|shown| shown.alpha < 1.0) || self.reserve.moving(now);
         Laid { room: self.reserve.at(now), line, frames, quiet: by_row }
     }

@@ -1,6 +1,7 @@
-//! The room of the line of a turn at work stands (b2503). The line keeps `ROOM` points under the last row; it comes with the line, `COME_AFTER` after the first frame of the
-//! stretch of work, eases in over `Tempo::LEAVE` and then stays, whoever says the work (a row or the line), whatever the line says and however many calls come and go, until the
-//! turn ends, when it falls once. A turn that is over before the line would have come never had it. The tests name the CONSTANT: the room of a line that is a row taller
+//! The room of the line of a turn at work stands (b2503). The line keeps `ROOM` points under the last row; the room is the turn's own and is there from the turn's first frame, not
+//! from the line, which comes `COME_AFTER` later (MENDED to the new fact: the end of the Thread moves in that first frame for the message that began the turn, and the room moves
+//! with it, so it never rises a second time under a reader for a line that is not drawn yet). It stays whoever says the work (a row or the line), whatever the line says and however
+//! many calls come and go, until the turn ends, when it falls once over `Tempo::LEAVE`. The tests name the CONSTANT: the room of a line that is a row taller
 //! (`build_working_turn_cursor_look_b`) is a new `ROOM`, not a new test. `tests::live_line` and `tests::say_it_once` pin the same room in the places where it was first told;
 //! `window_tests::live_line_room` draws it.
 
@@ -30,16 +31,14 @@ fn through_a_turn(ms: u64) -> Option<Facts> {
 }
 
 #[test]
-fn the_room_is_the_constant_from_the_frame_in_which_it_has_come_to_the_frame_in_which_the_turn_ends() {
+fn the_room_is_the_constant_from_the_first_frame_of_the_turn_to_the_frame_in_which_it_ends() {
+    // MENDED to the new fact: it used to come with the line, 300 ms in, and ease in over the room's own time; it is whole in the first frame now, and nothing comes later.
     let (mut live, t0) = (Live::default(), Instant::now());
     let rooms: Vec<(u64, f32)> = (0..10_000).step_by(16).map(|ms| (ms, live.lay(through_a_turn(ms).as_ref(), at(t0, ms), true).room)).collect();
-    let came = rooms.iter().position(|(_, room)| *room > 0.0).expect("the room comes with the line");
-    assert!(rooms[..came].iter().all(|(ms, room)| *room == 0.0 && *ms < COME_AFTER.as_millis() as u64 + 16), "none before the line would have come: {:?}", &rooms[..=came]);
-    let whole = rooms.iter().position(|(_, room)| *room == ROOM).expect("the room is the whole of ROOM");
+    assert_eq!(rooms[0], (0, ROOM), "the first frame of the turn has the whole room, before the line, which comes at {} ms", COME_AFTER.as_millis());
     let ease = Tempo::LEAVE.time.as_millis() as u64;
-    assert!(rooms[whole].0 - rooms[came - 1].0 <= ease + 16, "it eases in over the room's own time and no longer: {:?}", &rooms[came - 1..=whole]);
     let over = rooms.iter().position(|(ms, _)| *ms >= 9000).expect("the turn ends");
-    assert!(rooms[whole..over].iter().all(|(_, room)| *room == ROOM), "from the frame in which it is whole to the last frame of the turn it is ROOM, whoever says the work: {:?}", &rooms[whole..over]);
+    assert!(rooms[..over].iter().all(|(_, room)| *room == ROOM), "from the first frame to the last frame of the turn it is ROOM, whoever says the work: {:?}", &rooms[..over]);
     let after = &rooms[over - 1..];
     assert!(after.windows(2).all(|pair| pair[1].1 <= pair[0].1), "it falls once and does not come back: {after:?}");
     assert_eq!(rooms.last().map(|(_, room)| *room), Some(0.0), "and it is gone");
@@ -47,7 +46,9 @@ fn the_room_is_the_constant_from_the_frame_in_which_it_has_come_to_the_frame_in_
 }
 
 #[test]
-fn a_turn_that_is_over_before_the_line_would_have_come_never_had_a_room_and_moved_nothing() {
+fn a_turn_that_is_over_before_the_line_would_have_come_had_its_room_from_its_first_frame_and_gives_it_back_once() {
+    // MENDED to the new fact: such a turn never had a room, because the room came with the line; it has the room of any turn now, from its first frame, and the end that rose
+    // with the message that began the turn falls once when the turn is over.
     for over in [16, 100, 299] {
         let (mut live, t0) = (Live::default(), Instant::now());
         let facts = Facts { doing: Some("Reading src/a.rs".to_string()), ..Facts::default() };
@@ -55,22 +56,24 @@ fn a_turn_that_is_over_before_the_line_would_have_come_never_had_a_room_and_move
         for ms in (0..1000).step_by(8) {
             rooms.push(live.lay((ms < over).then_some(&facts), at(t0, ms), true).room);
         }
-        assert!(rooms.iter().all(|room| *room == 0.0), "a turn of {over} ms: the end of the Thread was never lifted for a line that never came: {rooms:?}");
+        assert_eq!(rooms[0], ROOM, "a turn of {over} ms: the room is there in its first frame: {rooms:?}");
+        assert!(rooms.windows(2).all(|pair| pair[1] <= pair[0]), "a turn of {over} ms: the room falls once and never rises again: {rooms:?}");
+        assert_eq!(rooms.last().copied(), Some(0.0), "a turn of {over} ms: and it is gone");
     }
 }
 
 #[test]
-fn the_next_turn_has_its_room_from_its_own_line_and_the_one_before_it_has_gone() {
+fn the_next_turn_has_its_room_from_its_own_first_frame_and_the_one_before_it_has_gone() {
+    // MENDED to the new fact: the second turn's room used to come with its own line, after its first 300 ms; it is there in the second turn's first frame, as the first turn's was.
     let (mut live, t0) = (Live::default(), Instant::now());
     let said = Facts::default();
-    live.lay(Some(&said), t0, true);
+    assert_eq!(live.lay(Some(&said), t0, true).room, ROOM);
     live.lay(Some(&said), at(t0, 400), true);
     assert_eq!(live.lay(Some(&said), at(t0, 1000), true).room, ROOM);
     live.lay(None, at(t0, 1100), true);
     assert_eq!(live.lay(None, at(t0, 2000), true).room, 0.0, "the first turn's room is gone");
-    // The second turn begins: its first 300 ms have no room, as the first turn's had none.
-    assert_eq!(live.lay(Some(&said), at(t0, 2100), true).room, 0.0);
-    assert_eq!(live.lay(Some(&said), at(t0, 2300), true).room, 0.0, "not yet at 200 ms of the second turn");
+    assert_eq!(live.lay(Some(&said), at(t0, 2100), true).room, ROOM, "the second turn has its room in its first frame");
+    assert_eq!(live.lay(Some(&said), at(t0, 2300), true).room, ROOM, "and keeps it while its line has not come");
     live.lay(Some(&said), at(t0, 2400), true);
-    assert_eq!(live.lay(Some(&said), at(t0, 3400), true).room, ROOM, "and it has its room once its line has come");
+    assert_eq!(live.lay(Some(&said), at(t0, 3400), true).room, ROOM, "and when its line has come");
 }

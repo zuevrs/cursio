@@ -97,8 +97,8 @@ fn a_hand_that_comes_back_down_to_within_four_points_of_the_end_takes_the_end_ag
     assert!(!at_the_end(cx, &view).0, "a hand that goes up three points leaves the end: it is not taken back by what is near it");
 }
 
-/// The room that the line takes at the end of a pane comes (`COME_AFTER`, 300 ms) and goes (the turn ends): the first message that
-/// the window draws is read in each frame of both, and it stays where it was, for a reader who is `up_by` points from the end. `in_view` is whether the end
+/// The room that the line takes at the end of a pane is there from the first frame of the turn (the line itself comes into it `COME_AFTER`, 300 ms, later) and goes when the turn ends: the
+/// first message that the window draws is read in each frame of both, and it stays where it was, for a reader who is `up_by` points from the end. `in_view` is whether the end
 /// of the list, and so the line, is in view of that reader: a list draws only the rows in view, so a reader far from the end has no line to read in it.
 fn the_line_comes_and_goes_under_a_reader(cx: &mut TestAppContext, up_by: f32, in_view: bool) {
     let _clock = widgets::step_clock_in_test();

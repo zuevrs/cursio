@@ -425,7 +425,9 @@ fn the_room_is_the_box_of_the_line_once_it_is_there_and_none_once_it_is_gone() {
 }
 
 #[test]
-fn the_end_rises_once_when_the_line_comes_and_falls_once_when_it_goes() {
+fn the_end_is_up_from_the_first_frame_of_the_turn_and_falls_once_when_it_goes() {
+    // MENDED to the new fact: the end rose once when the line came, 300 ms in, and fell once when it went; the room is there in the turn's first frame now (the end moves in that frame for the
+    // message that began the turn anyway), so it only falls, once, when the turn ends: one move in all, and no wobble.
     let (mut live, t0) = (Live::default(), Instant::now());
     let said = facts(None, 0);
     let mut rooms = Vec::new();
@@ -433,22 +435,12 @@ fn the_end_rises_once_when_the_line_comes_and_falls_once_when_it_goes() {
         let now = at(t0, ms);
         rooms.push(live.lay(if ms < 1500 { Some(&said) } else { None }, now, true).room);
     }
-    let mut turns = 0;
-    let mut rising = None;
-    for pair in rooms.windows(2) {
-        let (from, to) = (pair[0], pair[1]);
-        if to == from {
-            continue;
-        }
-        let now_rising = to > from;
-        if rising.is_some_and(|before| before != now_rising) {
-            turns += 1;
-        }
-        rising = Some(now_rising);
-    }
-    assert_eq!(turns, 1, "one rise and one fall, no wobble between: {rooms:?}");
+    assert_eq!(rooms[0], ROOM, "the room is there in the first frame, before the line has come: {rooms:?}");
+    let first_fall = rooms.iter().position(|room| *room < ROOM).expect("it falls when the turn ends");
+    assert!(rooms[..first_fall].iter().all(|room| *room == ROOM), "no move until the turn ends: {rooms:?}");
+    assert!(rooms[first_fall - 1..].windows(2).all(|pair| pair[1] <= pair[0]), "it falls once and does not come back, no wobble between: {rooms:?}");
     assert!(rooms.iter().all(|room| (0.0..=ROOM).contains(room)), "never more than the box and never less than none: {rooms:?}");
-    assert_eq!(rooms.iter().cloned().fold(0.0, f32::max), ROOM);
+    assert_eq!(rooms.last().copied(), Some(0.0), "and it is gone");
 }
 
 #[test]
