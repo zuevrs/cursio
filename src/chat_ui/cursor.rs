@@ -847,9 +847,10 @@ impl ChatView {
                     false
                 } else if gpui_kit::base::TextSelection::has_selection(window, cx) {
                     this.his_pick = None;
+                    this.code_pick = None;
                     true
                 } else {
-                    this.his_selects()
+                    this.own_selects()
                 };
                 this.picked = selected.then(|| {
                     let top = row.and_then(|ix| this.spans.borrow().top_of(ix).map(|top| (ix, top)));
@@ -877,6 +878,7 @@ impl ChatView {
         gpui_kit::base::TextSelection::clear(window, cx);
         self.picked = None;
         self.his_pick = None;
+        self.code_pick = None;
         self.step_back_to_field(window, cx);
         cx.notify();
     }
@@ -950,7 +952,7 @@ impl ChatView {
     #[cfg(windows)]
     pub(super) fn stop_by_copy_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let at_work = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
-        if !at_work || self.bar_is_up() || self.his_selects() || gpui_kit::base::TextSelection::has_selection(window, cx) {
+        if !at_work || self.bar_is_up() || self.own_selects() || gpui_kit::base::TextSelection::has_selection(window, cx) {
             return false;
         }
         let in_a_field = window.context_stack().iter().any(|context| context.contains("Input"));
@@ -970,10 +972,10 @@ impl ChatView {
     pub(super) fn selection_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         self.let_go_of_his_pick_not_there(cx);
         let in_window = gpui_kit::base::TextSelection::has_selection(window, cx);
-        let held = in_window || self.his_selects();
+        let held = in_window || self.own_selects();
         // What is selected now, asked only while there is a bar to give words to.
         let live = (held && self.picked.is_some())
-            .then(|| if in_window { gpui_kit::base::TextSelection::selected_text(window, cx) } else { self.his_words().unwrap_or_default() })
+            .then(|| if in_window { gpui_kit::base::TextSelection::selected_text(window, cx) } else { self.own_words().unwrap_or_default() })
             .and_then(|live| selection::words(&live));
         if let Some(picked) = self.picked.as_mut() {
             if held {

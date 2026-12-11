@@ -984,3 +984,5 @@ mod copy_forms;
 mod node_page;
 // The words that the find looks for are lit in the answer, place by place, and the count of the bar goes by places.
 mod find_words;
+// A drag inside a block of code selects its lines, and the pill of the block stays.
+mod code_lines_picked;

@@ -1669,6 +1669,8 @@ impl ChatView {
                             this.child(
                                 // The whole of it, the rows with the rail and the sticky stand, is faded as ONE thing while a loaded Thread comes in (`list_in`; never a row at a time).
                                 named(div().flex_1().min_h_0().relative().when(list_in < 1.0, |this| this.opacity(list_in)), || "chat-transcript".to_string())
+                                    // A press anywhere in the Thread lets go of the lines that were selected in a block of code; the press in a line of a block begins its own after it (`code_pick`).
+                                    .capture_any_mouse_down(cx.listener(|this, _: &gpui_kit::MouseDownEvent, _, cx| this.let_go_of_code_pick(cx)))
                                     // A selection, in what the agent said or in his words, is finished where the pointer is let go.
                                     .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.look_at_selection(event.position, window, cx)))
                                     .child(cursor::top_of_list(&self.spans))

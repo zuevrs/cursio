@@ -365,6 +365,8 @@ mod math_layout;
 mod math_draw;
 // A line of code that goes on past the edge of its block, and the soft edge that says so.
 mod code_fade;
+// A drag inside a block of code selects its lines.
+mod code_pick;
 // A command's output in the colours that it printed.
 mod ink;
 // Where the work of a new Thread runs, `This folder` or `New worktree`: the chip in the row over the field of the empty Thread, its menu and the line under the
@@ -1639,6 +1641,8 @@ pub struct ChatView {
     selection_holds: bool,
     /// What is selected in his words, which the kit's selection does not hold (see `selection::HisWords`).
     his_pick: Option<selection::HisPick>,
+    /// What is selected in the lines of a block of code, which the kit's selection does not hold either (see `code_pick`).
+    code_pick: Option<code_pick::CodePick>,
     /// Where the right button went down on the Thread with nothing inside taking it: the menu of the pane opens where the button comes up, if that is not far from here
     /// (`pane_menu_up`). Kept from the press to the release, because a message opens its own menu on the press and leaves the release to bubble up to the root.
     pane_press: Option<gpui_kit::Point<gpui_kit::Pixels>>,
@@ -2385,6 +2389,7 @@ impl ChatView {
             picked: None,
             selection_holds: false,
             his_pick: None,
+            code_pick: None,
             pane_press: None,
             find: find::Find::default(),
             find_field,

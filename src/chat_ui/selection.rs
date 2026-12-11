@@ -438,6 +438,7 @@ impl ChatView {
     /// window's goes with it.
     pub(super) fn begin_his_pick(&mut self, pick: HisPick, cx: &mut Context<Self>) {
         self.picked = None;
+        self.code_pick = None;
         self.his_pick = Some(pick);
         cx.notify();
     }
@@ -479,6 +480,7 @@ impl ChatView {
         if gone {
             self.his_pick = None;
         }
+        self.let_go_of_code_pick_not_there();
     }
 
     /// Whether there is something selected in his words.

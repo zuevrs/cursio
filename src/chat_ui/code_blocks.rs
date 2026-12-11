@@ -3,6 +3,7 @@ use crate::find_kit::{Matcher, Options};
 use gpui_kit::component::text::TextViewMotion;
 use gpui_kit::RenderOnce;
 use crate::design::{Form, Shaped};
+use super::code_pick::Pickable;
 use super::find_lights::{Lights, LitView, lit_lines, part_lights, share};
 
 /// How much more light the lighter of two colours has than the darker, as the web counts contrast: 1 for none, 21 for black on
@@ -1942,11 +1943,11 @@ pub(super) fn gutter_of(lines: usize, palette: &highlight::Palette) -> Gutter {
 /// One line of a block as a row: its number, then its words with the colours of their kinds, and the tint of a line of a diff, which runs from edge to edge of the block (the row
 /// is the block's width and carries the room at its sides itself). A row that does not wrap is one line of the code high; one that wraps is as high as the rows its line is set over,
 /// at the same pitch, and its number stands by the first.
-fn code_row(line: &CodeLine, at: usize, gutter: Gutter, wraps: bool) -> Div {
+fn code_row(line: &CodeLine, at: usize, gutter: Gutter, wraps: bool, pick: Option<&Pickable>) -> Div {
     let pitch = px(code_text_size() * 1.55);
     let number = div().flex_none().w(px(gutter.width)).text_right().text_size(px(gutter.size)).text_color(gutter.ink).child(SharedString::from((at + 1).to_string()));
     let words = div().ml(px(GUTTER_GAP)).when(wraps, |this| this.flex_1().min_w_0()).when(!wraps, |this| this.flex_none()).child(StyledText::new(line.text.clone()).with_highlights(line.runs.iter().cloned()));
-    div()
+    let row = div()
         .when(wraps, |this| this.w_full().min_h(pitch))
         .when(!wraps, |this| this.h(pitch))
         .line_height(pitch)
@@ -1956,20 +1957,30 @@ fn code_row(line: &CodeLine, at: usize, gutter: Gutter, wraps: bool) -> Div {
         .pr(px(CODE_PAD_X))
         .when_some(line.tint, |this, tint| this.bg(tint))
         .child(number)
-        .child(words)
+        .child(words);
+    match pick {
+        Some(pick) => pick.row(row, at),
+        None => row,
+    }
 }
 
-/// The lines of a plan as elements: a row of a fixed height for each, with its number and the colours of its words.
+/// The lines of a plan as elements, with no pick of the pointer on them: a row of a fixed height for each, with its number and the colours of its words.
+#[cfg(test)]
 pub(super) fn code_lines(plan: &CodePlan) -> Vec<Div> {
+    code_lines_with(plan, None)
+}
+
+/// `code_lines`, for the rows of a block that the pointer may pick the lines of (`code_pick`).
+fn code_lines_with(plan: &CodePlan, pick: Option<&Pickable>) -> Vec<Div> {
     let gutter = gutter_of(plan.total, &plan.palette);
-    plan.lines.iter().enumerate().map(|(at, line)| code_row(line, at, gutter, false)).collect()
+    plan.lines.iter().enumerate().map(|(at, line)| code_row(line, at, gutter, false, pick)).collect()
 }
 
 /// The lines of a plan as elements, for lines that wrap (`wrap_code`): a row is one line of the code high where the line is short and as high as its rows when it is set over more,
 /// with the same pitch as a row that does not wrap.
-fn wrapped_code_lines(plan: &CodePlan) -> Vec<Div> {
+fn wrapped_code_lines(plan: &CodePlan, pick: Option<&Pickable>) -> Vec<Div> {
     let gutter = gutter_of(plan.total, &plan.palette);
-    plan.lines.iter().enumerate().map(|(at, line)| code_row(line, at, gutter, true)).collect()
+    plan.lines.iter().enumerate().map(|(at, line)| code_row(line, at, gutter, true, pick)).collect()
 }
 
 /// What a block of code is: the lines, which do not wrap but scroll along when they are longer than the room (unless the settings say they wrap), and the
@@ -1990,7 +2001,7 @@ pub(super) const CODE_PAD_Y: f32 = 9.0;
 /// The lines of a block of code and the way to more of them. The words are in the colours of `highlight`, and a block of more than
 /// `CODE_FIRST` lines shows that many, with a control under them for more (and for fewer again).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn code_inside_with(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App, lights: Option<Lights>) -> CodeInside {
+pub(super) fn code_inside_with(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App, lights: Option<Lights>, pickable: bool) -> CodeInside {
     let dim = dim(theme);
     let row = row_of_part(id);
     // How many steps of more are open: `code-ID-1`, `code-ID-2` ... a step is open only if the one before it is.
@@ -2000,6 +2011,12 @@ pub(super) fn code_inside_with(lang: &str, code: &str, id: usize, theme: Theme, 
     if let Some(lights) = &lights {
         lit_lines(&mut plan.lines, lights);
     }
+    // The pointer picks the lines of a block of the answer (`code_pick`), and not of the code that a card holds in its head.
+    let pick = pickable.then(|| Pickable::new(id, code, theme, view, cx));
+    let held = |lines: Div| match &pick {
+        Some(pick) => pick.lines(lines),
+        None => lines,
+    };
     let shown = plan.lines.len();
     let left = plan.total - shown;
     let more = (left > 0).then(|| {
@@ -2062,7 +2079,7 @@ pub(super) fn code_inside_with(lang: &str, code: &str, id: usize, theme: Theme, 
     let lines = if wrap_lines() {
         // Where the settings say that long lines wrap, the lines are one box as wide as the room and a long line is set over more rows: nothing goes on past the edge, so no scroller.
         named(
-            div().w_full().min_w_0().py(px(CODE_PAD_Y)).font_family(mono.clone()).text_size(px(code_text_size())).text_color(text).children(wrapped_code_lines(&plan)),
+            held(div().w_full().min_w_0().py(px(CODE_PAD_Y)).font_family(mono.clone()).text_size(px(code_text_size())).text_color(text).children(wrapped_code_lines(&plan, pick.as_ref()))),
             move || format!("chat-block-lines-{id}"),
         )
         .into_any_element()
@@ -2070,15 +2087,17 @@ pub(super) fn code_inside_with(lang: &str, code: &str, id: usize, theme: Theme, 
         code_fade::SideScroll::new(
             id,
             named(
-                div()
-                    .min_w_full()
-                    .flex_none()
-                    .py(px(CODE_PAD_Y))
-                    .font_family(mono.clone())
-                    .text_size(px(code_text_size()))
-                    .text_color(text)
-                    .whitespace_nowrap()
-                    .children(code_lines(&plan)),
+                held(
+                    div()
+                        .min_w_full()
+                        .flex_none()
+                        .py(px(CODE_PAD_Y))
+                        .font_family(mono.clone())
+                        .text_size(px(code_text_size()))
+                        .text_color(text)
+                        .whitespace_nowrap()
+                        .children(code_lines_with(&plan, pick.as_ref())),
+                ),
                 move || format!("chat-block-lines-{id}"),
             )
             .into_any_element(),
@@ -2106,7 +2125,7 @@ pub(super) fn code_inside_with(lang: &str, code: &str, id: usize, theme: Theme, 
 
 /// The lines of a block of code, as `code_inside_with` has them with no word lit.
 pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> CodeInside {
-    code_inside_with(lang, code, id, theme, mono, view, cx, None)
+    code_inside_with(lang, code, id, theme, mono, view, cx, None, false)
 }
 
 /// How far the pill of a block's buttons stands out over the block's top edge: its top is this far above the edge and the rest of it, 15 points, is over the block, as Cursor's pill stands (17 out
@@ -2154,7 +2173,7 @@ fn name_row(name: &str, id: usize, ground: gpui_kit::Hsla, theme: Theme) -> AnyE
 #[allow(clippy::too_many_arguments)]
 pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App, lights: Option<Lights>) -> AnyElement {
     let row = row_of_part(id);
-    let inside = code_inside_with(lang, code, id, theme, mono, view, cx, lights);
+    let inside = code_inside_with(lang, code, id, theme, mono, view, cx, lights, true);
     // `Run` is for a block of shell that has something to run.
     let runs = run_block::is_shell(lang) && run_block::typed_lines(code).is_some();
     if !runs {
@@ -2386,7 +2405,7 @@ fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &W
         .when(open, |this| this.child(named(div().flex_none().child(copy), move || format!("chat-call-copy-{id}"))));
     // The head is a stop of the Tab key like the rows of a tool: Enter and Space open it.
     let head = crate::controls::key_stop(head, &stop, format!("call-open-{id}"), &theme);
-    let inside = open.then(|| code_inside_with("", words, id, theme, mono, view, cx, lights));
+    let inside = open.then(|| code_inside_with("", words, id, theme, mono, view, cx, lights, false));
     let ground = inside.as_ref().map_or_else(|| block_ground(theme), |inside| inside.ground);
     if inside.is_none() {
         forget_named(&format!("chat-call-body-{id}"));
