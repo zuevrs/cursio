@@ -1035,13 +1035,13 @@ impl State {
     }
 
     /// The word of a chip in a list of the agents that are here: where the agent stands, in one word with a capital. The chips of the Automation form say it
-    /// (`settings_ui::schedule_agents`). The Thread's list of agents does not: its row says a word only where there is something to do
-    /// (`workspace::agent_switch::word_of`, `Sign in` and `Failed`; `Ready` and `Found` told a person nothing to act on).
+    /// (`settings_ui::schedule_agents`), and a program that was only found says `Installed`, as the Agents list does (`welcome::stand::Stand::word`). The Thread's list of agents
+    /// does not: its row says a word only where there is something to do (`workspace::agent_switch::word_of`, `Sign in` and `Failed`; `Ready` and `Found` told a person nothing to act on).
     pub fn short_word(&self) -> &'static str {
         match self {
             State::Ready => tr!("Ready"),
             State::NeedsSignIn => tr!("Sign in"),
-            State::Found => tr!("Found"),
+            State::Found => tr!("Installed"),
             State::Failed(_) => tr!("Failed"),
             State::NotFound => tr!("Not installed"),
         }

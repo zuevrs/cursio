@@ -40,13 +40,14 @@ fn the_agents_that_are_here_are_chips_with_the_program_that_starts_each_and_the_
     assert_eq!(word_of("Claude Code"), ("claude", "Ready"));
     assert_eq!(word_of("Codex"), ("codex", "Sign in"));
     assert_eq!(word_of("omp"), ("omp", "Ready"));
-    assert_eq!(word_of("Cursor Agent"), ("cursor-agent", "Found"), "the program of Cursor's own screen, not its name");
+    // MENDED to the new fact: a program that was only found says `Installed`, as the Agents list does.
+    assert_eq!(word_of("Cursor Agent"), ("cursor-agent", "Installed"), "the program of Cursor's own screen, not its name");
     assert_eq!(word_of("Gemini CLI"), ("gemini", "Failed"));
     // The order is the `+` menu's: ready, then waiting for a sign-in, then found, then the rest, and where two stand the same, the catalogue's order.
     let rank = |chip: &AgentChip| match chip.state {
         "Ready" => 0,
         "Sign in" => 1,
-        "Found" => 2,
+        "Installed" => 2,
         _ => 3,
     };
     assert!(list.windows(2).all(|two| rank(&two[0]) <= rank(&two[1])), "{:?}", said(&list));
@@ -76,7 +77,7 @@ fn the_chips_say_each_state_in_the_one_word_of_the_catalogue() {
     // MENDED (`build162_agent_list_plain`): this was named for the words that the Thread's list of agents had for the same states, and it has none now but `Sign in` and
     // `Failed`, where something is to be done (`agent_switch::word_of`). The chips keep the table of the catalogue, `State::short_word`.
     let entries = all();
-    for (state, word) in [(State::Ready, "Ready"), (State::NeedsSignIn, "Sign in"), (State::Found, "Found"), (State::Failed("x".into()), "Failed")] {
+    for (state, word) in [(State::Ready, "Ready"), (State::NeedsSignIn, "Sign in"), (State::Found, "Installed"), (State::Failed("x".into()), "Failed")] {
         let alone = here(&[("Claude Code", state.clone())]);
         let list = chips(&entries, None, &alone);
         assert_eq!(said(&list), [("Claude Code", "claude", word)], "{state:?}");
@@ -135,7 +136,7 @@ fn a_typed_word_lights_the_chip_of_the_card_that_names_it_however_it_is_spelled(
     for typed in ["", "   ", "claud", "claudee", "codex", "cursor-agent", "make", "bash -lc claude", "\u{0}", "claude\u{0}x"] {
         assert!(!is_chosen(typed, &chip), "{typed:?}");
     }
-    let cursor = AgentChip { word: "cursor-agent", name: "Cursor Agent".into(), state: "Found" };
+    let cursor = AgentChip { word: "cursor-agent", name: "Cursor Agent".into(), state: "Installed" };
     assert!(is_chosen("cursor-agent", &cursor) && is_chosen("Cursor Agent", &cursor) && !is_chosen("claude", &cursor));
 }
 

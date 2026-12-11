@@ -46,12 +46,12 @@ fn the_agents_that_are_here_are_chips_under_the_label_agent_and_a_press_chooses_
         assert!(chip.right() <= form.right() && chip.x >= form.x, "{word} is in the card");
         assert!(same(chip.h, 26.0), "{word} is as tall as a pill: {chip:?}");
     }
-    // In the order of the `+` menu: ready, then waiting for a sign-in, then found.
+    // In the order of the `+` menu: ready, then waiting for a sign-in, then installed. MENDED to the new fact: a program that was only found says `Installed` on its chip (the word that the Agents list says).
     let (claude, codex, omp) = (open.at("schedule-form-agent-chip-claude"), open.at("schedule-form-agent-chip-codex"), open.at("schedule-form-agent-chip-omp"));
     assert!(claude.x < codex.x && codex.x < omp.x, "{claude:?} {codex:?} {omp:?}");
     assert_eq!(
         chips_said(cx, &view),
-        "agent chips: Claude Code (claude, Ready) | Codex (codex, Sign in) | omp (omp, Found)",
+        "agent chips: Claude Code (claude, Ready) | Codex (codex, Sign in) | omp (omp, Installed)",
         "the form says what it drew"
     );
 
@@ -60,11 +60,11 @@ fn the_agents_that_are_here_are_chips_under_the_label_agent_and_a_press_chooses_
     let told = said(cx, &view);
     assert!(told.contains("starts agent") && told.contains("agent \"\"") && told.contains("agent picked: \"codex\""), "{told}");
     assert!(!told.contains("agent says:"), "a word that a card names has no line under it: {told}");
-    assert_eq!(chips_said(cx, &view), "agent chips: Claude Code (claude, Ready) | Codex (codex, Sign in, lit) | omp (omp, Found)");
+    assert_eq!(chips_said(cx, &view), "agent chips: Claude Code (claude, Ready) | Codex (codex, Sign in, lit) | omp (omp, Installed)");
     drawn(cx, handle);
     click(cx, handle, "schedule-form-agent-chip-claude");
     assert!(said(cx, &view).contains("agent picked: \"claude\""));
-    assert_eq!(chips_said(cx, &view), "agent chips: Claude Code (claude, Ready, lit) | Codex (codex, Sign in) | omp (omp, Found)");
+    assert_eq!(chips_said(cx, &view), "agent chips: Claude Code (claude, Ready, lit) | Codex (codex, Sign in) | omp (omp, Installed)");
 
     // What a chip chose is saved as the program that starts it.
     type_schedule(cx, handle, &view, "name", "tidy");
@@ -102,7 +102,7 @@ fn the_typed_word_stays_and_a_word_that_no_card_names_is_told_under_the_field_an
     // Mended to the NEW fact of build171 (f1), not loosened: the start line is under More options, under Where, so the line is under the field and the folder is over both.
     assert!(note.y >= field.bottom() && field.y >= project.bottom(), "the line is under the field, which is under the folder: {note:?} {field:?} {project:?}");
     assert!(same(unknown.at("schedule-form").h, form_before) && same(unknown.at("schedule-form-project").y, project_before), "the line has its room before it has a word, so that the form does not jump as one types");
-    assert_eq!(chips_said(cx, &view), "agent chips: Claude Code (claude, Ready) | Codex (codex, Sign in) | omp (omp, Found)", "no chip is lit by a word that names none");
+    assert_eq!(chips_said(cx, &view), "agent chips: Claude Code (claude, Ready) | Codex (codex, Sign in) | omp (omp, Installed)", "no chip is lit by a word that names none");
 
     // It is saved as it was typed: an Automation may name any command.
     click(cx, handle, "schedule-form-save");

@@ -8,7 +8,8 @@
 //!
 //! A mark says only what Cursio knows. `Ready` is an agent that is here and that said, or whose files say, that it is signed in (or that none is
 //! needed); `Found` is one that is here and that nothing says anything of: eleven of the thirteen cards have no command that tells it, and not finding
-//! a sign-in is not finding that one is signed out (`firstrun::signed_in_from`), so for them Cursio says `Found` and the first message of a Thread says the rest.
+//! a sign-in is not finding that one is signed out (`firstrun::signed_in_from`), so for them Cursio says `Installed` (the word of `Found`, which says
+//! no more than that the program is here) and the first message of a Thread says the rest.
 
 use super::plan::Dot;
 use crate::catalogue::State;
@@ -63,7 +64,7 @@ impl Stand {
     pub fn word(self) -> &'static str {
         match self {
             Stand::Ready => tr!("Ready"),
-            Stand::Found => tr!("Found"),
+            Stand::Found => tr!("Installed"),
             Stand::OneStep => tr!("Needs one step"),
             Stand::SignIn => tr!("Needs sign-in"),
             Stand::NotInstalled => tr!("Not installed"),

@@ -1188,7 +1188,6 @@ What it has	Что у него есть
 Sessions	Сессии
 Homepage and command	Домашняя страница и команда
 Customize agents…	Настроить агентов…
-Found	Найден
 Not read yet	Ещё не читается
 Open file	Открыть файл
 Settings file	Файл настроек агента
@@ -4314,7 +4313,7 @@ Update available	Есть обновление
 Roll back	Откатить
 Install	Установить
 Checking for updates…	Проверяем обновления…
-Installed	Установлено
+Installed	Установлен
 Installing {btn_id}…	Устанавливаем {btn_id}…
 
 # Settings: src/settings_ui/plugins_page.rs

@@ -188,18 +188,18 @@ fn rows_for_a_table_of_agent_states_have_the_status_the_choice_the_word_and_the_
         (entry("Claude Code"), State::Ready, true, true, &on, "ready", Some(true), Setup::On, "Ready", "no button"),
         (entry("Codex"), State::NeedsSignIn, false, true, &off, "needs sign-in", Some(false), Setup::Off, "Needs sign-in", "Sign in"),
         // Found and never asked, the one with a skill and no hooks (found: nothing says that it is signed in, so the word is not ready, and nothing is left to press), the one with hooks and no
-        // skill (one step left).
-        (entry("omp"), State::Found, true, true, &on, "found", Some(true), Setup::On, "Found", "no button"),
+        // skill (one step left). MENDED to the new fact: the row of a program that was only found says `Installed`, not `Found`.
+        (entry("omp"), State::Found, true, true, &on, "found", Some(true), Setup::On, "Installed", "no button"),
         (entry("Gemini CLI"), State::Found, false, true, &off, "found", Some(false), Setup::Off, "Needs one step", "Set up"),
         // Not on this computer: nothing is set up in what is not there, though the choice of how it would open is the person's. This
         // entry has no line to install it by (as dsh has none; Grok had none until 2026-11-19), so the row has no button.
         (entry("Cursor Agent"), State::NotFound, true, true, &on, "not found", Some(true), Setup::Nothing, "Not installed", "no button"),
         // The person's own agent, and one that Cursio has no hooks or skill for: a row, a state and nothing to set up; one way to open.
-        (mine, State::Found, false, false, &on, "found", None, Setup::Nothing, "Found", "no button"),
+        (mine, State::Found, false, false, &on, "found", None, Setup::Nothing, "Installed", "no button"),
         (entry("Goose"), State::Ready, false, false, &on, "ready", None, Setup::Nothing, "Ready", "no button"),
         // A check that failed (the fifth word, and Check again as its button), and one that is set up.
         (entry("OpenCode"), State::Failed("did not answer".to_string()), false, true, &off, "check failed", Some(false), Setup::Off, "Check failed", "Check"),
-        (entry("pi"), State::Found, false, true, &on, "found", Some(false), Setup::On, "Found", "no button"),
+        (entry("pi"), State::Found, false, true, &on, "found", Some(false), Setup::On, "Installed", "no button"),
     ];
     for (entry, state, thread, both, look, status, opens, setup, word, button) in table {
         let line = line_of(&entry, &state, false, thread, both, look);
