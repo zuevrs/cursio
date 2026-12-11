@@ -159,6 +159,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Not with certainty: its `initialize` says `loadSession: true` (pi-acp 0.0.34 in the trace `pi/pi_first`, and 0.0.35 in the free probe of 2026-12-08; the older trace `pi/pi_todo` says `false`), and its source reads a session back
     // (`loadSession` and `restoreSession`), but no Thread of pi was seen to come back with what was said in it, and `pi --resume` was never tried on a real pi.
     wake: super::wake::Wake::Never("pi-acp says `loadSession: true` (traces/pi, 0.0.35), but no Thread of pi was seen to come back with what was said in it, and `pi --resume` was never tried on a real pi"),
+    // This card is the adapter's, which takes no tool server at all. The road that Cursio drives itself (`pi --mode rpc`) takes the address of the Thread instead and has its own card for that (`pi_rpc::SPEC`).
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @earendil-works/pi-coding-agent", note: tr_const!("pi needs Node.js 22.19 or newer.") }],
@@ -803,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn the_engine_is_given_the_card_of_the_road_that_the_line_is_and_the_two_cards_share_every_fact_but_the_words_of_the_road() {
+    fn the_engine_is_given_the_card_of_the_road_that_the_line_is_and_the_two_cards_share_every_fact_but_the_words_of_the_road_and_how_tools_reach_the_agent() {
         use crate::vendors::{SendNow, acp_vendor};
         let on_rpc = acp_vendor(&line(&RPC_COMMAND), "pi", false).expect("a card for the bridge's line");
         let on_adapter = acp_vendor(&line(&["npx", "-y", "pi-acp@0.0.35"]), "pi", false).expect("a card for the adapter's line");
@@ -816,6 +817,10 @@ mod tests {
         assert_eq!((on_rpc.config_env_vars, on_rpc.default_home_rel), (on_adapter.config_env_vars, on_adapter.default_home_rel));
         assert_eq!(on_rpc.own_screen.sign_out, on_adapter.own_screen.sign_out);
         assert_eq!(on_rpc.own_screen.sign_out, crate::vendors::own_screen::SignOut::Screen("/logout"));
+        // Mended to the new fact, over the line: the bridge's card also takes Cursio's tools at the address of the Thread and has no question tool of its own (the extension of pi puts Cursio's among pi's), where the adapter's takes
+        // no tool server at all. `pi_ask_tests` has the whole pin.
+        assert_eq!((on_rpc.tools_door, on_rpc.lacks_question_tool), (crate::vendors::ToolsDoor::Http, true));
+        assert_eq!((on_adapter.tools_door, on_adapter.lacks_question_tool), (crate::vendors::ToolsDoor::Stdio, false));
         // omp's own protocol is omp's, and a line that only has the same two words is not pi's.
         assert_eq!(acp_vendor(&line(&["omp", "--mode", "rpc"]), "omp", true).map(|card| card.id), Some(VendorId::Omp));
         assert!(!is_rpc_line(&line(&["omp", "--mode", "rpc"])));

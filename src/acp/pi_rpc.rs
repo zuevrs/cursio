@@ -17,6 +17,7 @@
 //! | `auto_retry_start` / `_end`                 | a `notice` (the tries), and the failure of the turn where the last try failed                  |
 //! | `extension_error`                           | a `notice` of level error                                                                      |
 //! | `extension_ui_request` dialog               | `elicitation/create` (the Thread's question card), answered by `extension_ui_response`         |
+//! | `extension_ui_request` input `cursio:door`  | nothing: the address of the Thread's tools and its key are the answer, at once (`keep_door`)   |
 //! | `extension_ui_request` notify / title       | a `notice` / `session_info_update`                                                             |
 //! | `agent_end`, then `agent_settled`           | the answer of the turn's `session/prompt` (`end_turn`, `cancelled` or a failure), at the settle |
 //! | any other kind, and any line that is no record | nothing (a line that is no record is noise, which the caller shows as a diagnostic)         |
@@ -58,6 +59,8 @@ mod session_tests;
 mod turn_tests;
 #[cfg(test)]
 mod side_tests;
+#[cfg(test)]
+mod door_tests;
 
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
@@ -567,6 +570,9 @@ pub struct PiRpcBridge {
     next_dialog: u64,
     /// The program was started with only the tools that read (`reads_only`): what a side is asked to be.
     reads_only: bool,
+    /// Where the tools of the Thread are, as the engine named them in the request that began or went back to a session (`keep_door`): the address and its key as one line of JSON, which only the extension of pi is told, by the
+    /// answer to its one dialog (`vendors::pi_rpc::DOOR_DIALOG`). It is in no update, notice or question, and in no file.
+    door: Option<String>,
 }
 
 impl Default for PiRpcBridge {
@@ -609,6 +615,7 @@ impl PiRpcBridge {
             dialogs: HashMap::new(),
             next_dialog: 0,
             reads_only: false,
+            door: None,
         }
     }
 
@@ -640,6 +647,23 @@ impl PiRpcBridge {
     fn keep_cwd(&mut self, params: &Value) {
         if let Some(cwd) = word(params, "cwd") {
             self.cwd = cwd.to_string();
+        }
+    }
+
+    /// The address of Cursio's tools that a request to begin or go back to a session names (the entry of the Thread's door: its url and the Authorization header that carries its key), kept to be told to the extension of pi
+    /// that asks for it. A request that names none leaves the address that was named: it is the Thread's for as long as the program lives.
+    fn keep_door(&mut self, params: &Value) {
+        let own = params.get("mcpServers").and_then(Value::as_array).and_then(|servers| {
+            servers.iter().find(|server| word(server, "type") == Some("http") && word(server, "name") == Some(crate::mcp_setup::NAME))
+        });
+        let Some(own) = own else { return };
+        let authorization = own
+            .get("headers")
+            .and_then(Value::as_array)
+            .and_then(|headers| headers.iter().find(|header| word(header, "name").is_some_and(|name| name.eq_ignore_ascii_case("authorization"))))
+            .and_then(|header| word(header, "value"));
+        if let (Some(url), Some(authorization)) = (word(own, "url"), authorization) {
+            self.door = Some(json!({"url": url, "authorization": authorization}).to_string());
         }
     }
 
@@ -680,7 +704,8 @@ impl PiRpcBridge {
                     "protocolVersion": PROTOCOL,
                     "agentInfo": {"name": "pi", "title": "Pi", "version": "rpc"},
                     // A session can be made of another (`session/fork`: pi's `clone`), which is what a Thread's Fork and a side begin with.
-                    "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"fork": {}}, "promptCapabilities": {"image": true, "embeddedContext": true}},
+                    // The Thread's tools are given at an address (`mcpCapabilities.http`): the extension of pi is told where it is, and puts the tool that asks the person among pi's own (`keep_door`). No tool server is started here.
+                    "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"fork": {}}, "mcpCapabilities": {"http": true}, "promptCapabilities": {"image": true, "embeddedContext": true}},
                     "authMethods": [door()],
                     // The request that takes a message into the turn that runs (`vendors::pi_rpc::STEER_METHOD`): the engine asks it of an agent that says so here, and only of that one.
                     "_meta": {"steering": {"supported": true}},
@@ -688,16 +713,19 @@ impl PiRpcBridge {
             ),
             "session/new" => {
                 self.keep_cwd(params);
+                self.keep_door(params);
                 self.open(id, None, false, to)
             }
             "session/load" | "session/resume" => {
                 self.keep_cwd(params);
+                self.keep_door(params);
                 let target = word(params, "sessionId").unwrap_or_default().to_string();
                 // A load tells what was said in the session; a resume only goes on from it.
                 self.open(id, Some(target), method == "session/load", to);
             }
             "session/fork" => {
                 self.keep_cwd(params);
+                self.keep_door(params);
                 let source = word(params, "sessionId").unwrap_or_default().to_string();
                 self.fork(id, source, to);
             }
@@ -1582,6 +1610,14 @@ impl PiRpcBridge {
             ExtensionUiRequest::SetTitle { title, .. } => to.update(&session, json!({"sessionUpdate": "session_info_update", "title": title})),
             ExtensionUiRequest::SetEditorText { text, .. } => to.update(&session, json!({"sessionUpdate": "set_editor_text", "text": text})),
             ExtensionUiRequest::SetStatus { .. } | ExtensionUiRequest::SetWidget { .. } | ExtensionUiRequest::Cancel { .. } => {}
+            // The extension of Cursio asks where the tools of the Thread are: told at once, and shown to no one. Where no address was named it is given up, and the tool says that there is no one to ask.
+            ExtensionUiRequest::Input { id, title, .. } if title.as_str() == crate::vendors::pi_rpc::DOOR_DIALOG => {
+                let reply = match &self.door {
+                    Some(door) => omp_rpc::ExtensionUiResponse::value(id, door.clone()),
+                    None => omp_rpc::ExtensionUiResponse::cancelled(id),
+                };
+                to.pi.push(reply.to_json_line());
+            }
             request => {
                 let shown = if request.is_dialog() && self.dialogs.len() < MOST_DIALOGS {
                     self.next_dialog += 1;

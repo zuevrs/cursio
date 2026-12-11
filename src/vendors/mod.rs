@@ -498,6 +498,9 @@ mod draft_frame_versions_tests;
 // The last exchanges of a Gemini CLI chat file, read from its end for a Thread that goes back to the session (`gemini_sessions::tail_in`).
 #[cfg(test)]
 mod gemini_tail_tests;
+// The tool of pi's extension that asks the person, put to a real door of a Thread, and the card of pi's own protocol that makes it possible (`extensions/pi.ts`, `pi_rpc::SPEC`).
+#[cfg(test)]
+mod pi_ask_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[allow(unused_imports)]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};

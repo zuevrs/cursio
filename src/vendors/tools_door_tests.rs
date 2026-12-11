@@ -2,6 +2,7 @@
 //! question tool of its own (`lacks_question_tool`), and whether it refuses a tool server that is a program (`refuses_programs`). Every card but
 //! the six of dsh, Codex, Cursor Agent, OpenCode, Gemini CLI and Hermes Agent says what it always did: a program, a question tool of its own, and programs that it starts.
 //! A new fact about one agent goes into its card; a card that changes one of these says so here, over the line, and moves only itself.
+//! The road of pi that Cursio drives itself has a card of its own for them (`pi_rpc::SPEC`), pinned in `pi_ask_tests`.
 
 use super::*;
 

@@ -948,6 +948,10 @@ pub(super) fn agent_command(start: &Start) -> Built {
         {
             crate::plugins::refresh_if_old(crate::plugins::Which::Pi);
         }
+        // The start of pi's own protocol is told that the Thread has an address to put the tool that asks the person at: the extension that was just brought up to date registers the tool only then.
+        if let Some((name, value)) = crate::vendors::pi_rpc::asks_env(command, &tools_word) {
+            cmd.env(name, value);
+        }
     }
     let steer_sock = crate::codex_bridge::is_codex_adapter(command).then(|| {
         let sock = crate::codex_bridge::steer_socket_for_child();

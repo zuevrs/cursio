@@ -1372,3 +1372,5 @@ mod ask_kept_past_budget;
 mod sign_in_failed_late_window;
 // The line that a person at a shell is told while the agent's program is spawned (b5839).
 mod starting_line;
+// A Thread of pi on its own protocol is given the address of Cursio's tools, and asks the person with the tool that is there, several questions at once.
+mod pi_door;
