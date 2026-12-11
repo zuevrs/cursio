@@ -976,6 +976,11 @@ mod paste_picture_weighed;
 mod attach_unopenable;
 // The files that `@` names: the list is read again when it is old, and it is what the ignore files and the package folders leave in.
 mod at_list_refresh;
+// What a Thread looks at on the disk to draw itself and to make its `@` list is asked away from the thread that draws (`stuck_disk`), and the files of a folder are read once for all the Threads in it (`shared_index`).
+mod disk_looks;
+mod shared_index;
+// Words typed on the page of a new pane that has no agent to give them to are kept in the field of the Thread.
+mod start_page_words;
 // Backspace, Delete, Left and Right take a whole letter where it is made of several chars (a family of emoji, a flag, an accent of its own).
 mod composer_whole_letters;
 // What a key costs in a Thread of many rows while an answer is written into it: measured by hand (`--ignored`), never pinned.

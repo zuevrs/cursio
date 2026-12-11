@@ -259,7 +259,7 @@ impl ChatView {
             return;
         }
         // The Thread is the new tab's page: the words start the conversation with the agent that has the ring, and are in the field of the Thread that results.
-        if self.page_typed(text, cx) {
+        if self.page_typed(text, window, cx) {
             return;
         }
         // The picker (omp's sessions, its models) is over the Thread: what is typed is for its search.

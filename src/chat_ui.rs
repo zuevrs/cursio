@@ -221,6 +221,7 @@ mod view_find;
 mod view_hit;
 mod view_offers;
 mod recent_files;
+mod shared_index;
 mod view_hunks;
 mod view_strips;
 mod foot_row;
@@ -1076,8 +1077,9 @@ impl Render for PicturePreview {
 fn picture_tip(path: PathBuf, caption: Option<String>, theme: Theme) -> impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static {
     move |_, cx| {
         let (path, caption) = (path.clone(), caption.clone());
-        // Looked at when the pointer has come to rest and the larger picture is asked for, not at each frame of the row.
-        let gone = !path.exists();
+        // Looked at when the pointer has come to rest and the larger picture is asked for, not at each frame of the row, and asked on a thread of its own and waited for a blink (`stuck_disk`): a picture on a
+        // mount that does not answer is not known to be gone, and the preview is made for it (its own reading is on another thread).
+        let gone = crate::stuck_disk::exists_in("picture", &path) == Some(false);
         cx.new(|_| PicturePreview { path, caption, gone, theme }).into()
     }
 }
@@ -1547,6 +1549,10 @@ pub struct ChatView {
     /// How long the last whole read of the folder took: the next one waits at least eight times as long (`want_index`), so that a project of hundreds of thousands of files is not walked again every
     /// `INDEX_FRESH` of a person's typing.
     index_took: Duration,
+    /// What the searches of the `@` list keep from one key to the next, for the files and for the folders (`file_find::Narrowing`): a key that adds a letter looks at the paths that went with the words
+    /// before it and not at the whole list.
+    found_files: RefCell<crate::file_find::Narrowing>,
+    found_folders: RefCell<crate::file_find::Narrowing>,
     /// What the composer learnt for its `@` and `/` words besides the files: folders, symbols, skills, and what is being read for a pill.
     mentions: context::Mentions,
     /// What the user gave leave to for the rest of this session ("Always allow"): the kinds of call, as `govern::category` words them. A
@@ -2336,6 +2342,8 @@ impl ChatView {
             indexed_at: None,
             indexed_near_for: None,
             index_took: Duration::ZERO,
+            found_files: RefCell::default(),
+            found_folders: RefCell::default(),
             mentions: context::Mentions::default(),
             session_allowed_tools: HashSet::new(),
             govern: govern::State::default(),

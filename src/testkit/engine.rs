@@ -186,6 +186,10 @@ pub(crate) mod ssh_agent {
     #[cfg(unix)]
     pub(crate) use crate::ssh_agent::{choice_in_test, say_mac_in_test};
 }
+#[cfg(feature = "gui")]
+pub(crate) mod stuck_disk {
+    pub(crate) use crate::stuck_disk::{hold_out, until_back};
+}
 pub(crate) mod suggest {
     pub(crate) use crate::suggest::learned_here;
 }

@@ -5,8 +5,8 @@
 //! writes the home folder as `~`. A row of a call says its file from the Thread's folder (`src/lib.rs`) when the path the agent said lies under ANY of
 //! these texts, and says the whole path when it lies under none of them (`Forms::under`): the folder is left out of the words only where it is the Thread's.
 //!
-//! `Forms::of_disk` asks the disk (`canonicalize`) and is called ONCE for a folder, when the Thread is made or its folder changes
-//! (`ChatView::folder_forms_sync`), never for a row or a frame; `under` is a few comparisons of text and asks nothing. The words of a card that asks leave
+//! The disk is asked (`canonicalize`) ONCE for a folder, when the Thread is made or its folder changes (`ChatView::folder_forms_sync`, which asks it on a thread of its own and waits a blink: `stuck_disk`),
+//! never for a row or a frame; `under` is a few comparisons of text and asks nothing. The words of a card that asks leave
 //! (its title) are the agent's own and are never cut by this: they say what was asked. Since fix193 t2 (b818) the head of a diff of a row and the
 //! first line of the block of such a card say their file from the folder too (`rich::head_file`, `ask_card::files_from_folder`): both said the agent's whole path,
 //! the head cut it at its end and lost the name of the file, and the card said in its block the very words of its title.
@@ -47,7 +47,8 @@ impl Forms {
         Forms { texts }
     }
 
-    /// `build` with the real forms read from the disk, which is asked here, once for each folder.
+    /// `build` with the real forms read from the disk, which is asked here, once for each folder, by the thread that asks: the way of a test (the window asks through `stuck_disk`).
+    #[cfg(test)]
     pub fn of_disk(words: &str, folders: &[&Path]) -> Forms {
         Forms::build(words, folders, |folder| crate::os_fs::canonical(folder).ok())
     }

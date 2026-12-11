@@ -1246,6 +1246,12 @@ mod palette_computers_order_tests;
 mod strip_scope;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_scope_tests;
+// The folders that the layout keeps a lock, a colour or a scope for are asked together, away from the thread that draws (`stuck_disk::dirs_among`).
+#[cfg(all(test, feature = "offscreen"))]
+mod layout_disk_stuck_tests;
+// A pane that takes the place of another is in the layout that is written at once, not after the moment the window waits.
+#[cfg(all(test, feature = "offscreen"))]
+mod replace_saves_layout_tests;
 // The strip of the horizontal tabs at the window's foot (`strip_at = "bottom"`, his A1039f): its row, the room it takes and the places that stand over the foot of the panes.
 mod strip_bottom;
 #[cfg(all(test, feature = "offscreen"))]
@@ -2732,6 +2738,9 @@ struct FilesPanel {
     following: Option<PathBuf>,
     /// The folders of panes that did not answer when the files were asked where they are rooted, and were said so: said once, and again only after one has answered in between.
     silent: std::collections::HashSet<PathBuf>,
+    /// The folder of the pane in front, while it has not answered where its files are rooted (`files_rooted`): the panel says so, and what it is waiting for, in place of the files of the folder that it showed
+    /// before. None once the folder has answered, or when the pane in front is in another one.
+    unanswered: Option<PathBuf>,
     tree: Option<files::Tree>,
     /// The tree of the library that draws the rows of it, made when the files are first shown; what its rows were
     /// last made of (a summary), the folder of the pane at the time, how many there were, and what git marks them with.

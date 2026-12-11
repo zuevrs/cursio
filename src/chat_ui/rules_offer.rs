@@ -28,8 +28,12 @@ impl ChatView {
         }
         let vendor = crate::vendors::by_name(&self.terminal.read(cx).chat()?.who)?;
         let file = crate::vendors::rules_file::offered(vendor)?;
-        let folder = self.suggestion_base(cx).filter(|dir| dir.is_dir())?;
-        (!file.is_in(&folder)).then_some((vendor, file))
+        let base = self.suggestion_base(cx)?;
+        // Asked of the disk on a thread of its own and waited for a blink (`stuck_disk`): the line is asked for at each frame of an empty Thread, and a folder on a mount that does not answer is not known to
+        // have no rules file, so nothing is offered for now.
+        let folder = base.clone();
+        let has_none = crate::stuck_disk::looked("rules", &base, move || folder.is_dir().then(|| !file.is_in(&folder)))??;
+        has_none.then_some((vendor, file))
     }
 
     /// The line as it hangs under the field now, in the place of the tips: the button, what it does in the faintest ink, and the cross at the end. None where nothing is offered or

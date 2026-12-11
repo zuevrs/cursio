@@ -86,3 +86,50 @@ fn a_folder_that_does_not_answer_is_not_dropped_from_the_open_ones_by_a_reading(
     assert!(tree.is_open(&src), "a folder that did not answer is not known to be gone");
     drop(release);
 }
+
+/// The arguments that `open` is given for a path, as words.
+fn open_words(path: &Path, how: Open) -> Vec<String> {
+    open_arguments(path, how).iter().map(|part| part.to_string_lossy().into_owned()).collect()
+}
+
+#[test]
+fn the_editors_of_a_folder_of_apps_are_asked_on_a_thread_of_their_own_and_none_is_offered_for_one_that_does_not_answer() {
+    let dir = scratch::fresh("stuck-editors");
+    std::fs::create_dir_all(dir.join("Zed.app")).unwrap();
+    let zed = Editor { name: "Zed", app: "Zed" };
+    assert_eq!(editors_asked(std::slice::from_ref(&dir)), Some(vec![zed]), "a folder that answers says which editors it has");
+    let release = hold_out(&dir);
+    assert_eq!(editors_asked(std::slice::from_ref(&dir)), None, "a folder that does not answer is not known to have none, and nothing waits for it");
+    release.send(()).unwrap();
+    until_it_has_come_back(&dir);
+    assert_eq!(editors_asked(std::slice::from_ref(&dir)), Some(vec![zed]), "it is asked again, and answers");
+}
+
+#[test]
+fn a_path_that_does_not_answer_is_taken_for_one_that_runs_and_is_never_handed_to_the_mac_to_open_as_it_chooses() {
+    let dir = scratch::fresh("stuck-runs");
+    let notes = dir.join("notes.txt");
+    std::fs::write(&notes, "x").unwrap();
+    let said = notes.to_string_lossy().into_owned();
+    assert!(!runs_when_opened(&notes), "a note that is there is no program");
+    assert_eq!(open_words(&notes, Open::Default), [said.clone()], "and is opened as the Mac opens it");
+    let release = hold_out(&notes);
+    assert!(runs_when_opened(&notes), "a path that does not answer is not known to be safe to open: it is taken for one that runs");
+    assert_eq!(open_words(&notes, Open::Default), ["-t".to_string(), said.clone()], "so it is opened as text, which starts nothing");
+    release.send(()).unwrap();
+    until_it_has_come_back(&notes);
+    assert!(!runs_when_opened(&notes), "it is judged by what it is once it has answered");
+}
+
+#[test]
+fn a_folder_that_does_not_answer_is_shown_in_finder_and_not_opened() {
+    let dir = scratch::fresh("stuck-show");
+    let folder = dir.join("sub");
+    std::fs::create_dir_all(&folder).unwrap();
+    let said = folder.to_string_lossy().into_owned();
+    assert_eq!(open_words(&folder, Open::Show), [said.clone()], "a folder that is there is opened");
+    let release = hold_out(&folder);
+    assert_eq!(open_words(&folder, Open::Show), ["-R".to_string(), said], "one that does not answer is shown, selected, and nothing waits for it");
+    release.send(()).unwrap();
+    until_it_has_come_back(&folder);
+}

@@ -636,16 +636,31 @@ pub fn editors_in(apps: &[PathBuf]) -> Vec<Editor> {
     EDITORS.iter().filter(|editor| apps.iter().any(|dir| dir.join(format!("{}.app", editor.app)).is_dir())).copied().collect()
 }
 
-/// The editors this Mac has, looked for once.
+/// `editors_in`, where each folder of apps is asked of the disk on a thread of its own and waited for a blink (`ask`): none where a folder did not answer.
+fn editors_asked(apps: &[PathBuf]) -> Option<Vec<Editor>> {
+    let mut found: Vec<Editor> = Vec::new();
+    for dir in apps {
+        let asked = dir.clone();
+        found.extend(ask(dir, move || editors_in(std::slice::from_ref(&asked)))?);
+    }
+    Some(EDITORS.iter().filter(|editor| found.contains(editor)).copied().collect())
+}
+
+/// The editors this Mac has, looked for once. The menu of a file asks it, on the thread that draws the window, so the folders of apps are asked of the disk with a blink to answer (`editors_asked`): where one does
+/// not, no editor is offered for now, nothing is kept of it, and the next menu asks again.
 pub fn editors() -> &'static [Editor] {
     static FOUND: std::sync::OnceLock<Vec<Editor>> = std::sync::OnceLock::new();
-    FOUND.get_or_init(|| {
-        let mut apps = vec![PathBuf::from("/Applications")];
-        if let Some(home) = crate::os_paths::home_var() {
-            apps.push(PathBuf::from(home).join("Applications"));
-        }
-        editors_in(&apps)
-    })
+    if let Some(found) = FOUND.get() {
+        return found;
+    }
+    let mut apps = vec![PathBuf::from("/Applications")];
+    if let Some(home) = crate::os_paths::home_var() {
+        apps.push(PathBuf::from(home).join("Applications"));
+    }
+    match editors_asked(&apps) {
+        Some(found) => FOUND.get_or_init(|| found),
+        None => &[],
+    }
 }
 
 /// What `open` is asked to do with a path.
@@ -673,9 +688,16 @@ const RUNS_WHEN_OPENED: [&str; 9] = ["command", "tool", "terminal", "app", "work
 /// `RUNS_WHEN_OPENED`, and so is the kind of the file that a link leads to (a name that says `.txt` for a link to a script runs the script).
 /// A file that is not there is judged by its name. What runs by its mode and not by its kind (a program with no extension and an execute
 /// bit) is not read here: the Mac's own choice for it is not known from its name.
+///
+/// What a link leads to is asked of the disk on a thread of its own and waited for a blink (`ask`): a path that does not answer is NOT known to be one that is safe to open, so it is taken for one that runs, and
+/// it is shown or opened as text, which starts nothing.
 pub fn runs_when_opened(path: &Path) -> bool {
     let runs = |path: &Path| path.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| RUNS_WHEN_OPENED.iter().any(|known| kind.eq_ignore_ascii_case(known)));
-    runs(path) || crate::os_fs::canonical(path).is_ok_and(|real| runs(&real))
+    if runs(path) {
+        return true;
+    }
+    let asked = path.to_path_buf();
+    ask(path, move || crate::os_fs::canonical(&asked).is_ok_and(|real| runs(&real))).unwrap_or(true)
 }
 
 /// The arguments for `open`: the one place that makes them, so that every door that opens a path of this Mac passes the same rule (b361, the
@@ -687,7 +709,7 @@ pub fn open_arguments(path: &Path, how: Open) -> Vec<std::ffi::OsString> {
     let runs = runs_when_opened(path);
     let mut arguments: Vec<std::ffi::OsString> = Vec::new();
     match how {
-        Open::Show if !path.is_dir() || runs => arguments.push("-R".into()),
+        Open::Show if runs || !is_folder(path).unwrap_or(false) => arguments.push("-R".into()),
         Open::Text => arguments.push("-t".into()),
         Open::Default if runs => arguments.push("-t".into()),
         Open::With(app) => {
@@ -723,11 +745,13 @@ enum WindowsProgram {
 /// program that was named.
 fn windows_door(path: &Path, how: Open) -> (WindowsProgram, Vec<std::ffi::OsString>) {
     let spelling = explorer_spelling(path);
+    // Asked of the disk on a thread of its own and waited for a blink (`is_folder`): a path that does not answer is shown, and not opened.
+    let folder = || is_folder(path).unwrap_or(false);
     match how {
-        Open::Show if path.is_dir() => (WindowsProgram::Explorer, vec![spelling]),
+        Open::Show if folder() => (WindowsProgram::Explorer, vec![spelling]),
         Open::Show => (WindowsProgram::Explorer, vec!["/select,".into(), spelling]),
         // A folder is opened, and a file that does not run is opened by what Windows has for its kind: Explorer runs neither.
-        Open::Default | Open::Text if path.is_dir() => (WindowsProgram::Explorer, vec![spelling]),
+        Open::Default | Open::Text if folder() => (WindowsProgram::Explorer, vec![spelling]),
         Open::Default if !crate::os_exec::runs_when_opened_on_windows(path) => (WindowsProgram::Explorer, vec![spelling]),
         Open::Default | Open::Text => (WindowsProgram::Notepad, vec![spelling]),
         Open::With(app) => (WindowsProgram::Named(app), vec![spelling]),

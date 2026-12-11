@@ -94,7 +94,8 @@ impl ChatView {
         let terminal = self.terminal.read(cx);
         // The Thread's folder is looked at here, where the disk is (`Thread::folder` is data): what the agent said is words (`~/proj`), `ChatLog::folder` makes the
         // folder of them, and a folder that is not there is none. A Thread of a Computer says a folder of another disk, which is not looked for here.
-        let folder = terminal.chat().and_then(crate::chat::ChatLog::folder).filter(|folder| self.local && folder.is_dir());
+        // Asked on a thread of its own and waited for a blink (`stuck_disk`), since this is asked at each frame that draws the strip: a folder that does not answer is none for now.
+        let folder = terminal.chat().and_then(crate::chat::ChatLog::folder).filter(|folder| self.local && crate::stuck_disk::is_dir_in("side", folder).unwrap_or(false));
         offer_way(&Thread {
             log: terminal.chat(),
             command: terminal.chat_command(),

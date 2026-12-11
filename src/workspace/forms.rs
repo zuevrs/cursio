@@ -1295,6 +1295,9 @@ impl Workspace {
         self.close_peek(window, cx);
         self.focus_current(window, cx);
         self.touch(cx);
+        // The layout names the pane that took the place at once, and not after the moment that it waits before it is written: a window that is gone before then (it was killed, or it crashed) would leave
+        // the layout of before, which names a pane that the server has ended, so that on the next start the pane that replaced it would come back at the end of the row and the tab in front would be another.
+        self.save_soon(cx);
         if let Some((product, lookup_cwd, since, held)) = lookup {
             self.lookup_switched_session(new, product, lookup_cwd, since, held, bridging, cx);
         } else if let (Some(bridging), Some(job)) = (bridging, bridge_now) {

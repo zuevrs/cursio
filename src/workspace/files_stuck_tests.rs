@@ -5,6 +5,7 @@
 use super::*;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::window;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -85,6 +86,64 @@ fn a_pane_in_a_folder_that_does_not_answer_makes_no_tree_and_the_folder_is_said_
     assert_eq!(told.borrow().len(), said, "and nothing more is said: {:?}", told.borrow());
     crate::stuck_disk::SAID_AFTER_HERE.with(|after| after.set(Duration::from_secs(3)));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn a_pane_that_goes_to_a_folder_that_does_not_answer_gets_a_panel_that_waits_for_it_and_not_the_files_of_the_folder_before(cx: &mut TestAppContext) {
+    let before = crate::testkit::atomic_file::kit::folder("ws-files-before");
+    std::fs::write(before.join("a.rs"), "x").unwrap();
+    let stuck = crate::testkit::atomic_file::kit::folder("ws-files-stuck-next");
+    crate::stuck_disk::SAID_AFTER_HERE.with(|after| after.set(Duration::ZERO));
+    let (_guard, handle, view, _told) = with_the_panel_open(cx, &before);
+    look(cx, handle, &view);
+    view.read_with(cx, |ws, _| {
+        assert!(ws.files.tree.is_some(), "the folder that answers has its tree");
+        assert_eq!(ws.files.unanswered, None, "and the panel waits for nothing");
+    });
+    // How much of the panel is in the window depends on the size of the window: what is asked of the drawing is asked only where the panel was drawn with its files before.
+    let draw = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(1400.0), px(900.0)));
+            window.bounds_changed(cx);
+            for _ in 0..4 {
+                window.render_frame(cx);
+            }
+            crate::probe::forget();
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+    };
+    draw(cx);
+    let room = crate::probe::drawn_of("files-root").is_some();
+    // The pane in front goes to a folder on a mount that does not answer.
+    let release = crate::testkit::stuck_disk::hold_out(&stuck);
+    view.update(cx, |ws, cx| {
+        if let Some(pane) = ws.panes.get(&1) {
+            pane.terminal.update(cx, |terminal, _| terminal.cwd = Some(stuck.clone()));
+        }
+    });
+    look(cx, handle, &view);
+    view.read_with(cx, |ws, _| {
+        assert_eq!(ws.files.unanswered.as_deref(), Some(stuck.as_path()), "the panel waits for the folder of the pane in front");
+        assert_eq!(ws.files_waiting_for().as_deref(), Some(stuck.as_path()));
+    });
+    // What it draws is its own words for that folder, and not the files of the folder that was before.
+    draw(cx);
+    if room {
+        assert!(crate::probe::drawn_of("state-files-unanswered").is_some(), "the panel says that it waits for the folder");
+        assert!(crate::probe::drawn_of("files-root").is_none(), "and shows no file of the folder before");
+    }
+    // The folder answers: the panel follows it, and waits for nothing.
+    release.send(()).unwrap();
+    crate::testkit::stuck_disk::until_back(&stuck);
+    look(cx, handle, &view);
+    view.read_with(cx, |ws, _| {
+        assert_eq!(ws.files.unanswered, None, "the folder answered: nothing is waited for");
+        assert_eq!(ws.files.following.as_deref(), Some(stuck.as_path()), "and its files are the panel's");
+    });
+    crate::stuck_disk::SAID_AFTER_HERE.with(|after| after.set(Duration::from_secs(3)));
+    let _ = std::fs::remove_dir_all(&before);
+    let _ = std::fs::remove_dir_all(&stuck);
 }
 
 #[gpui_kit::test]

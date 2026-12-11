@@ -29,6 +29,35 @@ const THREADS_FRESH: Duration = Duration::from_secs(30);
 /// Thread never had the ones that came after it. A read that took long waits longer (`ChatView::index_took`).
 pub(super) const INDEX_FRESH: Duration = Duration::from_secs(15);
 
+/// Which of `candidates`, paths that the agent named (whole, or from `base`), are files that are there: asked of the disk ONCE for all of them, on a thread of its own and waited for a blink (`stuck_disk`),
+/// at each frame that draws the chips of the files it offers. A folder that does not answer has none of its files known to be there.
+fn files_there(candidates: &[&str], base: Option<&Path>) -> Vec<bool> {
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    let asked: Vec<String> = candidates.iter().map(|candidate| candidate.to_string()).collect();
+    let folder = base.map(Path::to_path_buf);
+    let base = folder.clone();
+    crate::stuck_disk::looked("suggest", folder.as_deref().unwrap_or(Path::new("")), move || {
+        let base = base.filter(|cwd| cwd.is_dir());
+        asked
+            .iter()
+            .map(|candidate| {
+                let cand = Path::new(candidate);
+                if cand.is_absolute() {
+                    cand.is_file()
+                } else {
+                    match &base {
+                        Some(cwd) => cwd.join(cand).is_file(),
+                        None => cand.is_file(),
+                    }
+                }
+            })
+            .collect()
+    })
+    .unwrap_or_else(|| vec![false; candidates.len()])
+}
+
 /// How long the commits and the branches that were read stay as they are, before the next `@git:` reads them again.
 const HISTORY_FRESH: Duration = Duration::from_secs(10);
 
@@ -308,15 +337,29 @@ impl ChatView {
             return;
         }
         let (words, pane) = (words.to_string(), term.cwd.clone());
+        // The real form of a folder is asked of the disk on a thread of its own and waited for a blink (`stuck_disk`): a Thread in a folder on a mount that does not answer is made, and shown, with the forms it
+        // has, and they are made again at the next word of the agent's, when the folder has answered.
+        let answered = std::cell::Cell::new(true);
         let forms = if self.local {
             let said = term.chat().and_then(chat::ChatLog::folder);
             let folders: Vec<&Path> = said.iter().chain(pane.iter()).map(PathBuf::as_path).collect();
-            chat::folder_forms::Forms::of_disk(&words, &folders)
+            chat::folder_forms::Forms::build(&words, &folders, |folder| {
+                let asked = folder.to_path_buf();
+                match crate::stuck_disk::looked("real", folder, move || crate::os_fs::canonical(&asked).ok()) {
+                    Some(real) => real,
+                    None => {
+                        answered.set(false);
+                        None
+                    }
+                }
+            })
         } else {
             chat::folder_forms::Forms::build(&words, &[], |_| None)
         };
         self.folder_forms = std::rc::Rc::new(forms);
-        self.folder_forms_for = (words, pane);
+        if answered.get() {
+            self.folder_forms_for = (words, pane);
+        }
     }
 
     /// The folder of the conversation (`ChatLog.cwd`, with a leading `~` expanded), falling back to the pane's folder.
@@ -377,6 +420,8 @@ impl ChatView {
     /// At an `@` (where the agent is on this computer): the files and folders of the project, and the changes, the nearest terminal, a
     /// page and a symbol, which go along as pills.
     pub(super) fn offer(&mut self, cx: &mut Context<Self>) {
+        // The texts that name the Thread's folder are the ones that the files it worked on are cut by (`recent_files`): made again where the folder is not the one they were made for.
+        self.folder_forms_sync(cx);
         let (text, cursor) = {
             let composer = self.composer.read(cx);
             (composer.value().to_string(), composer.cursor())
@@ -453,11 +498,21 @@ impl ChatView {
                 // `@thread:` asks for the earlier Threads alone, as `folder:` does for the folders.
                 let alone = thread_refs::named_alone(&word.typed).is_some();
                 // The files that the Thread worked on last stand before the others that go with what is typed (`recent_files`).
-                let recent = self.terminal.read(cx).chat().map(|log| recent_files::recent_files(&log.items, &root)).unwrap_or_default();
+                let recent = self.recent_files(&root, cx);
+                // What the last key's words went with is kept for this key's (`file_find::Narrowing`), for these lists and no others.
+                if ready {
+                    if let Some(list) = &self.index {
+                        self.found_files.borrow_mut().is_for(list);
+                    }
+                    if let Some(list) = &self.mentions.folders {
+                        self.found_folders.borrow_mut().is_for(list);
+                    }
+                }
                 let mut rows = if alone {
                     Vec::new()
                 } else {
-                    chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal, history, agents, recent: &recent }, &word.typed, OFFERS_MOST)
+                    let keep = chat_offer::Keep { files: Some(&self.found_files), folders: Some(&self.found_folders) };
+                    chat_offer::mentions_kept(&chat_offer::Sources { files, folders, symbols, git, terminal, history, agents, recent: &recent }, &word.typed, OFFERS_MOST, keep)
                 };
                 // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`). Eight rows are
                 // shown, so an empty `@` would show files only: where the project has Threads a row among the hints says they are there.
@@ -507,7 +562,9 @@ impl ChatView {
         {
             return *yes;
         }
-        let yes = crate::disk::root_of(root).join(".git").exists();
+        // Asked on a thread of its own and waited for a blink (`stuck_disk`): a folder that does not answer is not known to be no clone, so it is no clone for now and is asked again at the next `@`.
+        let asked = root.to_path_buf();
+        let Some(yes) = crate::stuck_disk::looked("repo", root, move || crate::disk::root_of(&asked).join(".git").exists()) else { return false };
         self.mentions.repo = Some((root.to_path_buf(), yes));
         yes
     }
@@ -529,6 +586,17 @@ impl ChatView {
             self.indexed_for = Some(root.to_path_buf());
             return;
         }
+        // The files of a folder are read once for all the Threads that work in it (`shared_index`): a list that another Thread read lately is this one's too, a walk that another has begun is waited for, and
+        // only a Thread that finds neither walks the folder. The list that this Thread has of it is not one to take again: it asks because that one is old.
+        let mine = self.index.as_ref().filter(|_| self.indexed_for.as_deref() == Some(root));
+        let walker = match shared_index::claim(root, cx.entity().downgrade(), mine, |at, took| at.elapsed() < INDEX_FRESH.max(took * 8)) {
+            shared_index::Claim::Take(read) => {
+                self.take_index(root, &read);
+                return;
+            }
+            shared_index::Claim::Wait => false,
+            shared_index::Claim::Walk => true,
+        };
         // The first levels of a folder that was not read before are read first and offered while the rest is read: in a project of hundreds of thousands of files the whole walk takes
         // seconds, and the first `@` names what is near the root at once. A list that stands already is kept in use until the new one is there.
         let first = self.indexed_for.as_deref() != Some(root);
@@ -558,9 +626,13 @@ impl ChatView {
                         true
                     })
                     .unwrap_or(false);
-                if !wanted {
+                // A Thread that waits for another's walk has no more to do here; one that was to walk does, whether or not it is still in the folder: the Threads that wait for it are waiting for that walk.
+                if !wanted && !walker {
                     return;
                 }
+            }
+            if !walker {
+                return;
             }
             let walked = Instant::now();
             let (index, folders) = cx
@@ -571,23 +643,42 @@ impl ChatView {
                     (index, folders)
                 })
                 .await;
-            let took = walked.elapsed();
+            let read = shared_index::Read { files: Arc::new(index), folders: Arc::new(folders), at: Instant::now(), took: walked.elapsed() };
+            // The Threads that waited for this walk are told first, and the list is what Threads take from now on.
+            for waiting in shared_index::published(&looked_in, &read) {
+                waiting.update(cx, |waiting, cx| waiting.adopt_walked(&looked_in, &read, cx)).ok();
+            }
             this.update(cx, |this, cx| {
                 // The folder was left while its files were looked for (the agent said where it works, or the Thread moved): they are not the files of the folder that is wanted now, whose own look is the one waited for.
                 if this.indexing_for.as_deref() != Some(looked_in.as_path()) {
                     return;
                 }
-                this.index = Some(Arc::new(index));
-                this.mentions.folders = Some(Arc::new(folders));
-                this.indexed_for = this.indexing_for.take();
-                this.indexed_near_for = None;
-                this.indexed_at = Some(Instant::now());
-                this.index_took = took;
+                this.take_index(&looked_in, &read);
                 this.offer(cx);
             })
             .ok();
         })
         .detach();
+    }
+
+    /// The files and folders of a whole walk of `root` are the ones that this Thread offers from now on.
+    fn take_index(&mut self, root: &Path, read: &shared_index::Read) {
+        self.index = Some(read.files.clone());
+        self.mentions.folders = Some(read.folders.clone());
+        self.indexed_for = Some(root.to_path_buf());
+        self.indexing_for = None;
+        self.indexed_near_for = None;
+        self.indexed_at = Some(read.at);
+        self.index_took = read.took;
+    }
+
+    /// The walk of `root` that this Thread waited for has ended in another Thread: its list is the one that is offered, where the Thread still wants that folder's files.
+    fn adopt_walked(&mut self, root: &Path, read: &shared_index::Read, cx: &mut Context<Self>) {
+        if self.indexing_for.as_deref() != Some(root) {
+            return;
+        }
+        self.take_index(root, read);
+        self.offer(cx);
     }
 
     /// The functions and types of the source are read, once, when the first `@symbol:` is typed, from the files that the index has.
@@ -1411,21 +1502,18 @@ impl ChatView {
         }
         let max_files = if error.is_some() { 2 } else { 3 };
         let base = self.suggestion_base(cx);
+        // Which of the files are there is asked of the disk once for all of them, on a thread of its own and waited for a blink (`stuck_disk`), at each frame that draws the chips: a file of a folder that does
+        // not answer is not known to be there, so it is not offered.
+        let listed: Vec<&str> = self
+            .suggested_files
+            .iter()
+            .chain(derived_files.iter())
+            .map(|candidate| candidate.trim())
+            .filter(|trimmed| !trimmed.is_empty() && !self.dismissed_suggestions.contains(*trimmed))
+            .collect();
+        let there = files_there(&listed, base.as_deref());
         let mut files = Vec::new();
-        for candidate in self.suggested_files.iter().chain(derived_files.iter()) {
-            let trimmed = candidate.trim();
-            if trimmed.is_empty() || self.dismissed_suggestions.contains(trimmed) {
-                continue;
-            }
-            let cand = Path::new(trimmed);
-            let exists = if cand.is_absolute() {
-                cand.is_file()
-            } else {
-                match &base {
-                    Some(cwd) if cwd.is_dir() => cwd.join(cand).is_file(),
-                    _ => cand.is_file(),
-                }
-            };
+        for (trimmed, exists) in listed.into_iter().zip(there) {
             if !exists {
                 continue;
             }

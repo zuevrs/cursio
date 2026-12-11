@@ -78,9 +78,18 @@ impl Workspace {
     }
 
     /// Lets go of the locks of the folders that are gone, on this Mac (a Computer's folders cannot be looked at from here).
+    ///
+    /// The folders are asked of the disk together, on a thread of its own and waited for a blink (`stuck_disk`), when the layout is written: a folder on a mount that does not answer is not known to be gone, so its
+    /// lock stays for this write.
     pub(super) fn drop_gone_locks(&mut self) {
-        if self.machine.is_none() && self.locked.iter().any(|root| !root.is_dir()) {
-            self.locked.retain(|root| root.is_dir());
+        if self.machine.is_some() {
+            return;
+        }
+        let roots: Vec<PathBuf> = self.locked.iter().cloned().collect();
+        let Some(there) = crate::stuck_disk::dirs_among("layout", &roots) else { return };
+        let gone: HashSet<PathBuf> = roots.into_iter().zip(there).filter(|(_, there)| !there).map(|(root, _)| root).collect();
+        if !gone.is_empty() {
+            self.locked.retain(|root| !gone.contains(root));
         }
     }
 

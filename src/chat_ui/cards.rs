@@ -1008,19 +1008,30 @@ pub(super) fn is_a_file_here(candidate: &str, cwd: Option<&Path>) -> bool {
     !crate::os_fs::is_far_from(&whole, cwd) && whole.is_file()
 }
 
+/// `is_a_file_here` where the disk is asked on a thread of its own and waited for a blink (`stuck_disk`): the Thread's summary is made at every update of it, and a file of a folder on a mount that does not
+/// answer is not known to be there, so it is not one.
+fn is_a_file_here_soon(candidate: &str, cwd: Option<&Path>) -> bool {
+    let path = Path::new(candidate);
+    let whole = match cwd {
+        Some(cwd) if !path.is_absolute() => cwd.join(path),
+        _ => path.to_path_buf(),
+    };
+    !crate::os_fs::is_far_from(&whole, cwd) && crate::stuck_disk::is_file_in("suggest", &whole).unwrap_or(false)
+}
+
 /// Extracts up to 3 recent file paths from the chat transcript, and the failed command that is still worth adding (`offered_error`).
 pub(super) fn derive_suggestions(log: &chat::ChatLog) -> (Vec<String>, Option<FailedRun>) {
     // The folder as a path of the disk, from the home that `procinfo::home` says (a test pins its own): the words are `~/proj`, no path (`ChatLog::folder`).
     let base = log.folder();
     // The folder is asked about once, not for each file: a path that is not the full one is joined to it, and where the folder is not there the
     // path is the process's own.
-    let cwd = base.as_deref().filter(|cwd| cwd.is_dir());
+    let cwd = base.as_deref().filter(|cwd| crate::stuck_disk::is_dir_in("suggest", cwd).unwrap_or(false));
     // The agent's own files are told from a relative path by the folder as a path of the disk, not by the words (`~/proj`) that the Thread says (b760 and b724 met in r175).
     let own_folder = super::govern::folder_of(&log.cwd);
     let looks = std::cell::Cell::new(0usize);
     let is_file = |candidate: &str| {
         looks.set(looks.get() + 1);
-        is_a_file_here(candidate, cwd)
+        is_a_file_here_soon(candidate, cwd)
     };
     let same_file = |a: &str, b: &str| {
         a == b

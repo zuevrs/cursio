@@ -164,6 +164,74 @@ fn not_answering_after(place: &Path, after: Duration) -> bool {
     out().get(place).is_some_and(|since| since.elapsed() >= after)
 }
 
+/// How long a look (a frame, a key, a tick of the window) waits for a folder: a blink (`PATIENCE`). A test waits longer, because a thread that is late on a busy machine is no folder that does not answer;
+/// the stand-in for one in a test is a question that is out for it (`within`), which is turned away at once whatever the patience.
+pub fn patience() -> Duration {
+    if cfg!(test) { Duration::from_secs(5) } else { PATIENCE }
+}
+
+/// The place that a kind of look at `folder` asks under (`looked`). It is a name for the question and no path that is ever opened: a look that is out for a slow folder does not turn away the looks of
+/// another kind at it, and what the Files panel asks of the folder itself (`within(folder, ..)`) is no one's but its own.
+pub fn place_of(kind: &str, folder: &Path) -> PathBuf {
+    folder.join(format!(".{kind}.look"))
+}
+
+/// What `read` says of what lies in or under `folder` for a look of `kind`, when it says it within `patience()`: ONE question for the whole look, so that the paths a look asks about (every file that a row
+/// offers, every folder that a layout keeps) cost one hand-over and not one each. None when the folder did not answer, and at once while an earlier look of this kind has not come back.
+pub fn looked<T: Send + 'static>(kind: &str, folder: &Path, read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    within(&place_of(kind, folder), patience(), read)
+}
+
+/// The folder that a path is asked about under (`looked_in`): the folder it is in, so that the folders of one mount are one place; the path itself where it has none.
+fn folder_of(path: &Path) -> &Path {
+    path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(path)
+}
+
+/// Whether `path` is a folder, as the disk says it within a blink: none when the disk did not answer, which is not known to be gone. The question is asked under the folder that holds the path (`looked`), so the
+/// paths of one mount that does not answer hold one thread between them and one blink of the first look, and every look after it is turned away at once.
+pub fn is_dir_in(kind: &str, path: &Path) -> Option<bool> {
+    let asked = path.to_path_buf();
+    looked(kind, folder_of(path), move || asked.is_dir())
+}
+
+/// `is_dir_in` for a file.
+pub fn is_file_in(kind: &str, path: &Path) -> Option<bool> {
+    let asked = path.to_path_buf();
+    looked(kind, folder_of(path), move || asked.is_file())
+}
+
+/// `is_dir_in` for the question whether a path is there at all.
+pub fn exists_in(kind: &str, path: &Path) -> Option<bool> {
+    let asked = path.to_path_buf();
+    looked(kind, folder_of(path), move || asked.exists())
+}
+
+/// Which of `paths` are folders, asked together as one question under the folder of the first (the roots of a layout lie in a few places, and a look that asks each of them in turn would wait a blink
+/// for each of the folders of a mount that does not answer). None when the disk did not answer; a layout keeps what it is not told is gone.
+pub fn dirs_among(kind: &str, paths: &[PathBuf]) -> Option<Vec<bool>> {
+    let first = paths.first()?;
+    let asked = paths.to_vec();
+    looked(kind, folder_of(first), move || asked.iter().map(|path| path.is_dir()).collect())
+}
+
+/// The stand-in for a folder on a mount that never answers, for a test: a question that is out for `place` and does not come back until the sender that is given back is used or dropped. The folder itself is a real
+/// one that could be read at once, so a look that reads it all the same (as it did) is the one that fails.
+#[cfg(test)]
+pub(crate) fn hold_out(place: &Path) -> mpsc::Sender<()> {
+    let (release, held) = mpsc::channel::<()>();
+    assert_eq!(within(place, crate::testkit::slack_for(Duration::from_millis(20)), move || held.recv().is_ok()), None, "the question stands out");
+    release
+}
+
+/// Waits, for at most five seconds (longer on a slow runner), until `place` has been let go by the question that was out for it.
+#[cfg(test)]
+pub(crate) fn until_back(place: &Path) {
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+    while within(place, crate::testkit::slack_for(Duration::from_millis(200)), || ()).is_none() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +248,24 @@ mod tests {
         while out().contains_key(place) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn the_folders_of_a_layout_are_asked_as_one_question_and_none_is_told_gone_while_the_disk_does_not_answer() {
+        let outer = crate::testkit::scratch::fresh("dirs-among");
+        let (there, gone) = (outer.join("there"), outer.join("gone"));
+        std::fs::create_dir_all(&there).unwrap();
+        let paths = vec![there.clone(), gone.clone()];
+        assert_eq!(dirs_among("layout", &paths), Some(vec![true, false]), "the folder that is there is, and the one that is not is gone");
+        assert_eq!(dirs_among("layout", &[]), None, "no folder, no question");
+        let place = place_of("layout", &outer);
+        let release = hold_out(&place);
+        assert_eq!(dirs_among("layout", &paths), None, "a disk that does not answer tells none of them gone, and nothing waits for it");
+        assert_eq!(is_dir_in("layout", &gone), None, "and one folder of it asked alone is turned away the same way");
+        assert_eq!(dirs_among("other", &paths), Some(vec![true, false]), "a look of another kind is not turned away by it");
+        release.send(()).unwrap();
+        until_back(&place);
+        assert_eq!(dirs_among("layout", &paths), Some(vec![true, false]), "it is asked again once the question has come back");
     }
 
     #[test]

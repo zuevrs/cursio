@@ -43,6 +43,17 @@ const ROOT_WITHIN: Duration = crate::stuck_disk::PATIENCE;
 #[cfg(test)]
 const ROOT_WITHIN: Duration = Duration::from_secs(5);
 
+/// A folder as a person is told of it while the disk is not to be asked: the home folder is `~`, by the words of the path alone (`projects::shown` resolves links, which is a question of the disk, and the
+/// folder that is spoken of is the one that does not answer).
+pub(super) fn said_without_the_disk(folder: &Path) -> String {
+    let home = crate::procinfo::home();
+    match home.as_deref().and_then(|home| folder.strip_prefix(home).ok()) {
+        Some(rest) if rest.as_os_str().is_empty() => "~".to_string(),
+        Some(rest) => crate::os_paths::tilde_form(rest),
+        None => crate::os_fs::said(folder),
+    }
+}
+
 /// How long the timer of the files waits before it looks again: the files of another computer that have not come yet
 /// are looked for quickly, a folder that is listened to is looked at now and then as a net, and any other is looked at
 /// every little while, as it always was.
@@ -558,6 +569,11 @@ impl Workspace {
             return;
         }
         let cwd = self.current_directory(cx);
+        // The panel waits for the folder of the pane that it waited for, and for no other (`files_rooted` says it again when a look is turned away).
+        if self.files.unanswered.is_some() && self.files.unanswered != cwd {
+            self.files.unanswered = None;
+            cx.notify();
+        }
         if cwd == self.files.following {
             return;
         }
@@ -631,9 +647,19 @@ impl Workspace {
         });
         if found.is_some() {
             self.files.silent.remove(folder);
-        } else if crate::stuck_disk::not_answering(folder) && self.files.silent.insert(folder.to_path_buf()) {
-            let shown = projects::shown(folder, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not answering.", shown = shown)));
+            if self.files.unanswered.take().is_some() {
+                cx.notify();
+            }
+        } else {
+            // The panel does not go on showing the files of the folder that was before this one: it says that it waits for this one (`files_waiting_for`), and what it says is made again when the words change.
+            if self.files.unanswered.as_deref() != Some(folder) {
+                self.files.unanswered = Some(folder.to_path_buf());
+                cx.notify();
+            }
+            if crate::stuck_disk::not_answering(folder) && self.files.silent.insert(folder.to_path_buf()) {
+                cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not answering.", shown = said_without_the_disk(folder))));
+                cx.notify();
+            }
         }
         found
     }

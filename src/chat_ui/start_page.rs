@@ -1094,14 +1094,17 @@ impl ChatView {
 
     /// Words typed (or put in by an input method) while the Thread is a page: they start the conversation with the agent that has the ring. Whether the page took them: it
     /// takes every word while it is shown, and words that are only space start nothing. The page asks the window for its tiles, and the window may be the one that is being
-    /// updated now (a script's `type` comes through it), so the words are given to the page when that update is over.
-    pub(super) fn page_typed(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
+    /// updated now (a script's `type` comes through it), so the words are given to the page when that update is over. Where the page has no agent to give them to (none is lit and no key has
+    /// put the ring on one, or the lit tile is the Terminal's) they are not lost: they stay in the field of the Thread, as words typed in a Thread are, for the agent that is chosen next.
+    pub(super) fn page_typed(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(page) = self.page.as_ref().map(|state| state.page.clone()) else { return false };
         let text = text.to_string();
-        cx.defer(move |cx| {
-            page.update(cx, |page, cx| {
-                page.typed(&text, cx);
-            });
+        let this = cx.entity().downgrade();
+        window.defer(cx, move |window, cx| {
+            let taken = page.update(cx, |page, cx| page.typed(&text, cx));
+            if !taken && !text.trim().is_empty() {
+                this.update(cx, |this, cx| this.begin_with_words(text, window, cx)).ok();
+            }
         });
         true
     }

@@ -76,9 +76,15 @@ impl Colours {
             .collect()
     }
 
-    /// Lets go of the colours of the folders that are gone, on this Mac.
+    /// Lets go of the colours of the folders that are gone, on this Mac. The folders are asked of the disk together, on a thread of its own and waited for a blink (`stuck_disk`): a folder on a mount that does
+    /// not answer is not known to be gone, so its colour stays.
     pub(super) fn drop_gone(&mut self) {
-        self.by_root.retain(|root, _| root.is_dir());
+        let roots: Vec<PathBuf> = self.by_root.keys().cloned().collect();
+        let Some(there) = crate::stuck_disk::dirs_among("layout", &roots) else { return };
+        let gone: std::collections::HashSet<PathBuf> = roots.into_iter().zip(there).filter(|(_, there)| !there).map(|(root, _)| root).collect();
+        if !gone.is_empty() {
+            self.by_root.retain(|root, _| !gone.contains(root));
+        }
     }
 
     /// How many projects have a colour.

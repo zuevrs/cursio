@@ -342,3 +342,5 @@ mod at_recent_files;
 mod unheard_kind_row;
 // The backticks of a command that are its own (a substitution at either end) stay in what Copy Command and Open in Terminal Pane take; only the pair or the fence round it goes.
 mod command_ticks;
+// What a Thread asks of a folder to draw itself and to make its `@` list is asked away from the thread that draws (`stuck_disk`).
+mod look_disk_stuck;

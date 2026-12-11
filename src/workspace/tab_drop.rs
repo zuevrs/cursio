@@ -28,8 +28,11 @@ pub(super) fn take_last_strip_drag_lit() -> Option<bool> {
 
 /// Whether dragging `paths` over the tab strip or vertical tab list should light the strip as a drop target: only when at least one carried
 /// path is a folder.
+///
+/// It is asked at each frame of the drag, so the disk is asked once for the paths together, on a thread of its own and waited for a blink (`stuck_disk`): a path on a mount that does not answer is not known to
+/// be a folder, and the strip stays dark for it.
 pub(super) fn strip_lights_for_drop(paths: &[PathBuf]) -> bool {
-    let lit = paths.iter().any(|path| path.is_dir());
+    let lit = crate::stuck_disk::dirs_among("drop", paths).is_some_and(|folders| folders.contains(&true));
     #[cfg(test)]
     LAST_STRIP_DRAG_LIT.store(if lit { 2 } else { 1 }, std::sync::atomic::Ordering::SeqCst);
     lit

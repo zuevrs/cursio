@@ -17,6 +17,12 @@ pub fn find_counted(files: &[String], query: &str, most: usize) -> (Vec<usize>, 
     if words.is_empty() {
         return (Vec::new(), 0);
     }
+    scan(files, &words, most, 0..files.len(), None)
+}
+
+/// The walk of `find_counted` over the places `candidates` of `files`, in the order of the list: the first `most` that go with the words, the best first, and how many went in all. A search that keeps what
+/// went with the words before (`Narrowing`) hands over those places and not the whole list, and takes back in `matched` the place of every path that went with these words, so that the next key can do the same.
+fn scan(files: &[String], words: &[String], most: usize, candidates: impl Iterator<Item = usize>, mut matched: Option<&mut Vec<u32>>) -> (Vec<usize>, usize) {
     // ONE text is made small for each path in turn and used again for the next: a list of three hundred thousand paths is asked at every key, and a text made for each of them was most of
     // what the key cost.
     let mut scratch = String::new();
@@ -26,9 +32,12 @@ pub fn find_counted(files: &[String], query: &str, most: usize) -> (Vec<usize>, 
     // are put to one side are put in order a few thousand at a time (`TRIM_AT`).
     let trim_at = most.saturating_mul(8).max(TRIM_AT);
     let (mut kept, mut floor, mut total): (Vec<(i64, usize)>, i64, usize) = (Vec::new(), i64::MIN, 0);
-    for (at, path) in files.iter().enumerate() {
-        let Some(score) = score_in(path, &words, &mut scratch) else { continue };
+    for at in candidates {
+        let Some(score) = score_in(&files[at], words, &mut scratch) else { continue };
         total += 1;
+        if let Some(matched) = matched.as_mut() {
+            matched.push(at as u32);
+        }
         if score < floor {
             continue;
         }
@@ -58,7 +67,14 @@ const RECENT_BONUS: i64 = 300;
 /// `find` for a list in which some paths were worked on lately (`recent`, the latest first): the best `most` paths, where a recent one goes before the others that go with the words as well
 /// as it does, and of two recent ones that go as well the later one comes first. A recent path need not be in `files` (the list may not be read yet, or leaves out the folders that are
 /// not looked into): it is found when it goes with the words. The paths are given back and not their places, for that reason.
+#[cfg(test)]
 pub fn find_recent_first(files: &[String], recent: &[String], query: &str, most: usize) -> Vec<String> {
+    find_recent_first_by(files, recent, query, most, |query, most| find(files, query, most))
+}
+
+/// `find_recent_first` with the search of `files` done by `find`, which gives the places of the best `most` paths of `files` that go with the query: a search that keeps what went with the words before
+/// (`Narrowing`) is handed in here.
+pub fn find_recent_first_by(files: &[String], recent: &[String], query: &str, most: usize, find: impl FnOnce(&str, usize) -> Vec<usize>) -> Vec<String> {
     let words = words_of(query);
     if words.is_empty() || most == 0 {
         return Vec::new();
@@ -75,7 +91,7 @@ pub fn find_recent_first(files: &[String], recent: &[String], query: &str, most:
         }
     }
     // The best `most` of the list are enough: a path that is behind all of them stays behind them with nothing added to its score, and the recent ones are all here already.
-    for at in find(files, query, most) {
+    for at in find(query, most) {
         let path = &files[at];
         if recent.contains(path) {
             continue;
@@ -272,6 +288,13 @@ fn spread_through(text: impl Iterator<Item = char>, word: &str) -> Option<usize>
     None
 }
 
+mod narrowing;
+pub use narrowing::Narrowing;
+
 #[cfg(test)]
 #[path = "file_find/search_tests.rs"]
 pub(crate) mod search_tests;
+
+#[cfg(test)]
+#[path = "file_find/narrowing_tests.rs"]
+mod narrowing_tests;

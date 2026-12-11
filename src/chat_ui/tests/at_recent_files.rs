@@ -73,3 +73,24 @@ fn only_the_last_files_are_kept_and_a_thread_with_none_has_none() {
     assert_eq!(found.first().map(String::as_str), Some("f39.txt"), "the latest is the first");
     assert_eq!(found.last().map(String::as_str), Some("f16.txt"));
 }
+
+/// An agent that asks the system where it is writes the folder with every link resolved (`/private/tmp/proj` for `/tmp/proj`), and the window says the folder as the pane has it: a file that the agent
+/// names through the one is in the folder that the other names, and stands first in the list as one named through the window's own text does.
+#[cfg(unix)]
+#[test]
+fn a_file_named_through_the_real_path_of_a_linked_folder_is_taken_as_inside_it() {
+    let outer = crate::testkit::scratch::fresh("at_recent_link");
+    let real = outer.join("real").join("proj");
+    std::fs::create_dir_all(real.join("src")).unwrap();
+    for file in ["src/a.rs", "src/b.rs"] {
+        std::fs::write(real.join(file), "x\n").unwrap();
+    }
+    let link = outer.join("link");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    let spelled = std::fs::canonicalize(&real).unwrap();
+    assert_ne!(spelled, link, "the two spell one folder");
+    let mut log = ChatLog::default();
+    read(&mut log, "t1", &format!("{}/src/b.rs", spelled.display()));
+    read(&mut log, "t2", &format!("{}/src/a.rs", link.display()));
+    assert_eq!(recent(&log, &link), ["src/a.rs", "src/b.rs"], "both are the project's, the one that was named through the real path as well");
+}

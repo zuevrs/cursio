@@ -150,3 +150,17 @@ fn the_cross_sends_the_line_away_for_good_as_it_does_for_the_tips(cx: &mut TestA
     assert!(!drawn(cx, handle).contains_key("chat-rules"), "and the offer is gone with the line");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui_kit::test]
+fn the_offer_asks_the_folder_for_its_rules_file_on_a_thread_of_its_own_and_offers_nothing_while_the_folder_does_not_answer(cx: &mut TestAppContext) {
+    let dir = scratch("stuck");
+    let (_guard, _handle, _terminal, view) = made_under(cx, "", up_in("Codex", &dir));
+    assert!(cx.update(|cx| view.read(cx).rules_offer_now(cx).is_some()), "the folder has no rules file, so the file is offered");
+    let place = crate::stuck_disk::place_of("rules", &dir);
+    let release = crate::testkit::stuck_disk::hold_out(&place);
+    assert!(cx.update(|cx| view.read(cx).rules_offer_now(cx).is_none()), "a folder that does not answer is not known to have none: nothing is offered for now, and nothing waits for it");
+    release.send(()).unwrap();
+    crate::testkit::stuck_disk::until_back(&place);
+    assert!(cx.update(|cx| view.read(cx).rules_offer_now(cx).is_some()), "the file is offered again once the folder has answered");
+    let _ = std::fs::remove_dir_all(&dir);
+}

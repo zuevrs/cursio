@@ -117,7 +117,7 @@ fn the_mention_of_a_file_with_nothing_typed_offers_the_nearest_by_the_bytes_of_t
     for turn in 0..index.len() {
         let mut turned = index.clone();
         turned.rotate_left(turn);
-        let offered: Vec<String> = crate::chat_offer::files(&turned, "", 10)
+        let offered: Vec<String> = crate::chat_offer::files_kept(&turned, "", 10, None)
             .into_iter()
             .filter_map(|offer| match offer {
                 crate::chat_offer::Offer::File(path) => Some(path),

@@ -25,6 +25,28 @@ fn files_reading(theme: &crate::theme::Theme, said: String) -> gpui_kit::AnyElem
         .into_any_element()
 }
 
+impl Workspace {
+    /// The folder that the panel waits for: the one of the pane in front when it has not answered where its files are rooted, on this computer (`files_rooted`).
+    pub(super) fn files_waiting_for(&self) -> Option<PathBuf> {
+        self.files.unanswered.clone().filter(|_| self.machine.is_none())
+    }
+
+    /// What the panel says in place of the files of a folder that has not answered: that it is read, for the first moments, and that it is not answering once it has been out for so long that the window
+    /// says it (`stuck_disk::not_answering`), with the folder's name in both. No tree is shown: the one that was is another folder's.
+    fn files_unanswered(&self, folder: &Path, theme: &crate::theme::Theme) -> gpui_kit::AnyElement {
+        let shown = super::files_panel::said_without_the_disk(folder);
+        if crate::stuck_disk::not_answering(folder) {
+            state_block(Phase::Empty, Room::Panel, tr_f!("{shown} is not answering.", shown = shown), theme).icon(assets::FOLDER).named("state-files-unanswered").into_any_element()
+        } else {
+            probe::named(
+                div().id("files-unanswered").flex_1().min_h_0().child(files_reading(theme, tr_f!("Reading {machine}\u{2026}", machine = shown))),
+                || "state-files-unanswered".to_string(),
+            )
+            .into_any_element()
+        }
+    }
+}
+
 /// How wide and where the side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
 /// from the edge of the window it sits on (`from_left`: the left one, where the list is at the right), while the panes under it are resized once to their final place.
 pub(super) fn eased_dock_box(from_left: bool, rect: Rect, done: f32) -> (f32, f32) {
@@ -324,7 +346,9 @@ impl Workspace {
     /// away where the bar's Files button is not over the head (`head_row::dock_close_drawn`): no name of the project (the bar, the pane's head and the panel at the left say it), no branch and no second count.
     pub(super) fn render_files(&self, rect: Rect, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let tree = self.files.tree.as_ref();
+        // While the folder of the pane in front has not answered the panel has no tree to show: the one it holds is the folder's before it, and its files are not this folder's (`files_waiting_for`).
+        let waiting_for = self.files_waiting_for();
+        let tree = self.files.tree.as_ref().filter(|_| waiting_for.is_none());
         let view = self.files.card.view;
         let query = self.files_query(cx);
         let searching = !query.is_empty();
@@ -501,6 +525,7 @@ impl Workspace {
         self.files.read_seen.set(None);
         let body = match tree {
             _ if view == card::View::Plugin => self.plugin_body(cx),
+            _ if waiting_for.is_some() => self.files_unanswered(waiting_for.as_deref().unwrap_or(Path::new("")), &theme),
             _ if view == card::View::Changes => self.changes_body(rect, window, cx),
             None => match (&self.machine, &self.files.trouble) {
                 (Some(machine), None) if self.far.is_some() => files_reading(&theme, tr_f!("Reading {machine}\u{2026}", machine = machine)),

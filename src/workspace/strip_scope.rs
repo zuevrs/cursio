@@ -476,8 +476,9 @@ impl Workspace {
     }
 
     /// Lets go of a scope whose folder is gone, on this Mac (a Computer's folders cannot be looked at from here): it is every project again.
+    /// The folder is asked of the disk on a thread of its own and waited for a blink (`stuck_disk`): one on a mount that does not answer is not known to be gone, so the scope stays for this write.
     pub(super) fn drop_gone_scope(&mut self) {
-        if self.machine.is_none() && self.strip_scope.as_deref().is_some_and(|root| !root.is_dir()) {
+        if self.machine.is_none() && self.strip_scope.as_deref().is_some_and(|root| crate::stuck_disk::is_dir_in("layout", root) == Some(false)) {
             self.strip_scope = None;
         }
     }

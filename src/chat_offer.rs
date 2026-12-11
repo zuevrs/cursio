@@ -1513,12 +1513,34 @@ fn after<'a>(typed: &'a str, word: &str) -> Option<&'a str> {
 /// What goes with what was typed after the `@`: after a word that waits for its end (`symbol:`, `folder:`, `url:`), what that word
 /// is for. Else the things that begin with what was typed (`@te` has `@terminal`), the files that go with it, the best first (the ones that the Thread worked on last stand before the
 /// others that go as well), and the folders. Nothing typed yet offers the ways to name something, and then the files that the Thread worked on last and those nearest to where the agent works.
+#[cfg(test)]
 pub fn mentions(sources: &Sources, typed: &str, most: usize) -> Vec<Offer> {
+    mentions_kept(sources, typed, most, Keep::default())
+}
+
+/// What the searches of the `@` list keep from one key to the next (`file_find::Narrowing`), for the files and for the folders: a key that adds a letter then looks at the paths that went with the words before
+/// it and not at the whole list. None where nobody keeps it.
+#[derive(Clone, Copy, Default)]
+pub struct Keep<'a> {
+    pub files: Option<&'a std::cell::RefCell<crate::file_find::Narrowing>>,
+    pub folders: Option<&'a std::cell::RefCell<crate::file_find::Narrowing>>,
+}
+
+/// The places in `list` of the paths that go with `typed`, the best first: by what was kept of the words before it where something is (`Keep`), else by the whole list (`file_find::find`).
+fn found_in(list: &[String], typed: &str, most: usize, keep: Option<&std::cell::RefCell<crate::file_find::Narrowing>>) -> Vec<usize> {
+    match keep {
+        Some(kept) => kept.borrow_mut().find(list, typed, most),
+        None => crate::file_find::find(list, typed, most),
+    }
+}
+
+/// `mentions` for a field whose searches keep what went with the last words (`Keep`): the same rows, found by looking at fewer paths.
+pub fn mentions_kept(sources: &Sources, typed: &str, most: usize, keep: Keep) -> Vec<Offer> {
     if let Some(rest) = after(typed, "symbol:").or_else(|| after(typed, "sym:")) {
         return symbols(sources.symbols, rest, most);
     }
     if let Some(rest) = after(typed, "folder:") {
-        return folders(sources.folders, rest, most);
+        return folders_kept(sources.folders, rest, most, keep.folders);
     }
     if let Some(rest) = after(typed, "url:") {
         return if looks_like_url(rest) { vec![Offer::Url(rest.to_string())] } else { Vec::new() };
@@ -1557,9 +1579,9 @@ pub fn mentions(sources: &Sources, typed: &str, most: usize) -> Vec<Offer> {
     if !sources.agents.is_empty() && wants(AGENT_HINT.word) {
         out.push(Offer::Hint(AGENT_HINT));
     }
-    out.extend(files_with_recent(sources.files, sources.recent, typed, most.saturating_sub(out.len())));
+    out.extend(files_with_recent_kept(sources.files, sources.recent, typed, most.saturating_sub(out.len()), keep.files));
     if !typed.trim().is_empty() {
-        out.extend(folders(sources.folders, typed, MOST_FOLDERS));
+        out.extend(folders_kept(sources.folders, typed, MOST_FOLDERS, keep.folders));
     }
     out.truncate(most);
     out
@@ -1653,11 +1675,17 @@ pub fn symbols(list: &[Symbol], typed: &str, most: usize) -> Vec<Offer> {
 }
 
 /// The folders that go with what was typed after `folder:`, the best first; nothing typed yet offers those nearest to the root.
+#[cfg(test)]
 pub fn folders(list: &[String], typed: &str, most: usize) -> Vec<Offer> {
+    folders_kept(list, typed, most, None)
+}
+
+/// `folders` by what was kept of the words before (`Keep`).
+fn folders_kept(list: &[String], typed: &str, most: usize, keep: Option<&std::cell::RefCell<crate::file_find::Narrowing>>) -> Vec<Offer> {
     if typed.trim().is_empty() {
         return nearest_to_the_root(list, most).into_iter().map(|path| Offer::Folder(path.clone())).collect();
     }
-    crate::file_find::find(list, typed, most).into_iter().map(|at| Offer::Folder(list[at].clone())).collect()
+    found_in(list, typed, most, keep).into_iter().map(|at| Offer::Folder(list[at].clone())).collect()
 }
 
 /// The `most` paths of `list` that are nearest to the root: those with the fewest folders above them, then the shortest, then in the order of the letters. What an `@` with nothing after it
@@ -1689,18 +1717,30 @@ pub fn folders_of(files: &[String]) -> Vec<String> {
 
 /// The files that go with what was typed after the `@`, the best first. Nothing typed yet offers those that are nearest
 /// to where the agent works.
+#[cfg(test)]
 pub fn files(index: &[String], typed: &str, most: usize) -> Vec<Offer> {
+    files_kept(index, typed, most, None)
+}
+
+/// `files` by what was kept of the words before (`Keep`).
+pub fn files_kept(index: &[String], typed: &str, most: usize, keep: Option<&std::cell::RefCell<crate::file_find::Narrowing>>) -> Vec<Offer> {
     if typed.trim().is_empty() {
         return nearest_to_the_root(index, most).into_iter().map(|path| Offer::File(path.clone())).collect();
     }
-    crate::file_find::find(index, typed, most).into_iter().map(|at| Offer::File(index[at].clone())).collect()
+    found_in(index, typed, most, keep).into_iter().map(|at| Offer::File(index[at].clone())).collect()
 }
 
 /// `files` for a Thread that worked on some files lately (`recent`, the latest first): with nothing typed those come first and the files nearest to the root after them, each once; with
 /// something typed a recent file stands before the others that go with it as well as it does, and never before one that goes better (`file_find::find_recent_first`).
+#[cfg(test)]
 pub fn files_with_recent(index: &[String], recent: &[String], typed: &str, most: usize) -> Vec<Offer> {
+    files_with_recent_kept(index, recent, typed, most, None)
+}
+
+/// `files_with_recent` by what was kept of the words before (`Keep`).
+fn files_with_recent_kept(index: &[String], recent: &[String], typed: &str, most: usize, keep: Option<&std::cell::RefCell<crate::file_find::Narrowing>>) -> Vec<Offer> {
     if recent.is_empty() {
-        return files(index, typed, most);
+        return files_kept(index, typed, most, keep);
     }
     if typed.trim().is_empty() {
         let mut out: Vec<Offer> = recent.iter().take(most).map(|path| Offer::File(path.clone())).collect();
@@ -1715,7 +1755,7 @@ pub fn files_with_recent(index: &[String], recent: &[String], typed: &str, most:
         }
         return out;
     }
-    crate::file_find::find_recent_first(index, recent, typed, most).into_iter().map(Offer::File).collect()
+    crate::file_find::find_recent_first_by(index, recent, typed, most, |query, most| found_in(index, query, most, keep)).into_iter().map(Offer::File).collect()
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -1729,6 +1769,9 @@ mod text_folding_tests;
 mod big_list_tests;
 #[cfg(test)]
 mod recent_files_tests;
+// The `@` list of a field that keeps what went with the words before offers what one that keeps nothing does.
+#[cfg(test)]
+mod keep_tests;
 #[cfg(test)]
 mod omp_screen_tests;
 #[cfg(test)]
