@@ -232,12 +232,12 @@ fn the_short_way_to_the_first_of_a_long_list_with_recent_files_gives_what_the_lo
     }
 }
 
-/// What the search costs, said in numbers: by hand, with `--ignored --nocapture`, and only to be looked at (no time is a rule of the tests).
+/// The search over a list as long as a big project's gives the files and the count of paths that the search it replaced gave. What each costs is said in numbers with `--nocapture`, and
+/// only to be looked at (no time is a rule of the tests); the same list ten times as long (`for pkg in 0..60`: three hundred thousand paths) is what to look at on a quiet machine.
 #[test]
-#[ignore = "measures; run by hand"]
-fn measure_the_search_over_three_hundred_thousand_paths() {
-    let mut files: Vec<String> = Vec::with_capacity(300_000);
-    for pkg in 0..60 {
+fn the_search_over_thirty_thousand_paths_gives_what_the_old_search_gave() {
+    let mut files: Vec<String> = Vec::with_capacity(30_000);
+    for pkg in 0..6 {
         for module in 0..50 {
             for file in 0..100 {
                 files.push(format!("packages/pkg{pkg:03}/src/module{module:03}/component_{file:04}.rs"));
@@ -246,7 +246,7 @@ fn measure_the_search_over_three_hundred_thousand_paths() {
     }
     files.push("docs/the_needle_file.md".to_string());
     files.sort();
-    for query in ["a", "ma", "comp", "component_00", "needle", "pkg012 mod", "zzz"] {
+    for query in ["a", "ma", "comp", "component_00", "needle", "pkg004 mod", "zzz"] {
         let before = std::time::Instant::now();
         let old = old_find_counted(&files, query, 40);
         let old_ms = before.elapsed().as_secs_f64() * 1000.0;

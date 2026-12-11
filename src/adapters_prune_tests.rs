@@ -1,8 +1,6 @@
 //! The old versions of the adapters (`adapters_prune.rs`): which of the folders of a home nothing wants, and that a program running from one keeps it. Each test has a home of its own under the
 //! temporary folder; no adapter is installed and no real agent is started (the one program that runs is a `sh` that sleeps).
 
-#[cfg(feature = "gui")]
-use crate::storage::old_adapter_bytes;
 use super::prune::{old_folders, rank};
 use super::*;
 use crate::testkit::scratch::Scratch;
@@ -142,21 +140,4 @@ fn old_versions_go_but_the_one_that_a_running_program_was_started_from_stays_wit
     // With the program gone nothing runs from the old version any more, and the next start takes it.
     assert_eq!(remove_old(&home), 1);
     assert!(!there("claude-7.99.0"));
-}
-
-#[cfg(feature = "gui")]
-#[test]
-fn the_disk_that_would_be_given_back_is_the_old_folders_alone() {
-    let scratch = Scratch::new("adapters-old-bytes");
-    let home = scratch.create().to_path_buf();
-    for name in ["claude-7.99.0", "claude-7.115.1"] {
-        made(&home, name);
-        fs::write(home.join(name).join("big"), vec![1u8; 512 * 1024]).unwrap();
-    }
-    write_pointer(&home, "claude", "current", "claude-7.115.1").unwrap();
-    let old = old_adapter_bytes(&home);
-    let whole = crate::storage::measure_up_to(&home, usize::MAX).total;
-    assert!(old >= 512 * 1024 && old < whole, "one of two folders: {old} of {whole}");
-    remove_old(&home);
-    assert_eq!(old_adapter_bytes(&home), 0, "nothing is left to take");
 }

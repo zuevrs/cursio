@@ -522,8 +522,10 @@ fn lock_refusal(said: &str) -> Option<&str> {
 }
 
 /// What the system said (`strerror`, in git's words) as the sentence part that `io_words` would give for it: `Permission denied` is `permission
-/// was denied`. A reason that is not one of the three that a person can mend is kept as it was said, in lower case.
-fn system_words(why: &str) -> String {
+/// was denied`. A reason that is not one of the three that a person can mend is kept as it was said, in lower case. It is not `os_words::system_words`
+/// (a line of the settings in a Mac's or a PC's words, whose literal calls the Windows table reads): the words here are the program's own on every system, and
+/// the name is kept apart from that one so that a line given to this is not taken for a line that needs a Windows form.
+fn reason_words(why: &str) -> String {
     let kind = match why.to_ascii_lowercase().as_str() {
         "permission denied" | "operation not permitted" => Some(io::ErrorKind::PermissionDenied),
         "read-only file system" => Some(io::ErrorKind::ReadOnlyFilesystem),
@@ -591,14 +593,14 @@ fn known(said: &str, code: Option<i32>) -> Option<Error> {
         // Only "File exists" says that another git holds the lock; any other reason is the project's own (a folder this person may not write
         // in, a disk that is read-only or full), and "try again in a moment" would be false for it.
         match lock_refusal(said) {
-            Some(why) if !has(&["another git process seems to be running"]) => Error::NotWritable { why: system_words(why) },
+            Some(why) if !has(&["another git process seems to be running"]) => Error::NotWritable { why: reason_words(why) },
             _ => left_behind(said).map_or(Error::Busy, |path| Error::LeftBehind { path }),
         }
     } else if says_itself(said, &["no space left on device", "disk quota exceeded"]) {
         // A write that failed for want of room says it in the system's words, without a lock file in the line.
-        Error::NotWritable { why: system_words("no space left on device") }
+        Error::NotWritable { why: reason_words("no space left on device") }
     } else if says_itself(said, &["read-only file system"]) {
-        Error::NotWritable { why: system_words("read-only file system") }
+        Error::NotWritable { why: reason_words("read-only file system") }
     } else if has(&["unmerged files", "unmerged paths", "resolve your current index first", "you have not concluded your merge"]) {
         Error::Conflicts
     } else if has(&["would be overwritten by", "please commit your changes or stash them"]) {

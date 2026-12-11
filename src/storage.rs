@@ -215,6 +215,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&one);
     }
 
+    /// The disk that taking the old versions away would give back is the old folders' alone. The count is this file's and only the window has it, so the test is here and not with the
+    /// tests of the adapters, which are built without a window too.
+    #[test]
+    fn the_disk_that_would_be_given_back_is_the_old_folders_alone() {
+        let root = folder("old-bytes");
+        let adapters = root.join("adapters");
+        for version in ["claude-7.99.0", "claude-7.115.1"] {
+            put(&root, &format!("adapters/{version}/node_modules/index.js"), 4096);
+            put(&root, &format!("adapters/{version}/big"), 512 * 1024);
+        }
+        std::fs::write(adapters.join("claude.current"), "claude-7.115.1\n").expect("the pointer");
+        let old = old_adapter_bytes(&adapters);
+        let whole = measure_up_to(&adapters, usize::MAX).total;
+        assert!(old >= 512 * 1024 && old < whole, "one of two folders: {old} of {whole}");
+        crate::adapters::prune::remove_old(&adapters);
+        assert_eq!(old_adapter_bytes(&adapters), 0, "nothing is left to take");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn a_folder_that_is_not_there_or_has_nothing_counts_for_nothing() {
         let root = folder("empty");

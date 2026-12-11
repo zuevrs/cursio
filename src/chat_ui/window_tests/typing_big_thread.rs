@@ -1,13 +1,21 @@
-//! What one key costs in a Thread of many rows while an answer is being written into it. It measures and pins nothing: a time is not a fact that a test can hold (the machine, its load and the
-//! build decide it), so the test is ignored and is run by hand, `cargo test --release --features offscreen typing_big_thread -- --ignored --nocapture`, on a quiet machine and with the build that
-//! the frames are measured with. It prints, for Threads of a few hundred, a few thousand and twenty thousand rows, how long a letter takes from the key to the frame that shows it while a piece of
-//! the answer arrives with each letter, so that the two ends are set side by side and any growth with the rows is seen. The same numbers from a window of the real app are what `bench start` of the
-//! scripts of the composer's folder gives.
+//! What one key costs in a Thread of many rows while an answer is being written into it. A time is not a fact that a test can hold (the machine, its load and the build decide it), so none is
+//! asserted: the walk goes over Threads of a few hundred and of two thousand rows, types a letter for each piece of an answer that arrives, and asserts what is true on every machine (each
+//! letter is in the field when the walk ends, and the summary of the rows that the frame reads is no older than the rows once the window has taken a piece in). What it costs is printed:
+//! `cargo test --release --features offscreen typing_big_thread -- --nocapture`, on a quiet machine and with the build that the frames are measured with, says how long a letter takes from the key
+//! to the frame that shows it while a piece of the answer arrives with each letter, so that the two sizes are set side by side and any growth with the rows is seen (a Thread of twenty thousand
+//! rows is the same walk with `SIZES` changed by hand: it takes minutes at the opt-level of the tests). The same numbers from a window of the real app are what `bench start` of the scripts of
+//! the composer's folder gives.
 
 use super::menus_and_slash::drawn_again;
 use super::*;
 use crate::chat::Event;
 use std::time::Instant;
+
+/// The sizes of the Threads that the walk goes over, in rows.
+const SIZES: [usize; 2] = [200, 2_000];
+
+/// How many letters are typed, one with each piece of the answer.
+const KEYS: usize = 24;
 
 /// A Thread of `rows` rows told from its beginning: what was asked and what was answered, a turn after a turn.
 fn told(rows: usize) -> Vec<Event> {
@@ -25,9 +33,8 @@ fn at(sorted: &[f64], fraction: f64) -> f64 {
 }
 
 #[gpui_kit::test]
-#[ignore = "measures; run by hand on a quiet machine"]
-fn measure_a_key_in_threads_of_a_few_hundred_a_few_thousand_and_twenty_thousand_rows_while_an_answer_is_written(cx: &mut TestAppContext) {
-    for (rows, calls) in [(200usize, false), (2_000, false), (20_000, false), (200, true), (2_000, true), (20_000, true)] {
+fn a_key_typed_while_an_answer_arrives_in_a_big_thread_goes_into_the_field_and_leaves_the_summary_whole(cx: &mut TestAppContext) {
+    for (rows, calls) in SIZES.into_iter().flat_map(|rows| [(rows, false), (rows, true)]) {
         let (_guard, handle, terminal, view) = chat_window(cx, true, told(rows));
         cx.update(crate::app::bind_keys);
         cx.update_window(handle, |_, window, cx| {
@@ -42,7 +49,7 @@ fn measure_a_key_in_threads_of_a_few_hundred_a_few_thousand_and_twenty_thousand_
         // frame walks the rows itself for what the summary holds.
         let (mut stale_heard, mut stale_taken) = (0, 0);
         let behind = |cx: &mut TestAppContext| cx.read(|cx| terminal.read(cx).chat().is_some_and(|log| view.read(cx).render_summary.told != log.told));
-        for key in 0..80 {
+        for key in 0..KEYS {
             let began = Instant::now();
             let mut piece = Vec::new();
             if calls {
@@ -79,7 +86,7 @@ fn measure_a_key_in_threads_of_a_few_hundred_a_few_thousand_and_twenty_thousand_
             times.sort_by(|a, b| a.total_cmp(b));
         }
         eprintln!(
-            "typing_big_thread: {rows:>6} rows{}: a key to its frame takes p50 {:.2} ms, p95 {:.2} ms, worst {:.2} ms; of it the key {:.2} ms and the frame {:.2} ms at the median; a piece of the answer takes {:.2} ms to be heard and {:.2} ms (p95 {:.2}) for the window to take in (80 keys, an answer arriving with each; the summary of the rows was behind after {stale_heard} of the pieces were heard and after {stale_taken} were taken in)",
+            "typing_big_thread: {rows:>6} rows{}: a key to its frame takes p50 {:.2} ms, p95 {:.2} ms, worst {:.2} ms; of it the key {:.2} ms and the frame {:.2} ms at the median; a piece of the answer takes {:.2} ms to be heard and {:.2} ms (p95 {:.2}) for the window to take in ({KEYS} keys, an answer arriving with each; the summary of the rows was behind after {stale_heard} of the pieces were heard and after {stale_taken} were taken in)",
             if calls { " and a command with each piece" } else { "" },
             at(&whole, 0.5),
             at(&whole, 0.95),
@@ -90,5 +97,8 @@ fn measure_a_key_in_threads_of_a_few_hundred_a_few_thousand_and_twenty_thousand_
             at(&takes, 0.5),
             at(&takes, 0.95)
         );
+        // What is true whatever the machine: the letters that were typed are in the field, and a piece that the window has taken in is in the summary that the frame reads.
+        assert_eq!(cx.update(|cx| view.read(cx).draft(cx)), "a".repeat(KEYS), "{rows} rows{}: every letter went into the field", if calls { " and a command with each piece" } else { "" });
+        assert_eq!(stale_taken, 0, "{rows} rows{}: the summary of the rows was older than the rows after a piece was taken in", if calls { " and a command with each piece" } else { "" });
     }
 }

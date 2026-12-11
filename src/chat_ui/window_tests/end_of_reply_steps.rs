@@ -8,9 +8,10 @@
 //! The fold of a turn's work into one line when the turn ends is not read here: a window test cannot step the clock that the fold runs on (the Thread of a test took 95 points of it in one frame,
 //! 400 ms after the end of the turn, and none in the frames before), so what the person sees of it is owed to a real window.
 //!
-//! The last test is not run with the rest. An answer of more than 1,200 bytes is a row for each of its blocks, and the frame in which an answer is first cut so gives its rows their
-//! own boxes, which begin at the height of their rows: what the box of the one row had not yet got to is gone at once (about 250 points where twelve paragraphs come in one piece, a line
-//! or two where an answer is streamed), and the end goes up by it in one frame. It is a fault that is known and not mended, and the test reads it.
+//! The last test was ignored for as long as the first cut of an answer into rows was a step. An answer of more than 1,200 bytes is a row for each of its blocks, and the frame in which an
+//! answer is first cut so gives its rows their own boxes, which begin at the height of their rows: what the box of the one row had not yet got to was gone at once (about 250 points where
+//! twelve paragraphs come in one piece), and the end went up by it in one frame. The walk finds no step in it now (the end goes up 983.5 points in all and 32.0 in the biggest frame), so it
+//! is run with the others and says if the step comes back.
 
 use super::follow_and_line::{began, thread_at_work};
 use super::follow_idle::{frames, moment};
@@ -222,7 +223,6 @@ fn the_last_words_of_a_reply_that_wait_to_come_into_view_let_the_end_go_on_over_
 }
 
 #[gpui_kit::test]
-#[ignore = "b5942: an answer that is first cut into the rows of its blocks loses the height its box had got to (see the head of this file); run it with --ignored to read the way"]
 fn an_answer_that_is_first_cut_into_rows_goes_up_over_a_move(cx: &mut TestAppContext) {
     walk(
         cx,

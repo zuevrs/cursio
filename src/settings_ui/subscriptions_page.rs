@@ -241,7 +241,8 @@ impl SettingsView {
             || "subscriptions-others-open".to_string(),
         );
         let hint = SharedString::from(tr_f!("{names} say it on their own screens", names = names.join(", ")));
-        let Item::Row(row) = self.calm_says(tr!(OTHERS), Some(hint), OTHERS_WORDS, open) else { unreachable!("a calm row is a row") };
+        // A calm row is a row; if it were ever anything else the line is left out of the page, and the page is not lost for it.
+        let Item::Row(row) = self.calm_says(tr!(OTHERS), Some(hint), OTHERS_WORDS, open) else { return None };
         Some(Item::Pointer(row))
     }
 

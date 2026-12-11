@@ -911,18 +911,20 @@ fn nice_of(pid: libc::id_t) -> Option<i32> {
 #[cfg(unix)]
 #[test]
 fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_waits_for() {
-    // The stand-in npm says its own process number as an install begins and then waits (`delay`): the test reads the priority that the window gave
-    // that process while it waits, and the priority that the window itself runs at as the program begins. That is not always 0: the gate of this
-    // repository runs its tests at the lowest priority (`nice -n 19`), `netgov` lowers a run to 19 while it goes on, and nothing can be nicer than
-    // 19, so the install ahead is asked for `NICE_AHEAD` more than the window up to 19 and the one a Thread waits for for exactly the window's own
-    // (r128: the test read the window's priority once at its start and failed in the gate, in the shards and alone, and never on the Mac mini).
-    let script = NPM.replacen("echo \"$@\" >> \"$here/log\"\n", "echo \"$@\" >> \"$here/log\"\necho $$ > \"$here/pid.$1\"\n", 1);
-    assert!(script.contains("pid.$1"), "the stand-in was changed");
-    let niceness_of_the_install = |name: &str, nobody_waits: bool| -> (i32, i32) {
+    // The stand-in npm says its own process number as an install begins and then waits until the test says that it has read it: the test reads the
+    // priority that the window gave that process while it waits, and the priority that the window itself runs at before the install and as it is read. That is not
+    // always 0 and not always the same: the gate of this repository runs its tests at the lowest priority (`nice -n 19`), `netgov` lowers a run to 19 while it
+    // goes on, and nothing can be nicer than 19, so the install ahead is asked for `NICE_AHEAD` more than the window up to 19 and the one a Thread waits for for
+    // exactly the window's own (an earlier test read the window's priority once, at its start, and failed in a run that lowers it, never on a quiet machine). The stand-in
+    // does not end on a clock of its own: a test thread that a loaded machine does not run for two seconds found it gone, with nothing to read.
+    let script = NPM.replacen("echo \"$@\" >> \"$here/log\"\n", "echo \"$@\" >> \"$here/log\"\necho $$ > \"$here/pid.$1\"\nif [ \"$1\" = install ]; then n=0; while [ ! -f \"$here/released\" ] && [ \"$n\" -lt 2000 ]; do sleep 0.05; n=$((n+1)); done; fi\n", 1);
+    assert!(script.contains("pid.$1") && script.contains("released"), "the stand-in was changed");
+    // What the install ran at, and what the window ran at before it began and as it was read: the window's own may have been moved in between, and the program took the one it had as it was made.
+    let niceness_of_the_install = |name: &str, nobody_waits: bool| -> (i32, i32, i32) {
         let machine = Machine::new(name);
         stage::executable(&machine.bin.join("npm"), &script);
-        machine.set("delay", "2");
         let (w, codex) = (machine.w(), adapter("codex"));
+        let before = nice_of(0).expect("the test's own priority");
         let running = std::thread::spawn(move || {
             if nobody_waits {
                 let _ = install_quietly(&w, &codex);
@@ -939,10 +941,10 @@ fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_w
             assert!(Instant::now() < deadline, "the install never began: {}", machine.log());
             std::thread::sleep(Duration::from_millis(5));
         };
-        // What the window runs at as the program began: a program takes it from its parent, and the one made ahead is given more of it.
+        // What the window runs at as the program is read: a program takes it from its parent, and the one made ahead is given more of it.
         let own = nice_of(0).expect("the test's own priority");
         // The window sets it as the program is made; it is read for as long as the stand-in waits, one second at most by the clock (a slow
-        // machine does not make the loop outlast the stand-in), and the last reading stays when the stand-in has ended before that.
+        // machine does not make the loop outlast the stand-in), and the last reading stays.
         let mut seen = None;
         let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(1));
         loop {
@@ -952,13 +954,15 @@ fn an_install_that_nobody_waits_for_runs_at_a_lower_priority_than_one_a_thread_w
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+        fs::write(machine.bin.join("released"), "read").expect("to say that the priority is read");
         let _ = running.join();
-        (seen.expect("the priority of the stand-in could not be read"), own)
+        (seen.unwrap_or_else(|| panic!("the priority of the stand-in (process {pid}) could not be read: {}", machine.log())), before, own)
     };
-    let (ahead, own_then) = niceness_of_the_install("adapters_ahead_nice_quiet", true);
-    let (thread, own_now) = niceness_of_the_install("adapters_ahead_nice_waited", false);
-    assert_eq!(ahead, (own_then + NICE_AHEAD).min(19), "the install ahead is nicer than the window by NICE_AHEAD, as far as 19 allows");
-    assert_eq!(thread, own_now, "the install that a Thread waits for runs as the window does");
+    let (ahead, before_ahead, own_ahead) = niceness_of_the_install("adapters_ahead_nice_quiet", true);
+    let (thread, before_thread, own_thread) = niceness_of_the_install("adapters_ahead_nice_waited", false);
+    let ahead_wanted = [(before_ahead + NICE_AHEAD).min(19), (own_ahead + NICE_AHEAD).min(19)];
+    assert!(ahead_wanted.contains(&ahead), "the install ahead is nicer than the window by NICE_AHEAD, as far as 19 allows: it ran at {ahead}, the window at {before_ahead} before it and {own_ahead} after");
+    assert!([before_thread, own_thread].contains(&thread), "the install that a Thread waits for runs as the window does: it ran at {thread}, the window at {before_thread} before it and {own_thread} after");
     LOWER.with(|lower| assert!(!lower.get(), "the thread is not left at a low priority"));
 }
 

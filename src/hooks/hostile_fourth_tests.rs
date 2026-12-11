@@ -118,7 +118,8 @@ impl std::io::Read for Endless {
     }
 }
 
-/// A pipe that gives a report a piece at a time, each a little after the one before, and whose end is a long way off.
+/// A pipe that gives a report a piece at a time, with a gap after every sixteenth, and whose end is a long way off. The gaps are all there is to wait for: a sleep after each piece took a
+/// tenth of a second each where a run is crowded, and the time that the test took was then the crowd's and not the reader's.
 struct Slowly {
     pieces: usize,
 }
@@ -129,7 +130,11 @@ impl std::io::Read for Slowly {
             return Ok(0);
         }
         self.pieces -= 1;
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        if self.pieces.is_multiple_of(16) {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        } else {
+            std::thread::yield_now();
+        }
         into.fill(b'x');
         Ok(into.len())
     }

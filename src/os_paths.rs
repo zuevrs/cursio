@@ -469,16 +469,35 @@ mod tests {
         Some(OsString::from(text))
     }
 
-    /// The places that the code computed by itself before, written out as they were, so that the new functions are held to them.
+    /// A folder that a variable can name, whole on any system (a path on Windows needs its drive, so `/xdg` is not one there): the temporary folder, under a name, as `xdg_tests` makes one.
+    fn whole(name: &str) -> OsString {
+        std::env::temp_dir().join(name).into_os_string()
+    }
+
+    /// The same folder as a person's shell may leave it, with the separator at its end.
+    fn slashed(folder: &OsString) -> OsString {
+        let mut text = folder.clone();
+        text.push(std::path::MAIN_SEPARATOR_STR);
+        text
+    }
+
+    /// The folder that a variable of the environment names, as the rules of freedesktop read it: a whole path, and nothing else. Mended to the new fact (an empty `XDG_CONFIG_HOME` or
+    /// `XDG_STATE_HOME`, or a relative one, was taken as it stood, and the files of the program went into the folder that it happened to run in; since `xdg_folder` it names nothing,
+    /// as if it were not set, and the home's own folder is used). Where a whole path is named the places are still the ones that the code computed by itself before.
+    fn named_folder(xdg: Option<OsString>) -> Option<PathBuf> {
+        xdg.map(PathBuf::from).filter(|folder| folder.is_absolute())
+    }
+
+    /// The places that the code computed by itself before, written out as they were (and, for a variable that names nothing, as they are now), so that the new functions are held to them.
     fn old_config_path(xdg: Option<OsString>, home: &Path) -> PathBuf {
-        xdg.map(PathBuf::from).unwrap_or_else(|| home.join(".config")).join("cursio/config.toml")
+        named_folder(xdg).unwrap_or_else(|| home.join(".config")).join("cursio/config.toml")
     }
 
     fn old_data_dir(mac: bool, xdg: Option<OsString>, home: &Path) -> PathBuf {
         if mac {
             home.join("Library/Application Support/Cursio")
         } else {
-            xdg.map(PathBuf::from).unwrap_or_else(|| home.join(".local/state")).join("cursio")
+            named_folder(xdg).unwrap_or_else(|| home.join(".local/state")).join("cursio")
         }
     }
 
@@ -490,30 +509,42 @@ mod tests {
 
     #[test]
     fn the_folder_of_the_settings_is_what_xdg_says_and_else_dot_config_in_the_home_for_every_environment() {
+        let named = whole("xdg-config");
         for home in homes() {
-            for xdg in [None, os(""), os("/xdg/config"), os("/xdg/config/"), os("relative/config")] {
+            for xdg in [None, os(""), Some(named.clone()), Some(slashed(&named)), os("relative/config")] {
                 let new = config_dir_in(xdg.clone(), &home).join("cursio").join("config.toml");
                 assert_eq!(new, old_config_path(xdg.clone(), &home), "home {home:?}, XDG_CONFIG_HOME {xdg:?}");
             }
         }
-        assert_eq!(config_dir_in(None, Path::new("/Users/someone")), PathBuf::from("/Users/someone/.config"));
-        assert_eq!(config_dir_in(os("/xdg"), Path::new("/Users/someone")), PathBuf::from("/xdg"));
-        assert_eq!(config_dir_in(os(""), Path::new("/Users/someone")), PathBuf::from(""), "what the environment says, empty or not, is taken as it is");
+        let home = Path::new("/Users/someone");
+        assert_eq!(config_dir_in(None, home), PathBuf::from("/Users/someone/.config"));
+        assert_eq!(config_dir_in(Some(named.clone()), home), PathBuf::from(&named));
+        // Mended to the new fact (`xdg_folder`, `xdg_tests`): what the environment says is taken as it is only where it names a whole folder; an empty one or a relative one is no answer,
+        // and the settings are in `.config` of the home, not in the folder that the program runs in.
+        for nothing in [os(""), os("relative/config")] {
+            assert_eq!(config_dir_in(nothing.clone(), home), PathBuf::from("/Users/someone/.config"), "{nothing:?} names no whole folder");
+        }
     }
 
     #[test]
     fn the_folder_of_what_cursio_keeps_is_the_same_on_a_mac_and_on_any_other_unix_as_it_always_was() {
+        let named = whole("xdg-state");
         for home in homes() {
-            for xdg in [None, os(""), os("/xdg/state"), os("/xdg/state/")] {
+            for xdg in [None, os(""), Some(named.clone()), Some(slashed(&named)), os("relative/state")] {
                 for mac in [true, false] {
                     assert_eq!(data_dir_in(mac, xdg.clone(), &home), old_data_dir(mac, xdg.clone(), &home), "mac {mac}, home {home:?}, XDG_STATE_HOME {xdg:?}");
                 }
             }
         }
         let home = Path::new("/Users/someone");
-        assert_eq!(data_dir_in(true, os("/xdg/state"), home), PathBuf::from("/Users/someone/Library/Application Support/Cursio"), "a Mac ignores XDG");
+        assert_eq!(data_dir_in(true, Some(named.clone()), home), PathBuf::from("/Users/someone/Library/Application Support/Cursio"), "a Mac ignores XDG");
         assert_eq!(data_dir_in(false, None, home), PathBuf::from("/Users/someone/.local/state/cursio"));
-        assert_eq!(data_dir_in(false, os("/xdg/state"), home), PathBuf::from("/xdg/state/cursio"));
+        assert_eq!(data_dir_in(false, Some(named.clone()), home), PathBuf::from(&named).join("cursio"));
+        // Mended to the new fact (`xdg_folder`, `xdg_tests`): an empty variable or a relative one names no whole folder, so what the program keeps is below `.local/state` of the home, never in the
+        // folder that it runs in.
+        for nothing in [os(""), os("relative/state")] {
+            assert_eq!(data_dir_in(false, nothing.clone(), home), PathBuf::from("/Users/someone/.local/state/cursio"), "{nothing:?} names no whole folder");
+        }
     }
 
     #[test]

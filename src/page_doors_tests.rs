@@ -73,7 +73,6 @@ const OPEN_DOORS: [(&str, usize, &str); 18] = [
     // Mended to the new fact (the sound and keys settings pack): the card `Help and feedback` of About has a row whose `Open` hands `links::open` the page where a fault is told, `https://github.com/<repository>/issues/new/choose`;
     // the repository is the program's own (`guide::REPO`, or the one that the build says), never a word that a person typed, and `links::open` is the door that lets only a web or mail address through. 18.
     ("src/settings_ui/about_links.rs", 1, "`Send feedback`: the issue page of the project, built from the program's own repository name (`guide::REPO` or the build's)"),
-    ("src/settings_ui/about_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
     // Mended to the new fact (the calm More of an agent's page): the page of one agent has `Open homepage` in the row of the homepage and the command of the section More, the only one: the call
     // that stood in the page's own file went with the old drawing.
     ("src/settings_ui/agent_page/more.rs", 1, "the homepage of an agent: a fixed address of the program's own table"),
@@ -103,6 +102,9 @@ const OPEN_DOORS: [(&str, usize, &str); 18] = [
         "a pane of System Settings: one of the fixed addresses of the system's own panes (`screen::Need::pane_address`, `MICROPHONE_PANE`, `SPEECH_PANE`, `NOTIFICATIONS_PANE`)",
     ),
     ("src/settings_ui/tools_page.rs", 1, "a pane of System Settings: a fixed address"),
+    // Mended to the new fact (the Updates page): the `Update` button of Cursio's own row went from About (`about_page.rs`, whose row is gone) to the page of Updates. It opens the page that the
+    // update feed named for the newer version, which `about_newer` gives only while the switch that checks for updates is on: the same address About gave, in the one place that gives it now.
+    ("src/settings_ui/updates_page.rs", 1, "the page of a newer version, from the update feed (s7 reads what the feed can say)"),
     // Mended to the new fact (build186, l1): the press on a link of a terminal moved from `src/view.rs` to `src/view/app_link.rs`, which gives the address to `links::open` in
     // two places, and `links::link_at` also finds a link to another program: `links::apps::door` says whether it opens, asks (the card) or is left alone.
     (

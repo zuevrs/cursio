@@ -12,7 +12,7 @@
 //!
 //! Nothing is wrapped unless a page is held, so a list without one lays out as it always did.
 
-use gpui_kit::{AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Style, Styled as _, Window, canvas, px, relative};
+use gpui_kit::{AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Style, Styled as _, Window, canvas, div, px, relative};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -235,7 +235,8 @@ impl Element for Counted {
     }
 
     fn request_layout(&mut self, _id: Option<&GlobalElementId>, _inspector_id: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, Self::RequestLayoutState) {
-        let mut child = self.child.take().expect("a row is laid out once");
+        // A row is laid out once; one that is asked again has nothing left to lay out, and is an empty box for that frame and not a panic of the window.
+        let mut child = self.child.take().unwrap_or_else(|| div().into_any_element());
         let inside = child.request_layout(window, cx);
         let mut style = Style::default();
         style.size.width = relative(1.0).into();

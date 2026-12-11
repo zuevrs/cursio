@@ -282,6 +282,7 @@ fn only_the_file_the_card_names_is_taken_of_a_folder_that_holds_other_programs_t
 fn an_install_that_puts_a_new_folder_in_place_runs_its_native_program_once_with_version_after_it_and_does_not_wait_for_it() {
     let machine = Machine::new("adapters_warm_background", Program::Gated).with_program_of("codex");
     let (w, codex) = (machine.w(), adapter("codex"));
+    let own_before = nice_of(0).unwrap();
     let folder = ensure(&w, &codex, &mut |_| {});
     assert_eq!(folder, Ok("codex-0.9.1".to_string()), "the install's result is back");
     // The program runs on a thread of its own, and waits at the gate: it is still going while the result is in hand.
@@ -290,13 +291,20 @@ fn an_install_that_puts_a_new_folder_in_place_runs_its_native_program_once_with_
     assert!(alive(pid), "the install's result is back BEFORE the program ends: it waits at the gate, so it cannot have ended: {:?}", machine.lines());
     assert!(began.ends_with("--version"), "once, with `--version` and nothing else: {began}");
     assert_eq!(fs::read_to_string(w.home.join("codex.warmed")).unwrap().trim(), "codex-0.9.1", "the mark says which version was done");
-    // At the lower priority of what nobody waits for: as much nicer than this process as an install ahead, as far as 19 allows. The window is not
-    // always at 0 (the gate runs the tests at 19), so its own is read here, and the priority is looked at until the window has set it.
-    let (own, until) = (nice_of(0).unwrap(), Instant::now() + Duration::from_secs(60));
-    let wanted = (own + NICE_AHEAD).min(19);
-    while nice_of(pid as libc::id_t) != Some(wanted) {
-        assert!(Instant::now() < until, "the program's priority is {:?}, not {wanted}", nice_of(pid as libc::id_t));
+    // At the lower priority of what nobody waits for: as much nicer than this process as an install ahead, as far as 19 allows. The window is not always at 0 (the gate runs the tests at 19)
+    // and its own may be moved while a run goes on, so it is read before the install and here, either answer is the right one, and the priority is looked at until the window has set it.
+    let own = nice_of(0).unwrap();
+    let wanted = [(own_before + NICE_AHEAD).min(19), (own + NICE_AHEAD).min(19)];
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(30));
+    let mut seen = nice_of(pid as libc::id_t);
+    while !seen.is_some_and(|nice| wanted.contains(&nice)) {
+        assert!(
+            alive(pid) && Instant::now() < until,
+            "the program (process {pid}, {}) has the priority {seen:?}, not {wanted:?}: the window's own was {own_before} before the install and {own} after it",
+            if alive(pid) { "still there" } else { "gone" }
+        );
         std::thread::sleep(Duration::from_millis(5));
+        seen = nice_of(pid as libc::id_t);
     }
     assert!(let_go(&machine.gate, Duration::from_secs(60)));
     machine.wait_for("end");

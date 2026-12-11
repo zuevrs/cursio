@@ -487,8 +487,11 @@ impl SettingsView {
         );
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(word).child(open);
         let told = (!hint.is_empty()).then(|| (SharedString::from(hint), theme.text_dim));
-        let Item::Row(row) = drawn(self.row_told(tr!("Updates"), told, "", control)) else { unreachable!("a row is a row") };
-        Item::Pointer(row)
+        // A row is a row; anything else that it might be is given back as it is, and the page is not lost for a line that points.
+        match drawn(self.row_told(tr!("Updates"), told, "", control)) {
+            Item::Row(row) => Item::Pointer(row),
+            other => other,
+        }
     }
 }
 
