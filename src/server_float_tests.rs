@@ -126,7 +126,10 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
     };
     let said = serde_json::to_string(&welcome).unwrap();
     // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` after it; and `away` after it (b3716); and `plugin_prompts` after it (b2918); and `read_at` after it (b1704); and `workflow` after it (b2778); and `tape_at` after it (b1703); and `events` after it, for `cursio events`; and `arrange` after it; and `keep` after it; and `automation` after it; and, mended to the NEW fact, `arrange_more` and `events_more` last.
-    assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\",\"away\",\"plugin_prompts\",\"read_at\",\"workflow\",\"tape_at\",\"events\",\"arrange\",\"keep\",\"automation\",\"arrange_more\",\"events_more\",\"queued\",\"queued_apart\"]"), "{said}");
+    // Mended to the NEW fact: a server of unix says `upgrade` after `queued_apart` (`wire::READS_UPGRADE`), so there the list ends with that word.
+    let end = if cfg!(unix) { "\"queued_apart\",\"upgrade\"]" } else { "\"queued_apart\"]" };
+    let list = format!("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\",\"away\",\"plugin_prompts\",\"read_at\",\"workflow\",\"tape_at\",\"events\",\"arrange\",\"keep\",\"automation\",\"arrange_more\",\"events_more\",\"queued\",{end}");
+    assert!(said.contains(&list), "{said}");
     assert_eq!(serde_json::from_str::<Reply>(&said).unwrap(), welcome);
     // A welcome from before has no `reads`, and reads as a server that says no word.
     let before = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[],"chat_tokens":true,"parent_panes":[],"manager":true,"park":true}}"#;
