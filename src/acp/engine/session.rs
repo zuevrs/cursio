@@ -1352,7 +1352,7 @@ impl Engine {
         if let Some(windows) = self.vendor().map(|card| card.acp_quirks.model_windows(said)).filter(|windows| !windows.is_empty()) {
             self.model_windows = windows;
         }
-        let mut settings = settings_of(said.get("configOptions"));
+        let mut settings = thread_settings_of(said.get("configOptions"));
         let mut older = Vec::new();
         if let Some(options) = said.get("configOptions").and_then(Value::as_array) {
             for option in options {
@@ -1761,6 +1761,19 @@ impl Engine {
         }
         setting.current = value.to_string();
         self.told_settings(out);
+    }
+
+    /// The agent says it is in `mode` now (`current_mode_update`): the setting that holds its mode takes it. That is the one called `mode`; where the agent calls its mode by another id of the category `mode`
+    /// (Droid's `autonomy_level`, Hermes Agent's `edit_approval_policy`), it is the one that lists that name, since a name that no mode of the agent lists is no mode of this Thread.
+    pub(super) fn mode_is(&mut self, mode: &str, out: &mut Vec<Out>) {
+        let id = if self.settings.iter().any(|setting| setting.id == "mode") {
+            "mode".to_string()
+        } else if let Some(setting) = self.settings.iter().find(|setting| setting.category == "mode" && setting.choices.iter().any(|choice| choice.value == mode)) {
+            setting.id.clone()
+        } else {
+            return;
+        };
+        self.set_current(&id, mode, out);
     }
 
     /// The user changes a setting: the agent is asked to, and what it will say is what it is; until it says, the

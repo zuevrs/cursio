@@ -1,8 +1,4 @@
-//! What the parity tests share: a recording of an agent read for what it OFFERED when its session began, a Thread of that agent's own card that is told exactly that, and
-//! the words that say what the Thread made of it (the settings it learned, the controls of the footer, the slash list).
-
-// The tables that use these helpers follow in the next files of this folder; until each is in, a helper may stand unused.
-#![allow(dead_code)]
+//! What the parity tests share: a recording of an agent read for what it OFFERED when its session began, and a Thread of that agent's own card that is told exactly that.
 
 use super::*;
 #[cfg(feature = "gui")]
@@ -10,7 +6,6 @@ use crate::chat_offer;
 use crate::chat_options::{self, Footer};
 use crate::vendors::VendorId;
 use std::collections::HashMap;
-use std::fmt::Write as _;
 
 /// One recording that an agent's Thread is held to.
 pub(super) struct Shape {
@@ -223,7 +218,6 @@ impl Recording {
 pub(super) struct Offered {
     pub id: String,
     pub category: String,
-    pub name: String,
     pub boolean: bool,
     pub current: String,
     pub values: Vec<(String, String)>,
@@ -245,7 +239,7 @@ impl Offered {
             Some(other) => other.to_string(),
             None => String::new(),
         };
-        Offered { id: text("id"), category: text("category"), name: text("name"), boolean, current, values }
+        Offered { id: text("id"), category: text("category"), boolean, current, values }
     }
 
     pub(super) fn has(&self, value: &str) -> bool {
@@ -351,97 +345,7 @@ pub(super) fn begin(agent: VendorId, rec: &Recording) -> Thread {
     thread
 }
 
-/// One row of the slash menu in a few words: the agent's own commands by their names, the rest by what they are.
-#[cfg(feature = "gui")]
-pub(super) fn offer_words(offer: &chat_offer::Offer) -> String {
-    match offer {
-        chat_offer::Offer::Command(command) => format!("/{}", command.name),
-        other => format!("{other:?}").chars().take(60).collect(),
-    }
-}
-
 /// Ends a table test: every fault of every recording at once, so that one red test says what changed.
 pub(super) fn no_faults(faults: Vec<String>, what: &str) {
     assert!(faults.is_empty(), "{what}:\n{}", faults.join("\n"));
-}
-
-/// The words for a setting, short enough to read in a log.
-pub(super) fn setting_line(setting: &chat::Setting) -> String {
-    let values: Vec<String> = setting.choices.iter().take(10).map(|choice| if choice.name == choice.value { choice.value.clone() } else { format!("{}={}", choice.value, choice.name) }).collect();
-    let more = if setting.choices.len() > 10 { format!(", and {} more", setting.choices.len() - 10) } else { String::new() };
-    format!("{} [{}] {:?} now {:?} ({}): {}{}", setting.id, setting.category, setting.name, setting.current, setting.choices.len(), values.join(", "), more)
-}
-
-/// What the footer made of the settings, as lines.
-pub(super) fn footer_lines(footer: &Footer) -> String {
-    let mut out = String::new();
-    match &footer.model {
-        None => out.push_str("  model: none\n"),
-        Some(model) => {
-            let rows: Vec<String> = model.rows.iter().take(6).map(|row| format!("{}={}{}{}", row.value, row.title, if row.thinks { " (thinks)" } else { "" }, if row.current { " *" } else { "" })).collect();
-            let _ = writeln!(out, "  model: id={:?} chip={:?} level={:?} mark={:?} rows={}: {}{}", model.id, model.chip, model.level, model.mark, model.rows.len(), rows.join(", "), if model.rows.len() > 6 { ", ..." } else { "" });
-            let levels: Vec<String> = model.levels.iter().map(|level| format!("{}={}{}", level.value, level.label, if level.current { " *" } else { "" })).collect();
-            let _ = writeln!(out, "    levels: id={:?} title={:?} n={}: {} | note={:?}", model.levels_id, model.levels_title, model.levels.len(), levels.join(", "), model.levels_note);
-            if let Some(fast) = &model.fast {
-                let _ = writeln!(out, "    fast: id={:?} name={:?} kind={:?}", fast.id, fast.name, fast.kind);
-            }
-            if let Some(context) = &model.context {
-                let rows: Vec<String> = context.rows.iter().map(|row| format!("{}={}", row.value, row.label)).collect();
-                let _ = writeln!(out, "    context: id={:?} rows: {}", context.id, rows.join(", "));
-            }
-            if let Some(forced) = &model.forced {
-                let _ = writeln!(out, "    forced: {forced:?}");
-            }
-            if !model.recommended.is_empty() || !model.efforts.is_empty() {
-                let _ = writeln!(out, "    recommended={:?} efforts={:?}", model.recommended, model.efforts.iter().take(3).collect::<Vec<_>>());
-            }
-        }
-    }
-    match &footer.mode {
-        None => out.push_str("  mode: none\n"),
-        Some(mode) => {
-            let rows: Vec<String> = mode.rows.iter().map(|row| format!("{}={}{}", row.value, row.title, if row.current { " *" } else { "" })).collect();
-            let _ = writeln!(out, "  mode: id={:?} name={:?} chip={:?} bar={:?} usual={} rows={}: {}", mode.id, mode.name, mode.chip, mode.bar, mode.usual, mode.rows.len(), rows.join(", "));
-        }
-    }
-    for other in &footer.others {
-        let rows: Vec<String> = other.rows.iter().take(8).map(|row| format!("{}={}{}", row.value, row.title, if row.current { " *" } else { "" })).collect();
-        let _ = writeln!(out, "  other: id={:?} name={:?} kind={:?} chip={:?} rows: {}", other.id, other.name, other.kind, other.chip, rows.join(", "));
-    }
-    out
-}
-
-/// Everything the Thread of a recording says, for a probe: what the agent offered, what the Thread learned, the footer, the commands and the slash menu.
-pub(super) fn facts(agent: VendorId, rec: &Recording) -> String {
-    let thread = begin(agent, rec);
-    let mut out = String::new();
-    let caps = &rec.init["agentCapabilities"];
-    let _ = writeln!(out, "== {} {} (via {}) agentInfo={} loadSession={} sessionCapabilities={}", thread.name(), rec.file, rec.via, rec.init["agentInfo"], caps["loadSession"], caps["sessionCapabilities"]);
-    for offered in rec.options() {
-        let values: Vec<String> = offered.values.iter().take(10).map(|(value, name)| if value == name { value.clone() } else { format!("{value}={name}") }).collect();
-        let _ = writeln!(out, "offered: {} [{}] {:?} {} now {:?} ({}): {}", offered.id, offered.category, offered.name, if offered.boolean { "boolean" } else { "select" }, offered.current, offered.values.len(), values.join(", "));
-    }
-    let (modes, mode_now) = rec.legacy_modes();
-    let (models, model_now) = rec.legacy_models();
-    let _ = writeln!(out, "legacy modes now {mode_now:?}: {modes:?}");
-    let _ = writeln!(out, "legacy models now {model_now:?}: {} ids, first {:?}", models.len(), models.iter().take(4).collect::<Vec<_>>());
-    for setting in &thread.settings {
-        let _ = writeln!(out, "learned: {}", setting_line(setting));
-    }
-    out.push_str(&footer_lines(&thread.footer()));
-    let names: Vec<&str> = thread.commands.iter().map(|command| command.name.as_str()).collect();
-    let _ = writeln!(out, "commands ({}): {}", names.len(), names.join(" "));
-    #[cfg(feature = "gui")]
-    {
-        let offer = thread.offer();
-        let own: Vec<String> = chat_offer::builtins(&offer).iter().map(|builtin| format!("{builtin:?}")).collect();
-        let _ = writeln!(out, "window's own commands: {}", own.join(" "));
-        let menu: Vec<String> = chat_offer::offers(&offer, &[], "", 400).iter().map(offer_words).collect();
-        let _ = writeln!(out, "slash menu ({}): {}", menu.len(), menu.join(" "));
-    }
-    let _ = writeln!(out, "efforts told: {:?}", thread.efforts.iter().take(3).collect::<Vec<_>>());
-    let _ = writeln!(out, "recommended told: {:?}", thread.recommended);
-    let _ = writeln!(out, "changes in the recording: {}", rec.changes.iter().map(|change| format!("{} {} -> {}{}", change.method, change.params, change.answer.to_string().chars().take(80).collect::<String>(), if change.refused { " REFUSED" } else { "" })).collect::<Vec<_>>().join(" | "));
-    let _ = writeln!(out, "notices in the recording: {}", rec.notices.iter().map(|notice| notice.to_string().chars().take(160).collect::<String>()).collect::<Vec<_>>().join(" | "));
-    out
 }

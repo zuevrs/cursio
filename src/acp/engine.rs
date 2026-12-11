@@ -770,6 +770,29 @@ pub(super) fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
         .collect()
 }
 
+/// `settings_of` for a Thread: besides the choices among values, the model that an agent says it is on and lists no other of (Devin's `model` has a `currentValue` and an empty list) is its one
+/// model, so the chip says its name, as it does for an agent that has a single model. The read of the models for a pane (`models_read`) wants a list and takes `settings_of`.
+pub(super) fn thread_settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
+    let mut settings = settings_of(options);
+    for option in options.and_then(Value::as_array).into_iter().flatten() {
+        let Some(id) = text(option, "id") else { continue };
+        let current = text(option, "currentValue").unwrap_or_default();
+        let lists_none = option.get("options").and_then(Value::as_array).is_some_and(Vec::is_empty);
+        let is_model = text(option, "category") == Some("model") && text(option, "type").is_none_or(|kind| kind == "select");
+        if is_model && lists_none && !current.is_empty() && settings.len() < MOST_SETTINGS && !settings.iter().any(|setting| setting.id == id) {
+            settings.push(chat::Setting {
+                id: id.to_string(),
+                name: crate::graphemes::head(text(option, "name").unwrap_or(id), MOST_CHOICE_NAME).to_string(),
+                category: "model".to_string(),
+                current: current.to_string(),
+                choices: vec![chat::Choose { value: current.to_string(), name: current.to_string(), note: String::new(), group: String::new() }],
+                note: crate::graphemes::head(text(option, "description").unwrap_or_default(), MOST_CHOICE_NOTE).to_string(),
+            });
+        }
+    }
+    settings
+}
+
 /// What stands in for a permission, for what is asked by other means: the
 /// pane is told of it as of one.
 fn standing_in(call: &str, title: &str) -> Ask {

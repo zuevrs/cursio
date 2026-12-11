@@ -378,7 +378,7 @@ impl Engine {
             }
             Some("current_mode_update") => {
                 if let Some(mode) = text(update, "currentModeId") {
-                    self.set_current("mode", mode, out);
+                    self.mode_is(mode, out);
                 }
                 return;
             }
