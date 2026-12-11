@@ -263,6 +263,44 @@ where
     fade_hover_with(el.hover(move |style| style.text_color(ink)), fill, move |el| el.hover(move |style| style.bg(fill).text_color(ink)))
 }
 
+/// `fade_fill` for a button that has a fill of its own for the moment it is pressed (`active`): while the button is down the wash is not laid, so that what is seen is the pressed fill and not
+/// the pressed fill with the pointer's wash over it. The caller says `active` itself, as it did with the plain hover.
+pub fn fade_fill_with_press<E>(el: E, fill: Hsla) -> E
+where
+    E: Styled + ParentElement + StatefulInteractiveElement,
+{
+    fade_hover_with_press(el, fill, move |el| el.hover(move |style| style.bg(fill)))
+}
+
+/// `fade_fill` for a thing that has a fill of its own (`own`) that is see-through, which the plain hover style REPLACES with `lit`. A wash is laid over what the thing is, so laying `lit` as it
+/// is would come to a third colour (a tint over a tint); what is laid is the one step that takes `own` to `lit` over whatever the thing stands on (`step_to`), and the thing ends on the colour
+/// that the plain style gives it. Where `lit` is no stronger than `own` there is no step to lay and `lit` is laid as it is.
+pub fn fade_fill_over<E>(el: E, own: Hsla, lit: Hsla) -> E
+where
+    E: Styled + ParentElement + StatefulInteractiveElement,
+{
+    fade_hover_with(el, step_to(own, lit), move |el| el.hover(move |style| style.bg(lit)))
+}
+
+/// The colour that, laid over `own`, comes to `lit` laid over the same ground, whatever the ground is: the alpha that is missing (`1 - (1 - lit) / (1 - own)`) in the colour that makes up what
+/// `own` does not already give. Both are straight (not premultiplied) red, green, blue and alpha. A `lit` that is no stronger than `own`, or an `own` that is whole, has no such step, and the
+/// answer is `lit`; a colour that the step would need beyond the range of a colour is held to the range, so that the end is near the plain one and never out of it.
+pub(super) fn step_between(own: [f32; 4], lit: [f32; 4]) -> [f32; 4] {
+    let (own_alpha, lit_alpha) = (own[3], lit[3]);
+    if own_alpha >= 1.0 || lit_alpha <= own_alpha {
+        return lit;
+    }
+    let alpha = (lit_alpha - own_alpha) / (1.0 - own_alpha);
+    let channel = |at: usize| ((lit[at] * lit_alpha - own[at] * own_alpha * (1.0 - alpha)) / alpha).clamp(0.0, 1.0);
+    [channel(0), channel(1), channel(2), alpha]
+}
+
+fn step_to(own: Hsla, lit: Hsla) -> Hsla {
+    let (own, lit) = (own.to_rgb(), lit.to_rgb());
+    let [r, g, b, a] = step_between([own.r, own.g, own.b, own.a], [lit.r, lit.g, lit.b, lit.a]);
+    gpui_kit::Rgba { r, g, b, a }.into()
+}
+
 fn laid_with<E>(el: E, lit: Hsla, press: bool, plain: impl FnOnce(E) -> E) -> E
 where
     E: Styled + ParentElement,

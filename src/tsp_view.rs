@@ -1470,7 +1470,7 @@ impl Ctx<'_> {
             .font_weight(FontWeight::MEDIUM);
         let look = if button.primary {
             let fills = design::primary(&theme);
-            look.bg(fills.fill).text_color(fills.ink).hover(move |style| style.bg(fills.hover)).active(move |style| style.bg(fills.pressed))
+            crate::controls::fade_fill_with_press(look.bg(fills.fill).text_color(fills.ink), fills.hover).active(move |style| style.bg(fills.pressed))
         } else {
             let ink = button.tone.as_deref().and_then(|word| tone_colour(word, &theme)).unwrap_or(theme.text_dim);
             look.text_color(ink).eased_hover_press_tone(&theme, Tone::Raised)
@@ -2325,7 +2325,7 @@ impl TspView {
                 .font_weight(FontWeight::MEDIUM)
                 .bg(fills.fill)
                 .text_color(fills.ink)
-                .hover(move |style| style.bg(fills.hover))
+                .map(|button| crate::controls::fade_fill_with_press(button, fills.hover))
                 .active(move |style| style.bg(fills.pressed))
                 .on_mouse_down(MouseButton::Left, click(ask.act(&action.act)))
                 .child(SharedString::from(action.label.clone()))

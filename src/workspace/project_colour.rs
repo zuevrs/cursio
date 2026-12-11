@@ -184,7 +184,7 @@ impl Workspace {
                     .cursor_pointer()
                     .border_2()
                     .border_color(if chosen { theme.text } else { gpui_kit::transparent_black() })
-                    .when(!chosen, |this| this.hover(|style| style.bg(controls::hover_fill(&theme))))
+                    .when(!chosen, |this| controls::fade_fill(this, controls::hover_fill(&theme)))
                     .child(div().size(px(SWATCH_INNER)).shaped(Form::Mark).bg(theme.project[ix]))
                     .tooltip(widgets::tip_of(words_of(ix).to_string(), None, theme))
                     .on_click(move |_, window, cx| {

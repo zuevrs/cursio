@@ -726,7 +726,7 @@ impl ChatView {
             .flex_col()
             .shaped(Form::Chip)
             .cursor_pointer()
-            .hover(move |style| style.bg(wash))
+            .map(|item| crate::controls::fade_fill(item, wash))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_subagent_view_from_list(key.clone(), window, cx)))
             .child(first)
             .children(says)

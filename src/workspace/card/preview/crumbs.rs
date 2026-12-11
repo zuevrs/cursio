@@ -224,7 +224,7 @@ impl Workspace {
             .text_color(ink)
             .when(crumb.is_file, |this| this.font_weight(gpui_kit::FontWeight::SEMIBOLD))
             .when(open, |this| this.bg(quiet.hover).text_color(theme.text))
-            .hover(move |style| style.bg(quiet.hover).text_color(theme.text))
+            .map(|crumb| crate::controls::fade_hover_with_press(crumb.hover(move |style| style.text_color(theme.text)), quiet.hover, move |crumb| crumb.hover(move |style| style.bg(quiet.hover).text_color(theme.text))))
             .active(move |style| style.bg(quiet.pressed))
             .tooltip(widgets::tip_rows_of(vec![(tip, None)], None, theme))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.crumbs_toggle(at, window, cx)))

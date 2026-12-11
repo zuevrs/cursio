@@ -196,7 +196,7 @@ pub(crate) fn word_button(id: impl Into<ElementId>, label: &'static str, ink: Hs
         .flex_none()
         .items_center()
         .shaped(Form::Control)
-        .hover(move |style| style.bg(wash))
+        .map(|button| crate::controls::fade_fill_with_press(button, wash))
         .active(move |style| style.bg(press))
         .cursor_pointer()
         .text_size(px(12.0))

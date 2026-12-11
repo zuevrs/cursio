@@ -287,7 +287,7 @@ impl Workspace {
                     .gap(px(5.0))
                     .shaped(Form::Chip)
                     .bg(primary.fill)
-                    .hover(move |style| style.bg(primary.hover))
+                    .map(|live| crate::controls::fade_fill(live, primary.hover))
                     .text_color(primary.ink)
                     .child(glyph(assets::PLAY, 12.0, primary.ink))
                     .child(tr!("Live"))

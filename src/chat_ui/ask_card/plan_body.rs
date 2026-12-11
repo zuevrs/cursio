@@ -221,7 +221,7 @@ pub(super) fn mode(id: u64, theme: Theme, source: bool, on: On) -> AnyElement {
         .items_center()
         .shaped(Form::Chip)
         .cursor_pointer()
-        .hover(move |style| style.bg(controls::hover_fill(&theme)))
+        .map(|button| controls::fade_fill(button, controls::hover_fill(&theme)))
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .tooltip(widgets::tip(tip, None, Some(source_key().to_string()), theme))

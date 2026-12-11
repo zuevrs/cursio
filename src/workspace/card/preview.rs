@@ -1817,7 +1817,7 @@ fn pill(id: &'static str, icon: &'static str, label: impl Into<SharedString>, th
         .text_size(px(12.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(quiet.ink)
-        .hover(move |style| style.bg(quiet.hover))
+        .map(|button| crate::controls::fade_fill_with_press(button, quiet.hover))
         .active(move |style| style.bg(quiet.pressed))
         .child(glyph(icon, controls::ICON_SMALL, quiet.ink))
         .child(label.into())
@@ -1840,7 +1840,7 @@ fn lit_pill(id: &'static str, label: impl Into<SharedString>, theme: Theme) -> S
         .text_size(px(12.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(primary.ink)
-        .hover(move |style| style.bg(primary.hover))
+        .map(|button| crate::controls::fade_fill_with_press(button, primary.hover))
         .active(move |style| style.bg(primary.pressed))
         .child(label.into())
 }

@@ -381,7 +381,7 @@ impl ChatView {
                 .cursor_pointer()
                 .text_size(px(THREAD_META))
                 .text_color(dim(theme))
-                .hover(move |style| style.bg(wash).text_color(theme.text))
+                .map(|button| crate::controls::fade_fill_inked(button, wash, theme.text))
                 .child(svg().path(assets::ARROW_LEFT).size(px(crate::controls::ICON_SMALL)).flex_none().text_color(dim(theme)))
                 .child(tr!("Back"))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.back_from_subagent_view(window, cx)));

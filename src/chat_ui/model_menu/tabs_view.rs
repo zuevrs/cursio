@@ -500,7 +500,7 @@ impl AgentTabs {
                 .shaped(Form::Chip)
                 .cursor_pointer()
                 .opacity(if lit { 1.0 } else { theme.unlit_opacity() })
-                .hover(move |this| this.bg(wash).opacity(1.0))
+                .map(|tab| crate::controls::fade_hover_with(tab.hover(move |this| this.opacity(1.0)), wash, move |tab| tab.hover(move |this| this.bg(wash).opacity(1.0))))
                 .tooltip(widgets::tip_of(name, None, *theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.light_tab(ix, window, cx)))
                 .child(mark)

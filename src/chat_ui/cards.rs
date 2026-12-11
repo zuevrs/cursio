@@ -2721,7 +2721,7 @@ pub(super) fn revert_pill(ix: usize, conflicts: &[String], then: Then, theme: Th
                         .bg(theme.warn.opacity(0.22))
                         .text_color(theme.text)
                         .cursor_pointer()
-                        .hover(move |s| s.bg(theme.warn.opacity(0.34)))
+                        .map(|button| crate::controls::fade_fill_over(button, theme.warn.opacity(0.22), theme.warn.opacity(0.34)))
                         .on_click(move |_: &ClickEvent, window, cx| {
                             on_confirm
                                 .update(cx, |this, cx| match then {
@@ -2781,7 +2781,7 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
             .text_color(ink)
             .when(!live, |this| this.opacity(0.45))
             .when(live, |this| {
-                this.cursor_pointer().hover(move |style| style.bg(hover)).on_click(move |_: &ClickEvent, window, cx| {
+                crate::controls::fade_fill_over(this.cursor_pointer(), fill, hover).on_click(move |_: &ClickEvent, window, cx| {
                     on.update(cx, |this, cx| match id {
                         "msg-revert-yes" => this.confirm_revert(window, cx),
                         "msg-revert-keep" => this.keep_files_and_send(window, cx),

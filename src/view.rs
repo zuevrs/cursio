@@ -1891,7 +1891,7 @@ impl TerminalView {
                 .when(primary, |button| button.bg(theme.pick).text_color(theme.on_pick))
                 // The Thread's ask card has no rim on its quiet button: a step lit over the card, and the next step while it is pointed at (`ask_card::weighed`).
                 .when(!primary, |button| {
-                    button.bg(design::selected(&theme, Tone::Floating)).text_color(theme.text).hover(|style| style.bg(design::pressed(&theme, Tone::Floating)))
+                    crate::controls::fade_fill(button.bg(design::selected(&theme, Tone::Floating)).text_color(theme.text), design::pressed(&theme, Tone::Floating))
                 })
                 .on_mouse_down(MouseButton::Left, click(ask.act(&action.act)))
                 .child(SharedString::from(action.label.clone()))
@@ -3111,7 +3111,7 @@ impl TerminalView {
             if open.tree.nodes[node].has_children {
                 row = row
                     .cursor_pointer()
-                    .hover(|style| style.bg(fold_row_hover(&theme)))
+                    .map(|row| crate::controls::fade_fill(row, fold_row_hover(&theme)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -3168,7 +3168,7 @@ impl TerminalView {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .hover(|style| style.bg(fold_row_hover(&theme)))
+                    .map(|line| crate::controls::fade_fill(line, fold_row_hover(&theme)))
                     .font_family(self.font_family.clone())
                     .text_size(self.font_size)
                     .text_color(theme.text_dim)
@@ -3247,7 +3247,7 @@ impl TerminalView {
             .items_center()
             .shaped(Form::Card)
             .bg(fills.fill)
-            .hover(move |style| style.bg(fills.hover))
+            .map(|chip| crate::controls::fade_fill_with_press(chip, fills.hover))
             .active(move |style| style.bg(fills.pressed))
             .cursor_pointer()
             .text_size(px(12.0))

@@ -1091,7 +1091,7 @@ pub fn again_button(
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(color)
         .cursor_pointer()
-        .hover(move |style| style.bg(quiet.hover))
+        .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
         .active(move |style| style.bg(quiet.pressed))
         .child(label.into())
 }
@@ -1204,7 +1204,7 @@ pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, this_mac
                 row = row
                     .cursor_pointer()
                     .when(!active, |this| {
-                        this.hover(|style| style.bg(crate::controls::hover_fill(&theme)))
+                        crate::controls::fade_fill_with_press(this, crate::controls::hover_fill(&theme))
                             .active(|style| style.bg(crate::controls::pressed_fill(&theme)))
                     })
                     .on_click(move |_: &ClickEvent, _, cx| {
@@ -1216,7 +1216,7 @@ pub fn chips_in(machines: &Entity<Machines>, theme: Theme, words: bool, this_mac
                 let machines = machines.clone();
                 row = row
                     .cursor_pointer()
-                    .hover(|style| style.bg(crate::controls::hover_fill(&theme)))
+                    .map(|row| crate::controls::fade_fill_with_press(row, crate::controls::hover_fill(&theme)))
                     .active(|style| style.bg(crate::controls::pressed_fill(&theme)))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         machines.update(cx, |machines, cx| machines.browse(cx));

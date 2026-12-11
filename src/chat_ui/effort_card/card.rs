@@ -628,7 +628,7 @@ impl Render for EffortCard {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .hover(move |this| this.bg(design::hover(&theme, Tone::Floating)))
+                    .map(|reset| crate::controls::fade_fill(reset, design::hover(&theme, Tone::Floating)))
                     .tooltip(widgets::tip(tr!("Back to the recommended level"), None, None, theme))
                     .role(gpui_kit::Role::Button)
                     .aria_label(tr!("Back to the recommended level"))

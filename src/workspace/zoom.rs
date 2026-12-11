@@ -163,7 +163,7 @@ impl Workspace {
                 .shaped(Form::Round)
                 .cursor_pointer()
                 .bg(quiet.fill)
-                .hover(move |style| style.bg(quiet.hover))
+                .map(|chip| crate::controls::fade_fill(chip, quiet.hover))
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)
                 .tooltip(widgets::tip(tr!("Put the panes back"), None, crate::keymap::live::tip_keys("zoom-pane", "\u{21e7}\u{2318}\u{21a9}"), theme))

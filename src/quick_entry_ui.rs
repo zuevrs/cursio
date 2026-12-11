@@ -539,7 +539,7 @@ impl QuickEntryView {
                 .gap(px(6.0))
                 .shaped(crate::design::Form::Chip)
                 .bg(rest)
-                .hover(move |style| style.bg(lit))
+                .map(|button| crate::controls::fade_fill(button, lit))
                 .cursor_pointer()
                 .text_size(px(12.0))
                 .text_color(theme.text)
@@ -630,7 +630,7 @@ impl QuickEntryView {
             .justify_center()
             .shaped(crate::design::Form::Round)
             .bg(rest)
-            .when(lit, |this| this.cursor_pointer().hover(move |style| style.bg(fills.hover)))
+            .when(lit, |this| crate::controls::fade_fill(this.cursor_pointer(), fills.hover))
             .child(glyph(assets::SEND, crate::controls::ICON, ink))
             .on_click(cx.listener(|this, _, _, cx| this.send(false, cx)));
         probe::named(button, || "quick-entry-send".to_string()).into_any_element()

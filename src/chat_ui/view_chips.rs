@@ -128,7 +128,14 @@ pub(super) fn chip_drawer(theme: Theme, view: WeakEntity<ChatView>, tips: Tips) 
             .mr(px(if matches!(chip.kind, Kind::Command | Kind::Skill) { COMMAND_AFTER } else { CHIP_AFTER }))
             .shaped(Form::Chip)
             .bg(fill)
-            .hover(move |style| style.bg(pointed))
+            .map(|chip| {
+                if token.is_selected() {
+                    // A chip that the keys hold is already lit more than a pointed one is, and no step goes from it to that; it keeps the plain hover.
+                    chip.hover(move |style| style.bg(pointed))
+                } else {
+                    crate::controls::fade_fill_over(chip, fill, pointed)
+                }
+            })
             .text_size(px(CHIP_TEXT))
             .text_color(theme.text)
             .child(named(mark, move || format!("chat-chip-{start}-x")))

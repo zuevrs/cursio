@@ -77,7 +77,7 @@ impl Workspace {
                     .gap(px(design::SM))
                     .shaped(Form::Control)
                     .cursor_pointer()
-                    .hover(|style| style.bg(design::hover(&theme, Tone::Ground)))
+                    .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
                     .child(mark_of(line.who, theme))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(WORDS)).text_color(theme.text_dim).child(SharedString::from(words.clone())))
                     .tooltip(widgets::tip_with(words, tip, theme))

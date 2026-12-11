@@ -269,7 +269,7 @@ impl Workspace {
                 .shadow(design::shadow(&theme, design::Tone::Raised))
                 .edged(design::edge_on(&theme, fill))
                 .cursor_pointer()
-                .hover(move |style| style.bg(hover))
+                .map(|more| crate::controls::fade_fill(more, hover))
                 .when(self.carrying.is_none(), |more| more.block_mouse_except_scroll())
                 .tooltip(widgets::tip_with(tr_f!("{count} more parked", count = count), tr!("Show them all").to_string(), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {

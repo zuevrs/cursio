@@ -145,7 +145,7 @@ impl Workspace {
         let numbers = gutter
             .id(id)
             .cursor_pointer()
-            .hover(|style| style.bg(theme.pill_hover))
+            .map(|numbers| crate::controls::fade_fill(numbers, theme.pill_hover))
             // The line under the label is made as it is drawn: the key that copies is Command-C on a Mac and Ctrl+C on a PC (`pick::copy_keys`).
             .tooltip(widgets::tip_rows_of(
                 vec![(SharedString::from(tr!("Pick this line")), None)],
@@ -215,7 +215,7 @@ impl Workspace {
             .when_some(ground, |row, ground| row.bg(ground))
             .when_some(at, |row, (hunk_ix, line_ix)| {
                 row.cursor_pointer()
-                    .when(!picked, |row| row.hover(|style| style.bg(hovered)))
+                    .when(!picked, |row| crate::controls::fade_fill_over(row, ground.unwrap_or_else(gpui_kit::transparent_black), hovered))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx)))
                     .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                         if event.dragging() && this.peek_card_is_current(card) {
@@ -301,7 +301,7 @@ impl Workspace {
                 .when_some(ground, |d, g| d.bg(g))
                 .when_some(at, |d, (hunk_ix, line_ix)| {
                     d.cursor_pointer()
-                        .when(!picked, |d| d.hover(|s| s.bg(hovered)))
+                        .when(!picked, |d| crate::controls::fade_fill_over(d, ground.unwrap_or_else(gpui_kit::transparent_black), hovered))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.comment_on(hunk_ix, line_ix, window, cx)))
                         .on_mouse_move(cx.listener(move |this, event: &MouseMoveEvent, _, cx| {
                             if event.dragging() && this.peek_card_is_current(card) {

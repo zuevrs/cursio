@@ -465,7 +465,9 @@ impl Row {
             .when(!grow, |this| this.w_full())
             .when(wraps, |this| this.min_h(px(m.row)).py(px((m.row - m.line) / 2.0)).items_start())
             .when(!wraps, |this| this.h(px(m.row)))
-            .when(pressable, move |this| this.hover(move |style| style.bg(wash).text_color(quiet_ink)))
+            // The wash eases in under the pointer; a row that is lit has that very fill already, so for it only the words change.
+            .when(pressable && !lit, move |this| crate::controls::fade_fill_inked(this, wash, quiet_ink))
+            .when(pressable && lit, move |this| this.hover(move |style| style.text_color(quiet_ink)))
             .when(lit, move |this| this.bg(wash));
         if let Some(press) = press {
             row = row.cursor_pointer().on_click(move |event, window, cx| press(event, window, cx));
@@ -690,7 +692,7 @@ impl Head {
             .shaped(Form::Chip)
             .text_size(px(m.name))
             .line_height(px(m.line))
-            .when(press.is_some(), move |this| this.cursor_pointer().hover(move |style| style.bg(wash)));
+            .when(press.is_some(), move |this| crate::controls::fade_fill(this.cursor_pointer(), wash));
         if let Some(press) = press {
             head = head.on_click(move |event, window, cx| press(event, window, cx));
         }

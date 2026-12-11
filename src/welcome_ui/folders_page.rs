@@ -300,7 +300,7 @@ impl WelcomeView {
             .aria_label(SharedString::from(folder.spoken()))
             .aria_selected(ticked)
             .when(ticked, move |row| row.bg(design::selected(&theme, Tone::Floating)))
-            .hover(move |row| row.bg(design::hover(&theme, Tone::Floating)))
+            .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Floating)))
             .when(ring, move |row| row.shadow(controls::focus_ring(&theme)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.tick_folder(ix, window, cx)));
         if let Some(stop) = self.folders.stop(ix) {
@@ -351,7 +351,7 @@ impl WelcomeView {
             .text_color(theme.text_dim)
             .role(Role::Button)
             .aria_label(SharedString::from(tr!(folders::OTHER)))
-            .hover(move |row| row.bg(design::hover(&theme, Tone::Floating)))
+            .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Floating)))
             .when(ring, move |row| row.shadow(controls::focus_ring(&theme)))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 if matches!(event.keystroke.key.as_str(), "enter" | "space") && !event.keystroke.modifiers.modified() {

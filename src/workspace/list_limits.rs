@@ -160,7 +160,7 @@ impl Workspace {
                     .gap(px(design::SM))
                     .shaped(Form::Control)
                     .cursor_pointer()
-                    .hover(|style| style.bg(design::hover(&theme, Tone::Ground)))
+                    .map(|row| crate::controls::fade_fill(row, design::hover(&theme, Tone::Ground)))
                     .child(mark_of(line.who, theme))
                     .child(meter)
                     .child(probe::named(words, {

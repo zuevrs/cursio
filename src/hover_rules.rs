@@ -22,6 +22,11 @@
 //! `.hover(.. c)` on lines that name no hover) is counted where a hover is named, and not where it is made. Counts are of lines and
 //! comments are not read. The files of the theme and of the design (where the recipe is), the gallery of the design, the other tables
 //! like this one and the tests are not counted: they say what the hover is, not where it is drawn.
+//!
+//! The second half of the file reads the TIME of the hover and not its colour (`AT_ONCE`): a fill that is written `.hover(|style| style.bg(..))` is laid in the frame that the pointer
+//! comes, and jumps, while the window's other washes ease (`controls::fade_fill` and its siblings, `controls/hover_fade.rs`; where motion is not wanted they give the plain style back, so a
+//! picture of a scripted run is what it was). A line of the program that still lays one at once is counted, file by file, and the file's row says why that place is not eased. A new
+//! chip or row takes the recipe and brings no row; a row only goes down.
 
 use crate::accent_rules::program_lines;
 use std::collections::BTreeMap;
@@ -36,7 +41,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
          ladder) for its rows, its quiet button and its chips, with the recipe's own steps; owed to a later slice, which gives the design a \
          wash over a fill that is given",
     ),
-    ("src/chat_ui/cards.rs", 1, "tint: the confirm button of a revert is the colour of a warning at 22 per cent and its hover is 34"),
     (
         "src/chat_ui/model_menu/tabs_view.rs",
         1,
@@ -199,5 +203,170 @@ fn the_grep_reads_a_hover_colour_made_by_hand_and_not_the_one_place_nor_a_style_
     assert!(counted("src/chat_ui.rs") && counted("src/workspace/peek.rs"));
     for path in ["src/theme.rs", "src/theme/schemes.rs", "src/design.rs", "src/design/gallery.rs", "src/acp/tests.rs", "src/chat_ui/window_tests/menus_and_slash.rs", "src/words_test.rs", "src/hover_rules.rs"] {
         assert!(!counted(path), "{path}");
+    }
+}
+
+/// (file, the most lines that lay a fill under the pointer at once, and why that place is not eased). Written when the last of about ninety such lines was moved onto
+/// `controls::fade_fill` and its siblings; each commit after it only lowers a number, and a place that is new takes the recipe and has no row.
+const AT_ONCE: &[(&str, usize, &str)] = &[
+    (
+        "src/chat_ui/foot_chips.rs",
+        1,
+        "the pills of the Thread's foot lay their fill at once, as Cursor's do (a pill has no transition on its background: its `transition-property` is `color` alone), and squeeze under a press",
+    ),
+    (
+        "src/chat_ui/rows.rs",
+        1,
+        "the card of a message that can be edited is filled by the pointer, and the end of a cut message is a gradient that must be the colour of the card at every moment (`user_box::fade_lit`); no cover piece \
+         for it exists yet",
+    ),
+    (
+        "src/chat_ui/model_menu.rs",
+        1,
+        "a row of the model list is lit by the list's own pointer (`on_hover` moves the row that the keys are on), so its fill is the row's own and is there at once",
+    ),
+    (
+        "src/chat_ui/model_menu/tabs_view.rs",
+        1,
+        "a row of the model list is lit by the list's own pointer (`on_hover` moves the row that the keys are on), so its fill is the row's own and is there at once",
+    ),
+    (
+        "src/find_kit.rs",
+        1,
+        "the switch of the find bar that is on has a fill of its own; an eased one laid over it would come to a third colour, so only the switch that is off eases",
+    ),
+    (
+        "src/chat_ui/math_draw.rs",
+        1,
+        "the pill of a formula that is lit has a fill of its own; an eased one laid over it would come to a third colour, so only the pill that is not lit eases",
+    ),
+    (
+        "src/chat_ui/view_chips.rs",
+        1,
+        "a chip that the keys hold is lit more than a pointed chip is, so no step goes from its fill to the pointed one; it keeps the plain hover and the others ease",
+    ),
+];
+
+/// A file whose lines are read for a fill laid at once: not the recipe (`controls`, `design`, the theme: they say what the hover is, and write the plain style inside the helpers), the
+/// lint that holds the fixtures, nor a test.
+fn read_for_a_fill_laid_at_once(path: &str) -> bool {
+    !(path == "src/controls.rs"
+        || path.starts_with("src/controls/")
+        || path == "src/design.rs"
+        || path.starts_with("src/design/")
+        || path == "src/theme.rs"
+        || path.starts_with("src/theme/")
+        || path == "src/hover_rules.rs"
+        || path.contains("test"))
+}
+
+/// What is between the bracket that `open` follows and the one that closes it.
+fn inside_the_bracket(code: &str, open: usize) -> &str {
+    let mut depth = 1usize;
+    for (at, letter) in code[open..].char_indices() {
+        match letter {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return &code[open..open + at];
+                }
+            }
+            _ => {}
+        }
+    }
+    &code[open..]
+}
+
+/// Whether a line lays a fill under the pointer by hand, at once: a `.hover(` whose argument is a closure (`|style|`, `move |row|`) that goes on to `.bg(`. A line that calls one of the recipe's
+/// helpers (`fade_`) writes the plain style inside it, which is the same text, and is not counted; neither is the hover of the words' colour or of an opacity, which is no fill.
+fn lays_a_fill_at_once(line: &str) -> bool {
+    let code = line.split("//").next().unwrap_or(line);
+    if code.contains("fade_") {
+        return false;
+    }
+    code.match_indices(".hover(").any(|(at, word)| {
+        let argument = inside_the_bracket(code, at + word.len()).trim_start();
+        let argument = argument.strip_prefix("move").map_or(argument, str::trim_start);
+        argument.starts_with('|') && argument.contains(".bg(")
+    })
+}
+
+#[test]
+fn a_fill_under_the_pointer_eases_in_and_a_place_that_lays_it_at_once_is_listed_with_a_reason() {
+    let mut found = BTreeMap::new();
+    for (name, text) in crate::testkit::sources::rust_files() {
+        if !read_for_a_fill_laid_at_once(name) {
+            continue;
+        }
+        let lines = program_lines(text).into_iter().filter(|line| lays_a_fill_at_once(line)).count();
+        if lines > 0 {
+            found.insert(name.clone(), lines);
+        }
+    }
+    let mut wrong = Vec::new();
+    for (file, lines) in &found {
+        match AT_ONCE.iter().find(|(listed, _, _)| listed == file) {
+            None => wrong.push(format!(
+                "{file} lays a fill under the pointer at once on {lines} line(s) (`.hover(|style| style.bg(..))`) and is not in the table. Take it through the window's recipe: \
+                 `controls::fade_fill(el, fill)` for a thing that is bare at rest or has a solid fill, `fade_fill_with_press` where it also has an `active` fill, `fade_fill_inked` where the words change colour, \
+                 `fade_fill_over(el, own, lit)` where its own fill is see-through, `fade_hover_with` for anything else; say it after `shaped` and before the children are added. If it cannot ease, add a \
+                 row to AT_ONCE in src/hover_rules.rs with the reason in a sentence."
+            )),
+            Some((_, most, reason)) if lines > most => wrong.push(format!(
+                "{file} lays a fill at once on {lines} lines, {most} are allowed ({reason}). Take the new one through `controls::fade_fill` and its siblings, or raise the number in AT_ONCE with the reason in plain words."
+            )),
+            Some((_, most, reason)) if lines < most => wrong.push(format!("{file} lays a fill at once on {lines} line(s) and the table allows {most} ({reason}): lower the number to {lines}; the budget only goes down.")),
+            Some(_) => {}
+        }
+    }
+    for (file, most, reason) in AT_ONCE {
+        if !found.contains_key(*file) {
+            wrong.push(format!("{file} is in AT_ONCE for {most} line(s) ({reason}) and lays none at once: take the row out; the budget only goes down."));
+        }
+    }
+    assert!(wrong.is_empty(), "a fill under the pointer jumps where the window's others ease:\n{}", wrong.join("\n"));
+}
+
+#[test]
+fn every_row_of_the_table_of_fills_laid_at_once_has_a_reason_in_words_and_each_file_is_there_once() {
+    let mut seen = std::collections::BTreeSet::new();
+    for (file, most, reason) in AT_ONCE {
+        assert!(*most > 0, "{file}: a row that allows no line is taken out of the table");
+        assert!(reason.split_whitespace().count() >= 12, "{file}: say the reason in plain words, not a label ({reason:?})");
+        assert!(seen.insert(*file), "{file} is in the table twice");
+        assert!(read_for_a_fill_laid_at_once(file), "{file} is not read, so a row for it means nothing");
+    }
+}
+
+#[test]
+fn the_scan_for_a_fill_laid_at_once_reads_the_hover_of_a_closure_and_not_the_recipe_nor_a_colour_of_words() {
+    for line in [
+        "        .hover(|style| style.bg(theme.pill_hover))",
+        "                .hover(move |style| style.bg(design::hover(&theme, Tone::Ground)))",
+        "                    .when(!picked, |row| row.hover(|style| style.bg(hovered)))",
+        "                .hover(move |this| this.bg(wash).opacity(1.0))",
+        "        .hover(move |style| style.bg(wash).text_color(pointed))",
+        "            .hover(move |row| row.bg(design::hover(&theme, Tone::Floating)))",
+        "        button.text_color(ink).hover(|style| style.text_color(lit)).hover(|style| style.bg(fill))",
+    ] {
+        assert!(lays_a_fill_at_once(line), "{line}");
+    }
+    for line in [
+        "        .map(|chip| crate::controls::fade_fill(chip, quiet.hover))",
+        "    crate::controls::fade_hover_with_press(button, lit, move |button| button.hover(move |style| style.bg(lit)))",
+        "        .hover(|style| style.text_color(ink)).active(|style| style.bg(press))",
+        "        .hover(|style| style.opacity(0.7))",
+        "        .hover(fills.hover).bg(fills.fill)",
+        "        .group_hover(group, |style| style.bg(fill))",
+        "        .on_hover(cx.listener(|this, hovered: &bool, _, cx| this.bg(hovered)))",
+        "        .hover_tone(&theme, Tone::Raised)",
+        "        // .hover(|style| style.bg(fill))",
+    ] {
+        assert!(!lays_a_fill_at_once(line), "{line}");
+    }
+    assert!(read_for_a_fill_laid_at_once("src/chat_ui/rows.rs") && read_for_a_fill_laid_at_once("src/workspace/peek/rows.rs"));
+    for path in ["src/controls.rs", "src/controls/hover_fade.rs", "src/design.rs", "src/design/gallery.rs", "src/theme.rs", "src/hover_rules.rs", "src/acp/tests.rs", "src/chat_ui/window_tests/menus_and_slash.rs"] {
+        assert!(!read_for_a_fill_laid_at_once(path), "{path}");
     }
 }

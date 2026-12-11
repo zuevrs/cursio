@@ -762,7 +762,7 @@ fn picker(name: &'static str, parts: Vec<AnyElement>, theme: Theme, wire: Wire) 
         .line_height(px(BODY_H))
         .text_color(dim(theme))
         .cursor_pointer()
-        .hover(move |style| style.bg(over))
+        .map(|chip| crate::controls::fade_fill_with_press(chip, over))
         .active(move |style| style.bg(down))
         .children(parts)
         .child(glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint))
@@ -874,10 +874,11 @@ fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, marks: Ma
         .bg(fill)
         .edged(design::edge_on(&theme, fill))
         .text_color(ink)
+        // The pointer's wash is the first child of the cell, so it is said before the cell's own children are added.
+        .when(chosen, |this| this.cursor_default())
+        .when(!chosen, |this| crate::controls::fade_fill_with_press(this.cursor_pointer(), over).active(move |style| style.bg(down)))
         .child(top)
         .child(name.when(tile.dim, |this| this.opacity(DIM)))
-        .when(chosen, |this| this.cursor_default())
-        .when(!chosen, |this| this.cursor_pointer().hover(move |style| style.bg(over)).active(move |style| style.bg(down)))
         .when(ringed, |this| this.shadow(design::focus_ring(&theme)))
         .on_click(move |event, _, cx| {
             let alt = event.modifiers().alt;

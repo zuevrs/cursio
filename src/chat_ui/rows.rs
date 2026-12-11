@@ -414,7 +414,7 @@ pub(super) fn earlier_row(earlier: Option<chat_msgs::Earlier>, theme: Theme, vie
                 .shaped(Form::Chip)
                 .bg(fill)
                 .cursor_pointer()
-                .hover(move |style| style.bg(theme.pill_hover))
+                .map(|pill| crate::controls::fade_fill(pill, theme.pill_hover))
                 .text_size(px(THREAD_META))
                 .text_color(dim(theme))
                 .child(SharedString::from(words))
@@ -1422,7 +1422,7 @@ fn fold_label(ix: usize, shut: bool, theme: Theme, view: &WeakEntity<ChatView>) 
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .cursor_pointer()
-        .hover(move |style| style.bg(design::wash(&theme)).text_color(theme.text))
+        .map(|button| crate::controls::fade_fill_inked(button, design::wash(&theme), theme.text))
         .on_click(move |_: &ClickEvent, _, cx| {
             cx.stop_propagation();
             on.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();

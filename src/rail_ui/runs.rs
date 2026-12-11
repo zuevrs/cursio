@@ -21,7 +21,7 @@ fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, them
         .shaped(Form::Chip)
         .bg(quiet.fill)
         .cursor_pointer()
-        .hover(move |style| style.bg(quiet.hover))
+        .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
         .active(move |style| style.bg(quiet.pressed))
         .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)

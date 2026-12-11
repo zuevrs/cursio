@@ -558,7 +558,7 @@ impl SideCard {
                 named(
                     round("chat-side-send", colours.fill)
                         .cursor_pointer()
-                        .hover(move |style| style.bg(colours.hover))
+                        .map(|button| crate::controls::fade_fill_with_press(button, colours.hover))
                         .active(move |style| style.bg(colours.press))
                         .tooltip(tip)
                         .role(gpui_kit::Role::Button)
@@ -574,17 +574,17 @@ impl SideCard {
                 // takes seconds must look as if it had been heard.
                 let ink = if stopping { stopping_ink(&colours) } else { colours.text };
                 let mark = if stopping { "side-stopping-mark" } else { "side-stop-mark" };
-                let base = round(if stopping { "chat-side-stopping" } else { "chat-side-stop" }, colours.fill)
-                    .child(named(div().flex_none().child(controls::stop_mark(ink)), || mark.to_string()));
+                let base = round(if stopping { "chat-side-stopping" } else { "chat-side-stop" }, colours.fill);
                 let base = if stopping {
                     base.cursor_default().tooltip(widgets::tip(view_draft::stop_words(true), None, None, theme))
                 } else {
-                    base.cursor_pointer()
-                        .hover(move |style| style.bg(colours.hover))
+                    crate::controls::fade_fill_with_press(base.cursor_pointer(), colours.hover)
                         .active(move |style| style.bg(colours.press))
                         .tooltip(widgets::tip(view_draft::stop_words(false), None, crate::keymap::live::mac_only("\u{2303}C").map(str::to_string), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
                 };
+                // The mark is added after the wash, which is the first child of the button.
+                let base = base.child(named(div().flex_none().child(controls::stop_mark(ink)), || mark.to_string()));
                 named(base.role(gpui_kit::Role::Button).aria_label(view_draft::stop_words(stopping)), || "side-stop".to_string())
             }
         };

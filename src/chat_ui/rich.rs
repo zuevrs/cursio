@@ -298,7 +298,7 @@ fn path_link(path: &str, look: &Look) -> AnyElement {
         .flex()
         .shaped(Form::Chip)
         .cursor_pointer()
-        .hover(move |style| style.bg(lit))
+        .map(|link| crate::controls::fade_fill(link, lit))
         .on_mouse_down(gpui_kit::MouseButton::Left, move |_, _, cx| {
             cx.stop_propagation();
             let said = said.clone();

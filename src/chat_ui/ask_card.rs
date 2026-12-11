@@ -1540,7 +1540,7 @@ fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
         .when(!letter, |this| this.bg(lit(theme, HOVER_STEP)))
         .when(!off, |this| {
             this.cursor_pointer()
-                .hover(move |style| style.bg(lit(theme, if picked { selected_step(theme.appearance) } else { HOVER_STEP })))
+                .map(|tile| crate::controls::fade_fill_with_press(tile, lit(theme, if picked { selected_step(theme.appearance) } else { HOVER_STEP })))
                 .active(move |style| style.bg(lit(theme, PRESSED_STEP)))
         })
         .when(picked, |this| this.bg(lit(theme, selected_step(theme.appearance))))
@@ -1696,7 +1696,7 @@ fn shut_button(id: u64, theme: Theme, on: On) -> AnyElement {
         .justify_center()
         .shaped(Form::Control)
         .cursor_pointer()
-        .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
+        .map(|button| crate::controls::fade_fill(button, lit(theme, HOVER_STEP)))
         .tooltip(widgets::tip(tr!(HIDE), None, Some(shut_key().to_string()), theme))
         .child(glyph(assets::MINUS, controls::ICON, dim(theme)))
         .on_click(move |_: &ClickEvent, window, cx| on(Act::Shut(true), window, cx));
@@ -1741,7 +1741,7 @@ fn pager_arrow(id: u64, back: bool, live: bool, to: usize, theme: Theme, on: On)
         .when(live, |button| {
             button
                 .cursor_pointer()
-                .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
+                .map(|button| crate::controls::fade_fill(button, lit(theme, HOVER_STEP)))
                 .on_click(move |_: &ClickEvent, window, cx| on(Act::Step(to), window, cx))
         })
         .child(chevron);
@@ -1774,7 +1774,7 @@ pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
         .shaped(Form::Card)
         .bg(ground(theme))
         .edged(edge(theme))
-        .hover(move |style| style.bg(lit(theme, HOVER_STEP)))
+        .map(|pill| crate::controls::fade_fill(pill, lit(theme, HOVER_STEP)))
         .cursor_pointer()
         .text_size(px(12.5))
         .text_color(theme.text)

@@ -1,7 +1,7 @@
 //! The fill of what is pointed at comes and goes (`hover_fade`): the level of it at any moment, as data, and what a window draws of it. The numbers of the
 //! spring are pinned in `design/springs_tests.rs`; here is only what the fill does with them, and that it ends on the colour of the recipe.
 
-use super::hover_fade::Wash;
+use super::hover_fade::{Wash, step_between};
 use crate::design::springs::{self, Glide};
 use crate::widgets;
 use std::time::{Duration, Instant};
@@ -333,4 +333,55 @@ mod window {
         assert_eq!(first.len(), 1, "a thing under a resting pointer is lit in its first frame and does not fade in from clear: {first:?}");
         assert_eq!(first[0].1, design::hover(&theme, Tone::Raised), "whole, in the colour of the recipe");
     }
+}
+
+/// What `top` makes of `ground` laid over it: straight (not premultiplied) red, green, blue and alpha over a whole ground.
+fn laid(top: [f32; 4], ground: [f32; 3]) -> [f32; 3] {
+    [0, 1, 2].map(|at| top[at] * top[3] + ground[at] * (1.0 - top[3]))
+}
+
+#[test]
+fn the_step_from_a_see_through_fill_to_a_stronger_one_comes_to_the_stronger_one_over_every_ground() {
+    // A tint at rest and the same tint under the pointer (a diff line, a warning), the ink at two strengths, a fill of nothing, and two colours that are near each other.
+    let cases = [
+        ([0.2, 0.7, 0.3, 0.12], [0.2, 0.7, 0.3, 0.22]),
+        ([0.9, 0.5, 0.1, 0.22], [0.9, 0.5, 0.1, 0.34]),
+        ([1.0, 1.0, 1.0, 0.06], [1.0, 1.0, 1.0, 0.15]),
+        ([0.0, 0.0, 0.0, 0.0], [0.4, 0.4, 0.9, 0.16]),
+        ([0.5, 0.5, 0.5, 0.10], [0.6, 0.4, 0.5, 0.30]),
+    ];
+    for (own, lit) in cases {
+        let step = step_between(own, lit);
+        for ground in [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [0.1, 0.12, 0.15], [0.9, 0.85, 0.8]] {
+            let (with_the_step, plain) = (laid(step, laid(own, ground)), laid(lit, ground));
+            for at in 0..3 {
+                assert!((with_the_step[at] - plain[at]).abs() < 1e-4, "own {own:?}, lit {lit:?}, ground {ground:?}: {with_the_step:?} and not {plain:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_step_between_two_strengths_of_one_colour_is_that_colour_with_the_alpha_that_is_missing() {
+    let step = step_between([0.2, 0.7, 0.3, 0.10], [0.2, 0.7, 0.3, 0.19]);
+    assert!((step[3] - 0.1).abs() < 1e-5, "one tenth that is left over, not {}", step[3]);
+    for at in 0..3 {
+        assert!((step[at] - [0.2, 0.7, 0.3][at]).abs() < 1e-5, "the colour is the colour: {step:?}");
+    }
+}
+
+#[test]
+fn where_no_wash_can_take_a_fill_to_the_lit_one_the_lit_one_is_laid_as_it_is() {
+    // A fill that is whole is replaced, and a lit fill that is no stronger than the own one cannot be laid over it.
+    assert_eq!(step_between([0.2, 0.2, 0.2, 1.0], [0.5, 0.5, 0.5, 1.0]), [0.5, 0.5, 0.5, 1.0]);
+    assert_eq!(step_between([0.2, 0.2, 0.2, 0.22], [0.3, 0.3, 0.3, 0.16]), [0.3, 0.3, 0.3, 0.16]);
+    assert_eq!(step_between([0.2, 0.2, 0.2, 0.22], [0.3, 0.3, 0.3, 0.22]), [0.3, 0.3, 0.3, 0.22]);
+    // A lit fill that is whole comes whole over any own fill.
+    assert_eq!(step_between([0.9, 0.1, 0.1, 0.22], [0.1, 0.2, 0.3, 1.0]), [0.1, 0.2, 0.3, 1.0]);
+}
+
+#[test]
+fn a_step_that_would_need_a_colour_beyond_the_range_is_held_to_the_range() {
+    let step = step_between([0.2, 0.7, 0.3, 0.10], [0.8, 0.2, 0.4, 0.30]);
+    assert!(step.iter().all(|part| (0.0..=1.0).contains(part)), "{step:?}");
 }

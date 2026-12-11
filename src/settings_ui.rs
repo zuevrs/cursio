@@ -5414,7 +5414,7 @@ impl SettingsView {
                 .gap(px(controls::MD))
                 .cursor_pointer()
                 .when(chosen, |line| line.bg(controls::active_fill(&theme)))
-                .when(!chosen, |line| line.hover(|style| style.bg(controls::hover_fill(&theme))))
+                .when(!chosen, |line| controls::fade_fill(line, controls::hover_fill(&theme)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_result(n, window, cx)))
                 // The right button offers the link of the row (`row_link.rs`).
                 .on_mouse_down(

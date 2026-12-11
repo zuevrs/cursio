@@ -14,6 +14,7 @@ use gpui_kit::{
     svg,
 };
 use crate::design::{Form, Shaped};
+use gpui_kit::prelude::FluentBuilder as _;
 
 /// What the button is called to a script (`ctl pane-jump-bottom`) and to the tests.
 pub const NAME: &str = "pane-jump-bottom";
@@ -123,7 +124,7 @@ pub fn button(theme: &Theme, on_press: impl Fn(&MouseDownEvent, &mut Window, &mu
         .border_color(accent)
         .bg(accent)
         .cursor_pointer()
-        .hover(move |style| style.bg(hover))
+        .map(|button| crate::controls::fade_fill_with_press(button, hover))
         .active(move |style| style.bg(pressed))
         .on_mouse_down(MouseButton::Left, on_press)
         .tooltip(widgets::tip_for_icon(tr!(WORDS), None, *theme))

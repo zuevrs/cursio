@@ -464,7 +464,7 @@ impl BtwCard {
                 named(
                     round("chat-btw-send", colours.fill)
                         .cursor_pointer()
-                        .hover(move |style| style.bg(colours.hover))
+                        .map(|button| crate::controls::fade_fill_with_press(button, colours.hover))
                         .active(move |style| style.bg(colours.press))
                         .tooltip(tip)
                         .role(gpui_kit::Role::Button)
@@ -480,16 +480,17 @@ impl BtwCard {
                 // look as if it had been heard.
                 let ink = if stopping { stopping_ink(&colours) } else { colours.text };
                 let mark = if stopping { "btw-stopping-mark" } else { "btw-stop-mark" };
-                let base = round(if stopping { "chat-btw-stopping" } else { "chat-btw-stop" }, colours.fill).child(named(div().flex_none().child(controls::stop_mark(ink)), || mark.to_string()));
+                let base = round(if stopping { "chat-btw-stopping" } else { "chat-btw-stop" }, colours.fill);
                 let base = if stopping {
                     base.cursor_default().tooltip(widgets::tip(view_draft::stop_words(true), None, None, theme))
                 } else {
-                    base.cursor_pointer()
-                        .hover(move |style| style.bg(colours.hover))
+                    crate::controls::fade_fill_with_press(base.cursor_pointer(), colours.hover)
                         .active(move |style| style.bg(colours.press))
                         .tooltip(widgets::tip(view_draft::stop_words(false), None, crate::keymap::live::mac_only("\u{2303}C").map(str::to_string), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
                 };
+                // The mark is added after the wash, which is the first child of the button.
+                let base = base.child(named(div().flex_none().child(controls::stop_mark(ink)), || mark.to_string()));
                 named(base.role(gpui_kit::Role::Button).aria_label(view_draft::stop_words(stopping)), || "btw-stop".to_string())
             }
         };
@@ -628,10 +629,7 @@ impl BtwCard {
                 .gap(px(S2))
                 .shaped(Form::Control)
                 .cursor_pointer()
-                .hover({
-                    let fill = controls::hover_fill(&theme);
-                    move |style| style.bg(fill)
-                })
+                .map(|row| controls::fade_fill(row, controls::hover_fill(&theme)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_topic(&id, window, cx)))
                 .child(div().flex_none().child(widgets::dot(dot_of(state, &theme), 6.0)))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(theme.text).child(question.lines().next().unwrap_or_default().to_string()));

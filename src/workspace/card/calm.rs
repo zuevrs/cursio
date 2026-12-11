@@ -130,7 +130,7 @@ pub(in crate::workspace) fn primary_button(id: impl Into<ElementId>, label: impl
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
         .when(enabled, |button| {
-            button.cursor_pointer().hover(move |style| style.bg(primary.hover)).active(move |style| style.bg(primary.pressed))
+            crate::controls::fade_fill_with_press(button.cursor_pointer(), primary.hover).active(move |style| style.bg(primary.pressed))
         })
         .when(!enabled, |button| button.opacity(controls::DISABLED).cursor_default())
         .child(label.into())

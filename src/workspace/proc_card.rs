@@ -190,7 +190,7 @@ fn confirm_button(id: impl Into<ElementId>, label: &'static str, theme: Theme) -
         .items_center()
         .shaped(Form::Control)
         .bg(theme.danger)
-        .hover(move |style| style.bg(hover))
+        .map(|button| crate::controls::fade_fill_with_press(button, hover))
         .active(move |style| style.bg(pressed))
         .cursor_pointer()
         .text_size(px(12.0))

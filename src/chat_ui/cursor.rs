@@ -545,7 +545,7 @@ impl ChatView {
                 .justify_center()
                 .shaped(Form::Press)
                 .cursor_pointer()
-                .hover(move |style| style.bg(pointed))
+                .map(|arrow| crate::controls::fade_fill(arrow, pointed))
                 .tooltip(widgets::tip(Action::Revert.label(), Action::Revert.about(), None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| {
                     // The arrow lies over the card, which goes to its message on a press: a press on the arrow is the arrow's alone.

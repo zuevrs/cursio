@@ -1291,7 +1291,7 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<S
         .text_size(px(11.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(quiet.ink)
-        .hover(move |style| style.bg(quiet.hover))
+        .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
         .active(move |style| style.bg(quiet.pressed))
         .child(glyph(icon, controls::ICON_SMALL, quiet.ink))
         .child(label.into())
@@ -1319,7 +1319,7 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
         .font_weight(gpui_kit::FontWeight::MEDIUM);
     if primary {
         let primary = design::primary(&theme);
-        button.bg(primary.fill).text_color(primary.ink).hover(move |style| style.bg(primary.hover)).active(move |style| style.bg(primary.pressed)).child(label.into())
+        crate::controls::fade_fill_with_press(button.bg(primary.fill).text_color(primary.ink), primary.hover).active(move |style| style.bg(primary.pressed)).child(label.into())
     } else {
         button.text_color(theme.text_dim).eased_hover_press_tone(&theme, Tone::Raised).child(label.into())
     }

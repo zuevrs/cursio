@@ -289,7 +289,7 @@ impl Workspace {
                 .gap(px(4.0))
                 .shaped(Form::Chip)
                 .bg(quiet.fill)
-                .when(command.is_some(), |chip| chip.cursor_pointer().hover(move |style| style.bg(quiet.hover)).active(move |style| style.bg(quiet.pressed)))
+                .when(command.is_some(), |chip| crate::controls::fade_fill_with_press(chip.cursor_pointer(), quiet.hover).active(move |style| style.bg(quiet.pressed)))
                 .text_size(px(11.0))
                 .text_color(ink)
                 .tooltip(widgets::tip_with(view.tip.clone(), tr_f!("Plugin \u{b7} {name}", name = view.plugin_name), theme))

@@ -1492,7 +1492,7 @@ fn silence_note(silence: Silence, key: &Key, theme: Theme, pill: &Entity<RailSta
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(primary.ink)
             .cursor_pointer()
-            .hover(move |style| style.bg(primary.hover))
+            .map(|chip| crate::controls::fade_fill_with_press(chip, primary.hover))
             .active(move |style| style.bg(primary.pressed))
             .child(tr!("Set up"))
             .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::SetUp(key.clone()), cx))
@@ -1739,7 +1739,7 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                 // What is held to be sent is the one thing done here: the primary. The row the keys are on is the one lit a step.
                 .bg(if chosen { primary.fill } else if cursor { quiet.hover } else { quiet.fill })
                 .cursor_pointer()
-                .when(!chosen, |this| this.hover(move |style| style.bg(quiet.hover)).active(move |style| style.bg(quiet.pressed)))
+                .when(!chosen, |this| crate::controls::fade_fill_with_press(this, quiet.hover).active(move |style| style.bg(quiet.pressed)))
                 .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Answer(key.clone(), ix), cx))
                 // The key of the answer is a cap, as it is in the Thread's ask card: on the row's own ground, and on the primary's where the answer is held.
                 .child(match keycaps::answer_key(answers, ix) {
@@ -2159,7 +2159,7 @@ fn send_disc(theme: Theme, lit: bool) -> Stateful<gpui_kit::Div> {
         .justify_center()
         .shaped(crate::design::Form::Round)
         .bg(look.fill)
-        .hover(move |style| style.bg(look.hover))
+        .map(|disc| crate::controls::fade_fill_with_press(disc, look.hover))
         .active(move |style| style.bg(look.press))
         .when(lit, |this| this.cursor_pointer())
         .child(glyph(assets::SEND, crate::controls::ICON, look.arrow))

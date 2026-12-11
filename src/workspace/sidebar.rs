@@ -648,7 +648,7 @@ fn tab_color_row(tint: Option<usize>, tab: u64, this: gpui_kit::WeakEntity<Works
                 .cursor_pointer()
                 .border_1()
                 .border_color(if chosen { theme.text } else { gpui_kit::transparent_black() })
-                .when(!chosen, |swatch| swatch.hover(|style| style.bg(controls::hover_fill(&theme))))
+                .when(!chosen, |swatch| controls::fade_fill(swatch, controls::hover_fill(&theme)))
                 .child(match fill {
                     Some(colour) => div().size(px(SWATCH)).shaped(Form::Press).bg(colour),
                     // None is an empty ring: the colour is the agent's own.
@@ -2422,7 +2422,7 @@ impl Workspace {
                 .justify_center()
                 .shaped(Form::Chip)
                 .cursor_pointer()
-                .hover(move |style| style.bg(controls::hover_fill(&theme)))
+                .map(|button| controls::fade_fill(button, controls::hover_fill(&theme)))
                 .tooltip(widgets::tip_of(tr_f!("New tab in {}", widgets::tip_words(name, 40)), None, theme))
                 .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_faint))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -2475,7 +2475,7 @@ impl Workspace {
                 .justify_center()
                 .shaped(Form::Chip)
                 .cursor_pointer()
-                .hover(move |style| style.bg(controls::hover_fill(&theme)))
+                .map(|button| controls::fade_fill(button, controls::hover_fill(&theme)))
                 .tooltip(widgets::tip_of(tr_f!("New tab on {name}", name = widgets::tip_words(name, 40)), None, theme))
                 .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_faint))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {

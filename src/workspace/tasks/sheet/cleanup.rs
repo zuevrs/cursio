@@ -373,7 +373,7 @@ impl Workspace {
             .shaped(Form::Chip)
             .cursor_pointer()
             .when(on_cursor, |line| line.bg(design::selected(&theme, Tone::Floating)))
-            .hover(move |style| style.bg(design::hover(&theme, Tone::Floating)))
+            .map(|line| crate::controls::fade_fill(line, design::hover(&theme, Tone::Floating)))
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.cleanup_toggle(ix, cx)))
             .child(probe::named(model::tick_box(("task-cleanup-tick", ix), row.ticked, theme), move || format!("task-cleanup-tick-{ix}")))
             .child(

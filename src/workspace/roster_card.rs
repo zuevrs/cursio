@@ -110,7 +110,7 @@ impl Workspace {
                 .shaped(Form::Chip)
                 .cursor_pointer()
                 .bg(if open { quiet.pressed } else { quiet.fill })
-                .hover(move |style| style.bg(quiet.hover))
+                .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
                 .active(move |style| style.bg(quiet.pressed))
                 .text_size(px(11.0))
                 .text_color(theme.text_dim)

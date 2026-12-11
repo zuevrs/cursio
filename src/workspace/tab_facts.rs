@@ -942,7 +942,7 @@ impl Render for FactsCard {
                 .children(guide_pieces(guide_of(&kids, at), rooted, theme))
                 .id(("tab-program", u64::from(pane)))
                 .when(listed.link, |this| {
-                        this.cursor_pointer().hover(|style| style.bg(controls::hover_fill(&theme))).on_click(cx.listener(
+                        controls::fade_fill(this.cursor_pointer(), controls::hover_fill(&theme)).on_click(cx.listener(
                             move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 this.gone = true;
@@ -974,7 +974,7 @@ impl Render for FactsCard {
                 let workspace = self.workspace.clone();
                 let line = proc_card::row_element(row, theme, ("tab-card-proc", at), end)
                     .cursor_pointer()
-                    .hover(|style| style.bg(controls::hover_fill(&theme)))
+                    .map(|line| controls::fade_fill(line, controls::hover_fill(&theme)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.gone = true;
@@ -1047,7 +1047,7 @@ impl Render for FactsCard {
                 .children(guide_pieces(guide_of(&kids, at), rooted, theme))
                 .id(("tab-card-row", u64::from(pane)))
                 .when(entry.link, |this| {
-                        this.cursor_pointer().hover(|style| style.bg(controls::hover_fill(&theme))).on_click(cx.listener(
+                        controls::fade_fill(this.cursor_pointer(), controls::hover_fill(&theme)).on_click(cx.listener(
                             move |this, _: &ClickEvent, window, cx| {
                                 cx.stop_propagation();
                                 this.gone = true;

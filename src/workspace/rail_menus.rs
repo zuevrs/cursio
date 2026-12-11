@@ -90,7 +90,7 @@ impl Workspace {
                     .border_1()
                     // accent: owed — the edge of the chosen row of a rail menu (B6)
                     .when(chosen, |this| this.bg(theme.pill_active).border_color(theme.accent))
-                    .when(!chosen, |this| this.border_color(gpui_kit::transparent_black()).hover(|style| style.bg(theme.pill_hover)).active(|style| style.bg(crate::design::press(&theme))))
+                    .when(!chosen, |this| crate::controls::fade_fill_with_press(this.border_color(gpui_kit::transparent_black()), theme.pill_hover).active(|style| style.bg(crate::design::press(&theme))))
                     .child(match choice {
                         Some(ix) => glyph(mark::GLYPHS[ix].1, controls::ICON, if chosen { theme.text } else { theme.text_dim }).into_any_element(),
                         // Its own: the logo of the program, when it has one.

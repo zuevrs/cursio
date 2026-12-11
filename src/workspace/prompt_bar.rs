@@ -574,7 +574,7 @@ impl Render for PromptBar {
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .when(ix == selected, |d| d.bg(rest).text_color(theme.text))
-                    .when(ix != selected, |d| d.text_color(theme.text_dim).hover(move |s| s.bg(lit).text_color(theme.text)))
+                    .when(ix != selected, |d| crate::controls::fade_fill_inked(d.text_color(theme.text_dim), lit, theme.text))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -633,7 +633,7 @@ impl Render for PromptBar {
                     .shaped(Form::Chip)
                     .cursor_pointer()
                     .bg(primary.fill)
-                    .hover(move |s| s.bg(primary.hover))
+                    .map(|button| crate::controls::fade_fill_with_press(button, primary.hover))
                     .active(move |s| s.bg(primary.pressed))
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
