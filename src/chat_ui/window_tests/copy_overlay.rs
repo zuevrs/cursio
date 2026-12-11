@@ -85,7 +85,7 @@ fn bottom(one: (f32, f32, f32, f32)) -> f32 {
 
 #[gpui_kit::test]
 fn every_answer_keeps_its_line_in_the_room_under_it_and_the_row_after_an_older_one_is_under_the_line(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = chat_window(cx, true, two_turns());
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, two_turns());
     size_to(cx, handle, 860.0, 760.0);
     let found = boxes(cx, handle);
     let (last, strip, end_row) = (at(&found, "chat-said-4"), at(&found, "msg-strip-4"), at(&found, "chat-footer-5"));
@@ -97,16 +97,7 @@ fn every_answer_keeps_its_line_in_the_room_under_it_and_the_row_after_an_older_o
     let (older, older_strip, next) = (at(&found, "chat-said-1"), at(&found, "msg-strip-1"), at(&found, "msg-box-3"));
     assert!((older_strip.1 - bottom(older) - LINE_TOP).abs() <= 1.0, "the older answer's line stands as the last one's: {older_strip:?} under {older:?}");
     assert!(next.1 >= bottom(older_strip), "the next message is under the older answer's line, not over it: {next:?} under {older_strip:?}");
-    cx.read(|cx| {
-        let weak = view.downgrade();
-        let item = Item::Said(String::new());
-        let facts = strip_facts(4, &item, &weak, cx).expect("facts");
-        // Mended to the new fact (his A933g): both lines come with the pointer now, the last answer's no longer stands in the open; what tells them apart is a row after the answer.
-        assert!(!facts.over, "no row follows the last answer");
-        let facts = strip_facts(1, &item, &weak, cx).expect("facts");
-        assert!(facts.over, "a row follows the older one");
-        let _ = &terminal;
-    });
+    // The asserts on the flag that said a row follows an answer went with the flag: the line is in the answer's own flow whatever comes after it, which the places above hold.
 }
 
 #[gpui_kit::test]
@@ -176,9 +167,6 @@ fn a_message_that_comes_after_an_answer_takes_no_room_from_its_line_and_no_row_m
     // DELETED (rule 8, a pin of look, b4720): the next message standing `STRIP_GAP` under the answer, the room that the line asked for above it. DELETED with the hanging line: the next message
     // standing less than `STEP + STRIP` under the answer, the line being hung over the step. What holds is that the message is under the line.
     assert!(next.1 >= bottom(strip), "and the next message is under the line, which is in the answer's room: {next:?} under {strip:?}");
-    let weak = view.downgrade();
-    let facts = cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts"));
-    assert!(facts.over, "a row comes after the answer, while the turn of that row goes on");
     // The turn is answered and ends: nothing moves.
     hear(cx, &[said(&answer("second")), end()]);
     settle(cx, handle);
@@ -187,8 +175,6 @@ fn a_message_that_comes_after_an_answer_takes_no_room_from_its_line_and_no_row_m
     for name in ["chat-said-1", "msg-strip-1"] {
         assert_eq!(at(&ended, name), at(&begun, name), "{name} did not move when the turn ended");
     }
-    let facts = cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts"));
-    assert!(facts.over, "the first answer is an older one now: a row follows it");
     let (last, last_strip) = (at(&ended, "chat-said-4"), at(&ended, "msg-strip-4"));
     assert!((last_strip.1 - bottom(last) - LINE_TOP).abs() <= 1.0, "the new last answer has its line in the room under it: {last_strip:?} under {last:?}");
 }
@@ -213,8 +199,6 @@ fn the_line_of_the_last_answer_stands_still_when(cx: &mut TestAppContext, arriva
     });
     settle(cx, handle);
     let after = boxes(cx, handle);
-    let weak = view.downgrade();
-    assert!(cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts").over), "a row follows the answer: the row came");
     let now = under(&after, "chat-said-1", "msg-strip-1");
     assert!((now - flow).abs() <= 0.5, "the line was {flow} under the answer's edge, and is {now} when a row comes after it");
     assert_eq!(at(&after, "chat-said-1"), at(&before, "chat-said-1"), "the answer did not move");
