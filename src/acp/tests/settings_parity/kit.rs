@@ -5,16 +5,114 @@
 #![allow(dead_code)]
 
 use super::*;
+#[cfg(feature = "gui")]
 use crate::chat_offer;
 use crate::chat_options::{self, Footer};
 use crate::vendors::VendorId;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+/// One recording that an agent's Thread is held to.
+pub(super) struct Shape {
+    pub agent: VendorId,
+    pub file: &'static str,
+}
+
+/// The newest recording of each of the thirteen agents' own start (the answers to `initialize` and `session/new` as the agent gave them), the one that its Thread is held to.
+pub(super) const CANON: [Shape; 13] = [
+    Shape { agent: VendorId::Claude, file: "src/acp/tests/captures/claude-2026-12-10-history.jsonl" },
+    Shape { agent: VendorId::Codex, file: "src/acp/tests/captures/codex-2026-12-10-history.jsonl" },
+    Shape { agent: VendorId::Omp, file: "src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl" },
+    Shape { agent: VendorId::Pi, file: "src/vendors/traces/pi/pi_first.jsonl" },
+    Shape { agent: VendorId::Cursor, file: "src/acp/tests/captures/cursor-2026-11-25-long-command.jsonl" },
+    Shape { agent: VendorId::OpenCode, file: "src/acp/tests/captures/opencode-2026-12-11-history.jsonl" },
+    Shape { agent: VendorId::Dsh, file: "src/acp/tests/wires/dsh-0.0.1-handshake.jsonl" },
+    Shape { agent: VendorId::Droid, file: "src/acp/tests/captures/droid-2026-12-10-history.jsonl" },
+    Shape { agent: VendorId::Hermes, file: "src/acp/tests/captures/hermes-1.0.0-history.jsonl" },
+    Shape { agent: VendorId::Antigravity, file: "src/acp/tests/captures/antigravity-2026-12-10-history.jsonl" },
+    Shape { agent: VendorId::Devin, file: "src/acp/tests/captures/devin-2026-12-11-history.jsonl" },
+    Shape { agent: VendorId::Gemini, file: "src/acp/tests/captures/gemini-2026-12-11-history.jsonl" },
+    Shape { agent: VendorId::Grok, file: "src/acp/tests/captures/grok-2026-12-11-history.jsonl" },
+];
+
+/// The same agents as an older version said their start, where that differs in what is offered.
+pub(super) const OLDER: [Shape; 6] = [
+    Shape { agent: VendorId::Claude, file: "src/acp/tests/wires/claude-0.99.0-handshake.jsonl" },
+    Shape { agent: VendorId::Codex, file: "src/acp/tests/wires/codex-2.3.0-handshake.jsonl" },
+    Shape { agent: VendorId::OpenCode, file: "src/acp/tests/captures/opencode-1.19.5-long-command.jsonl" },
+    Shape { agent: VendorId::Hermes, file: "src/acp/tests/captures/hermes-0.23.2-tool-search.jsonl" },
+    Shape { agent: VendorId::Gemini, file: "src/acp/tests/captures/gemini-0.68.0-edit-permission.jsonl" },
+    Shape { agent: VendorId::Dsh, file: "src/acp/tests/captures/dsh-0.0.1-history.jsonl" },
+];
+
+/// What each agent that can go back to a session said when its session was gone back to (`session/load`, or `session/resume` for dsh).
+pub(super) const REOPENED: [Shape; 10] = [
+    Shape { agent: VendorId::Claude, file: "src/acp/tests/captures/claude-2026-12-10-history-reopen.jsonl" },
+    Shape { agent: VendorId::Codex, file: "src/acp/tests/captures/codex-2026-12-10-history-reopen.jsonl" },
+    Shape { agent: VendorId::Antigravity, file: "src/acp/tests/captures/antigravity-2026-12-10-history-reopen.jsonl" },
+    Shape { agent: VendorId::Devin, file: "src/acp/tests/captures/devin-2026-12-11-history-reopen.jsonl" },
+    Shape { agent: VendorId::Droid, file: "src/acp/tests/captures/droid-2026-12-10-history-reopen.jsonl" },
+    Shape { agent: VendorId::Gemini, file: "src/acp/tests/captures/gemini-2026-12-11-history-reopen.jsonl" },
+    Shape { agent: VendorId::Grok, file: "src/acp/tests/captures/grok-2026-12-11-history-reopen.jsonl" },
+    Shape { agent: VendorId::Hermes, file: "src/acp/tests/captures/hermes-1.0.0-history-reopen.jsonl" },
+    Shape { agent: VendorId::OpenCode, file: "src/acp/tests/captures/opencode-2026-12-11-history-reopen.jsonl" },
+    Shape { agent: VendorId::Dsh, file: "src/acp/tests/captures/dsh-0.0.1-history-reopen.jsonl" },
+];
+
+/// Recordings in which the window changed a setting and the agent answered with its options as they stood after it (the mode, for four of the agents).
+pub(super) const CHANGED: [Shape; 5] = [
+    Shape { agent: VendorId::Antigravity, file: "src/acp/tests/captures/antigravity-1.5.14-plan-file.jsonl" },
+    Shape { agent: VendorId::Claude, file: "src/acp/tests/captures/claude-2026-12-10-permission.jsonl" },
+    Shape { agent: VendorId::Devin, file: "src/acp/tests/captures/devin-2026-12-11-plan-mode-approve-8e18.jsonl" },
+    Shape { agent: VendorId::Droid, file: "src/acp/tests/captures/droid-1.25.0-ask-user-and-read.jsonl" },
+    Shape { agent: VendorId::Droid, file: "src/acp/tests/captures/droid-2026-12-10-plan.jsonl" },
+];
+
+/// The recordings of a new session that a Thread is held to, newest first for each agent: the canonical ones, then the older shapes.
+pub(super) fn starts() -> impl Iterator<Item = &'static Shape> {
+    CANON.iter().chain(OLDER.iter())
+}
+
+/// Everything a footer lets a person send, as `(setting id, value, where)`: each row of the model's menu, of its levels, its window, its fast switch, of the mode and of every other option,
+/// with the two values of a switch.
+pub(super) fn sendable(footer: &Footer) -> Vec<(String, String, &'static str)> {
+    fn other(out: &mut Vec<(String, String, &'static str)>, control: &chat_options::OtherControl, place: &'static str) {
+        match &control.kind {
+            chat_options::OtherKind::Switch { on_value, off_value, .. } => {
+                out.push((control.id.clone(), on_value.clone(), place));
+                out.push((control.id.clone(), off_value.clone(), place));
+            }
+            chat_options::OtherKind::Values => out.extend(control.rows.iter().map(|row| (control.id.clone(), row.value.clone(), place))),
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(model) = &footer.model {
+        out.extend(model.rows.iter().map(|row| (model.id.clone(), row.value.clone(), "model row")));
+        if let Some(id) = &model.levels_id {
+            out.extend(model.levels.iter().map(|level| (id.clone(), level.value.clone(), "level")));
+        }
+        if let Some(context) = &model.context {
+            out.extend(context.rows.iter().map(|row| (context.id.clone(), row.value.clone(), "window")));
+        }
+        if let Some(fast) = &model.fast {
+            other(&mut out, fast, "fast switch");
+        }
+    }
+    if let Some(mode) = &footer.mode {
+        out.extend(mode.rows.iter().map(|row| (mode.id.clone(), row.value.clone(), "mode row")));
+    }
+    // The row that the model's menu holds (Fast mode) is among the others for the commands, and the window draws it once.
+    for control in footer.others.iter().filter(|control| !footer.in_model_menu(control)) {
+        other(&mut out, control, "other");
+    }
+    out
+}
+
 /// The methods with which a window asks an agent to change one of its settings.
 pub(super) const CHANGES: [&str; 4] = ["session/set_config_option", "session/set_mode", "session/set_model", "session/set_session_model"];
 
 /// One change that the window asked for in a recording, and what the agent answered.
+#[derive(Clone)]
 pub(super) struct Change {
     pub method: String,
     pub params: Value,
@@ -25,6 +123,7 @@ pub(super) struct Change {
 
 /// A recording read for what the agent said about its settings: the answers of `initialize` and of the first `session/new`, `session/load` or `session/resume`, the first list of
 /// commands, the notices that name a setting and every change that the window asked for with its answer. Nothing here is made up: a part the recording does not hold is empty.
+#[derive(Clone)]
 pub(super) struct Recording {
     pub file: &'static str,
     pub init: Value,
@@ -191,7 +290,8 @@ impl Thread {
         chat_options::footer(self.name(), &self.settings)
     }
 
-    /// What the slash menu and Enter read of this Thread.
+    /// What the slash menu and Enter read of this Thread (the window's own list: not in a build with no window).
+    #[cfg(feature = "gui")]
     pub(super) fn offer(&self) -> chat_offer::Talk {
         chat_offer::Talk { who: self.name().to_string(), ready: true, settings: self.settings.clone(), commands: self.commands.clone(), screen: true, ..Default::default() }
     }
@@ -252,11 +352,17 @@ pub(super) fn begin(agent: VendorId, rec: &Recording) -> Thread {
 }
 
 /// One row of the slash menu in a few words: the agent's own commands by their names, the rest by what they are.
+#[cfg(feature = "gui")]
 pub(super) fn offer_words(offer: &chat_offer::Offer) -> String {
     match offer {
         chat_offer::Offer::Command(command) => format!("/{}", command.name),
         other => format!("{other:?}").chars().take(60).collect(),
     }
+}
+
+/// Ends a table test: every fault of every recording at once, so that one red test says what changed.
+pub(super) fn no_faults(faults: Vec<String>, what: &str) {
+    assert!(faults.is_empty(), "{what}:\n{}", faults.join("\n"));
 }
 
 /// The words for a setting, short enough to read in a log.
@@ -325,11 +431,14 @@ pub(super) fn facts(agent: VendorId, rec: &Recording) -> String {
     out.push_str(&footer_lines(&thread.footer()));
     let names: Vec<&str> = thread.commands.iter().map(|command| command.name.as_str()).collect();
     let _ = writeln!(out, "commands ({}): {}", names.len(), names.join(" "));
-    let offer = thread.offer();
-    let own: Vec<String> = chat_offer::builtins(&offer).iter().map(|builtin| format!("{builtin:?}")).collect();
-    let _ = writeln!(out, "window's own commands: {}", own.join(" "));
-    let menu: Vec<String> = chat_offer::offers(&offer, &[], "", 400).iter().map(offer_words).collect();
-    let _ = writeln!(out, "slash menu ({}): {}", menu.len(), menu.join(" "));
+    #[cfg(feature = "gui")]
+    {
+        let offer = thread.offer();
+        let own: Vec<String> = chat_offer::builtins(&offer).iter().map(|builtin| format!("{builtin:?}")).collect();
+        let _ = writeln!(out, "window's own commands: {}", own.join(" "));
+        let menu: Vec<String> = chat_offer::offers(&offer, &[], "", 400).iter().map(offer_words).collect();
+        let _ = writeln!(out, "slash menu ({}): {}", menu.len(), menu.join(" "));
+    }
     let _ = writeln!(out, "efforts told: {:?}", thread.efforts.iter().take(3).collect::<Vec<_>>());
     let _ = writeln!(out, "recommended told: {:?}", thread.recommended);
     let _ = writeln!(out, "changes in the recording: {}", rec.changes.iter().map(|change| format!("{} {} -> {}{}", change.method, change.params, change.answer.to_string().chars().take(80).collect::<String>(), if change.refused { " REFUSED" } else { "" })).collect::<Vec<_>>().join(" | "));
