@@ -519,7 +519,9 @@ const ANTIGRAVITY: Row = &[
 const DEVIN: Row = &[
     (Which::PlanEnter, Yes("proved: capture `src/vendors/traces/devin/devin_helper.jsonl` (mode plan); test `vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says`")),
     (Which::Resume, Yes("the agent says so in `initialize`: capture `src/vendors/traces/devin/devin_helper.jsonl` (loadSession)")),
-    (Which::Model, No("the agent says so: session/new lists the option model with no model in it, so there is none to choose (capture `src/vendors/traces/devin/devin_helper.jsonl`)")),
+    // Mended to the new fact: the Thread says the one model that Devin is on (its option `model` holds a current value and an empty list) as the chip of its model, so the start does list a model, and the
+    // cell is a yes for what the window draws. There is still no other model to pick in the Thread: a start gives Devin another with `--model`.
+    (Which::Model, Yes("the agent says so in `session/new`: its option model holds the one model it is on and no list, so the chip names it and there is no other to pick (capture `src/vendors/traces/devin/devin_helper.jsonl`)")),
     (Which::Effort, No("the agent says so: session/new lists the options mode and model only (capture `src/vendors/traces/devin/devin_helper.jsonl`)")),
     (Which::AllowOnce, Yes("proved: capture `src/acp/tests/captures/devin-3000.14-background-sleep-and-read-shell.jsonl` (allow_once was taken and the call went on); test `acp::tests::capture_rows::every_call_of_every_recording_is_a_row_that_says_what_the_agent_said_of_it`")),
     (Which::AllowAlways, Yes("proved: capture `src/acp/tests/captures/devin-3000.14-background-command-cancel.jsonl` (four options of kind allow_always: this session, this project, all projects and bypass mode); test `acp::tests::permission_ways::whichever_option_of_a_captured_ask_is_chosen_goes_back_by_the_id_the_agent_gave_it`")),
