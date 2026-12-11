@@ -4,6 +4,7 @@
 //! to omp's own side question (`Input::Btw`) and is answered by its records (`chat::btw::Log`), which are drawn here and nowhere else: the Thread has neither the question nor
 //! the answer, and omp does not add them to the session. Closing the card while an answer is on its way stops it (omp serves a side question in the line of its commands, so one left running would hold up the Thread's own next message).
 
+use crate::whole_letters::WholeLetters as _;
 use super::model::{self, Body, Row, Shown, State, Ui};
 use super::side::{Arrival, Hand, Handed, Held, Kept, STILL_ANSWERING, SideMemory, layout};
 use super::*;
@@ -496,6 +497,7 @@ impl BtwCard {
             .flex_1()
             .min_w_0()
             .py(px((field::CONTROLS - field::LINE) / 2.0))
+            .whole_letters_of(&self.field)
             .child(Textarea::new(&self.field).xsmall().appearance(false).bordered(false).text_size(px(PROSE)).line_height(px(field::LINE)));
         let inside = div()
             .id("chat-btw-field-box")

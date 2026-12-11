@@ -1282,6 +1282,7 @@ impl ChatView {
             };
             if sent {
                 self.files.clear();
+                self.detached = None;
                 self.path_offers.clear();
                 self.recall.push(&text, &said_files);
                 // The chips of the words are kept with them, for the arrow to bring them back as chips.

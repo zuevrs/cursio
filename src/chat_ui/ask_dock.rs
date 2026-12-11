@@ -13,6 +13,7 @@
 //! character is written there (`ask_key_target` says which keys those are), and so does a paste. The card stays up, with what was picked
 //! kept, until the message is sent; sending it lets the question go and the words go on as a steer (`ask_gives_way`).
 
+use crate::whole_letters::WholeLetters as _;
 use super::ask_card::{self, Act, Always, Draft, Foot, Look, On, Press, Reply, Spec};
 use super::*;
 use gpui_kit::component::input::{Input as MaskedLine, InputState};
@@ -303,7 +304,7 @@ impl Render for AskField {
             .w_full()
             .min_w_0()
             .child(
-                div().mx(px(-ask_card::FIELD_PAD)).child(
+                div().mx(px(-ask_card::FIELD_PAD)).whole_letters_of(&self.input).child(
                     Textarea::new(&self.input).xsmall().appearance(false).bordered(false).text_size(px(ask_card::ROW_TEXT)).line_height(px(ask_card::LINE_HEIGHT)),
                 ),
             )

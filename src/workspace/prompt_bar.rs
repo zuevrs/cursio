@@ -7,6 +7,7 @@
 //! - `@file` mention completion against the pane's working directory,
 //! - shell history search and recall (`↑` / `↓`).
 
+use crate::whole_letters::WholeLetters as _;
 use crate::controls::{self, FieldState};
 use crate::design::{self, Surface as _, Tone};
 use crate::history;
@@ -695,6 +696,7 @@ impl Render for PromptBar {
                         div()
                             .flex_1()
                             .min_w_0()
+                            .whole_letters_of(&self.editor)
                             .child(Textarea::new(&self.editor).appearance(false).bordered(false).text_size(px(12.5))),
                     )
                     .children(submit_btn),

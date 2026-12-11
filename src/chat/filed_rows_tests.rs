@@ -425,6 +425,55 @@ fn a_question_that_was_answered_is_not_the_one_that_waits_in_a_file_or_out_of_it
 }
 
 #[test]
+fn the_question_that_waits_is_found_again_after_every_kind_of_change_of_the_rows_in_memory() {
+    let mut rows = Rows::new(rows_of(MIN_ROWS));
+    assert!(rows.asked().is_none());
+    assert!(rows.asked().is_none(), "told again with nothing changed");
+    rows.push(ask(3, false));
+    assert_eq!(rows.asked().map(|ask| ask.id), Some(3), "a card that came");
+    assert_eq!(rows.asked().map(|ask| ask.id), Some(3), "told again with nothing changed");
+    for item in rows.iter_mut() {
+        if let Item::Ask(card) = item {
+            card.answer = Some(Answer { label: None, ok: true });
+        }
+    }
+    assert!(rows.asked().is_none(), "a card that was answered where it stands");
+    rows.push(ask(4, false));
+    rows.push(ask(5, false));
+    assert_eq!(rows.asked().map(|ask| ask.id), Some(5), "the last of two that wait");
+    rows.pop();
+    assert_eq!(rows.asked().map(|ask| ask.id), Some(4), "the one before it when the last was taken away");
+    rows.insert(0, ask(6, false));
+    assert_eq!(rows.asked().map(|ask| ask.id), Some(4), "a card put in front moves every place and is not the one that waits last");
+    rows.retain(|item| !matches!(item, Item::Ask(card) if card.id == 4));
+    assert_eq!(rows.asked().map(|ask| ask.id), Some(6), "the card that waits when the later one is gone");
+    rows.clear();
+    assert!(rows.asked().is_none(), "no rows");
+}
+
+#[test]
+fn the_question_that_waits_is_told_the_same_before_and_after_the_rows_go_to_their_file_and_come_back() {
+    let scratch = Scratch::new("filed-rows-asked-kept");
+    let mut items = rows_of(MIN_ROWS);
+    items.push(ask(9, false));
+    let mut rows = Rows::new(items);
+    assert_eq!(rows.asked().map(|ask| ask.id), Some(9), "looked at in memory");
+    rows.file_away(scratch.path()).unwrap();
+    assert_eq!(rows.asked().map(|ask| ask.id), Some(9), "told from the cards that stay in memory");
+    assert!(rows.is_filed(), "and the rows were not read back for it");
+    let _ = rows[0].clone();
+    assert!(!rows.is_filed());
+    assert_eq!(rows.asked().map(|ask| ask.id), Some(9), "in memory again");
+    if let Some(Item::Ask(card)) = rows.last_mut() {
+        card.answer = Some(Answer { label: None, ok: true });
+    }
+    assert!(rows.asked().is_none(), "answered, in memory");
+    rows.file_away(scratch.path()).unwrap();
+    assert!(rows.asked().is_none(), "answered, in the file");
+    assert!(rows.is_filed());
+}
+
+#[test]
 fn asking_for_the_facts_is_no_read_of_the_rows_so_a_thread_that_is_only_asked_after_still_goes_quiet() {
     let mut rows = Rows::new(rows_of(MIN_ROWS));
     for _ in 0..QUIET_LOOKS - 1 {

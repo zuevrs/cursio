@@ -1499,6 +1499,8 @@ pub struct Sources<'a> {
     pub history: &'a [GitRef],
     /// The subagents that the person keeps as files, for the agent of the Thread: none until they are read, and none for an agent that has no such files.
     pub agents: &'a [Skill],
+    /// The files that the Thread worked on last, the latest first, by their paths from where the agent works: they stand before the other files that go with what was typed.
+    pub recent: &'a [String],
 }
 
 /// What follows `word` in `typed`, when `typed` begins with it (in any case).
@@ -1507,8 +1509,8 @@ fn after<'a>(typed: &'a str, word: &str) -> Option<&'a str> {
 }
 
 /// What goes with what was typed after the `@`: after a word that waits for its end (`symbol:`, `folder:`, `url:`), what that word
-/// is for. Else the things that begin with what was typed (`@te` has `@terminal`), the files that go with it, the best first, and the
-/// folders. Nothing typed yet offers the ways to name something, and then the files nearest to where the agent works.
+/// is for. Else the things that begin with what was typed (`@te` has `@terminal`), the files that go with it, the best first (the ones that the Thread worked on last stand before the
+/// others that go as well), and the folders. Nothing typed yet offers the ways to name something, and then the files that the Thread worked on last and those nearest to where the agent works.
 pub fn mentions(sources: &Sources, typed: &str, most: usize) -> Vec<Offer> {
     if let Some(rest) = after(typed, "symbol:").or_else(|| after(typed, "sym:")) {
         return symbols(sources.symbols, rest, most);
@@ -1553,7 +1555,7 @@ pub fn mentions(sources: &Sources, typed: &str, most: usize) -> Vec<Offer> {
     if !sources.agents.is_empty() && wants(AGENT_HINT.word) {
         out.push(Offer::Hint(AGENT_HINT));
     }
-    out.extend(files(sources.files, typed, most.saturating_sub(out.len())));
+    out.extend(files_with_recent(sources.files, sources.recent, typed, most.saturating_sub(out.len())));
     if !typed.trim().is_empty() {
         out.extend(folders(sources.folders, typed, MOST_FOLDERS));
     }
@@ -1651,38 +1653,67 @@ pub fn symbols(list: &[Symbol], typed: &str, most: usize) -> Vec<Offer> {
 /// The folders that go with what was typed after `folder:`, the best first; nothing typed yet offers those nearest to the root.
 pub fn folders(list: &[String], typed: &str, most: usize) -> Vec<Offer> {
     if typed.trim().is_empty() {
-        let mut near: Vec<&String> = list.iter().collect();
-        near.sort_by_key(|path| (path.matches('/').count(), path.len(), path.to_string()));
-        return near.into_iter().take(most).map(|path| Offer::Folder(path.clone())).collect();
+        return nearest_to_the_root(list, most).into_iter().map(|path| Offer::Folder(path.clone())).collect();
     }
     crate::file_find::find(list, typed, most).into_iter().map(|at| Offer::Folder(list[at].clone())).collect()
 }
 
+/// The `most` paths of `list` that are nearest to the root: those with the fewest folders above them, then the shortest, then in the order of the letters. What an `@` with nothing after it
+/// offers, asked at the key that types the `@` in a project of three hundred thousand files: the paths are put to one side in one pass (`keep_first`) and the few that stay are put in order,
+/// and no path is copied to be compared.
+fn nearest_to_the_root(list: &[String], most: usize) -> Vec<&String> {
+    let mut keyed: Vec<(usize, usize, &String)> = list.iter().map(|path| (path.bytes().filter(|byte| *byte == b'/').count(), path.len(), path)).collect();
+    crate::file_find::keep_first(&mut keyed, most, |a, b| a.cmp(b));
+    keyed.into_iter().map(|(_, _, path)| path).collect()
+}
+
 /// The folders that the files of a project are in, each once, shortest first: every folder on the way to a file is one.
 pub fn folders_of(files: &[String]) -> Vec<String> {
-    let mut seen = std::collections::BTreeSet::new();
+    // The folders are pieces of the paths themselves, taken as they are and not copied until each is known once: three hundred thousand files make a million and a half pieces, and a copy of each was
+    // most of the time that the list of folders took. The order is the whole of the key (how many folders above, how long, then the letters), so that it does not depend on how the pieces were gathered.
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for file in files {
         let mut at = 0;
         while let Some(slash) = file[at..].find('/') {
             at += slash;
-            seen.insert(file[..at].to_string());
+            seen.insert(&file[..at]);
             at += 1;
         }
     }
-    let mut out: Vec<String> = seen.into_iter().filter(|folder| !folder.is_empty()).collect();
-    out.sort_by_key(|folder| (folder.matches('/').count(), folder.len()));
-    out
+    let mut out: Vec<&str> = seen.into_iter().filter(|folder| !folder.is_empty()).collect();
+    out.sort_by_key(|folder| (folder.bytes().filter(|byte| *byte == b'/').count(), folder.len(), *folder));
+    out.into_iter().map(str::to_string).collect()
 }
 
 /// The files that go with what was typed after the `@`, the best first. Nothing typed yet offers those that are nearest
 /// to where the agent works.
 pub fn files(index: &[String], typed: &str, most: usize) -> Vec<Offer> {
     if typed.trim().is_empty() {
-        let mut near: Vec<&String> = index.iter().collect();
-        near.sort_by_key(|path| (path.matches('/').count(), path.len(), path.to_string()));
-        return near.into_iter().take(most).map(|path| Offer::File(path.clone())).collect();
+        return nearest_to_the_root(index, most).into_iter().map(|path| Offer::File(path.clone())).collect();
     }
     crate::file_find::find(index, typed, most).into_iter().map(|at| Offer::File(index[at].clone())).collect()
+}
+
+/// `files` for a Thread that worked on some files lately (`recent`, the latest first): with nothing typed those come first and the files nearest to the root after them, each once; with
+/// something typed a recent file stands before the others that go with it as well as it does, and never before one that goes better (`file_find::find_recent_first`).
+pub fn files_with_recent(index: &[String], recent: &[String], typed: &str, most: usize) -> Vec<Offer> {
+    if recent.is_empty() {
+        return files(index, typed, most);
+    }
+    if typed.trim().is_empty() {
+        let mut out: Vec<Offer> = recent.iter().take(most).map(|path| Offer::File(path.clone())).collect();
+        // Some of the files nearest to the root may be recent ones, and are not offered twice: so many more are asked for.
+        for path in nearest_to_the_root(index, most.saturating_add(recent.len())) {
+            if out.len() >= most {
+                break;
+            }
+            if !recent.contains(path) {
+                out.push(Offer::File(path.clone()));
+            }
+        }
+        return out;
+    }
+    crate::file_find::find_recent_first(index, recent, typed, most).into_iter().map(Offer::File).collect()
 }
 
 #[cfg(all(test, feature = "offscreen"))]
@@ -1692,6 +1723,10 @@ mod dsh_screen_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod big_list_tests;
+#[cfg(test)]
+mod recent_files_tests;
 #[cfg(test)]
 mod omp_screen_tests;
 #[cfg(test)]
@@ -1983,14 +2018,14 @@ mod tests {
     #[test]
     fn a_bare_at_offers_the_ways_to_name_something_before_the_nearest_files() {
         let (files, folders, symbols) = project();
-        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[], agents: &[] };
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[], agents: &[], recent: &[] };
         assert_eq!(
             titles(&mentions(&sources, "", 8)),
             ["@diff", "@diff:branch", "@terminal", "@folder:", "@symbol:", "@url:", "@git:", "Cargo.toml"],
             "git and a terminal near, then the words that wait (`@git:` among them, where the folder is a clone), then the files"
         );
         // Nothing to name changes and no terminal near: those are not offered.
-        let bare = Sources { files: &files, folders: &folders, symbols: &symbols, git: false, terminal: false, history: &[], agents: &[] };
+        let bare = Sources { files: &files, folders: &folders, symbols: &symbols, git: false, terminal: false, history: &[], agents: &[], recent: &[] };
         assert_eq!(titles(&mentions(&bare, "", 4)), ["@folder:", "@symbol:", "@url:", "Cargo.toml"]);
         // Before the files are read there are only the ways.
         assert_eq!(titles(&mentions(&Sources::default(), "", 8)), ["@folder:", "@symbol:", "@url:"]);
@@ -1999,7 +2034,7 @@ mod tests {
     #[test]
     fn what_is_typed_brings_the_word_that_begins_with_it_before_the_files() {
         let (files, folders, symbols) = project();
-        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[], agents: &[] };
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[], agents: &[], recent: &[] };
         assert_eq!(titles(&mentions(&sources, "te", 8))[0], "@terminal");
         assert_eq!(titles(&mentions(&sources, "DIF", 8)), ["@diff", "@diff:branch"]);
         assert_eq!(titles(&mentions(&sources, "diff:", 8)), ["@diff:branch"]);
@@ -2014,7 +2049,7 @@ mod tests {
     #[test]
     fn a_word_that_waits_for_its_end_offers_what_it_is_for() {
         let (files, folders, symbols) = project();
-        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[], agents: &[] };
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[], agents: &[], recent: &[] };
         // The shortest of the names that begin with it first, the one that is just it before them, and a file that has it in its path last.
         assert_eq!(titles(&mentions(&sources, "symbol:offer", 8)), ["Offer", "offers_list", "offer_accept"]);
         assert_eq!(titles(&mentions(&sources, "SYM:offer_accept", 8)), ["offer_accept"]);

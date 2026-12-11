@@ -4,6 +4,7 @@
 //! answer. Closing the card ends the program's pane, unless an answer is on its way: then the card is only put out of sight (`Hidden`) and the answer
 //! finishes; the card is also gone with the Thread's own end or the pane's.
 
+use crate::whole_letters::WholeLetters as _;
 use super::copy_key::{self, ControlC};
 use super::*;
 use crate::assets;
@@ -593,6 +594,7 @@ impl SideCard {
             .flex_1()
             .min_w_0()
             .py(px((field::CONTROLS - field::LINE) / 2.0))
+            .whole_letters_of(&self.field)
             .child(Textarea::new(&self.field).xsmall().appearance(false).bordered(false).text_size(px(PROSE)).line_height(px(field::LINE)));
         let inside = div()
             .id("chat-side-field-box")

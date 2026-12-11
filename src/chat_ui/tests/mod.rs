@@ -336,3 +336,5 @@ mod answer_shapes;
 mod row_items;
 // A prompt that another agent sent is said by the cards of the Thread without the mark in front of its words.
 mod sender_words;
+// The files that a Thread worked on last, which an `@` offers first: the latest first, each once, from the folder of the project, and only those that are there.
+mod at_recent_files;

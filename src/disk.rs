@@ -586,6 +586,24 @@ pub(crate) fn too_wide_to_index(root: &Path, home: &Path) -> bool {
     home.starts_with(root)
 }
 
+/// The most files of a project that an `@` in a Thread's field looks through: a project of three hundred thousand files is one, and a file past the first hundred thousand that the walk met could
+/// not be named at all.
+#[cfg(feature = "gui")]
+pub(crate) const MENTIONED: usize = 500_000;
+
+/// The folders that no `@` goes into though no ignore file names them: what a package manager keeps is a hundred thousand files that nobody names by hand, and in a folder with no ignore file
+/// they would be where the cap went.
+#[cfg(feature = "gui")]
+const NEVER_MENTIONED: &[&str] = &["node_modules"];
+
+/// How many levels down the first look at a project goes (`index_near`): the files that are near the root are the ones that a first `@` names.
+#[cfg(feature = "gui")]
+const NEAR_DEPTH: usize = 3;
+
+/// The most files that the first look keeps.
+#[cfg(feature = "gui")]
+const NEAR_FILES: usize = 20_000;
+
 /// Every file of a project, by its path from the root, as `git` would list
 /// them (what the ignore files leave out is not there), in the order of the
 /// names.
@@ -603,6 +621,23 @@ pub fn index_up_to(root: &Path, cap: usize) -> Vec<String> {
 /// [`index_up_to`] that walks for no longer than `time`. A walk that is not done by then, or that has found `cap` files, ends with the files it has, and the project is noted as a large one (`with_large`): a person
 /// whose project is a spool of files, or a disk that is slow, is told so and is not made to wait for the end of it.
 fn index_within(root: &Path, cap: usize, time: Duration) -> Vec<String> {
+    walk_files(root, cap, &[], None)
+}
+
+/// The files that an `@` of a Thread's field can name (`MENTIONED` at most, and none of `NEVER_MENTIONED`), by their paths from the root, in the order of the names.
+#[cfg(feature = "gui")]
+pub(crate) fn index_for_mentions(root: &Path) -> Vec<String> {
+    walk_files(root, MENTIONED, NEVER_MENTIONED, None)
+}
+
+/// The files of the first levels of a project, listed as `index_for_mentions` lists them: read in a moment, so that a first `@` has something to name while the whole walk goes on.
+#[cfg(feature = "gui")]
+pub(crate) fn index_near(root: &Path) -> Vec<String> {
+    walk_files(root, NEAR_FILES, NEVER_MENTIONED, Some(NEAR_DEPTH))
+}
+
+/// `index_up_to`, with the names of folders that are not gone into besides `NEVER`, and no deeper than `depth` levels below the root when that is given.
+fn walk_files(root: &Path, cap: usize, not_into: &'static [&'static str], depth: Option<usize>) -> Vec<String> {
     if cap == 0 {
         return Vec::new();
     }
@@ -615,10 +650,11 @@ fn index_within(root: &Path, cap: usize, time: Duration) -> Vec<String> {
         .parents(true)
         .require_git(false)
         .follow_links(false)
+        .max_depth(depth)
         // Not gone into, and not just not listed: a `.git` has thousands of files.
-        .filter_entry(|entry| {
+        .filter_entry(move |entry| {
             let name = entry.file_name().to_string_lossy();
-            !NEVER.contains(&&*name)
+            !NEVER.contains(&&*name) && !not_into.contains(&&*name)
         })
         .build();
     let mut found = Vec::new();

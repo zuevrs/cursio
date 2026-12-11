@@ -963,3 +963,13 @@ mod draft_stash_chips;
 mod helper_list_memory;
 // The card of a failed turn on a bad day: Try again beside Sign in once it was pressed, and Copy details where the service gave no id.
 mod bad_day_cards;
+// A picture over the most is weighed before it is written to the disk, and refused in words.
+mod paste_picture_weighed;
+// A file that is there and cannot be opened is told with why and does not go along.
+mod attach_unopenable;
+// The files that `@` names: the list is read again when it is old, and it is what the ignore files and the package folders leave in.
+mod at_list_refresh;
+// Backspace, Delete, Left and Right take a whole letter where it is made of several chars (a family of emoji, a flag, an accent of its own).
+mod composer_whole_letters;
+// What a key costs in a Thread of many rows while an answer is written into it: measured by hand (`--ignored`), never pinned.
+mod typing_big_thread;

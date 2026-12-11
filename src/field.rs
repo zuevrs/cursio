@@ -5,6 +5,7 @@
 //! It keeps what is said, tells when that changes, and says where the
 //! keyboard is.
 
+use crate::whole_letters::WholeLetters as _;
 use crate::theme::Theme;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -65,8 +66,9 @@ impl Field {
     fn made(placeholder: SharedString, masked: bool, theme: Theme, font_size: f32, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).masked(masked));
         let focus = input.focus_handle(cx);
+        // A line that loses the keyboard in the middle of a composition keeps the letters that were marked (the library does not tell of that as a change), so what is said is read again then too.
         let changes = cx.subscribe(&input, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
+            if matches!(event, InputEvent::Change | InputEvent::Blur) {
                 this.changed(cx);
             }
         });
@@ -211,6 +213,8 @@ impl Render for Field {
             .text_size(size)
             .text_color(theme.text)
             .key_context("Field")
+            // Backspace, Delete, Left and Right take a whole letter where it is made of several chars (`whole_letters`).
+            .whole_letters_of_line(&self.input)
             .child(
                 Input::new(&self.input)
                     .appearance(false)
@@ -254,3 +258,6 @@ mod tests {
         assert_eq!(clean("日本語 text"), "日本語 text");
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+mod composition_tests;

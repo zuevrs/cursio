@@ -347,6 +347,9 @@ mod element;
 mod farwatch;
 #[cfg(feature = "gui")]
 mod field;
+// The keys of a field that go by one letter (Backspace, Delete, Left, Right) take a whole letter; a view that draws a field puts it in the chain of the element that holds it.
+#[cfg(feature = "gui")]
+mod whole_letters;
 #[cfg(feature = "gui")]
 mod family;
 #[cfg(feature = "gui")]

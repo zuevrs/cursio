@@ -1,3 +1,4 @@
+use crate::whole_letters::WholeLetters as _;
 use super::*;
 use crate::design::{Form, Shaped};
 
@@ -1694,6 +1695,7 @@ pub(super) fn edit_row(
                 .min_w_0()
                 .mx(px(-EDIT_PAD_X))
                 .my(px(-EDIT_PAD_Y))
+                .whole_letters_of(&field)
                 .child(Textarea::new(&field).appearance(false).bordered(false).text_size(px(PROSE)).line_height(px(PROSE_LINE_DRAWN))),
             // The place of the text area, which its own padding (`EDIT_PAD_X` across, `EDIT_PAD_Y` down) puts the words in from: a script and the pin of where the words stand read it.
             move || format!("msg-edit-words-{ix}"),

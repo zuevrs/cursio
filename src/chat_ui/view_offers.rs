@@ -25,6 +25,10 @@ fn chip_place(place: usize) -> String {
 /// How long the earlier Threads that were read stay as they are, before the next `@` reads them again.
 const THREADS_FRESH: Duration = Duration::from_secs(30);
 
+/// How long the files of the folder that were read stay as they are, at the least, before the next `@` reads the folder again: an agent makes files all the time, and a list that was read at the first `@` of a
+/// Thread never had the ones that came after it. A read that took long waits longer (`ChatView::index_took`).
+pub(super) const INDEX_FRESH: Duration = Duration::from_secs(15);
+
 /// How long the commits and the branches that were read stay as they are, before the next `@git:` reads them again.
 const HISTORY_FRESH: Duration = Duration::from_secs(10);
 
@@ -241,8 +245,23 @@ impl ChatView {
         if !as_text && self.paste_chip(item.as_ref(), window, cx) {
             return true;
         }
+        // A picture over the most that goes with a message is weighed before anything is made of it: it is not copied, hashed and written to the disk to be refused after.
+        if let Some(size) = item.as_ref().and_then(picture_size_on)
+            && let Some(said) = refusal_words(tr!("Pasted image"), size, false, "")
+        {
+            self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
+            return true;
+        }
         let Some(picture) = item.as_ref().and_then(picture_on) else { return false };
-        let Ok(path) = keep_picture(&picture, &pasted_dir()) else { return false };
+        let path = match keep_picture(&picture, &pasted_dir()) {
+            Ok(path) => path,
+            Err(why) => {
+                // A picture that could not be kept is told, as a text that could not be is (`paste_chip`): the key was the picture's, and nothing would otherwise show that it did anything.
+                let lead = tr!("Pasted image");
+                self.terminal.update(cx, |terminal, cx| terminal.note(&tr_f!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why), lead = lead), cx));
+                return true;
+            }
+        };
         self.attach(&[path], cx);
         true
     }
@@ -410,7 +429,7 @@ impl ChatView {
                 // Claude Code's own subagents (`@agent-`) are read once for the folder, when an `@` is typed in its Thread.
                 self.want_agents(&root, &who, cx);
                 let terminal = (lowered.is_empty() || "terminal".starts_with(&lowered)) && self.mentions.terminal.as_ref().is_some_and(|source| source(cx, 1).is_some());
-                let ready = self.indexed_for.as_ref() == Some(&root);
+                let ready = self.indexed_for.as_ref() == Some(&root) || self.indexed_near_for.as_ref() == Some(&root);
                 let files: &[String] = match &self.index {
                     Some(index) if ready => index.as_slice(),
                     _ => &[],
@@ -433,10 +452,12 @@ impl ChatView {
                 };
                 // `@thread:` asks for the earlier Threads alone, as `folder:` does for the folders.
                 let alone = thread_refs::named_alone(&word.typed).is_some();
+                // The files that the Thread worked on last stand before the others that go with what is typed (`recent_files`).
+                let recent = self.terminal.read(cx).chat().map(|log| recent_files::recent_files(&log.items, &root)).unwrap_or_default();
                 let mut rows = if alone {
                     Vec::new()
                 } else {
-                    chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal, history, agents }, &word.typed, OFFERS_MOST)
+                    chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal, history, agents, recent: &recent }, &word.typed, OFFERS_MOST)
                 };
                 // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`). Eight rows are
                 // shown, so an empty `@` would show files only: where the project has Threads a row among the hints says they are there.
@@ -491,9 +512,13 @@ impl ChatView {
         yes
     }
 
-    /// The files of where the agent works are looked for, once, when the first `@` is typed, and the folders that they are in.
+    /// The files of where the agent works are looked for, away from the keys, when the first `@` is typed, and the folders that they are in; and again at the first `@` after `INDEX_FRESH`, for the
+    /// files that were made since (the list that stands is used until the new one is there, and nothing is asked twice at once).
     pub(super) fn want_index(&mut self, root: &Path, cx: &mut Context<Self>) {
-        if self.indexed_for.as_deref() == Some(root) || self.indexing_for.as_deref() == Some(root) {
+        if self.indexing_for.as_deref() == Some(root) {
+            return;
+        }
+        if self.indexed_for.as_deref() == Some(root) && self.indexed_at.is_some_and(|at| at.elapsed() < INDEX_FRESH.max(self.index_took * 8)) {
             return;
         }
         // The home, or a folder that holds it, is no project: a walk of it reads all that the person keeps and asks leave for their Documents, Desktop and Downloads, so no file
@@ -504,18 +529,49 @@ impl ChatView {
             self.indexed_for = Some(root.to_path_buf());
             return;
         }
+        // The first levels of a folder that was not read before are read first and offered while the rest is read: in a project of hundreds of thousands of files the whole walk takes
+        // seconds, and the first `@` names what is near the root at once. A list that stands already is kept in use until the new one is there.
+        let first = self.indexed_for.as_deref() != Some(root);
         self.indexing_for = Some(root.to_path_buf());
         let root = root.to_path_buf();
         let looked_in = root.clone();
         cx.spawn(async move |this, cx| {
+            if first {
+                let near_of = root.clone();
+                let (near, folders) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let near = crate::disk::index_near(&near_of);
+                        let folders = chat_offer::folders_of(&near);
+                        (near, folders)
+                    })
+                    .await;
+                let wanted = this
+                    .update(cx, |this, cx| {
+                        if this.indexing_for.as_deref() != Some(looked_in.as_path()) {
+                            return false;
+                        }
+                        this.index = Some(Arc::new(near));
+                        this.mentions.folders = Some(Arc::new(folders));
+                        this.indexed_near_for = Some(looked_in.clone());
+                        this.offer(cx);
+                        true
+                    })
+                    .unwrap_or(false);
+                if !wanted {
+                    return;
+                }
+            }
+            let walked = Instant::now();
             let (index, folders) = cx
                 .background_executor()
                 .spawn(async move {
-                    let index = crate::disk::index(&root);
+                    let index = crate::disk::index_for_mentions(&root);
                     let folders = chat_offer::folders_of(&index);
                     (index, folders)
                 })
                 .await;
+            let took = walked.elapsed();
             this.update(cx, |this, cx| {
                 // The folder was left while its files were looked for (the agent said where it works, or the Thread moved): they are not the files of the folder that is wanted now, whose own look is the one waited for.
                 if this.indexing_for.as_deref() != Some(looked_in.as_path()) {
@@ -524,6 +580,9 @@ impl ChatView {
                 this.index = Some(Arc::new(index));
                 this.mentions.folders = Some(Arc::new(folders));
                 this.indexed_for = this.indexing_for.take();
+                this.indexed_near_for = None;
+                this.indexed_at = Some(Instant::now());
+                this.index_took = took;
                 this.offer(cx);
             })
             .ok();
@@ -1176,6 +1235,18 @@ impl ChatView {
             if self.files.iter().any(|file| file.path == text) {
                 continue;
             }
+            // A file that is there and cannot be opened (no leave to read it) is told as one that is gone is: the agent would be sent a path that it cannot read either, and the message would
+            // go with a file that is not in it.
+            if let Err(error) = std::fs::File::open(path) {
+                if said < REFUSALS_SAID {
+                    said += 1;
+                    let words = not_attached_words(&name, &crate::io_words::why_at(path, &error));
+                    self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
+                } else {
+                    more += 1;
+                }
+                continue;
+            }
             if self.room_for(text) {
                 self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()), pill: None });
                 self.draft_edited = true;
@@ -1211,11 +1282,28 @@ impl ChatView {
     /// A file is not to go along after all.
     pub(super) fn detach(&mut self, at: usize, cx: &mut Context<Self>) {
         if at < self.files.len() {
-            self.files.remove(at);
+            let file = self.files.remove(at);
+            self.detached = Some((at, file, self.files.iter().map(|left| left.path.clone()).collect()));
             self.draft_edited = true;
             self.draft_save_now(cx);
             cx.notify();
         }
+    }
+
+    /// Undo, when a chip was taken off the field and nothing else of the draft has changed since (no letter typed, no other chip put on or taken off, no message sent): the chip stands where
+    /// it stood. A chip is not a letter, so the field's own Undo does not know it, and a pasted text that was taken off by a stray Backspace would be gone for good. Whether the key was this
+    /// one's: with nothing to put back, or a file that is not there any more, Undo is the field's own.
+    pub(super) fn put_back_chip(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some((at, file, left)) = self.detached.take() else { return false };
+        let now: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
+        if now != left || !Path::new(&file.path).is_file() {
+            return false;
+        }
+        self.files.insert(at.min(self.files.len()), file);
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+        true
     }
 
     /// The pencil on the thumbnail of the picture at `path`: the window is asked to open the sheet of the picture for drawing on it (`ChatEvent::MarkUp`).

@@ -41,7 +41,7 @@ use gpui_kit::component::attachment::{Attachment, AttachmentContent, AttachmentD
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::clipboard::Clipboard;
 use gpui_kit::component::input::{
-    Backspace, DeleteToBeginningOfLine, DeleteToPreviousWordStart, Enter, Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState,
+    Backspace, DeleteToBeginningOfLine, DeleteToPreviousWordStart, Enter, Escape, InputEvent, MoveDown, MoveUp, Paste, Position, Textarea, TextareaState, Undo,
 };
 use crate::controls::DropdownFramed as _;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -218,6 +218,7 @@ mod view_edit;
 mod view_find;
 mod view_hit;
 mod view_offers;
+mod recent_files;
 mod view_hunks;
 mod view_strips;
 mod foot_row;
@@ -913,6 +914,17 @@ fn picture_on(item: &ClipboardItem) -> Option<Picture> {
     })
 }
 
+/// How many bytes the picture on the clipboard is, by the rule of `picture_on` and without a copy of it: what a paste weighs before it makes anything of the picture.
+fn picture_size_on(item: &ClipboardItem) -> Option<u64> {
+    if item.text().is_some() {
+        return None;
+    }
+    item.entries().iter().find_map(|entry| match entry {
+        ClipboardEntry::Image(image) if !image.bytes.is_empty() => Some(image.bytes.len() as u64),
+        _ => None,
+    })
+}
+
 /// Whether what was copied is a picture and nothing else is with it (`picture_on`): the question a Terminal pane asks of a paste (b858), in the
 /// rule the Thread's field has, so that a screenshot is a screenshot in both and words are words in both.
 pub(crate) fn is_picture_alone(item: &ClipboardItem) -> bool {
@@ -966,6 +978,8 @@ pub(crate) fn files_on(item: &ClipboardItem) -> Option<Vec<PathBuf>> {
     if let Some(paths) = paths_on(item) {
         return Some(paths);
     }
+    // A picture over the most that goes with a message is not written to the disk: it is weighed before it is copied.
+    picture_size_on(item).filter(|size| *size <= chat::MOST_FILE)?;
     let picture = picture_on(item)?;
     keep_picture(&picture, &pasted_dir()).ok().map(|path| vec![path])
 }
@@ -1521,6 +1535,13 @@ pub struct ChatView {
     /// Where the files in `index` are, and where they are being looked for.
     indexed_for: Option<PathBuf>,
     indexing_for: Option<PathBuf>,
+    /// When `index` was read: the next `@` after `INDEX_FRESH` reads the folder again (the files that the agent made since are among them), and the list that stands is used until that is done.
+    indexed_at: Option<Instant>,
+    /// The folder whose first levels are what `index` holds while the rest of its files are still being read (`want_index`).
+    indexed_near_for: Option<PathBuf>,
+    /// How long the last whole read of the folder took: the next one waits at least eight times as long (`want_index`), so that a project of hundreds of thousands of files is not walked again every
+    /// `INDEX_FRESH` of a person's typing.
+    index_took: Duration,
     /// What the composer learnt for its `@` and `/` words besides the files: folders, symbols, skills, and what is being read for a pill.
     mentions: context::Mentions,
     /// What the user gave leave to for the rest of this session ("Always allow"): the kinds of call, as `govern::category` words them. A
@@ -1810,6 +1831,9 @@ pub struct ChatView {
     table_big: Option<table_big::TableBig>,
     /// The web address that a press on a link of the Thread asked about and that waits for its answer (`link_ask`, b3266).
     link_ask: Option<link_ask::LinkAsk>,
+    /// The chip that was taken off the field last, with the place it stood in and the paths of the chips that were left, while nothing else about the draft has changed (no letter, no
+    /// other chip, no message sent): Undo puts it back (`put_back_chip`).
+    detached: Option<(usize, Attached, Vec<String>)>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -2163,6 +2187,8 @@ impl ChatView {
                 }
                 InputEvent::Change => {
                     crate::diary::edit_reached();
+                    // A letter typed is the last step now: Undo takes it back, and not the chip that was taken off before it.
+                    this.detached = None;
                     let empty = this.composer.read(cx).value().trim().is_empty();
                     if empty != this.empty {
                         // A first letter put away what the agent predicted (it is not shown again for the same prediction, though the field is emptied again), and the field says
@@ -2297,6 +2323,9 @@ impl ChatView {
             index: None,
             indexed_for: None,
             indexing_for: None,
+            indexed_at: None,
+            indexed_near_for: None,
+            index_took: Duration::ZERO,
             mentions: context::Mentions::default(),
             session_allowed_tools: HashSet::new(),
             govern: govern::State::default(),
@@ -2427,6 +2456,7 @@ impl ChatView {
             field_chips: Default::default(),
             table_big: None,
             link_ask: None,
+            detached: None,
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {

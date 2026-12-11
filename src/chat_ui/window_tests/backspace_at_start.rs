@@ -74,3 +74,59 @@ fn the_backspace_that_empties_the_field_does_not_take_the_chip_with_it(cx: &mut 
     press(cx, handle, "backspace");
     assert_eq!(row(cx, &view), ["README.md"]);
 }
+
+/// The words are typed as a hand types them, through the input method's own door.
+fn typed(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
+    cx.update_window(handle, |_, window, cx| window.input(text, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn undo_puts_back_the_chip_that_backspace_took_off_and_a_second_undo_has_none_to_put_back(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _dir) = with_two_files(cx, "chip-undo", "");
+    press(cx, handle, "backspace");
+    assert_eq!(row(cx, &view), ["README.md"]);
+    super::format_keys::undo(cx, handle);
+    assert_eq!(row(cx, &view), ["README.md", "lib.rs"], "the chip is back where it stood");
+    super::format_keys::undo(cx, handle);
+    assert_eq!(row(cx, &view), ["README.md", "lib.rs"], "a second Undo has no chip to put back");
+}
+
+#[gpui_kit::test]
+fn undo_puts_a_chip_that_its_cross_took_off_back_between_the_others(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _dir) = with_two_files(cx, "chip-undo-cross", "");
+    cx.update(|cx| view.update(cx, |view, cx| view.detach(0, cx)));
+    assert_eq!(row(cx, &view), ["lib.rs"]);
+    super::format_keys::undo(cx, handle);
+    assert_eq!(row(cx, &view), ["README.md", "lib.rs"], "the first chip is the first again");
+}
+
+#[gpui_kit::test]
+fn a_letter_typed_since_makes_undo_take_the_letter_back_and_leave_the_chip_off(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _dir) = with_two_files(cx, "chip-undo-letter", "");
+    press(cx, handle, "backspace");
+    typed(cx, handle, "x");
+    assert_eq!(words(&view, cx), "x");
+    super::format_keys::undo(cx, handle);
+    assert_eq!(words(&view, cx), "", "the letter is taken back");
+    assert_eq!(row(cx, &view), ["README.md"], "the chip that went before it stays off");
+}
+
+#[gpui_kit::test]
+fn undo_puts_nothing_back_when_another_chip_came_or_went_since_or_the_file_is_gone(cx: &mut TestAppContext) {
+    let (_guard, handle, view, dir) = with_two_files(cx, "chip-undo-changed", "");
+    press(cx, handle, "backspace");
+    cx.update(|cx| view.update(cx, |view, cx| view.detach(0, cx)));
+    assert!(row(cx, &view).is_empty());
+    super::format_keys::undo(cx, handle);
+    assert_eq!(row(cx, &view), ["README.md"], "the chip that was taken off last is the one that comes back");
+    // A chip that is put on is a change of the row: what was taken off before it is not put back.
+    cx.update(|cx| view.update(cx, |view, cx| view.detach(0, cx)));
+    cx.update(|cx| view.update(cx, |view, cx| view.attach(&[dir.join("src/lib.rs")], cx)));
+    super::format_keys::undo(cx, handle);
+    assert_eq!(row(cx, &view), ["lib.rs"]);
+    // A file that is gone is not put back as a chip that cannot go along.
+    cx.update(|cx| view.update(cx, |view, cx| view.detach(0, cx)));
+    std::fs::remove_file(dir.join("src/lib.rs")).unwrap();
+    super::format_keys::undo(cx, handle);
+    assert!(row(cx, &view).is_empty());
+}

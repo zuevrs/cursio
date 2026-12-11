@@ -13,19 +13,98 @@ pub fn find(files: &[String], query: &str, most: usize) -> Vec<usize> {
 /// What `find` finds, and how many files went with the query in all, when there are more than `most`: the panel says how
 /// many it leaves out.
 pub fn find_counted(files: &[String], query: &str, most: usize) -> (Vec<usize>, usize) {
-    // The paths here are git's, with `/` between the names; a word typed on Windows with `\` between them is read as it is there.
-    let words: Vec<String> = query.split_whitespace().map(|word| crate::fold::lower(&crate::os_paths::with_slashes(word))).collect();
+    let words = words_of(query);
     if words.is_empty() {
         return (Vec::new(), 0);
     }
-    let mut scored: Vec<(i64, usize)> =
-        files.iter().enumerate().filter_map(|(at, path)| score(path, &words).map(|score| (score, at))).collect();
-    let total = scored.len();
-    scored.sort_by(|a, b| {
-        b.0.cmp(&a.0).then_with(|| files[a.1].len().cmp(&files[b.1].len())).then_with(|| files[a.1].cmp(&files[b.1]))
-    });
-    scored.truncate(most);
-    (scored.into_iter().map(|(_, at)| at).collect(), total)
+    // ONE text is made small for each path in turn and used again for the next: a list of three hundred thousand paths is asked at every key, and a text made for each of them was most of
+    // what the key cost.
+    let mut scratch = String::new();
+    let order = |a: &(i64, usize), b: &(i64, usize)| b.0.cmp(&a.0).then_with(|| files[a.1].len().cmp(&files[b.1].len())).then_with(|| files[a.1].cmp(&files[b.1]));
+    // Only the first `most` are wanted, so only a path that could be among them is kept: the score puts paths in order before the length and the name do, so one that scores under the
+    // `most`th best so far is behind all of those, whatever its name. A query that goes with every path of a project then keeps a few thousand of them and not all, and the paths that
+    // are put to one side are put in order a few thousand at a time (`TRIM_AT`).
+    let trim_at = most.saturating_mul(8).max(TRIM_AT);
+    let (mut kept, mut floor, mut total): (Vec<(i64, usize)>, i64, usize) = (Vec::new(), i64::MIN, 0);
+    for (at, path) in files.iter().enumerate() {
+        let Some(score) = score_in(path, &words, &mut scratch) else { continue };
+        total += 1;
+        if score < floor {
+            continue;
+        }
+        kept.push((score, at));
+        if kept.len() >= trim_at {
+            keep_first(&mut kept, most, order);
+            if most > 0 && kept.len() == most {
+                floor = kept[most - 1].0;
+            }
+        }
+    }
+    keep_first(&mut kept, most, order);
+    (kept.into_iter().map(|(_, at)| at).collect(), total)
+}
+
+/// The words of what was typed as the search reads them: one for each stretch of letters, in lower case. The paths here are git's, with `/` between the names; a word typed on Windows
+/// with `\` between them is read as it is there.
+fn words_of(query: &str) -> Vec<String> {
+    query.split_whitespace().map(|word| crate::fold::lower(&crate::os_paths::with_slashes(word))).collect()
+}
+
+/// What a path that was worked on lately is given over the others when it goes with the words: more than a longer path or a later place in a name takes away, and less than the step from
+/// one way of going with a word to the next (`word_score`: a whole name, its start, a piece of it, a piece of the folders), so that it comes before the others that go as well and never
+/// before one that goes better.
+const RECENT_BONUS: i64 = 300;
+
+/// `find` for a list in which some paths were worked on lately (`recent`, the latest first): the best `most` paths, where a recent one goes before the others that go with the words as well
+/// as it does, and of two recent ones that go as well the later one comes first. A recent path need not be in `files` (the list may not be read yet, or leaves out the folders that are
+/// not looked into): it is found when it goes with the words. The paths are given back and not their places, for that reason.
+pub fn find_recent_first(files: &[String], recent: &[String], query: &str, most: usize) -> Vec<String> {
+    let words = words_of(query);
+    if words.is_empty() || most == 0 {
+        return Vec::new();
+    }
+    let mut scratch = String::new();
+    // What a path scores, how lately it was worked on (the places of `recent`; none is the last), and the path.
+    let mut rows: Vec<(i64, usize, &String)> = Vec::new();
+    for (lately, path) in recent.iter().enumerate() {
+        if rows.iter().any(|(_, _, seen)| *seen == path) {
+            continue;
+        }
+        if let Some(score) = score_in(path, &words, &mut scratch) {
+            rows.push((score + RECENT_BONUS, lately, path));
+        }
+    }
+    // The best `most` of the list are enough: a path that is behind all of them stays behind them with nothing added to its score, and the recent ones are all here already.
+    for at in find(files, query, most) {
+        let path = &files[at];
+        if recent.contains(path) {
+            continue;
+        }
+        if let Some(score) = score_in(path, &words, &mut scratch) {
+            rows.push((score, usize::MAX, path));
+        }
+    }
+    rows.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.len().cmp(&b.2.len())).then_with(|| a.2.cmp(b.2)));
+    rows.truncate(most);
+    rows.into_iter().map(|(_, _, path)| path.clone()).collect()
+}
+
+/// How many paths that could be among the first are kept before the ones behind are let go (`find_counted`).
+const TRIM_AT: usize = 2048;
+
+/// The first `most` of `items` by `order`, in that order, and no more: the rest are let go. Only those that stay are put in order (the others are put to one side in one pass), so a list of
+/// every file that has the letter `e` in it, of which forty are shown, costs a pass over the list and not a sort of it. `order` has to put any two in one order or the other (the paths do:
+/// the last thing that tells two apart is the path itself).
+pub(crate) fn keep_first<T>(items: &mut Vec<T>, most: usize, order: impl Fn(&T, &T) -> std::cmp::Ordering) {
+    if most == 0 {
+        items.clear();
+        return;
+    }
+    if items.len() > most {
+        items.select_nth_unstable_by(most - 1, &order);
+        items.truncate(most);
+    }
+    items.sort_by(order);
 }
 
 /// A letter as it is compared, one letter for one, so that a place in a text is a place in the other: `fold::letter`, which also takes the sigma that ends a word for the sigma of the
@@ -95,9 +174,20 @@ pub fn marked_ranges(part: &str, first: usize, marks: &[usize]) -> Vec<std::ops:
     ranges
 }
 
-/// How well a path goes with the words, or not at all.
+/// How well a path goes with the words, or not at all (what a search over many paths asks through `score_in`, with one scratch text for all of them).
+#[cfg(test)]
 pub(crate) fn score(path: &str, words: &[String]) -> Option<i64> {
-    let lower = crate::fold::lower(path);
+    score_in(path, words, &mut String::new())
+}
+
+/// `score`, with the path made small in `scratch`, which a search over many paths hands from one path to the next.
+fn score_in(path: &str, words: &[String], scratch: &mut String) -> Option<i64> {
+    let lower = lowered(path, scratch);
+    // Every way that `word_score` has of finding a word has the word's letters in the path in that order (a whole name, a start, a piece of the name or of the folders are all that), so a path
+    // that has not the letters of every word has none of the ways, and is let go after one pass over it, with nothing made for it.
+    if !words.iter().all(|word| has_letters(lower, word)) {
+        return None;
+    }
     let name_at = lower.rfind('/').map_or(0, |at| at + 1);
     let (folders, name) = lower.split_at(name_at);
     let mut total = 0;
@@ -105,6 +195,34 @@ pub(crate) fn score(path: &str, words: &[String]) -> Option<i64> {
         total += word_score(folders, name, word)?;
     }
     Some(total - lower.len() as i64)
+}
+
+/// The path as `fold::lower` makes it, in `scratch`. A path that is plain ASCII (nearly every path) is made small in place, with no allocation of its own; any other goes through `fold::lower`, which
+/// puts the two spellings of a letter in one form (the names that came from an older disk have the letter and its mark apart).
+fn lowered<'a>(path: &str, scratch: &'a mut String) -> &'a str {
+    if path.is_ascii() {
+        scratch.clear();
+        scratch.push_str(path);
+        scratch.make_ascii_lowercase();
+    } else {
+        *scratch = crate::fold::lower(path);
+    }
+    scratch.as_str()
+}
+
+/// Whether the letters of `word` are in `text` in that order, apart or not (`spread_of` without the count).
+fn has_letters(text: &str, word: &str) -> bool {
+    let mut letters = word.chars();
+    let Some(mut want) = letters.next() else { return true };
+    for have in text.chars() {
+        if have == want {
+            match letters.next() {
+                Some(next) => want = next,
+                None => return true,
+            }
+        }
+    }
+    false
 }
 
 /// How well one word is in a file: all of the name, the start of it, a piece
@@ -126,17 +244,22 @@ pub(crate) fn word_score(folders: &str, name: &str, word: &str) -> Option<i64> {
     if let Some(spread) = spread_of(name, word) {
         return Some(1500 - spread as i64);
     }
-    let whole = format!("{folders}{name}");
-    spread_of(&whole, word).map(|spread| 800 - spread as i64)
+    // The folders and the name are one text for this last way, read one after the other: no text is made of them.
+    spread_through(folders.chars().chain(name.chars()), word).map(|spread| 800 - spread as i64)
 }
 
 /// How many letters lie between the first and the last of a word's, when its
 /// letters are in a text in that order; the earliest such places are taken.
 pub(crate) fn spread_of(text: &str, word: &str) -> Option<usize> {
+    spread_through(text.chars(), word)
+}
+
+/// `spread_of` for a text that comes as its characters.
+fn spread_through(text: impl Iterator<Item = char>, word: &str) -> Option<usize> {
     let mut letters = word.chars();
     let mut want = letters.next()?;
     let (mut first, mut count) = (None, 0);
-    for (at, have) in text.chars().enumerate() {
+    for (at, have) in text.enumerate() {
         if have == want {
             first.get_or_insert(at);
             count += 1;
@@ -148,3 +271,7 @@ pub(crate) fn spread_of(text: &str, word: &str) -> Option<usize> {
     }
     None
 }
+
+#[cfg(test)]
+#[path = "file_find/search_tests.rs"]
+pub(crate) mod search_tests;

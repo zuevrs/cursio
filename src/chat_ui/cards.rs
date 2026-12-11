@@ -915,7 +915,7 @@ const MOST_LOOKS: usize = 24;
 
 /// Whether `candidate`, a path that a call named, is a file that is there: a path that is not whole is joined to the folder, where there is one. The disk is not asked about a share or a device of Windows that the
 /// folder is not on (`os_fs::is_far_from`): the path is what an agent wrote, at every update of the Thread, and to ask is to go to the network with the name of the person (and to wait for it, on the thread of the window).
-fn is_a_file_here(candidate: &str, cwd: Option<&Path>) -> bool {
+pub(super) fn is_a_file_here(candidate: &str, cwd: Option<&Path>) -> bool {
     let path = Path::new(candidate);
     let whole = match cwd {
         Some(cwd) if !path.is_absolute() => cwd.join(path),

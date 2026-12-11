@@ -4,6 +4,7 @@
 //! The view decides nothing that a test could say alone (`quick_entry`: the target, the list, what a key does, what a send comes to) and
 //! sends nothing: it tells the shell what was asked as a `QuickEvent`, and the shell answers with a note when something could not be sent.
 
+use crate::whole_letters::WholeLetters as _;
 use crate::design::{self, Surface as _, Tone};
 use crate::probe;
 use crate::quick_entry::{self, Act, Added, Agent, Chip, Chips, Groups, Mods, Target};
@@ -860,6 +861,7 @@ impl Render for QuickEntryView {
                 .w_full()
                 .px(px(SIDE))
                 .min_h(px(quick_entry::field_height(lines) as f32))
+                .whole_letters_of(&self.field)
                 .child(
                     Textarea::new(&self.field)
                         .appearance(false)

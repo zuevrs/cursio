@@ -1,4 +1,5 @@
 use super::*;
+use crate::whole_letters::WholeLetters as _;
 use gpui_kit::Keystroke;
 use crate::design::{Form, Shaped};
 
@@ -1082,6 +1083,12 @@ impl ChatView {
                     cx.stop_propagation();
                 }
             }))
+            // Undo puts back the chip that was taken off a moment ago, where no letter has been typed since; else it is the field's own (`put_back_chip`).
+            .capture_action(cx.listener(|this, _: &Undo, _, cx| {
+                if this.put_back_chip(cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_action(cx.listener(|this, _: &crate::actions::PasteAsText, window, cx| this.paste_as_text(window, cx)))
             .on_action(cx.listener(|_, _: &crate::actions::CopySelection, window, cx| {
                 window.dispatch_action(Box::new(gpui_kit::component::input::Copy), cx);
@@ -1093,6 +1100,8 @@ impl ChatView {
                 window.dispatch_action(Box::new(gpui_kit::component::input::SelectAll), cx);
             }))
             .on_action(cx.listener(|this, action: &spelling::Respell, window, cx| this.respell(action, window, cx)))
+            // Backspace, Delete, Left and Right take a whole letter where it is made of several chars (a family of emoji, a flag): `whole_letters`.
+            .whole_letters_of(&self.composer)
             // The smallest size is the one that has nothing above and below the text; the line is `field::LINE`, not the kit's 20 points.
             .child(
                 Textarea::new(&self.composer)

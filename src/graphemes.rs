@@ -63,6 +63,52 @@ pub fn is_edge(text: &str, at: usize) -> bool {
     GraphemeCursor::new(at, text.len(), true).is_boundary(text, 0).unwrap_or(true)
 }
 
+/// Where the cluster that ends at byte `at` of `text` begins: the place that Backspace and Left go back to, `0` at the start of the text. A place inside a cluster goes back to where that cluster
+/// begins, and one inside a char to the char before it. It reads the cluster and no more of the text (a flag looks back to the start of its run of flag letters, a family to its first member), so a
+/// key in a text of twenty megabytes costs what one in a short text costs.
+#[cfg(any(feature = "gui", test))]
+pub fn edge_before(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    if at == 0 {
+        return 0;
+    }
+    GraphemeCursor::new(at, text.len(), true)
+        .prev_boundary(text, 0)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| text[..at].char_indices().next_back().map_or(0, |(start, _)| start))
+}
+
+/// Where the cluster that begins at byte `at` of `text` ends: the place that Delete and Right go on to, the end of the text at its end. A place inside a cluster goes on to where that cluster ends,
+/// and one inside a char to the char after it. Where it cannot tell, it is one char on, so a key never stands still.
+#[cfg(any(feature = "gui", test))]
+pub fn edge_after(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at += 1;
+    }
+    if at == text.len() {
+        return at;
+    }
+    GraphemeCursor::new(at, text.len(), true)
+        .next_boundary(text, 0)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| at + text[at..].chars().next().map_or(0, char::len_utf8))
+}
+
+/// The letter next to the caret at byte `caret` of `text`, behind it (`back`) or in front of it, when it is made of more than one char: the bytes that it takes. A family of emoji, a flag, an emoji
+/// with a skin tone and a letter with an accent of its own are such letters, and a key that goes by one `char` takes a part of each and leaves the rest. `None` when the letter is one char, which that
+/// key takes whole already, and where there is no letter on that side.
+#[cfg(any(feature = "gui", test))]
+pub fn whole_letter(text: &str, caret: usize, back: bool) -> Option<std::ops::Range<usize>> {
+    let letter = if back { edge_before(text, caret)..caret } else { caret..edge_after(text, caret) };
+    text.get(letter.clone())?.chars().nth(1).is_some().then_some(letter)
+}
+
 /// The longest end of `text` that is whole clusters and has at most `most` chars; the text itself when it has no more than that. What
 /// comes before the end decides where a cluster begins (a flag is two letters from the start of its run, a family is joined from its first
 /// member), so unlike `head` it reads the text from its right to as far as the count needs and no further.
@@ -275,6 +321,8 @@ mod clamp_lines_tests;
 mod clusters_tests;
 #[cfg(test)]
 mod joiners_kept_tests;
+#[cfg(test)]
+mod whole_letter_tests;
 
 #[cfg(test)]
 mod tests {
