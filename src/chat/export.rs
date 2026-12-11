@@ -20,6 +20,8 @@ enum Block {
 enum Voice {
     You,
     Agent,
+    /// Another agent that sent a prompt (`control::tagged`), as the head over its row names it.
+    Sender(String),
 }
 
 /// Whether there is anything to put in a document: the person has sent something, or the agent has said something in words. A Thread of its hello and its thoughts has none.
@@ -41,16 +43,24 @@ pub fn thread_markdown(who: &str, items: &[Item]) -> String {
     let mut voice: Option<Voice> = None;
     let mut speak = |blocks: &mut Vec<Block>, now: Voice| {
         if voice.as_ref() != Some(&now) {
-            blocks.push(Block::Text(format!("## {}", if now == Voice::You { "You" } else { who })));
+            let name = match &now {
+                Voice::You => "You",
+                Voice::Agent => who,
+                Voice::Sender(name) => name.as_str(),
+            };
+            blocks.push(Block::Text(format!("## {name}")));
             voice = Some(now);
         }
     };
     for item in items {
         match item {
             Item::User { text, files, .. } => {
-                speak(&mut blocks, Voice::You);
-                if !text.trim().is_empty() {
-                    blocks.push(Block::Text(closed(text.trim_end())));
+                // A prompt that another agent sent has its mark in front of its words: the document names the sender, as the head over the row does, and gives the words alone.
+                let sender = crate::control::untagged(text);
+                speak(&mut blocks, sender.as_ref().map_or(Voice::You, |sender| Voice::Sender(sender.called())));
+                let words = sender.as_ref().map_or(text.as_str(), |sender| sender.words);
+                if !words.trim().is_empty() {
+                    blocks.push(Block::Text(closed(words.trim_end())));
                 }
                 if !files.is_empty() {
                     let names: Vec<String> = files.iter().map(|file| span(file)).collect();

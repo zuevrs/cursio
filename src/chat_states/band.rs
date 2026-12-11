@@ -29,6 +29,11 @@ impl States {
             return None;
         }
         let terminal = self.terminal.read(cx);
+        // A program that ended before it said a word has said no folder: the one its pane was asked to start in is where the Thread was meant to work, and where that is no folder the pane
+        // stood somewhere else and the program stopped at once (`asked_folder_gone`).
+        if let Some(folder) = asked_folder_gone(terminal.asked_in.as_deref(), terminal.program_spoke()) {
+            return Some(folder);
+        }
         let folder = terminal.chat().and_then(ChatLog::folder)?;
         let elsewhere = terminal.cwd.as_ref().is_some_and(|shell| *shell != folder);
         (elsewhere && !folder.is_dir()).then_some(folder)
@@ -73,6 +78,8 @@ impl States {
             Some(folder) => folder_gone_line(&folder),
             // A start that the agent refused says what it said in plain words where a row knows it, and its own words are behind `Details`.
             None if ended.why == Why::Refused => refused_line(&who, &said),
+            // A pane that could not be started says why in the words that the server gave it.
+            None if ended.why == Why::NotStarted => not_started_line(&who, terminal.chat().and_then(not_started_in)),
             None => stopped_line(&who, &ended, &details),
         };
         // The person's own Stop of a fetch is no alarm: the dot is the quiet one.

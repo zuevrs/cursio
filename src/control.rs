@@ -4433,6 +4433,14 @@ pub(crate) struct Sender<'a> {
     pub words: &'a str,
 }
 
+impl Sender<'_> {
+    /// How the sender is called: as its pane is (`lead`), or `pane 2` where the pane has no name. The head over the row of the Thread says it so (`chat_ui::rows::sender_head`), and so does
+    /// whatever is made of the Thread's words outside its rows (the document of an export).
+    pub(crate) fn called(&self) -> String {
+        self.name.map_or_else(|| tr_f!("pane {pane}", pane = self.pane), str::to_string)
+    }
+}
+
 /// The sender of `text` where it begins with the mark that `tagged` makes, and none where it does not: a person's own words are never read as one
 /// (the mark is Cursio's, and a person has no pane to come from), and a mark with nothing behind it is no prompt (`tagged` never makes one). A name
 /// that holds `)] ` ends there: the rest of it is among the words, which are never lost.

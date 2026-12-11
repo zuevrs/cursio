@@ -4685,6 +4685,10 @@ mod reset_keeps_omp_lists_tests;
 #[cfg(test)]
 mod reset_keeps_omp_panels_tests;
 
+/// A prompt that another agent sent is read without its mark where its words name a saved Thread and head its part of an exported one.
+#[cfg(test)]
+mod sender_words_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

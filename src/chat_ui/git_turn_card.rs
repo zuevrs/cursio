@@ -144,6 +144,33 @@ fn turn_row(ix: usize, card: &GitCard, theme: Theme, mono: &SharedString, view: 
     ThreadCard::new(seat, theme).named(format!("chat-turn-git-card-{ix}")).head(head).rows(commits.chain(rest).chain(pull)).parts(lines).element()
 }
 
+/// What a line of git says in words, for Find, as its card draws them: the title, the hash of a single commit, what the commits changed, the subject of each commit that has a row (with its hash where there
+/// are several), what is left unlisted, the pull request with how it stands, a push that is going on or was refused; or how the checks of a pull request ended. A line of checks that the setting
+/// hides is a row of no height and says nothing.
+pub(super) fn find_words(row: &GitRow) -> String {
+    match row {
+        GitRow::Turn(card) => {
+            let total = card.turn.commits.len() + card.turn.more;
+            let mut lines = vec![title(card)];
+            lines.extend(card.newest().filter(|_| total <= 1).map(|made| made.short.clone()));
+            lines.push(files_words(card.turn.files));
+            lines.extend(card.turn.commits.iter().take(MOST_ROWS).map(|made| if total > 1 { format!("{} {}", made.subject, made.short) } else { made.subject.clone() }));
+            let unlisted = total.saturating_sub(MOST_ROWS.min(card.turn.commits.len()));
+            if unlisted > 0 {
+                lines.push(tr_n!(unlisted, "{n} more commit", "{n} more commits"));
+            }
+            lines.extend(card.pull.as_ref().map(|pull| format!("#{} {} {}", pull.number, pull.title, pull_word(pull.state))));
+            if card.pushing {
+                lines.push(tr!("Pushing\u{2026}").to_string());
+            }
+            lines.extend(card.rejected.as_ref().map(|why| tr_f!("Push rejected: {why}", why = why)));
+            lines.join("\n")
+        }
+        GitRow::Ci(line) if line.hidden => String::new(),
+        GitRow::Ci(line) => format!("{} {}", ci_title(line), ci_note(line)),
+    }
+}
+
 /// A line of git, as the row `ix` of the Thread.
 pub(super) fn draw(ix: usize, row: &GitRow, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     match row {

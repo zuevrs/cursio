@@ -49,6 +49,21 @@ fn command(ix: usize, row: &HelpRow, theme: Theme, mono: &SharedString) -> AnyEl
     .into_any_element()
 }
 
+/// What the card says in words, for Find: its head, the name of each part, and every command with what it says of itself (the commands behind `Show more` too: they are one press away).
+pub(super) fn find_words(card: &HelpCard) -> String {
+    let mut lines = vec![tr!("Commands in this Thread").to_string()];
+    let say = |row: &HelpRow| format!("{} {}", row.name, row.note);
+    if !card.window.is_empty() {
+        lines.push(chat_offer::Section::Thread.words().to_string());
+        lines.extend(card.window.iter().map(say));
+    }
+    if !card.agent.is_empty() {
+        lines.push(agent_words(card));
+        lines.extend(card.agent.iter().map(say));
+    }
+    lines.join("\n")
+}
+
 /// The card, in the place of the row at `ix`.
 pub(super) fn draw(ix: usize, card: &HelpCard, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let key = format!("help-more-{ix}");

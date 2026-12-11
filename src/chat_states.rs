@@ -42,7 +42,7 @@ pub use crate::thread_states::*;
 pub use crate::thread_states::ended::{
     NotBroughtBack, Why, action_here, plain_here, ended_from_log, end_thread, install_note_of, install_words_of,
     command_for_reason, dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing, who_of_command,
-    ended_details_in, reads_in_words,
+    ended_details_in, reads_in_words, asked_folder_gone, not_started_in, not_started_line, tell_not_started,
 };
 pub use crate::thread_states::errors_form::request_id_of as extract_request_id;
 use crate::design::{Form, Shaped};
@@ -496,7 +496,7 @@ impl States {
 
     /// Whether something is drawn here that is in the place of the greeting: a state, or the empty room that offers a start.
     pub fn covers(&self, cx: &App) -> bool {
-        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped | Why::TimedOut | Why::NotReady(_) | Why::Refused, .. })) || self.fresh(cx)
+        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped | Why::TimedOut | Why::NotReady(_) | Why::Refused | Why::NotStarted, .. })) || self.fresh(cx)
     }
 
     /// Whether the conversation is empty and nothing else is told of it (see `is_fresh`): the room that is drawn here then.
@@ -561,6 +561,12 @@ impl States {
             && let Some(folder) = self.folder_gone(cx)
         {
             return ended_state(&ended::folder_gone_line(&folder));
+        }
+        // The band of a pane that could not be started says why in the server's words (`ended::not_started_line`), which the line of `describe_with_command` has no log to read.
+        if let State::Ended(over) = &state
+            && over.why == Why::NotStarted
+        {
+            return ended_state(&ended::not_started_line(&who, self.terminal.read(cx).chat().and_then(not_started_in)));
         }
         if let Some(line) = self.lookup_line(&state, &who, cx) {
             return line;
@@ -2127,3 +2133,6 @@ mod codex_node_window_tests;
 // The bad days of every card, worded alike: the agent named in a sign-in, the install first for a program that is not there, a version of the protocol said as older or newer.
 #[cfg(all(test, feature = "offscreen"))]
 mod bad_days_tests;
+// A Thread whose start could not happen says why: the folder it was asked to start in is gone, or its pane could not be started.
+#[cfg(all(test, feature = "offscreen"))]
+mod not_started_window_tests;

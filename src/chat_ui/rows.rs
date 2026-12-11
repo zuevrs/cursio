@@ -456,7 +456,7 @@ pub(super) fn head_row(ix: usize, who: &str, theme: Theme) -> AnyElement {
 
 /// How the sender of a prompt that another agent sent is called: as its pane is (`lead`), or `pane 2` where the pane has no name.
 pub(super) fn sender_name(sender: &crate::control::Sender<'_>) -> String {
-    sender.name.map_or_else(|| tr_f!("pane {pane}", pane = sender.pane), str::to_string)
+    sender.called()
 }
 
 /// The head of a prompt that another agent sent (`control::tagged`, read back by `control::untagged`), over the card of its words: the sender's face and its
@@ -890,6 +890,23 @@ impl gpui_kit::RenderOnce for PointedLine {
     }
 }
 
+/// What the closing line of a turn says in words, for Find: how long a turn that was stopped ran and what stopped it (`Stopped after 3m 12s`), and why a turn that failed did (the sentence of its line, how long
+/// it ran, and what the program said behind the line's `more`). A turn that ended well has no words: what it draws is the answer's own buttons.
+pub(super) fn footer_find_words(how: How, words: &str, secs: u64) -> String {
+    match how {
+        How::Fine => String::new(),
+        How::Stopped => chat_states::stopped_line_words_after(words, secs),
+        How::Failed => {
+            let plain = chat_states::plain_error_for(words, None, None, crate::limits::now());
+            let sentence = match chat_states::after_words(secs) {
+                Some(after) => format!("{} {after}", plain.line),
+                None => plain.line,
+            };
+            if plain.details.is_empty() { sentence } else { format!("{sentence}\n{}", plain.details) }
+        }
+    }
+}
+
 /// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
 /// copy what the agent said in the turn and the time it was said (`clock_words`: the day too, when it is not today's). Those two show when the pointer is on the line, on the
 /// last answer too (his A933g: they stood there all the time). A turn that ended well and is not to be tried again has neither: the buttons under its
@@ -1069,7 +1086,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
 
 /// The one quiet line of a turn that the agent ended with nothing said (`turn::said_nothing`): the agent's name and what did not happen, in the small
 /// grey words of the other lines that end a turn. It is a line of the footer's row, and so no row of the list that Find and the selection read, as the
-/// other lines of a footer are not. A script knows it as `chat-empty-turn-N`.
+/// other quiet lines of a footer are not (Find reads the closing line of a failed or a stopped turn: `footer_find_words`). A script knows it as `chat-empty-turn-N`.
 fn empty_turn_line(ix: usize, words: String, theme: Theme) -> AnyElement {
     named(
         div().w_full().min_h(px(24.0)).flex().items_center().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(words)),

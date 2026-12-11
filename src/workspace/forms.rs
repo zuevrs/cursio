@@ -1930,6 +1930,10 @@ mod sign_in_refused_switch_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_back_every_agent_tests.rs"]
 mod switch_back_every_agent_tests;
+// The words that a Thread leaves for the preview of a pane that comes back carry no mark of the agent that sent a prompt (`thread_at_once::words_of`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "thread_at_once_sender_tests.rs"]
+mod thread_at_once_sender_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

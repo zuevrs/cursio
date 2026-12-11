@@ -268,7 +268,8 @@ pub fn read_file(path: &Path) -> Result<Thread, Refused> {
 /// The Thread's name where there is none: the first line of the first thing the person said.
 fn first_words<'a>(mut items: impl Iterator<Item = &'a Item>) -> String {
     let first = items.find_map(|item| match item {
-        Item::User { text, .. } => text.lines().map(str::trim).find(|line| !line.is_empty()),
+        // A prompt that another agent sent has its mark in front of its words (`control::tagged`): the name is what it asked, not the mark.
+        Item::User { text, .. } => crate::control::untagged(text).map_or(text.as_str(), |sender| sender.words).lines().map(str::trim).find(|line| !line.is_empty()),
         _ => None,
     });
     first.map(|line| graphemes::head(line, MOST_FIRST).to_string()).unwrap_or_default()

@@ -30,12 +30,16 @@ pub enum Why {
     /// available` when what it signs in with lists no model. There is no session to go back to, so the band says the cause in plain words (`refused_line`), keeps the agent's own words behind
     /// `Details`, and its button is `Try again`, as for a start that was given up on. A session that was asked for by its id and refused is another thing (`did_not_open`, its own card).
     Refused,
+    /// It never came up: the pane that was to run the Thread could not be started, or ended before the program said a word (`Terminal::thread_not_started`). The server could not run the
+    /// shell (a program that is not there, the person's limit of programs spent) and said why in the pane, or the shell died at once, and nothing else ends such a Thread: no command of a
+    /// shell is over, for no shell ran it. The band says that it did not start and why in the server's words (`not_started_line`), and its button is `Try again`, as for a start that was given up on.
+    NotStarted,
 }
 
 impl Why {
     /// Whether the start never came up and there is nothing of the person's to resume, for no word was said in it: the band's button is `Try again`.
     pub fn is_a_start(self) -> bool {
-        matches!(self, Why::TimedOut | Why::NotReady(_) | Why::Refused)
+        matches!(self, Why::TimedOut | Why::NotReady(_) | Why::Refused | Why::NotStarted)
     }
 }
 
@@ -65,7 +69,7 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
         Why::NotInstalled => tr_f!("{agent} is not installed", agent = agent),
         Why::TimedOut => did_not_start_line(agent),
         Why::NotReady(reason) => adapter_words::line(agent, reason),
-        Why::Refused => tr_f!("{agent} did not start", agent = agent),
+        Why::Refused | Why::NotStarted => tr_f!("{agent} did not start", agent = agent),
         Why::Stopped => match code.filter(|code| *code != 0) {
             Some(code) => tr_f!("{agent} stopped (exit code {code})", agent = agent, code = crate::acp::exit_words(code)),
             None => tr_f!("{agent} stopped", agent = agent),
@@ -78,6 +82,67 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
 pub fn refused_line(agent: &str, said: &str) -> String {
     let line = super::reason_line(agent.trim(), said);
     if line == tr!(errors_form::say::STOPPED) { ended_line(agent, None, Why::Refused) } else { line }
+}
+
+/// The words that the window puts in the log of a Thread whose pane could not be started (`tell_not_started`): the engine's note of an end, in the engine's shape, so that the one place that reads
+/// how a Thread ended reads this too. It is no sentence of the window's: the band says it in `not_started_line`, and these are English in every language.
+const NOT_STARTED_NOTE: &str = "the pane could not be started";
+
+/// What the server said of a pane that it could not start, as the band says it after `could not be started:`: the words after the `cannot start ` that `pty::spawn_shell` begins its refusal
+/// with (`/bin/zsh: there are too many programs running`: which program, and why), and any other words whole. Blank where it said nothing.
+fn cause_of_refused_start(message: &str) -> &str {
+    let message = message.trim();
+    message.strip_prefix("cannot start ").unwrap_or(message).trim()
+}
+
+/// Puts into the log of a Thread whose pane ended before its program said a word, the note that says its pane could not be started and why (`message` is what the server said of the pane,
+/// and may be none). `end_thread` and `ended_from_log` then read it as `Why::NotStarted`. A log that already says so is left as it is.
+pub fn tell_not_started(log: &mut ChatLog, message: &str) {
+    if not_started_in(log).is_some() {
+        return;
+    }
+    let cause = cause_of_refused_start(message);
+    let text = if cause.is_empty() { NOT_STARTED_NOTE.to_string() } else { format!("{NOT_STARTED_NOTE}: {cause}") };
+    log.apply(crate::chat::Event::Note { text, bad: true });
+}
+
+/// The cause that the log says its pane could not be started for (`tell_not_started`): `Some("")` where it said none, and none where the log does not say so at all.
+pub fn not_started_in(log: &ChatLog) -> Option<&str> {
+    log.items.iter().rev().find_map(|item| match item {
+        Item::Note { text, bad: true } => not_started_cause(text),
+        _ => None,
+    })
+}
+
+/// The cause in a note that `tell_not_started` made, and none for any other text.
+fn not_started_cause(text: &str) -> Option<&str> {
+    let rest = text.trim().strip_prefix(NOT_STARTED_NOTE)?;
+    match rest.strip_prefix(": ") {
+        Some(cause) => Some(cause.trim()),
+        None => rest.is_empty().then_some(""),
+    }
+}
+
+/// The line of the band of a Thread whose pane could not be started (`Why::NotStarted`): `Claude Code could not be started: /bin/zsh: there are too many programs running`, with the
+/// cause as the server said it, and `Claude Code did not start` where it said none. `cause` is what `not_started_in` found.
+pub fn not_started_line(agent: &str, cause: Option<&str>) -> String {
+    match cause.map(str::trim).filter(|cause| !cause.is_empty()) {
+        Some(cause) => {
+            let agent = match agent.trim() {
+                "" => tr!("The agent"),
+                named => named,
+            };
+            tr_f!("{agent} could not be started: {said}", agent = agent, said = cause)
+        }
+        None => ended_line(agent, None, Why::NotStarted),
+    }
+}
+
+/// The folder that a Thread was asked to start in when its program ended before it said a word, and that folder is no folder: a pane whose folder is not there is started where the server is
+/// (`pty::spawn` leaves it out), so the agent that stops at once says nothing the window can read of it, and the band told `stopped (exit code 2)` and no more. `asked` is the folder the
+/// pane was asked to start in (`Terminal::asked_in`) and `heard` whether its program ever spoke: one that did said its own folder, which is `States::folder_gone`'s other way.
+pub fn asked_folder_gone(asked: Option<&std::path::Path>, heard: bool) -> Option<std::path::PathBuf> {
+    asked.filter(|folder| !heard && !folder.is_dir()).map(std::path::Path::to_path_buf)
 }
 
 /// Whether the lines that a program printed as it ended say that the launcher of its script found no Node.js: `env: node: No such file or directory` (the `env` of a Mac),
@@ -268,7 +333,7 @@ pub fn is_ended_item(items: &[Item], at: usize) -> bool {
 /// Whether the engine's note says the end that the band says: the program ended, its start was given up on (`is_start_timeout`), its adapter could not be put on the
 /// computer (`adapters::reason_in_note`), or the agent would not give a session (`is_no_session_note`).
 fn says_the_end(text: &str) -> bool {
-    is_ended_note(text) || super::is_start_timeout(text) || crate::adapters::reason_in_note(text).is_some() || is_no_session_note(text)
+    is_ended_note(text) || super::is_start_timeout(text) || crate::adapters::reason_in_note(text).is_some() || is_no_session_note(text) || not_started_cause(text).is_some()
 }
 
 /// Whether the engine's end note at `items[at]` is one that the band says, and the list may leave out. The words of a session that the agent would not give are said by the band only where the agent
@@ -386,7 +451,10 @@ pub fn ended_from_log(log: &ChatLog, command: Option<&str>) -> Ended {
     let missing = !log.ready
         && ((code == Some(127) && (cannot_run_in(log) || command.is_some_and(program_missing)))
             || (code.is_none() && command.is_some_and(program_missing)));
-    if missing {
+    // A pane that could not be started is no program that was not found: the agent was never asked for (`tell_not_started`).
+    if not_started_in(log).is_some() {
+        Ended { code, why: Why::NotStarted }
+    } else if missing {
         Ended { code, why: Why::NotInstalled }
     } else if let Some(reason) = not_ready_in(log, command) {
         Ended { code, why: Why::NotReady(reason) }
@@ -509,7 +577,9 @@ pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, comma
     if !log.over {
         log.apply(crate::chat::Event::Over);
     }
-    if missing {
+    if not_started_in(log).is_some() {
+        Ended { code, why: Why::NotStarted }
+    } else if missing {
         Ended { code, why: Why::NotInstalled }
     } else if let Some(reason) = not_ready_in(log, command) {
         Ended { code, why: Why::NotReady(reason) }
@@ -1030,3 +1100,5 @@ mod failed_wake_tests;
 mod not_run_tests;
 #[cfg(test)]
 mod bun_gone_tests;
+#[cfg(test)]
+mod not_started_tests;

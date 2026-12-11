@@ -1,5 +1,5 @@
 //! The words of the card of what a turn did in git (`b2072`, N17, `git_turn_card.rs`): the title for one commit and for several, the count of files, the word and
-//! the colours of a pull request's state. (The card is not in the search of the Thread: it is what the window made of git's log, not words that were said.) What the window makes of a press is in `workspace/ship/git_card_window_tests.rs`.
+//! the colours of a pull request's state. (The card is in the search of the Thread, by the words that it draws: `find_words`.) What the window makes of a press is in `workspace/ship/git_card_window_tests.rs`.
 
 use super::*;
 use crate::chat::{GitCard, PullState};

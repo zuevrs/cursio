@@ -88,7 +88,11 @@ pub(super) fn words_of(items: &[Item]) -> Vec<PreviewRow> {
     let rows = items
         .iter()
         .filter_map(|item| match item {
-            Item::User { text, queued: false, .. } if !text.trim().is_empty() => Some(PreviewRow { user: true, text: text.trim().to_string(), at: None }),
+            // A prompt that another agent sent has its mark in front of its words (`control::tagged`): the preview says the words, and the head over the real row says who sent them.
+            Item::User { text, queued: false, .. } => {
+                let words = crate::control::untagged(text).map_or(text.as_str(), |sender| sender.words).trim();
+                (!words.is_empty()).then(|| PreviewRow { user: true, text: words.to_string(), at: None })
+            }
             Item::Said(text) if !text.trim().is_empty() => Some(PreviewRow { user: false, text: text.trim().to_string(), at: None }),
             _ => None,
         })

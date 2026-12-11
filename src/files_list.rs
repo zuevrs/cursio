@@ -301,6 +301,8 @@ pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
 
 mod sticky;
 pub(crate) mod types;
+#[cfg(test)]
+mod shut_note_tests;
 
 /// What a click on a file means, by the keys held with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -430,10 +432,36 @@ fn name_room(panel: f32, depth: usize, after: f32) -> f32 {
     (panel - 2.0 * BOX_SIDE - before - design::SM - after - ROOM_MARGIN).max(0.0)
 }
 
+/// How wide `text` is when it is set on one line at `size` points, in the real points it is drawn at.
+fn text_width(window: &Window, text: &str, size: f32) -> f32 {
+    let run = window.text_style().to_run(text.len());
+    f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(size), &[run], None).width)
+}
+
 /// How wide `text` is when it is set on one line as a name is, in the real points it is drawn at.
 fn name_width(window: &Window, text: &str) -> f32 {
-    let run = window.text_style().to_run(text.len());
-    f32::from(window.text_system().shape_line(SharedString::from(text.to_string()), px(NAME_SIZE), &[run], None).width)
+    text_width(window, text, NAME_SIZE)
+}
+
+/// The size of the words of a row that stands where a file or a folder would be.
+const NOTE_SIZE: f32 = 11.5;
+
+/// The words of a row that stands where a file or a folder would be, as one line of the panel holds them: all of them where `fits` says they do, else what comes before the colon
+/// (`Cannot be opened`; the cause is what follows it), which is a row's own `truncate` to cut where even that is too wide. The whole line is the row's tooltip then (`name_tip`).
+fn note_shown(words: &str, fits: impl Fn(&str) -> bool) -> String {
+    if fits(words) {
+        return words.to_string();
+    }
+    words.split_once(':').map_or(words, |(lead, _)| lead).to_string()
+}
+
+/// `note_shown` for a panel that is `width` design points wide, where the row is `depth` folders deep and has no picture before its words (0 where the width is not known: nothing is cut).
+fn note_words(window: &Window, words: &str, width: f32, depth: usize) -> String {
+    if width <= 0.0 {
+        return words.to_string();
+    }
+    let room = crate::scale::lens(name_room(width, depth, 0.0) + crate::controls::ICON + design::XS);
+    note_shown(words, |text| text_width(window, text, NOTE_SIZE) <= room + 0.5)
 }
 
 /// The name of a row as it is drawn: the whole name where it is no wider than `room` design points, else its middle taken out and its
@@ -757,8 +785,11 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     let guides = |theme: &Theme| {
         guide_xs(level).into_iter().map(|x| div().absolute().top_0().left(px(x)).w(px(1.0)).h_full().bg(design::line(theme, Tone::Panel))).collect::<Vec<_>>()
     };
-    // What stands where a row would be: it says so, and is not a thing to click.
+    // What stands where a row would be: it says so, and is not a thing to click. A line that is wider than the panel keeps what it says first, and the whole of it is its tooltip (`note_words`).
     if !is_path(&id) {
+        let whole = entry.item().label.to_string();
+        let said = note_words(window, &whole, shown.width, level);
+        let tip = name_tip(&whole, &said).filter(|_| !shown.menu_open);
         return moved(
             line.child(
                 div()
@@ -768,10 +799,18 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
                     .pl(px(indent))
                     .flex()
                     .items_center()
-                    .text_size(px(11.5))
+                    .text_size(px(NOTE_SIZE))
                     .text_color(theme.text_faint)
                     .children(guides(&theme))
-                    .child(entry.item().label.clone()),
+                    .child(
+                        div()
+                            .id(("file-note", ix))
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when_some(tip, |this, whole| this.tooltip(widgets::tip_of(whole, None, theme)))
+                            .child(SharedString::from(said)),
+                    ),
             ),
             shown,
             ix,

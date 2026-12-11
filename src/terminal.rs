@@ -376,6 +376,10 @@ pub struct Terminal {
     /// Name of the program in the foreground, and where it is.
     pub process: Option<String>,
     pub cwd: Option<PathBuf>,
+    /// The folder this pane was asked to start in (`spawn`), as it was asked. `cwd` follows where the pane's shell is seen to stand, and a pane whose folder is no folder is started
+    /// where the server is (`pty::spawn` leaves such a folder out), so this alone still says which folder a Thread was meant to work in when its program ends before it says a word
+    /// (`chat_states::asked_folder_gone`).
+    pub asked_in: Option<PathBuf>,
     pub exited: Option<i32>,
     /// The session server went away.
     pub lost: bool,
@@ -540,6 +544,9 @@ pub struct Terminal {
     /// Whether a program in this pane has told a conversation at all: a pane that was started to run one and never heard of it has none
     /// to keep, and one that dropped its conversation on purpose (a session that is gone) is not given a new one.
     heard_chat: bool,
+    /// The last thing the server said of this pane's own trouble (`Incoming::Problem`: `cannot start /bin/zsh: ...`), kept for a Thread whose pane ends before its program speaks, which says
+    /// why it could not be started (`thread_not_started`).
+    last_problem: Option<String>,
     /// Whether the program in the pane waits for a password: the server says the line is read with the echo off (`Reply::Info`'s
     /// `password`), which is what `sudo`, `ssh` and `read -s` do. It is what Secure Keyboard Entry follows (`secure_input.rs`).
     pub waits_for_password: bool,
@@ -591,6 +598,7 @@ impl Terminal {
         let initial = cwd.clone();
         let mut this = Terminal::build(session, id, 80, 24, scrollback, palette, cx);
         this.cwd = initial;
+        this.asked_in = cwd.clone();
         this.chat_command = input.as_deref().and_then(crate::agents::fresh_chat_command);
         this.initial_command = input.clone();
         this.link = Link::Waiting { cwd, input };
@@ -829,6 +837,8 @@ impl Terminal {
             _pump: pump,
             ended: None,
             heard_chat: false,
+            last_problem: None,
+            asked_in: None,
             waits_for_password: false,
             ahead: Default::default(),
             held_input: Default::default(),
@@ -960,9 +970,11 @@ impl Terminal {
                     if was {
                         cx.emit(TerminalEvent::Surface);
                     }
+                    self.thread_not_started(code, cx);
                     cx.emit(TerminalEvent::Exited(code));
                 }
                 Incoming::Problem(message) => {
+                    self.last_problem = Some(message.clone());
                     self.sink
                         .feed(format!("\r\n\x1b[31m{message}\x1b[0m\r\n").as_bytes());
                 }
@@ -1277,6 +1289,12 @@ impl Terminal {
     /// (it was killed, or it was never there). It answers whether a conversation is kept: false where the pane never had one and was not
     /// started with a command for one.
     fn thread_ended(&mut self, shell_exit: Option<i32>, cx: &mut Context<Self>) -> bool {
+        self.thread_ended_with(shell_exit, None, cx)
+    }
+
+    /// `thread_ended` for a pane that could not be started: `refusal` is what the server said of it (`Some("")` where it said nothing), and the Thread says so (`Why::NotStarted`) and not
+    /// that its program was not found, which is what the shell's 127 says of every pane that ended with it.
+    fn thread_ended_with(&mut self, shell_exit: Option<i32>, refusal: Option<&str>, cx: &mut Context<Self>) -> bool {
         let heard = self.heard_chat;
         let command = self.chat_command.clone();
         let begins = self.chat.is_none();
@@ -1295,6 +1313,9 @@ impl Terminal {
         let Some(log) = self.chat.as_mut() else {
             return false;
         };
+        if let Some(refusal) = refusal {
+            crate::chat_states::tell_not_started(log, refusal);
+        }
         let ended = crate::chat_states::end_thread(log, shell_exit, heard, command.as_deref());
         if self.ended.as_ref() != Some(&ended) {
             self.ended = Some(ended);
@@ -1304,6 +1325,24 @@ impl Terminal {
             cx.notify();
         }
         true
+    }
+
+    /// A pane that ends before the program of its Thread has said a word is a Thread that could not be started: the server could not run the shell at all (a program that is not there, the
+    /// limit of programs that the person may run spent) and told the pane why, or the shell died at once. Nothing else ends such a Thread: no command of a shell is over, for no shell ran
+    /// one, so the Thread said `Starting` for ever with no cause and no way out. It ends now, saying what the server said. A shell that ended well (code 0) leaves no Thread to speak of: its
+    /// pane closes.
+    fn thread_not_started(&mut self, code: i32, cx: &mut Context<Self>) {
+        if code == 0 || self.heard_chat || self.ended.is_some() || self.chat_command.is_none() {
+            return;
+        }
+        let said = self.last_problem.take().unwrap_or_default();
+        self.thread_ended_with(Some(code), Some(said.as_str()), cx);
+    }
+
+    /// Whether the program behind this pane's Thread ever said a word of its conversation (`heard_chat`): one that never did has said no folder, and its pane's own folder is what there is
+    /// to go by (`asked_in`).
+    pub fn program_spoke(&self) -> bool {
+        self.heard_chat
     }
 
     /// Whether a Thread whose program ended may be started again in this pane's place (`Resume thread`), and where it may not, the words
@@ -3509,6 +3548,11 @@ mod images_release_tests;
 #[cfg(test)]
 #[path = "terminal_reset_tests.rs"]
 mod reset_tests;
+
+/// A pane that ends before the program of its Thread has said a word (`thread_not_started`), and the folder it was asked to start in (`asked_in`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_not_started_tests.rs"]
+mod not_started_tests;
 
 #[cfg(test)]
 mod tests {

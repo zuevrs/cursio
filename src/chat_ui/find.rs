@@ -325,7 +325,11 @@ impl Find {
             return matcher.says(&words_at(items, at, item, pairs));
         }
         match item {
-            Item::User { queued: true, .. } | Item::Footer { .. } | Item::Checkpoint { .. } | Item::Git(_) | Item::Help(_) => false,
+            Item::User { queued: true, .. } => false,
+            Item::Footer { .. } | Item::Checkpoint { .. } | Item::Git(_) | Item::Help(_) => {
+                let words = card_words(item);
+                !words.is_empty() && matcher.says(&words)
+            }
             Item::User { text, files, .. } => {
                 // A prompt that another agent sent has its mark in front of its words (`control::tagged`): the row says the words, and the head over them says who sent it. The mark is not shown.
                 let sender = crate::control::untagged(text);
@@ -546,9 +550,21 @@ fn words_at(items: &[Item], at: usize, item: &Item, pairs: &super::govern::Permi
     out
 }
 
+/// What the rows that are no one's message say in the words that they draw: why a turn failed and what stopped it (a turn that went well says nothing), what a turn did in git, the commands that
+/// `/help` lists, and the line that says how many files a turn kept. One place says them, for the rows that match one line (`item_matches`) and for a search of several (`words`).
+fn card_words(item: &Item) -> String {
+    match item {
+        Item::Footer { how, words, secs } => super::rows::footer_find_words(*how, words, *secs),
+        Item::Git(row) => super::git_turn_card::find_words(row),
+        Item::Help(card) => super::help_card::find_words(card),
+        Item::Checkpoint { files, .. } => crate::chat_checkpoint::row_words(*files),
+        _ => String::new(),
+    }
+}
+
 /// What an item says that can be looked for, as one text: what a person said (and the names of the files that went along), what the agent
 /// said as it is seen (its Markdown without the marks), a thought, a tool's title with what it was given and what it printed, the steps
-/// of a plan, a question with what it offers, a note. How a turn ended and the line under it are not said in words of anyone's.
+/// of a plan, a question with what it offers, a note, and what the cards under a turn say (`card_words`). How a turn that went well ended says nothing.
 fn words(item: &Item) -> String {
     let mut out = String::new();
     match item {
@@ -600,7 +616,7 @@ fn words(item: &Item) -> String {
                 }
             }
         }
-        Item::Footer { .. } | Item::Checkpoint { .. } | Item::Git(_) | Item::Help(_) => {}
+        Item::Footer { .. } | Item::Checkpoint { .. } | Item::Git(_) | Item::Help(_) => out = card_words(item),
     }
     out
 }
@@ -904,3 +920,5 @@ mod stale_tests;
 mod shapes_tests;
 #[cfg(test)]
 mod sender_tests;
+#[cfg(test)]
+mod closing_words_tests;

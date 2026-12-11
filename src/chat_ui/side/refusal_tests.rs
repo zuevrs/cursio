@@ -83,7 +83,8 @@ one_test_for_each_agent! {
     grok_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Grok has a side false,
     // Mended to the new fact: a real dsh lists no mode and no fork, so its card has no side (`dsh.rs`) and a Thread of it is told that, as pi and Grok are, and not that it "did not say it can fork".
     dsh_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Dsh has a side false,
-    droid_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Droid has a side false,
+    // Mended to the new fact: Droid's card has a side now (its mode `spec`, and `session/fork` is real), so a Droid that did not say it can fork is told that, as Claude Code is, and not that it has no side.
+    droid_that_cannot_fork_is_told_so_and_not_that_it_has_no_side: Droid has a side true,
     // Hermes Agent: its card has no way to ask on the side (`side: NO_SIDE`: no page that was read says one), so it is told that, as pi and Grok are.
     hermes_agent_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Hermes has a side false,
     antigravity_is_told_it_has_no_side_and_not_that_it_did_not_say_it_can_fork: Antigravity has a side false,
