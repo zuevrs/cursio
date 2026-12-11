@@ -6,6 +6,9 @@
 //!
 //! Only a folder that WAS there when the engine began can be removed from under it. One that never was is told at the start
 //! (`start_folder`), and the engines of the tests, which are given a folder that is not on the disk, are left alone.
+//!
+//! A folder that is there and that this program may not look into is told at the start too (b5975): macOS keeps Desktop, Documents, Downloads and the drives from an app until the person
+//! allows it, and the agent that is started there says it in its own words (`EPERM ... uv_cwd`), which read as if it were the agent that had no right.
 
 use super::*;
 
@@ -62,5 +65,62 @@ impl Engine {
             .iter()
             .any(|word| lower.contains(word))
             .then(|| tr_f!("the folder of this Thread is gone ({shown}): start a new Thread in the project to go on", shown = shown))
+    }
+}
+
+impl Engine {
+    /// A folder that is there and that this program may not look into: the words of what is the matter and of where to allow it, before the agent is asked for a session. The agent is a child
+    /// of this program and is under the same grants, so what this program may not read the agent may not either, and the first look it takes at where it is ends in a line of its own about
+    /// a shell or a working folder. The start goes on: these words are the whole of this, and a person that macOS has just asked, and who said yes, finds the folder open. A side is in the
+    /// folder of its Thread, which has said it.
+    pub(super) fn say_unreadable_folder(&mut self, out: &mut Vec<Out>) {
+        if self.opts.side.is_some() || !self.opts.cwd.is_dir() {
+            return;
+        }
+        let Err(error) = std::fs::read_dir(&self.opts.cwd) else { return };
+        if let Some(note) = unreadable_note(&tidy_home(&self.opts.cwd), &error, cfg!(target_os = "macos")) {
+            self.say_removed(note, out);
+        }
+    }
+}
+
+/// The words for a folder that `error` says may not be read, and none for an error that says something else (a folder that is not there is told by `folder_removed` and `start_folder`). `macos`
+/// is where the program runs: there a refusal that says `operation not permitted` (EPERM, 1) is the system keeping the folder from the app, and the pane that allows it is named; a refusal
+/// that says `permission denied` (EACCES) is the folder's own mode, which that pane does not change, and is worded as it is everywhere else.
+pub(super) fn unreadable_note(shown: &str, error: &std::io::Error, macos: bool) -> Option<String> {
+    if error.kind() != std::io::ErrorKind::PermissionDenied {
+        return None;
+    }
+    Some(if macos && error.raw_os_error() == Some(1) {
+        tr_f!("macOS keeps {shown} from Cursio, so the agent cannot work there. Open System Settings, Privacy & Security, Files & Folders, switch Cursio on, then start a new Thread.", shown = shown)
+    } else {
+        tr_f!("Cursio may not read {shown}, so the agent cannot work there. Allow the folder to be read, then start a new Thread.", shown = shown)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Error, ErrorKind};
+
+    #[cfg(unix)]
+    #[test]
+    fn a_refusal_of_the_system_to_the_app_names_the_pane_that_allows_it_and_the_folder_s_own_mode_does_not() {
+        let kept = Error::from_raw_os_error(1);
+        assert_eq!(kept.kind(), ErrorKind::PermissionDenied, "the refusal that macOS gives is a refusal of permission");
+        let said = unreadable_note("~/Documents/app", &kept, true).expect("words");
+        assert!(said.contains("~/Documents/app") && said.contains("Privacy & Security"), "{said}");
+        // The same refusal where no system keeps folders from apps, and the folder's own mode on a Mac: no pane to open.
+        for (error, macos) in [(Error::from_raw_os_error(1), false), (Error::from_raw_os_error(13), true), (Error::from_raw_os_error(13), false)] {
+            let said = unreadable_note("~/closed", &error, macos).expect("words");
+            assert!(said.contains("~/closed") && !said.contains("Privacy"), "{said}");
+        }
+    }
+
+    #[test]
+    fn an_error_that_is_no_refusal_says_nothing_here() {
+        for kind in [ErrorKind::NotFound, ErrorKind::NotADirectory, ErrorKind::Other] {
+            assert_eq!(unreadable_note("~/x", &Error::from(kind), true), None, "{kind:?}");
+        }
     }
 }

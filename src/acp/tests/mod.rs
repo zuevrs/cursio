@@ -25,6 +25,9 @@ mod lone_halves;
 mod device_rows;
 mod dialects;
 mod windows_exit_codes;
+// A folder that this program may not look into is said at the start (b5975).
+#[cfg(unix)]
+mod closed_folder;
 // An error that an agent answers with no id (JSON-RPC 2.0, a line it could not read) names none of the Thread's requests: the one start or opening that waits is ended by it, and a turn is not.
 mod null_id;
 mod options;

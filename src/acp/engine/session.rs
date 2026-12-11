@@ -117,6 +117,8 @@ impl Engine {
             session: self.opts.resume.clone(),
         };
         self.window(out, hello);
+        // A folder that this program may not look into is said before anything is asked of the agent that is to work in it (`folder.rs`).
+        self.say_unreadable_folder(out);
         // The first message that a helper was started with stands in its window now, as the row of a message that waits (`Event::Early`), and not only when the agent is up
         // and its turn says it (b1798).
         self.tell_first_prompt_early(out);
