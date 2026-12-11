@@ -109,6 +109,8 @@ mod model_name;
 mod ask_letter_ink;
 mod narrow_rules;
 mod field_words;
+// A thought changed to others of the same length is another row, measured again (`rows::signature`).
+mod thought_rows;
 mod stop_look;
 mod field_corner;
 mod field_working;

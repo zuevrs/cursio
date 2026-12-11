@@ -196,7 +196,8 @@ pub(super) fn signature(item: &Item) -> u64 {
     match item {
         Item::User { text, queued, files } => (0u8, text, queued, files).hash(&mut hasher),
         Item::Said(text) => (1u8, text).hash(&mut hasher),
-        Item::Thought(text) => (2u8, text.len()).hash(&mut hasher),
+        // The words themselves, as a said row has: a thought that is changed to others of the same length is a row measured again.
+        Item::Thought(text) => (2u8, text).hash(&mut hasher),
         Item::Tool(tool) => (
             3u8,
             &tool.title,

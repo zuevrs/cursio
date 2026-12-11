@@ -501,7 +501,8 @@ fn quick_item_sig(item: &Item) -> u64 {
     match item {
         Item::User { text, queued, files } => (0u8, text.len(), *queued, files.len()).hash(&mut hasher),
         Item::Said(text) => (1u8, text.len(), quick_str_hash(text)).hash(&mut hasher),
-        Item::Thought(text) => (2u8, text.len()).hash(&mut hasher),
+        // A thought changed to others of the same length is another thought: the find looks for its words again.
+        Item::Thought(text) => (2u8, text.len(), quick_str_hash(text)).hash(&mut hasher),
         // The agent says what a call is for while it runs (`Event::Assigned`): nothing else of the row changes then, so the words are part of what the call is known by.
         Item::Tool(tool) => (3u8, tool.id.len(), tool.title.len(), tool.details.len(), tool.whole.len(), tool.purpose.as_deref().map(|purpose| (purpose.len(), quick_str_hash(purpose)))).hash(&mut hasher),
         Item::Plan(steps) => (4u8, steps.len()).hash(&mut hasher),
@@ -697,6 +698,16 @@ mod tests {
             })), // 7
             Item::Note { text: "not sent: reconnecting".into(), bad: true }, // 8
         ]
+    }
+
+    #[test]
+    fn a_thought_changed_to_others_of_the_same_length_is_looked_at_again_by_the_next_letter() {
+        // The next letter narrows the matches of the last look where the first and the last item are as they were: a thought is as it was only with the same words.
+        let mut find = Find::default();
+        find.ask(&[Item::Thought("xyz uvw".into())], "abc");
+        assert!(find.matches.is_empty());
+        find.ask(&[Item::Thought("abc def".into())], "abc d");
+        assert_eq!(find.matches, [0], "the words that came in the place of the old ones are found");
     }
 
     #[test]
