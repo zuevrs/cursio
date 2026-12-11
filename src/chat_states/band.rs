@@ -138,8 +138,24 @@ impl States {
             .into_any_element()
         });
         buttons.extend(toggle);
+        // Under the words that `Details` opened, the quiet word that copies them: the line of the band and the program's words go on the clipboard in one press, to send on (the card of a start that did not
+        // open has the same word, beside its `Details`). It is not in the row of the buttons, where a fourth word would push the band to a second row in a pane that has room for three.
         let shown = (self.open && !details.is_empty()).then(|| {
-            named(
+            let copied = details_to_copy(&line, &details);
+            let copy = named(
+                div()
+                    .id("chat-ended-copy")
+                    .cursor_pointer()
+                    .text_size(px(META))
+                    .text_color(dim)
+                    .hover(move |style| style.text_color(theme.text))
+                    .child(SharedString::from(tr!(words::COPY_DETAILS)))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()));
+                    }),
+                || "chat-ended-copy-details".to_string(),
+            );
+            let words = named(
                 div()
                     .w_full()
                     .p(px(S2))
@@ -148,7 +164,8 @@ impl States {
                     // What the program said, as it said it, in one text that a drag selects: the same as the card's own Details.
                     .child(crate::controls::said_words(&details.join("\n"), self.mono.clone(), META - 0.5, 16.0, dim)),
                 || "chat-ended-detail-lines".to_string(),
-            )
+            );
+            div().w_full().flex().flex_col().items_start().gap(px(S2)).child(words).child(copy)
         });
         // Only S2 above and below, and less where the row that the field is at rest is lower than the buttons and S2 on both sides make (the one row is 40 and the buttons 28, so 6). Where
         // the line and the buttons stand in one row (a pane of about 540 points and more) the band is as high as the row that the field is at rest, and the list above does not move; where

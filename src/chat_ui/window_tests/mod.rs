@@ -467,6 +467,10 @@ mod empty_turn;
 mod live_waits_async;
 mod omp_sheet_foot;
 mod send_flip;
+// A message that begins with an indent goes to the agent with it, by every way a message goes (`view_draft::with_indent`).
+mod indent_kept;
+// The end of a Thread at work goes up over a move for everything that comes in, in no step.
+mod end_of_reply_steps;
 mod model_stars;
 mod model_notes;
 mod paste_picture_file;

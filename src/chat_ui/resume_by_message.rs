@@ -52,7 +52,8 @@ impl ChatView {
     /// message (the press without one is the band's button), and a line of the window's own commands is not words for an agent that is not there to run them: it stays in the field, and the
     /// foot line says why it was not sent and what to do (`NOT_SENT_COMMAND`).
     pub(super) fn resume_with_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.composer.read(cx).value().trim().to_string();
+        // The words keep the indent of their first line, as those told to an agent that is up do (`with_indent`).
+        let text = super::view_draft::with_indent(self.composer.read(cx).value().as_ref());
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         // What a mention names is still being read: the message waits for it, as it is not to go without what it names.
         if (text.is_empty() && files.is_empty()) || !self.mentions.reading.is_empty() {

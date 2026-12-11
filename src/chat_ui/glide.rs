@@ -57,6 +57,11 @@ impl Height {
         Some(if done >= 1.0 { to } else { self.from + (to - self.from) * self.tempo.curve.at(done) })
     }
 
+    /// Whether the row says another height than the one the box is going to. A box that has not been told one yet is going to none: a row that says its first is no change.
+    pub fn is_told_another(&self, natural: f32) -> bool {
+        self.to.is_some_and(|to| (natural - to).abs() > SAME)
+    }
+
     /// The height of the box in the frame of `now`; the box is as tall as its row, whatever it is, where this says none.
     pub fn lay(&mut self, now: Instant) -> Option<f32> {
         let height = match self.at(now) {

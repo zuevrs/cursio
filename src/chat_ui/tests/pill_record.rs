@@ -5,7 +5,7 @@ use crate::chat_ui::pill_flips::{Flip, KEPT, Watch, keep_in};
 use crate::testkit::scratch::Scratch;
 
 fn flip(ms: u64) -> Flip {
-    Flip { ms, raw: true, frames: 212, offered: false, owns_end: true, end_known: false, viewport: 618.0, content: 2400.5, following: false, distance: 96.3, hand_ms: 40 }
+    Flip { ms, raw: true, frames: 212, offered: false, end_known: false, viewport: 618.0, content: 2400.5, following: false, distance: 96.3, hand_ms: 40 }
 }
 
 #[test]
@@ -30,12 +30,12 @@ fn a_flip_makes_one_line_of_numbers_and_answers_and_the_file_never_holds_more_th
     keep_in(&file, &flip(7)).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     assert_eq!(text.lines().count(), 1, "a flip makes a line");
-    // Mended to the new fact: the line has eleven fields and not nine. The last two say how far the end of the list was below its box and how long ago a hand of the
-    // reader moved it, so that a flip is read off the record as the reader's or the window's.
+    // Mended to the new fact: the line has ten fields. It had eleven (the last two said how far the end of the list was below its box and how long ago a hand of the reader moved it,
+    // so that a flip is read off the record as the reader's or the window's), and `owns_end`, which was false in every line, is no longer written; a line that has it still reads.
     assert_eq!(
         text,
-        "{\"ms\":7,\"raw\":true,\"frames\":212,\"offered\":false,\"owns_end\":true,\"end_known\":false,\"viewport\":618.0,\"content\":2400.5,\"following\":false,\"distance\":96.3,\"hand_ms\":40}\n",
-        "the eleven fields, in this order"
+        "{\"ms\":7,\"raw\":true,\"frames\":212,\"offered\":false,\"end_known\":false,\"viewport\":618.0,\"content\":2400.5,\"following\":false,\"distance\":96.3,\"hand_ms\":40}\n",
+        "the ten fields, in this order"
     );
     assert_eq!(serde_json::from_str::<Flip>(text.trim()).unwrap(), flip(7), "and the line reads back as it was written");
     assert!(!text.contains('/'), "no path in a line: {text}");

@@ -98,7 +98,7 @@ fn where_the_agents_own_program_was_not_found_the_card_says_it_is_not_installed_
         let log = log_of_a_start_that_could_not_run(who, program);
         let read = command_for_reason(Some(&log), command);
         let ended = Ended { code: Some(127), why: Why::NotInstalled };
-        assert_eq!(ended_reason(who, &ended, read), expected, "{who}, {program}, {command:?}");
+        assert_eq!(ended_reason(who, &ended, read, &[]), expected, "{who}, {program}, {command:?}");
     }
 }
 

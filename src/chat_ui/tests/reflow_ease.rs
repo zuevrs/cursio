@@ -204,3 +204,48 @@ fn rows_that_the_list_changed_are_let_go() {
     reflow.clear();
     assert_eq!(reflow.on_their_way(), 0, "and a list that is started again lets go of all");
 }
+
+/// The box answers for the change of the pane's width and for no more. While the change is young (the time of the longest move) a row may still say another height than the box was going to,
+/// for it may wrap again once the first lines are laid out, and the box goes on to that from where it is; once the pane has stood still for that time, a row that says another height is
+/// doing it by itself (the answer that is written at the end of the Thread, the room that the list keeps under its last row), and the box is let go: it would lag a move behind the row in every
+/// frame in which the row changes, and a room that comes under the last row would sit inside it, out of the list's reckoning, until the move had gone by.
+#[test]
+fn a_box_is_let_go_when_the_row_says_another_height_after_the_pane_has_stood_still_for_a_move() {
+    let start = Instant::now();
+    let mut reflow = laid_out(start);
+    reflow.begin_frame(open(start, 16, 500.0), || vec![(4, 100.0)]);
+    reflow.lay(4, at(start, 16));
+    assert!(reflow.see(4, 154.0, at(start, 16)), "the row is taller at the new width, and the box is on its way");
+    go_on(&mut reflow, start, 60, 500.0);
+    reflow.lay(4, at(start, 60)).expect("a box");
+    assert!(reflow.see(4, 170.0, at(start, 60)), "the change is young: the row says another height, and the box goes on to that");
+    assert!(reflow.eases(4));
+    go_on(&mut reflow, start, 400, 500.0);
+    assert_eq!(reflow.lay(4, at(start, 400)), Some(170.0), "the move is over");
+    assert!(!reflow.see(4, 208.0, at(start, 400)), "the pane has stood still for a long while and the row says another height: no frame is wanted for a box");
+    assert!(!reflow.eases(4), "the box is let go, and the row is as tall as it says from the next frame");
+}
+
+/// A row that is written in while its pane's change is only just over (the end of the Thread, which gets a line in most frames) is held for the time of one move and no longer: it is
+/// not held for as long as it grows.
+#[test]
+fn a_row_that_grows_in_every_frame_is_held_for_the_time_of_a_move_and_no_longer() {
+    let start = Instant::now();
+    let mut reflow = laid_out(start);
+    reflow.begin_frame(open(start, 16, 500.0), || vec![(4, 100.0)]);
+    let mut natural = 120.0;
+    let mut held_until = None;
+    for ms in (16..=700).step_by(17) {
+        if ms > 16 {
+            go_on(&mut reflow, start, ms, 500.0);
+        }
+        if reflow.lay(4, at(start, ms)).is_none() {
+            held_until = Some(ms);
+            break;
+        }
+        reflow.see(4, natural, at(start, ms));
+        natural += 6.0;
+    }
+    let held_until = held_until.expect("the box is let go though the row goes on growing");
+    assert!((130..=200).contains(&held_until), "it is let go once the time of a move has gone by since the change of the pane, not at {held_until} ms");
+}

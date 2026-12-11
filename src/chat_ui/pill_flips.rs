@@ -4,14 +4,14 @@
 //! word it was told in the frame before, ONE line is added to `pill-flips.jsonl` in Cursio's data folder, and the newest `KEPT` lines stay:
 //!
 //! ```text
-//! {"ms":1731544800123,"raw":true,"frames":212,"offered":true,"owns_end":true,"end_known":false,"viewport":618.0,"content":2400.5,"following":false,"distance":96.3,"hand_ms":40}
-//! {"ms":1731544800139,"raw":false,"frames":1,"offered":false,"owns_end":true,"end_known":true,"viewport":618.0,"content":2400.5,"following":true,"distance":0.0,"hand_ms":912}
+//! {"ms":1731544800123,"raw":true,"frames":212,"offered":true,"end_known":false,"viewport":618.0,"content":2400.5,"following":false,"distance":96.3,"hand_ms":40}
+//! {"ms":1731544800139,"raw":false,"frames":1,"offered":false,"end_known":true,"viewport":618.0,"content":2400.5,"following":true,"distance":0.0,"hand_ms":912}
 //! ```
 //!
 //! `ms` is the time of the clock of this computer, `offered` the word now (the line before it held the other one) and `frames` how many frames the other word held.
 //! `raw` is what the numbers alone say in this frame (the list does not follow its end and its end is further below its box than `RETAKE` points), which is the word.
-//! `owns_end` is false in every line that is written now: it said whether the room under a message that was sent to the top of the list was kept, and the field stays so that older
-//! lines and what reads them keep their shape. `end_known` says whether the end of what was said last was drawn in the frame before (a row that came was not): the pill is not
+//! A line that an older window wrote has one more field, `owns_end` (it said whether the room under a message that was sent to the top of the list was kept, and it was false in every
+//! line for a long time before it went); it is read and let go. `end_known` says whether the end of what was said last was drawn in the frame before (a row that came was not): the pill is not
 //! asked of it, and the line keeps it so that a word that flips with it can be seen to be no longer the pill's. `viewport` is how tall the box of the list was laid out in points, `content` how tall its rows are (the box's height
 //! where they fit in it) and `following` whether the list follows its end (fix399, the owner's A817: a viewport that is shorter for a few frames is read off two lines,
 //! and whether a hand or the window took the list from its end is read off `following`; lines written before it have none of the three, and read back as 0 and false).
@@ -22,7 +22,7 @@
 //! back when he is at the end; lines in which the word flips back and forth in a few frames where `viewport` and `content` are those of the line before are the blink,
 //! and then the cause is in the numbers that were asked.
 //!
-//! No word of the conversation and no path goes into a line: numbers and five answers of yes or no.
+//! No word of the conversation and no path goes into a line: numbers and four answers of yes or no.
 
 use crate::{atomic_file, config};
 use serde::{Deserialize, Serialize};
@@ -53,8 +53,6 @@ pub(super) struct Flip {
     pub(super) frames: u64,
     /// What the kit was told in this frame (`jump_button`): the word that flipped.
     pub(super) offered: bool,
-    /// Always false now (see the top of the file): lines written before a message that was sent stopped being kept at the top of the list say whether a page owned the end.
-    pub(super) owns_end: bool,
     /// The end of what was said last was drawn in the frame before (`Spans::end_of` knew it). The pill is not asked of it.
     pub(super) end_known: bool,
     /// How tall the box of the list was laid out, in points (to a tenth).

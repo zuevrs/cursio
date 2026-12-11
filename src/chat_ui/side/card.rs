@@ -280,11 +280,18 @@ impl SideCard {
         let mut seen = Seen::of(self.terminal.read(cx).chat(), waited);
         // A program that is gone before it could say why (it is not installed, it died as it started, the pane ended) leaves no note of the engine's: the
         // Thread's own words for it, which the state of a Thread that ended says (`ended_reason`: `Claude Code is not installed`, or where it is Node.js that was not
-        // found, the sentence of the first screen), are the reason, and the card does not say only that it ended.
-        if seen.over && seen.reason.is_none() {
+        // found, the sentence of the first screen), are the reason, and the card does not say only that it ended. The same where the engine's last note is only the
+        // code of the end and the Thread can say why in words (`reads_in_words`: the lines that the program printed say its launcher found no Node.js, or it is too old for its start): the card
+        // reads what the band of the Thread reads.
+        if seen.over {
             let terminal = self.terminal.read(cx);
             let command = chat_states::command_for_reason(terminal.chat(), terminal.chat_command());
-            seen.reason = terminal.ended().map(|ended| chat_states::ended_reason(&self.who, &ended, command));
+            let details = terminal.chat().map(chat_states::ended_details_in).unwrap_or_default();
+            if let Some(ended) = terminal.ended()
+                && (seen.reason.is_none() || chat_states::reads_in_words(&ended, &details))
+            {
+                seen.reason = Some(chat_states::ended_reason(&self.who, &ended, command, &details));
+            }
         }
         let refusing = self.terminal.read(cx).chat().and_then(refusal);
         if let Some(input) = refusing
@@ -938,7 +945,7 @@ impl Render for SideCard {
             .child(frame)
             // The menu of an answer (a right-click on it, or the menu key on its stop) is the one of the view that draws the rows, which is never drawn as a Thread: its layer
             // stands here, over the whole pane as the Thread's own does, so that a line of it can reach past the card's edge (b2678).
-            .children(self.view.update(cx, |view, cx| view.msg_menu_layer(cx)));
+            .children(self.view.update(cx, |view, cx| view.msg_menu_layer(window, cx)));
         let root = named(self.listen_to_the_hand(root, cx), move || if sheet { "chat-side-sheet".to_string() } else { "chat-side".to_string() });
         // It comes up from a little below, as the other cards docked over the field do (`design::motion::TRAY_IN`); the root fills the pane, so the root is what is lowered.
         crate::chat_ui::motion::tray_in(crate::chat_ui::motion::tray_moves(), root, "chat-side-in", |root, below| root.top(px(below)))

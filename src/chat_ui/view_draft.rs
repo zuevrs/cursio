@@ -1215,11 +1215,11 @@ impl ChatView {
         }
         // The first message of a Thread that is to work in a worktree of its own is not said to the agent that is up in the folder: the window makes the
         // worktree, and the Thread goes on in it with this message (`isolation`). Until then the words stay where they are.
+        // What goes on, to the worktree's Thread or to the agent that is up, keeps the indent of its first line of words (`with_indent`); the gates above read the words alone.
+        let text = with_indent(self.composer.read(cx).value().as_ref());
         if self.isolation_takes(&text, cx) {
             return;
         }
-        // What goes to the agent keeps the indent of its first line of words (`with_indent`); the gates above read the words alone.
-        let text = with_indent(self.composer.read(cx).value().as_ref());
         // What waits for the agent to come up is in the strip and not in the conversation, as what waits for a turn is; but for the first message of
         // a Thread that begins, which has its row at once (`show_first_words`, below). That row has no page either, as a message that waits has none: it
         // is the first row of a list that has nothing above it to put out of sight.

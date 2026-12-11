@@ -181,12 +181,21 @@ pub fn node_is_missing(command: Option<&str>) -> bool {
 
 /// What a Thread says of how its program ended, in one line, wherever it is said in words: the state of the Thread (`States::line`) and the card of a side. It is `ended_line`, and
 /// for a program that was not found the reason that the card of the Thread gives (`not_installed_reason`), so that a Thread whose `npx` is missing does not say that its agent is
-/// not installed in one place and that Node.js was not found in another. `command` is what the pane was started with.
-pub fn ended_reason(agent: &str, ended: &Ended, command: Option<&str>) -> String {
+/// not installed in one place and that Node.js was not found in another; and for a program that ran and was gone, what its launcher found missing where the lines that it printed
+/// say so (`stopped_line`), as the band says it. `command` is what the pane was started with and `details` what `ended_details_in` read.
+pub fn ended_reason(agent: &str, ended: &Ended, command: Option<&str>, details: &[String]) -> String {
     match ended.why {
         Why::NotInstalled => not_installed_reason(agent, ended.code, command),
+        Why::Stopped => stopped_line(agent, ended, details),
         why => ended_line(agent, ended.code, why),
     }
+}
+
+/// Whether what the lines that the program printed tell is more than the code that the engine's note of the end gives, and the Thread says it in words in the band: the program is too old for
+/// its start line (`Reason::OldProgram`, which a parser's usage error says), or its launcher found no Node.js (`lost_node`). The note of the end is only the code in both. Every other end
+/// has its own note that says as much as the band does, and a card that is given a reason by that note keeps it.
+pub fn reads_in_words(ended: &Ended, details: &[String]) -> bool {
+    ended.why == Why::NotReady(Reason::OldProgram) || lost_node(ended, details)
 }
 
 /// The name of a program without its folder and without the ending that Windows gives a program: `npx`, `npx.cmd` and `C:\Program Files\nodejs\npx.cmd` are all `npx`.
@@ -458,7 +467,15 @@ fn usage_error_in(log: &ChatLog, command: Option<&str>) -> bool {
         return false;
     }
     let words: Vec<String> = default_words.iter().skip(1).map(|word| word.trim_start_matches('-').to_lowercase()).filter(|word| word.len() >= 3).collect();
-    log.items.iter().any(|item| matches!(item, Item::Note { text, .. } if text.lines().any(|line| names_an_unknown_word(line, &words))))
+    log.items.iter().any(|item| matches!(item, Item::Note { text, .. } if printed_lines(text).any(|line| names_an_unknown_word(line, &words))))
+}
+
+/// The lines of a note that the program printed. The engine's own sentence of an end (`the agent ended (exit code 2); the first it printed was: ...`) is not the program's, and it says `agent`,
+/// which is also a word of some start lines (`grok agent stdio`): a program that printed `unknown option '--verbose'` was taken for one that is too old for the Thread by the word of the sentence
+/// round it. So only what follows the engine's words is read there; any other note is a line of the program's, or of the card.
+fn printed_lines(text: &str) -> impl Iterator<Item = &str> {
+    let printed = ["the first it printed was: ", "the last it printed was: "].iter().find_map(|mark| text.split_once(mark)).map_or(text, |(_, printed)| printed);
+    printed.lines()
 }
 
 /// Whether `line` says in a parser's words (`says_unknown_word`) that it does not know one of `words`, the words of a start line with their dashes off, as a whole word and not a piece of another.
@@ -992,6 +1009,18 @@ mod tests {
             assert_eq!(install_words_of(who, None), None, "{who}");
         }
         assert_eq!(install_words_of("A custom agent", Some("/tmp/cursio acp -- /opt/mine/agent")), None);
+    }
+
+    #[test]
+    fn of_the_note_of_an_end_only_what_the_program_printed_is_read_for_the_words_of_a_parser() {
+        let ended = "the agent ended (exit code 2); the first it printed was: error: unknown option '--verbose'";
+        assert_eq!(printed_lines(ended).collect::<Vec<_>>(), ["error: unknown option '--verbose'"], "not the engine's own sentence in front of it, which says `agent`");
+        let slow = "the agent did not answer when Cursio started it; the last it printed was: usage: tool [-h]\nerror: unrecognized subcommand 'acp'";
+        assert_eq!(printed_lines(slow).collect::<Vec<_>>(), ["usage: tool [-h]", "error: unrecognized subcommand 'acp'"]);
+        assert_eq!(printed_lines("error: unrecognized subcommand 'acp'\nusage: tool").collect::<Vec<_>>(), ["error: unrecognized subcommand 'acp'", "usage: tool"], "a line of the program's own is read whole");
+        let words = vec!["agent".to_string(), "stdio".to_string()];
+        assert!(!printed_lines(ended).any(|line| names_an_unknown_word(line, &words)), "the word of the sentence is no word that the program did not know");
+        assert!(printed_lines("error: unrecognized subcommand 'agent'").any(|line| names_an_unknown_word(line, &words)), "what the program itself names is");
     }
 }
 

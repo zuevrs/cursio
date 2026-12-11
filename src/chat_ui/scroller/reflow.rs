@@ -16,12 +16,12 @@
 //! window that is not in front or that asked for less motion.
 
 use crate::chat_ui::glide::Height;
-use crate::widgets;
+use crate::widgets::{self, Tempo};
 use gpui_kit::{AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, ListState, Pixels, Style, Styled as _, Window, canvas, px, relative};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Two widths this near are one width: the layout does not measure to the last bit, and a pane that stands where it stood has not changed. The same goes for two heights.
 const SAME_WIDTH: f32 = 0.01;
@@ -30,6 +30,11 @@ const SAME_HEIGHT: f32 = 0.01;
 /// The most that a row may change in height, from what is on the screen, and still settle. A paragraph that gains a line or two is a line that settles; a code block or a table that
 /// changes by a screenful is a jump of the page, and a move of that size would fly the rows across the pane.
 pub(in crate::chat_ui) const MOST: f32 = 160.0;
+
+/// How long after the last change of the pane's width a box goes on to what its row says: the time of the longest move there is. A row that says another height after that is not
+/// wrapping again for the pane, which has stood still; what it does it does by itself (the row at the end that the agent writes in, the room that the list keeps under it, a glide of its own),
+/// and the box that went on chasing it would lag a move behind it for as long as it changes, with the room that the row is given held inside the box.
+const ANSWERS_FOR: Duration = Tempo::FOLLOW_LONG.time;
 
 /// What a frame of the list is, as far as a move of the rows is concerned.
 #[derive(Clone, Copy, Debug)]
@@ -73,6 +78,8 @@ pub(in crate::chat_ui) struct Reflow {
     rows: BTreeMap<usize, Move>,
     /// A frame was asked for in the frame that is going on, by the row that moves first: it is asked for once.
     asked: bool,
+    /// When the width of the pane last changed (`ANSWERS_FOR`).
+    changed_at: Option<Instant>,
 }
 
 impl Reflow {
@@ -82,13 +89,16 @@ impl Reflow {
     pub fn begin_frame(&mut self, frame: Frame, olds: impl FnOnce() -> Vec<(usize, f32)>) {
         let before = self.width.replace(frame.width);
         self.asked = false;
+        let changed = before.is_some_and(|before| (before - frame.width).abs() > SAME_WIDTH);
+        if changed {
+            self.changed_at = Some(frame.now);
+        }
         if !frame.shows_moves() {
             self.rows.clear();
             return;
         }
         self.rows.retain(|_, row| std::mem::take(&mut row.drawn));
-        let Some(before) = before else { return };
-        if (before - frame.width).abs() <= SAME_WIDTH {
+        if !changed {
             return;
         }
         for (row, old) in olds() {
@@ -116,9 +126,14 @@ impl Reflow {
         let Some(on) = self.rows.get_mut(&row) else { return false };
         on.drawn = true;
         let gap = (natural - on.shown).abs();
+        let stood_still = self.changed_at.is_none_or(|at| now.saturating_duration_since(at) > ANSWERS_FOR);
         let (keeps, wants) = if gap > MOST {
             (false, true)
         } else if gap <= SAME_HEIGHT {
+            (false, false)
+        } else if stood_still && on.height.is_told_another(natural) {
+            // The pane has stood still for the time of a move and the row says another height than the box was going to: that is the row's own doing and no paragraph that wraps again. The box lets
+            // it go, and the row is as tall as it says from the next frame, where the box would chase it a move behind, in each frame that it changes in.
             (false, false)
         } else {
             let moving = on.height.see(natural, now);

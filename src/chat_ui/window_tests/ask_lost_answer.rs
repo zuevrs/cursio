@@ -3,7 +3,7 @@
 //! field with the words kept and two buttons. `Restore answer` puts the words into the field and sends nothing, `Dismiss` lets them go.
 //! Never for a secret, never after the person's own Stop or own answer, and never when there were no words.
 
-use super::ask_attach::{asked, question};
+use super::ask_attach::{asked, file_of, question};
 use super::*;
 use crate::chat_ui::ask_card::Act;
 
@@ -148,6 +148,66 @@ fn a_question_that_the_person_answered_leaves_no_line_when_the_agent_closes_it(c
         view.update(cx, |view, cx| view.ask_sync(window, cx));
         let boxes = drawn_at(window, cx, 900.0);
         assert!(!boxes.contains_key("chat-ask-lost"), "it was answered: {:?}", names_with(&boxes, "chat-ask"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_files_that_went_with_the_words_come_back_on_the_field_with_restore_and_nothing_is_sent(cx: &mut TestAppContext) {
+    let dir = crate::testkit::scratch::fresh("ask-lost-files");
+    let (first, second) = (file_of(&dir, "left.png", 4), file_of(&dir, "right.png", 8));
+    let (_guard, handle, terminal, view) = asked(cx, question(true, true, None));
+    type_into_card(cx, handle, &view, "the left one, as in these two");
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.ask_attach(&[first.clone(), second.clone()], cx))).unwrap();
+    goes_away(cx, handle, &terminal, &view);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_at(window, cx, 900.0);
+        assert!(boxes.contains_key("chat-ask-lost"), "the line that says the question is gone: {:?}", names_with(&boxes, "chat-ask"));
+        assert!(view.read(cx).attached().is_empty(), "the files are held by the line, not put on the field behind the person's back");
+        forget_told();
+        click_on(window, cx, "chat-ask-lost-restore");
+        assert_eq!(view.read(cx).draft(cx), "the left one, as in these two", "the words are in the field");
+        let want: Vec<String> = [&first, &second].iter().map(|path| path.to_string_lossy().into_owned()).collect();
+        assert_eq!(view.read(cx).attached(), want, "and the files are on the field, in the order they were attached");
+        assert!(said_so().is_empty(), "nothing was sent: {:?}", said_so());
+        let boxes = drawn_again(window, cx);
+        assert!(!boxes.contains_key("chat-ask-lost"), "the line goes with its button: {:?}", names_with(&boxes, "chat-ask"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn an_answer_that_was_only_files_is_kept_for_the_line_too_and_restore_puts_the_file_on_the_field(cx: &mut TestAppContext) {
+    let dir = crate::testkit::scratch::fresh("ask-lost-files-alone");
+    let only = file_of(&dir, "shot.png", 4);
+    let (_guard, handle, terminal, view) = asked(cx, question(true, true, None));
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.ask_attach(&[only.clone()], cx))).unwrap();
+    goes_away(cx, handle, &terminal, &view);
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_at(window, cx, 900.0);
+        assert!(boxes.contains_key("chat-ask-lost"), "a file is an answer too: {:?}", names_with(&boxes, "chat-ask"));
+        click_on(window, cx, "chat-ask-lost-restore");
+        assert_eq!(view.read(cx).attached(), [only.to_string_lossy().into_owned()], "the file is on the field");
+        assert_eq!(view.read(cx).draft(cx), "", "no words were written, and none are put in the field");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn dismiss_lets_the_files_go_with_the_words(cx: &mut TestAppContext) {
+    let dir = crate::testkit::scratch::fresh("ask-lost-files-dismissed");
+    let only = file_of(&dir, "shot.png", 4);
+    let (_guard, handle, terminal, view) = asked(cx, question(true, true, None));
+    type_into_card(cx, handle, &view, "never mind");
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.ask_attach(&[only.clone()], cx))).unwrap();
+    goes_away(cx, handle, &terminal, &view);
+    cx.update_window(handle, |_, window, cx| {
+        drawn_at(window, cx, 900.0);
+        click_on(window, cx, "chat-ask-lost-dismiss");
+        let boxes = drawn_again(window, cx);
+        assert!(!boxes.contains_key("chat-ask-lost"), "{:?}", names_with(&boxes, "chat-ask"));
+        assert!(view.read(cx).attached().is_empty(), "the files are let go with the line");
+        assert_eq!(view.read(cx).draft(cx), "");
     })
     .unwrap();
 }

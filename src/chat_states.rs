@@ -42,7 +42,7 @@ pub use crate::thread_states::*;
 pub use crate::thread_states::ended::{
     NotBroughtBack, Why, action_here, plain_here, ended_from_log, end_thread, install_note_of, install_words_of,
     command_for_reason, dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing, who_of_command,
-    ended_details_in,
+    ended_details_in, reads_in_words,
 };
 pub use crate::thread_states::errors_form::request_id_of as extract_request_id;
 use crate::design::{Form, Shaped};
@@ -568,7 +568,9 @@ impl States {
         let holder = self.holder_in_window(cx);
         let terminal = self.terminal.read(cx);
         let command = command_for_reason(terminal.chat(), terminal.chat_command()).map(str::to_string);
-        describe_with_command(&state, &who, holder.as_ref().map(|h| h.tab.as_str()), command.as_deref())
+        // What the program printed as it ended is read as the band reads it: a launcher that found no Node.js says so there and nowhere else.
+        let details = terminal.chat().map(ended_details_in).unwrap_or_default();
+        describe_with_command(&state, &who, holder.as_ref().map(|h| h.tab.as_str()), command.as_deref(), &details)
     }
 
     /// What a script reads of a Thread that is held while its agent says which conversation the screen was in (`finding: ...`), and of one that began anew for a reason

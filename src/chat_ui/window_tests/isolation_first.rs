@@ -38,3 +38,26 @@ fn the_first_message_with_a_worktree_chosen_is_not_said_to_the_agent_and_asks_th
     cx.run_until_parked();
     assert!(super::said_so().iter().any(|input| matches!(input, chat::Input::Say { text, .. } if text == "fix the build")), "the words went to the agent: {:?}", super::said_so());
 }
+
+#[gpui_kit::test]
+fn the_first_message_with_a_worktree_chosen_asks_the_window_with_the_indent_of_its_first_line(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view, _said) = thread_with(cx, Some(a_project(true)));
+    let (heard, _listening) = listen(&view, cx);
+    super::forget_told();
+    cx.update_window(handle, |_, window, cx| {
+        let _ = drawn(window, cx, 900.0, 700.0);
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("\n    fix the build\n    then the tests\n", window, cx));
+            view.empty = false;
+            view.send(window, cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let asked: Vec<IsolationChoice> = heard.borrow().iter().filter(|choice| **choice != IsolationChoice::Look).cloned().collect();
+    assert_eq!(
+        asked,
+        [IsolationChoice::Make { words: "    fix the build\n    then the tests".into(), files: Vec::new() }],
+        "the words that the Thread goes on with in its worktree are the ones that were written, with the indent of their first line"
+    );
+}

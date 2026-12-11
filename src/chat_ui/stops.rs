@@ -196,19 +196,18 @@ impl ChatView {
         });
         let focus = gpui_kit::Focusable::focus_handle(&popup, cx);
         window.focus(&focus, cx);
-        window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
         window.defer(cx, {
             let focus = focus.clone();
             move |window, cx| {
                 if !focus.is_focused(window) {
                     window.focus(&focus, cx);
-                    window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
                 }
             }
         });
         self.msg_menu = Some(MsgMenu {
             at: (f32::from(at.x), f32::from(at.y)),
             popup,
+            light_first: std::cell::Cell::new(false),
             _let_go: let_go,
         });
         cx.notify();
@@ -262,11 +261,25 @@ impl ChatView {
         };
         let spot = crate::probe::context_menu_at(&probe_name, (120.0, 120.0), window);
         self.open_msg_menu(ix, spot, window, cx);
+        // The keyboard opened it, so a line is lit for Enter to take and for the arrows to go on from (`msg_menu_layer` lights it).
+        if let Some(menu) = &self.msg_menu {
+            menu.light_first.set(true);
+        }
         true
     }
 
-    pub(super) fn msg_menu_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn msg_menu_layer(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.msg_menu.as_ref()?;
+        // The popup takes a key only once it stands in a frame that was drawn (a key goes to the node that has the keyboard in the frame on the screen, and a menu that was just opened is in
+        // none), so the first line is lit by one key that is sent when this frame is over.
+        if menu.light_first.replace(false) {
+            let focus = gpui_kit::Focusable::focus_handle(&menu.popup, cx);
+            window.defer(cx, move |window, cx| {
+                if focus.is_focused(window) {
+                    window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+                }
+            });
+        }
         let this = cx.entity();
         let away: widgets::MenuDismiss = std::rc::Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_msg_menu(window, cx));

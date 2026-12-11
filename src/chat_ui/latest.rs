@@ -110,7 +110,6 @@ impl ChatView {
                 raw: !look.following && look.below > RETAKE,
                 frames,
                 offered,
-                owns_end: false,
                 end_known: self.end_of_last().is_some(),
                 viewport: tenth(viewport),
                 content: tenth(content),

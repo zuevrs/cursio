@@ -1930,6 +1930,8 @@ struct RevertAsk {
 struct MsgMenu {
     at: (f32, f32),
     popup: Entity<PopupMenu>,
+    /// The menu was opened by the keyboard and has no line lit yet: its first is lit once the menu is drawn (`ChatView::msg_menu_layer`). A menu that the pointer opened has none lit until the pointer is over one.
+    light_first: std::cell::Cell<bool>,
     _let_go: Subscription,
 }
 

@@ -182,3 +182,72 @@ fn the_keyboard_goes_back_to_the_stop_of_the_row_that_it_was_taken_from_when_tha
 fn the_keyboard_goes_to_the_field_when_the_row_that_it_was_taken_from_is_not_drawn_any_more(cx: &mut TestAppContext) {
     closes_over_a_row_that_may_be_gone(cx, true);
 }
+
+// ---- the menu that the keyboard opens has its first line lit (`b5890`) ----
+
+/// The keyboard is on the stop of the answer and the menu key is pressed (`ContextMenu`: what Shift-F10 and the Menu key come to), and then the window draws frames as it does: one that has the menu in it, and the
+/// one after the keys that the menu was given there.
+fn opened_by_the_menu_key(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<ChatView>) {
+    let (guard, handle, _terminal, view) = chat_window(cx, true, one_turn());
+    cx.update_window(handle, |_, window, cx| {
+        drawn_boxes(window, cx);
+        let stop = view.update(cx, |view, cx| view.stop_handle("msg-row-1", cx));
+        window.focus(&stop, cx);
+        window.render_frame(cx);
+        assert_eq!(crate::controls::stop_here(window).as_deref(), Some("msg-row-1"), "the keyboard is on the stop of the answer");
+        window.dispatch_action(Box::new(crate::actions::ContextMenu), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.simulate_next_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    (guard, handle, view)
+}
+
+#[gpui_kit::test]
+fn the_menu_that_the_menu_key_opens_has_its_first_line_lit_and_enter_takes_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = opened_by_the_menu_key(cx);
+    cx.update_window(handle, |_, window, cx| {
+        assert!(view.read(cx).msg_menu.is_some(), "the menu key opens the menu of the answer");
+        assert!(frames_of(window, cx).contains_key("msg-menu-copy-1"), "and its Copy is drawn");
+        assert!(super::menus_and_slash::lit_row(window).is_some(), "a line is lit, so that Enter takes one and the arrow keys are not needed first");
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(view.read(cx).msg_menu.is_none(), "Enter took the lit line, and the menu is closed");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_menu_that_the_pointer_opens_has_no_line_lit_until_the_pointer_is_over_one(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, one_turn());
+    cx.update_window(handle, |_, window, cx| {
+        drawn_boxes(window, cx);
+        view.update(cx, |view, cx| view.open_msg_menu(1, gpui_kit::point(px(80.0), px(80.0)), window, cx));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for _ in 0..2 {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.simulate_next_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+    cx.update_window(handle, |_, window, cx| {
+        assert!(frames_of(window, cx).contains_key("msg-menu-copy-1"), "the menu is drawn");
+        assert_eq!(super::menus_and_slash::lit_row(window), None, "a hand has not touched it: no line is lit");
+    })
+    .unwrap();
+}

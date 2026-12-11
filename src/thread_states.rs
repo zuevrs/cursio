@@ -592,13 +592,14 @@ pub fn describe(state: &State, who: &str) -> String {
 /// Like `describe`, with the name of the tab in this window (`holder_tab`) that holds the same session when there is one.
 #[cfg(test)]
 pub fn describe_with(state: &State, who: &str, holder_tab: Option<&str>) -> String {
-    describe_with_command(state, who, holder_tab, None)
+    describe_with_command(state, who, holder_tab, None, &[])
 }
 
-/// `describe_with` for a Thread that was started with `command` (what the pane was started with, which says where it is Node.js that is missing: `ended_reason`).
+/// `describe_with` for a Thread that was started with `command` (what the pane was started with, which says where it is Node.js that is missing: `ended_reason`) and whose
+/// program, when it ended, printed `details` (`ended_details_in`: a launcher that found no Node.js says so there).
 /// The heads of its lines (`loading:`, `failed:`, `silent:`, `new:`) are a script's dump and are English whatever the window speaks; the sentences after them are the
 /// window's own and are in its language.
-pub fn describe_with_command(state: &State, who: &str, holder_tab: Option<&str>, command: Option<&str>) -> String {
+pub fn describe_with_command(state: &State, who: &str, holder_tab: Option<&str>, command: Option<&str>, details: &[String]) -> String {
     match state {
         State::Plain => "plain".to_string(),
         State::Loading { waiting: Some(waiting) } => format!("loading: {}", loading_words_for(who, holder_tab, Some(waiting), 0, None)),
@@ -616,7 +617,7 @@ pub fn describe_with_command(state: &State, who: &str, holder_tab: Option<&str>,
         }
         State::Silent { .. } => format!("silent: {}", silent_line(who)),
         State::Anew => format!("new: {}", anew_line(who)),
-        State::Ended(ended) => ended_state(&ended_reason(who, ended, command)),
+        State::Ended(ended) => ended_state(&ended_reason(who, ended, command, details)),
     }
 }
 

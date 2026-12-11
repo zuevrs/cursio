@@ -16,6 +16,13 @@ fn list_card_and_band() -> (f32, Option<f32>, Option<f32>) {
 /// What the list over the card gives up when the Thread's program ends in a window of `width`: how much shorter it is with the band over the card, how high the card was and
 /// is, and how high the band is.
 fn given_up_at_the_end(cx: &mut TestAppContext, width: f32) -> (f32, f32, f32, f32) {
+    let (given, card, card_after, band, _) = given_up_after(cx, width, &[Event::Over]);
+    (given, card, card_after, band)
+}
+
+/// `given_up_at_the_end`, for a program that told `ending` as it went: the band has what it printed behind `Details`. The last of the answers is where the band's own boxes stood in the last frame,
+/// one by its name, for a test to say what it saw.
+fn given_up_after(cx: &mut TestAppContext, width: f32, ending: &[Event]) -> (f32, f32, f32, f32, String) {
     let (guard, handle, view) = window_of(cx, width, 700.0);
     let terminal = cx.update(|cx| view.read(cx).terminal.clone());
     let (before, card, _) = cx
@@ -28,16 +35,18 @@ fn given_up_at_the_end(cx: &mut TestAppContext, width: f32) -> (f32, f32, f32, f
     let card = card.expect("the card is drawn while the program is up");
     let after = cx
         .update_window(handle, |_, window, cx| {
-            terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Over], cx));
+            terminal.update(cx, |terminal, cx| terminal.hears(ending, cx));
             view.update(cx, |view, cx| view.sync(cx));
             widgets::advance_clock(std::time::Duration::from_millis(600));
             crate::probe::forget();
             frames(&view, window, cx, 4);
-            list_card_and_band()
+            let band = boxes_drawn().iter().filter(|(name, _)| name.starts_with("chat-ended")).map(|(name, at)| format!("{name} {at:?}")).collect::<Vec<_>>().join("; ");
+            (list_card_and_band(), band)
         })
         .unwrap();
     drop(guard);
-    (before - after.0, card, after.1.expect("the card stays under the band (b2415)"), after.2.expect("the band is drawn"))
+    let (after, drawn) = after;
+    (before - after.0, card, after.1.expect("the card stays under the band (b2415)"), after.2.expect("the band is drawn"), drawn)
 }
 
 #[gpui_kit::test]
@@ -77,4 +86,27 @@ fn the_band_takes_a_second_row_where_it_is_too_narrow_for_its_line_and_its_butto
         rooms.push((width, given - band));
     }
     assert!(rooms.windows(2).all(|pair| (pair[0].1 - pair[1].1).abs() <= 1.0), "the room between the band and the list is the same at every width: {rooms:?}");
+}
+
+#[gpui_kit::test]
+fn the_band_with_words_behind_details_is_one_row_high_where_it_has_room_and_has_no_second_word_in_its_row_for_the_copy(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    // What the program printed is behind `Details`, which is one word more in the row of the buttons; the word that copies it stands under the words when they are open, and not in the row, where it
+    // would take the band to a second row in a Thread's column of 780 points. In a pane that is wide enough the band is still the one row of the field at rest, with the list giving way by the
+    // band and by the same room as at every width.
+    let ending = [
+        Event::Note { text: "the agent ended (exit code 3)".into(), bad: true },
+        Event::Note { text: "boom: out of memory".into(), bad: false },
+        Event::Over,
+    ];
+    let mut rooms = Vec::new();
+    for width in [1200.0f32, 900.0] {
+        let (given, card, card_after, band, drawn) = given_up_after(cx, width, &ending);
+        assert_eq!(card, field::ONE_ROW, "{width}: the card at rest is the one row");
+        assert_eq!(card_after, field::ONE_ROW, "{width}: the card under the band is the one row too");
+        assert!(drawn.contains("chat-ended-details") && !drawn.contains("chat-ended-copy-details"), "{width}: Details is in the row and the word that copies is not: {drawn}");
+        assert!((band - field::ONE_ROW).abs() <= 0.5, "{width}: the band with Details is one row high ({band}): {drawn}");
+        rooms.push((width, given - band));
+    }
+    assert!(rooms.windows(2).all(|pair| (pair[0].1 - pair[1].1).abs() <= 0.5), "the room between the band and the list is the same at every width: {rooms:?}");
 }

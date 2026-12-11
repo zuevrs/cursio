@@ -105,6 +105,31 @@ fn a_program_that_found_no_node_says_so_in_the_band_and_a_missing_file_does_not(
     assert_eq!(stopped_line("", &ended, &env), crate::welcome::plan::node_words(&["the agent"]));
 }
 
+#[test]
+fn the_reason_of_a_thread_that_ended_says_that_node_js_was_not_found_where_the_program_printed_that_its_launcher_did_not_find_it() {
+    use crate::thread_states::ended::ended_reason;
+    let env = vec!["env: node: No such file or directory".to_string()];
+    let ended = Ended { code: Some(127), why: Why::Stopped };
+    for &id in crate::testkit::vendors::all() {
+        let who = id.spec().display_name;
+        // The band reads the lines that the program printed and says what is missing (`stopped_line`); the one line of the state and the card of a side say the same.
+        assert_eq!(ended_reason(who, &ended, None, &env), stopped_line(who, &ended, &env), "{who}");
+        assert_eq!(ended_reason(who, &ended, None, &env), crate::welcome::plan::node_words(&[who]), "{who}");
+        // With no such line it is the code that a program of the person's stopped with, as it was.
+        assert_eq!(ended_reason(who, &ended, None, &[]), ended_line(who, Some(127), Why::Stopped), "{who}");
+        let other = Ended { code: Some(1), why: Why::Stopped };
+        assert_eq!(ended_reason(who, &other, None, &env), ended_line(who, Some(1), Why::Stopped), "{who}: only the code 127 is a launcher that found no Node.js");
+        // A program that is not there, and one that is too old, are said as they were: the printed lines change nothing for them.
+        let not_there = Ended { code: Some(127), why: Why::NotInstalled };
+        assert_eq!(ended_reason(who, &not_there, None, &env), ended_line(who, Some(127), Why::NotInstalled), "{who}");
+        let old = Ended { code: Some(2), why: Why::NotReady(crate::adapters::Reason::OldProgram) };
+        assert_eq!(ended_reason(who, &old, None, &env), ended_line(who, Some(2), old.why), "{who}");
+    }
+    let said = describe_with_command(&State::Ended(ended.clone()), "Gemini CLI", None, None, &env);
+    assert_eq!(said, format!("ended: {}", crate::welcome::plan::node_words(&["Gemini CLI"])), "what a script reads of the state");
+    assert_eq!(describe_with_command(&State::Ended(ended), "Gemini CLI", None, None, &[]), "ended: Gemini CLI stopped (exit code 127)");
+}
+
 /// What `cursio acp` leaves in a Thread whose program ended before it was up: the engine's words of an agent that ended, with the first line that it printed, and what it printed after.
 fn ended_printing(who: &str, first: &str, rest: &str, ready: bool) -> crate::chat::ChatLog {
     use crate::chat::Event;
@@ -363,4 +388,39 @@ fn the_card_of_a_start_with_words_behind_details_has_copy_details_and_the_press_
     let room = super::window_tests::room_of(cx, true, told("it stopped before it was up"));
     let seen = super::window_tests::spots(cx, room.handle);
     assert!(!seen.contains_key("chat-state-details") && !seen.contains_key("chat-state-copy-details"), "{seen:?}");
+}
+
+#[gpui_kit::test]
+fn the_band_of_an_ended_thread_has_copy_details_under_the_words_that_details_opened_and_the_press_copies_the_line_and_the_words(cx: &mut gpui_kit::TestAppContext) {
+    use crate::chat::Event;
+    let told = |printed: &str| {
+        let mut told = vec![Event::Note { text: "the agent ended (exit code 3)".into(), bad: true }];
+        if !printed.is_empty() {
+            told.push(Event::Note { text: printed.into(), bad: false });
+        }
+        told.push(Event::Over);
+        told
+    };
+    let room = super::window_tests::room(cx, true, "/w", told("boom: out of memory\nat run (agent.js:42:9)\nAuthorization: Bearer abcdefghij0123456789klmnop"));
+    let seen = super::window_tests::spots(cx, room.handle);
+    assert!(seen.contains_key("chat-ended-details") && !seen.contains_key("chat-ended-copy-details"), "shut, the band has the one word beside its buttons and no second: {seen:?}");
+    super::window_tests::click(cx, room.handle, "chat-ended-details");
+    let seen = super::window_tests::spots(cx, room.handle);
+    assert!(seen.contains_key("chat-ended-detail-lines") && seen.contains_key("chat-ended-copy-details"), "open, the word that copies stands where the words are: {seen:?}");
+    let (words, copy, band) = (seen["chat-ended-detail-lines"], seen["chat-ended-copy-details"], seen["chat-ended"]);
+    assert!(copy[1] >= words[1] + words[3] - 0.5, "Copy details stands under the words that it copies: {words:?} {copy:?}");
+    assert!(copy[0] + copy[2] <= band[0] + band[2] + 0.5 && copy[1] + copy[3] <= band[1] + band[3] + 0.5, "inside the band: {copy:?} in {band:?}");
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("before".to_string())));
+    super::window_tests::click(cx, room.handle, "chat-ended-copy-details");
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|item| item.text())).expect("the press copied something");
+    assert!(copied.starts_with("Claude Code stopped (exit code 3)\n\nboom: out of memory\nat run (agent.js:42:9)\n"), "the line of the band comes first and the program's words follow it: {copied}");
+    assert!(!copied.contains("abcdefghij0123456789klmnop"), "what is copied is pasted into a report, so a secret in the program's words is taken out: {copied}");
+    // The press did not shut `Details`: it is one word that copies, as the card's is.
+    let after = super::window_tests::spots(cx, room.handle);
+    assert!(after.contains_key("chat-ended-detail-lines"), "{after:?}");
+    drop(room);
+    // A band with nothing behind `Details` has nothing to copy and no such word.
+    let room = super::window_tests::room(cx, true, "/w", told(""));
+    let seen = super::window_tests::spots(cx, room.handle);
+    assert!(seen.contains_key("chat-ended") && !seen.contains_key("chat-ended-details") && !seen.contains_key("chat-ended-copy-details"), "{seen:?}");
 }

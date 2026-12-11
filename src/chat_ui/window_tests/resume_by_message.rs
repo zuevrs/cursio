@@ -154,3 +154,19 @@ fn a_thread_that_is_up_keeps_the_field_it_had_and_what_is_typed_goes_to_the_agen
 // What the foot line says of a command that is not sent where the agent is gone (b2957).
 #[path = "resume_command_note.rs"]
 mod resume_command_note;
+
+#[gpui_kit::test]
+fn a_message_typed_in_an_ended_thread_is_held_with_the_indent_of_its_first_line(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, ended("Claude Code"));
+    let asked = listen(cx, &view);
+    redrawn(cx, handle, &view);
+    forget_told();
+
+    types_and_sends(cx, handle, &view, "\n    run the tests again\n    and the lints\n");
+    assert_eq!(*asked.borrow(), [Some("s1".to_string())], "the window is asked to resume the Thread");
+    assert_eq!(
+        cx.update(|cx| view.read(cx).held_words()),
+        ["    run the tests again\n    and the lints"],
+        "the words that go along to the Thread that begins keep the indent of their first line, as a message to an agent that is up does"
+    );
+}
