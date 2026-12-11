@@ -22,6 +22,18 @@ pub(super) fn seed_of(selected: &str) -> String {
     if crate::text_find::Needle::new(line).is_some() { line.to_string() } else { String::new() }
 }
 
+/// What the window knows of the programs that the person's shell has, once the shell has been asked (`look_for_agents`): what it said is added to what was found before and nothing is taken
+/// back. Wherever the shell gave no word of its own, because it was not done in time or because it could not be started at all (a Mac that has no process left to give), it is asked again when the
+/// search is next opened: a window must not keep for good a failure of its first ask as its word that no agent is installed. Whether the list of what was found grew.
+fn after_the_shell_answered(found: &mut HashSet<String>, scanned: &mut bool, has: agents::ShellHas) -> bool {
+    if !has.complete() {
+        *scanned = false;
+    }
+    let before = found.len();
+    found.extend(has.found);
+    found.len() != before
+}
+
 impl Workspace {
     // ---- the palette -------------------------------------------------------
 
@@ -1277,13 +1289,8 @@ impl Workspace {
                 .spawn(async move { agents::ask_login_shell_patiently(&binaries) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                // A shell that was not done in time, twice, has not said that it has none: the palette asks it again when it is next opened, and what was found stays.
-                if has.unanswered == Some(agents::Why::TimedOut) {
-                    this.scanned = false;
-                }
-                let before = this.found.len();
-                this.found.extend(has.found);
-                if this.found.len() != before {
+                // A shell that was not done in time, twice, or could not be started, has not said that it has none: the palette asks it again when it is next opened, and what was found stays.
+                if after_the_shell_answered(&mut this.found, &mut this.scanned, has) {
                     this.refresh_palette(cx);
                 }
             });
@@ -1669,6 +1676,34 @@ mod tests {
             assert_eq!(row.title, name);
             assert_eq!(row.keywords, format!("thread chat new agent conversation acp {} ready", entry.id));
         }
+    }
+
+    fn has(found: &[&str], unanswered: Option<agents::Why>) -> agents::ShellHas {
+        agents::ShellHas { found: found.iter().map(|name| name.to_string()).collect(), unanswered }
+    }
+
+    #[test]
+    fn a_shell_that_was_slow_or_could_not_be_started_is_asked_again_and_one_that_answered_is_not() {
+        for (unanswered, asked_again) in [(None, false), (Some(agents::Why::TimedOut), true), (Some(agents::Why::NotStarted), true)] {
+            let (mut found, mut scanned) = (HashSet::new(), true);
+            assert!(after_the_shell_answered(&mut found, &mut scanned, has(&["claude"], unanswered)), "{unanswered:?}: what it said is added");
+            assert_eq!(scanned, !asked_again, "{unanswered:?}");
+            assert!(found.contains("claude"), "{unanswered:?}");
+        }
+    }
+
+    #[test]
+    fn a_shell_that_could_not_be_started_takes_back_nothing_that_was_found_before() {
+        let mut found: HashSet<String> = ["codex".to_string()].into();
+        let mut scanned = true;
+        assert!(!after_the_shell_answered(&mut found, &mut scanned, has(&[], Some(agents::Why::NotStarted))), "nothing was learned");
+        assert!(!scanned, "and the next opening asks again");
+        assert_eq!(found, HashSet::from(["codex".to_string()]));
+        // Asked again, and this time it answers: its programs are added and the asking is over.
+        scanned = true;
+        assert!(after_the_shell_answered(&mut found, &mut scanned, has(&["claude"], None)));
+        assert!(scanned, "an answer ends the asking");
+        assert_eq!(found.len(), 2);
     }
 
     #[test]
