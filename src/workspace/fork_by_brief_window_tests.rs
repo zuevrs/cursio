@@ -19,12 +19,15 @@ fn agent(name: &str, command: &str) -> Agent {
     Agent { name: name.to_string(), command: command.to_string(), listed: true, twin: None }
 }
 
-/// The agents that can be started: Claude Code and Codex, and pi, which cannot fork a session over its protocol or on its screen.
+/// The agents that can be started: Claude Code and Codex, pi, whose Thread here says nothing of forking, and Gemini CLI, which cannot fork a session over its protocol or on its screen.
+// Mended to the new fact: pi forks on its own screen now (`pi --fork ID`, its card), so the row of a pi session that is over has a Fork of its own and is no longer one that is read for a brief;
+// Gemini CLI, whose card has no way to fork, is the agent of the rows below. pi stays for its Threads, which fork only where they say they can.
 fn catalogue() -> Vec<Agent> {
     vec![
         agent("Claude Code", "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude"),
         agent("Codex", "codex"),
         agent("pi", "\"$CURSIO_BIN\" acp --name \"pi\" -- pi"),
+        agent("Gemini CLI", "\"$CURSIO_BIN\" acp --name \"Gemini CLI\" -- gemini --acp"),
     ]
 }
 
@@ -84,8 +87,9 @@ fn the_row_of_a_session_of_an_agent_that_cannot_fork_has_fork_where_its_file_is_
     });
     cx.update(|cx| {
         let ws = workspace.read(cx);
-        assert_eq!(keys_of(ws.row_carry_lines(Product::Pi, "sess-1", true)), ["fork", "handoff"], "a file that is here is read for the brief of a fork too");
-        assert!(ws.row_carry_lines(Product::Pi, "sess-1", false).is_empty(), "a session whose file is not here has nothing to read a brief from");
+        assert_eq!(keys_of(ws.row_carry_lines(Product::Gemini, "sess-1", true)), ["fork", "handoff"], "a file that is here is read for the brief of a fork too");
+        assert!(ws.row_carry_lines(Product::Gemini, "sess-1", false).is_empty(), "a session whose file is not here has nothing to read a brief from");
+        assert_eq!(keys_of(ws.row_carry_lines(Product::Pi, "sess-1", false)), ["fork"], "pi forks on its own screen and needs no file for it");
         assert_eq!(keys_of(ws.row_carry_lines(Product::Claude, "sess-1", false)), ["fork"], "an agent that forks needs no file for it");
         assert_eq!(keys_of(ws.row_carry_lines(Product::Cursor, "sess-1", true)), ["handoff"], "an agent that cannot be started here is not forked");
     });
@@ -115,7 +119,7 @@ fn the_fork_line_of_a_thread_that_cannot_fork_makes_a_new_tab_of_the_same_agent_
 #[gpui_kit::test]
 fn the_row_of_a_session_whose_agent_cannot_fork_forks_from_a_brief_of_its_file(cx: &mut TestAppContext) {
     let folder = crate::testkit::scratch::fresh("fork-by-brief-row");
-    let file = folder.join("pi-session.jsonl");
+    let file = folder.join("gemini-session.jsonl");
     std::fs::write(
         &file,
         "{\"type\":\"message\",\"message\":{\"role\":\"user\",\"content\":\"Make the migration idempotent\"}}\n\
@@ -137,7 +141,7 @@ fn the_row_of_a_session_whose_agent_cannot_fork_forks_from_a_brief_of_its_file(c
             }
         })
     });
-    let past = Past { product: Product::Pi, id: "pi-sess-1".into(), title: "Old work".into(), cwd: folder.clone(), at: std::time::SystemTime::now(), file: Some(file), archived: false, named: false };
+    let past = Past { product: Product::Gemini, id: "gemini-sess-1".into(), title: "Old work".into(), cwd: folder.clone(), at: std::time::SystemTime::now(), file: Some(file), archived: false, named: false };
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.fork_row(&past, window, cx))).unwrap();
     // The file is read out of the way of the window, and the tab is made when that is done.
     settle(cx, handle);
@@ -147,7 +151,7 @@ fn the_row_of_a_session_whose_agent_cannot_fork_forks_from_a_brief_of_its_file(c
         (ws.tabs.len(), ws.tabs[ws.active].name.clone())
     });
     assert_eq!((tabs, name.as_deref()), (2, Some("Old work (fork)")), "a new tab, called as a fork is");
-    assert_eq!(told.borrow().as_slice(), ["Forked pi into a new tab, from a brief of the session"], "said in the window's words, with no note in a conversation");
+    assert_eq!(told.borrow().as_slice(), ["Forked Gemini CLI into a new tab, from a brief of the session"], "said in the window's words, with no note in a conversation");
     // The brief is what the new agent is told to read: it was made of the file, and holds what was asked in it.
     let kept = std::fs::read_dir(crate::config::data_dir().join("handoffs")).into_iter().flatten().flatten().any(|entry| std::fs::read_to_string(entry.path()).is_ok_and(|text| text.contains("Make the migration idempotent")));
     assert!(kept, "a brief of the file is kept where the first message of the new agent points");
@@ -170,7 +174,7 @@ fn a_row_whose_file_is_not_here_says_so_and_opens_nothing(cx: &mut TestAppContex
             }
         })
     });
-    let past = Past { product: Product::Pi, id: "pi-sess-2".into(), title: "Gone".into(), cwd: std::env::temp_dir(), at: std::time::SystemTime::now(), file: None, archived: false, named: false };
+    let past = Past { product: Product::Gemini, id: "gemini-sess-2".into(), title: "Gone".into(), cwd: std::env::temp_dir(), at: std::time::SystemTime::now(), file: None, archived: false, named: false };
     cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.fork_row(&past, window, cx))).unwrap();
     settle(cx, handle);
     assert_eq!(cx.update(|cx| workspace.read(cx).tabs.len()), 1, "no tab was opened");

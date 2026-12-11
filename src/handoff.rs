@@ -1393,7 +1393,8 @@ pub enum Route {
 /// - Claude Code: `--resume ID --fork-session`, in its own screen. A chat of it (the adapter) forks only if it says it can.
 /// - Codex: `codex fork ID`, in its own screen; a chat of it only if it says it can.
 /// - omp: over ACP (`session/fork`, which it states), in a chat. Its own screen has no flag for it (it has `--resume` and `--continue`).
-/// - pi, Cursor Agent, OpenCode: nothing that is known of their own screens; a chat of them forks if it says it can, and the row of a
+/// - pi: `pi --fork ID` on its own screen (its card), and in a chat over its own protocol, where its bridge answers `session/fork` with pi's `clone`.
+/// - Cursor Agent, OpenCode: nothing that is known of their own screens; a chat of them forks if it says it can, and the row of a
 ///   session that is over has no Fork for them.
 pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Option<Route> {
     // Only an id that the agent could have written is put in a command (see `Product::resume`).
@@ -1777,7 +1778,9 @@ mod tests {
         assert_eq!(fork_route(Product::Claude, None, id), Some(Route::ResumeFlag(vec!["--resume".into(), id.into(), "--fork-session".into()])));
         assert_eq!(fork_route(Product::Codex, None, id), Some(Route::Subcommand(vec!["fork".into(), id.into()])));
         assert_eq!(fork_route(Product::Omp, None, id), Some(Route::AcpFork));
-        for product in [Product::Pi, Product::Cursor, Product::OpenCode] {
+        // Mended to the new fact: pi forks on its own screen with `--fork <id>` (its card), so Cursor Agent and OpenCode are the two that have no way that is known.
+        assert_eq!(fork_route(Product::Pi, None, id), Some(Route::ResumeFlag(vec!["--fork".into(), id.into()])));
+        for product in [Product::Cursor, Product::OpenCode] {
             assert_eq!(fork_route(product, None, id), None, "{product:?} has no way that is known");
         }
         // An id that could not be one is no session to fork.
@@ -1792,7 +1795,8 @@ mod tests {
         assert_eq!(command(Product::Claude).as_deref(), Some("claude --resume 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44 --fork-session"));
         assert_eq!(command(Product::Codex).as_deref(), Some("codex fork 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44"));
         assert_eq!(command(Product::Omp).as_deref(), Some(r#""$CURSIO_BIN" acp --name "omp" --fork 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44 -- omp --mode rpc"#));
-        assert_eq!(command(Product::Pi), None);
+        // Mended to the new fact: pi's own screen forks with `--fork` (its card), and says nothing else.
+        assert_eq!(command(Product::Pi).as_deref(), Some("pi --fork 5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44"));
         assert!(Route::AcpFork.is_chat() && !Route::Subcommand(Vec::new()).is_chat());
         assert_eq!(forked_name("Fix the build"), "Fix the build (fork)");
         assert_eq!(forked_name("  "), "Fork");

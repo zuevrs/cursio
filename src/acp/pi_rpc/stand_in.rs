@@ -14,6 +14,9 @@ pub(super) fn model(provider: &str, id: &str, name: &str, reasoning: bool) -> Va
     json!({"provider": provider, "id": id, "name": name, "reasoning": reasoning, "contextWindow": 200000, "maxTokens": 8192})
 }
 
+/// The id of the session that the stand-in is in after a `clone`: pi makes one of its own.
+pub(super) const CLONED: &str = "c10e0000-1111-4222-8333-444444444444";
+
 /// What a `get_commands` of pi answers: an extension's command, a prompt template and a skill.
 pub(super) fn commands() -> Vec<Value> {
     vec![
@@ -171,6 +174,11 @@ impl StandIn {
                 }
                 Some(json!({"cancelled": false}))
             }
+            // `clone` makes a session of the one pi is in and goes to it: the id is the new session's, and the old file is left as it was.
+            "clone" => {
+                self.session = CLONED.to_string();
+                Some(json!({"cancelled": false}))
+            }
             "steer" => {
                 self.held.push(command["message"].as_str().unwrap_or_default().to_string());
                 None
@@ -231,6 +239,13 @@ impl Rig {
     pub(super) fn new(prompt: Option<&str>) -> Rig {
         let command: Vec<String> = ["pi", "--mode", "rpc"].iter().map(|word| word.to_string()).collect();
         let talk = Talk::new(Options { command: command.clone(), prompt: prompt.map(str::to_string), ..chatty() });
+        Rig { talk, bridge: PiRpcBridge::for_command(&command), pi: StandIn::new(), command, served: 0, wrote: Vec::new(), said: Vec::new() }
+    }
+
+    /// A Thread that is begun as a fork of the session `source` (`--fork`), over `pi --mode rpc`.
+    pub(super) fn forking(source: &str) -> Rig {
+        let command: Vec<String> = ["pi", "--mode", "rpc"].iter().map(|word| word.to_string()).collect();
+        let talk = Talk::new(Options { command: command.clone(), fork: Some(source.to_string()), ..chatty() });
         Rig { talk, bridge: PiRpcBridge::for_command(&command), pi: StandIn::new(), command, served: 0, wrote: Vec::new(), said: Vec::new() }
     }
 

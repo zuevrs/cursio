@@ -186,7 +186,9 @@ pub const SPEC: VendorSpec = VendorSpec {
         // (pi is where omp comes from).
         resume_words: &["pi", "--session"],
         format: Some(crate::sessions::SessionFormat::Omp),
-        fork: super::session_facts::ForkOnScreen::No,
+        // `pi --fork <path|id>` makes a session of the one that is named and goes on in it (`pi --help`), and a Thread of it forks over its own protocol: the bridge answers `session/fork` with
+        // pi's `clone` (`acp::pi_rpc`), so the row of a session that is over has a Fork on its screen and a Thread has one where it says it can.
+        fork: super::session_facts::ForkOnScreen::ResumeFlag(&["--fork", "{id}"]),
         native_source: Some(crate::library::NativeSource::Pi),
         wire: "pi",
         in_a_thread: super::session_facts::InAThread::Never,

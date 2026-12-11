@@ -25,7 +25,8 @@
 //! is queued and never refused), `/compact words` is `compact`, `/name`, `/export`, `/session` and `/autocompact` (the adapter's own commands, `own.rs`) are `set_session_name`,
 //! `export_html`, `get_session_stats` and `set_auto_compaction`, `_session/steering` (Send now) is `steer`, a Stop is `abort` once (after a `clear_queue` where pi holds a queue, and with
 //! `abort_retry` in a wait for a retry), `session/new` is `get_state`, `get_available_models`, `get_available_thinking_levels` and `get_commands` (and `new_session` where a session was open
-//! already), `session/load` is `switch_session` where the session is another and `get_messages` for what was said in it, `session/set_config_option` is `set_model` or `set_thinking_level`,
+//! already), `session/load` is `switch_session` where the session is another and `get_messages` for what was said in it, `session/fork` is `clone` of the session pi is in (after a `switch_session` where it is another),
+//! `session/set_config_option` is `set_model` or `set_thinking_level`,
 //! and the answer to a dialog is `extension_ui_response`.
 
 use super::omp_rpc::{self, ExtensionUiRequest};
@@ -43,6 +44,8 @@ mod stand_in;
 mod compaction_tests;
 #[cfg(test)]
 mod dialog_tests;
+#[cfg(test)]
+mod fork_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
@@ -110,6 +113,8 @@ enum Asked {
     Own { turn: Value, step: OwnStep },
     /// A command whose answer nobody waits for (`clear_queue`, `abort_compaction`, a reply to a dialog): its failure is no fault of the Thread's.
     Quiet,
+    /// `clone`: pi makes a session of the one it is in, the whole branch it is on, and goes to it (`session/fork`): the session open that waits goes on with its answer.
+    Fork,
 }
 
 /// Why `get_state` was asked.
@@ -136,6 +141,10 @@ struct Opening {
     messages: Vec<Value>,
     /// Why it cannot go on, in pi's words, where `get_state` failed.
     failed: Option<String>,
+    /// The request is `session/fork`: pi makes a session of one (`clone`) before it is read, and the session that is answered is the one it made.
+    forking: bool,
+    /// The `clone` of a fork was asked; a fork of a session that is not the one pi is in goes to that session first (`switch_session`).
+    cloned: bool,
 }
 
 /// The turn that the engine began and waits to have answered.
@@ -330,6 +339,12 @@ fn session_file_in(home: &Path, target: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// The file that a session named by the engine is in: by its id in pi's own folder of sessions, or the path that it is.
+fn file_of(target: &str) -> Option<PathBuf> {
+    let home = crate::sessions::Homes::here().map(|homes| homes.pi);
+    home.as_deref().and_then(|home| session_file_in(home, target)).or_else(|| session_file_in(Path::new(""), target).filter(|_| target.contains('/')))
 }
 
 /// What a tool of pi's is, for the Thread's row: pi's tools are `read`, `write`, `edit`, `bash`, `grep`, `find` and `ls`, and an extension's are its own.
@@ -625,7 +640,8 @@ impl PiRpcBridge {
                 json!({
                     "protocolVersion": PROTOCOL,
                     "agentInfo": {"name": "pi", "title": "Pi", "version": "rpc"},
-                    "agentCapabilities": {"loadSession": true, "promptCapabilities": {"image": true, "embeddedContext": true}},
+                    // A session can be made of another (`session/fork`: pi's `clone`), which is what a Thread's Fork and a side begin with.
+                    "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"fork": {}}, "promptCapabilities": {"image": true, "embeddedContext": true}},
                     "authMethods": [door()],
                     // The request that takes a message into the turn that runs (`vendors::pi_rpc::STEER_METHOD`): the engine asks it of an agent that says so here, and only of that one.
                     "_meta": {"steering": {"supported": true}},
@@ -640,6 +656,11 @@ impl PiRpcBridge {
                 let target = word(params, "sessionId").unwrap_or_default().to_string();
                 // A load tells what was said in the session; a resume only goes on from it.
                 self.open(id, Some(target), method == "session/load", to);
+            }
+            "session/fork" => {
+                self.keep_cwd(params);
+                let source = word(params, "sessionId").unwrap_or_default().to_string();
+                self.fork(id, source, to);
             }
             "session/prompt" => self.prompt(id, params, to),
             STEER_METHOD => self.steer(id, params, to),
@@ -688,11 +709,12 @@ impl PiRpcBridge {
             messages_in: !replay,
             messages: Vec::new(),
             failed: None,
+            forking: false,
+            cloned: false,
         });
         match go_to.filter(|target| !target.is_empty()) {
             Some(target) if target != self.session && Some(&target) != self.started_in.as_ref() => {
-                let home = crate::sessions::Homes::here().map(|homes| homes.pi);
-                match home.as_deref().and_then(|home| session_file_in(home, &target)).or_else(|| session_file_in(Path::new(""), &target).filter(|_| target.contains('/'))) {
+                match file_of(&target) {
                     Some(file) => {
                         self.session.clear();
                         self.ask(Asked::Switch, json!({"type": "switch_session", "sessionPath": file.to_string_lossy()}), to);
@@ -711,6 +733,51 @@ impl PiRpcBridge {
             }
             None => self.read_session(to),
         }
+    }
+
+    /// A session to make of another (`session/fork`): pi's `clone` makes one of the session that it is in and goes to it, so a session that is another is gone to first. What the engine is
+    /// answered is what a session that begins is (its id, and the options for the model and the level), because the session that was made is the one that the Thread goes on in; a Thread that
+    /// is a fork goes back to it for what was said in it (`session/load`), and a side does not. The session that was forked is left as it was: pi writes the new one in a file of its own.
+    fn fork(&mut self, id: Value, source: String, to: &mut Outs) {
+        if let Some(old) = self.opening.take() {
+            to.refuse(old.id, failed(INTERNAL_ERROR, "another session was asked for before this one was ready"));
+        }
+        self.opening = Some(Opening {
+            id,
+            state_in: false,
+            models_in: false,
+            levels_in: false,
+            wants_messages: false,
+            messages_in: true,
+            messages: Vec::new(),
+            failed: None,
+            forking: true,
+            cloned: false,
+        });
+        let here = source.is_empty() || source == self.session || Some(&source) == self.started_in.as_ref();
+        if here {
+            self.clone_now(to);
+            return;
+        }
+        match file_of(&source) {
+            Some(file) => {
+                self.session.clear();
+                self.ask(Asked::Switch, json!({"type": "switch_session", "sessionPath": file.to_string_lossy()}), to);
+            }
+            None => {
+                if let Some(opening) = self.opening.take() {
+                    to.refuse(opening.id, failed(-32602, NO_SUCH_SESSION));
+                }
+            }
+        }
+    }
+
+    /// pi is in the session that is forked: it is asked to make one of it.
+    fn clone_now(&mut self, to: &mut Outs) {
+        if let Some(opening) = self.opening.as_mut() {
+            opening.cloned = true;
+        }
+        self.ask(Asked::Fork, json!({"type": "clone"}), to);
     }
 
     /// What the engine needs to open a session: pi's state (the session's id, the model, the level), the models it can use and the levels the model takes, its commands, and for a load
@@ -1050,6 +1117,24 @@ impl PiRpcBridge {
                     }
                     return;
                 }
+                // A fork goes on from the session it went to: pi makes one of it.
+                if self.opening.as_ref().is_some_and(|opening| opening.forking && !opening.cloned) {
+                    self.clone_now(to);
+                    return;
+                }
+                self.read_session(to);
+            }
+            Asked::Fork => {
+                let cancelled = data.get("cancelled").and_then(Value::as_bool).unwrap_or(false);
+                if !ok || cancelled {
+                    if let Some(opening) = self.opening.take() {
+                        let words = if ok { "pi did not make a session of that one".to_string() } else { why };
+                        to.refuse(opening.id, failed(INTERNAL_ERROR, words));
+                    }
+                    return;
+                }
+                // pi is in the session that it made: its id is what `get_state` says now.
+                self.session.clear();
                 self.read_session(to);
             }
             Asked::Stats => {
