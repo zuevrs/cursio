@@ -209,7 +209,7 @@ pub fn ask_why(program: &OsStr, repo: &str) -> (Answer, Option<String>) {
     if head.len() as u64 > MOST_HEAD_BYTES {
         let _ = child.kill();
         let _ = child.wait();
-        return (Answer::Nothing, Some("GitHub sent more than a page head is".to_string()));
+        return (Answer::Nothing, Some(now::TOO_MUCH.to_string()));
     }
     match child.wait() {
         Ok(status) if status.success() => {}

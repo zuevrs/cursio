@@ -193,3 +193,76 @@ fn the_sentences_that_the_row_of_cursio_says_again_are_known_and_the_others_are_
         assert!(!now::is_in_the_rows(other), "no row says: {other}");
     }
 }
+
+/// Every sentence that a press can come to, each kind once, and each reason that a look can give.
+fn every_sentence() -> Vec<String> {
+    let mut sentences = vec![
+        said(&Answer::Newest("0.1.0-alpha.4".into()), None, INSTALLED),
+        said(&Answer::Newest(INSTALLED.into()), None, INSTALLED),
+        said(&Answer::NoRelease, None, INSTALLED),
+        said(&Answer::Nothing, None, INSTALLED),
+    ];
+    sentences.extend([now::OFF, now::NO_REPO, now::WORKING, now::CHECKING, now::NO_RELEASE].map(str::to_string));
+    sentences.extend(every_reason().iter().map(|why| said(&Answer::Nothing, Some(why), INSTALLED)));
+    sentences
+}
+
+/// Every reason that a look can give for reaching nothing: each exit code of curl and a program that a signal ended, each kind of head that is no answer, and a flood.
+fn every_reason() -> Vec<String> {
+    let mut reasons: Vec<String> = (0..=255).map(|code| curl_words(Some(code))).collect();
+    reasons.push(curl_words(None));
+    for head in ["", "HTTP/2 200 \r\n\r\n", "HTTP/2 302 \r\n\r\n", "HTTP/2 404 \r\n\r\n", "HTTP/2 503 \r\n\r\n", "not a head at all"] {
+        reasons.push(head_words(head));
+    }
+    reasons.push(now::TOO_MUCH.to_string());
+    reasons.sort();
+    reasons.dedup();
+    reasons
+}
+
+#[test]
+fn every_reason_that_a_look_gives_is_in_the_table_of_reasons_or_carries_a_number() {
+    for why in every_reason() {
+        assert!(
+            now::REASONS.contains(&why.as_str()) || why.starts_with("curl ended with code ") || why.starts_with("GitHub answered "),
+            "{why:?} is a reason that the table of reasons does not know, so a window in another language would say it in English"
+        );
+    }
+    for reason in now::REASONS {
+        assert!(every_reason().iter().any(|why| why == reason), "{reason:?} is in the table and no look gives it");
+    }
+}
+
+#[test]
+fn a_window_in_english_says_each_sentence_and_each_reason_as_it_was_made() {
+    for sentence in every_sentence() {
+        assert_eq!(now::shown(&sentence), sentence);
+    }
+    for why in every_reason() {
+        assert_eq!(now::reason_shown(&why), why);
+    }
+    // What the system said (`io_words`) is in the window's words already, and what is no sentence of this file is left as it is.
+    assert_eq!(now::reason_shown("curl was not found"), "curl was not found");
+    assert_eq!(now::shown("Could not reach GitHub (no network)"), "Could not reach GitHub (no network)");
+    assert_eq!(now::shown("something else"), "something else");
+}
+
+#[test]
+fn a_window_in_russian_says_each_sentence_of_a_press_and_each_reason_in_russian() {
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let in_russian = |text: &str| text.chars().any(|letter| ('\u{400}'..='\u{4ff}').contains(&letter));
+    for sentence in every_sentence() {
+        let shown = now::shown(&sentence);
+        assert!(in_russian(&shown), "{sentence:?} is shown as {shown:?}");
+    }
+    // The reason is told apart from the sentence that holds it: the words that follow the colon are Russian too, and the number of a code that has no words is kept.
+    for why in every_reason() {
+        let shown = now::reason_shown(&why);
+        assert!(in_russian(&shown), "{why:?} is shown as {shown:?}");
+        assert!(!shown.starts_with("curl ended") && !shown.starts_with("GitHub answered"), "{why:?} is shown as {shown:?}");
+    }
+    assert!(now::reason_shown(&curl_words(Some(99))).contains("99") && now::reason_shown(&head_words("HTTP/2 503 \r\n\r\n")).contains("503"));
+    let offline = now::shown(&said(&Answer::Nothing, Some(&curl_words(Some(6))), INSTALLED));
+    assert!(offline.contains(&now::reason_shown(&curl_words(Some(6)))), "the sentence holds the reason in the same words: {offline:?}");
+    assert!(!offline.contains("address"), "{offline:?}");
+}

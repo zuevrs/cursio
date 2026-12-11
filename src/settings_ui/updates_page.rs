@@ -129,14 +129,15 @@ pub(super) fn said_says(said: &Said) -> Says {
 }
 
 /// What the row of Cursio says under its name for a look that could not reach GitHub: the reason alone, with a capital, since the word `Offline` already says that GitHub was not reached; a
-/// sentence that has no reason is said whole.
-fn offline_reason(sentence: &str) -> String {
+/// sentence that has no reason is said whole. The sentence is English (`now::said`); the words are those of the window (`now::reason_shown`, `now::shown`).
+pub(super) fn offline_reason(sentence: &str) -> String {
     match sentence.split_once(": ").map(|(_, why)| why.trim()).filter(|why| !why.is_empty()) {
         Some(why) => {
+            let why = crate::update_check::now::reason_shown(why);
             let mut letters = why.chars();
             letters.next().map(|first| first.to_uppercase().chain(letters).collect::<String>()).unwrap_or_default()
         }
-        None => sentence.to_string(),
+        None => crate::update_check::now::shown(sentence),
     }
 }
 
@@ -384,7 +385,7 @@ impl SettingsView {
     /// The sentence that a press of `Check now` came to, for the line under `Last checked`: none where it only says what the row of Cursio says in its own word (`Up to date`, `Update available`,
     /// `Offline`), so that nothing stands twice on the page; what no row says (the look was not made, and why) stands here.
     fn updates_checked_told(&self) -> String {
-        self.about.checked.clone().filter(|sentence| !crate::update_check::now::is_in_the_rows(sentence)).unwrap_or_default()
+        self.about.checked.as_deref().filter(|sentence| !crate::update_check::now::is_in_the_rows(sentence)).map(crate::update_check::now::shown).unwrap_or_default()
     }
 
     /// The first row of the page: when the look was last made, `Check now`, and `Update all` where two agents are to be updated. The sentence that a press came to, where no row says it, stands under the name.

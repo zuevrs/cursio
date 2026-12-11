@@ -15,20 +15,20 @@ use crate::update_version;
 pub const MOST_OFTEN: u64 = 60;
 
 /// What the sentence says when `check_updates` is off: nothing was asked.
-pub const OFF: &str = "Updates are off";
+pub const OFF: &str = tr_const!("Updates are off");
 
 /// What it says in a build that is told no repository (every build a developer makes, a trial window, a test): the daily check asks nothing
 /// there either.
-pub const NO_REPO: &str = "This build does not look for updates";
+pub const NO_REPO: &str = tr_const!("This build does not look for updates");
 
 /// What it says while an agent of the window is at work: the daily check waits for it too.
-pub const WORKING: &str = "An agent is at work, so Cursio did not look; try again when it is done";
+pub const WORKING: &str = tr_const!("An agent is at work, so Cursio did not look; try again when it is done");
 
 /// What it says when the last look is still out (a second press within the minute, before the first has an answer).
-pub const CHECKING: &str = "Cursio is looking now";
+pub const CHECKING: &str = tr_const!("Cursio is looking now");
 
 /// What it says when the repository has no full release yet.
-pub const NO_RELEASE: &str = "No release is out yet";
+pub const NO_RELEASE: &str = tr_const!("No release is out yet");
 
 /// What a press comes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +86,7 @@ pub fn said(answer: &Answer, why: Option<&str>, installed: &str) -> String {
 }
 
 /// How the sentence of a look that got no answer begins; the Updates page reads it to say that the computer is offline and not that Cursio is up to date.
-pub const NOT_REACHED: &str = "Could not reach GitHub";
+pub const NOT_REACHED: &str = tr_const!("Could not reach GitHub");
 
 /// Whether a sentence of `said` is the one of a look that could not reach GitHub.
 pub fn is_offline(sentence: &str) -> bool {
@@ -99,22 +99,48 @@ pub fn is_in_the_rows(sentence: &str) -> bool {
     is_offline(sentence) || sentence.starts_with("Cursio is up to date") || sentence.ends_with(" is out")
 }
 
+// The reasons that a look which got no answer can give (`curl_words`, `head_words`, `TOO_MUCH`), each as the sentence has it: lower case and no full stop, for it goes after a colon. The English is also
+// the key of the table of another language (`reason_shown`), so a window that speaks one says them in its own words.
+const STOPPED: &str = tr_const!("curl was stopped");
+const BAD_ADDRESS: &str = tr_const!("the address is not one curl can use");
+const NO_ADDRESS: &str = tr_const!("the address of GitHub could not be found");
+const REFUSED: &str = tr_const!("the connection was refused");
+const LOST: &str = tr_const!("the connection was lost");
+const AN_ERROR: &str = tr_const!("it answered with an error");
+const NOT_WRITTEN: &str = tr_const!("the file could not be written");
+const TOO_LONG: &str = tr_const!("it took too long");
+const NOT_SECURE: &str = tr_const!("the secure connection failed");
+const TOO_MANY_TURNS: &str = tr_const!("it was sent round too many times");
+const TOO_BIG: &str = tr_const!("the file is bigger than Cursio takes");
+const NO_ANSWER: &str = tr_const!("GitHub did not answer");
+const MOVED: &str = tr_const!("GitHub sent it somewhere else");
+const NO_PAGE: &str = tr_const!("GitHub has no such page for it");
+/// What a look says when what came back is more than the head of a page can be.
+pub(super) const TOO_MUCH: &str = tr_const!("GitHub sent more than a page head is");
+/// How the two reasons that carry a number begin: a code of curl that has no words, and a status of GitHub that is none of the three above.
+const CURL_CODE: &str = "curl ended with code ";
+const GITHUB_CODE: &str = "GitHub answered ";
+
+/// Every reason that has words of its own, for `reason_shown` and for the test that holds the table of the other language to them.
+pub(super) const REASONS: [&str; 15] =
+    [STOPPED, BAD_ADDRESS, NO_ADDRESS, REFUSED, LOST, AN_ERROR, NOT_WRITTEN, TOO_LONG, NOT_SECURE, TOO_MANY_TURNS, TOO_BIG, NO_ANSWER, MOVED, NO_PAGE, TOO_MUCH];
+
 /// What curl's own exit code says, in words that go after a colon (the way `io_words::why` words a failure of the system): lower case, no
 /// number where there is a name for it, no full stop. `None` is a program that a signal ended.
 pub fn curl_words(code: Option<i32>) -> String {
     let words = match code {
-        None => "curl was stopped",
-        Some(3) => "the address is not one curl can use",
-        Some(5 | 6) => "the address of GitHub could not be found",
-        Some(7) => "the connection was refused",
-        Some(18 | 52 | 55 | 56) => "the connection was lost",
-        Some(22) => "it answered with an error",
-        Some(23) => "the file could not be written",
-        Some(28) => "it took too long",
-        Some(35 | 51 | 53 | 54 | 58 | 59 | 60 | 64 | 66 | 77 | 80 | 82 | 83 | 90 | 91) => "the secure connection failed",
-        Some(47) => "it was sent round too many times",
-        Some(63) => "the file is bigger than Cursio takes",
-        Some(code) => return format!("curl ended with code {code}"),
+        None => STOPPED,
+        Some(3) => BAD_ADDRESS,
+        Some(5 | 6) => NO_ADDRESS,
+        Some(7) => REFUSED,
+        Some(18 | 52 | 55 | 56) => LOST,
+        Some(22) => AN_ERROR,
+        Some(23) => NOT_WRITTEN,
+        Some(28) => TOO_LONG,
+        Some(35 | 51 | 53 | 54 | 58 | 59 | 60 | 64 | 66 | 77 | 80 | 82 | 83 | 90 | 91) => NOT_SECURE,
+        Some(47) => TOO_MANY_TURNS,
+        Some(63) => TOO_BIG,
+        Some(code) => return format!("{CURL_CODE}{code}"),
     };
     words.to_string()
 }
@@ -123,9 +149,44 @@ pub fn curl_words(code: Option<i32>) -> String {
 pub fn head_words(head: &str) -> String {
     let code: u16 = head.lines().next().and_then(|status| status.split_whitespace().nth(1)).and_then(|code| code.parse().ok()).unwrap_or(0);
     match code {
-        0 => "GitHub did not answer".to_string(),
-        300..=399 => "GitHub sent it somewhere else".to_string(),
-        404 => "GitHub has no such page for it".to_string(),
-        code => format!("GitHub answered {code}"),
+        0 => NO_ANSWER.to_string(),
+        300..=399 => MOVED.to_string(),
+        404 => NO_PAGE.to_string(),
+        code => format!("{GITHUB_CODE}{code}"),
     }
+}
+
+/// A reason of this file in the words of the window. What the system said (`io_words`) is in the window's words already, and so is any reason that is not one of these: it is given back as it is.
+pub fn reason_shown(why: &str) -> String {
+    if let Some(known) = REASONS.iter().find(|known| **known == why) {
+        return tr!(*known).to_string();
+    }
+    if let Some(code) = why.strip_prefix(CURL_CODE) {
+        return tr_f!("curl ended with code {code}", code = code);
+    }
+    if let Some(code) = why.strip_prefix(GITHUB_CODE) {
+        return tr_f!("GitHub answered {code}", code = code);
+    }
+    why.to_string()
+}
+
+/// A sentence of `said` (or one of the plain ones above) in the words of the window, for where it is shown: the note, and the Updates page under its rows. The sentence itself stays English, which is
+/// what `is_offline` and `is_in_the_rows` read and what the tests of this file say; a window in English gets it back unchanged. A sentence that is none of these is given back as it is.
+pub fn shown(sentence: &str) -> String {
+    if let Some(known) = [OFF, NO_REPO, WORKING, CHECKING, NO_RELEASE].into_iter().find(|known| *known == sentence) {
+        return tr!(known).to_string();
+    }
+    if let Some(rest) = sentence.strip_prefix(NOT_REACHED) {
+        return match rest.strip_prefix(": ") {
+            Some(why) => format!("{}: {}", tr!(NOT_REACHED), reason_shown(why)),
+            None => format!("{}{rest}", tr!(NOT_REACHED)),
+        };
+    }
+    if let Some(version) = sentence.strip_suffix(" is out") {
+        return tr_f!("{version} is out", version = version);
+    }
+    if let Some(installed) = sentence.strip_prefix("Cursio is up to date (").and_then(|rest| rest.strip_suffix(')')) {
+        return tr_f!("Cursio is up to date ({installed})", installed = installed);
+    }
+    sentence.to_string()
 }

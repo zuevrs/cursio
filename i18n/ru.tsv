@@ -7655,6 +7655,28 @@ cannot {verb} {what}: {why}	{what}: операция «{verb}» не удала�
 {program} did not start: {why}	{program} не запустился: {why}
 it is not read as JSON	это не читается как JSON
 line {line}, column {column}	строка {line}, столбец {column}
+# src/update_check/now.rs
+This build does not look for updates	Эта сборка не проверяет обновления
+An agent is at work, so Cursio did not look; try again when it is done	Агент работает, поэтому Cursio не стал проверять; повторите, когда он закончит
+Cursio is looking now	Cursio проверяет обновления сейчас
+No release is out yet	Релизов пока нет
+Could not reach GitHub	Не удалось связаться с GitHub
+{version} is out	Вышла версия {version}
+Cursio is up to date ({installed})	Установлена последняя версия Cursio ({installed})
+curl was stopped	curl был остановлен
+the address is not one curl can use	curl не может использовать этот адрес
+the address of GitHub could not be found	адрес GitHub не найден
+it answered with an error	сервер ответил ошибкой
+the file could not be written	файл не удалось записать
+the secure connection failed	не удалось установить защищённое соединение
+it was sent round too many times	запрос слишком много раз перенаправляли
+the file is bigger than Cursio takes	файл больше, чем принимает Cursio
+GitHub did not answer	GitHub не ответил
+GitHub sent it somewhere else	GitHub отправил запрос по другому адресу
+GitHub has no such page for it	у GitHub нет такой страницы
+GitHub sent more than a page head is	GitHub прислал больше, чем бывает в заголовке страницы
+curl ended with code {code}	curl завершился с кодом {code}
+GitHub answered {code}	GitHub ответил кодом {code}
 # src/notify.rs
 Deny	Запретить
 Continue all	Продолжить все

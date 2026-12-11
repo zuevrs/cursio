@@ -62,9 +62,10 @@ impl Workspace {
     }
 
     /// The sentence goes out twice: as a note (the banner and the line in the window, `Tell`) and to the About page (`UpdateChecked`), whose row
-    /// shows it. A press that ends in a sentence is never silent.
+    /// shows it. A press that ends in a sentence is never silent. The sentence is English where it is made and read (`now::shown` puts it in the words of the window): the
+    /// note is told in them, and the page asks for them where it draws it.
     fn update_say(&mut self, sentence: String, cx: &mut Context<Self>) {
-        cx.emit(WorkspaceEvent::Tell(sentence.clone()));
+        cx.emit(WorkspaceEvent::Tell(words::shown(&sentence)));
         cx.emit(WorkspaceEvent::UpdateChecked(sentence));
         cx.notify();
     }
