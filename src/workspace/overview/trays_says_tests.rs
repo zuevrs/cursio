@@ -87,6 +87,14 @@ fn a_thread_is_titled_by_what_it_was_asked_last_and_cut_to_one_line() {
 }
 
 #[test]
+fn a_thread_that_another_agent_asked_is_titled_by_its_words_and_not_by_the_mark_in_front_of_them() {
+    let sent = |text: &str| crate::chat::Item::User { text: text.to_string(), queued: false, files: Vec::new() };
+    assert_eq!(asked_last(&[sent("[cursio: from pane 3 (lead)] run the\n   tests, please")]).as_deref(), Some("run the tests, please"), "the words of the prompt, on one line");
+    // Words that only look like the mark are the person's own.
+    assert_eq!(asked_last(&[sent("[cursio: from nowhere] hi")]).as_deref(), Some("[cursio: from nowhere] hi"));
+}
+
+#[test]
 fn a_card_is_titled_by_what_its_agent_was_asked_unless_a_person_named_the_tab_or_the_hook_told_nothing() {
     let strip = || "claude".to_string();
     assert_eq!(card_title_words(false, Some("Review pull request #482"), strip()), "Review pull request #482");

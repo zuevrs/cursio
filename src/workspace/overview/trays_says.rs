@@ -88,10 +88,11 @@ pub(super) fn ask_words(details: &[Detail]) -> Vec<String> {
         .collect()
 }
 
-/// What a Thread was asked last, on one line: the last thing that a person said to it.
+/// What a Thread was asked last, on one line: the last thing that a person said to it. A prompt that another agent sent has its mark in front of its words (`control::tagged`), which the row of the
+/// Thread leaves off and which is no part of what it asked, so the title leaves it off too.
 pub(super) fn asked_last(items: &[Item]) -> Option<String> {
     items.iter().rev().find_map(|item| match item {
-        Item::User { text, .. } if !text.trim().is_empty() => Some(widgets::tip_words(text, 80)),
+        Item::User { text, .. } if !text.trim().is_empty() => Some(widgets::tip_words(crate::control::untagged(text).map_or(text.as_str(), |sender| sender.words), 80)),
         _ => None,
     })
 }
