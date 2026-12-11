@@ -104,7 +104,11 @@ fn the_line_comes_and_goes_under_a_reader(cx: &mut TestAppContext, up_by: f32, i
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(12));
     effort_card_frames::bring_to_front(cx, handle);
-    // The window is 560 points high: the line has its room taken from the rows. The reader goes up before the line comes.
+    // The window is 560 points high: the line has its room taken from the rows. The reader goes up before the line comes. Mended to the new fact (the room under the last row gives up the move of the
+    // foot of the list over `Tempo::LEAVE`, and the window here is drawn smaller than it was made): a reader who goes up before that is over is taken to the end by the rows that shrink and
+    // grow back under him, so he goes up after it, and still before the line.
+    drawn(cx, handle, &view);
+    pass(150);
     drawn(cx, handle, &view);
     wheel(cx, handle, &view, up_by);
     assert_eq!(at_the_end(cx, &view), (false, true), "the reader is {up_by} points from the end");

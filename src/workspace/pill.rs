@@ -359,7 +359,7 @@ fn note(
             .capsule(controls::ICON_BUTTON)
             .px(px(controls::CAPSULE_ROOM));
         let button = if going.is_some() { go_chip.on_click(go).into_any_element() } else { probe::named(go_chip.on_click(go), || "tab-pill-go".to_string()).into_any_element() };
-        let face = Face { level: Level::Info, who: None, title: words, more: None, full: None, open: false, button: Some(button), toggle: None, away: None };
+        let face = Face { level: Level::Info, who: None, title: words, more: None, full: None, open: false, button: Some(button), toggle: None, away: None, picture: going.is_some() };
         let name = if going.is_some() { "tab-pill-going" } else { "tab-pill" };
         card(&theme, name, name, pill.id, width, face)
     };

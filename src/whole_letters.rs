@@ -2,15 +2,18 @@
 //! editing library, so a family of emoji took five presses and two of them did nothing that could be seen (the joiner between two members is drawn as nothing), a flag left half of itself
 //! drawn as a letter in a box, and a skin tone came off alone. Every Mac text field goes by whole letters. The key is let go on to the field's own handler in every case but one, so what the
 //! field does with it (the undo's steps, the scroll, a selection that is taken) stays what it was: the letter is selected first where it is made of several chars, and Backspace and Delete
-//! take what is selected as they always do. Left and Right put the caret where the letter ends, and the field does not move it again. Where the letter is one char (every letter of
-//! nearly every text, Russian included), where something is selected, or where an input method is making up a word, nothing here acts and the field's own key does all of it.
+//! take what is selected as they always do. Left and Right put the caret where the letter ends, and the field does not move it again. Shift with Left or Right moves the end of a selection by
+//! the field's own step, which stops inside a letter, so the key is sent again in the same turn of the window until the end stands between two letters. Where the letter is one char (every letter of
+//! nearly every text, Russian included), where something is selected, or where an input method is making up a word, nothing here acts and the field's own key does all of it. (A selection that
+//! the mouse drags still goes by one `char`: the library takes the offset of a drag from a place on the screen, where no key of ours stands in the way.)
 //!
 //! A double click goes by whole words in the same way. The editing library counts the letters of the Latin and the Cyrillic alphabets as the letters of a word and nothing else, so a double
 //! click on a Greek, Hebrew, Arabic or Armenian word took one letter of it. The field's own click runs first and takes what it knows; the same press then widens that to the whole word
 //! (`word_around`) where the letters on both sides are the letters of a script that puts spaces between its words, and leaves it alone everywhere else.
 
+use gpui_kit::base::actions::{SelectLeft, SelectRight};
 use gpui_kit::component::input::{Backspace, Delete, InputState, MoveLeft, MoveRight, TextareaState};
-use gpui_kit::{App, Entity, EntityInputHandler as _, InteractiveElement, MouseButton, MouseDownEvent, Window};
+use gpui_kit::{Action, App, Entity, EntityInputHandler as _, InteractiveElement, MouseButton, MouseDownEvent, Window};
 use std::ops::Range;
 use unicode_segmentation::GraphemeCursor;
 
@@ -71,12 +74,33 @@ macro_rules! whole_letters_for {
                     state.update(cx, |field, cx| field.set_selected_range(word, cx));
                 }
             }
-            let (back, forward, left, right, double) = (state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
+            /// The key that moves an end of the selection (Shift with Left or Right): the field's own key runs after this one and goes by one `char`, so it may stop inside a letter. Once it has run, and the end
+            /// that it moved stands inside a letter, the same key is sent again in this turn of the window, until the end stands between two letters. A key that moved nothing is not sent again, so a field
+            /// that holds the end where it is (a folded place, a word being made up) is never asked for ever.
+            fn extend(state: &Entity<$state>, key: Box<dyn Action>, window: &mut Window, cx: &mut App) {
+                if state.update(cx, |field, cx| field.marked_text_range(window, cx)).is_some() {
+                    return;
+                }
+                let before = state.read(cx).cursor();
+                let state = state.clone();
+                window.defer(cx, move |window, cx| {
+                    let (text, end) = {
+                        let field = state.read(cx);
+                        (field.value(), field.cursor())
+                    };
+                    if end != before && inside_a_letter(&text, end) {
+                        window.dispatch_action(key, cx);
+                    }
+                });
+            }
+            let (back, forward, left, right, select_left, select_right, double) = (state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
             element
                 .capture_action(move |_: &Backspace, window, cx| take(&back, true, window, cx))
                 .capture_action(move |_: &Delete, window, cx| take(&forward, false, window, cx))
                 .capture_action(move |_: &MoveLeft, window, cx| step(&left, true, window, cx))
                 .capture_action(move |_: &MoveRight, window, cx| step(&right, false, window, cx))
+                .capture_action(move |key: &SelectLeft, window, cx| extend(&select_left, key.boxed_clone(), window, cx))
+                .capture_action(move |key: &SelectRight, window, cx| extend(&select_right, key.boxed_clone(), window, cx))
                 // The bubbling phase runs the field's own handler, which is deeper in the element tree, first.
                 .on_mouse_down(MouseButton::Left, move |event, _, cx| widen(&double, event, cx))
         }
@@ -119,6 +143,18 @@ fn edge_after(text: &str, at: usize) -> usize {
         .ok()
         .flatten()
         .unwrap_or_else(|| at + text[at..].chars().next().map_or(0, char::len_utf8))
+}
+
+/// Whether byte `at` of `text` stands between the chars of one letter (a family, a flag, an emoji and its skin tone, a letter and its accent), where a caret or an end of a selection is never drawn.
+/// The start and the end of the text are between letters, and a place that is no char boundary is inside one.
+fn inside_a_letter(text: &str, at: usize) -> bool {
+    if at == 0 || at >= text.len() {
+        return false;
+    }
+    if !text.is_char_boundary(at) {
+        return true;
+    }
+    GraphemeCursor::new(at, text.len(), true).is_boundary(text, 0).is_ok_and(|boundary| !boundary)
 }
 
 /// The letter next to the caret at byte `caret` of `text`, behind it (`back`) or in front of it, when it is made of more than one char: the bytes that it takes. A family of emoji, a flag, an emoji

@@ -42,6 +42,8 @@ pub(crate) fn says_code(text: &str) -> bool {
 /// review: it changed a file (what the agent's calls say they wrote, as the card at the end of the turn counts them), or it said code. A turn that did neither
 /// shows no action. `cwd` is the folder of the Thread, which a relative path is told under.
 pub(crate) fn has_something(items: &[Item], end: usize, cwd: &str) -> bool {
-    let to = end.saturating_add(1).min(items.len());
+    // A turn that a footer ends is read up to its footer and not past it: a turn begins after the footer before it (`cards::turn_start`), so a bound one past its own footer would have it begin
+    // after itself and count nothing wherever another turn follows. A turn that was told again has no footer, and its last row is the one that the bound has to take in.
+    let to = if matches!(items.get(end), Some(Item::Footer { .. })) { end } else { end.saturating_add(1) }.min(items.len());
     crate::chat_ui::cards::turn_touches_files(items, to, cwd) || crate::chat_ui::rows::turn_answer(items, to).is_some_and(|(_, said)| says_code(&said))
 }

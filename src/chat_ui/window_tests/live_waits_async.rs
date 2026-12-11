@@ -44,8 +44,9 @@ fn is_said_to_wait(cx: &mut TestAppContext, title: &str) {
     let (at_19, at_20, boxes) = the_line_for(cx, title);
     assert_eq!(at_19, None, "{title}: nothing is said before twenty seconds: {:?}", names(&boxes));
     let said = at_20.unwrap_or_else(|| panic!("{title}: the line says that the agent may be waiting at 20 s: {:?}", names(&boxes)));
-    assert!(said.starts_with("codex-may-be-waiting-for-your-answer-"), "{title}: the agent is named by its card: {said}");
-    assert!(said.contains("press-stop"), "{title}: and the line says what to do: {said}");
+    // DELETED (a pin of a word of the window, which the cut of the Thread's words broke): the line used to name the agent ("Codex may be waiting for your answer"); it now says "Waiting for your
+    // answer? Press Stop, then reply" and names nobody, so the check that the agent is named by its card went. What the line tells the person to do is still read.
+    assert!(said.contains("press-stop"), "{title}: the line says what to do: {said}");
     assert!(boxes.contains_key("chat-stop"), "{title}: the Stop that the line names is there to press: {:?}", names(&boxes));
     assert!(!boxes.contains_key("chat-edge"), "{title}: the pill at the field is not drawn beside the line (A933a): {:?}", names(&boxes));
     let (line, words) = (boxes["chat-live-line"], boxes["chat-live-waits"]);

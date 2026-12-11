@@ -464,7 +464,14 @@ impl Workspace {
                     if let Some(saved) = tab.agents.get(&pane).filter(|_| self.machine.is_none())
                         && let Some(attached) = self.panes.get(&made)
                     {
-                        attached.terminal.update(cx, |terminal, _| carry_on::restore_held(terminal, saved));
+                        attached.terminal.update(cx, |terminal, cx| {
+                            carry_on::restore_held(terminal, saved);
+                            // A Thread that nobody spoke in, whose program went while the window was away and left the shell in front, is the Thread that ended, and not a screen with
+                            // the program's last lines (`Terminal::ended_before_it_spoke`). One whose program is still in front tells its own conversation.
+                            if saved.chat && !saved.spoken && crate::procinfo::is_shell(&info.process) && let Some(command) = saved.command.as_deref() {
+                                terminal.ended_before_it_spoke(command, cwd.map(PathBuf::from), cx);
+                            }
+                        });
                         self.ask_restored_thread(made, saved, window, cx);
                     }
                     // A page that nobody answered is the page again as soon as its Thread is up (`start_tab`).

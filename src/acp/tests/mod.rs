@@ -1391,3 +1391,7 @@ mod hermes_signed_out;
 mod text_id;
 // A Stop that cancelled a request that waited for the person ends the turn as stopped for an agent that ends it well; one that cancelled nothing leaves its end as it was.
 mod stop_cancelled_ask;
+// The whole words of a call of the turn before, told again in the next turn, draw no second row; a word that says anything new of the call, and a call that begins, still do.
+mod echo_of_earlier_call_text;
+// A command that the person stopped says the same live and when the session is loaded: stopped, with the words that the agent ended it with.
+mod stopped_command_words;

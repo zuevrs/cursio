@@ -108,6 +108,8 @@ pub(super) struct Face {
     pub toggle: Option<Handler>,
     /// What the cross does, which the card has where the notice stays until it is put away.
     pub away: Option<Handler>,
+    /// The card is the picture of one that went (`go`): it takes no pointer and no press, so a card that stands under it, which has taken its place, is what a press reaches.
+    pub picture: bool,
 }
 
 /// How high the first line of an opened card is: the mark, the words that close the message and the cross stand in a box of this height, so that they sit at the middle of that line as they
@@ -182,7 +184,7 @@ fn split_open(text: &str) -> (&str, Option<&str>) {
 /// can be focused. The words are not selectable. Open, the message unfolds in the place of the title: its first line stays at the head, beside the mark and the words that close it, and the
 /// lines under it stand in a body as wide as the card; none is said twice.
 pub(super) fn card(theme: &Theme, name: &'static str, id: impl Into<ElementId>, key: u64, width: f32, face: Face) -> gpui_kit::Stateful<gpui_kit::Div> {
-    let Face { level, who, title, more, full, open, button, toggle, away } = face;
+    let Face { level, who, title, more, full, open, button, toggle, away, picture } = face;
     let theme = *theme;
     let whole = full.clone().filter(|_| open);
     let open = whole.is_some();
@@ -278,8 +280,8 @@ pub(super) fn card(theme: &Theme, name: &'static str, id: impl Into<ElementId>, 
         .text_size(px(super::pill::WORDS))
         .text_color(theme.text)
         .id(id)
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        // A card that went is drawn over the one that took its place for the time of its going: it must let a press through to that one.
+        .when(!picture, |card| card.occlude().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
         .child(head)
         .children(body)
 }

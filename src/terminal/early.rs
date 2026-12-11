@@ -39,6 +39,25 @@ impl Terminal {
         true
     }
 
+    /// A Thread whose program ended before it said a word, in a pane that the server kept while the window was away: the layout says the pane was a Thread that nobody spoke in, and the
+    /// shell is in front, so the program is gone, and with it the words that would have told the conversation. The pane would stand as its own screen with the program's last lines,
+    /// and the band that names the reason (a folder that is gone) would never be reached. It is made the Thread that ended, as one that ends in front of the window is (`thread_ended`),
+    /// with the folder it was asked to start in (`asked_in`) so that the band can say that the folder is gone. `command` is the line that began it. Nothing for a pane that has a
+    /// Thread already, has heard its program, or has ended its Thread.
+    pub fn ended_before_it_spoke(&mut self, command: &str, folder: Option<PathBuf>, cx: &mut Context<Self>) {
+        if self.chat.is_some() || self.heard_chat || self.ended.is_some() || self.tsp {
+            return;
+        }
+        let Some(line) = crate::agents::fresh_chat_command(command) else {
+            return;
+        };
+        self.chat_command = Some(line);
+        // The layout that the window writes next keeps the Thread by the line that began it.
+        self.initial_command.get_or_insert_with(|| command.to_string());
+        self.asked_in = folder;
+        self.thread_ended(None, cx);
+    }
+
     /// The session that the line this pane was started with goes back to: what the pane was told it resumes, or else what the line says
     /// (`--resume ID`).
     pub fn thread_goes_back_to(&self) -> Option<String> {

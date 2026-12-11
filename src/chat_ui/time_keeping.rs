@@ -18,10 +18,11 @@ impl ChatView {
     }
 
     /// Whether a wait that says how long it has gone on is going on: the link to the server is picked up again, or the agent has been on its way up (or a session has been read) for `WAIT_SEEN_AFTER`
-    /// (`wait_ladder`). A start that is younger keeps no beat: it is over before a second line could be said, and a Thread that opens keeps no clock for it.
+    /// (`wait_ladder`). A start that is younger keeps no beat: it is over before a second line could be said, and a Thread that opens keeps no clock for it. Nor does the first install of the agent's adapter,
+    /// which counts its own seconds (`Event::Preparing` comes each second and is a frame of the window) and has no second line: the beat would draw the same card again.
     fn counts_a_wait(&self, cx: &App) -> bool {
         let terminal = self.terminal.read(cx);
-        terminal.reconnecting || (terminal.chat().is_some_and(|log| log.is_starting()) && terminal.start_age() >= WAIT_SEEN_AFTER)
+        terminal.reconnecting || (terminal.chat().is_some_and(|log| log.is_starting() && log.preparing.is_none()) && terminal.start_age() >= WAIT_SEEN_AFTER)
     }
 
     /// Whether the agent is on its way up and its card names a long first start (dsh, Hermes Agent): the line over the rows tells the seconds that it has gone on (`live_line::start_is_counted`), and

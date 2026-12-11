@@ -3,6 +3,7 @@
 //! the boxes that the frames after it settle to (the room is worked out from the pass that lays the rows out), the message never goes down, it goes up only when the answer fills
 //! the box, and by no more than the answer grew.
 
+use super::jump_glide::Quiet;
 use super::*;
 use crate::chat::{Event, How};
 use std::collections::BTreeMap;
@@ -81,6 +82,9 @@ fn send_and_begin(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &E
 #[gpui_kit::test]
 fn a_sent_message_goes_to_the_top_and_nothing_older_is_in_sight(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, turns());
+    // Mended to the new fact (the boxes of a pane whose width changed go to their rows' heights in a move of 120 ms, and the words of an answer are shown at a pace): the window asks for less motion,
+    // where a row has the height that it says in the frame in which it says it, which is what these pins are about.
+    let _quiet = Quiet::on(cx);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(640.0)));
         window.bounds_changed(cx);
@@ -105,6 +109,7 @@ fn a_sent_message_goes_to_the_top_and_nothing_older_is_in_sight(cx: &mut TestApp
 fn the_message_goes_up_only_when_the_answer_fills_the_box_and_by_no_more_than_the_answer_grew_whatever_the_chunk(cx: &mut TestAppContext) {
     for chunk in [1usize, 2, 4, 9] {
         let (_guard, handle, terminal, view) = chat_window(cx, true, turns());
+        let _quiet = Quiet::on(cx);
         cx.update_window(handle, |_, window, cx| {
             window.resize(gpui_kit::size(px(860.0), px(640.0)));
             window.bounds_changed(cx);
@@ -153,6 +158,7 @@ fn the_message_goes_up_only_when_the_answer_fills_the_box_and_by_no_more_than_th
 #[gpui_kit::test]
 fn a_reader_who_moved_off_the_page_is_not_taken_back_to_it_or_to_the_end_while_the_answer_goes_on(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, turns());
+    let _quiet = Quiet::on(cx);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(640.0)));
         window.bounds_changed(cx);

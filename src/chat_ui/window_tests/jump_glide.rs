@@ -221,14 +221,17 @@ fn a_tick_of_the_strip_of_the_history_glides_to_its_message(cx: &mut TestAppCont
     measured(&opened, cx);
     let ours = messages(cx, &opened.view);
     let from = place(&opened, cx);
-    opened.press(cx, "history-tick-0");
+    // Mended to the new fact (the strip draws a window of the messages that follows the one that is read, `history_rail::window`): at the end of sixty messages the first has no tick, so the
+    // first message that has one is the one that is pressed.
+    let tick = (0..ours.len()).find(|n| crate::probe::centre(&format!("history-tick-{n}")).is_some()).expect("the strip draws a tick of some message");
+    opened.press(cx, &format!("history-tick-{tick}"));
     assert!(goes(&opened, cx), "the press begins a move");
     assert!((place(&opened, cx) - from).abs() < 0.5, "the press moves nothing in its own moment");
     let track = places(&opened, cx, &[17, 16, 17, 17, 33, 50, 50, 100, 200]);
     assert!(track[0] < from - 50.0, "17 ms later the list is on its way up: {} from {from}", track[0]);
     assert!(track.windows(2).all(|pair| pair[1] <= pair[0] + 0.001), "never turning back: {track:?}");
     assert!(!goes(&opened, cx), "the move is over");
-    assert_eq!(landed(cx, &opened.view), vec![ours[0]], "the first message stands at the landing");
+    assert_eq!(landed(cx, &opened.view), vec![ours[tick]], "the message of the tick stands at the landing");
 }
 
 /// A way of more than forty pages is put a page short of its end in the moment that the jump is made, and the last page is the glide: the reader sees an

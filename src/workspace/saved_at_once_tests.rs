@@ -5,8 +5,12 @@
 //! The windows are those of `thread_at_once_tests`; nothing is spawned, and what the program would say is not said.
 
 use super::carry_on::{self, WhatToDo};
-use super::thread_at_once_tests::{empty_window, folder, new_tab, with};
+use super::door_tests::quiet_workspace;
+use super::popover_kit::window;
+use super::thread_at_once_tests::{Scene, empty_window, folder, new_tab, with};
+use super::{PaneId, PaneInfo, Session, State};
 use crate::sessions::Product;
+use crate::testkit::wire::pane_info_for_test;
 use gpui_kit::TestAppContext;
 
 const PRODUCT: Product = Product::Omp;
@@ -62,4 +66,86 @@ fn a_line_that_is_no_thread_leaves_no_record_in_the_layout(cx: &mut TestAppConte
     let layout = with(cx, scene.1, &scene.2, move |ws, _, cx| ws.state(cx));
     let _ = std::fs::remove_dir_all(&root);
     assert!(!layout.tabs[0].agents.contains_key(&pane), "a program in a shell is no Thread: {:?}", layout.tabs[0].agents);
+}
+
+/// The Thread of the new tab's pane: its program goes without a word and the shell is back in front, as it is where the folder it was to start in is gone.
+fn ended_without_a_word(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) {
+    with(cx, scene.1, &scene.2, move |ws, _, cx| {
+        ws.panes[&pane].terminal.update(cx, |terminal, cx| {
+            terminal.process_is("cursio", cx);
+            terminal.process_is("zsh", cx);
+        });
+        assert!(ws.panes[&pane].terminal.read(cx).ended().is_some(), "the Thread says that it ended");
+    });
+}
+
+/// A window that restores `state` over the server `kept`, as a window does when it starts.
+fn comes_back(cx: &mut TestAppContext, state: State, kept: Session, pane: PaneId) -> Scene {
+    window(cx, move |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.config.builtin_agents = Some(false);
+        ws.session = kept;
+        ws.persist = true;
+        ws.restore(&state, window, cx);
+        ws.save_task = None;
+        ws.persist = false;
+        ws.session.unregister(pane);
+        ws
+    })
+}
+
+#[gpui_kit::test]
+fn a_thread_whose_program_went_without_a_word_stays_in_the_layout_as_the_thread_it_was(cx: &mut TestAppContext) {
+    let root = folder("saved-ended-unheard");
+    let scene = empty_window(cx);
+    let pane = new_tab(cx, &scene, &root, &line(None));
+    ended_without_a_word(cx, &scene, pane);
+    let (saved, layout) = with(cx, scene.1, &scene.2, move |ws, _, cx| (ws.saved_agent_for(pane, cx), ws.state(cx)));
+    let _ = std::fs::remove_dir_all(&root);
+    let saved = saved.expect("a Thread whose program went without a word is kept by the line that began it, and not let go with its program");
+    assert!(saved.chat && !saved.spoken && saved.session.is_none(), "a Thread nobody spoke in, with no session: {saved:?}");
+    assert!(saved.command.as_deref().is_some_and(|command| command.contains("acp --name")), "{saved:?}");
+    assert!(layout.tabs[0].agents.contains_key(&pane), "and the layout that the window writes says so: {:?}", layout.tabs[0].agents);
+}
+
+#[gpui_kit::test]
+fn a_thread_that_went_without_a_word_while_the_window_was_away_comes_back_as_that_thread_and_names_the_folder_that_is_gone(cx: &mut TestAppContext) {
+    let root = folder("saved-ended-attach");
+    let scene = empty_window(cx);
+    let pane = new_tab(cx, &scene, &root, &line(None));
+    ended_without_a_word(cx, &scene, pane);
+    let state = with(cx, scene.1, &scene.2, |ws, _, cx| ws.state(cx));
+    let server = state.server_id;
+    // The window is closed here: the one that comes back is a window of its own and takes the window lock of its own.
+    drop(scene);
+    // The folder is gone, and the server keeps the pane: its shell is in front, and the screen is the program's last lines.
+    let _ = std::fs::remove_dir_all(&root);
+    let running = vec![PaneInfo { pid: 101, cwd: Some(root.to_string_lossy().into_owned()), ..pane_info_for_test(pane) }];
+    let back = comes_back(cx, state, Session::from_panes_for_test(server, running), pane);
+    let (shown, ended, gone) = with(cx, back.1, &back.2, move |ws, _, cx| {
+        let terminal = ws.panes[&pane].terminal.read(cx);
+        (ws.panes[&pane].shows_chat(), terminal.ended(), crate::chat_states::asked_folder_gone(terminal.asked_in.as_deref(), terminal.program_spoke()))
+    });
+    assert!(ended.is_some(), "the pane is the Thread that ended, and not the screen of a program that is gone");
+    assert!(shown, "and the Thread is what the pane shows");
+    assert_eq!(gone.as_deref(), Some(root.as_path()), "its band can say which folder is gone");
+}
+
+#[gpui_kit::test]
+fn a_thread_whose_program_is_still_in_front_when_the_window_comes_back_tells_its_own_conversation(cx: &mut TestAppContext) {
+    let root = folder("saved-still-running");
+    let scene = empty_window(cx);
+    let pane = new_tab(cx, &scene, &root, &line(None));
+    let state = with(cx, scene.1, &scene.2, |ws, _, cx| ws.state(cx));
+    let server = state.server_id;
+    drop(scene);
+    // The program is in front: nothing of it has been heard in this window yet, and it is not ended for that.
+    let running = vec![PaneInfo { pid: 101, process: "cursio".into(), cwd: Some(root.to_string_lossy().into_owned()), ..pane_info_for_test(pane) }];
+    let back = comes_back(cx, state, Session::from_panes_for_test(server, running), pane);
+    let (has_thread, ended) = with(cx, back.1, &back.2, move |ws, _, cx| {
+        let terminal = ws.panes[&pane].terminal.read(cx);
+        (terminal.chat().is_some(), terminal.ended())
+    });
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(!has_thread && ended.is_none(), "a program that is running is waited for, and not told to be over: a Thread {has_thread}, ended {ended:?}");
 }

@@ -131,8 +131,20 @@ fn the_question_comes(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal
     .expect("the window is open")
 }
 
+/// How far each row of the Thread rose from `from` to `to`, in points (less than none for a row that went down): the message boxes, the answers and the footers that both frames drew.
+fn rises(from: &Boxes, to: &Boxes) -> Vec<f32> {
+    to.iter()
+        .filter(|(name, _)| name.starts_with("msg-box-") || name.starts_with("chat-said-") || name.starts_with("chat-footer-"))
+        .filter_map(|(name, now)| from.get(name).map(|was| was.1 - now.1))
+        .collect()
+}
+
+/// The card that asks is the one bar that takes its height from the box of the list, and the Thread no longer rests its end half-way up in a tall pane (`rest.rs` keeps one number
+/// under the last row), so the room under the last row, and the last row, cannot give all of it. Mended to the new fact: where a tall pane once moved no row, the rows rise TOGETHER
+/// by the part of the card's height that nothing could give, in the frame in which the card comes (`rest::under`, a room is never less than the last row is tall), they stand there in
+/// the frame after it, and once a moment has passed the end of the Thread stands clear of the card.
 #[gpui_kit::test]
-fn the_card_that_asks_over_the_field_of_a_tall_pane_moves_no_row_in_the_frame_in_which_it_comes_or_after_it(cx: &mut TestAppContext) {
+fn the_card_that_asks_over_the_field_of_a_tall_pane_lifts_the_rows_together_by_what_the_room_could_not_give(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(10));
     effort_card_frames::bring_to_front(cx, handle);
@@ -146,9 +158,15 @@ fn the_card_that_asks_over_the_field_of_a_tall_pane_moves_no_row_in_the_frame_in
     moment(cx, 600);
     let settled = frames(cx, handle, &view, 900.0);
     assert!(first.contains_key("chat-ask-7"), "the card is drawn in the first frame: {:?}", first.keys().filter(|name| name.starts_with("chat-ask")).collect::<Vec<_>>());
-    assert_eq!(moved(&before, &first), Vec::<String>::new(), "a row moved in the frame in which the card came, in a pane that has the room for it");
+    let rose = rises(&before, &first);
+    assert!(!rose.is_empty(), "rows of the Thread are drawn in both frames");
+    assert!(rose.iter().all(|by| (by - rose[0]).abs() <= 0.5), "the rows rise together in the frame in which the card came, none by itself: {rose:?}");
+    let card = first["chat-ask-7"].3;
+    assert!(rose[0] > 0.5 && rose[0] < card, "they rise by the part of the card's {card} points that the room under the end could not give, not by none and not by all of it: {}", rose[0]);
     assert_eq!(moved(&first, &second), Vec::<String>::new(), "a row moved in the frame after it");
-    assert_eq!(moved(&before, &settled), Vec::<String>::new(), "a row is not where it was once the card has come and a moment has passed");
+    assert!(rises(&first, &settled).iter().all(|by| *by >= -0.5), "no row goes down once the card has come");
+    let last = settled.iter().filter(|(name, _)| name.starts_with("msg-box-")).map(|(_, one)| *one).max_by(|a, b| a.1.total_cmp(&b.1)).expect("a message is in sight");
+    assert!(last.1 + last.3 <= settled["chat-ask-7"].1 + 0.5, "the end of the Thread stands clear of the card once a moment has passed: {last:?} over {:?}", settled["chat-ask-7"]);
 }
 
 #[gpui_kit::test]

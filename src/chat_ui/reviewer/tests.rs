@@ -63,6 +63,16 @@ fn a_turn_is_offered_a_review_when_it_changed_a_file_or_said_code_and_not_when_i
 }
 
 #[test]
+fn a_turn_that_changed_a_file_is_offered_a_review_whatever_turns_come_after_it() {
+    // The review was offered under the last turn only: a turn began after the footer before it, and the bound that was asked about was one past its own footer.
+    let changing = |file: &str| vec![user("go"), call(&format!("Edit {file}"), "edit", vec![Detail::File(file.into()), Detail::Added("b".into())]), Item::Said("Done.".into()), footer()];
+    let in_words = || vec![user("and then"), Item::Said("Words only.".into()), footer()];
+    let items: Vec<Item> = changing("a.rs").into_iter().chain(in_words()).chain(changing("b.rs")).chain(in_words()).collect();
+    let offered: Vec<bool> = [3, 6, 10, 13].into_iter().map(|footer_at| has_something(&items, footer_at, "/w")).collect();
+    assert_eq!(offered, [true, false, true, false], "each turn is offered what it did itself, at the footer that ends it");
+}
+
+#[test]
 fn a_fence_is_code_only_where_a_line_begins_one() {
     assert!(says_code("text\n```\nx\n```"));
     assert!(says_code("  ```rust\nlet a = 1;\n```"));

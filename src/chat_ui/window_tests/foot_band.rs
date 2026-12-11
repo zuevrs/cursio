@@ -113,11 +113,14 @@ fn go_through(cx: &mut TestAppContext, height: f32) -> Vec<(Vec<Event>, Reading)
     effort_card_frames::bring_to_front(cx, handle);
     let mut said = thread_at_work(8);
     let mut readings = Vec::new();
-    // Time goes by so that the line has come and what moves has settled, as it has for a person who looks a moment after.
+    // Time goes by so that the line has come and what moves has settled, as it has for a person who looks a moment after. Mended to the new fact: the words of an answer that is told are shown at a
+    // pace and the burst of a long one is all there a second and a half after it came, so the last moment is longer than that, and a window opened in the state is given the same time.
     let settle = |cx: &mut TestAppContext, height: f32| {
         moment(cx, 300);
         frames(cx, handle, &view, height);
         moment(cx, 800);
+        frames(cx, handle, &view, height);
+        moment(cx, 1500);
         frames(cx, handle, &view, height)
     };
     let mut boxes = settle(cx, height);
@@ -156,6 +159,8 @@ fn opened_in(cx: &mut TestAppContext, said: Vec<Event>, height: f32) -> Reading 
     moment(cx, 300);
     frames(cx, handle, &view, height);
     moment(cx, 800);
+    frames(cx, handle, &view, height);
+    moment(cx, 1500);
     let boxes = frames(cx, handle, &view, height);
     read(cx, &view, &boxes, "fresh", height)
 }
@@ -164,13 +169,12 @@ fn describe(readings: &[(Vec<Event>, Reading)]) -> String {
     readings.iter().map(|(_, r)| format!("{}: {:.0} high, gap {:.1}, end {:.1}, foot {:.1}, chips {}, line {}, follows {}", r.label, r.height, r.gap, r.end, r.foot, r.chips, r.line, r.follows)).collect::<Vec<_>>().join("\n")
 }
 
-/// The distance from the end of the Thread to the card, after every change that the foot of a Thread has, in a pane that is not tall and in one that is
-/// (the pane is the owner's: `rest.rs` lets a Thread that is at work rest its end half-way up from 700 points, so the room under the end is the rest's own there,
-/// and it keeps the end at the card in a pane under that). In a pane that is not tall nothing rests under the end: what stands between the end of the Thread and
-/// the card is the working line and the list's own room, whatever came before, which is the bound that the owner's words ask for. Mended to the new fact (fix206):
-/// the bound had the row's air of 8 points (`AIR`) and the distance was read to the top of the row of chips; the row is on the card's edge now, takes no air and is no
-/// place to read to, and the end of the Thread is as far from the card as it was from the row. In a tall pane the room is the rest's, so the proof is that it is the
-/// same room that a window opened in the same state has: no old place of the list is kept. The list follows its end in both, after every step.
+/// The distance from the end of the Thread to the card, after every change that the foot of a Thread has, in a pane that is not tall and in one that is. The end stands at the card in both
+/// (`rest.rs`: nothing rests it half-way up in a tall pane any more, as it once did from 700 points), so what stands between the end of the Thread and the card is the working line and the
+/// list's own room, whatever came before, which is the bound that the owner's words ask for. Mended to the new fact (fix206): the bound had the row's air of 8 points (`AIR`) and the
+/// distance was read to the top of the row of chips; the row is on the card's edge now, takes no air and is no place to read to, and the end of the Thread is as far from the card as it
+/// was from the row. The proof for both panes is also that a window opened in the same state has the same room: no old place of the list is kept. The list follows its end in both, after
+/// every step.
 fn the_end_of_the_thread_is_no_further_from_the_card_in_a_pane(cx: &mut TestAppContext, height: f32) {
     let readings = go_through(cx, height);
     println!("a pane {height} points tall:\n{}", describe(&readings));

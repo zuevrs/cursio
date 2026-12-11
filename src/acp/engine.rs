@@ -1979,7 +1979,7 @@ impl Engine {
                 title: title.clone(),
                 ok: *ok,
                 details: details.clone(),
-                stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details) || self.turned_down.contains(id))),
+                stopped: stopped || (!*ok && (self.cancelling.is_some() || dialect::is_aborted_details(details) || self.turned_down.contains(id) || self.transcript.was_stopped(id))),
             },
             // The plan that the person has seen is kept while the agent works, and a smaller one is told at the end of the turn (`plan_hold`).
             Draw::Plan(steps) => match self.plan_hold.told(steps, matches!(self.phase, Phase::Turn(_))) {

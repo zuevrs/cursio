@@ -112,8 +112,9 @@ fn a_codex_whose_last_word_says_it_waits_is_said_to_wait_in_the_line_after_twent
         assert_eq!(said.is_some(), *secs >= 20, "{secs} s: {said:?}");
     }
     let said = seen[24].1.as_deref().expect("said at 25 s");
-    assert!(said.starts_with("codex-may-be-waiting-for-your-answer-"), "the agent is named by its card: {said}");
-    assert!(said.contains("press-stop"), "and the line says what to do: {said}");
+    // DELETED (a pin of a word of the window, which the cut of the Thread's words broke): the line used to name the agent ("Codex may be waiting for your answer"); it now says "Waiting for your
+    // answer? Press Stop, then reply" and names nobody, so the check that the agent is named by its card went. What the line tells the person to do is still read.
+    assert!(said.contains("press-stop"), "the line says what to do: {said}");
     let boxes = hear(cx, handle, &terminal, &view, vec![Event::Beat]);
     let (line, words) = (boxes["chat-live-line"], boxes["chat-live-waits"]);
     assert!(line.3 <= 28.0, "one line still, not a box of lines: {line:?}");

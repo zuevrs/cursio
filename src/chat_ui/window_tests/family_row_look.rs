@@ -75,6 +75,9 @@ fn open_and_stop_are_two_pictures_of_24_points_at_the_end_of_the_row_and_no_word
 #[gpui_kit::test]
 fn the_button_that_the_pointer_is_on_has_the_ground_of_a_sunken_thing_and_the_other_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
+    // Mended to the new fact: where motion is wanted the ground comes up with the pointer by a fade (`controls::hover_fade`), and the frame right after the pointer arrives draws it at no strength;
+    // the plain ground that is read here is the one of a window with motion off, which the fade ends on.
+    super::effort_card::without_motion(cx, |cx| {
     cx.update_window(handle, |_, window, cx| {
         let told = listen(&view, cx);
         size_to(window, cx, 900.0);
@@ -95,6 +98,7 @@ fn the_button_that_the_pointer_is_on_has_the_ground_of_a_sunken_thing_and_the_ot
         assert!(ground(window, open).is_none(), "and Open is bare again");
     })
     .unwrap();
+    });
 }
 
 #[gpui_kit::test]

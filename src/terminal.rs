@@ -1042,8 +1042,10 @@ impl Terminal {
         };
         match self.chat_hearing.hear(&event) {
             chat::Next::Skip => return,
-            // It was here before this window: it is asked to say all of it again.
+            // It was here before this window: it is asked to say all of it again. It has spoken all the same, and if it ends before it answers the pane is no start that
+            // did not happen (`thread_not_started`).
             chat::Next::Ask => {
+                self.heard_chat = true;
                 self.write(chat::input_command(&chat::Input::Resend).into_bytes());
                 return;
             }

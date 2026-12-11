@@ -1190,7 +1190,7 @@ impl Engine {
             }
             Draw::Ended { id, ok, details, printed, .. } => {
                 // A call that the person turned down already has its red line (the option they chose): it is not said to have failed as well.
-                if !ok && self.cancelling.is_none() && !dialect::is_aborted_details(&details) && !self.turned_down.contains(&id) {
+                if !ok && self.cancelling.is_none() && !dialect::is_aborted_details(&details) && !self.turned_down.contains(&id) && !self.transcript.was_stopped(&id) {
                     let shown = format!("  {}", self.look.red("\u{2717} failed"));
                     self.line(out, Block::Tool, &shown);
                 }

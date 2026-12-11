@@ -759,8 +759,16 @@ impl Workspace {
         if let Some(chat) = terminal.chat() {
             if chat.over && !chat.ready {
                 // A Thread that a restart could not bring back stands as its card, and its record is kept, so that the next layout still says what was here until the
-                // person answers the card (`WhatToDo::MissingSession`, `MissingCommand`); any other Thread that did not open is not saved.
-                return self.pending_carry_on.get(&id).cloned();
+                // person answers the card (`WhatToDo::MissingSession`, `MissingCommand`).
+                if let Some(kept) = self.pending_carry_on.get(&id) {
+                    return Some(kept.clone());
+                }
+                // A Thread whose program went without a word (its folder is gone, its start did not happen) is kept as the Thread it was, by the line that began it: the pane is
+                // all that is left of it, and a window that comes back to the pane finds a shell with the program's last lines, where the Thread and its band that names the
+                // reason stood (`Terminal::ended_before_it_spoke`). Any other Thread that did not open is not saved.
+                if terminal.program_spoke() || terminal.initial_command().is_none() {
+                    return None;
+                }
             }
             let who = tabs::non_empty(Some(chat.who.as_str()))
                 .or_else(|| terminal.agent_name())

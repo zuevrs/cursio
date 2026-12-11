@@ -1875,7 +1875,7 @@ fn clean_shell_for_pair(text: &str) -> &str {
         }
         _ => text,
     };
-    let rest = rest.trim_matches('`').trim();
+    let rest = crate::activity::without_wrapping_ticks(rest).trim();
     if rest.is_empty() { text } else { rest }
 }
 

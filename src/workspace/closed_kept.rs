@@ -71,7 +71,10 @@ impl Workspace {
             return None;
         }
         let names: BTreeMap<u32, String> = self.pane_names_saved().into_iter().filter(|(id, _)| panes.iter().any(|info| info.id == *id)).collect();
-        Some(KeptTab { tab: self.tab_saved(tab, cx), until: tabs::unix_now() + u64::from(secs), panes, names, server: self.session.server_id() })
+        // The words that stand in the field of a Thread with no session are kept under the number of its pane, which the close lets go of: they go with the record.
+        let words: BTreeMap<u32, crate::scrollsave::ChatDraft> =
+            panes.iter().filter_map(|info| Some((info.id, self.panes.get(&info.id)?.chat.as_ref()?.read(cx).draft_to_carry(cx)?))).collect();
+        Some(KeptTab { tab: self.tab_saved(tab, cx), until: tabs::unix_now() + u64::from(secs), panes, names, server: self.session.server_id(), words })
     }
 
     /// The numbers of the panes that the closed tabs of the list keep alive, in the order of the list.
@@ -158,6 +161,10 @@ impl Workspace {
             let held = kept.panes.iter().find(|held| held.id == pane)?;
             // The server lets go of the keeping before the window attaches: the request goes first on the same line, so its time cannot run out between the two.
             self.session.keep(pane, 0);
+            // The words that stood in the field of a Thread with no session are put back under the number of the pane before the Thread comes up to look for them.
+            if let Some(draft) = kept.words.get(&pane) {
+                crate::chat_ui::ChatView::put_words_back(self.machine.as_deref().unwrap_or(""), pane, draft);
+            }
             let made = self.attach_pane(held, window, cx);
             // The screen of an agent holds what its Thread had picked, and a Thread that was asked for its picks is asked again (`carry_on::restore_held`), as for a window that is opened again.
             if let Some(saved) = tab.agents.get(&pane).filter(|_| self.machine.is_none())

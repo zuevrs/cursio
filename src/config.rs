@@ -8886,6 +8886,10 @@ pub struct KeptTab {
     /// Which server holds the panes (`Session::server_id`): the numbers of the panes mean nothing to another one, so a record that stands where the server is another is no record of programs.
     #[serde(default)]
     pub server: u64,
+    /// The words that were typed into the Thread of a pane and not sent, by the number of the pane, for a Thread that had no session to keep them under (the draft of one that has is found by
+    /// its session): the pane's number is let go of when it is closed, and the pane that comes back keeps it, so reopening puts the words back under it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub words: std::collections::BTreeMap<u32, crate::scrollsave::ChatDraft>,
 }
 
 /// One file of the Changes list that a person marked as viewed (`workspace::card::viewed` keeps and reads them): the folder of the

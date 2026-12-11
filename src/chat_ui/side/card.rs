@@ -338,7 +338,8 @@ impl SideCard {
     /// goes as soon as the side is open, and `send_held` sends it then, once (a second Return while it waits does not queue another). A side that
     /// failed is asked nothing.
     pub(super) fn ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let text = self.field.read(cx).value().trim().to_string();
+        // The question goes as it was written, with the indent of its first line of words kept (`with_indent`).
+        let text = crate::chat_ui::view_draft::with_indent(self.field.read(cx).value().as_ref());
         if text.is_empty() {
             return;
         }
@@ -403,7 +404,7 @@ impl SideCard {
     /// waiting in the field when the side failed, goes to it when it is up.
     fn again(&mut self, cx: &mut Context<Self>) {
         let asked = self.terminal.read(cx).chat().and_then(|log| says::last_question(&log.items).map(str::to_string));
-        let question = asked.unwrap_or_else(|| self.field.read(cx).value().trim().to_string());
+        let question = asked.unwrap_or_else(|| crate::chat_ui::view_draft::with_indent(self.field.read(cx).value().as_ref()));
         cx.emit(Again(question));
     }
 

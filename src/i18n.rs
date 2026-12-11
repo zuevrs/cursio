@@ -394,9 +394,11 @@ fn counted_in(table: Option<&Table>, lang: Lang, n: u64, written: [&'static str;
     // A row of the table is found by the English one-form; the forms the code wrote are English and are read by the English rule.
     let said = table.and_then(|table| table.counted.get(written[0])).map(|forms| forms[form(lang, n)]);
     let template = said.unwrap_or(written[form(Lang::En, n)]);
+    // The names the caller gave come first and the plain count last, for `render` takes the first name that matches: a caller that says the number its own way
+    // (`n = thousands(count)`: `1,234 lines`) is heard, and the count only picks the form.
     let count: &dyn Display = &n;
-    let mut all: Vec<(&str, &dyn Display)> = vec![("n", count)];
-    all.extend_from_slice(names);
+    let mut all: Vec<(&str, &dyn Display)> = names.to_vec();
+    all.push(("n", count));
     render(template, &[], &all).unwrap_or_else(|| template.to_string())
 }
 
@@ -561,6 +563,20 @@ mod tests {
     fn a_counted_noun_may_have_holes_of_its_own() {
         let name: &dyn Display = &"Codex";
         assert_eq!(counted_in(None, Lang::En, 2, ["{n} of {name}", "{n} of {name}", "{n} of {name}"], &[("name", name)]), "2 of Codex");
+    }
+
+    #[test]
+    fn a_number_that_the_caller_names_is_said_in_place_of_the_count_and_the_count_only_picks_the_form() {
+        let thousands: &dyn Display = &"1,234";
+        let written = ["{n} line", "{n} lines", "{n} lines"];
+        assert_eq!(counted_in(None, Lang::En, 1234, written, &[("n", thousands)]), "1,234 lines");
+        // The count still decides the form, whatever the named number says.
+        let word: &dyn Display = &"one";
+        assert_eq!(counted_in(None, Lang::En, 1, written, &[("n", word)]), "one line");
+        assert_eq!(counted_in(None, Lang::En, 2, written, &[("n", word)]), "one lines");
+        // The macro passes the name on in the same way, and a count that is not named is said as it is.
+        assert_eq!(tr_n!(1234, "{n} line", "{n} lines", n = "1,234"), "1,234 lines");
+        assert_eq!(tr_n!(1234, "{n} line", "{n} lines"), "1234 lines");
     }
 
     #[test]

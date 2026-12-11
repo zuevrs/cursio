@@ -153,6 +153,8 @@ pub struct Tool {
     pub(super) input: Option<Value>,
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
     output: Option<Value>,
+    /// What the agent said of the call, word for word, kept as hashes: the words are not kept past the turn, and this is what they are known again by (`Said::covers`).
+    said: Said,
     pub(super) locations: Option<Value>,
     /// How many places the call named past `MOST_PLACES`: they are left out of `locations`, and the call is not one that names one file.
     pub(super) places_left_out: usize,
@@ -170,6 +172,11 @@ pub struct Tool {
     /// Whether its diff was already shown, to ask for a permission.
     diff_shown: bool,
     ended: bool,
+    /// Whether the person's Stop ended this call (`Transcript::cancel_all_but`) and not the agent's own word. What a command that was stopped says as it goes (what it printed, how it ended)
+    /// comes after the Stop, and is told once, with the row left stopped (`stop_word_told`): the row has those words, as a session that is loaded has them.
+    stopped: bool,
+    /// Whether the words of a stopped command's `failed` telling were told.
+    stop_word_told: bool,
     /// The place of this call's end among the calls of the transcript that ended in their own telling, the first being 1 (0 while it has not ended, and for a call that was closed by something else's end): it tells which
     /// of two writes of one file is the last (`Transcript::last_written_to`).
     ended_at: u64,
@@ -556,6 +563,9 @@ pub struct Transcript {
     /// most `MOST_JOBS`. The calls of a turn are let go as the next begins (`began_turn`), so a job that one turn started and a later turn waits for is known by this
     /// alone, to a card that is asked whether a Stop left it (`VendorAcpQuirks::stop_left_jobs`).
     pub(super) jobs: Vec<String>,
+    /// What the calls of the turns before this one said of themselves, by the id the agent gave each, at most `MOST_EARLIER` (`began_turn` adds the calls of the turn that ends): an agent that says a
+    /// call of an earlier turn again once the next message has begun another turn says nothing new, and the Thread draws no row for it (`Said::covers`).
+    earlier: HashMap<String, Said>,
     /// The call that began each helper of OpenCode 2, by the helper's session: the last update of the call says the session (`rawOutput.metadata.sessionID`), and the steps that the helper takes
     /// after it come on the session of the turn with that session in their `_meta` or their ids (`child::helper_session_of`), so this is how a step finds the row that it sits under. It
     /// outlives a turn, as a helper does (`began_turn` leaves it), and is bounded as the calls are.
@@ -596,6 +606,8 @@ pub(super) const MOST_TOOLS: usize = 2000;
 /// at all (a call that names more than a handful is not a read of one); nothing that is shown or decided reads a hundred thousand of them, and a call that names so many
 /// was copied whole each time it was told or asked about. The rest are counted (`Tool::places_left_out`), so that a list that was cut is never taken for a short one.
 pub(super) const MOST_PLACES: usize = 64;
+/// How many calls of the turns before are known by what they said of themselves (`Transcript::earlier`): the newest turns' calls, and what is older is let go together.
+const MOST_EARLIER: usize = 1000;
 /// How many jobs of the turns before are kept (`Transcript::keep_jobs`): the newest of them. A session has a handful; an agent that began more and showed none over
 /// does not make the list grow without end.
 const MOST_JOBS: usize = 64;
@@ -1921,8 +1933,10 @@ impl Transcript {
         let id = key.as_str();
         // A bare word for a call that this turn never saw begin makes no call: it is the echo of a call of the turn before (an agent says again how it stands once the
         // person's next message has begun another turn), and a word with nothing in it of what the call is could only draw a card called "tool call" in a turn that did
-        // not make the call.
-        if is_bare_word(update) && !self.tools.contains_key(id) {
+        // not make the call. Nor does a word that has the call's words in it but says nothing that the call did not say in an earlier turn (`Said::covers`): the same title, input and
+        // output again are the call told again, and a card for it in this turn would say that this turn made it. A call that BEGINS is never taken for an echo: an agent may number its calls
+        // afresh in each turn and run the same command twice.
+        if !self.tools.contains_key(id) && (is_bare_word(update) || self.earlier.get(id).is_some_and(|said| said.covers(update))) {
             return Vec::new();
         }
         // A call (and the question that is asked about one: it comes this way too) is drawn after a plan that was sent as a document.
@@ -1957,6 +1971,12 @@ impl Transcript {
         if let Some(table) = update.get(super::wire::INK) {
             tool.take_inks(table);
         }
+        if let Some(title) = text(update, "title") {
+            tool.said.title = hash_of_text(title);
+        }
+        if let Some(name) = text(update, "name") {
+            tool.said.name = hash_of_text(name);
+        }
         if let Some(title) = text(update, "title").or_else(|| text(update, "name"))
             && !tool.retitled
             && (new
@@ -1969,6 +1989,7 @@ impl Transcript {
         }
         if let Some(kind) = text(update, "kind") {
             tool.kind = kind.to_string();
+            tool.said.kind = hash_of_text(kind);
         }
         if let Some(status) = text(update, "status") {
             tool.status = status.to_string();
@@ -1976,6 +1997,7 @@ impl Transcript {
         if let Some(content) = update.get("content").and_then(Value::as_array) {
             if tool.content != *content {
                 tool.content = content.clone();
+                tool.said.content = if content.is_empty() { 0 } else { update.get("content").map_or(0, hash_of_words) };
                 said_more = true;
             }
             tool.live |= !new && !content.is_empty() && tool.has_begun();
@@ -1984,6 +2006,7 @@ impl Transcript {
             && tool.input.as_ref() != Some(input)
         {
             tool.input = Some(input.clone());
+            tool.said.input = hash_of_words(input);
             said_more = true;
         }
         if tool.input.as_ref().is_none_or(|v| v.as_object().is_some_and(|m| m.is_empty()))
@@ -1995,6 +2018,7 @@ impl Transcript {
         if let Some(output) = update.get("rawOutput").filter(|output| !output.is_null()) {
             if tool.output.as_ref() != Some(output) {
                 tool.output = Some(output.clone());
+                tool.said.output = hash_of_words(output);
                 said_more = true;
             }
             tool.live |= !new;
@@ -2015,6 +2039,7 @@ impl Transcript {
             // Only the first places are copied and the rest are counted: a list is never copied whole (`MOST_PLACES`).
             tool.locations = Some(json!({"locations": locs.iter().take(MOST_PLACES).collect::<Vec<_>>()}));
             tool.places_left_out = locs.len().saturating_sub(MOST_PLACES);
+            tool.said.places = update.get("locations").map_or(0, hash_of_words);
         }
         if let Some(meta) = update.get("_meta").and_then(Value::as_object) {
             if let Some(chunk) = ["terminal_output_delta", "terminal_output", "mcp_output_delta"]
@@ -2191,10 +2216,17 @@ impl Transcript {
         }
         let parent_ended = matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended;
         let parent_ok = tool.status == "completed";
-        if parent_ended {
-            tool.ended = true;
-            self.ended_calls += 1;
-            tool.ended_at = self.ended_calls;
+        // A command that the person stopped says `failed` once the Stop has ended its row (Codex: the code of the signal that ended it; Hermes: `[Command interrupted]`). The row stays stopped and takes those
+        // words, told as the call's end is told, so that it says what a session that is loaded says of the same command.
+        let after_stop = tool.stopped && !tool.stop_word_told && tool.kind == "execute" && tool.status == "failed";
+        if parent_ended || after_stop {
+            if parent_ended {
+                tool.ended = true;
+                self.ended_calls += 1;
+                tool.ended_at = self.ended_calls;
+            } else {
+                tool.stop_word_told = true;
+            }
             let mut shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
             // A call that failed made no change. The diff that the call was first told with is the change that was asked for, and an agent that says only `failed` in its last telling, with no
             // content, leaves it where it was: a card at the end of the turn that counted it would list a file that is as it was, and `Undo all` would be asked to put back what never came.
@@ -2550,6 +2582,12 @@ impl Transcript {
         self.turned = true;
         self.stepped();
         self.document = plan_document::Held::default();
+        // What the calls of the turn that ends said of themselves is kept for the next (`Said::covers`), and what is older than the newest `MOST_EARLIER` is let go together.
+        if self.earlier.len() + self.tools.len() > MOST_EARLIER {
+            self.earlier.clear();
+        }
+        let said = self.tools.iter().filter(|(_, tool)| tool.said != Said::default()).take(MOST_EARLIER).map(|(id, tool)| (id.clone(), tool.said));
+        self.earlier.extend(said);
         self.tools.clear();
         self.reused.clear();
         self.handbacks.clear();
@@ -2653,6 +2691,11 @@ impl Transcript {
         self.jobs = kept.split_off(kept.len().saturating_sub(MOST_JOBS));
     }
 
+    /// Whether the person's Stop ended the call `id` (`cancel_all_but`): the words that the agent says of it afterwards are the words of a call that was stopped.
+    pub(super) fn was_stopped(&self, id: &str) -> bool {
+        self.tools.get(id).is_some_and(|tool| tool.stopped)
+    }
+
     /// Every call that is not ended is, now: a turn was cancelled. Which they
     /// were is given back, as `Draw::Ended` would have said it. The calls in `keep` and the steps under them stay at work: they are the calls that began helpers that a Stop did not end
     /// (`VendorAcpQuirks::stop_leaves_helpers`).
@@ -2662,6 +2705,7 @@ impl Transcript {
             if !tool.ended && !keep.contains(id) && !tool.parent.as_ref().is_some_and(|call| keep.contains(call)) {
                 tool.status = "cancelled".to_string();
                 tool.ended = true;
+                tool.stopped = true;
                 // A review that has no row (`Tool::quiet`) was never told of, so no end is told of it.
                 if !tool.quiet {
                     ended.push(Draw::Ended { id: id.clone(), title: tool.title.clone(), ok: false, details: Vec::new(), printed: None });
@@ -2676,15 +2720,87 @@ impl Transcript {
 /// names the call and how it stands and has nothing else in it, no title, kind, input, output, content, place or note of its own.
 fn is_bare_word(update: &Value) -> bool {
     text(update, "sessionUpdate") == Some("tool_call_update")
-        && update.as_object().is_some_and(|fields| {
-            fields.iter().all(|(key, value)| {
-                matches!(key.as_str(), "sessionUpdate" | "toolCallId" | "status")
-                    || value.is_null()
-                    || value.as_str().is_some_and(str::is_empty)
-                    || value.as_array().is_some_and(Vec::is_empty)
-                    || value.as_object().is_some_and(serde_json::Map::is_empty)
-            })
-        })
+        && update.as_object().is_some_and(|fields| fields.iter().all(|(key, value)| matches!(key.as_str(), "sessionUpdate" | "toolCallId" | "status") || is_empty_word(value)))
+}
+
+/// Whether a field of an update says nothing: it is null, or an empty text, list or object.
+fn is_empty_word(value: &Value) -> bool {
+    value.is_null() || value.as_str().is_some_and(str::is_empty) || value.as_array().is_some_and(Vec::is_empty) || value.as_object().is_some_and(serde_json::Map::is_empty)
+}
+
+/// What a call said of itself, word for word, as a hash of each thing that an update of a call says (0 where it did not say it): the words of a call are let go with its turn, and this is what
+/// they are known again by when an agent says them once another turn has begun (`Said::covers`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Said {
+    title: u64,
+    name: u64,
+    kind: u64,
+    input: u64,
+    output: u64,
+    content: u64,
+    places: u64,
+}
+
+impl Said {
+    /// Whether `update` is a word of a call with words in it and each of them is, word for word, what the call said of itself: it says again how the call stands and nothing that is new.
+    /// A word that is not an update of a call, one that has a field that the call did not say (a note of its own, a field that is not known here), and one that says another title, input,
+    /// output or content than the call had, is not that; and nor is one with no words in it at all, which is `is_bare_word`'s to know.
+    fn covers(&self, update: &Value) -> bool {
+        if text(update, "sessionUpdate") != Some("tool_call_update") {
+            return false;
+        }
+        let Some(fields) = update.as_object() else {
+            return false;
+        };
+        let mut words = false;
+        for (key, value) in fields {
+            if matches!(key.as_str(), "sessionUpdate" | "toolCallId" | "status") || key == super::wire::INK || is_empty_word(value) {
+                continue;
+            }
+            let (told, said) = match (key.as_str(), value.as_str()) {
+                ("title", Some(title)) => (hash_of_text(title), self.title),
+                ("name", Some(name)) => (hash_of_text(name), self.name),
+                ("kind", Some(kind)) => (hash_of_text(kind), self.kind),
+                ("rawInput", _) => (hash_of_words(value), self.input),
+                ("rawOutput", _) => (hash_of_words(value), self.output),
+                ("content", _) => (hash_of_words(value), self.content),
+                ("locations", _) => (hash_of_words(value), self.places),
+                _ => return false,
+            };
+            if told != said {
+                return false;
+            }
+            words = true;
+        }
+        words
+    }
+}
+
+/// A hash of a text that is the same in every run and is never 0 (0 is a call that did not say the thing).
+fn hash_of_text(text: &str) -> u64 {
+    use std::hash::Hasher as _;
+    let mut state = std::collections::hash_map::DefaultHasher::new();
+    state.write(text.as_bytes());
+    state.finish() | 1
+}
+
+/// A hash of a field of an update, from its JSON as it is written out: nothing of it is copied, whatever its size.
+fn hash_of_words(value: &Value) -> u64 {
+    use std::hash::Hasher as _;
+    struct Feed(std::collections::hash_map::DefaultHasher);
+    impl std::io::Write for Feed {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.write(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut feed = Feed(std::collections::hash_map::DefaultHasher::new());
+    // Writing into a hasher cannot fail, and a value that cannot be written out is hashed by what was written before it failed.
+    let _ = serde_json::to_writer(&mut feed, value);
+    feed.0.finish() | 1
 }
 
 /// Whether `update` says that a call began again under the id of `tool`: it is told as the beginning of a call (`tool_call`; the updates of a call and the question

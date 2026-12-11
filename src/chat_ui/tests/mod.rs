@@ -340,3 +340,5 @@ mod sender_words;
 mod at_recent_files;
 // A call of a kind that nothing of the Thread has a word for, given words, is the row of a tool of a server: the title, what it was given, what came of it.
 mod unheard_kind_row;
+// The backticks of a command that are its own (a substitution at either end) stay in what Copy Command and Open in Terminal Pane take; only the pair or the fence round it goes.
+mod command_ticks;

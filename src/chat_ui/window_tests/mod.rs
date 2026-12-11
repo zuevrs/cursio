@@ -982,3 +982,5 @@ mod composer_whole_letters;
 mod typing_big_thread;
 // Command-A after a click in an answer takes the words of that answer and no other, and takes nothing of the Thread from an empty field.
 mod select_all_words;
+// The words an edited message says again and the question typed in the card of a side keep the indent of their first line, as a message does.
+mod indent_kept_again;

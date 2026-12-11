@@ -70,6 +70,13 @@ fn card_is_up(boxes: &Seen) -> bool {
     boxes.contains_key("chat-budget") && boxes.contains_key("chat-budget-title") && boxes.contains_key("chat-budget-body") && boxes.contains_key("chat-budget-add")
 }
 
+/// How many lines of the Thread say why the agent was stopped: the Thread's own notes that carry the figure of the budget (`$10`). Mended to the new fact: the note was found by its first words
+/// ("Stopped: this Task cost"), which the cut of the Thread's words took away ("Over budget: $12.00 of $10"); what it carries, the budget, is what finds it now.
+fn lines_that_say_why(cx: &mut TestAppContext, terminal: &Entity<Terminal>, allowed: u32) -> Option<usize> {
+    let figure = crate::task_budget::dollars_said(allowed);
+    cx.update(|cx| terminal.read(cx).chat().map(|log| log.items.iter().filter(|item| matches!(item, crate::chat::Item::Note { text, .. } if text.contains(&figure))).count()))
+}
+
 fn cancels() -> usize {
     said_so().iter().filter(|input| matches!(input, Input::Cancel)).count()
 }
@@ -108,8 +115,7 @@ fn a_task_that_has_cost_its_budget_stops_its_agent_once_and_asks_over_the_field(
     costs(cx, &terminal, 12.5);
     costs(cx, &terminal, 13.0);
     assert_eq!(cancels(), 1, "the stop is told once: {:?}", said_so());
-    let line = cx.update(|cx| terminal.read(cx).chat().map(|log| log.items.iter().filter(|item| matches!(item, crate::chat::Item::Note { text, .. } if text.starts_with("Stopped: this Task cost"))).count()));
-    assert_eq!(line, Some(1), "and the line that says why is one line");
+    assert_eq!(lines_that_say_why(cx, &terminal, 10), Some(1), "and the line that says why is one line");
 }
 
 /// A stop that did not go through (the link to the session server was down as the budget came to be spent) is asked again at the next look, with no word in the Thread, and again at each look until it
@@ -145,8 +151,7 @@ fn a_stop_that_did_not_go_through_is_asked_again_at_the_next_look_until_it_does(
     costs(cx, &terminal, 13.5);
     costs(cx, &terminal, 14.0);
     assert_eq!(cancels(), asked + 3, "a stop that went through is not asked again: {:?}", said_so());
-    let line = cx.update(|cx| terminal.read(cx).chat().map(|log| log.items.iter().filter(|item| matches!(item, crate::chat::Item::Note { text, .. } if text.starts_with("Stopped: this Task cost"))).count()));
-    assert_eq!(line, Some(1), "the line that says why is one line");
+    assert_eq!(lines_that_say_why(cx, &terminal, 10), Some(1), "the line that says why is one line");
 }
 
 /// The agent that was told to stop, and did not hear it (the link was down), ends its turn of itself: nothing is at work to stop any more, so no look asks again, and a link that comes back

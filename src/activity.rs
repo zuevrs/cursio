@@ -398,6 +398,20 @@ fn shell_words(line: &str) -> Option<Vec<(String, bool)>> {
     Some(words)
 }
 
+/// `text` without the backticks that an adapter put round a command: `` `ls -la` `` is `ls -la`, and a command in a fence of three is the command. Only as many backticks go as stand at
+/// BOTH ends together, so a command that ends in a substitution (`` ls `pwd` ``) or begins with one keeps the backtick that is part of it; `trim_matches` took every backtick off both
+/// ends and left `ls `pwd` with a dangling one to Copy Command and Open in Terminal Pane. A text of nothing but backticks says nothing.
+pub fn without_wrapping_ticks(text: &str) -> &str {
+    let inner = text.trim_start_matches('`');
+    if inner.is_empty() {
+        return "";
+    }
+    let leading = text.len() - inner.len();
+    let trailing = text.len() - text.trim_end_matches('`').len();
+    let wrap = leading.min(trailing);
+    &text[wrap..text.len() - wrap]
+}
+
 /// The words of a shell command that say what it does: the command without the quotes that the agent may have put round it, without the shell
 /// that was started only to run it (`/bin/zsh -lc 'ls'` is `ls`: Codex words every command so), without the folder it was sent to first
 /// (`cd /Users/me/p && rg x` is `rg x`) and without the assignments that a script begins with (`rounds='/Users/me/rounds'; python3 report.py`
@@ -407,7 +421,7 @@ fn shell_words(line: &str) -> Option<Vec<(String, bool)>> {
 /// what the card of the row opens to. A command that is nothing but these, or that goes on in a way that is not read here (a pipe, a `&` or a
 /// bracket after an assignment, a shell line that takes arguments or is put together from pieces), is left whole.
 pub fn command_words(command: &str) -> &str {
-    let whole = command.trim().trim_matches('`').trim();
+    let whole = without_wrapping_ticks(command.trim()).trim();
     let mut rest = whole;
     loop {
         if let Some(script) = inspect::unwrapped(rest) {
@@ -1730,6 +1744,8 @@ mod ru_tests;
 mod refused_asks_tests;
 #[cfg(test)]
 mod stop_words_tests;
+#[cfg(test)]
+mod wrap_ticks_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

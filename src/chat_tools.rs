@@ -291,7 +291,7 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
     let worded = if worded.is_empty() { title } else { worded };
     // The command as it was worded, when the row says it in other words, and a command of several lines that is at work whatever the row says: its card follows the
     // line that is being written (`chat_ui::command_follow`), where the row has only the first line and an ellipsis.
-    let written = object.trim().trim_matches('`').trim();
+    let written = crate::activity::without_wrapping_ticks(object.trim()).trim();
     let several = going && written.lines().filter(|line| !line.trim().is_empty()).nth(1).is_some();
     let raw = (tool.kind == "execute" && !written.is_empty() && (written != worded || several)).then(|| written.to_string());
     // Where the title is no command line the command is the one that the agent gave beside it.
@@ -452,7 +452,7 @@ fn given_command(tool: &Tool) -> Option<&str> {
     if tool.kind != "execute" || server_of(tool.title.trim()).is_some() {
         return None;
     }
-    let given = tool.args.as_deref()?.trim().trim_matches('`').trim();
+    let given = crate::activity::without_wrapping_ticks(tool.args.as_deref()?.trim()).trim();
     (!given.is_empty() && given != command_of_title(tool)).then_some(given)
 }
 
@@ -466,7 +466,7 @@ fn command_of_title(tool: &Tool) -> &str {
         _ if own_leading_verb(title).is_some() => return "",
         _ => title,
     };
-    command.trim().trim_matches('`').trim()
+    crate::activity::without_wrapping_ticks(command.trim()).trim()
 }
 
 /// What the row of a command says where the agent said what it is for (`Tool::purpose`): the verb of a command (`Running`, `Ran`, `Run`) and the agent's words (`purpose_words`) in the place of
@@ -521,7 +521,7 @@ pub fn clean_shell(text: &str) -> &str {
         }
         _ => text,
     };
-    let rest = rest.trim_matches('`').trim();
+    let rest = crate::activity::without_wrapping_ticks(rest).trim();
     if rest.is_empty() { text } else { rest }
 }
 

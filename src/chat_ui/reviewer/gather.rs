@@ -27,7 +27,8 @@ pub(crate) fn turn_of_rows(items: &[Item], end: usize, cwd: &str) -> Turn {
         })
         .unwrap_or_default();
     let answer = turn_answer(items, to).map(|(_, text)| text).unwrap_or_default();
-    let edits = turn_edits(items, to, cwd);
+    // A turn that ends in its footer is read up to the footer, which is the turn's own: handed the place after it, the turn would be taken to begin where it ends and have no change (`cards::turn_start`).
+    let edits = turn_edits(items, if matches!(items.get(end), Some(Item::Footer { .. })) { end } else { to }, cwd);
     Turn { request, answer, files: edits.iter().map(|file| relative(&file.path, cwd).to_string()).collect(), diff: diff_of_rows(&edits, cwd) }
 }
 

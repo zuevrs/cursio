@@ -468,6 +468,14 @@ pub(crate) fn is_aborted_text(text: &str) -> bool {
         || trimmed.starts_with("Aborted: Cancelled")
         || trimmed.eq_ignore_ascii_case("aborted: cancelled")
         || is_turned_down_text(trimmed)
+        || is_interrupted_text(trimmed)
+}
+
+/// What Hermes Agent prints in the place of a command's output when the command was interrupted (2026-12-11, `captures/hermes-0.23.2-failed-commands.jsonl`): `[Command interrupted]`, after the lines that the
+/// command printed before. It ends the call `failed` with exit 130, and a Thread that was there when the person pressed Stop tells the call as stopped; a Thread that loads the session afterwards has only these
+/// words, and reads them the same way, so that the row says the same in both.
+fn is_interrupted_text(text: &str) -> bool {
+    text.ends_with("[Command interrupted]")
 }
 
 /// What three agents say of a call that the person said no to, in the words that they really sent on 2026-12-08 (`acp/tests/real_asks/`): Gemini CLI 0.72.1 `Tool "run_shell_command" was canceled by the user.`,
@@ -485,9 +493,15 @@ pub(crate) fn is_never_ran_details(details: &[crate::chat::Detail]) -> bool {
     details.iter().any(|detail| matches!(detail, crate::chat::Detail::Output(text) if is_never_ran_text(text)))
 }
 
-/// True when a slice of tool `Detail`s contains a line saying the tool was aborted or never executed because the run was aborted.
+/// True when a slice of tool `Detail`s contains a line saying the tool was aborted or never executed because the run was aborted, or says that a signal ended the command: the code of an interrupt (130) or of a
+/// terminate (143), which is how Codex records a command that the person stopped (`captures/codex-2.13.0-command-stopped.jsonl`: `failed`, exit 143, and no other word). The code of a kill (137) is none of these:
+/// it is as often the system's doing, and the row stays failed.
 pub(crate) fn is_aborted_details(details: &[crate::chat::Detail]) -> bool {
-    details.iter().any(|detail| matches!(detail, crate::chat::Detail::Output(text) if is_aborted_text(text)))
+    details.iter().any(|detail| match detail {
+        crate::chat::Detail::Output(text) => is_aborted_text(text),
+        crate::chat::Detail::Exit(code) => matches!(*code, 130 | 143),
+        _ => false,
+    })
 }
 
 /// Whether a call searches the web: the tool's own name says so (Claude Code `WebSearch`, Codex `web_search`, OpenCode `websearch`, Gemini

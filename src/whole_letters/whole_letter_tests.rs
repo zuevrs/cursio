@@ -111,3 +111,30 @@ fn a_key_that_takes_one_letter_at_a_time_empties_any_text_and_never_leaves_half_
         }
     }
 }
+
+#[test]
+fn a_place_inside_a_letter_is_told_from_one_between_letters_and_the_ends_of_a_text_are_between() {
+    for letter in LETTERS {
+        let text = format!("ab{letter}cd");
+        let (start, end) = (2, 2 + letter.len());
+        for at in 0..=text.len() {
+            if !text.is_char_boundary(at) {
+                continue;
+            }
+            let between = at <= start || at >= end;
+            assert_eq!(inside_a_letter(&text, at), !between, "{letter:?}: at {at} of {}", text.len());
+        }
+    }
+    for text in ["", "a", "\u{43f}\u{440}\u{438}", "\u{1F600}\u{1F600}"] {
+        // A place that is no char boundary is inside a letter by what the function says of it (below), so only the places between chars are asked, and one past the end.
+        for at in (0..=text.len()).filter(|at| text.is_char_boundary(*at)).chain([text.len() + 2]) {
+            assert!(!inside_a_letter(text, at), "{text:?} has no letter of several chars: at {at}");
+        }
+    }
+    let family = format!("{FAMILY}x");
+    assert!(inside_a_letter(&family, 1), "a place that is no char boundary is inside a letter");
+    let zalgo = format!("a{}", "\u{301}".repeat(1000));
+    assert!(inside_a_letter(&zalgo, 1 + 2 * 500) && !inside_a_letter(&zalgo, zalgo.len()), "a thousand marks are one letter");
+    let long = format!("{}{FAMILY}", "a".repeat(2_000_000));
+    assert!(inside_a_letter(&long, 2_000_000 + 4) && !inside_a_letter(&long, 2_000_000), "a place in a text of millions of chars is told as quickly as one in a short text");
+}

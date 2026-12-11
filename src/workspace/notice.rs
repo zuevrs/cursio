@@ -972,12 +972,18 @@ fn line(
     // is not read as the last words of the sentence.
     let button = notice.action.as_ref().map(|action| {
         let name = if going.is_some() { "window-notice-going-action" } else { action.probe() };
-        let chip = controls::chip(name, action.label(), theme).on(Tone::Sunken).bright(true).on_click(move |event, window, cx| {
-            cx.stop_propagation();
-            press(event, window, cx);
-        });
-        // The picture of a line that went is no control: a script that asks for the button's name finds the live line's, never this one.
-        let chip = if going.is_some() { chip.into_any_element() } else { probe::named(chip, || name.to_string()).into_any_element() };
+        let chip = controls::chip(name, action.label(), theme).on(Tone::Sunken).bright(true);
+        // The picture of a line that went is no control: a script that asks for the button's name finds the live line's, never this one, and a press on it is the live line's press, so it has no handler
+        // of its own (one that stops the press would keep it from the button of the line that took its place, which stands under this one for the time of its going).
+        let chip = if going.is_some() {
+            chip.into_any_element()
+        } else {
+            let chip = chip.on_click(move |event, window, cx| {
+                cx.stop_propagation();
+                press(event, window, cx);
+            });
+            probe::named(chip, || name.to_string()).into_any_element()
+        };
         div().flex_none().shaped(Form::Chip).tone(&theme, Tone::Sunken).child(chip).into_any_element()
     });
     let (name, arrival) = match (going.is_some(), kept) {
@@ -996,6 +1002,7 @@ fn line(
         button,
         toggle: long.then(|| Box::new(toggle) as Handler),
         away: notice.stays().then(|| Box::new(close) as Handler),
+        picture: going.is_some(),
     };
     let body = card(&theme, name, name, notice.id, width, face)
         .on_click(away)

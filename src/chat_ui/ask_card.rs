@@ -770,7 +770,7 @@ const FILE_LINE: usize = 160;
 pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>) -> String {
     let (command, title) = (command.map(plain), plain(title));
     let command = command.as_deref().map(first_line).filter(|command| !command.is_empty());
-    let named = first_line(&title).trim_matches('`');
+    let named = crate::activity::without_wrapping_ticks(first_line(&title));
     // What an agent says as a sentence loses the mark that ends it. A title that ends in the command keeps the command's own last letters
     // though: the dot of `git add .` is no full stop, and `git add?` is another command than the one that runs.
     let title = if command.is_some_and(|command| named.ends_with(command)) { named } else { named.trim_end_matches(['?', '.', ':']).trim() };
@@ -791,7 +791,7 @@ pub(crate) fn permission_question(kind: &str, title: &str, command: Option<&str>
         };
     }
     match (kind, command) {
-        ("execute", Some(command)) if title == command || title.trim_matches('`') == command => tr_f!("Run `{command}`?", command = command),
+        ("execute", Some(command)) if title == command || crate::activity::without_wrapping_ticks(title) == command => tr_f!("Run `{command}`?", command = command),
         _ => format!("{title}?"),
     }
 }

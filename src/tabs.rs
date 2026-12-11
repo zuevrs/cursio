@@ -1867,7 +1867,7 @@ mod tests {
             floats: Vec::new(),
             panel: None,
         };
-        crate::config::KeptTab { tab: saved, until, panes: panes.iter().map(|id| crate::wire::PaneInfo::bare(*id)).collect(), names: Default::default(), server: 1 }
+        crate::config::KeptTab { tab: saved, until, panes: panes.iter().map(|id| crate::wire::PaneInfo::bare(*id)).collect(), names: Default::default(), server: 1, words: Default::default() }
     }
 
     #[test]

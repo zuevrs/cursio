@@ -2259,6 +2259,7 @@ fn pane_note(
         button: None,
         toggle: long.then(|| Box::new(toggle) as notice_card::Handler),
         away: note.error.then(|| Box::new(close) as notice_card::Handler),
+        picture: going.is_some(),
     };
     let name = if going.is_some() { "pane-note-going" } else { "pane-note" };
     let build = || notice_card::card(&theme, name, (name, copy), copy, width, face);

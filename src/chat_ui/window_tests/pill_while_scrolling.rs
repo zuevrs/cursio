@@ -316,8 +316,12 @@ fn anchor_of(opened: &Opened, cx: &mut TestAppContext) -> (usize, f32) {
 fn the_follow_is_let_go_of_by_the_hand_and_taken_again_by_the_hand_that_comes_down_to_the_end(cx: &mut TestAppContext) {
     let opened = start(cx);
     let mut run = Run::new(&opened);
+    // Mended to the new fact (the message that was sent stands at the top of the Thread, and the list follows its end only once the answer fills the box, `send_top`): the answer is told long
+    // enough to fill the box first, which gives the page up, and the hand then has a list that follows its end, which is what this test is about.
+    hears(cx, &opened, vec![said("word ".repeat(900), false)]);
+    opened.settle(cx, 600);
     run.hold(cx, "writing", 12);
-    assert!(run.beats.last().is_some_and(|beat| !beat.told), "no hand has moved the list: it follows its end, and no way back");
+    assert!(run.beats.last().is_some_and(|beat| !beat.told && beat.following), "no hand has moved the list: it follows its end, and no way back");
     // One step of the wheel takes the list from its end; the row at its top stays there while the answer grows for forty frames, and the way back is up in all of them.
     run.wheel(cx, "one step", 40.0);
     let anchor = anchor_of(&opened, cx);
@@ -337,7 +341,7 @@ fn the_follow_is_let_go_of_by_the_hand_and_taken_again_by_the_hand_that_comes_do
     }
     for k in 0..10 {
         let beat = run.frame(cx, "followed", true);
-        assert!(beat.following, "frame {k} at the end: the list follows again");
+        assert!(beat.following, "frame {k} at the end: the list follows again: {:?}", &run.beats[run.beats.len().saturating_sub(16)..]);
         assert!(!beat.told, "frame {k} at the end: the way back is gone");
     }
 }

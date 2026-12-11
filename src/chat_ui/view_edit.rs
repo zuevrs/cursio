@@ -621,7 +621,8 @@ impl ChatView {
     /// they changed, and the files are on this computer, the person is asked about them first, under the box (`ask_files`: put them back,
     /// keep them, or let it be); else the list is cut and the words are said at once.
     pub(crate) fn edit_send(&mut self, ix: usize, words: String, files: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
-        let words = words.trim().to_string();
+        // What is said again keeps the indent of its first line of words, as the message did when it first went (`with_indent`).
+        let words = super::view_draft::with_indent(&words);
         if words.is_empty() && files.is_empty() {
             return;
         }
@@ -650,7 +651,7 @@ impl ChatView {
             .editing
             .as_ref()
             .filter(|edit| edit.ix == ix)
-            .map(|edit| (edit.field.read(cx).value().trim().to_string(), edit.files.clone()));
+            .map(|edit| (super::view_draft::with_indent(edit.field.read(cx).value().as_ref()), edit.files.clone()));
         let Some((words, files)) = said.filter(|(words, files)| !words.is_empty() || !files.is_empty()) else { return };
         self.edit_commit(ix, words, files, put_back, force_overwrite, window, cx);
     }

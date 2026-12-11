@@ -1,7 +1,8 @@
 //! Backspace, Delete, Left and Right in the Thread's field take a whole letter (`whole_letters`). The editing library steps by one `char`: a family of emoji took five presses of Backspace,
 //! two of them with nothing to see (the joiner between two members is drawn as nothing), a flag left half of itself drawn as a letter in a box, and a skin tone came off alone. What each test
 //! reads is the words of the field and where the caret stands after one press of the key, for each kind of letter that is made of several chars; the letters of a text that are one char each
-//! (Russian, a precomposed accent) keep their own keys, a selection is taken as it was selected, and Undo brings a letter back whole.
+//! (Russian, a precomposed accent) keep their own keys, a selection is taken as it was selected, and Undo brings a letter back whole. Shift with Left or Right moves the end of a selection by
+//! a whole letter too.
 
 use super::format_keys::{field_with, press, undo, words};
 use super::*;
@@ -58,6 +59,54 @@ fn left_and_right_go_over_a_whole_letter_and_over_a_plain_one_as_they_did(cx: &m
         assert_eq!(caret(&view, cx), end + 1, "and the next over `c`");
         assert_eq!(words(&view, cx), text, "no key changed the words");
     }
+}
+
+/// What is selected in the field, as bytes of its words.
+fn selection(view: &Entity<ChatView>, cx: &TestAppContext) -> std::ops::Range<usize> {
+    view.read_with(cx, |view, cx| view.composer.read(cx).selected_range())
+}
+
+#[gpui_kit::test]
+fn shift_left_and_shift_right_move_the_end_of_a_selection_by_a_whole_letter(cx: &mut TestAppContext) {
+    for letter in LETTERS {
+        let text = format!("ab{letter}cd");
+        let (start, end) = (2, 2 + letter.len());
+        // Backwards from behind the letter: the letter, then `b` with it, then `b` is let go and the letter, then nothing.
+        let (_guard, handle, view) = field_with(cx, &text, end..end);
+        press(cx, handle, "shift-left");
+        assert_eq!(selection(&view, cx), start..end, "one Shift-Left selected {letter:?}");
+        press(cx, handle, "shift-left");
+        assert_eq!(selection(&view, cx), 1..end, "the next adds `b`, one char");
+        press(cx, handle, "shift-right");
+        assert_eq!(selection(&view, cx), start..end, "Shift-Right takes `b` off again");
+        press(cx, handle, "shift-right");
+        assert_eq!(selection(&view, cx), end..end, "and the next takes {letter:?} off in one press");
+        assert_eq!(words(&view, cx), text, "no key changed the words");
+        drop(_guard);
+        // Forwards from in front of it.
+        let (_guard, handle, view) = field_with(cx, &text, start..start);
+        press(cx, handle, "shift-right");
+        assert_eq!(selection(&view, cx), start..end, "one Shift-Right selected {letter:?}");
+        press(cx, handle, "shift-right");
+        assert_eq!(selection(&view, cx), start..end + 1, "the next adds `c`");
+        press(cx, handle, "shift-left");
+        press(cx, handle, "shift-left");
+        assert_eq!(selection(&view, cx), start..start, "and two Shift-Lefts take `c` and {letter:?} off");
+    }
+}
+
+#[gpui_kit::test]
+fn shift_with_an_arrow_goes_over_a_run_of_letters_one_at_a_time_and_a_plain_letter_by_one_char(cx: &mut TestAppContext) {
+    let text = format!("{FAMILY}{FLAG}{THUMB}\u{43f}");
+    let (_guard, handle, view) = field_with(cx, &text, text.len()..text.len());
+    press(cx, handle, "shift-left");
+    assert_eq!(selection(&view, cx), text.len() - 2..text.len(), "the Russian letter is two bytes and one char");
+    for (n, edge) in [FAMILY.len() + FLAG.len(), FAMILY.len(), 0].into_iter().enumerate() {
+        press(cx, handle, "shift-left");
+        assert_eq!(selection(&view, cx), edge..text.len(), "the letter {n} from the end was selected whole");
+    }
+    press(cx, handle, "shift-left");
+    assert_eq!(selection(&view, cx), 0..text.len(), "at the start of the words the key does nothing more, and does not ask for itself for ever");
 }
 
 #[gpui_kit::test]

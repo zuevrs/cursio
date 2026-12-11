@@ -655,6 +655,14 @@ impl ChatView {
 
     pub(crate) fn draft_save_now(&self, cx: &App) {
         let keys = self.draft_keys_all(cx);
+        let draft = self.draft_now(cx);
+        if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
+            let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
+        }
+    }
+
+    /// What the field of this Thread holds now, as `draft_save_now` writes it: the words, the files, what waits for the agent, the draft that is put aside, the chips and the edits.
+    fn draft_now(&self, cx: &App) -> crate::scrollsave::ChatDraft {
         let text = self.composer.read(cx).value().to_string();
         let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
         let words = text.len();
@@ -681,15 +689,30 @@ impl ChatView {
                 open_edit = Some(ix);
             }
         }
-        let draft = crate::scrollsave::ChatDraft {
+        crate::scrollsave::ChatDraft {
             text,
             files,
             edits: edits_map.into_values().collect(),
             open_edit,
             chips,
-        };
+        }
+    }
+
+    /// The words that a tab that is closed has to carry in its record, when the Thread has no session to keep them under: the draft is found under the session where there is one
+    /// (`current_draft_keys`), and under the number of the pane alone otherwise, which a closed pane lets go of (`draft_forget_pane_number`). None for a Thread whose words are kept
+    /// by its session and for a field with nothing in it.
+    pub(crate) fn draft_to_carry(&self, cx: &App) -> Option<crate::scrollsave::ChatDraft> {
+        if self.draft_keys_all(cx).iter().any(|key| key.starts_with("chat-session:")) {
+            return None;
+        }
+        Some(self.draft_now(cx)).filter(|draft| !draft.is_empty())
+    }
+
+    /// The words that a closed tab carried (`draft_to_carry`) go back under the number of the pane `pane` of `machine` (`""` is this computer), which a tab that is brought back keeps:
+    /// the Thread that comes up in it looks there for them.
+    pub(crate) fn put_words_back(machine: &str, pane: u32, draft: &crate::scrollsave::ChatDraft) {
         if let Some(state_dir) = crate::scrollsave::draft_state_dir() {
-            let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &keys, &draft);
+            let _ = crate::scrollsave::write_chat_draft_in(&state_dir, &[pane_draft_key(machine, pane)], draft);
         }
     }
 

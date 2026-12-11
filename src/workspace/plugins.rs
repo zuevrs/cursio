@@ -1372,6 +1372,7 @@ impl Workspace {
             button,
             toggle,
             away,
+            picture: !live,
         };
         let name = if live { "plugin-toast" } else { "plugin-toast-going" };
         let card = if live { card(&theme, name, (name, id), id, width, face) } else { probe::unnamed(|| card(&theme, name, (name, id), id, width, face)) };

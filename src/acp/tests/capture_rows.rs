@@ -79,12 +79,8 @@ const CASES: &[Case] = &[
     Case { name: "claude-2026-12-11-edit-d6e9", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
     Case { name: "claude-background-command", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
     Case { name: "codex-2.13.0-background-command", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "codex-2.13.0-command-stopped", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[
-        ("T1", "history", "live, the row says stopped: the person stopped the turn while the command ran; a session that is loaded has only the agent's own record of it, which says failed with exit 143"),
-    ] },
-    Case { name: "codex-2.13.0-command-stopped-helper", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[
-        ("T1", "history", "as `codex-2.13.0-command-stopped`: the person's Stop is in the live row and not in the agent's record of the command"),
-    ] },
+    Case { name: "codex-2.13.0-command-stopped", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "codex-2.13.0-command-stopped-helper", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
     Case { name: "codex-2.13.0-helper-running-stop", vendor: VendorId::Codex, no_row: &[], at_work: &[
         ("T1", "the turn was stopped while it ran and the agent never said how it ended: the Thread ends such a call with its turn (`ChatLog::settle_tools`), and only a helper that the roster says runs apart is kept"),
         ("T2", "a shell that the helper put in the background, told by a bare word and by the roster only (`async_task_spawned`, `async_task_state_update`): the agent says the job's end in the roster, never on the call, and nothing ends the call's row: a fault, left turning (see `left_at_work`)"),
@@ -179,10 +175,7 @@ const CASES: &[Case] = &[
         ("T3", "output", "by design, as T1"),
     ] },
     Case { name: "hermes-0.23.2-execute-code-and-read", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "hermes-0.23.2-failed-commands", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
-        ("T4", "output", "the person stopped the turn while the command ran: the row says stopped at once, and the words of the agent's `failed` word that come after it ([Command interrupted], exit 130) are not added"),
-        ("T4", "history", "live, the row says stopped, as the person stopped the turn; a session that is loaded has only the agent's record of the command, which says failed with its words"),
-    ] },
+    Case { name: "hermes-0.23.2-failed-commands", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-search-run-read-write", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
         ("T5", "history", "its row shows the change that the person was asked about while the Thread is live; a session that is loaded has no question to take it from"),
         ("T6", "history", "the question about the write of the protected file: its row, with the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
