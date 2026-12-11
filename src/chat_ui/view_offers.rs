@@ -1283,20 +1283,26 @@ impl ChatView {
     pub(super) fn detach(&mut self, at: usize, cx: &mut Context<Self>) {
         if at < self.files.len() {
             let file = self.files.remove(at);
-            self.detached = Some((at, file, self.files.iter().map(|left| left.path.clone()).collect()));
+            let left = self.files.iter().map(|left| left.path.clone()).collect();
+            if self.detached.len() >= MOST_FILES {
+                self.detached.remove(0);
+            }
+            self.detached.push((at, file, left));
             self.draft_edited = true;
             self.draft_save_now(cx);
             cx.notify();
         }
     }
 
-    /// Undo, when a chip was taken off the field and nothing else of the draft has changed since (no letter typed, no other chip put on or taken off, no message sent): the chip stands where
-    /// it stood. A chip is not a letter, so the field's own Undo does not know it, and a pasted text that was taken off by a stray Backspace would be gone for good. Whether the key was this
-    /// one's: with nothing to put back, or a file that is not there any more, Undo is the field's own.
+    /// Undo, when a chip was taken off the field and nothing else of the draft has changed since (no letter typed, no other chip put on, no message sent): the chip that was taken off last
+    /// stands where it stood, and so, at the next Undo, the one before it, each in the place it had when it went. A chip is not a letter, so the field's own Undo does not know it, and a
+    /// pasted text that was taken off by a stray Backspace would be gone for good. Whether the key was this one's: with nothing to put back, or a file that is not there any more, Undo is the
+    /// field's own, and what was taken off before that chip is let go of with it.
     pub(super) fn put_back_chip(&mut self, cx: &mut Context<Self>) -> bool {
-        let Some((at, file, left)) = self.detached.take() else { return false };
+        let Some((at, file, left)) = self.detached.pop() else { return false };
         let now: Vec<&str> = self.files.iter().map(|file| file.path.as_str()).collect();
         if now != left || !Path::new(&file.path).is_file() {
+            self.detached.clear();
             return false;
         }
         self.files.insert(at.min(self.files.len()), file);

@@ -1838,9 +1838,9 @@ pub struct ChatView {
     table_big: Option<table_big::TableBig>,
     /// The web address that a press on a link of the Thread asked about and that waits for its answer (`link_ask`, b3266).
     link_ask: Option<link_ask::LinkAsk>,
-    /// The chip that was taken off the field last, with the place it stood in and the paths of the chips that were left, while nothing else about the draft has changed (no letter, no
-    /// other chip, no message sent): Undo puts it back (`put_back_chip`).
-    detached: Option<(usize, Attached, Vec<String>)>,
+    /// The chips that were taken off the field, the last one last, each with the place it stood in and the paths of the chips that were left, while nothing else about the draft has
+    /// changed (no letter, no other chip put on, no message sent): Undo puts them back one at a time, the last first (`put_back_chip`). Never more than the row can hold.
+    detached: Vec<(usize, Attached, Vec<String>)>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -2466,7 +2466,7 @@ impl ChatView {
             field_chips: Default::default(),
             table_big: None,
             link_ask: None,
-            detached: None,
+            detached: Vec::new(),
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {

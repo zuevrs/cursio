@@ -92,6 +92,50 @@ fn undo_puts_back_the_chip_that_backspace_took_off_and_a_second_undo_has_none_to
 }
 
 #[gpui_kit::test]
+fn two_backspaces_and_two_undos_bring_both_chips_back_the_last_first_each_where_it_stood(cx: &mut TestAppContext) {
+    let (_guard, handle, view, dir) = with_two_files(cx, "chip-undo-two", "");
+    std::fs::write(dir.join("notes.txt"), "n").unwrap();
+    cx.update(|cx| view.update(cx, |view, cx| view.attach(&[dir.join("notes.txt")], cx)));
+    assert_eq!(row(cx, &view), ["README.md", "lib.rs", "notes.txt"]);
+    // The middle chip goes by its cross, the last by Backspace: two chips are off, with the places that they had.
+    cx.update(|cx| view.update(cx, |view, cx| view.detach(1, cx)));
+    press(cx, handle, "backspace");
+    assert_eq!(row(cx, &view), ["README.md"]);
+    super::format_keys::undo(cx, handle);
+    assert_eq!(row(cx, &view), ["README.md", "notes.txt"], "the chip that went last is the first to come back");
+    super::format_keys::undo(cx, handle);
+    assert_eq!(row(cx, &view), ["README.md", "lib.rs", "notes.txt"], "and then the one before it, between the two where it stood");
+    super::format_keys::undo(cx, handle);
+    assert_eq!(row(cx, &view), ["README.md", "lib.rs", "notes.txt"], "a third Undo has no chip to put back");
+}
+
+#[gpui_kit::test]
+fn a_letter_typed_after_two_chips_went_makes_undo_take_the_letter_back_and_leave_both_chips_off(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _dir) = with_two_files(cx, "chip-undo-letter-two", "");
+    press(cx, handle, "backspace");
+    press(cx, handle, "backspace");
+    typed(cx, handle, "x");
+    super::format_keys::undo(cx, handle);
+    assert_eq!(words(&view, cx), "", "the letter is taken back");
+    super::format_keys::undo(cx, handle);
+    assert!(row(cx, &view).is_empty(), "neither chip that went before the letter comes back by the key that follows it");
+}
+
+#[gpui_kit::test]
+fn the_list_of_chips_taken_off_never_grows_past_what_a_row_can_hold(cx: &mut TestAppContext) {
+    let (_guard, _handle, view, dir) = with_two_files(cx, "chip-undo-bound", "");
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            for _ in 0..crate::text_find::MOST_FILES + 5 {
+                view.detach(view.files.len() - 1, cx);
+                view.attach(&[dir.join("src/lib.rs")], cx);
+            }
+        })
+    });
+    assert_eq!(cx.update(|cx| view.read(cx).detached.len()), crate::text_find::MOST_FILES);
+}
+
+#[gpui_kit::test]
 fn undo_puts_a_chip_that_its_cross_took_off_back_between_the_others(cx: &mut TestAppContext) {
     let (_guard, handle, view, _dir) = with_two_files(cx, "chip-undo-cross", "");
     cx.update(|cx| view.update(cx, |view, cx| view.detach(0, cx)));
