@@ -6,7 +6,7 @@
 //! (`Session::speaks_plugins`), and `Workspace::plugins_known` is what a page asks to tell the person.
 
 use super::notice::Hold;
-use super::notice_card::{BUTTON_MOST, CROSS, Face, Handler, card, come, is_long, is_long_under, measured};
+use super::notice_card::{BUTTON_MOST, CROSS, Face, Handler, card, come, go, is_long, is_long_under, measured};
 use super::pill::AFTER_POINTER;
 use super::*;
 use crate::chat_ui::ComposerAction;
@@ -1299,60 +1299,84 @@ impl Workspace {
     }
 
     /// The messages as cards, the newest first: the newest is nearest the edge (`notice_card::stack`). A click on one takes it away, an error has a cross, and a message that is more than its line shows
-    /// has the words that open it.
+    /// has the words that open it. A message that was taken away a moment ago stands where it stood, going (`notice_going.rs`).
     pub(super) fn toast_cards(&self, width: f32, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        let theme = self.theme;
         let mut cards = Vec::new();
         for (at, toast) in self.plugin_state.toasts.shown().iter().enumerate().rev() {
-            let (id, open) = (toast.id, toast.hold.read);
-            // The button: a quiet word of the ladder's own, which runs the command once. It stops the click, so that the card does not also take it.
-            let button = toast.action.as_ref().map(|action| {
-                probe::named(
-                    div()
-                        .id(("plugin-toast-action", id))
-                        .flex_none()
-                        .h(px(24.0))
-                        .px(px(crate::design::SM))
-                        .flex()
-                        .items_center()
-                        .shaped(Form::Chip)
-                        .cursor_pointer()
-                        .text_size(px(12.0))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .eased_hover_tone(&theme, Tone::Raised)
-                        .child(SharedString::from(action.label.clone()))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.plugin_toast_action(id, cx);
-                        })),
-                    move || format!("plugin-toast-action-{at}"),
-                )
-                .into_any_element()
-            });
-            // A message that the line of its card cuts is as long as one that the model cut: what stands beside its title on the line (the plugin's name, the cross of an error, the button) is counted, and
-            // the title and the quiet line under it are set in the window's own font. One that fits has no words that open it.
-            let ends = if toast.level == Level::Error { CROSS } else { 0.0 } + if toast.action.is_some() { BUTTON_MOST } else { 0.0 };
-            let by_line = is_long(cx, &toast.title, width, ends + measured(cx, &toast.name, super::pill::WORDS) + crate::design::SM)
-                || toast.sub.as_deref().is_some_and(|sub| is_long_under(cx, sub, width, ends));
-            let full = toast.full.clone().or_else(|| {
-                by_line.then(|| match &toast.sub {
-                    Some(sub) => format!("{}\n{sub}", toast.title),
-                    None => toast.title.clone(),
-                })
-            });
-            let face = Face {
-                level: toast.level,
-                who: Some(SharedString::from(toast.name.clone())),
-                title: SharedString::from(toast.title.clone()),
-                more: toast.sub.clone().map(SharedString::from),
-                full: full.clone().map(SharedString::from),
-                open,
-                button,
-                toggle: full.is_some().then(|| Box::new(cx.listener(move |this, _: &ClickEvent, window, cx| this.plugin_toast_opened(id, !open, window, cx))) as Handler),
-                away: (toast.level == Level::Error).then(|| Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| this.dismiss_plugin_toast(id, cx))) as Handler),
-            };
-            let card = card(&theme, "plugin-toast", ("plugin-toast", id), id, width, face)
+            cards.push(self.toast_card(toast, at, width, None, cx));
+        }
+        let going = self.going_cards.toasts.going(widgets::now()).map(|gone| (gone.at, self.toast_card(&gone.what, gone.at, width, Some(gone.from), cx))).collect();
+        super::notice_going::laid(cards, going)
+    }
+
+    /// One message as a card. `going` is where it is going from when it was taken away a moment ago (`notice_going::Gone::from`): it is then the picture of the card that it was, with names and keys of its own,
+    /// no probes and nothing in it that does anything.
+    fn toast_card(&self, toast: &Toast, at: usize, width: f32, going: Option<(f32, f32)>, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let live = going.is_none();
+        let (id, open) = (toast.id, toast.hold.read);
+        // The button: a quiet word of the ladder's own, which runs the command once. It stops the click, so that the card does not also take it.
+        let button = toast.action.as_ref().map(|action| {
+            let button = div()
+                .id((if live { "plugin-toast-action" } else { "plugin-toast-going-action" }, id))
+                .flex_none()
+                .h(px(24.0))
+                .px(px(crate::design::SM))
+                .flex()
+                .items_center()
+                .shaped(Form::Chip)
+                .text_size(px(12.0))
+                .font_weight(gpui_kit::FontWeight::MEDIUM)
+                .text_color(theme.text)
+                .child(SharedString::from(action.label.clone()));
+            if !live {
+                return button.into_any_element();
+            }
+            probe::named(
+                button.cursor_pointer().eased_hover_tone(&theme, Tone::Raised).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.plugin_toast_action(id, cx);
+                })),
+                move || format!("plugin-toast-action-{at}"),
+            )
+            .into_any_element()
+        });
+        // A message that the line of its card cuts is as long as one that the model cut: what stands beside its title on the line (the plugin's name, the cross of an error, the button) is counted, and
+        // the title and the quiet line under it are set in the window's own font. One that fits has no words that open it.
+        let ends = if toast.level == Level::Error { CROSS } else { 0.0 } + if toast.action.is_some() { BUTTON_MOST } else { 0.0 };
+        let by_line = is_long(cx, &toast.title, width, ends + measured(cx, &toast.name, super::pill::WORDS) + crate::design::SM)
+            || toast.sub.as_deref().is_some_and(|sub| is_long_under(cx, sub, width, ends));
+        let full = toast.full.clone().or_else(|| {
+            by_line.then(|| match &toast.sub {
+                Some(sub) => format!("{}\n{sub}", toast.title),
+                None => toast.title.clone(),
+            })
+        });
+        let toggle: Option<Handler> = match (&full, live) {
+            (Some(_), true) => Some(Box::new(cx.listener(move |this, _: &ClickEvent, window, cx| this.plugin_toast_opened(id, !open, window, cx)))),
+            (Some(_), false) => Some(Box::new(|_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {})),
+            (None, _) => None,
+        };
+        let away: Option<Handler> = match (toast.level == Level::Error, live) {
+            (true, true) => Some(Box::new(cx.listener(move |this, _: &ClickEvent, _, cx| this.dismiss_plugin_toast(id, cx)))),
+            (true, false) => Some(Box::new(|_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {})),
+            (false, _) => None,
+        };
+        let face = Face {
+            level: toast.level,
+            who: Some(SharedString::from(toast.name.clone())),
+            title: SharedString::from(toast.title.clone()),
+            more: toast.sub.clone().map(SharedString::from),
+            full: full.clone().map(SharedString::from),
+            open,
+            button,
+            toggle,
+            away,
+        };
+        let name = if live { "plugin-toast" } else { "plugin-toast-going" };
+        let card = if live { card(&theme, name, (name, id), id, width, face) } else { probe::unnamed(|| card(&theme, name, (name, id), id, width, face)) };
+        let Some(from) = going else {
+            let card = card
                 .cursor_pointer()
                 .on_hover(cx.listener(move |this, on: &bool, window, cx| this.plugin_toast_pointed(id, *on, window, cx)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -1361,9 +1385,9 @@ impl Workspace {
                 }));
             let card = probe::named(card, move || format!("plugin-toast-{at}"));
             // The arrival is `widgets::eased`, which puts no id of its own on the stack: a pointer that is on the message while it arrives is not lost to its hover.
-            cards.push(come(widgets::moves(), card, ("plugin-toast-in", id), None, false));
-        }
-        cards
+            return come(widgets::moves(), card, ("plugin-toast-in", id), None, false);
+        };
+        go(card, ("plugin-toast-going-in", id), from)
     }
 
     /// The chips of the plugins on the strip of tabs, at its right end: as many as the window has room for, the rest behind one chip

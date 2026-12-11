@@ -343,11 +343,32 @@ fn with_seen<R>(f: impl FnOnce(&mut BTreeMap<String, Seen>) -> R) -> R {
     }
 }
 
+std::thread_local! {
+    /// Whether what is being built now is only the picture of something that is gone (`unnamed`): nothing in it is a control, so nothing in it is known by a name.
+    static UNNAMED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Builds what `build` makes with no control in it known by a name: a card that was taken away is drawn for a moment where it stood, and a script, a test or a walk that looks for
+/// the controls of that card must not find it a second time beside the live one.
+pub fn unnamed<R>(build: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            UNNAMED.with(|flag| flag.set(self.0));
+        }
+    }
+    let _restore = Restore(UNNAMED.with(|flag| flag.replace(true)));
+    build()
+}
+
 /// Something to put among the children of a control, to have it known by
 /// this name. It takes no room.
 #[cfg(feature = "offscreen")]
 pub fn mark(name: impl FnOnce() -> String) -> Option<AnyElement> {
     use gpui_kit::{IntoElement, Styled, canvas};
+    if UNNAMED.with(std::cell::Cell::get) {
+        return None;
+    }
     let name = name();
     let prepaint_name = name.clone();
     Some(
@@ -979,6 +1000,9 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod leak_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod unnamed_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod lock_tests;

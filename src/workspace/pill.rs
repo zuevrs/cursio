@@ -279,29 +279,49 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The note as a card, or nothing: it stands in the column of the window's notices (`notice_card::stack`), after the messages of plugins, and `width` is what a card is wide there.
-    pub(super) fn pill_card(&mut self, width: f32, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        if self.tab_pill.shown().is_none() {
-            probe::forget_named("tab-pill");
-            return None;
+    /// The note as a card, or nothing: it stands in the column of the window's notices (`notice_card::stack`), after the messages of plugins, and `width` is what a card is wide there. A note that was taken away
+    /// a moment ago (Go, the tab it spoke of closing, its time, another note in its place) stands where it stood, going (`notice_going.rs`).
+    pub(super) fn pill_card(&mut self, width: f32, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
+        if self.tab_pill.shown().is_some() {
+            let front = self.tabs.get(self.active).map(|tab| tab.id);
+            let alive: HashSet<u64> = self.tabs.iter().map(|tab| tab.id).collect();
+            self.tab_pill.prune(|id| alive.contains(&id), front);
         }
-        let front = self.tabs.get(self.active).map(|tab| tab.id);
-        let alive: HashSet<u64> = self.tabs.iter().map(|tab| tab.id).collect();
-        self.tab_pill.prune(|id| alive.contains(&id), front);
-        let Some(pill) = self.tab_pill.shown() else {
-            probe::forget_named("tab-pill");
-            return None;
-        };
-        Some(note(
-            pill,
-            self.theme,
-            width,
-            cx.listener(|this, _: &ClickEvent, window, cx| {
-                cx.stop_propagation();
-                this.pill_go(window, cx);
-            }),
-            cx.listener(|this, over: &bool, _, cx| this.pill_pointed(*over, cx)),
-        ))
+        let now = widgets::now();
+        let standing = self.tab_pill.shown().map(|pill| vec![(pill.id, pill.clone(), None, pill.pointed)]).unwrap_or_default();
+        self.going_cards.tabs.frame(now, standing, widgets::moves());
+        let mut cards = Vec::new();
+        match self.tab_pill.shown() {
+            Some(pill) => cards.push(note(
+                pill,
+                self.theme,
+                width,
+                cx.listener(|this, _: &ClickEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.pill_go(window, cx);
+                }),
+                cx.listener(|this, over: &bool, _, cx| this.pill_pointed(*over, cx)),
+                None,
+            )),
+            None => probe::forget_named("tab-pill"),
+        }
+        let going = self
+            .going_cards
+            .tabs
+            .going(now)
+            .map(|gone| {
+                let picture = note(
+                    &gone.what,
+                    self.theme,
+                    width,
+                    |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                    |_: &bool, _: &mut Window, _: &mut gpui_kit::App| {},
+                    Some(gone.from),
+                );
+                (gone.at, picture)
+            })
+            .collect();
+        super::notice_going::laid(cards, going)
     }
 
     /// What a script reads of the note: what it says, and the tab that Go goes to.
@@ -327,15 +347,28 @@ fn note(
     width: f32,
     go: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     pointed: impl Fn(&bool, &mut Window, &mut gpui_kit::App) + 'static,
+    going: Option<(f32, f32)>,
 ) -> gpui_kit::AnyElement {
     let words = SharedString::from(pill_words(pill.who.as_deref(), &pill.tabs));
-    // The card is a capsule on its one line (its form asks for more than half of its 28 points), so the button in it, two points in from its end, is the capsule of its own height: concentric with the end it stands in.
-    let go_chip = controls::chip("tab-pill-go", tr!("Go"), theme).on(Tone::Floating).bright(true).capsule(controls::ICON_BUTTON).px(px(controls::CAPSULE_ROOM));
-    let button = probe::named(go_chip.on_click(go), || "tab-pill-go".to_string()).into_any_element();
-    let face = Face { level: Level::Info, who: None, title: words, more: None, full: None, open: false, button: Some(button), toggle: None, away: None };
-    let body = card(&theme, "tab-pill", "tab-pill", pill.id, width, face).on_hover(pointed);
-    let body = probe::named(body, || "tab-pill".to_string());
-    come(widgets::fades(), body, ("tab-pill-in", pill.id), None, false)
+    // The picture of a note that went is no control: a script that asks for the name of its button finds the live note's, never this one.
+    let build = || {
+        // The card is a capsule on its one line (its form asks for more than half of its 28 points), so the button in it, two points in from its end, is the capsule of its own height: concentric with the end it stands in.
+        let go_chip = controls::chip(if going.is_some() { "tab-pill-going-go" } else { "tab-pill-go" }, tr!("Go"), theme)
+            .on(Tone::Floating)
+            .bright(true)
+            .capsule(controls::ICON_BUTTON)
+            .px(px(controls::CAPSULE_ROOM));
+        let button = if going.is_some() { go_chip.on_click(go).into_any_element() } else { probe::named(go_chip.on_click(go), || "tab-pill-go".to_string()).into_any_element() };
+        let face = Face { level: Level::Info, who: None, title: words, more: None, full: None, open: false, button: Some(button), toggle: None, away: None };
+        let name = if going.is_some() { "tab-pill-going" } else { "tab-pill" };
+        card(&theme, name, name, pill.id, width, face)
+    };
+    let body = if going.is_some() { probe::unnamed(build) } else { build() };
+    let body = body.on_hover(pointed);
+    match going {
+        Some(from) => super::notice_card::go(body, ("tab-pill-going-in", pill.id), from),
+        None => come(widgets::fades(), probe::named(body, || "tab-pill".to_string()), ("tab-pill-in", pill.id), None, false),
+    }
 }
 
 #[cfg(test)]
@@ -572,6 +605,7 @@ mod window_tests {
                             width_of(self.area.w),
                             move |_, _, _| went.set(went.get() + 1),
                             move |now, _, _| over.borrow_mut().push(*now),
+                            None,
                         )],
                     )
                 }))

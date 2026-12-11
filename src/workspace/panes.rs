@@ -306,6 +306,7 @@ impl Workspace {
             pending_carry_on: HashMap::new(),
             server_replaced: false,
             tab_pill: pill::Pills::default(),
+            going_cards: Default::default(),
             notices: notice::Notices::default(),
             notices_list: Default::default(),
             last_window_title: String::new(),

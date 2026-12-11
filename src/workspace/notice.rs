@@ -224,10 +224,10 @@ pub(super) struct Going {
 }
 
 /// The most lines that go at once: a burst of words that each take the place of the last has no use for more than the few that can be seen.
-const MOST_GOING: usize = 4;
+pub(super) const MOST_GOING: usize = 4;
 
 /// A card clearer than this when it is taken away is worth a going; one that had faded out by its own time has nothing left to show, and is not brought back to be put away.
-const SEEN: f32 = 0.05;
+pub(super) const SEEN: f32 = 0.05;
 
 impl Notice {
     /// Whether the line is held while the pointer is on it: it goes by itself. A person who is reading it, or reaching for its button, is not to have it
@@ -748,7 +748,11 @@ impl Workspace {
     /// of what the window says and never over it, and not in the pane's own corner, where a window of one pane showed two places for what it said.
     fn pane_note_cards(&mut self, width: f32, cx: &mut Context<Self>) -> (Vec<gpui_kit::AnyElement>, f32) {
         let (mut cards, mut over_field) = (Vec::new(), 0.0_f32);
-        for id in self.panes_with_notes() {
+        // The column's memory is told which notes stand, so that one that was put away or taken the place of goes where it stood.
+        let (ids, now) = (self.panes_with_notes(), widgets::now());
+        let standing = ids.iter().filter_map(|id| self.panes.get(id)?.note.as_ref()).map(|note| (note.id, note.clone(), (!note.error).then_some(note.lasts), note.hold.keeps())).collect();
+        self.going_cards.notes.frame(now, standing, widgets::moves());
+        for id in ids {
             let pane = &self.panes[&id];
             let Some(note) = pane.note.as_ref() else { continue };
             let open = note.hold.read;
@@ -768,9 +772,29 @@ impl Workspace {
                 }),
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.note_opened(id, !open, cx)),
                 cx.listener(move |this, _: &ClickEvent, _, cx| this.note_away(id, cx)),
+                None,
             ));
         }
-        (cards, over_field)
+        let going = self
+            .going_cards
+            .notes
+            .going(now)
+            .map(|gone| {
+                let picture = pane_note(
+                    &gone.what,
+                    self.theme,
+                    cx,
+                    width,
+                    |_: &bool, _: &mut Window, _: &mut gpui_kit::App| {},
+                    |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                    |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                    |_: &ClickEvent, _: &mut Window, _: &mut gpui_kit::App| {},
+                    Some(gone.from),
+                );
+                (gone.at, picture)
+            })
+            .collect();
+        (super::notice_going::laid(cards, going), over_field)
     }
 
     /// What the window says, over the panes in the place that the person chose, or nothing: the line that is up, the error that stays beside it, the messages of plugins and the note of a tab that a
@@ -842,6 +866,9 @@ impl Workspace {
         }
         let (notes, over_field) = self.pane_note_cards(width_of(area.w), cx);
         cards.extend(notes);
+        // The messages that stand now, newest first as they are laid, are told to the column's memory before they are drawn (`toast_cards` draws the ones that went).
+        let standing = self.plugin_state.toasts.shown().iter().rev().map(|toast| (toast.id, toast.clone(), None, toast.hold.keeps())).collect();
+        self.going_cards.toasts.frame(now, standing, widgets::moves());
         cards.extend(self.toast_cards(width_of(area.w), cx));
         cards.extend(self.pill_card(width_of(area.w), cx));
         if cards.is_empty() {

@@ -132,6 +132,8 @@ mod key_commands;
 mod notice;
 /// How a notice stands, the mark that says it, and the column in which the window's notices stand at the person's place.
 mod notice_card;
+/// The notes, messages and pills of the column going when they are taken away.
+mod notice_going;
 /// The panes by kind and the scene that the remark key keeps (`remarks.rs`).
 mod remark_report;
 /// The list of the notices that the pane head's `...`, the palette and the View menu open (build240, item 4).
@@ -2180,6 +2182,7 @@ const FONT_MAX: f32 = 32.0;
 
 /// A few words that a pane says, for a moment: that something was copied, that an agent is followed, that something could not be done. It is drawn
 /// in the column of what the window says (`notice_card::stack`), at the place the person chose, and not in the pane's own corner.
+#[derive(Clone)]
 struct PaneNote {
     /// Which note it is (each is its own animation).
     id: u64,
@@ -2232,6 +2235,7 @@ fn pane_note(
     away: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     toggle: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     close: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    going: Option<(f32, f32)>,
 ) -> gpui_kit::AnyElement {
     let (copy, lasts, held) = (note.id, (!note.error).then_some(note.lasts), note.hold.keeps());
     let whole = note.text.trim();
@@ -2247,9 +2251,15 @@ fn pane_note(
         toggle: long.then(|| Box::new(toggle) as notice_card::Handler),
         away: note.error.then(|| Box::new(close) as notice_card::Handler),
     };
-    let card = notice_card::card(&theme, "pane-note", ("pane-note", copy), copy, width, face).cursor_pointer().on_hover(pointed).on_click(away);
-    let card = probe::named(card, || "pane-note".to_string());
-    notice_card::come(widgets::moves(), card, ("note", copy), lasts, held)
+    let name = if going.is_some() { "pane-note-going" } else { "pane-note" };
+    let build = || notice_card::card(&theme, name, (name, copy), copy, width, face);
+    let card = if going.is_some() { probe::unnamed(build) } else { build() };
+    let card = card.cursor_pointer().on_hover(pointed).on_click(away);
+    match going {
+        // A note that was taken away is the picture of the card that it was, from how it stood: no probe, and nothing in it does anything.
+        Some(from) => notice_card::go(card, ("pane-note-going-in", copy), from),
+        None => notice_card::come(widgets::moves(), probe::named(card, || "pane-note".to_string()), ("note", copy), lasts, held),
+    }
 }
 
 /// What it takes to put the agent of a pane in its other form.
@@ -3264,6 +3274,8 @@ pub struct Workspace {
     server_replaced: bool,
     /// The note that says a program opened a tab, with its Go button (`pill.rs`).
     tab_pill: pill::Pills,
+    /// What the column of cards remembers of the notes, messages and pills it drew, so that one that is taken away goes (`notice_going.rs`).
+    going_cards: notice_going::Goings,
     /// The line at the foot of the window that says what the window just did (`notice.rs`).
     notices: notice::Notices,
     /// What the window keeps of the notices that the foot line, the agents and the commands told, and the list that shows them (`notices_list.rs`).
