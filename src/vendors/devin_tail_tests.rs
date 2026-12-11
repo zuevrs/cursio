@@ -222,10 +222,10 @@ fn a_turn_of_many_steps_is_read_whole_after_its_question() {
     db.session(MINE, None);
     let end = chain(&mut db, MINE, 0, 1);
     db.node(MINE, end + 1, Some(end), &person("do all of it"));
-    let mut parent = end + 1;
+    let first = end + 1;
     for step in 0..12 {
+        let parent = first + step;
         db.node(MINE, parent + 1, Some(parent), &agent(&format!("step {step}")));
-        parent += 1;
     }
     if !db.make(&file, "a_turn_of_many_steps") {
         return;
