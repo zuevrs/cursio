@@ -49,6 +49,18 @@ impl Workspace {
         .detach();
     }
 
+    /// The shells that this window holds back and has not yet asked the server for, as the numbers of their panes (`State::unstarted`). The server does not have such a pane, and a layout
+    /// that names it would be read by a window that comes back to that server as the name of a pane that was closed, and the tab would be let go: so the layout says which they are
+    /// (`restore`). On another computer nothing is held back, and nothing is said.
+    pub(super) fn unstarted_saved(&self, cx: &gpui_kit::App) -> Vec<u32> {
+        if self.machine.is_some() {
+            return Vec::new();
+        }
+        let mut panes: Vec<u32> = self.panes.iter().filter(|(_, pane)| pane.terminal.read(cx).is_held_until_wanted()).map(|(id, _)| *id).collect();
+        panes.sort_unstable();
+        panes
+    }
+
     /// Starts the shell of the pane `id` if it was held back until it is wanted.
     fn start_held_shell(&mut self, id: PaneId, cx: &mut Context<Self>) {
         if let Some(pane) = self.panes.get(&id) {

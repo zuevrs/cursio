@@ -234,6 +234,7 @@ impl Workspace {
             list_tabs,
             list_sections,
             browsers: self.browsers_saved(),
+            unstarted: self.unstarted_saved(cx),
             key_runs_allowed: self.key_run.saved(),
             // The kinds of link that are trusted are this Mac's: a Computer's layout file does not carry them.
             trusted_link_schemes: if self.machine.is_none() { crate::links::apps::trusted() } else { Vec::new() },

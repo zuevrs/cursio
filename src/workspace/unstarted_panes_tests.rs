@@ -174,3 +174,43 @@ fn a_thread_that_a_restart_is_still_starting_is_saved_as_the_thread_it_was_until
     });
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui_kit::test]
+fn a_shell_that_the_window_before_held_back_is_made_again_beside_the_pane_that_the_server_runs(cx: &mut TestAppContext) {
+    let sessions = ["claude-held-11", "claude-unstarted-12"];
+    let (mut state, server, root, dir) = saved_two(cx, "unstarted-held-shell", sessions);
+    // The second tab is a plain shell that the window before held back, and the layout says so: the server runs the first Thread's pane and was never asked for the shell.
+    state.tabs[1].agents.clear();
+    state.unstarted = vec![121];
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    let running = vec![PaneInfo { pid: 101, cwd: Some(root.to_string_lossy().into_owned()), ..pane_info_for_test(120) }];
+    let (_guard, _handle, back) = comes_back(cx, state, Session::from_panes_for_test(server, running));
+    cx.update(|cx| {
+        let ws = back.read(cx);
+        assert_eq!(ws.tabs.len(), 2, "the tab of a shell that was held back is not let go as the tab of a pane that was closed");
+        let (thread, shell) = (ws.tabs[0].focused, ws.tabs[1].focused);
+        assert_eq!(thread, 120, "the window attached to the pane that the server runs");
+        assert_ne!(shell, 121, "the shell that the server never had is made again, with a number that is its own now");
+        assert!(command_of(ws, shell, cx).is_empty(), "and it is a shell");
+        assert_eq!(ws.tabs[1].name.as_deref(), Some("thread 1"), "in the tab that had its name and its place");
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[gpui_kit::test]
+fn a_shell_that_is_held_back_is_named_in_the_layout_until_it_is_asked_for(cx: &mut TestAppContext) {
+    let sessions = ["claude-held-13", "claude-unstarted-14"];
+    let (mut state, server, _root, dir) = saved_two(cx, "unstarted-held-written", sessions);
+    state.tabs[1].agents.clear();
+    let _homes = crate::testkit::sessions::homes_for_test(homes_in(&dir));
+    // A new server: every pane is made again, and the shell of the tab that is not in front waits for its turn behind the window.
+    let (_guard, _handle, back) = comes_back(cx, state, Session::from_panes_for_test(server.wrapping_add(1), Vec::new()));
+    let (shell, written) = cx.update(|cx| (back.read(cx).tabs[1].focused, back.read(cx).state(cx)));
+    assert_eq!(written.unstarted, vec![shell], "the layout names the shell that no program runs in yet, and no pane that has begun");
+    // Asked for, it begins on the server, and the layout that follows does not name it any more.
+    let terminal = cx.update(|cx| back.read(cx).panes[&shell].terminal.clone());
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.start_when_wanted(cx)));
+    let written = cx.update(|cx| back.read(cx).state(cx));
+    assert!(written.unstarted.is_empty(), "a shell that was asked for is a pane of the server: {:?}", written.unstarted);
+    let _ = std::fs::remove_dir_all(&dir);
+}

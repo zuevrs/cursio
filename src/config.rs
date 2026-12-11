@@ -8643,6 +8643,13 @@ pub struct TabState {
 }
 
 impl TabState {
+    /// The numbers of the panes of the tab: the panes of the tree from the first to the last, and then the floating ones.
+    pub fn panes(&self) -> Vec<u32> {
+        let mut panes = Vec::new();
+        self.root.panes_in_order(&mut panes);
+        panes.into_iter().map(|(pane, _)| pane).chain(self.floats.iter().map(|float| float.pane)).collect()
+    }
+
     /// The folders that the panes of the tab were in: the panes of the tree from the first to the last, and then the floating ones.
     pub fn folders(&self) -> Vec<String> {
         let mut panes = Vec::new();
@@ -9294,6 +9301,12 @@ pub struct State {
     /// is, so it stands or falls with it (`LAYOUT_KEYS`). A layout from before has none, and a number that no pane has any more makes nothing the Browser.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub browsers: Vec<u32>,
+    /// The plain shells that the window had made again and held back, and had not yet asked the server for when it wrote the layout (`workspace/lazy_shells.rs`), as their numbers: after a
+    /// server was replaced the shells of the tabs that are not in front start a few seconds after the window is up, one at a time. The server does not have such a pane, and a window that
+    /// comes back to that server could not tell it from a pane that was closed, so it let the tab go. The number is of the same run of the server as `tabs` is, so it stands or falls with it
+    /// (`LAYOUT_KEYS`). A layout from before has none, and a number that no pane has any more makes nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unstarted: Vec<u32>,
     /// The command lines of `[[key_run]]` that the person said yes to, the oldest first (`workspace/key_run.rs`): the first run of a line asks once, and
     /// the answer is kept for the text of the line, here and never in the config file. A layout from before the keys that run programs has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -9438,7 +9451,7 @@ const SAVES_WAITED_FOR: std::time::Duration = std::time::Duration::from_secs(10)
 
 /// The keys of a layout that stand or fall together: the numbers of the panes are of one run of the session server, `active` is a place in
 /// `tabs`, and what is parked, closed, muted or the parent of a pane is in the same numbers. A save that changed one of them writes all of them.
-const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "parked", "closed_tabs", "muted", "list_tabs", "browsers"];
+const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "parked", "closed_tabs", "muted", "list_tabs", "browsers", "unstarted"];
 
 /// What a save puts in the layout file: each key, as a unit, from `ours` where this process changed it since it last knew the file
 /// (`known`), else as the `file` has it now. The marks of a restore, the version and the wake map are not the memory's to say: they are
@@ -10016,6 +10029,7 @@ fn read_what_can_be_read(text: &str) -> Option<State> {
     keep_the_entries_that_read::<ClosedTab>(object, "closed_tabs");
     keep_the_entries_that_read::<LimitWait>(object, "limit_waits");
     keep_the_entries_that_read::<u32>(object, "muted");
+    keep_the_entries_that_read::<u32>(object, "unstarted");
     keep_the_entries_that_read::<ListTab>(object, "list_tabs");
     keep_the_entries_that_read::<String>(object, "list_sections");
     let keys: Vec<String> = object.keys().cloned().collect();
@@ -10039,6 +10053,9 @@ mod window_tests;
 
 #[cfg(test)]
 mod window_place_tests;
+
+#[cfg(test)]
+mod unstarted_state_tests;
 
 #[cfg(test)]
 pub(crate) mod restore_state_tests;
@@ -11274,6 +11291,7 @@ mod tests {
             list_sections: vec!["Review".into(), "Later".into()],
             computers_folded: vec!["devbox".into(), "studio".into()],
             browsers: vec![2],
+            unstarted: vec![5, 6],
             key_runs_allowed: vec!["~/bin/thing".into()],
             trusted_link_schemes: vec!["vscode".into(), "slack".into()],
             last_editor: Some("zed".into()),
@@ -11292,6 +11310,10 @@ mod tests {
         assert!(text.contains(r#""muted":[1,3]"#), "{text}");
         assert!(!serde_json::to_string(&State { muted: Vec::new(), ..state.clone() }).unwrap().contains("muted"));
         assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().muted.is_empty());
+        // The shells that were held back and not yet asked for are written as the numbers of their panes, and a layout with none writes no key (`workspace/lazy_shells.rs`).
+        assert!(text.contains(r#""unstarted":[5,6]"#), "{text}");
+        assert!(!serde_json::to_string(&State { unstarted: Vec::new(), ..state.clone() }).unwrap().contains("unstarted"));
+        assert!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().unstarted.is_empty());
         // The marks that the list at the side keeps of its tabs are written by the numbers of the panes of each tab, and a layout with none writes no key (`workspace/list_sort.rs`).
         assert!(text.contains(r#""list_tabs":[{"panes":[1,2],"section":"Review","opened":1700000000}]"#), "{text}");
         assert!(!serde_json::to_string(&State { list_tabs: Vec::new(), ..state.clone() }).unwrap().contains("list_tabs"));

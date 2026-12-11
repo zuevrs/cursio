@@ -398,6 +398,9 @@ impl Workspace {
         // their turn to start (`carry_on::RESUME_STAGGER`) saved the layout with them, and the server never had them. Its Thread or screen is made again from its record, as a new server's
         // would be, and the tab is not let go. A pane without a record that the server lacks is closed, and stays out.
         let remake_agents = self.machine.is_none() && self.config.resume_agents();
+        // A plain shell that the window before held back and had not yet asked the server for (`State::unstarted`, `lazy_shells`) is no closed pane either: the server never had it, and its tab is made
+        // again as a shell, as a Thread's is from its record. On another computer nothing is held back, and the layout says none.
+        let unstarted: HashSet<u32> = if self.machine.is_none() { state.unstarted.iter().copied().collect() } else { HashSet::new() };
         let put_right: Vec<(TabState, bool)> = if self.persist {
             state
                 .tabs
@@ -405,7 +408,11 @@ impl Workspace {
                 .map(|tab| (tab, false))
                 .chain(state.parked.iter().map(|card| (card, true)))
                 .filter_map(|(tab, parked)| {
-                    let (tab, changed) = crate::config::mend::tab(tab, &|pane| !same_server || live.contains_key(&pane) || (remake_agents && tab.agents.contains_key(&pane)), &mut used)?;
+                    let (tab, changed) = crate::config::mend::tab(
+                        tab,
+                        &|pane| !same_server || live.contains_key(&pane) || (remake_agents && tab.agents.contains_key(&pane)) || unstarted.contains(&pane),
+                        &mut used,
+                    )?;
                     mended.add(changed);
                     Some((tab, parked))
                 })
@@ -417,7 +424,10 @@ impl Workspace {
         // The folders that the panes are to begin in, where a new server makes them again, are asked about together, for a moment at most in all
         // (`projects::dirs_within`): a folder that does not answer is taken for gone, and its panes say so (b1624). Asked one by one, a share that is gone
         // held the start of the window for the system's own time-out for each folder of it.
-        let remade_here = remake_agents && same_server && saved.iter().any(|(tab, _)| tab.agents.keys().any(|pane| !live.contains_key(pane)));
+        let remade_here = same_server
+            && saved.iter().any(|(tab, _)| {
+                (remake_agents && tab.agents.keys().any(|pane| !live.contains_key(pane))) || tab.panes().iter().any(|pane| unstarted.contains(pane) && !live.contains_key(pane))
+            });
         let there: HashMap<PathBuf, bool> = if self.machine.is_none() && (!same_server || remade_here) {
             let mut seen = HashSet::new();
             let folders: Vec<PathBuf> = saved.iter().flat_map(|(tab, _)| tab.folders()).map(PathBuf::from).filter(|dir| seen.insert(dir.clone())).collect();
@@ -433,8 +443,8 @@ impl Workspace {
             let mut mapped: Vec<(u32, PaneId)> = Vec::new();
             let mut resolve = |pane: u32, cwd: Option<&str>| -> Option<PaneId> {
                 let on_server = same_server && live.contains_key(&pane);
-                // The server does not hold this pane and the layout has no record to make it from: it was closed, and is let go (`remake_agents`).
-                if same_server && !on_server && !(remake_agents && tab.agents.contains_key(&pane)) {
+                // The server does not hold this pane, the layout has no record to make it from and does not say that the window held it back: it was closed, and is let go (`remake_agents`, `unstarted`).
+                if same_server && !on_server && !(remake_agents && tab.agents.contains_key(&pane)) && !unstarted.contains(&pane) {
                     return None;
                 }
                 let made = if on_server {
