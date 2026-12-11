@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::config::CUSTOM_INSTRUCTIONS_MOST;
+use crate::whole_letters::WholeLetters as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 
 /// What a search lists the block as, and the title it has.
@@ -53,7 +54,7 @@ impl SettingsView {
                     window.focus(&focus, cx);
                     cx.stop_propagation();
                 })
-                .child(div().flex_1().min_w_0().child(Textarea::new(&self.instructions).xsmall().appearance(false).bordered(false).text_size(px(12.5)).line_height(px(18.0)))),
+                .child(div().flex_1().min_w_0().whole_letters_of(&self.instructions).child(Textarea::new(&self.instructions).xsmall().appearance(false).bordered(false).text_size(px(12.5)).line_height(px(18.0)))),
             || "custom-instructions-field".to_string(),
         );
         let count_ink = if self.custom_instructions_used(cx) >= CUSTOM_INSTRUCTIONS_MOST { theme.danger } else { theme.text_dim };

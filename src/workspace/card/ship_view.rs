@@ -10,6 +10,7 @@ use crate::workspace::card::session_rows::SessionMenu;
 use crate::workspace::card::turn_group::{self, Section};
 use crate::workspace::peek::Looked;
 use crate::workspace::ship::{self, BranchMenu, BranchState, Go, Group, Light, Problem, Row, Sheet, SheetState, Where};
+use crate::whole_letters::WholeLetters as _;
 use crate::workspace::ship_text::{Aim, Offer};
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
 use gpui_kit::component::switch::Switch;
@@ -1099,6 +1100,7 @@ impl Workspace {
                                 cx.stop_propagation();
                             }
                         }))
+                        .whole_letters_of(message)
                         .child(Textarea::new(message).appearance(false).bordered(false).text_size(px(12.5)))
                         .when(write == Offer::Cancel, |column| column.child(writing_line(theme))),
                 )
@@ -1895,6 +1897,7 @@ impl Workspace {
                             .shaped(Form::Chip)
                             .tone(&theme, Tone::Sunken)
                             .edge(&theme, Tone::Sunken)
+                            .whole_letters_of(&sheet.body)
                             .child(Textarea::new(&sheet.body).appearance(false).bordered(false).text_size(px(12.0)))
                             .when(write == Offer::Cancel, |body| body.child(writing_line(theme))),
                         || "ship-sheet-body".to_string(),

@@ -18,6 +18,7 @@ use crate::terminal::Terminal;
 use crate::theme::{Theme, mix, to_hsla};
 use crate::tsp::{self, Ask, Hears, Input, blocks};
 use crate::view::TerminalView;
+use crate::whole_letters::WholeLetters as _;
 use crate::{assets, controls, highlight, widgets};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
@@ -1401,6 +1402,7 @@ impl Ctx<'_> {
                             view.update(cx, |this, cx| this.field_key(&key, window, cx)).ok();
                         }
                     })
+                    .whole_letters_of(&editing.state)
                     .child(Textarea::new(&editing.state).appearance(false).bordered(false).p(px(0.0)).text_size(px(BODY)).line_height(line))
                     .into_any_element()
             }

@@ -111,4 +111,6 @@ fn whole_letter(text: &str, caret: usize, back: bool) -> Option<Range<usize>> {
 }
 
 #[cfg(test)]
+mod every_field_tests;
+#[cfg(test)]
 mod whole_letter_tests;
