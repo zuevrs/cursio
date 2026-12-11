@@ -62,7 +62,8 @@ fn the_page_at_rest_has_the_controls_it_had_whatever_macos_has_allowed(cx: &mut 
         // Mended to the new fact (b3783): the browser's rows are a card of their own on the page at rest (they were behind `More`), and the browsers found make their number depend on the
         // machine, so the count is of the rest of the page, as `tools_calm` counts it.
         let names = without_the_browsers_card(page_names(&drawn(cx, handle)));
-        assert_eq!(names.len(), 3 + 2 + 6 + 6 + 3 + 1 + 1, "with {access:?}: {names:?}");
+        // Mended again to the new fact (the Tools page folds the agents that are not installed under one line): that line has its one `Show`, the last of the controls counted here.
+        assert_eq!(names.len(), 3 + 2 + 6 + 6 + 3 + 1 + 1 + 1, "with {access:?}: {names:?}");
         assert!(!names.iter().any(|name| name.starts_with("tools-screen-")), "with {access:?}: {names:?}");
         assert!(!said(cx, &view).contains("tools screen access"), "the page says what it always said: {}", said(cx, &view));
     }

@@ -40,7 +40,7 @@ fn the_page_of_a_newer_agent(cx: &mut TestAppContext, name: &str, dir: &std::pat
     );
     assert!(boxes.has("agent-page-newer") && boxes.has("agent-page-updates-open") && !boxes.has("agent-page-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     // The row of the agent on the page of the updates has the button where the card has a line; the press asks the window to update the agent by its card's key, and the line is never run by the page.
-    let there = open_updates(cx, handle);
+    let there = open_updates(cx, handle, &view);
     let button = format!("updates-update-{}", spec.key);
     assert_eq!(there.has(&button), spec.update_line.is_some(), "{}: the button is where the card has a line", spec.key);
     if spec.update_line.is_some() {

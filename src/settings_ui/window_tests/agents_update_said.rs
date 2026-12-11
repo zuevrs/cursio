@@ -36,7 +36,7 @@ fn the_line_says_the_words_of_each_stage_of_an_update_and_the_row_of_the_updates
         assert!(boxes.has("agent-page-newer"), "{stage:?}: the word stands where the versions stood: {:?}", boxes.0.keys().collect::<Vec<_>>());
         assert!(boxes.has("agent-page-updates-open") && !boxes.has("agent-page-update"), "{stage:?}: the page has the way to the updates and no button of its own");
         // The row of the agent on the page of the updates has the button, and only where the list has one.
-        let there = open_updates(cx, handle);
+        let there = open_updates(cx, handle, &view);
         assert_eq!(there.has("updates-update-claude"), stage.has_button(), "{stage:?}: the button of the row of the updates");
         back_to_the_agent(cx, handle, &view);
     }

@@ -31,16 +31,26 @@ pub(super) fn tabs_asked(cx: &mut TestAppContext, view: &Entity<SettingsView>) -
     (lines, listening)
 }
 
+/// What the check found, as it stands on the page now: a page that is opened reads the file of the check again, and in a test that file holds nothing, so the helpers that move between pages
+/// tell the page the same news once more, as the file would.
+fn news_now(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> Vec<AgentNewer> {
+    cx.update(|cx| view.read(cx).about.agents.clone())
+}
+
 /// The Updates page, opened by the button of the line on the page of the agent, and drawn.
-pub(super) fn open_updates(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+pub(super) fn open_updates(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Drawn {
+    let news = news_now(cx, view);
     click(cx, handle, "agent-page-updates-open");
+    told(cx, view, news);
     drawn(cx, handle)
 }
 
 /// The page of the first agent again, from the Updates page: the way back that a person takes with the list of pages and the list of agents.
 pub(super) fn back_to_the_agent(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
+    let news = news_now(cx, view);
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.go(Page::Agents, window, cx))).expect("the window is open");
     super::agent_list::first_agent(cx, handle, view);
+    told(cx, view, news);
 }
 
 /// What the check found of one agent, with the line its card updates it by.
@@ -115,7 +125,7 @@ fn a_newer_agent_has_one_line_in_its_page_that_says_so_in_a_word_and_opens_the_u
 
     // The button opens the page of the updates, and opening it runs nothing. The agent's row there has the `Update`, which asks the window to update the agent (build139; before it asked for the typed
     // line itself, `claude update`, which the window now takes from the card by that key: `agent_update_window_tests.rs` has the tab that it types, never run, and follows).
-    let boxes = open_updates(cx, handle);
+    let boxes = open_updates(cx, handle, &view);
     assert!(boxes.has("updates-state-claude") && boxes.has("updates-update-claude"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("updates")).collect::<Vec<_>>());
     // The page is open at the agent's own row, lit for a moment as a row that a search found is, so that the second step is not a hunt through the list.
     assert!(said(cx, &view).contains("  lit: Claude Code on updates\n"), "{}", said(cx, &view));
@@ -135,7 +145,7 @@ fn an_agent_whose_card_has_no_line_is_told_and_the_page_of_the_updates_has_no_bu
     assert!(seen.contains("  newer gemini-cli: 0.6.0 is out, you have 0.5.0 [Updates page]\n"), "{seen}");
     assert!(boxes.has("agent-page-newer") && boxes.has("agent-page-updates-open") && !boxes.has("agent-page-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     // The page of the updates tells it too, and has no button for it.
-    let boxes = open_updates(cx, handle);
+    let boxes = open_updates(cx, handle, &view);
     let key = VendorId::Gemini.spec().key;
     assert!(boxes.has(&format!("updates-state-{key}")) && !boxes.has(&format!("updates-update-{key}")), "{:?}", boxes.0.keys().filter(|name| name.starts_with("updates")).collect::<Vec<_>>());
 }
@@ -236,7 +246,7 @@ fn a_newer_major_line_names_the_line_across_and_what_it_does_while_the_same_line
         assert!(seen.contains(&format!("  newer opencode: {words} [Updates page]\n")), "the page names the line and opens the Updates page: {seen}");
         assert!(boxes.has("agent-page-newer") && boxes.has("agent-page-updates-open") && !boxes.has("agent-page-update"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
         // The button of the row there asks the window by the card's key, as it does for the other lines; the window types the line across and never runs it (`agent_update_in_place_tests.rs`).
-        let boxes = open_updates(cx, handle);
+        let boxes = open_updates(cx, handle, &view);
         assert!(boxes.has("updates-update-opencode"), "{:?}", boxes.0.keys().filter(|name| name.starts_with("updates")).collect::<Vec<_>>());
         click(cx, handle, "updates-update-opencode");
         assert_eq!(*tabs.borrow(), [("update opencode".to_string(), false)]);
