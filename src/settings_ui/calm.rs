@@ -470,12 +470,14 @@ impl SettingsView {
 
     /// A list of things (computers, automations, plugins, the steps of a set-up) as ONE card of calm lines with a rule between them, where what a line opens stands under it inside the card.
     /// The card is one thing of the page, so a list that grows is no row-count offender and a search lists it by its `label`; the lines are the shell's own (`calm_line`: 36 high, 44 with a hint).
+    /// A line that a search went to by its own title (the page tells the search of it as `Item::Within`, which only takes the page to this card) is lit where it stands; the card is lit for its `label`.
     pub(super) fn calm_list(&self, label: &'static str, words: &'static str, lines: Vec<ListLine>) -> Item {
         let theme = self.theme;
         let mut card = controls::settings_card(&theme);
         for (at, line) in lines.into_iter().enumerate() {
             let Item::Row(row) = line.row else { continue };
-            let drawn_line = self.calm_line(row, false);
+            let lit = row.title != label && self.flash.as_ref().is_some_and(|flash| flash.page == self.page && flash.title == row.title);
+            let drawn_line = self.calm_line(row, lit);
             let drawn_line = match line.probe {
                 Some(probe) => named(div().w_full().child(drawn_line), move || probe).into_any_element(),
                 None => drawn_line,
