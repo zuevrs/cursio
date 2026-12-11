@@ -421,6 +421,11 @@ const GEMINI: Row = &[
 ];
 
 const GROK: Row = &[
+    (Which::PlanEnter, No("the agent says so: session/new lists the option model only and no mode (capture src/vendors/traces/grok/grok_helper.jsonl); a program that lists a mode that plans says so when it starts, and the Thread follows it")),
+    (Which::PlanCard, No("the agent says so: session/new lists no mode that plans, so it asks for no plan to read (capture src/vendors/traces/grok/grok_helper.jsonl)")),
+    (Which::PlanApprove, No("the agent says so: session/new lists no mode that plans, so there is no plan to approve (capture src/vendors/traces/grok/grok_helper.jsonl)")),
+    (Which::PlanReject, No("the agent says so: session/new lists no mode that plans, so there is no plan to turn down (capture src/vendors/traces/grok/grok_helper.jsonl)")),
+    (Which::PlanEdit, No("the agent says so: session/new lists no mode that plans, so there is no plan to change (capture src/vendors/traces/grok/grok_helper.jsonl)")),
     (Which::Resume, Yes("the agent says so in initialize: capture src/vendors/traces/grok/grok_helper.jsonl (loadSession and resume)")),
     (Which::Model, Yes("proved: capture src/vendors/traces/grok/grok_helper.jsonl (option model); test vendors::thread_caps::tests::the_card_says_what_the_recorded_start_of_its_agent_says")),
     (Which::Effort, No("the agent says so: session/new lists the option model only (capture src/vendors/traces/grok/grok_helper.jsonl)")),

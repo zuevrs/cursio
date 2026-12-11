@@ -19,6 +19,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
+// The second start of a recording (`NAME-reopen.jsonl` beside `NAME.jsonl`): the pair that the table runs as a Thread that goes back to its session.
+mod reopen;
+
 /// The folder of the recordings.
 fn folder() -> PathBuf {
     crate::testkit::tree::root().join("src/acp/tests/captures")
@@ -725,13 +728,11 @@ fn recordings() -> Vec<String> {
     names
 }
 
+/// What is wrong between the table and the folder; a second start (`NAME-reopen`) has no case of its own, the case of `NAME` runs it (`reopen.rs`).
 fn missing_cases() -> Vec<String> {
     let mut named: Vec<String> = CASES.iter().map(|case| case.name.to_string()).collect();
     named.sort();
-    let on_disk = recordings();
-    let mut wrong: Vec<String> = on_disk.iter().filter(|name| !named.contains(name)).map(|name| format!("{name} has no case: it is never run")).collect();
-    wrong.extend(named.iter().filter(|name| !on_disk.contains(name)).map(|name| format!("{name} is in the table and is no file")));
-    wrong
+    reopen::missing_of(&named, &recordings())
 }
 
 #[test]

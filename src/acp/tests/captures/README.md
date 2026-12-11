@@ -20,6 +20,9 @@ A recording is cut to the turns that hold the calls it is for: the lines of the 
 `AGENT-VERSION-WHAT`: the agent, the version of its program as it said it (a date where it says none), and what the recording holds.
 `capture_rows.rs` has a line for each file, with what its wire cannot say of itself (a call that the agent never ends, and a fault of the rows that is still to be mended).
 
+A file named `NAME-reopen.jsonl` is the second start of `NAME.jsonl`: the same session opened again in a new program (`initialize`, then `session/load` or `session/resume`, and what the agent tells of the past).
+It has no line of its own in `CASES`: the case of `NAME` runs both, the first as the live Thread and the second as a Thread that goes back to its session (`capture_rows/reopen.rs` says what it holds it to).
+
 ## What was taken out
 
 Every file was written by `tools/wires/scrub.py`, and `capture_rows.rs` runs `scrub.py --check` over this folder and the checks of `wires_guard.rs`: no folder of a person's home, no name, no e-mail address, no key and no token, ids

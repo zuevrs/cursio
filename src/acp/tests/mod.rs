@@ -1147,6 +1147,8 @@ mod first_start_wait;
 // A first start of dsh or Hermes Agent that takes minutes: waited for to a quarter of an hour while the agent shows a sign of life, told by what is true of it when it ends, and the question about the protocol kept for an agent that has no long start.
 mod slow_first_start;
 mod dsh_no_key;
+// A picture attached in a Thread of dsh (its real start says it takes none): not sent, and the person is told in one line.
+mod dsh_no_pictures;
 // A file that is no program is told in the words of Cursio and not by a window of the system, for a program that began as `main` does (b2823).
 mod start_error_mode;
 // The agent's own machinery, told apart from what its commands left: the engine keeps what began outside every command and tells it as its own (b2648).

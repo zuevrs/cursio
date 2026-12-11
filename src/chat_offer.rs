@@ -1762,6 +1762,9 @@ mod compact_word_tests;
 // `/compact`, `/goal` and `/permission` in a Thread of dsh: the agent's own where it says it has them (its SDK), and a door to its screen where it says nothing (ACP).
 #[cfg(test)]
 mod dsh_sdk_commands_tests;
+// A Thread of Grok Build whose start lists the model and no mode has no `/plan` of its own and says so in one line.
+#[cfg(test)]
+mod grok_no_mode_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
