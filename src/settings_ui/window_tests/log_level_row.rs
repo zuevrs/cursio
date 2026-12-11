@@ -30,8 +30,9 @@ fn off_is_what_the_program_ships_and_has_no_way_back(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn a_level_that_the_file_names_is_the_one_that_is_chosen_and_has_its_way_back(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Diagnostics, &Config::parse("log_level = \"info\"\n").unwrap());
-    assert!(drawn(cx, handle).has("log-level-reset"), "a level that is not off has its way back");
+    let (_guard, handle, view) = settings_window(cx, Page::Diagnostics, &Config::parse("log_level = \"info\"\n").unwrap());
+    // Mended to the new fact (the page in the calm shape): the row is one that a person sets once, so it stands behind `More` and a script opens that first.
+    assert!(drawn_to(cx, handle, &view, "log-level").has("log-level-reset"), "a level that is not off has its way back");
 }
 
 #[gpui_kit::test]

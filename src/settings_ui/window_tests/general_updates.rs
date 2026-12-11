@@ -8,6 +8,8 @@ use crate::config::AppIconArt;
 #[gpui_kit::test]
 fn the_icon_artwork_is_six_tiles_with_the_names_a_script_clicks_and_a_press_picks_what_it_names(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
+    // Mended to the new fact (the page in the calm shape): the row is one that a person sets once, so it stands behind `More`.
+    open_more(cx, handle, &view, "general-more");
     let boxes = drawn(cx, handle);
     let tiles = ["app-icon-art-automatic", "app-icon-art-light", "app-icon-art-dark", "app-icon-art-ember", "app-icon-art-moss", "app-icon-art-slate"];
     for name in tiles {

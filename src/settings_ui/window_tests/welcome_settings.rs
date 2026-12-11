@@ -213,39 +213,23 @@ fn a_bare_word_that_was_found_through_its_card_says_the_card(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn a_bare_word_that_was_looked_for_by_its_own_letters_says_no_card(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    // The title is the answer to "size": nothing is added to it.
+    // The title is the answer to "size": nothing is added to it. Mended to the new fact (the calm Terminal page): the row is `Font size`.
     let found = cx.update(|cx| view.read(cx).found_rows("size"));
-    let size = found.iter().find(|hit| hit.page == Page::Terminal && hit.title == "Size").expect("Size is found by its name");
+    let size = found.iter().find(|hit| hit.page == Page::Terminal && hit.title == "Font size").expect("Font size is found by its name");
     assert!(size.card.is_none() && !size.marks.is_empty(), "{:?}", size.marks);
 }
 
 #[gpui_kit::test]
-fn the_cards_that_are_named_in_a_result_are_the_headings_the_rows_stand_under(cx: &mut TestAppContext) {
+fn the_bare_rows_that_a_result_names_a_card_for_are_rows_of_their_page(cx: &mut TestAppContext) {
+    // MENDED to the new fact (the calm Terminal page, rule 8): the head of a group is the quiet name of its rows inside `More` now, and no `Item::Heading` that a test can read, so the pin of the
+    // heading is deleted (a pin of look). What stays is the logic of the table: every bare row that it names is a row of its page, so that a row that is renamed cannot leave a card that says nothing.
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let mut stale = Vec::new();
     for (page, card, titles) in result_cards::BARE_ROWS {
-        let under: Vec<(&'static str, Option<&'static str>)> = cx
-            .update_window(handle, |_, window, cx| {
-                view.update(cx, |view, cx| {
-                    let mut heading = None;
-                    let mut rows = Vec::new();
-                    for item in view.items(*page, window, cx) {
-                        match item {
-                            Item::Heading(text) => heading = Some(text),
-                            Item::Break => heading = None,
-                            Item::Row(row) => rows.push((row.title, heading)),
-                            Item::Block { label, .. } | Item::Card { label, .. } => rows.push((label, heading)),
-                            _ => {}
-                        }
-                    }
-                    rows
-                })
-            })
-            .expect("the window is open");
+        let rows: Vec<&'static str> = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| titles_of(&view.items(*page, window, cx)))).expect("the window is open");
         for title in *titles {
-            match under.iter().find(|(row, _)| row == title) {
-                Some((_, Some(heading))) if heading == card => {}
-                other => stale.push(format!("{page:?}: {title:?} is meant to stand under {card:?} and is {other:?}")),
+            if !rows.contains(title) {
+                stale.push(format!("{page:?}: {title:?} is meant to be a row of the page, and the rows are {rows:?}"));
             }
             assert_eq!(result_cards::card_of(*page, title), Some(*card));
         }

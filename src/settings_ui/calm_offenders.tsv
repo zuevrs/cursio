@@ -1,18 +1,11 @@
 # The rows of the settings that break the calm shape and have not been made calm yet (`window_tests/calm_words.rs`). The list only shrinks: a pack that makes a page calm takes its lines out.
 # One line for an offender: what is broken (`name`: more than three words; `hint`: a line under it of more than ninety letters; `group`: a title over a card of more than two words; `rows`: more
 # rows than seven before `More`), the page, the row (a dash for the page) and how far it goes, with a tab between them.
-group	appearance	Size and text	3
-group	appearance	Toolbar and pane heads	4
 group	places	Limits of composer.line	3
 group	places	Limits of pane.chip	3
 group	places	Limits of pane.menu	3
 group	places	Limits of thread.background	3
 group	projects	After a merge	3
-group	terminal	Code, diffs and previews	4
-group	terminal	Copy and paste	3
-group	terminal	History on disk	3
-group	terminal	Pane in front	3
-group	terminal	Spacing and weight	3
 hint	appearance	Idle processes in activity	135
 hint	appearance	Import theme	115
 hint	appearance	Tab icon bounce	101
@@ -83,7 +76,6 @@ name	projects	Worktree for each new Task	5
 name	terminal	Amount of the fade	4
 name	terminal	Anchor the last line while resizing	6
 name	terminal	Ask before pasting several lines	5
-name	terminal	Carry on agents after a restart	6
 name	terminal	Echo at once on remote panes	6
 name	terminal	Fade panes that are not in front	7
 name	terminal	Fade panes when the window is in the back	9
@@ -110,6 +102,5 @@ name	terminal	Show the rest of a command	6
 name	terminal	Slide lines while resizing	4
 name	terminal	Thickness of the line	4
 name	terminal	Tone of the lines	4
-name	terminal	When a command ends	4
 rows	places	-	40
 rows	projects	-	12

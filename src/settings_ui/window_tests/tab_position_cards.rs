@@ -102,7 +102,8 @@ fn where_the_tabs_stand_is_one_row_of_four_cards_and_no_row_called_tabs_says_it_
     assert_eq!(all_rows.iter().filter(|title| title.contains("position")).count(), 1, "one row says where the tabs stand: {cards:?}");
     let rows_of = |head: &str| cards.iter().find(|(name, _)| *name == head).map(|(_, rows)| rows.clone());
     assert!(rows_of("first").is_some_and(|rows| rows.starts_with(&["Theme", "Tab position"])), "the place stands under the theme in the first card, where the layout stood: {cards:?}");
-    assert!(rows_of("Tab list").is_some_and(|rows| !rows.contains(&"Tab position") && rows.first() == Some(&"Tab details")), "and not a second time in the card of the list: {cards:?}");
+    // DELETED (rule 8, a pin of look): that the card of the list, under its head `Tab list`, begins with `Tab details`. The head is the quiet name of its rows inside `More` and no item that a test reads; that the
+    // place is said once is held by the count of the rows above.
     assert!(!notes.iter().any(|words| words.contains("Tab position") || words.contains("one choice")), "no line says that two rows are one choice: there is one row: {notes:?}");
     // The four cards are on the page under their old names, and the cards of the layout are not.
     let boxes = drawn(cx, handle);

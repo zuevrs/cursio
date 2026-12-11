@@ -57,7 +57,8 @@ const LEVEL_WORDS: &str = "log logs level verbosity verbose debug warn warning w
 const PLUGIN_WORDS: &str = "plugins plugin doctor status running off needs approval build failed diagnosis diagnostics";
 const AGAIN_WORDS: &str = "agents plugins look again check refresh reload rescan scan diagnostics doctor";
 const REPORT_WORDS: &str = "report issue bug problem copy clipboard paste support diagnostics doctor";
-const FILE_WORDS: &str = "settings file config file path copy config toml location where folder cursio editor open find paste clipboard diagnostics";
+// `is` stays in the words: a search wants every typed word somewhere, and `where is the config` has lost the one that the longer line under the row used to give.
+const FILE_WORDS: &str = "settings file config file path copy config toml location where is folder cursio editor open find paste clipboard diagnostics";
 const FOLDER_WORDS: &str = "session server folder address path socket where diagnostics";
 const STORAGE_WORDS: &str = "storage disk space size how much big full data folder kept state clear cleanup free gigabytes megabytes finder show reveal diagnostics";
 const CHECKPOINTS_WORDS: &str = "storage disk space checkpoints undo all shadow copies folders git size big diagnostics";
@@ -588,7 +589,7 @@ impl SettingsView {
             parts
                 .into_iter()
                 .filter_map(|part| match part {
-                    Part::Row(planned) => Some((planned.title, planned.detail.map(|(words, _)| one_line(&words)).unwrap_or_default(), planned.words, fold)),
+                    Part::Row(planned) => Some((planned.title, planned.detail.map(|(words, _)| calm::cut_hint(&one_line(&words))).unwrap_or_default(), planned.words, fold)),
                     Part::Live(view) => Some((view.title(), String::new(), view.words(), fold)),
                     Part::ServerLog => Some((tr!(about_server_log::SERVER_LOG_TITLE), String::new(), about_server_log::SERVER_LOG_WORDS, fold)),
                     _ => None,

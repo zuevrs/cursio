@@ -60,7 +60,8 @@ fn the_more_of_agents_opens_for_tips_that_are_off_and_stays_shut_for_the_default
 fn a_search_finds_the_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut TestAppContext) {
     for typed in ["tips", "hint", "show tips", "empty thread"] {
         // (One window at a time: the guard of this one is let go before the next is opened.)
-        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+        // Mended to the new fact (the harness opens `More` of Terminal and Appearance for a test that starts there): the search starts on General, where no fold is open, so the fold that the hit opens is the only one.
+        let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
         let rows = super::agent_list::found(cx, handle, &view, typed);
         let wanted = format!("agents/{}", tr!(SHOW_TIPS));
         let at = rows.iter().position(|row| *row == wanted).unwrap_or_else(|| panic!("{typed:?} finds {wanted}: {rows:?}"));

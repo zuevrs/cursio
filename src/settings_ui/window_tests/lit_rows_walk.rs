@@ -152,8 +152,15 @@ pub(super) fn walk(cx: &mut TestAppContext, config: &Config, size: (f32, f32), p
         if !wanted {
             continue;
         }
+        // A family of commands (`Go to tab 1` to `9`, the four ways to move a pane ...) is ONE result of a search, under its name, and a press on it goes to the first command (`keyboard_page`): the first
+        // is typed and its family is what is pressed, and the others cannot be found one by one, so they are not walked.
+        let shown = match (page == Page::Shortcuts).then(|| crate::settings_ui::keyboard_page::family_of_title(title)).flatten() {
+            Some((label, true)) => label,
+            Some((_, false)) => continue,
+            None => title,
+        };
         walk.rows += 1;
-        match type_and_press(cx, config, size, project, title, (page, title)) {
+        match type_and_press(cx, config, size, project, title, (page, shown)) {
             Fate::Seen => walk.seen += 1,
             other => walk.failed.push(format!("{}/{title}: {other:?}", page.name())),
         }

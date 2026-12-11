@@ -41,8 +41,11 @@ fn the_page(cx: &mut TestAppContext, base: &std::path::Path, open: &str) -> (Win
     (guard, handle, view)
 }
 
-/// A press on the menu of the accounts in the head of the page and then on its last entry, as a hand does: the form of a new account opens in the frame.
+/// A press on the menu of the accounts in the head of the page and then on its last entry, as a hand does: the form of a new account opens in the frame. The head goes up with the page, so the page
+/// is taken to its top first, as a person scrolls up to the menu.
 fn open_the_form(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    super::agent_list::at_the_top(cx, handle);
+    drawn(cx, handle);
     click(cx, handle, "select-agent-page-account");
     click(cx, handle, "agent-page-account-add-account");
 }

@@ -227,13 +227,20 @@ fn a_door_takes_the_page_to_its_row_and_lights_it_and_opens_the_group_that_it_si
     assert!(!said(cx, &view).contains("lit:"), "no row is lit before a door is used");
     let door = |title: &str| *rows::doors().iter().find(|door| door.title == title).unwrap_or_else(|| panic!("no door for {title}"));
 
+    // Mended to the new fact (the page in the calm shape): `Ligatures` is one of the rows behind the fold `More` of Terminal, which a door to it opens, so the row that stands in the card at the
+    // top of the page, outside the fold, is `Copy on select`.
+    let copy = door("Copy on select");
+    assert_eq!((copy.page, copy.group), (Page::Terminal, None));
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(copy.page, copy.title, copy.group, window, cx))).expect("the window is open");
+    let told = said(cx, &view);
+    assert!(told.contains("  lit: Copy on select on terminal\n"), "{told}");
+    assert!(!told.contains("advanced open"), "a row of the page itself opens no fold: {told}");
+
     let ligatures = door("Ligatures");
-    // Mended to the new fact (the page in the calm shape): the row is one of those behind the fold `More` of Terminal, which a door to it opens.
     assert_eq!((ligatures.page, ligatures.group), (Page::Terminal, Some("terminal")));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(ligatures.page, ligatures.title, ligatures.group, window, cx))).expect("the window is open");
     let told = said(cx, &view);
-    assert!(told.contains("  lit: Ligatures on terminal\n"), "{told}");
-    assert!(!told.contains("advanced open"), "a row of the page itself opens no fold: {told}");
+    assert!(told.contains("  lit: Ligatures on terminal\n") && told.contains("  advanced open: terminal\n"), "the fold is open and the row is lit: {told}");
 
     let history = door("History file");
     assert_eq!(history.group, Some("terminal"), "the history file is behind the fold of the Terminal page");

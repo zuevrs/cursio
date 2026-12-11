@@ -94,13 +94,12 @@ fn with_no_look_of_ones_own_the_card_says_where_they_come_from_and_there_is_no_f
 }
 
 #[gpui_kit::test]
-fn the_block_stands_after_the_rows_of_the_look_and_before_the_import_and_the_search_finds_it(cx: &mut TestAppContext) {
+fn the_block_stands_after_the_rows_of_the_look_and_the_search_finds_it(cx: &mut TestAppContext) {
     let _own = three();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let at = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == "Your schemes")).expect("the block is on the page");
-    // MENDED to the new fact (b3521, the stacked landing of 2026-11-24, rule 8): the import is a card of its own that begins at its head `Import`, where it began at a `Break` before.
-    assert!(matches!(&items[at + 1], Item::Heading(heading) if *heading == "Import"), "the import is a card of its own after it, under its head");
+    // DELETED (rule 8, a pin of look): that the import is a card of its own that begins at its head `Import` right after the block. The head is the quiet name of its rows inside `More` now.
     // MENDED to the new fact (rule 8, A1051a: no pin of which row it is): the rows of the look that other packs added come before it, so the test asks for a row and not for a title.
     // MENDED again (his A1119 and A1128, `theme_modes_block.rs`): the looks are ONE block, `Color schemes`, with a strip for each mode, and the list of the person's own follows it, where it followed a row.
     // MENDED again (b5001, his A1119): the two switches of the extended palette are listed right after the block, each drawn inside the card of its mode, so the block is three places before the list.

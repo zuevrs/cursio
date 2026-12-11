@@ -111,8 +111,12 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
 
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
 
+    // Every list is read before one of them is judged, so that one run says all that has drifted.
+    let mut off: Vec<String> = Vec::new();
     let prompt_hits = search_results_of(cx, handle, &view, "prompt");
-    assert_eq!(
+    drift(
+        &mut off,
+        "prompt",
         prompt_hits,
         vec![
             // k3 of build83_keys_layer, mended to the new fact: the Keyboard page lists every command, so the two commands that go to a prompt
@@ -123,49 +127,51 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             (Page::Shortcuts, "Go to the next prompt", None),
             (Page::Shortcuts, "Go to the previous prompt", None),
             (Page::Shortcuts, "Quick entry", None),
-            (Page::Terminal, "Fold old prompts", None),
+            // Mended to the new fact (the calm Terminal page): the rows of the page that a person sets once stand behind its `More`, so a hit on one of them names the fold `terminal`.
+            (Page::Terminal, "Fold old prompts", Some("terminal")),
             // build71 k3: the row of the Terminal page that says what it protects (the key `auto_secure_input`) has the word in its title.
-            (Page::Terminal, "Protect password prompts", None),
+            (Page::Terminal, "Protect password prompts", Some("terminal")),
             // b3631, mended to the NEW fact: the row `Option-click moves the cursor` (Terminal, Keyboard) has `prompt` among the words that find it (it moves the cursor of the prompt's line) and not in its
             // title, so it is one more row of this list, after `Protect password prompts`, which has the word in its title.
-            (Page::Terminal, "Option-click moves the cursor", None),
-            (Page::Terminal, "Let shells say where commands are", None),
-            (Page::Terminal, "Tab menu", None),
+            (Page::Terminal, "Option-click moves the cursor", Some("terminal")),
+            (Page::Terminal, "Let shells say where commands are", Some("terminal")),
+            (Page::Terminal, "Tab menu", Some("terminal")),
             // build172, MENDED to the new fact: the Library page is Customize, whose one row has `prompts` among its words (the Commands pill) and
             // not in its title, so it stands after every row that says the word in its title (it was two rows, `Prompts` and `Add to the library`,
             // and stood after the Shortcuts).
             (Page::Customize, "Customize", None),
             // build117, t5, mended to the NEW fact: the row `Shell icons` of the Appearance page says `Plain is one prompt for every tab with no
             // agent`, so the word finds it, after everything that is about the prompts themselves.
-            (Page::Appearance, "Shell icons", None),
-            // b2751, MENDED to the new fact: the block `Custom instructions` (Agents) has `system prompt` among its words and not in its title, so
-            // the word finds it too, before the Tools row that is found the same way (the Agents page comes before Tools). It is on the page for every agent itself now and no more under its fold More, so it has no group.
-            (Page::Agents, "Custom instructions", None),
-            // b1544, mended to the NEW fact: the switch `Tell a Thread’s agent where it runs` (Tools, under More) has `system prompt` among its words and
-            // not in its title, so the word finds it, after every row that says it in its title; it is the one row of a fold in this list.
+            // Mended to the new fact (the calm Appearance page): the row stands behind the `More` of the page, the fold `appearance-more`.
+            (Page::Appearance, "Shell icons", Some("appearance-more")),
+            // b1544, mended to the NEW fact: the switch `Thread briefing` (Tools, under More) has `system prompt` among its words and not in its title, so the word finds it, after every row
+            // that says it in its title.
+            // MENDED to the new fact (the calm Tools page): the title is `Thread briefing`, fifteen letters where it was `Tell a Thread’s agent where it runs`, and two rows that the word finds the
+            // same way stand shorter title first (`settings_search::rank`), so it now stands before `Custom instructions`, whose title has nineteen.
             (Page::Tools, "Thread briefing", Some("tools")),
+            // b2751, MENDED to the new fact: the block `Custom instructions` (Agents) has `system prompt` among its words and not in its title, so
+            // the word finds it too, after the Tools row that is found the same way. It is on the page for every agent itself now and no more under its fold More, so it has no group.
+            (Page::Agents, "Custom instructions", None),
         ]
     );
 
     let schedule_hits = search_results_of(cx, handle, &view, "schedule");
-    assert_eq!(
-        schedule_hits,
-        vec![
-            (Page::Schedules, "New automation", None),
-            (Page::Schedules, "Start from a template", None),
-        ]
-    );
+    drift(&mut off, "schedule", schedule_hits, vec![(Page::Schedules, "New automation", None), (Page::Schedules, "Start from a template", None)]);
 
     let ligature_hits = search_results_of(cx, handle, &view, "ligatures");
-    assert_eq!(
-        ligature_hits,
-        vec![
-            (Page::Terminal, "Ligatures", None),
-        ]
-    );
+    // Mended to the new fact (the calm Terminal page): `Ligatures` is one of the rows behind the `More` of the page, so a hit on it names the fold `terminal`.
+    drift(&mut off, "ligatures", ligature_hits, vec![(Page::Terminal, "Ligatures", Some("terminal"))]);
 
     let history_hits = search_results_of(cx, handle, &view, "histfile");
-    assert_eq!(history_hits, vec![(Page::Terminal, "History file", Some("terminal"))]);
+    drift(&mut off, "histfile", history_hits, vec![(Page::Terminal, "History file", Some("terminal"))]);
+    assert!(off.is_empty(), "a search gave other rows than these:\n{}", off.join("\n"));
+}
+
+/// Say, in `off`, that a search for `query` gave `got` and not `wanted`.
+fn drift(off: &mut Vec<String>, query: &str, got: Vec<(Page, &'static str, Option<&'static str>)>, wanted: Vec<(Page, &'static str, Option<&'static str>)>) {
+    if got != wanted {
+        off.push(format!("{query:?}:\n  got    {got:?}\n  wanted {wanted:?}"));
+    }
 }
 
 #[gpui_kit::test]

@@ -160,7 +160,8 @@ const SEARCHED_IN_THE_CARD: [(&str, &str, &str); 2] = [("session note", "Start n
 #[gpui_kit::test]
 fn a_search_finds_each_row_of_the_card_for_every_agent_and_opens_no_fold_on_the_hit(cx: &mut TestAppContext) {
     for (typed, title, probe) in SEARCHED_IN_THE_CARD {
-        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+        // Mended to the new fact (the harness opens `More` of Terminal and Appearance for a test that starts there): the search starts on General, where no fold is open, so the fold that the hit opens is the only one.
+        let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
         let rows = found(cx, handle, &view, typed);
         let wanted = format!("agents/{title}");
         let at = rows.iter().position(|row| *row == wanted).unwrap_or_else(|| panic!("{typed:?} finds {wanted}: {rows:?}"));
@@ -176,7 +177,8 @@ fn a_search_finds_each_row_of_the_card_for_every_agent_and_opens_no_fold_on_the_
 fn a_search_finds_each_row_behind_more_and_opens_the_fold_on_the_hit(cx: &mut TestAppContext) {
     for (typed, title, probe) in SEARCHED {
         // (One window at a time: the guard of this one is let go before the next is opened.)
-        let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+        // Mended to the new fact (the harness opens `More` of Terminal and Appearance for a test that starts there): the search starts on General, where no fold is open, so the fold that the hit opens is the only one.
+        let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
         let rows = found(cx, handle, &view, typed);
         let wanted = format!("agents/{title}");
         let at = rows.iter().position(|row| *row == wanted).unwrap_or_else(|| panic!("{typed:?} finds {wanted}: {rows:?}"));
@@ -200,7 +202,8 @@ fn more_is_open_when_the_page_is_opened_with_an_agent_of_your_own_or_a_program_s
 
 #[gpui_kit::test]
 fn the_door_that_adds_an_agent_and_the_door_that_teaches_agents_open_more(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    // Mended to the new fact (the harness opens `More` of Appearance for a test that starts there): the window starts on General, where no fold is open.
+    let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     // The palette's Add an agent…: the form is in More, so More is open and the form is there.
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_chat_agents(window, cx))).unwrap();
     let boxes = drawn(cx, handle);

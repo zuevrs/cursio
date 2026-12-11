@@ -19,16 +19,16 @@ pub(super) fn card_holding(boxes: &Drawn, name: &str) -> Spot {
         .unwrap_or_else(|| panic!("no card holds {name}: {at:?}"))
 }
 
-/// The rows that the appearance page has under its heading `Tab behaviour`, as the page lists them: up to the next heading.
-fn rows_under_the_heading(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
+/// The rows of the card `Tab behaviour` of the Appearance page, as the page lists them: from its first row to the next thing that is no row. MENDED to the new fact (the calm Appearance page,
+/// rule 8): the head of the card is the quiet name of its rows inside `More` and no `Item::Heading` any more, so the card is found by its first row; the pins of the heading are deleted (pins of look).
+fn rows_of_the_tab_behaviour(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<(&'static str, Option<String>)> {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = flat_items(view.items(Page::Appearance, window, cx));
-            let at = items.iter().position(|item| matches!(item, Item::Heading("Tab behavior"))).expect("the page has the heading of the tab behaviour");
-            items[at + 1..]
+            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Idle processes in activity")).expect("the page has the first row of the tab behaviour");
+            items[at..]
                 .iter()
-                .take_while(|item| !matches!(item, Item::Heading(_)))
-                .filter_map(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
+                .map_while(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
                 .collect()
         })
     })
@@ -87,7 +87,7 @@ fn the_rail_page_is_the_rows_of_the_rail_five_in_a_card_and_three_behind_more_an
 #[gpui_kit::test]
 fn the_six_switches_of_the_tabs_stand_in_one_card_after_the_icons_and_the_idle_one_says_what_the_eye_keeps(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
-    let rows = rows_under_the_heading(cx, handle, &view);
+    let rows = rows_of_the_tab_behaviour(cx, handle, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
     // Mended to the new fact (his A1163d, row 6): `Show activity in tabs` stood in the card of the icons and is the third row here, the first about how a tab shows itself.
     assert_eq!(
@@ -110,9 +110,9 @@ fn the_six_switches_of_the_tabs_stand_in_one_card_after_the_icons_and_the_idle_o
         let switch = boxes.at(name);
         assert!(switch.y >= card.y && switch.bottom() <= card.bottom() + 1.0, "{name} is in the one card: {switch:?} {card:?}");
     }
-    assert!(boxes.has("settings-header-tab-behaviour"), "the heading is drawn");
-    assert!(boxes.at("settings-header-tab-behaviour").bottom() <= card.y + 1.0, "the heading is over the card of its rows");
-    assert!(boxes.has("tab-icons-preview") && boxes.at("tab-icons-preview").bottom() <= card.y, "the page draws its strip of sample tabs once, over the icons, which are over these rows");
+    // DELETED (rule 8, pins of look): that the heading of the card is drawn and stands over it. The head is the quiet name of the rows inside `More` now.
+    // Mended to the new fact (the card is the plate of `More` now and holds the strip too, so the strip is compared with the first of the six rows and not with the card).
+    assert!(boxes.has("tab-icons-preview") && boxes.at("tab-icons-preview").bottom() <= boxes.at("activity-idle").y, "the page draws its strip of sample tabs once, over the icons, which are over these rows");
 }
 
 #[gpui_kit::test]
@@ -221,14 +221,13 @@ fn a_search_for_the_words_of_the_icon_colour_finds_its_row(cx: &mut TestAppConte
 fn the_switch_for_the_strip_is_off_to_begin_with_stands_in_the_card_of_the_six_says_what_it_leaves_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let rows = rows_under_the_heading(cx, handle, &view);
+    let rows = rows_of_the_tab_behaviour(cx, handle, &view);
     let (title, detail) = rows.iter().find(|(title, _)| *title == "Fill the strip").cloned().expect("the page has the row");
     assert_eq!(title, "Fill the strip");
     let detail = detail.expect("the row says what it does");
     assert!(detail.contains("along the top") && detail.contains("list at the side is not changed"), "the row says that the vertical list is left alone: {detail}");
     let boxes = super::agent_list::scrolled_to(cx, handle, &view, "tabs-fill");
     let (each, fill, card) = (boxes.at("activity-each-process"), boxes.at("tabs-fill"), card_holding(&boxes, "tabs-fill"));
-    assert!(boxes.has("settings-header-tab-behaviour"), "the heading of the card is drawn");
     assert!(each.bottom() <= fill.y, "the switch is under the rows of the vertical tabs: {each:?} {fill:?}");
     assert!(fill.y >= card.y && fill.bottom() <= card.bottom() + 1.0, "the switch is in the card of the six: {fill:?} {card:?}");
     assert!(said(cx, &view).contains("tabs fill: off"), "{}", said(cx, &view));
@@ -296,7 +295,7 @@ fn a_search_for_the_words_of_the_shell_icons_finds_their_row(cx: &mut TestAppCon
 fn the_switch_for_the_numbers_is_on_to_begin_with_stands_after_the_strips_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let rows = rows_under_the_heading(cx, handle, &view);
+    let rows = rows_of_the_tab_behaviour(cx, handle, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
     let (fill, numbers) = (titles.iter().position(|title| *title == "Fill the strip"), titles.iter().position(|title| *title == "Tab numbers"));
     assert!(fill.is_some() && numbers.is_some() && fill < numbers, "the numbers' row follows the strip's: {titles:?}");
@@ -334,7 +333,7 @@ fn a_search_for_the_words_of_the_numbers_finds_their_row(cx: &mut TestAppContext
 fn the_switch_for_the_hop_is_off_to_begin_with_stands_after_the_numbers_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let rows = rows_under_the_heading(cx, handle, &view);
+    let rows = rows_of_the_tab_behaviour(cx, handle, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
     let (numbers, bounce) = (titles.iter().position(|title| *title == "Tab numbers"), titles.iter().position(|title| *title == "Tab icon bounce"));
     assert!(numbers.is_some() && bounce.is_some() && numbers < bounce, "the hop's row follows the numbers': {titles:?}");

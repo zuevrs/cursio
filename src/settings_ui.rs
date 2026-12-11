@@ -3772,12 +3772,30 @@ impl SettingsView {
                         .child(body)
                         .into_any_element()
                 }
+                // A setting that a block of the fold draws inside itself: nothing stands for it here, and a search that went to it takes the page to the fold, where the block lights the setting.
+                Item::Within { title, .. } => {
+                    self.lit_at(title, lit_in);
+                    continue;
+                }
                 _ => continue,
             };
             placed += 1;
             card = card.child(piece);
         }
         card
+    }
+
+    /// A card that is a block of its own as the page lays it out: `room` over it, and where a search went to it, lit round the card's own corners. `at` is its place among the things laid out.
+    fn laid_card(&self, label: &'static str, body: AnyElement, room: f32, at: usize) -> AnyElement {
+        let lit = self.lit_at(label, at);
+        div()
+            .w_full()
+            .flex_none()
+            .relative()
+            .mt(px(room))
+            .when(lit, |block| block.child(self.wash(controls::SM, Form::Panel.around(controls::SM))))
+            .child(body)
+            .into_any_element()
     }
 
     /// What is on a page, as it is laid out: the rows that follow one another are one group and a card (`controls::settings_card`),
@@ -3854,17 +3872,7 @@ impl SettingsView {
                 }
                 // A block that is a card itself: the room of a card over it, and what a search lit is lit round the card's own corners.
                 Item::Card { label, body, .. } => {
-                    let lit = self.lit_at(label, laid.len());
-                    laid.push(
-                        div()
-                            .w_full()
-                            .flex_none()
-                            .relative()
-                            .mt(px(room_over(last, Laid::Card)))
-                            .when(lit, |block| block.child(self.wash(controls::SM, Form::Panel.around(controls::SM))))
-                            .child(body)
-                            .into_any_element(),
-                    );
+                    laid.push(self.laid_card(label, body, room_over(last, Laid::Card), laid.len()));
                     last = Laid::Card;
                 }
                 Item::Trouble(line) => {
@@ -3895,18 +3903,29 @@ impl SettingsView {
                 }
                 Item::Advanced(group) => {
                     let at = laid.len();
+                    // A card that the fold holds (the live cards of Diagnostics) is a card of its own, plate and all: it stands under the fold's plate while the fold is open, and not in it, where it
+                    // would be a plate inside a plate.
+                    let (apart, inside): (Vec<Item>, Vec<Item>) = group.items.into_iter().partition(|inner| matches!(inner, Item::Card { .. }));
                     // The fold of one agent's page stands in the column that the frames of that page stand in (`COLUMN_MOST`), and not the width of the window: its controls end where theirs do.
                     // The fold is ONE plate with its card: its line reaches the card's own edge (no room round it, its corners the card's), so that the tone it takes under the pointer
                     // and the tone it takes while pressed fill the whole plate and no second, smaller plate stands inside the card with a band of the card's own tone under it.
                     let card = controls::settings_card(&theme).py_0().mt(px(room_over(last, Laid::Card))).when(group.id == ADVANCED_AGENT, |card| card.max_w(px(catalogue_page::agent_page::COLUMN_MOST))).child(group.header);
                     let card = if group.open {
-                        card.child(self.fill_card(div().w_full().flex().flex_col().pb(px(controls::XS)), group.items, at))
+                        card.child(self.fill_card(div().w_full().flex().flex_col().pb(px(controls::XS)), inside, at))
                     } else {
                         card
                     };
                     laid.push(named(card, || format!("settings-card-{cards}")).into_any_element());
                     cards += 1;
                     last = Laid::Card;
+                    if group.open {
+                        for item in apart {
+                            if let Item::Card { label, body, .. } = item {
+                                laid.push(self.laid_card(label, body, room_over(last, Laid::Card), laid.len()));
+                                last = Laid::Card;
+                            }
+                        }
+                    }
                 }
             }
         }

@@ -111,10 +111,14 @@ fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &
     const PAGE_AT_700: f32 = 520.0;
     // `glass` (the switch of the translucent window) was a control of the first screen. Since build119 it is the two cards `style-card-glass` and
     // `style-card-classic`, which stand at the END of the page (`Window style`): a tall row above `ui-scale-up` pushed it to 624 down a page of 543.
-    for name in ["theme-light", "ui-scale-up", "compact-layout"] {
+    for name in ["theme-light", "ui-scale-up"] {
         let seen = boxes.at(name).bottom() - body.y;
         assert!(seen <= PAGE_AT_700, "{name} ends {seen} down the page; a page of 520 shows no more");
     }
+    // MENDED to the new fact (the calm Appearance page): the first card holds the two cards of the style over `Compact layout`, so the switch ends 522 down a page of 520. A script presses the middle of a
+    // control (`ctl`), and the middle of this one is inside the page (510), so what is held is the middle.
+    let seen = boxes.at("compact-layout").middle() - body.y;
+    assert!(seen <= PAGE_AT_700, "compact-layout is pressed {seen} down the page; a page of 520 shows no more");
     assert!(
         !boxes.has("size-up") && !boxes.has("font-menlo"),
         "Pane text size and Pane font live on the Terminal page alone, not on Appearance"

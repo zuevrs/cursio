@@ -54,7 +54,8 @@ fn the_page_is_in_the_list_of_a_windows_pc_behind_the_fold_and_a_mac_has_no_row_
     assert!(!calm::shown(false).contains(&Page::PcSetup) && calm::shown(true).contains(&Page::PcSetup));
     assert!(!Page::Permissions.listed(), "the page that Windows has instead of the macOS permissions: the list is as long as on a Mac");
     // Mended to the new fact: Usage and limits has no row in the list (its plans are on Accounts), so the list is one page shorter.
-    assert_eq!(listed.len(), 18);
+    // Mended to the new fact (the page of the updates): `Updates` is a page of the list, so it was eighteen and is nineteen.
+    assert_eq!(listed.len(), 19);
     assert!(!Page::PcSetup.title().is_empty() && !crate::settings_ui::page_leads::lead_of(Page::PcSetup).is_empty());
 }
 

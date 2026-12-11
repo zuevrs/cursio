@@ -40,7 +40,8 @@ fn every_page_in_the_list_has_one_lead_that_is_a_short_plain_sentence_unlike_the
     // Mended to the new fact (b2703): the page of the places that a plugin may fill is a page of the list, so it was seventeen and is eighteen.
     // Mended to the new fact (b2756): the Accounts page is a page of the list, so it was eighteen and is nineteen.
     // Mended to the new fact (the calm Accounts page): the plans are drawn on the page of the accounts and have no row, so it was nineteen and is eighteen.
-    assert_eq!(seen.len(), 18, "the list has eighteen pages, each with its lead");
+    // Mended to the new fact (the page of the updates): `Updates` is a page of the list, with its lead, so it was eighteen and is nineteen.
+    assert_eq!(seen.len(), 19, "the list has nineteen pages, each with its lead");
 }
 
 #[test]

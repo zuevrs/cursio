@@ -31,7 +31,8 @@ fn the_row_is_found_by_its_new_title_and_by_the_old_one_and_by_the_scene_and_the
 #[test]
 fn the_table_of_doors_names_the_row_thread_background_and_no_row_empty_thread_background() {
     let rows: Vec<&str> = DOORS.lines().filter(|line| !line.starts_with('#')).collect();
-    assert!(rows.contains(&"appearance\t-\tThread background"), "the door is the row's new title: {rows:?}");
+    // Mended to the new fact (the page in the calm shape): the row is one that a person sets once, so its door names the fold `appearance-more` that it stands behind.
+    assert!(rows.contains(&"appearance\tappearance-more\tThread background"), "the door is the row's new title: {rows:?}");
     assert!(!rows.iter().any(|line| line.ends_with("Empty Thread background")), "and the old title is no door");
 }
 

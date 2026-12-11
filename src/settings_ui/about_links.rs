@@ -121,11 +121,11 @@ impl SettingsView {
             .collect()
     }
 
-    /// What a search looks through on the page: the same rows, without building a control. The list of the settings is behind `More`, and the entry says so.
+    /// What a search looks through on the page: the same rows, without building a control, each with the line the row shows (`hint`, which is none for most). The list of the settings is behind `More`, and the entry says so.
     pub(super) fn about_links_searchable() -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         Door::ALL
             .iter()
-            .map(|door| (tr!(door.title()), tr!(door.detail()).to_string(), door.words(), (*door == Door::Reference).then_some(super::about_page::MORE_ID)))
+            .map(|door| (tr!(door.title()), tr!(door.hint()).to_string(), door.words(), (*door == Door::Reference).then_some(super::about_page::MORE_ID)))
             .collect()
     }
 }

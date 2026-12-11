@@ -120,6 +120,16 @@ pub(super) fn family_label(id: &str) -> Option<&'static str> {
     FAMILIES.iter().find(|(_, ids)| ids.contains(&id)).map(|(label, _)| tr!(*label))
 }
 
+/// The family that the command called `title` is one of, with its name in a search and whether it is the first of the family, the one that a press on the family goes to (the walk of every row
+/// of Settings asks it: a family is one result, so only its first command is typed and gone to).
+#[cfg(test)]
+pub(super) fn family_of_title(title: &str) -> Option<(&'static str, bool)> {
+    FAMILIES.iter().find_map(|(label, ids)| {
+        let at = ids.iter().position(|id| table::row_of(id).is_some_and(|row| row.title() == title))?;
+        Some((tr!(*label), at == 0))
+    })
+}
+
 /// The title of the first command of the family that the search result `title` stands for: where a press on it goes. None for a title that is no family's.
 pub(super) fn first_of_family(title: &str) -> Option<&'static str> {
     FAMILIES.iter().find(|(label, _)| tr!(*label) == title).and_then(|(_, ids)| table::row_of(ids[0])).map(|row| row.title())

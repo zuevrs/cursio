@@ -1475,6 +1475,7 @@ Check again	Проверить снова
 # Settings, Diagnostics: the live views, the connections and the console of the session server (src/settings_ui/diagnostics_live.rs, src/diag_live/)
 Kept in memory only.	Только в памяти.
 Events	События
+Event stream	Поток событий
 GPU	GPU
 Connections	Соединения
 Server console	Консоль сервера
@@ -8938,7 +8939,7 @@ Pictures from Point at the screen	Картинки из «Указать на э
 Spotlight's names of your newest Threads (up to 300, with the agent and the project)	Названия ваших новейших Тредов в Spotlight (до 300, с агентом и проектом)
 What macOS keeps of your Privacy answers, under the name of the app	Что macOS хранит из ваших ответов в разделе «Конфиденциальность» под именем приложения
 The logins and cookies of the pages you opened in Cursio's own Browser, which macOS keeps under the name of the app	Входы и cookie страниц, которые вы открывали во встроенном Браузере Cursio, под именем приложения в хранилище macOS
-The app	Приложение
+The app	Само приложение
 # The remark key of a trial window: the sheet and the line that says what came of it (src/remark_ui.rs, src/shell/remark.rs)
 Remark	Заметка
 Kept as {}	Сохранено как {}
@@ -9765,7 +9766,9 @@ Your agents	Ваши агенты
 {names} say it on their own screens	{names} показывают это на своих экранах
 Sounds	Звуки
 App	Приложение
-Point at screen	Указать на экран
+# Two English names of one command stand in the window (the palette's `Point at the screen` and the row `Point at screen`): a Russian text shared by two names would be given back as itself
+# by `i18n::source`, and the row would lose the English name that a script presses it by. The row's text has the non-breaking space that Russian puts after «на» anyway.
+Point at screen	Указать на экран
 Options	Параметры
 Off. Press a prefix, then a second key, to run a command, as tmux does	Выкл. Нажмите префикс, затем вторую клавишу, чтобы выполнить команду, как в tmux
 The palette opens with its last words selected; typing replaces them	Палитра открывается с прошлыми словами выделенными; ввод заменяет их

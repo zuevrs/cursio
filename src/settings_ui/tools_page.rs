@@ -33,8 +33,8 @@ pub(super) const MARK: f32 = 28.0;
 /// The size of the ring that a level is chosen by: what stands under the words of the level is set in by it.
 const LEVEL_RING: f32 = 18.0;
 
-/// The words under the pointer row, which says where the key for pointing at the screen is set.
-const POINT_AT: &str = tr_const!("Point at the screen");
+/// The name of the pointer row, which says where the key for pointing at the screen is set: the name of the row it points to on the Keyboard page (`mac_only.rs`), in three words.
+const POINT_AT: &str = tr_const!("Point at screen");
 const POINTER_ABOUT: &str = tr_const!("Its key, and talking after the frame, are set on the Shortcuts page");
 const TRY_WORDS: &str = "point screen frame picture region screenshot show agent button";
 

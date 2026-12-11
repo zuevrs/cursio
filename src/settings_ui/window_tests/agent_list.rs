@@ -33,15 +33,20 @@ pub(super) fn first_agent(cx: &mut TestAppContext, handle: AnyWindowHandle, view
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.agent_page_pick_first(window, cx))).expect("the window is open");
 }
 
-/// The page taken to its top, as a person's scroll does, so that what stands first on it (the line back to the list, on the page of an agent) is in sight.
+/// The page taken to its top, as a person's scroll does, so that what stands first on it (the line back to the list, on the page of an agent) is in sight. The window's root is the base `Root`
+/// that `gpui_kit::open_window` puts round the settings, so the view is read out of it: a root that was taken for the view itself left the page where it was, and every press on the line back
+/// from a page that had been scrolled fell on nothing.
 pub(super) fn at_the_top(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |root, _, cx| {
-        if let Ok(view) = root.downcast::<SettingsView>() {
-            view.update(cx, |view, cx| {
-                view.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
-                cx.notify();
-            });
-        }
+        let view = root
+            .downcast::<gpui_kit::base::Root>()
+            .ok()
+            .and_then(|root| root.read(cx).view().clone().downcast::<SettingsView>().ok())
+            .expect("the root of the window holds the settings");
+        view.update(cx, |view, cx| {
+            view.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+            cx.notify();
+        });
     })
     .expect("the window is open");
 }
@@ -49,10 +54,9 @@ pub(super) fn at_the_top(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 /// Back to the list of the agents from the page of one, where one is open: a press on the line over its head, from the top of the page. Nothing is done where the list stands already. The
 /// list is drawn over the page of no agent only, so this is the way from one agent's page to another's.
 pub(super) fn back_to_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Drawn {
+    // The top first: the line goes up with the page, so on a page that was taken down it is out of sight and a look for it would find the list's own page and press nothing.
+    at_the_top(cx, handle);
     if drawn(cx, handle).has("agent-page-back") {
-        at_the_top(cx, handle);
-        // Drawn again at the top, so that the press goes where the line stands now and not where it stood a scroll ago.
-        drawn(cx, handle);
         click(cx, handle, "agent-page-back");
     }
     drawn(cx, handle)

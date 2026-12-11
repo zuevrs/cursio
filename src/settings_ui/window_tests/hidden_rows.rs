@@ -73,7 +73,8 @@ fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_m
     assert!(mac.contains(&"Keyboard: Menu bar click".to_string()), "and the row of its click, on the page that is called Keyboard: {mac:?}");
     assert!(found_by(&plan, "secure keyboard").contains(&"Terminal: Secure Keyboard Entry".to_string()));
     assert!(found_by(&plan, "password prompts").contains(&"Terminal: Protect password prompts".to_string()));
-    assert!(found_by(&plan, "login item").contains(&"General: Open Cursio at login".to_string()));
+    // Mended to the NEW fact (the calm General page): the login item's row is `Open at login`.
+    assert!(found_by(&plan, "login item").contains(&"General: Open at login".to_string()));
     // The row that the View menu's line brings back is found by that menu on a Mac (a PC has none, so its words leave `menu` out, `terminal_page::TAB_LIST_WORDS_PC`).
     assert!(found_by(&plan, "view menu").contains(&"Appearance: Tab list".to_string()), "a Mac finds the row that its View menu brings back by the name of that menu");
     let _windows = PretendWindows::on();
@@ -89,7 +90,7 @@ fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_m
     }
     assert!(found_by(&plan, "tray").contains(&"General: Tray icon".to_string()), "a PC finds the icon of the program by `tray`");
     assert!(found_by(&plan, "notification area").contains(&"General: Tray icon".to_string()), "and by the name that a PC gives the place");
-    assert!(found_by(&plan, "login item").contains(&"General: Open Cursio at login".to_string()), "a PC finds the login item by its name too");
+    assert!(found_by(&plan, "login item").contains(&"General: Open at login".to_string()), "a PC finds the login item by its name too");
 }
 
 #[test]

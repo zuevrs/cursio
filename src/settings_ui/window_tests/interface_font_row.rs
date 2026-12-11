@@ -7,11 +7,13 @@ use super::keyboard_page::touch;
 use super::*;
 
 #[gpui_kit::test]
-fn the_row_stands_right_after_compact_layout_in_the_card_of_the_size_and_the_text_and_never_first(cx: &mut TestAppContext) {
+fn the_row_stands_after_compact_layout_and_never_first(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Appearance, window, cx)))).expect("the window is open");
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
-    assert_eq!(at("Interface font"), at("Compact layout") + 1, "the row is the one after Compact layout, in the card with Interface size");
+    // MENDED to the new fact (the calm Appearance page, rule 8): `Compact layout` ends the first card and the row is one of those behind `More`, so it is no longer the next one; the pin of the row that
+    // comes right after, in the card with `Interface size`, is deleted (a pin of look) and it is held that the row comes after `Compact layout`.
+    assert!(at("Interface font") > at("Compact layout"), "the row is after Compact layout");
     assert!(at("Interface font") > 2, "it is not one of the first rows of the page");
     let boxes = drawn(cx, handle);
     assert!(boxes.has("settings-row-interface-font"), "the row has a probe name; what is: {:?}", boxes.0.keys().filter(|name| name.contains("font")).collect::<Vec<_>>());

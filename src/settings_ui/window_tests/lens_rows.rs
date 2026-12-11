@@ -41,17 +41,17 @@ fn a_switch_that_is_off_in_the_file_is_turned_on_by_its_press(cx: &mut TestAppCo
 }
 
 /// MENDED to the new fact (his A1163d, "the same thing twice"): the three rows said ONE sentence under their titles, word for word, and a test held the words of it (a pin of the old look: taken out
-/// with this commit, as the words of a row are a look). The card says it once, right under its heading, and each row has its title only. What stays is that it is one line and not three.
+/// with this commit, as the words of a row are a look). Each row has its title only. What stays is that it is one line and not three. MENDED again (the calm Terminal page, rule 8): the pins of the heading
+/// `Output lenses` and of the line right under it are deleted (pins of look): the head is the quiet name of its rows inside `More` and `More` draws no line of a card.
 #[gpui_kit::test]
 fn the_card_says_once_what_a_lens_is_and_none_of_its_three_rows_says_it_again(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     assert!(said(cx, &view).contains("output lenses: json on, stack frames on, long output on"), "{}", said(cx, &view));
     let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| flat_items(view.items(Page::Terminal, window, cx)))).expect("the window is open");
-    let heading = items.iter().position(|item| matches!(item, Item::Heading(word) if *word == "Output lenses")).expect("the card has its heading");
-    assert!(matches!(items.get(heading + 1), Some(Item::About(line)) if *line == tr!(super::super::terminal_page::LENSES_ABOUT)), "the line of the card stands right under its heading");
+    let first = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Format JSON")).expect("the page has the first of the three rows");
     for (offset, title) in ["Format JSON", "Fold stack frames", "Fold long output"].into_iter().enumerate() {
-        let Some(Item::Row(row)) = items.get(heading + 2 + offset) else { panic!("{title} follows the line of the card") };
-        assert_eq!(row.title, title, "the three rows follow the line, in order");
+        let Some(Item::Row(row)) = items.get(first + offset) else { panic!("{title} follows the rows before it") };
+        assert_eq!(row.title, title, "the three rows follow one another, in order");
         assert!(row.detail.is_none(), "{title} has its title only, the card says the rest once: {:?}", row.detail.as_ref().map(|(words, _)| words.to_string()));
     }
 }

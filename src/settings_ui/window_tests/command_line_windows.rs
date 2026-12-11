@@ -12,15 +12,15 @@ fn on_terminal(cx: &mut TestAppContext, made: Made) -> (WindowGuard, AnyWindowHa
     settings_window(cx, Page::Terminal, &Config::default())
 }
 
-/// The words under the title of the row as the page draws them (the row is the first under the Commands heading), how many buttons it has, and what a script reads of it.
+/// The words under the title of the row as the page draws them, how many buttons it has, and what a script reads of it. (The row was found as the first under the heading `Commands`; the head of a group is
+/// the quiet name of its rows inside `More` now, so the row is found by its title: rule 8, a pin of look deleted.)
 fn the_row(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> (String, usize, String) {
     drawn(cx, handle);
     let words = cx
         .update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {
                 let items = flat_items(view.items(Page::Terminal, window, cx));
-                let heading = items.iter().position(|item| matches!(item, Item::Heading("Commands"))).expect("the Commands heading is there");
-                let Some(Item::Row(row)) = items.get(heading + 1) else { panic!("a row follows the Commands heading") };
+                let Some(Item::Row(row)) = items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "Command line")) else { panic!("the page has the row `Command line`") };
                 row.detail.as_ref().map(|(words, _)| words.to_string()).unwrap_or_default()
             })
         })

@@ -14,7 +14,8 @@ use std::time::Duration;
 
 const LIVE_HEADING: &str = tr_const!("Live");
 const LIVE_ABOUT: &str = tr_const!("Kept in memory only.");
-const EVENTS_TITLE: &str = tr_const!("Events");
+// Not `Events`: the Notifications page has a row of that name, and a search lists a title once, so the card would never be found.
+const EVENTS_TITLE: &str = tr_const!("Event stream");
 const GPU_TITLE: &str = tr_const!("GPU");
 const LINKS_TITLE: &str = tr_const!("Connections");
 const CONSOLE_TITLE: &str = tr_const!("Server console");

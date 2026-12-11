@@ -52,14 +52,14 @@ fn the_block_is_a_heading_and_a_strip_for_each_mode_light_over_dark_and_the_rows
 }
 
 #[gpui_kit::test]
-fn the_block_stands_after_the_last_row_of_the_look_and_before_the_list_of_own_looks_and_the_import(cx: &mut TestAppContext) {
+fn the_block_stands_after_the_last_row_of_the_look(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let page = items(cx, handle, &view);
     let at = |wanted: &dyn Fn(&Item) -> bool, what: &str| page.iter().position(wanted).unwrap_or_else(|| panic!("{what} is on the page"));
     let pane_head = at(&|item| matches!(item, Item::Row(row) if row.title == "Pane head"), "the row `Pane head`");
     let block = at(&|item| matches!(item, Item::Block { label, .. } if *label == "Color schemes"), "the block `Color schemes`");
-    let import = at(&|item| matches!(item, Item::Heading(heading) if *heading == "Import"), "the heading `Import`");
-    assert!(pane_head < block && block < import, "{pane_head} < {block} < {import}");
+    // DELETED (rule 8, a pin of look): that the block stands before the heading `Import`. The head is the quiet name of its rows inside `More` now and no item that a test reads.
+    assert!(pane_head < block, "{pane_head} < {block}");
     assert_eq!(page.iter().filter(|item| matches!(item, Item::Block { label, .. } if *label == "Color schemes")).count(), 1, "the block is on the page once");
     // Nothing the scripts of the suite click without scrolling has moved down: the rows before the block are the first rows of the page, the theme's and the tabs'.
     // MENDED to the new fact (his A1163d): the second of them is `Tab position`, the one row that says where the tabs stand, which took the place of the row `Tabs`.

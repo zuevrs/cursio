@@ -33,14 +33,13 @@ fn the_row_says(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> String 
 }
 
 #[gpui_kit::test]
-fn the_row_stands_first_under_the_commands_heading_and_the_search_finds_it_with_the_same_words(cx: &mut TestAppContext) {
+fn the_row_is_on_the_page_and_the_search_finds_it_with_the_same_words(cx: &mut TestAppContext) {
     let (_guard, handle, view) = on_terminal(cx, Made::Missing);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = flat_items(view.items(Page::Terminal, window, cx));
-            let heading = items.iter().position(|item| matches!(item, Item::Heading("Commands"))).expect("the Commands heading is there");
-            let Some(Item::Row(row)) = items.get(heading + 1) else { panic!("a row follows the Commands heading") };
-            assert_eq!(row.title, "Command line");
+            // DELETED (rule 8, pins of look): that the heading `Commands` is on the page and the row is the first under it. The head of a group is the quiet name of its rows inside `More` now.
+            let Some(Item::Row(row)) = items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "Command line")) else { panic!("the page has the row `Command line`") };
             let words = row.detail.as_ref().map(|(words, _)| words.to_string());
             assert_eq!(words.as_deref(), Some("Lets any terminal run cursio: a link in ~/.local/bin"));
 

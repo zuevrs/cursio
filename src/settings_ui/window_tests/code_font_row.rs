@@ -82,7 +82,7 @@ fn the_rows_are_a_card_of_their_own_after_the_font(cx: &mut TestAppContext) {
     let at = |title: &str| items.iter().position(|item| matches!(item, Item::Row(row) if row.title == title)).unwrap_or_else(|| panic!("{title} is a row of the page"));
     assert_eq!(at("Code size"), at("Code font") + 1, "the size is the row after the family");
     assert!(at("Code font") > at("Bold and italic"), "the card stands under the font and not in it");
-    assert!(matches!(items[at("Code font") - 1], Item::Heading(_)), "the card has a word over it");
+    // DELETED (rule 8, a pin of look): that the card has a word over it. The head of a group is the quiet name of its rows inside `More` now, and no `Item::Heading`.
 }
 
 #[gpui_kit::test]

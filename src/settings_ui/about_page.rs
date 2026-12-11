@@ -491,11 +491,11 @@ impl SettingsView {
             || "about-copy-version".to_string(),
         );
         let version = div().flex().flex_none().items_center().gap(px(controls::MD)).child(said(self.about.installed.clone(), "about-version")).child(copy);
-        let mut rows = vec![match self.calm_told(VERSION_NAME, Some((tr!(UPDATE_BY_HAND).to_string(), theme.text_dim)), VERSION_WORDS, version) {
+        let mut rows = vec![match self.calm_told(tr!(VERSION_NAME), Some((tr!(UPDATE_BY_HAND).to_string(), theme.text_dim)), VERSION_WORDS, version) {
             Item::Row(row) => Item::Row(Row { detail_name: Some("about-update-by-hand"), ..row }),
             other => other,
         }];
-        rows.push(self.calm_row(calm::Row::new(BUILD_NAME).words(BUILD_WORDS), said(crate::BUILD.to_string(), "about-build")));
+        rows.push(self.calm_row(calm::Row::new(tr!(BUILD_NAME)).words(BUILD_WORDS), said(crate::BUILD.to_string(), "about-build")));
         // Whether the program that runs is the one that the release published, in one line (`update_check/official.rs`).
         let (detail, word, tone) = official_says(self.about.official);
         let colour = match tone {
@@ -504,7 +504,7 @@ impl SettingsView {
             Tone::Plain => theme.text_dim,
         };
         let official = named(div().text_size(px(13.0)).text_color(colour).child(SharedString::from(word)), || "about-official".to_string());
-        rows.push(self.calm_told(OFFICIAL_NAME, Some((detail.to_string(), theme.text_dim)), OFFICIAL_WORDS, official));
+        rows.push(self.calm_told(tr!(OFFICIAL_NAME), Some((detail.to_string(), theme.text_dim)), OFFICIAL_WORDS, official));
         rows.extend(self.about_door_rows(&about_links::Door::PAGE, cx));
         let mut items = self.calm_group(calm::Group::untitled(), rows);
         // Behind `More`: the list of the settings, and the way out of the app, which is what is done with all of the above.
