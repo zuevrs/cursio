@@ -144,6 +144,11 @@ pub struct Tool {
     before: Option<(String, String)>,
     /// Whether the disk was asked for `before`: once, at the first telling that names the file while the call has not ended.
     looked: bool,
+    /// The files that a patch in the input of the call deletes, as the patch names them, with the text each held when the call was first told (`Tool::look_before_patch`): the patch says no lines of a file that it
+    /// takes away, so what was taken out is what the disk had.
+    deleted: Vec<(String, String)>,
+    /// Whether the disk was asked for the files of such a patch: once, at the first telling that has the patch while the call has not ended.
+    patched: bool,
     pub(super) content: Vec<Value>,
     pub(super) input: Option<Value>,
     /// What it came to, as the agent said it besides `content` (`rawOutput`): where some agents say a command's output and code.
@@ -329,6 +334,46 @@ impl Tool {
         Some(file)
     }
 
+    /// Looks, once, at the files that a patch in the input of the call adds and deletes (`dialect::patch_adds_and_deletes`: a patch of the envelope that the call hands `apply_patch`, or a command that hands one in a here-document),
+    /// at the first telling that has the patch and before the call has ended: the patch is not applied when its call is first told, and the engine runs where the agent does. A file that it adds and that is not there is a file that
+    /// the call makes: its name is given back as the patch writes it (which is the name on the row of the file), to be told as made, as `made_in` does for a diff that is told before the write; one that is there is overwritten, and is not
+    /// told so. A file that it deletes is read, for the lines that were taken out (`told_deleted`). A session that is told again from its past is not looked at: the disk says what the files are now.
+    fn look_before_patch(&mut self, folder: &std::path::Path, live: bool) -> Vec<String> {
+        if !live || self.patched || self.ended || matches!(self.status.as_str(), "completed" | "failed") {
+            return Vec::new();
+        }
+        let (added, deleted) = dialect::patch_adds_and_deletes(self.input.as_ref());
+        if added.is_empty() && deleted.is_empty() {
+            return Vec::new();
+        }
+        self.patched = true;
+        // A patch names its files from where its command is run: the `cwd` that the call says where that is a whole path, and the folder of the Thread where it is not.
+        let base = self
+            .input
+            .as_ref()
+            .and_then(|input| ["cwd", "workdir"].iter().find_map(|key| text(input, key)))
+            .map(std::path::Path::new)
+            .filter(|base| base.is_absolute())
+            .unwrap_or(folder)
+            .to_path_buf();
+        let made: Vec<String> = added.into_iter().filter(|file| is_not_there(&base.join(file).to_string_lossy(), folder)).take(MOST_SIGHTED).collect();
+        for file in deleted.into_iter().take(MOST_SIGHTED) {
+            if let Some(old) = read_before(&base.join(&file).to_string_lossy(), folder) {
+                self.deleted.push((file, old));
+            }
+        }
+        made
+    }
+
+    /// The files that the patch of the call took away, told as the lines that were taken out (`look_before_patch`): a diff from the text that the file held to none, for each that the diffs of the call do not name already.
+    fn told_deleted(&mut self, content: &mut Vec<Value>) {
+        for (file, old) in std::mem::take(&mut self.deleted) {
+            if !content.iter().any(|entry| text(entry, "type") == Some("diff") && text(entry, "path") == Some(file.as_str())) {
+                content.push(json!({"type": "diff", "path": file, "oldText": old, "newText": ""}));
+            }
+        }
+    }
+
     /// Puts the text that the file held before the call into the diffs of `content` that say no old text and are of that file, so that what the call changed is the lines that differ and not every line of the file. A diff
     /// whose new text is what the file held is left as it was: the file was written before it was looked at.
     fn fill_before(&mut self, content: &mut [Value], folder: &std::path::Path) {
@@ -342,6 +387,22 @@ impl Tool {
             if of_the_file && let Some(fields) = entry.as_object_mut() {
                 fields.insert("oldText".to_string(), Value::String(old.clone()));
             }
+        }
+    }
+
+    /// What a call that writes a file whole tells of the change where its agent tells none of its own (SEEN on dsh 0.0.1 and on OpenCode: `write` is handed the path and the text of the file, and its result is one line
+    /// of words): the text that it was handed is the new text of the file, so it is told as a diff that says no old text, which `fill_before` gives what the file held where it was read, as for an agent that
+    /// tells its own. A call that has a diff already, one that is not a whole write, one that names no file, and a text that is past `MOST_WRITTEN` are left as they are.
+    fn told_as_diff(&self, content: &mut Vec<Value>) {
+        if !self.writes_whole() || content.iter().any(|entry| text(entry, "type") == Some("diff")) {
+            return;
+        }
+        let (Some(file), Some(Value::Object(input))) = (self.named_file(), &self.input) else { return };
+        let handed = ["content", "contents", "file_text", "file_content"]
+            .iter()
+            .find_map(|name| input.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).and_then(|(_, value)| value.as_str()));
+        if let Some(new) = handed.filter(|new| new.len() <= MOST_WRITTEN) {
+            content.push(json!({"type": "diff", "path": file, "oldText": Value::Null, "newText": new}));
         }
     }
 
@@ -542,6 +603,8 @@ const MOST_INKS: usize = crate::escapes::MOST_INKED;
 const MOST_SIGHTED: usize = 64;
 /// How large a file may be for the text it held to be read before an agent writes it whole (`Tool::look_before`): a file past this is told as the agent told it.
 const MOST_BEFORE: u64 = 256 * 1024;
+/// How long the text of a whole write may be for it to be told as a change where the agent tells none (`Tool::told_as_diff`): a longer one is a row that names the file and has no lines.
+const MOST_WRITTEN: usize = 1024 * 1024;
 /// How many notes of the agent's own making (its notices, its compactions, the links it opens) one turn tells as rows, of each of the two kinds, the
 /// quiet and the red. A runaway agent that writes a notice for each of a million rounds of a loop would give the Thread a row for each, and the
 /// window a list to draw and a server a history to keep; a real turn has a handful. The red ones are counted apart, so that a flood of quiet notes never
@@ -2085,6 +2148,10 @@ impl Transcript {
         if let Some(path) = tool.look_before(&self.folder, self.turned) {
             draws.push(Draw::Made { id: id.to_string(), path });
         }
+        // The same for the files that a patch in its input adds and deletes.
+        for path in tool.look_before_patch(&self.folder, self.turned) {
+            draws.push(Draw::Made { id: id.to_string(), path });
+        }
         // The files that this call makes (b2595): told when their diffs are first told, which is before the agent writes them.
         if let Some(content) = update.get("content").and_then(Value::as_array) {
             for path in tool.made_in(content, &self.folder) {
@@ -2132,7 +2199,12 @@ impl Transcript {
             if !parent_ok {
                 shown.content.retain(|entry| text(entry, "type") != Some("diff"));
             }
-            // A file that was written whole over the one that was there is told as the lines that differ (`Tool::look_before`).
+            // A file that was written whole by an agent that tells no change of its own is told by the text that it was handed (`Tool::told_as_diff`), and over the one that was there as the lines that differ
+            // (`Tool::look_before`).
+            if parent_ok {
+                tool.told_as_diff(&mut shown.content);
+                tool.told_deleted(&mut shown.content);
+            }
             tool.fill_before(&mut shown.content, &self.folder);
             // The end of a helper's card that Claude Code's adapter worded for the model is the helper's report, or nothing (`child::without_model_words`).
             if is_root_subagent {
@@ -2159,7 +2231,7 @@ impl Transcript {
             if parent_ok
                 && tool.kind == "edit"
                 && !shown.content.iter().any(|entry| text(entry, "type") == Some("diff"))
-                && let Some(changes) = tool.named_file().and_then(|file| self.asked_changes.remove(&file))
+                && let Some(changes) = tool.named_file().and_then(|file| Self::take_asked_change(&mut self.asked_changes, &self.folder, &file))
             {
                 shown.content.extend(changes);
             }
@@ -2462,6 +2534,14 @@ impl Transcript {
         }
     }
 
+    /// The change that was asked about, for the call that makes it, taken once. The call and the question may name the file in two ways (SEEN on Hermes Agent 1.0.0: the write is `write_file: big.txt`, with the file
+    /// in its `locations` as `big.txt`, and the question it asked is about `/tmp/work/big.txt`), so a name is the same file as another when both stand at one place under the folder of the Thread.
+    fn take_asked_change(asked: &mut HashMap<String, Vec<Value>>, folder: &std::path::Path, file: &str) -> Option<Vec<Value>> {
+        let place = folder.join(file);
+        let key = asked.keys().find(|key| folder.join(key.as_str()) == place)?.clone();
+        asked.remove(&key)
+    }
+
     /// A turn begins: what an agent numbers its tools by is its own, and may begin again with
     /// this one; the tools of the last are not the tools of this, and are not to be kept for ever.
     pub(super) fn began_turn(&mut self) {
@@ -2703,6 +2783,8 @@ mod made_files_tests;
 mod far_apart_tests;
 #[cfg(test)]
 mod overwrite_told_tests;
+#[cfg(test)]
+mod patch_files_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

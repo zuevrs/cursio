@@ -23,6 +23,8 @@ use std::time::Duration;
 mod reopen;
 // What the window shows of the calls that an agent never ends, once their turn is over.
 mod left_at_work;
+// What the Thread says of a file that an agent wrote, changed or deleted, and what the window holds of the lines of it.
+mod edits_told;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
@@ -62,6 +64,16 @@ const CASES: &[Case] = &[
     Case { name: "antigravity-1.5.14-run-and-schedule", vendor: VendorId::Antigravity, no_row: &[], at_work: &[
         ("T2", "a schedule put apart, left at work on purpose like the command above: the recording ends with the turn, 4 s after the call began, so it does not say whether the agent ever ends it (a real run is owed)"),
     ], known: &[] },
+    Case { name: "antigravity-2026-12-10-history", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "antigravity-2026-12-10-image", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "antigravity-2026-12-10-image-8302", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "antigravity-2026-12-11-edit", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "claude-2026-12-10-history", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "claude-2026-12-10-image", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "claude-2026-12-10-permission", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "claude-2026-12-10-plan", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "claude-2026-12-11-edit", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "claude-2026-12-11-edit-d6e9", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
     Case { name: "claude-background-command", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
     Case { name: "codex-2.13.0-background-command", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
     Case { name: "codex-2.13.0-command-stopped", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[
@@ -77,8 +89,28 @@ const CASES: &[Case] = &[
     Case { name: "codex-2.13.0-helper-spawn-wait-close", vendor: VendorId::Codex, no_row: &[], at_work: &[
         ("T1", "the call that began a helper: this agent tells the helper's end in the calls that follow (`wait`, `closeAgent`), not on this one, and the Thread ends the call at the end of its turn (`ChatLog::settle_children`)"),
     ], known: &[] },
+    Case { name: "codex-2026-12-10-history", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "codex-2026-12-10-image", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "codex-2026-12-10-read", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "codex-2026-12-10-search", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "codex-2026-12-11-edit", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "codex-2026-12-11-edit-2e74", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "codex-2026-12-11-edit-45c9", vendor: VendorId::Codex, no_row: &[], at_work: &[], known: &[] },
     Case { name: "cursor-2026-11-25-background-command", vendor: VendorId::Cursor, no_row: &[], at_work: &[], known: &[] },
     Case { name: "cursor-2026-11-25-long-command", vendor: VendorId::Cursor, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-edit", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-edit-8384", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-edit-f909", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-history", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-image", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-image-1a9c", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-plan", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-plan-mode-approve", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-plan-mode-approve-8e18", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-plan-mode-reject", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-question", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-question-8759", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-11-search", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
     Case { name: "devin-3000.14-background-command-cancel", vendor: VendorId::Devin, no_row: &[], at_work: &[
         ("T1", "a command that this agent leaves running after its turn and after a Stop (`vendors::background`): the roster keeps the job, the call's row is over with its turn (the window reads it stopped), and a late word of the agent still ends it"),
     ], known: &[] },
@@ -91,9 +123,22 @@ const CASES: &[Case] = &[
     Case { name: "droid-1.25.0-background-command-cancel", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-1.25.0-command-permission-second-prompt", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-1.25.0-helper-task", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "droid-2026-12-10-edit", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "droid-2026-12-10-history", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "droid-2026-12-10-plan", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "droid-2026-12-11-edit", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "droid-2026-12-11-edit-898b", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "dsh-0.0.1-command", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "dsh-0.0.1-edit", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "dsh-0.0.1-edit-3bc8", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "dsh-0.0.1-edit-d461", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
     Case { name: "dsh-0.0.1-four-tools", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[
         ("T1", "twice", "a fault: the roster ends the card of the helper in the turn after the one that began it, and the call's own end comes then too; it finds no open row of its turn and `ChatLog` draws a row for it (`tool_at`)"),
     ] },
+    Case { name: "dsh-0.0.1-history", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "dsh-0.0.1-plan", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "dsh-0.0.1-read", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "dsh-0.0.1-search", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
     Case { name: "dsh-0.0.1-two-tools", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-background-command-cancel", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-edit-permission", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
@@ -101,6 +146,12 @@ const CASES: &[Case] = &[
     Case { name: "gemini-0.68.0-read-permission-cancel", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[
         ("T2", "state", "the recording holds a second connection (the program was begun again after the Stop) that the replay does not make, so the end that the second connection told is told to a session that the engine does not have"),
     ] },
+    Case { name: "gemini-2026-12-11-edit", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "gemini-2026-12-11-history", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "gemini-2026-12-11-image", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "gemini-2026-12-11-image-e974", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "gemini-2026-12-11-plan", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "gemini-2026-12-11-search", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-background-command-cancel", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-helper-and-read", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-list-write-read-plan-run", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
@@ -113,6 +164,9 @@ const CASES: &[Case] = &[
         ("T4", "diff", "the same fault as T1: the change is told with the `completed` word that does not reach the row"),
     ] },
     Case { name: "grok-1206-sleep-second-prompt", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "grok-2026-12-11-edit", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "grok-2026-12-11-history", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "grok-2026-12-11-image", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-background-command-cancel", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-delegate-task", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
         // The wire's `completed` of `delegate_task` is only the receipt of the launch (`"status": "dispatched", "mode": "background"`: the result comes later as a message of its own), and the card holds such a call for its helper by the turn (`holds_helpers_by_turn`).
@@ -130,9 +184,23 @@ const CASES: &[Case] = &[
     ] },
     Case { name: "hermes-0.23.2-search-run-read-write", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
         ("T5", "history", "its row shows the change that the person was asked about while the Thread is live; a session that is loaded has no question to take it from"),
+        ("T6", "history", "the question about the write of the protected file: its row, with the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
+        ("T7", "history", "the same for the question that the agent words about the protected file"),
     ] },
     Case { name: "hermes-0.23.2-sleep-second-prompt", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-tool-search", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "hermes-1.0.0-edit", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
+        ("T4", "history", "its row shows the change that the person was asked about (T5) while the Thread is live, though the write names the file by a short path and the question by a whole one; a session that is loaded has no question to take it from"),
+        ("T6", "history", "the same for the patch (asked about in T7)"),
+        ("T5", "history", "the question about the write: its row, with the whole file as the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
+        ("T7", "history", "the same for the question about the patch"),
+    ] },
+    Case { name: "hermes-1.0.0-history", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
+        ("T3", "history", "its row shows the change that the person was asked about (T4) while the Thread is live; a session that is loaded has no question to take it from"),
+        ("T4", "history", "the question about the write: its row, with the whole file as the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
+    ] },
+    Case { name: "hermes-1.0.0-image", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "hermes-1.0.0-plan", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "opencode-1.19.5-background-command", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
     Case { name: "opencode-1.19.5-long-command", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
     Case { name: "opencode-2.x-think-read-other", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[
@@ -145,6 +213,16 @@ const CASES: &[Case] = &[
         ("T1", "state", "by design: a helper that was running when the turn was stopped is held at work for the helper's own word (`holds_helpers_by_turn`)"),
         ("T1", "history", "live, the card is at work, as the helper may still run; a session that is loaded has no helper left to wait for and says stopped"),
     ] },
+    Case { name: "opencode-2026-12-11-edit", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2026-12-11-edit-6a8f", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2026-12-11-edit-d7d0", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2026-12-11-history", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2026-12-11-image", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2026-12-11-image-55db", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2026-12-11-question", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2026-12-11-question-36d0", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2026-12-11-question-ebd1", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "opencode-2026-12-11-search", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
 ];
 
 // ---- the recording

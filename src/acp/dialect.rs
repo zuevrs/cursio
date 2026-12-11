@@ -1098,6 +1098,89 @@ pub(super) fn parse_patch_diffs(patch: &str, default_path: Option<&str>) -> Vec<
     diffs
 }
 
+/// A here-document that a line of a shell command opens (`<<'PATCH'`, `<<-EOF`): the word that closes it, whether tabs may stand before that word (`<<-`), and what the line says before the operator. A here-string
+/// (`<<<`) opens none.
+fn heredoc_opened_by(line: &str) -> Option<(&str, bool, &str)> {
+    let at = line.find("<<").filter(|at| !line[*at..].starts_with("<<<"))?;
+    let (before, rest) = (&line[..at], &line[at + 2..]);
+    let (dashed, rest) = match rest.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, rest),
+    };
+    let rest = rest.trim_start();
+    let quote = rest.chars().next().filter(|quote| matches!(quote, '\'' | '"'));
+    let rest = if quote.is_some() { &rest[1..] } else { rest };
+    let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(rest.len());
+    let marker = &rest[..end];
+    if marker.is_empty() || quote.is_some_and(|quote| !rest[end..].starts_with(quote)) {
+        return None;
+    }
+    Some((marker, dashed, before))
+}
+
+/// Whether what a line says before a here-document is a call of `apply_patch`: the tool is the word that stands where a command does (the start of the line, or after `&&`, `||`, `;`, `|` or `(`), with the
+/// path of the tool before it or without. The word among the arguments of another command (`grep apply_patch <<EOF`) hands a text to that command, and changes no file.
+fn calls_apply_patch(before: &str) -> bool {
+    let said = before.trim_end();
+    let start = said.char_indices().rev().find(|(_, c)| c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(')).map_or(0, |(at, c)| at + c.len_utf8());
+    let (head, name) = (said[..start].trim_end(), &said[start..]);
+    matches!(crate::os_paths::last_part(name), "apply_patch" | "applypatch") && (head.is_empty() || head.ends_with(['&', ';', '|', '(']))
+}
+
+/// The patches that a shell command hands to `apply_patch` in a here-document (`apply_patch <<'PATCH'` up to the line that holds `PATCH` alone), each as the lines between the two. It is how a model that has no tool of its
+/// own for a patch makes one (SEEN on Codex: the call is a command, and what it printed is `Success. Updated the following files:`). The body of another command's here-document is no patch, whatever its words
+/// are, and a document that is never closed is none: the shell does not run it.
+pub(super) fn heredoc_patches(command: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut lines = command.lines();
+    while let Some(line) = lines.next() {
+        let Some((marker, dashed, before)) = heredoc_opened_by(line) else { continue };
+        let is_patch = calls_apply_patch(before);
+        let mut body: Vec<&str> = Vec::new();
+        let mut closed = false;
+        for next in lines.by_ref() {
+            let said = if dashed { next.trim_start_matches('\t') } else { next };
+            if said.trim_end_matches('\r') == marker {
+                closed = true;
+                break;
+            }
+            body.push(next);
+        }
+        if is_patch && closed {
+            found.push(body.join("\n"));
+        }
+    }
+    found
+}
+
+/// The patches in a call's input that hand it whole to `apply_patch`: the text under `patch` or `input` that is a patch of the envelope (`*** Begin Patch`), and what a shell command hands to the tool in a here-document.
+fn patches_of(input: &Value) -> Vec<String> {
+    let mut found: Vec<String> = ["patch", "input"].iter().filter_map(|key| some(text(input, key))).filter(|patch| patch.contains("*** Begin Patch")).map(str::to_string).collect();
+    if let Some(command) = ["command", "cmd"].iter().find_map(|key| some(text(input, key))).filter(|command| command.contains("apply_patch") || command.contains("applypatch")) {
+        found.extend(heredoc_patches(command));
+    }
+    found
+}
+
+/// The files that the patches of a call's input add and the files that they delete, as the patches name them (`*** Add File:` and `*** Delete File:`): what a patch says of them is not what they were, and the disk
+/// is asked at the first telling of the call (`Tool::look_before_patch`).
+pub(super) fn patch_adds_and_deletes(input: Option<&Value>) -> (Vec<String>, Vec<String>) {
+    let (mut added, mut deleted) = (Vec::new(), Vec::new());
+    for patch in input.map(patches_of).unwrap_or_default() {
+        for line in patch.lines() {
+            let (list, rest) = match (line.strip_prefix("*** Add File: "), line.strip_prefix("*** Delete File: ")) {
+                (Some(rest), _) => (&mut added, rest),
+                (_, Some(rest)) => (&mut deleted, rest),
+                _ => continue,
+            };
+            if let Some(span) = normalize_path(rest) {
+                list.push(span.path);
+            }
+        }
+    }
+    (added, deleted)
+}
+
 fn diffs_in_value(value: &Value, default_path: Option<&str>) -> Vec<Value> {
     if !value.is_object() {
         return Vec::new();
@@ -1192,6 +1275,13 @@ pub(super) fn diffs_of(raw_output: Option<&Value>, input: Option<&Value>, status
         }
         if let Some(patch) = some(text(inp, "input")) {
             let parsed = parse_patch_diffs(patch, default_path.as_deref());
+            if !parsed.is_empty() {
+                return parsed;
+            }
+        }
+        // A command that hands its patch to `apply_patch` in a here-document changes the files that the patch names (SEEN on Codex): each of its patches is told, in the order that the command runs them.
+        if let Some(command) = ["command", "cmd"].iter().find_map(|key| some(text(inp, key))).filter(|command| command.contains("apply_patch") || command.contains("applypatch")) {
+            let parsed: Vec<Value> = heredoc_patches(command).iter().flat_map(|patch| parse_patch_diffs(patch, default_path.as_deref())).collect();
             if !parsed.is_empty() {
                 return parsed;
             }

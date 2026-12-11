@@ -1646,23 +1646,56 @@ pub fn left_outside_words(root: &std::path::Path, cwd: &std::path::Path, hunks: 
         return out;
     }
     for (fallback, hunk) in hunks {
+        let Some(raw) = outside_name(root, cwd, fallback.as_deref(), hunk) else { continue };
+        let words = outside_the_folder(raw);
+        if !out.contains(&words) {
+            out.push(words);
+        }
+    }
+    out
+}
+
+/// The name that the tool gave to the file of a hunk, where that file lies outside the folder `root`: a path that is read from the folder `cwd` of the Thread where it is not whole. Without a folder of the Thread, a
+/// relative path has no place to be read from, and nothing is said of it.
+fn outside_name<'a>(root: &std::path::Path, cwd: &std::path::Path, fallback: Option<&'a str>, hunk: &'a ToolHunk) -> Option<&'a str> {
+    let raw = hunk.path.as_deref().or(fallback)?;
+    let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
+    if cleaned.is_empty() {
+        return None;
+    }
+    let direct = std::path::Path::new(cleaned);
+    let target = if direct.is_absolute() {
+        direct.to_path_buf()
+    } else if cwd.as_os_str().is_empty() {
+        return None;
+    } else {
+        cwd.join(direct)
+    };
+    lies_outside(root, &target).then_some(raw)
+}
+
+/// Which of the hunks of a turn are of a file that the patches may not write because it is outside the folder `cwd` of the Thread, one answer for each hunk in the order that they were given: a place that lies outside it by
+/// the disk (`lies_outside`), and one that `resolve_hunk_path` refuses with the words of a place outside (a `..` in the path, which it does not follow, a share or a device of Windows). The undo by patches puts back the hunks
+/// that are not these and says of these that they were left (`outside_hunks_words`), where it used to refuse the whole turn for one of them.
+pub fn hunks_outside_the_folder(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> Vec<bool> {
+    // A Thread with no folder has no place that a hunk is outside of: the undo says so in its own words (`resolve_hunk_path`).
+    if cwd.as_os_str().is_empty() {
+        return vec![false; hunks.len()];
+    }
+    hunks
+        .iter()
+        .map(|(fallback, hunk)| {
+            outside_name(cwd, cwd, fallback.as_deref(), hunk).is_some()
+                || hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| resolve_hunk_path(cwd, raw).is_err_and(|why| why == outside_the_folder(raw)))
+        })
+        .collect()
+}
+
+/// What is said of the hunks that the undo by patches left because their file is outside the folder (`hunks_outside_the_folder`): the words of the patches' refusal, once for each file.
+pub fn outside_hunks_words(hunks: &[(Option<String>, ToolHunk)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (fallback, hunk) in hunks {
         let Some(raw) = hunk.path.as_deref().or(fallback.as_deref()) else { continue };
-        let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
-        if cleaned.is_empty() {
-            continue;
-        }
-        let direct = std::path::Path::new(cleaned);
-        // Without a folder of the Thread, a relative path has no place to be read from, and nothing is said of it.
-        let target = if direct.is_absolute() {
-            direct.to_path_buf()
-        } else if cwd.as_os_str().is_empty() {
-            continue;
-        } else {
-            cwd.join(direct)
-        };
-        if !lies_outside(root, &target) {
-            continue;
-        }
         let words = outside_the_folder(raw);
         if !out.contains(&words) {
             out.push(words);
@@ -1837,6 +1870,8 @@ mod hunk_read_hostile_tests;
 mod cut_line_tests;
 #[cfg(test)]
 mod outside_words_tests;
+#[cfg(test)]
+mod outside_hunks_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

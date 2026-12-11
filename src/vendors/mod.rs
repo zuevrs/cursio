@@ -351,6 +351,8 @@ mod devin_files_tests;
 #[cfg(test)]
 mod devin_first_hour_tests;
 #[cfg(test)]
+mod devin_ran_words_tests;
+#[cfg(test)]
 mod devin_power_tests;
 #[cfg(test)]
 mod devin_look_tests;

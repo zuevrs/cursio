@@ -891,6 +891,14 @@ impl ChatView {
         // away and is marked as put back, as the others are.
         let mut left = std::collections::HashSet::new();
         if self.local && !pending_hunks.is_empty() {
+            // A file outside the folder is one that a window never writes (`resolve_hunk_path`): its hunks are left, as they were by the checkpoints (`undo::say_what_lies_outside`), and the files of the project are put back
+            // all the same, where one hunk of the turn used to refuse the whole undo. They are not marked as put back, and a turn that has one is not undone.
+            let outside = chat_tools::hunks_outside_the_folder(&cwd, &pending_hunks);
+            let outside_hunks: Vec<(Option<String>, chat_tools::ToolHunk)> = pending_hunks.iter().zip(&outside).filter(|(_, out)| **out).map(|(pair, _)| pair.clone()).collect();
+            let outside_words = chat_tools::outside_hunks_words(&outside_hunks);
+            left.extend(pending_at.iter().zip(&outside).filter(|(_, out)| **out).map(|(at, _)| *at));
+            let pending_at: Vec<usize> = pending_at.iter().zip(&outside).filter(|(_, out)| !**out).map(|(at, _)| *at).collect();
+            let pending_hunks: Vec<(Option<String>, chat_tools::ToolHunk)> = pending_hunks.into_iter().zip(&outside).filter(|(_, out)| !**out).map(|(pair, _)| pair).collect();
             let any_exists = pending_hunks.iter().any(|(fallback, hunk)| {
                 hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
                     let cleaned = raw.trim().trim_matches(|c: char| matches!(c, '`' | '\'' | '"'));
@@ -910,6 +918,9 @@ impl ChatView {
             if any_exists {
                 match chat_tools::revert_turn_hunks_marking(&cwd, &pending_hunks) {
                     Ok((_, put_back)) => {
+                        for words in &outside_words {
+                            self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+                        }
                         left.extend(pending_at.iter().zip(&put_back).filter(|(_, wrote)| !**wrote).map(|(at, _)| *at));
                         // A file that was written whole and is not known to be one that the turn made may have been there before, with something in it that the diffs do not hold: it is left, and
                         // the person is told which and why, once for each file (b2595).
@@ -928,6 +939,10 @@ impl ChatView {
                         self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
                         return;
                     }
+                }
+            } else {
+                for words in &outside_words {
+                    self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
                 }
             }
         }

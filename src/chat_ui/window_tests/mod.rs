@@ -202,6 +202,7 @@ mod undo_turns;
 mod edits_card_undo;
 mod made_file_left;
 mod undo_outside_left;
+mod undo_patches_outside;
 mod edits_head_narrow;
 mod suggested_files;
 mod perf_thread;

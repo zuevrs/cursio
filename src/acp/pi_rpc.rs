@@ -46,6 +46,8 @@ mod compaction_tests;
 #[cfg(test)]
 mod dialog_tests;
 #[cfg(test)]
+mod edits_told_tests;
+#[cfg(test)]
 mod fork_tests;
 #[cfg(test)]
 mod hostile_tests;
