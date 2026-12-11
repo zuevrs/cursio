@@ -520,13 +520,11 @@ mod tests {
         assert_eq!(by_name(VendorId::OpenCode), Verdict::Sleep);
         assert_eq!(by_name(VendorId::Dsh), Verdict::Sleep);
         // Mended to the new fact (a real go-back of 2026-12-09, `vendors::wake_traces_tests`): Gemini CLI, Grok, Droid and Antigravity came back from `session/load` with what was said in it, so they sleep like the others.
-        for id in [VendorId::Gemini, VendorId::Grok, VendorId::Droid, VendorId::Antigravity] {
+        // Mended to the new fact again (the real go-backs of Hermes Agent and Devin, 2026-12-11, the same test): they sleep too, where the pins said `CardSaysNever` for each.
+        for id in [VendorId::Gemini, VendorId::Grok, VendorId::Droid, VendorId::Antigravity, VendorId::Hermes, VendorId::Devin] {
             assert_eq!(by_name(id), Verdict::Sleep, "{id:?}");
         }
         assert_eq!(by_name(VendorId::Pi), Verdict::Stay(Why::CardSaysNever));
-        assert_eq!(by_name(VendorId::Devin), Verdict::Stay(Why::CardSaysNever));
-        // Hermes Agent's card says never: nobody has looked at whether `hermes acp` goes back to a session with what was said in it.
-        assert_eq!(by_name(VendorId::Hermes), Verdict::Stay(Why::CardSaysNever));
     }
 
     #[test]

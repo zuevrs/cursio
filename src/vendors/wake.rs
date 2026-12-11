@@ -70,14 +70,15 @@ mod tests {
         (VendorId::Dsh, Wake::Resume),
         // Mended to the new fact: Droid's handshake says `loadSession` and `resume`, and a real go-back of 2026-12-09 shows a session coming back with what was said in it (`traces/droid/droid_resume.jsonl`).
         (VendorId::Droid, Wake::Load),
-        // Mended to the new fact: Hermes Agent is the eleventh card. Its handshake says `loadSession` and `sessionCapabilities.resume`, but no recorded handshake shows a session come back
-        // with what was said in it (traces/hermes is a real turn that began a session and read a file, not one that came back to a session), and its start takes 10 to 25 s, so it is not let go of.
-        (VendorId::Hermes, Wake::Never("")),
+        // Mended to the new fact (a real go-back of 2026-12-11, `traces/hermes/hermes_resume.jsonl`, read by `wake_traces_tests`): Hermes Agent's handshake says `loadSession` and `sessionCapabilities.resume`, and `session/load` of
+        // the session of an earlier process replayed its rows (the person's words, the thought, the call of its memory tool, the old answer) and the next answer held the word that only the first turn had been given.
+        (VendorId::Hermes, Wake::Load),
         // Mended to the new fact: the `initialize` of a real `agy acp` says `loadSession: true` and lists `load` and `resume`, and a real go-back of 2026-12-09 shows a session coming back with what was said in it
         // (`traces/antigravity/antigravity_resume.jsonl`).
         (VendorId::Antigravity, Wake::Load),
-        // Devin's answer to `initialize` says `loadSession` and lists no `resume`, and nobody has gone back to one of its sessions, so no way back is certain.
-        (VendorId::Devin, Wake::Never("")),
+        // Mended to the new fact (a real go-back of 2026-12-11, `traces/devin/devin_resume.jsonl`, read by `wake_traces_tests`): Devin's answer to `initialize` says `loadSession` and lists no `resume`, and `session/load` told
+        // the old answer again and the next answer held the word that only the first turn had been given, so its only way back is seen.
+        (VendorId::Devin, Wake::Load),
     ];
 
     fn same_kind(card: Wake, wanted: Wake) -> bool {
@@ -114,10 +115,26 @@ mod tests {
 
     #[test]
     fn only_a_recorded_or_shipped_way_back_is_certain() {
-        // Claude, Codex, omp, Cursor Agent, OpenCode, Gemini CLI, Grok, Droid and Antigravity come back by `session/load`, dsh by `session/resume`; pi, Hermes Agent and Devin never.
-        // Mended to the new fact: Gemini CLI, Grok, Droid and Antigravity were seen to come back from `session/load` with what was said in it (2026-12-09, `wake_traces_tests`).
+        // Claude, Codex, omp, Cursor Agent, OpenCode, Gemini CLI, Grok, Droid, Hermes Agent, Antigravity and Devin come back by `session/load`, dsh by `session/resume`; pi never.
+        // Mended to the new fact: Gemini CLI, Grok, Droid and Antigravity were seen to come back from `session/load` with what was said in it (2026-12-09, `wake_traces_tests`), and so were Hermes Agent and Devin (2026-12-11).
         let back: Vec<_> = VendorId::ALL.into_iter().filter(|id| id.spec().wake.comes_back()).collect();
-        assert_eq!(back, [VendorId::Claude, VendorId::Codex, VendorId::Omp, VendorId::Cursor, VendorId::OpenCode, VendorId::Gemini, VendorId::Grok, VendorId::Dsh, VendorId::Droid, VendorId::Antigravity]);
+        assert_eq!(
+            back,
+            [
+                VendorId::Claude,
+                VendorId::Codex,
+                VendorId::Omp,
+                VendorId::Cursor,
+                VendorId::OpenCode,
+                VendorId::Gemini,
+                VendorId::Grok,
+                VendorId::Dsh,
+                VendorId::Droid,
+                VendorId::Hermes,
+                VendorId::Antigravity,
+                VendorId::Devin
+            ]
+        );
     }
 
     #[test]

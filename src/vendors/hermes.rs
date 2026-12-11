@@ -810,9 +810,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // sensitive paths.`) and `dont_ask` (`Auto-allow file edits for this session except sensitive paths.`): all three speak of EDITS only. And in `default` a turn that was asked to run `mkdir probe_dir && rm -rf probe_dir`
     // ran it with no ask at all: the call's own result says `Command was flagged (recursive delete) and auto-approved by smart approval`. So no mode of it holds a side to reading.
     side: super::side::NO_SIDE,
-    // Not with certainty. SEEN on 2026-11-21: `session/load` and `session/resume` of a session that its screen began went through ACP and replayed the turn, so a way back exists; NOT seen: a Thread that
-    // was let go of while it was quiet and came back with the agent going on from what was said in it. A start of it is 3 s on a warm home and 10 to 25 s on the first runs, which a person would wait for again.
-    wake: super::wake::Wake::Never("`session/load` replays a session of it (seen), but no Thread of it was seen to come back with the agent going on from it, and its start takes seconds"),
+    // SEEN on 2026-11-21: `session/load` and `session/resume` of a session that its screen began went through ACP and replayed the turn. SEEN with a real 1.0.0 on 2026-12-11: a second process went back to the session of an
+    // earlier one by `session/load`, and before its answer came the replayed rows (the person's words, the thought, the call of its own memory tool, then the old answer, `OK`), and the next answer held the word that only the
+    // first turn had been given (`traces/hermes/hermes_resume.jsonl`, read by `wake_traces_tests`). Hermes also kept that word with its own memory tool, so the go-back is shown by the replayed rows and the next answer together, and
+    // not by the word alone. A start of it is 3 s on a warm home and 10 to 25 s on the first runs, which a person waits for again after a sleep.
+    wake: super::wake::Wake::Load,
     // Its tools are Cursio's at an address, with the person's own servers beside it as programs. Its real answer to `initialize` has no `mcpCapabilities` at all (`traces/hermes/hermes_read.jsonl`), which for every other
     // agent means "a program". SEEN on 0.23.2, a real `session/new` that named ONE server at an address (type `http`, a name, a url, no headers) was accepted all the same, and a stand-in server saw `initialize`, `tools/list`
     // and `tools/call` from it: its adapter reads every entry that is not a program as an address with its headers and tests no capability (`_mcp_server_config`). So the card says the address

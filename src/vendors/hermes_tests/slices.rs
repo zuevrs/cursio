@@ -48,7 +48,7 @@ fn what_its_start_line_can_change_is_one_word_and_the_other_slices_of_the_card_a
 }
 
 #[test]
-fn its_sessions_are_not_read_and_its_wake_is_never_because_no_recorded_handshake_shows_one_come_back() {
+fn its_sessions_are_not_read_and_its_wake_is_load_because_a_recorded_go_back_shows_a_session_come_back() {
     let spec = hermes();
     assert!(spec.sessions.is_none(), "its sessions are rows of `state.db` and no reader of that file is built");
     // Mended to the new fact (the door of Hermes Agent): the id of a Thread's session is the id that its screen is told to go back to, by the `--resume SESSION` of its own `--help`.
@@ -59,9 +59,10 @@ fn its_sessions_are_not_read_and_its_wake_is_never_because_no_recorded_handshake
     assert_eq!((spec.session.fork, spec.session.in_a_thread, spec.session.wire), (ForkOnScreen::Acp, InAThread::Never, "hermes"), "it forks a session over its protocol (no flag of its screen does), and its sessions are never read in a Thread's own folder");
     assert!(spec.session.format.is_none() && spec.session.native_source.is_none());
     assert!(spec.side.is_none(), "it can fork a session, and none of its modes is known to only read");
-    let Wake::Never(why) = spec.wake else { panic!("{:?}", spec.wake) };
-    assert!(why.len() > 20 && !why.ends_with('.'), "a reason in words, as the other cards write theirs: {why:?}");
-    assert!(!spec.wake.comes_back());
+    // Mended to the new fact (a real Hermes Agent 1.0.0, 2026-12-11, `traces/hermes/hermes_resume.jsonl`, read by `wake_traces_tests`): a second process went back to the session of an earlier one by `session/load`, the replayed
+    // rows came before its answer and the next answer held the word that only the first turn had been given, so the card says `Load`; the pin said `Never` and that it comes back with nothing.
+    assert!(matches!(spec.wake, Wake::Load), "{:?}", spec.wake);
+    assert!(spec.wake.comes_back());
 }
 
 #[test]

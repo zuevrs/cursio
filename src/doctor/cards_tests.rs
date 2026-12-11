@@ -438,14 +438,15 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact once more (a helper that goes on after its call): a fifth, `holds_helpers_by_turn`, which closes a helper that nothing ended at the end of the turn after the one that launched it; the pin said `quirks: 4`.
     // Mended to the new fact once more (the compaction that it runs and says nothing of, the real Antigravity of 2026-12-09): a sixth, `compaction_without_frames`, which names its command `/compact` so that the Thread says the compaction itself; the pin said `quirks: 5`.
     assert!(agy.contains("tools: stdio") && agy.contains("quirks: 6") && agy.contains("hooks: hooks"), "{agy}");
-    // Devin's card comes last, after Antigravity's: it goes through no adapter and does not wake a session it has not been seen to load. Mended to the new fact (b5379): it
+    // Devin's card comes last, after Antigravity's: it goes through no adapter. Mended to the new fact (the real go-back of Devin by `session/load`, 2026-12-11, `wake_traces_tests`): its card's wake is `load` now; the pin said
+    // `wake: never`. Mended to the new fact (b5379): it
     // starts only the tools of its own list and ignores those of `session/new`, so its card says the third door, `file`; the pin said `tools: stdio`. Mended to the new fact again (b5377): its card names one
     // quirk, the words of a read whose title names no file (`reword_call`); the pin said `has no quirk of its own` and `quirks: 0`.
     // Mended to the new fact again (a message into the turn that runs): a second, `prompt_in_turn_flag`, where its handshake says that it takes mid-turn prompts; the pin said `quirks: 1`.
     // Mended to the new fact once more (a helper's life): a third, `helper_frame`, which words that a helper began and that it is over; the pin said `quirks: 2`.
     // Mended to the new fact once more (a command that it put in the background): a fourth, `background_command`, which reads `cognition.ai/background` in the `_meta` of an open call; the pin said `quirks: 3`.
     let devin = text.lines().skip(24).take(2).collect::<Vec<_>>().join("\n");
-    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: never") && devin.contains("quirks: 4"), "{devin}");
+    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: load") && devin.contains("quirks: 4"), "{devin}");
 }
 
 #[test]

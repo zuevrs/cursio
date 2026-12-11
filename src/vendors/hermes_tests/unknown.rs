@@ -27,7 +27,6 @@ pub(super) const UNKNOWN: &[(&str, &str)] = &[
     // Mended to the new fact (a real Hermes Agent 0.23.2, 2026-11-25): a fork of a session AT REST was made, of both kinds (a protocol run's and the screen's), and it knew what had been said in the first, so that is out of the row.
     // Still unknown: a mode that only reads, and what a fork holds of a turn that is still at work (no fork was made while a turn went on). The card's `side` stays empty and the count of the table is as it was.
     ("side", "unknown: a real Hermes (a mode that only reads, and what a fork holds of a turn that is still at work: the forks that were seen were of sessions at rest)"),
-    ("wake", "unknown: a real Hermes (a Thread that was let go of and came back with the agent going on from what was said; `session/load` replaying a session was seen on 2026-11-21)"),
     // Mended to the new fact (its question tool, 2026-12-06): the row of `lacks_question_tool` left the table. A real run searched its tools twice and found no question tool among 24, so the cell holds the fact (`true`).
     ("known_bad", "unknown: a page (no version of it is named as one that does not work)"),
     ("first_screen.signed_in", "unknown: a real Hermes (the exit codes of `hermes acp --check` and whether it needs a provider)"),
@@ -90,7 +89,6 @@ fn every_unknown_cell_is_empty_in_the_card_and_none_is_named_twice() {
             // text of `--accept-hooks` (no word of it is named) and the level of each mode (no row of `mode_power`).
             "power" => spec.power.mode_power.is_empty() && spec.power.bare.is_none() && spec.power.words.iter().all(|word| !word.flags.contains(&"--accept-hooks")),
             "side" => spec.side.is_none(),
-            "wake" => !spec.wake.comes_back(),
             "known_bad" => spec.known_bad.is_empty(),
             "first_screen.signed_in" => spec.first_screen.signed_in == crate::vendors::first_hour::SignedIn::NOTHING,
             "extension" => spec.extension.is_none(),
@@ -128,5 +126,7 @@ fn the_count_of_unknown_cells_is_the_one_the_report_of_the_card_gives() {
     // Mended to the new fact (its real screens, 2026-12-04): 30. `draft_frame` (how its screen frames what a person has typed) was seen at 110 and at 70 columns and left the table: the card has a frame.
     // Mended to the new fact (its skills, 2026-12-06): 29. `customize.skills` (the view reads a level of categories now, `Shape::SkillCategories`, and the cell reads the folders its page names) left the table.
     // Mended to the new fact (its question tool, 2026-12-06): 28. `lacks_question_tool` (a real run found no question tool of its own among its 24, and the card says so now) left the table.
-    assert_eq!(UNKNOWN.len(), 28);
+    // Mended to the new fact (its go-back, 2026-12-11): 27. `wake` (a real Hermes Agent 1.0.0 went back to the session of an earlier process by `session/load`, and the replayed rows and the next answer came with it,
+    // `traces/hermes/hermes_resume.jsonl`) left the table; the card says `Load`.
+    assert_eq!(UNKNOWN.len(), 27);
 }

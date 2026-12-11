@@ -1,19 +1,22 @@
-//! The recorded go-backs that the cards of Droid, Antigravity, Gemini CLI and Grok name in their `wake` line (`traces/NAME/NAME_resume.jsonl`).
+//! The recorded go-backs that the cards of Droid, Antigravity, Gemini CLI, Grok, Hermes Agent and Devin name in their `wake` line (`traces/NAME/NAME_resume.jsonl`).
 //!
-//! Each file is what a real agent sent in two runs of its own program on 2026-12-09, in the order a Thread meets it: its answer to `initialize` from the run that began a session and was told a word to
-//! keep, then, from a second process that went back to that session by `session/load`, the old answer told again, the answer to the load, the words of the next answer and the end of that turn. The next
-//! answer spells the word that only the first turn had been given, so the session came back with what was said in it. These are files: no agent runs here.
+//! Each file is what a real agent sent in two runs of its own program (2026-12-09 for the first four, 2026-12-11 for the last two), in the order a Thread meets it: its answer to `initialize` from the run that began a
+//! session and was told a word to keep, then, from a second process that went back to that session by `session/load`, the old answer told again, the answer to the load, the words of the next answer and the end of that
+//! turn. The next answer spells the word that only the first turn had been given, so the session came back with what was said in it. (The files of Hermes Agent and Devin keep the rows that the load replayed and the
+//! thoughts too; Hermes Agent also kept the word with its own memory tool, so its go-back is shown by those rows and the next answer together.) These are files: no agent runs here.
 
 use super::VendorId;
 use super::wake::Wake;
 use serde_json::Value;
 
 /// The card and the file of its recorded go-back.
-const GO_BACKS: [(VendorId, &str); 4] = [
+const GO_BACKS: [(VendorId, &str); 6] = [
     (VendorId::Droid, "droid/droid_resume.jsonl"),
     (VendorId::Antigravity, "antigravity/antigravity_resume.jsonl"),
     (VendorId::Gemini, "gemini/gemini_resume.jsonl"),
     (VendorId::Grok, "grok/grok_resume.jsonl"),
+    (VendorId::Hermes, "hermes/hermes_resume.jsonl"),
+    (VendorId::Devin, "devin/devin_resume.jsonl"),
 ];
 
 /// What the first run was told to keep and the second run was asked for.

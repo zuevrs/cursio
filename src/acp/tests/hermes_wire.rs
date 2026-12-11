@@ -75,8 +75,9 @@ fn a_hermes_thread_is_greeted_with_the_cards_name_and_told_what_its_handshake_sa
     assert_eq!(hello, Some(("Hermes Agent".to_string(), true, Some(SESSION.to_string()))), "the card's name, not the adapter's `hermes-agent`: {told:?}");
     assert!(told.contains(&chat::Event::Forkable { can: true }), "`sessionCapabilities.fork` is a button: {told:?}");
     assert!(told.contains(&chat::Event::Takes { image: true }), "`promptCapabilities.image`: {told:?}");
-    // The card says nobody has looked at whether it goes back to a session with what was said in it, so the Thread does not let go of it while it is quiet.
-    assert!(told.contains(&chat::Event::Wakeable { can: false }), "{told:?}");
+    // Mended to the new fact (a real go-back of Hermes Agent 1.0.0 by `session/load`, 2026-12-11, `vendors::wake_traces_tests`): the card says it comes back with what was said in it and its handshake says `loadSession`, so
+    // the Thread may let it go while it is quiet; the pin said `can: false`.
+    assert!(told.contains(&chat::Event::Wakeable { can: true }), "{told:?}");
     let commands = commands_told(&told).expect("the commands that the agent said");
     // Mended to the new fact (b5359): the recording has the fourteen commands that the real program lists, where the typed copy had two (`help`, `model`).
     assert_eq!(

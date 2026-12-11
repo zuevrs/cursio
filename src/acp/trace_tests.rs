@@ -59,6 +59,9 @@
 //! Since the cards of Droid, Gemini CLI, Grok and Antigravity say that their agent comes back to a session (`Wake::Load`: every recorded `initialize` of the four says `loadSession: true`, and the engine
 //! tells a window so with `Event::Wakeable`), the 18 `.expected` files of those four agents say `Wakeable can=true` where they said `can=false`. No other line of any of them changed.
 //!
+//! Since the cards of Hermes Agent and Devin say the same (a real go-back of each by `session/load`, 2026-12-11, `traces/hermes/hermes_resume.jsonl` and `traces/devin/devin_resume.jsonl`, read by `vendors::wake_traces_tests`),
+//! the 9 `.expected` files of those two agents (seven of Hermes Agent, two of Devin) say `Wakeable can=true` where they said `can=false`. No other line of any of them changed.
+//!
 //! Each offer of those `Ask` lines (lines 12, 12, 13 and 19) is said by its kind and then its own words as the card shows them (`allow_once "Allow"`): by the kinds only, two offers of the same kind (Gemini's
 //! two that allow always) would read as one offer said twice.
 //!

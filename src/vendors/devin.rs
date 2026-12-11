@@ -691,8 +691,10 @@ pub const SPEC: VendorSpec = VendorSpec {
         seeded: true,
         caveat: None,
     }),
-    // Not with certainty: its answer to `initialize` says `loadSession`, and no session of it has been gone back to and read.
-    wake: super::wake::Wake::Never("its start says it loads a session and nobody has gone back to one of its sessions"),
+    // SEEN with a real 3000.14.30821 on 2026-12-11: a second process went back to the session of an earlier one by `session/load`, and the next answer held the word that only the first turn had been given
+    // (`traces/devin/devin_resume.jsonl`, read by `wake_traces_tests`). Its `initialize` says `loadSession` and lists no `session/resume`, so the load is its only way back. Its replay of the old rows (the person's words and the
+    // old answer, `OK`) comes BEFORE its answer to the load, and that answer has no `models` key.
+    wake: super::wake::Wake::Load,
     // SEEN twice (2026-12-04, a real 3000.14.30821 through a private home, the saved exchange `devin_tools`): `session/new` with one `cursio` entry as a program was answered with a session and no error,
     // and the agent's own `mcp_list_servers` then said `No servers found` and `mcp_list_tools` `Server cursio not found in configuration`: the program was never started and the turn ended with
     // `no cursio MCP server is configured`. Its `initialize` names where its list is (`_meta.mcpConfigPath`, `<home>/.config/devin/mcp_config.json`, the file of `mcp_config_rel`). So a Thread's own
