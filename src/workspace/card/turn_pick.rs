@@ -53,7 +53,8 @@ pub(in crate::workspace) fn told(items: &[Item]) -> Vec<Kept> {
         }
         if let Some(Item::Checkpoint { turn, scope, root, files }) = items.get(at + 1) {
             let asked = items[began..at].iter().find_map(|item| match item {
-                Item::User { text, queued: false, .. } => Some(text.as_str()),
+                // A prompt that another agent sent has its mark in front of its words (`control::tagged`), which the row of the Thread leaves off: the list says the words alone.
+                Item::User { text, queued: false, .. } => Some(crate::control::untagged(text).map_or(text.as_str(), |sender| sender.words)),
                 _ => None,
             });
             let turn = Turn { root: PathBuf::from(root), scope: scope.clone(), n: *turn };

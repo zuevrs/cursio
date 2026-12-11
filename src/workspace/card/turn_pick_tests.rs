@@ -202,6 +202,15 @@ fn the_words_of_a_turn_are_the_first_message_that_began_it_and_not_one_that_wait
 }
 
 #[test]
+fn the_words_of_a_turn_that_another_agent_asked_are_its_words_and_not_the_mark_in_front_of_them() {
+    let at = |items: Vec<Item>| told(&items).into_iter().map(|one| (one.turn.n, one.words)).collect::<Vec<_>>();
+    let cp = |n| checkpoint_of(Path::new("/p"), "chat-s", n, 1);
+    assert_eq!(at(vec![user("[cursio: from pane 3 (lead)] fix\n  the parser"), footer(), cp(1)]), [(1, "fix the parser".to_string())]);
+    // Words that only look like the mark are the person's own.
+    assert_eq!(at(vec![user("[cursio: from nowhere] hi"), footer(), cp(1)]), [(1, "[cursio: from nowhere] hi".to_string())]);
+}
+
+#[test]
 fn a_hostile_first_message_is_one_line_cut_whole() {
     for (name, text) in hostile::texts() {
         let words = words_of(&text);
