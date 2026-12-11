@@ -10,12 +10,15 @@
 //! The permission is the first word of `capabilities` that Cursio keeps and does not only show: a plugin that did not write `capabilities = ["places"]` in its `plugin.toml` is refused
 //! with `permission_denied` (`Denied`). The manifest's bytes are what the person approved at the turn-on, so a plugin cannot give itself the word later without being turned on again.
 //!
-//! The texts here are the window's words (`tr_const!` marks them, and the card and the page ask for them through `tr!`); this module has no window and says them in English.
+//! The `what` of a row is the window's words (`tr_const!` marks it, and the card and the page ask for it through `tr!`); this module has no window and says it in English. The shape, the rule and the limits
+//! of a row are built for the tests alone, so no translation of them is kept.
 
 use super::*;
+use crate::plugin_proto::{ERR_PERMISSION_DENIED, PLACE_COMPOSER_LINE, PLACE_PANE_CHIP, PLACE_PANE_MENU, PLACE_THREAD_BACKGROUND, PlaceSpec};
+// What only the limits of a row name: they are built for the tests alone, so these are too.
+#[cfg(test)]
 use crate::plugin_proto::{
-    ERR_PERMISSION_DENIED, MAX_BACKGROUNDS, MAX_BACKGROUND_LAYERS, MAX_BACKGROUND_NAME, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_PICTURE_PATH, MAX_PLACE_NAME, MAX_PLACE_TIP, MAX_PLACE_WORDS, MAX_SCENE_BYTES, PLACE_COMPOSER_LINE,
-    PLACE_PANE_CHIP, PLACE_PANE_MENU, PLACE_THREAD_BACKGROUND, PlaceSpec, picture,
+    MAX_BACKGROUNDS, MAX_BACKGROUND_LAYERS, MAX_BACKGROUND_NAME, MAX_LAYER_DEPTH, MAX_PARALLAX, MAX_PICTURE_BYTES, MAX_PICTURE_PATH, MAX_PLACE_NAME, MAX_PLACE_TIP, MAX_PLACE_WORDS, MAX_SCENE_BYTES, picture,
 };
 
 /// The word of `capabilities` that lets a plugin fill the places of the table.
@@ -30,9 +33,10 @@ pub enum Fill {
     Manifest(&'static str),
 }
 
-/// A number that a limit holds, and what it counts: the docs say it in words (it is a typed number here, so that it cannot differ from the constant that the host holds). Only the guard tests read it.
+/// A number that a limit holds, and what it counts: the docs say it in words (it is a typed number here, so that it cannot differ from the constant that the host holds). Built for the tests
+/// alone, as the limits are: the host checks a plugin against the constants themselves, and no build of the program reads this.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub enum Amount {
     /// So many things.
     Count(u64),
@@ -52,9 +56,9 @@ pub enum Amount {
     Points(f32),
 }
 
-/// One limit of a place: what is held (a plain noun phrase) and how much.
+/// One limit of a place: what is held (a plain noun phrase) and how much. Built for the tests alone, like `Amount`.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct Limit {
     pub what: &'static str,
     pub amount: Amount,
@@ -124,9 +128,9 @@ impl Take {
     pub const NOTHING: Take = Take { keys: &[], needs: Needs::All(&[]), lacks: "" };
 }
 
-/// One place of the window that a plugin may fill. The shape, the rule and the limits are what `docs/plugins.md` says of it and what the guard tests read; the window no longer shows them.
+/// One place of the window that a plugin may fill. The shape, the rule and the limits are what `docs/plugins.md` says of it and what the guard tests read; the window no longer shows them, so
+/// they are built for the tests alone.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(test), allow(dead_code))]
 pub struct Place {
     /// Its name in `ui.place.set` and in the page: lower case, with a dot between the part of the window and the thing in it.
     pub id: &'static str,
@@ -134,12 +138,15 @@ pub struct Place {
     pub what: &'static str,
     pub fill: Fill,
     /// The shape of the data, as a plugin writes it: code, which is said as it is in every language.
+    #[cfg(test)]
     pub shape: &'static str,
     /// What a call may give it: the keys, the least, and the words for what is missing. The shape is written from it by hand and `places_guard_tests` pins that the two agree.
     pub take: Take,
     /// What the shape cannot say, in one sentence.
+    #[cfg(test)]
     pub rule: &'static str,
     /// What holds it, from the constants that the host holds.
+    #[cfg(test)]
     pub limits: fn() -> Vec<Limit>,
     /// The word of `capabilities` a plugin must have declared to fill it.
     pub permission: &'static str,
@@ -150,9 +157,12 @@ pub const BACKGROUND: Place = Place {
     id: PLACE_THREAD_BACKGROUND,
     what: tr_const!("the ground behind an empty Thread"),
     fill: Fill::Manifest("[[backgrounds]]"),
+    #[cfg(test)]
     shape: "{ id, name, layers = [{ picture, depth, opacity?, bleed?, motion? }], parallax = { x, y }, reduced_motion, dark?, twin?, shader? }",
     take: Take::NOTHING,
+    #[cfg(test)]
     rule: tr_const!("A scene is whole or it is left out, and its pictures are files of the plugin's own folder."),
+    #[cfg(test)]
     limits: background_limits,
     permission: PERMISSION,
 };
@@ -162,13 +172,16 @@ pub const PANE_CHIP: Place = Place {
     id: PLACE_PANE_CHIP,
     what: tr_const!("a chip by the title of each pane's head"),
     fill: Fill::Call,
+    #[cfg(test)]
     shape: "{ text?, icon?, tone?, command?, tip?, picture? }",
     take: Take {
         keys: &[Key::Text, Key::Icon, Key::Tone, Key::Command, Key::Tip, Key::Picture],
         needs: Needs::OneOf(&[Key::Text, Key::Icon, Key::Picture]),
         lacks: "a chip has `text`, an `icon` or a `picture`",
     },
+    #[cfg(test)]
     rule: tr_const!("It has at least one of text, icon and picture, and a picture is a file of the plugin's own folder or its bytes, never an address."),
+    #[cfg(test)]
     limits: chip_limits,
     permission: PERMISSION,
 };
@@ -178,13 +191,16 @@ pub const COMPOSER_LINE: Place = Place {
     id: PLACE_COMPOSER_LINE,
     what: tr_const!("a line under the field of each Thread"),
     fill: Fill::Call,
+    #[cfg(test)]
     shape: "{ text, icon?, tone?, command?, tip? }",
     take: Take {
         keys: &[Key::Text, Key::Icon, Key::Tone, Key::Command, Key::Tip],
         needs: Needs::All(&[Key::Text]),
         lacks: "a line has `text`",
     },
+    #[cfg(test)]
     rule: tr_const!("It is one line of words with no picture; a press on it runs the plugin's own command for the pane, and a Thread with nothing said in it shows none."),
+    #[cfg(test)]
     limits: line_limits,
     permission: PERMISSION,
 };
@@ -194,9 +210,12 @@ pub const PANE_MENU: Place = Place {
     id: PLACE_PANE_MENU,
     what: tr_const!("an item in the menu of each pane's head"),
     fill: Fill::Call,
+    #[cfg(test)]
     shape: "{ text, command }",
     take: Take { keys: &[Key::Text, Key::Command], needs: Needs::All(&[Key::Text, Key::Command]), lacks: "an item has `text` and a `command`" },
+    #[cfg(test)]
     rule: tr_const!("It has words and the plugin's own command, which a press runs for the pane whose menu it is in."),
+    #[cfg(test)]
     limits: menu_limits,
     permission: PERMISSION,
 };
@@ -204,6 +223,8 @@ pub const PANE_MENU: Place = Place {
 /// Every place there is, in the order they came: the background, the chip, the line and the menu's item; a place that comes later is added at the end.
 pub static TABLE: [Place; 4] = [BACKGROUND, PANE_CHIP, COMPOSER_LINE, PANE_MENU];
 
+// The limits of each row, said with the numbers that the host holds: built for the tests alone, as `Place::limits` is.
+#[cfg(test)]
 fn background_limits() -> Vec<Limit> {
     let mib = |bytes: u64| bytes >> 20;
     vec![
@@ -218,6 +239,7 @@ fn background_limits() -> Vec<Limit> {
     ]
 }
 
+#[cfg(test)]
 fn chip_limits() -> Vec<Limit> {
     vec![
         Limit { what: tr_const!("Chips of a plugin"), amount: Amount::Count(1) },
@@ -230,6 +252,7 @@ fn chip_limits() -> Vec<Limit> {
     ]
 }
 
+#[cfg(test)]
 fn line_limits() -> Vec<Limit> {
     vec![
         Limit { what: tr_const!("Lines of a plugin"), amount: Amount::Count(1) },
@@ -240,6 +263,7 @@ fn line_limits() -> Vec<Limit> {
     ]
 }
 
+#[cfg(test)]
 fn menu_limits() -> Vec<Limit> {
     vec![
         Limit { what: tr_const!("Items of a plugin"), amount: Amount::Count(1) },

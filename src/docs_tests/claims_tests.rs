@@ -27,6 +27,9 @@ const NO_LINE_IN_THE_NEW_FILE: &[&str] = &[
     "machine_order",
     // The older name of `chrome`: a file that has it is still read and keeps its word, but the new file has no line for it (its line for `chrome` says so), so there is nothing to comment out.
     "chrome_when_list_away",
+    // MENDED to the new fact: the switch `New message at the top` is gone from the settings and the new file says nothing of it (a test of `config` pins that the template has no word of it).
+    // The reference keeps the row, because a file that still has the key is read and is not wrong, so the key has a row there and no line here.
+    "new_page",
 ];
 
 /// A word that the pages quote from the windows, and the file of the code that has it as a string. A rename in the code fails here, and
