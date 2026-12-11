@@ -75,6 +75,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // Mended to the new fact: on a PC a bare `cursio` or `cursio .` that finds no window runs the launcher that stands in the folder above this program's own folder.
     ("src/control/open.rs", 2, "root+own", "`open_app` runs `/usr/bin/open -a` on the Cursio.app that this copy of `cursio` stands in, and on Windows `run_launcher` runs the launcher that `launcher_beside` found next to this program's own folder, when a bare `cursio` or `cursio .` finds no window open"),
     ("src/disk.rs", 1, "git", "`ask_git` runs `disk::git()`, the git that was found, with the arguments that its callers give"),
+    // A new row (the table is mended to the new fact): the chosen artwork of the app's icon goes on the app's own file only where the app is not signed with a Developer ID, which the system's own `codesign` says.
+    ("src/dock_icon/bundle.rs", 1, "root", "`ask_codesign` runs `/usr/bin/codesign -dvv`, written out from the root, once, on the app that is running, to read what it is signed with; it is given a few seconds, and the app is left as it is when it does not answer"),
     ("src/editor.rs", 1, "editor", "`spawn` runs the launcher that `editor::detect` found, in the editor's app or in a PATH folder named from the root"),
     ("src/files.rs", 2, "root", "`start` runs `/usr/bin/open` to open a file or show it in the Finder, and on Windows Explorer by the whole path that `explorer_program` makes from `SystemRoot`, to show a file selected or open a folder"),
     ("src/firstrun.rs", 1, "find", "`run_within` runs an agent's program that `agents::find` found, for its version and whether it is signed in"),

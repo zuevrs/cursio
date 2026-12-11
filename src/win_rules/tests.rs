@@ -143,6 +143,9 @@ const FILE_MANAGER_WORDS: Table = Table {
         // Mended to the NEW fact (the setting `Pane head`): the command that draws the head of a pane again when it is hidden is called `Reveal pane head`, the same verb for something put away.
         // Mended to the NEW fact (the command `Reveal toolbar`, Rex Beta's name for it): the command that brings the window's top row for a moment when it is away is called `Reveal toolbar`, the same verb again.
         ("src/palette.rs", 3, "`Command::RevealTabs` is titled `Reveal the tabs`, the verb for bringing the put-away tabs back, `Command::RevealToolbar` is titled `Reveal toolbar`, the same verb for the window's top row, and `Command::RevealPaneHead` is titled `Reveal pane head`, the same verb for the head of a pane: no file manager is meant by any of the three"),
+        // Mended to the NEW fact (the app's own file takes the chosen artwork): the line under the row `App icon artwork` says where a Mac app's picture is shown when its own file has it, and Finder is one of those
+        // places. The row is in `mac_only::ABSENT`, so a Windows window never draws it or the line.
+        ("src/settings_ui/general_page.rs", 1, "`APP_ICON_ART_ABOUT_ON_FILE` says Finder among the places that show a Mac app's own icon, under the row `App icon artwork`; Windows hides the row (`mac_only::ABSENT`) and asks for the line only on a Mac"),
         // Mended to the NEW fact (b4685): the sheet `Remove Cursio from this Mac…` moves the app to the Trash and shows it in Finder, which only a Mac has. Its row is in `mac_only::ABSENT`, so a Windows
         // window never draws it or the button, and `ThisMac::trash` says no on any other system; the same file's sheet of all my agents says neither word.
         ("src/settings_ui/leave.rs", 14, "the sheet of the Mac says Trash and Finder for the two things its last button does on a Mac; Windows hides its row (`mac_only::ABSENT`) and has no such sheet"),

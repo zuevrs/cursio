@@ -4650,7 +4650,7 @@ impl SettingsView {
                     },
                     (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),
                     (tr!("Trackpad gestures"), tr!(general_page::GESTURES_ABOUT).to_string(), general_page::GESTURES_WORDS, more),
-                    (tr!("App icon artwork"), tr!(general_page::APP_ICON_ART_ABOUT).to_string(), general_page::APP_ICON_ART_WORDS, more),
+                    (tr!("App icon artwork"), general_page::app_icon_art_about().to_string(), general_page::APP_ICON_ART_WORDS, more),
                     (tr!("Hide private info"), tr!(general_page::HIDE_PRIVATE_ABOUT).to_string(), general_page::HIDE_PRIVATE_WORDS, more),
                 ]);
                 // The three questions that follow them, behind the same fold (`ask_first.rs`).

@@ -566,6 +566,9 @@ Automatic	Автоматически
 Shown in the Dock while Cursio is open. Automatic follows the Mac's look	Показывается в Dock, пока Cursio открыт. «Автоматически» следует оформлению Mac
 Hide private info	Скрывать личные данные
 Masks emails and custom model names while you share the screen	Скрывает адреса почты и названия своих моделей, пока вы показываете экран
+Shown in the Dock, Finder and Launchpad. Automatic follows the Mac's look	Показывается в Dock, Finder и Launchpad. «Автоматически» следует оформлению Mac
+Hide emails and custom model names	Скрывать адреса почты и названия своих моделей
+A mask stands in their place while you share your screen	Пока вы показываете экран, на их месте стоит маска
 Ask first	Сначала спросить
 Ask before closing	Спрашивать перед закрытием
 A tab or pane with a program running in it asks once; close it again to confirm	Вкладка или панель с работающей программой спросит один раз; закройте её ещё раз, чтобы подтвердить

@@ -8,8 +8,11 @@
 //! The row `App icon artwork` (`app_icon_art`) puts one of the two files over the look: `choose` sets the light or the dark artwork whatever the Mac is, and Automatic is all of the above. The tiles of that
 //! row in Settings show the pictures of the artworks themselves (`tile_pictures`), so a person sees the shape that the Dock gets.
 //! The three colourways (Ember, Moss, Slate) are pictures that the program carries, not files of the bundle: each is written once into the program's own folder, where the system reads it from,
-//! and is the same on a light Mac and on a dark one. The Dock keeps such an icon only while the app runs: a tile that is pinned to the Dock shows the bundle's own icon again once the app is closed.
+//! and is the same on a light Mac and on a dark one. The Dock keeps such an icon only while the app runs: a tile that is pinned to the Dock shows the bundle's own icon again once the app is closed, unless the
+//! chosen artwork is on the app's own file too, which `bundle.rs` does for an app that is not signed with a Developer ID (at the start, at each change of the choice, and for the new app that an update put in place).
 //! A scripted run never gets here (`Shell::set_up_summoning` returns first).
+
+mod bundle;
 
 use crate::config::AppIconArt;
 use objc2::rc::Retained;
@@ -191,13 +194,21 @@ fn system_draws_the_icon() -> bool {
     NSBundle::mainBundle().objectForInfoDictionaryKey(ns_string!("CFBundleIconName")).is_some() && draws_new_icon_itself(system_major())
 }
 
+/// Whether the artwork that is chosen also stays on the app's own file, so that Finder, Launchpad and a tile that is pinned to the Dock show it and not only the Dock tile of the running app. It is so for an app
+/// that is not signed with a Developer ID and whose folder can be written (`bundle.rs`); the line under the row in Settings says which. Until the start has looked at the signature it is false.
+pub fn on_the_bundle() -> bool {
+    bundle::reaches()
+}
+
 /// Puts the artwork that `app_icon_art` says in the Dock now, and keeps it there while the app runs (`set_icon` reads it whenever the look changes). Light, Dark and the colourways are set as the
 /// Dock's image, over what the system draws by itself; Automatic gives the bundle's own icon back where the system draws it, and the file for the Mac's look where it does not. Nothing is done
-/// when the choice is the one that is in the Dock already.
+/// to the Dock when the choice is the one that is in it already. The app's own file is looked at on every call, as that is what a start, a change of the choice and an update need (`bundle::keep`
+/// does nothing where nothing has changed).
 pub fn choose(art: AppIconArt) {
     let Some(mtm) = MainThreadMarker::new() else {
         return;
     };
+    bundle::keep(art);
     if ART.swap(art_code(art), Ordering::Relaxed) == art_code(art) {
         return;
     }

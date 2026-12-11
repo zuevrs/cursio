@@ -31,13 +31,30 @@ pub(super) fn menu_bar_click_applies(config: &Config) -> bool {
 /// opens (a row's line of 540) the three words left it 164 and it was five lines; under the words, where the choice goes when it would leave them less (`Row::words_least`), it is two (his A1013d).
 const APP_ICON_ROOM: f32 = 300.0;
 
-/// The line under `App icon artwork`: where the choice is seen and what the first word follows. The choice is the Dock tile of the running app and nothing more: the icon of the app's file stays
-/// the one it was built with, because a custom icon on the bundle breaks its signature (`codesign --verify --strict`), so the line does not say that the choice stays. A Mac's row alone, as the Dock is
-/// (`mac_only::ABSENT`).
+/// The line under `App icon artwork` for an app that does not take the choice on its own file (`app_icon_art_about` says which): where the choice is seen and what the first word follows. The choice is the Dock
+/// tile of the running app and nothing more there: the icon of the app's file stays the one it was built with, because a custom icon on the file of an app that is signed with a Developer ID breaks its
+/// signature (`codesign --verify --strict`), so the line does not say that the choice stays. A Mac's row alone, as the Dock is (`mac_only::ABSENT`).
 pub(super) const APP_ICON_ART_ABOUT: &str = tr_const!("Shown in the Dock while Cursio is open. Automatic follows the Mac's look");
+/// The same line for an app that does take the choice on its own file (`dock_icon::on_the_bundle`): the picture stays in Finder and Launchpad and on a tile that is pinned to the Dock after Cursio is closed, so the
+/// line does not say "while Cursio is open".
+pub(super) const APP_ICON_ART_ABOUT_ON_FILE: &str = tr_const!("Shown in the Dock, Finder and Launchpad. Automatic follows the Mac's look");
 /// What finds the row `App icon artwork`, beside its title.
 pub(super) const APP_ICON_ART_WORDS: &str =
     "app icon artwork art picture logo image dock light dark appearance look automatic follow mac theme colourway colorway colour color ember moss slate orange red green grey gray blue creature mascot";
+
+// Whether the choice of artwork stays on the app's own file. The Dock and the file of an app are the Mac's, and a page of Windows has no row for the artwork (`mac_only`), so there the line is never asked.
+#[cfg(target_os = "macos")]
+use crate::dock_icon::on_the_bundle;
+#[cfg(not(target_os = "macos"))]
+fn on_the_bundle() -> bool {
+    false
+}
+
+/// The line under `App icon artwork` that is true of this copy of the app: the Dock alone for one that is signed with a Developer ID (and where the app's folder cannot take a picture), the Dock, Finder and
+/// Launchpad for one that takes the picture on its own file. The row and the entry of its search both read this, so that a row is not found by one line and shown with another.
+pub(super) fn app_icon_art_about() -> &'static str {
+    if on_the_bundle() { tr!(APP_ICON_ART_ABOUT_ON_FILE) } else { tr!(APP_ICON_ART_ABOUT) }
+}
 
 /// The title, the line under it and the words that find the row of Cursio's icon, in the words of the system the page is drawn for: a Mac has the Dock and the menu bar, so its
 /// row is `Show app icon`; a PC has the tray alone, so its row is the `Tray icon` that it has always been (`terminal_page::menu_bar_title`). The page and the index of its search both read
@@ -135,7 +152,7 @@ impl SettingsView {
     /// is. A Mac's alone, so a Windows page does not draw it (`mac_only::ABSENT`).
     fn app_icon_art_item(&self, cx: &mut Context<Self>) -> Item {
         // Three tiles, each the picture of its artwork with its name under it, the one in use raised (`presets.rs`), as the cards of the theme are.
-        self.row_tall(tr!("App icon artwork"), tr!(APP_ICON_ART_ABOUT), APP_ICON_ART_WORDS, self.app_icon_presets(cx))
+        self.row_tall(tr!("App icon artwork"), app_icon_art_about(), APP_ICON_ART_WORDS, self.app_icon_presets(cx))
     }
 }
 
