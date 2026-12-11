@@ -863,6 +863,7 @@ impl ChatView {
 
     /// Whether the list stands where it is for a selection of the Thread's words that was made here and that the window still has. The list follows the end of an answer that is written, and
     /// the window keeps the ends of a selection only while the rows that have them are drawn, so a selection taken over answers was lost in a few chunks of an answer that went on (`MessageScroller::with_hold`).
+    /// A list that followed its end when the words were selected follows it again in the first frame after they are let go (`MessageScrollerState::keep_selected`).
     pub(super) fn selection_holds_the_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.selection_holds && !gpui_kit::base::TextSelection::has_selection(window, cx) {
             self.selection_holds = false;

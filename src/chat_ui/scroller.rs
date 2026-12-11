@@ -58,9 +58,9 @@ use gpui_kit::component::scroll::{Scrollbar, ScrollbarAxis};
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Bounds, Context, ElementId, Entity, FollowMode, Hsla, HitboxBehavior, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels, Point,
-    RenderOnce, Role, ScrollDelta, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, linear_color_stop, linear_gradient, list, point, px,
-    rems,
+    AnyElement, App, Bounds, Context, ElementId, Entity, FollowMode, Hsla, HitboxBehavior, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, RenderOnce, Role, ScrollDelta, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window,
+    canvas, div, linear_color_stop, linear_gradient, list, point, px, rems,
 };
 use std::cell::{Cell, RefCell};
 use std::ops::Range;
@@ -84,6 +84,8 @@ mod hints_tests;
 mod press_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod relatch_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod selection_hold_tests;
 
 use hints::{Hints, Spot};
 use jump::{Pager, Way};
@@ -230,6 +232,25 @@ pub struct MessageScrollerState {
     held: Option<(Instant, u32)>,
     /// The row that a page is held on (`hold_page`): the list does not follow its end, and the rows from this one on stand at the top of its box.
     pinned: Option<usize>,
+    /// Words of the Thread were selected and the list was held for them (`keep_selected`): what the list was doing then, which says whether it goes back to its end when they are let go.
+    selected: Option<Selected>,
+    /// Whether the left button of the mouse is down anywhere in the window (`watch_press`): the list does not go back to its end under a press.
+    pressed: Rc<Cell<bool>>,
+}
+
+/// What the list was doing when words of the Thread were selected (`MessageScrollerState::keep_selected`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Selected {
+    /// Whether it followed its end.
+    followed: bool,
+    /// How many times a hand had moved it (`Touch`).
+    hand: u32,
+}
+
+/// Whether a list whose hold for a selection is over goes back to its end at once: it followed the end when the words were selected, no hand has moved it since (a reader who
+/// scrolled has the list), and nothing else holds it (a press on a row that opens, a page).
+fn retakes_the_end(then: Selected, hand_now: u32, held_otherwise: bool) -> bool {
+    then.followed && then.hand == hand_now && !held_otherwise
 }
 
 impl MessageScrollerState {
@@ -251,7 +272,7 @@ impl MessageScrollerState {
         });
 
         let hints = Rc::new(RefCell::new(Hints::new(item_count)));
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default(), held: None, pinned: None }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default(), jumps: Jumps::default(), settling: Vec::new(), hints, touch: Touch::default(), held: None, pinned: None, selected: None, pressed: Rc::default() }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -369,6 +390,7 @@ impl MessageScrollerState {
         self.settling.clear();
         self.wheel.cancel();
         self.held = None;
+        self.selected = None;
         self.reflow.borrow_mut().clear();
         self.hints.borrow_mut().reset(item_count);
         cx.notify();
@@ -497,6 +519,7 @@ impl MessageScrollerState {
         self.jumps.excuse();
         self.wheel.cancel();
         self.held = None;
+        self.selected = None;
         cx.notify();
         true
     }
@@ -513,6 +536,8 @@ impl MessageScrollerState {
     pub fn press(&mut self, cx: &mut Context<Self>) {
         self.list_state.pause_following_tail();
         self.held = crate::widgets::moves().then(|| (crate::widgets::now() + SETTLE, self.touch.0.get().0));
+        // The press has the list now: words that were selected do not give it the end back over the row that it opens (`keep_selected`).
+        self.selected = None;
         cx.notify();
     }
 
@@ -538,11 +563,31 @@ impl MessageScrollerState {
     /// a selection only while the rows that have them are drawn, so an answer that is written, which takes the end of the list and with it the rows of an older answer out of sight in a few
     /// frames, would take the selection too. The list stands where it is until the selection is let go (a copy, a quote, Escape, a press elsewhere), and the way back to the latest is the
     /// pill's, as it is for a reader who went up. True while it holds.
+    ///
+    /// A list that followed its end when the words were selected follows it again in the first frame in which they are let go, and is at the latest row. A reader who moved the list while
+    /// they were held has it, and so does a jump that was made on purpose (`selected` is cleared by the movers); a list that did not follow stays where it is. Not under a press: the words
+    /// are let go by a press (the kit clears them as it begins), which may be the click of a button of the bar over them, whose bar goes when the rows move (`ChatView::selection_menu`), or
+    /// the beginning of the next selection, which is made on the rows as they stand. The end is taken in the first frame after the button is up (`watch_press` asks for it), unless
+    /// words are selected again then, which hold the list as they did before.
     fn keep_selected(&mut self, hold: bool) -> bool {
+        let hand = self.touch.0.get().0;
         if hold {
+            // The same selection from one frame to the next, with no hand between them, keeps what the list was doing when it began; a hand that moved the list begins it anew.
+            if self.selected.is_none_or(|then| then.hand != hand) {
+                self.selected = Some(Selected { followed: self.list_state.is_following_tail(), hand });
+            }
             self.list_state.pause_following_tail();
+            return true;
         }
-        hold
+        if !self.pressed.get()
+            && let Some(then) = self.selected.take()
+            && retakes_the_end(then, hand, self.held.is_some() || self.pinned.is_some())
+        {
+            self.list_state.set_follow_mode(FollowMode::Tail);
+            self.list_state.scroll_to_end();
+            self.jumps.excuse();
+        }
+        false
     }
 
     /// Before a frame is laid out: a list that does not follow its end but stands within `RETAKE` points of it, and that no hand has touched for `IDLE`, follows it again (`takes_the_end_back`),
@@ -587,6 +632,7 @@ impl MessageScrollerState {
         self.jumps.excuse();
         self.wheel.cancel();
         self.held = None;
+        self.selected = None;
         cx.notify();
     }
 
@@ -603,6 +649,7 @@ impl MessageScrollerState {
         self.jumps.excuse();
         self.wheel.cancel();
         self.held = None;
+        self.selected = None;
         cx.notify();
     }
 
@@ -1182,7 +1229,8 @@ impl MessageScroller {
         self
     }
 
-    /// The list does not follow its end in a frame for which `hold` is true (words of it are selected: `MessageScrollerState::keep_selected`).
+    /// The list does not follow its end in a frame for which `hold` is true (words of it are selected: `MessageScrollerState::keep_selected`), and follows it again in the first frame
+    /// after, if it did when the hold began.
     pub fn with_hold(mut self, hold: bool) -> Self {
         self.hold = hold;
         self
@@ -1293,9 +1341,9 @@ impl RenderOnce for MessageScroller {
         // The record of the frames that were slow (`slow_frames`): where a hand moved this list, the rows that the frame asks for are noted and the frame is looked at when it is over.
         super::slow_frames::watch(&root_id, &sight, window.is_visible(), slow_kind, cx);
         let glide_state = self.state.clone();
-        let (list_state, scrolled_up, reflow, hand, hints, touch) = {
+        let (list_state, scrolled_up, reflow, hand, hints, touch, pressed) = {
             let state = self.state.read(cx);
-            (state.list_state.clone(), state.is_scrolled_up(), state.reflow.clone(), state.jumps.hand(), state.hints.clone(), state.touch.clone())
+            (state.list_state.clone(), state.is_scrolled_up(), state.reflow.clone(), state.jumps.hand(), state.hints.clone(), state.touch.clone(), state.pressed.clone())
         };
         let show_jump_button = self.jump_button && scrolled_up;
         let jump_button_visibility = if self.jump_button {
@@ -1397,6 +1445,7 @@ impl RenderOnce for MessageScroller {
             // The mark that keeps the heights that the list measured for the scrollbar (`hints`) stands after the list: it is prepared once the rows are laid out.
             .child(hints::watch(list_state.clone(), hints.clone()))
             .when_some(log, |this, path| this.child(wheel_log(path)))
+            .child(watch_press(self.state.clone(), pressed))
             .child(wheel_glide(glide_state, padded.clone()));
 
         let viewport = div()
@@ -1545,6 +1594,42 @@ fn wheel_glide(state: Entity<MessageScrollerState>, padded: Padded) -> impl Into
                 let room = padded.room();
                 if state.update(cx, |state, _| state.wheel.tick(by, room, crate::widgets::now())) {
                     cx.stop_propagation();
+                    cx.notify(view);
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
+/// What tells the list whether the left button of the mouse is down anywhere in the window (`MessageScrollerState::pressed`), and draws and takes nothing. Words that a press lets go of are let
+/// go while it is on, and the list does not go back to its end under it (`keep_selected`): the press may be the click of a button over the words, or the beginning of the next selection. Its
+/// listeners are in the capture phase and are not asked where the pointer is, so they hear every press and release of the window. A move of the pointer with no button down says that a
+/// release was lost (it went to a menu of the system or to another window). The release, or that move, asks for the frame in which the list goes back to its end where one waits for it, which
+/// no other event of a release outside the list asks for. The box has its insets said, for the reason `wheel_log` gives.
+fn watch_press(state: Entity<MessageScrollerState>, pressed: Rc<Cell<bool>>) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |_, (), window, _| {
+            let view = window.current_view();
+            let down = pressed.clone();
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, _, _| {
+                if phase.capture() && event.button == MouseButton::Left {
+                    down.set(true);
+                }
+            });
+            let (up, waiting) = (pressed.clone(), state.clone());
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase.capture() && event.button == MouseButton::Left && up.replace(false) && waiting.read(cx).selected.is_some() {
+                    cx.notify(view);
+                }
+            });
+            let (moved, waiting) = (pressed.clone(), state.clone());
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                if phase.capture() && event.pressed_button != Some(MouseButton::Left) && moved.replace(false) && waiting.read(cx).selected.is_some() {
                     cx.notify(view);
                 }
             });

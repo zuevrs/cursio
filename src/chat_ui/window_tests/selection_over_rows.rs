@@ -1,5 +1,6 @@
 //! A selection over several rows of the Thread: what holds it. A drag between two answers that are in sight, then the answer at the end is still being said (its blocks come one after the other
-//! at the pace of the clocks, and past twelve of them the answer is cut into a row for each): the words stay selected and the list stands where it is.
+//! at the pace of the clocks, and past twelve of them the answer is cut into a row for each): the words stay selected and the list stands where it is. When the words are let go the list that followed
+//! its end when they were selected is at its end again, and one that did not follow stays.
 
 use super::*;
 
@@ -104,5 +105,63 @@ fn a_selection_over_answers_holds_the_list_off_the_end_while_the_last_answer_is_
         cx.update_window(handle, |_, window, cx| gpui_kit::base::TextSelection::clear(window, cx)).expect("the window is open");
         frames(cx, handle, &view, 2);
         assert!(!view.read_with(cx, |view, _| view.selection_holds), "nothing is selected, and the list is held no more (list taken up by {away})");
+    }
+}
+
+/// Whether the list follows its end, and how far its end is below the box.
+fn standing(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (bool, f32) {
+    cx.update(|cx| {
+        let list = view.read(cx).list.read(cx);
+        (list.is_following_tail(), list.below())
+    })
+}
+
+/// Words that are let go give the list back: where it followed its end when they were selected, it is at its end again and follows it (the reader stood at the end of an answer that was being written, and
+/// has not left it); where a reader had taken it up before the drag, it stays where it stands. The words are let go by a clear (Escape, a copy) or by a click on the text, which is a press: the list takes
+/// its end when the button is up.
+#[gpui_kit::test]
+fn words_that_are_let_go_give_the_list_back_to_its_end_if_it_followed_it_when_they_were_selected(cx: &mut TestAppContext) {
+    const LINE: &str = "A line of the streamed answer, which goes on a little.\n\n";
+    // How far the list is taken up before the drag, the answers that the drag begins and ends in (counted from the last in sight), how the words are let go, and whether the list is at its end after.
+    for (away, anchor_back, cursor_back, by_click, back) in
+        [(0.0_f32, 2_usize, 1_usize, false, true), (0.0, 2, 1, true, true), (60.0, 3, 2, false, false), (60.0, 3, 2, true, false)]
+    {
+        let (_guard, handle, terminal, view) = chat_window(cx, true, turns(40));
+        cx.update_window(handle, |_, window, cx| {
+            window.resize(gpui_kit::size(px(860.0), px(900.0)));
+            window.bounds_changed(cx);
+        })
+        .expect("the window is open");
+        frames(cx, handle, &view, 4);
+        if away > 0.0 {
+            cx.update(|cx| view.read(cx).list.read(cx).scroll_by(-away));
+            frames(cx, handle, &view, 3);
+        }
+        let in_sight = answers_in_sight(cx, &view);
+        assert!(in_sight.len() >= 3, "three answers are in sight (list taken up by {away}): {in_sight:?}");
+        let (anchor, cursor) = (in_sight[in_sight.len() - anchor_back], in_sight[in_sight.len() - cursor_back]);
+        let (from, to) = (gpui_kit::point(px(120.0), px(anchor.1 + 14.0)), gpui_kit::point(px(300.0), px(cursor.2 - 14.0)));
+        cx.update_window(handle, |_, window, cx| window.drag(from, to, cx)).expect("the window is open");
+        frames(cx, handle, &view, 2);
+        for _ in 0..20 {
+            say(cx, handle, &terminal, &view, LINE);
+        }
+        assert!(view.read_with(cx, |view, _| view.selection_holds), "the list is held for the words (list taken up by {away}, click {by_click})");
+        let (follows, held_at) = standing(cx, &view);
+        assert!(!follows && held_at > 0.5, "the held list stands while the answer is written (list taken up by {away}): {}", look(cx, &view, anchor.0, cursor.0));
+
+        if by_click {
+            cx.update_window(handle, |_, window, cx| window.drag(from, from, cx)).expect("the window is open");
+        } else {
+            cx.update_window(handle, |_, window, cx| gpui_kit::base::TextSelection::clear(window, cx)).expect("the window is open");
+        }
+        frames(cx, handle, &view, 2);
+        assert!(!view.read_with(cx, |view, _| view.selection_holds), "the words are let go (list taken up by {away}, click {by_click})");
+        let (follows, below) = standing(cx, &view);
+        if back {
+            assert!(follows && below <= 0.5, "the list is at its end and follows it (taken up by {away}, click {by_click}): follows {follows}, {below} points below");
+        } else {
+            assert!(!follows && (below - held_at).abs() <= 1.0, "the list stands where it did (taken up by {away}, click {by_click}): follows {follows}, {below} points below, was {held_at}");
+        }
     }
 }

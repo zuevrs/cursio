@@ -1630,7 +1630,8 @@ pub struct ChatView {
     row_items: std::rc::Rc<std::cell::RefCell<row_items::RowItems>>,
     /// What is selected in the conversation, in an answer of the agent or in his words, with the bar that floats over it (see `cursor::Picked`).
     picked: Option<cursor::Picked>,
-    /// Whether words of the Thread were selected here and the window still holds them: the list stands where it is until they are let go (`selection_holds_the_list`).
+    /// Whether words of the Thread were selected here and the window still holds them: the list stands where it is until they are let go (`selection_holds_the_list`), and goes back to its end then
+    /// if it followed it when they were selected.
     selection_holds: bool,
     /// What is selected in his words, which the kit's selection does not hold (see `selection::HisWords`).
     his_pick: Option<selection::HisPick>,
