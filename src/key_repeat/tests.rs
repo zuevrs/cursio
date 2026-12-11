@@ -87,6 +87,47 @@ fn a_press_that_the_system_calls_held_puts_the_key_down_whatever_the_table_heard
 }
 
 #[test]
+fn a_persons_session_is_judged_from_the_first_press_of_a_window_that_hears_the_keys() {
+    let base = Instant::now();
+    let mut keys = Keys::of_a_run(false);
+    keys.wire();
+    assert!(!keys.press("escape", plain(), base), "the first press is a press");
+    assert!(keys.press("escape", plain(), at(base, 450)), "the first repeat of the very first hold of the session is the system's, though it has not said so yet");
+    assert!(keys.press("escape", plain(), at(base, 540)));
+    keys.released("escape");
+    assert!(!keys.press("escape", plain(), at(base, 600)), "a hand that lets go and presses again presses twice");
+}
+
+#[test]
+fn a_chord_that_is_held_for_the_first_time_in_a_session_is_taken_by_its_rhythm_too() {
+    let base = Instant::now();
+    let mut keys = Keys::of_a_run(false);
+    keys.wire();
+    assert!(!keys.press("p", command(), base));
+    assert!(keys.press("p", command(), at(base, 450)), "the first repeat of a held chord");
+    assert!(!keys.press("p", command(), at(base, 450 + 700)), "a press that comes late is a press of its own");
+}
+
+#[test]
+fn a_window_whose_root_tells_the_table_nothing_is_never_judged_in_a_persons_session() {
+    let base = Instant::now();
+    let mut keys = Keys::of_a_run(false);
+    assert!(!keys.press("escape", plain(), base));
+    assert!(!keys.press("escape", plain(), at(base, 450)), "no release of a key is heard in such a window, so no press of it is a repeat");
+}
+
+#[test]
+fn a_scripted_run_waits_to_be_told_that_the_system_repeats_keys_in_a_window_that_hears_the_keys_too() {
+    let base = Instant::now();
+    let mut keys = Keys::of_a_run(true);
+    keys.wire();
+    assert!(!keys.press("escape", plain(), base));
+    assert!(!keys.press("escape", plain(), at(base, 20)), "a script sends presses and no releases: the second Escape is a press of its own");
+    keys.held("escape", plain(), at(base, 40));
+    assert!(keys.press("escape", plain(), at(base, 60)), "and once the system has said it repeats keys, the next press of a key that is down is a repeat");
+}
+
+#[test]
 fn what_the_others_ask_is_the_press_that_the_interceptor_heard_last_and_that_key_only() {
     let base = Instant::now();
     let mut keys = armed(base);

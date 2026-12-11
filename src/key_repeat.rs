@@ -9,8 +9,10 @@
 //! held (`heard`), which also drops a held Escape from the listeners that the interceptor cannot reach. Arrows and the other keys are not touched: they repeat, and so does Backspace in a
 //! field; only the Backspace that would leave a page of the palette asks (`palette.rs`).
 //!
-//! Nothing is taken in a window until the system has said once, by `is_held`, to the root of THAT window that it repeats keys: a scripted run and a test send presses and no releases, and the
-//! second Escape of a script is a press of its own; a window that does not tell the table when a key is let go of (the first screen, a window of a few buttons) is never judged at all. A press that the app makes itself (`synthetic`: a chord given back to the window, a chord that was kept from a page) is no press of a hand and is not entered.
+//! A person's session is judged from the first press of a window whose root has told the table that it hears the keys (`heard`, `released`): every Mac repeats keys, so the first repeat of the very first hold
+//! of a session is taken as the repeat it is, and not as one more press of a hand that puts one more layer away or turns a surface on and off once more. A scripted run and a test send presses and no
+//! releases, and the second Escape of a script is a press of its own: there nothing is taken in a window until the system has said once, by `is_held`, to the root of THAT window that it repeats keys.
+//! A window that does not tell the table when a key is let go of (the first screen, a window of a few buttons) is never judged at all. A press that the app makes itself (`synthetic`: a chord given back to the window, a chord that was kept from a page) is no press of a hand and is not entered.
 
 use crate::actions::{
     ToggleActivityFilter, ToggleAppearance, ToggleFiles, ToggleFilesFill, ToggleFullScreen, TogglePalette, ToggleSecureKeyboardEntry, ToggleSessions, ToggleTabLayout, ToggleTabList,
@@ -33,7 +35,9 @@ const CHORD_CHAIN: Duration = Duration::from_millis(700);
 /// The keys that are down, and what was made of the press that is being given to the window.
 #[derive(Default)]
 struct Keys {
-    /// The system has marked a press as held, so it repeats keys and a release is to be waited for.
+    /// The root of the window has told the table that it hears the keys, so a key that is let go of is heard to be: a window that tells nothing is never judged.
+    wired: bool,
+    /// The system repeats keys, so a release is to be waited for: a person's session is taken to from the start (`of_a_run`), a scripted run or a test waits until a press is marked as held.
     armed: bool,
     /// The keys that are down, by name, with when the last press of each came and the modifiers it came with.
     down: HashMap<String, (Instant, Modifiers)>,
@@ -42,10 +46,21 @@ struct Keys {
 }
 
 impl Keys {
+    /// The table of a window as the run is. A person's session repeats keys from its first press, as every Mac does; a scripted run or a test (`driven`: `flavour::scripted`) sends presses and no releases,
+    /// and waits until the system says that a press is held.
+    fn of_a_run(driven: bool) -> Keys {
+        Keys { armed: !driven, ..Keys::default() }
+    }
+
+    /// The root of the window has told the table that it hears the keys.
+    fn wire(&mut self) {
+        self.wired = true;
+    }
+
     /// A press of `key` with `modifiers` at `now`: true when it is a repeat of one that is still down. The key is down from now on.
     fn press(&mut self, key: &str, modifiers: Modifiers, now: Instant) -> bool {
         let within = if modifiers.modified() { CHORD_CHAIN } else { CHAIN };
-        let repeat = self.armed && self.down.get(key).is_some_and(|(last, with)| *with == modifiers && now.saturating_duration_since(*last) < within);
+        let repeat = self.wired && self.armed && self.down.get(key).is_some_and(|(last, with)| *with == modifiers && now.saturating_duration_since(*last) < within);
         self.down.insert(key.to_string(), (now, modifiers));
         self.verdict = Some((key.to_string(), repeat));
         repeat
@@ -53,12 +68,14 @@ impl Keys {
 
     /// The system says that a press of `key` is held: it repeats keys, and the key is down whatever the table heard before.
     fn held(&mut self, key: &str, modifiers: Modifiers, now: Instant) {
+        self.wired = true;
         self.armed = true;
         self.down.insert(key.to_string(), (now, modifiers));
     }
 
     /// `key` is let go of.
     fn released(&mut self, key: &str) {
+        self.wired = true;
         self.down.remove(key);
     }
 
@@ -76,10 +93,10 @@ thread_local! {
     static SYNTHETIC: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Runs `work` on the keys of `window`.
+/// Runs `work` on the keys of `window`. A script or a test (`flavour::scripted`) sends presses and no releases, so what a person's hand does with a key is not to be judged from them.
 fn with_keys<T>(window: &Window, work: impl FnOnce(&mut Keys) -> T) -> T {
     let id = window.window_handle().window_id();
-    KEYS.with(|all| work(all.borrow_mut().entry(id).or_default()))
+    KEYS.with(|all| work(all.borrow_mut().entry(id).or_insert_with(|| Keys::of_a_run(crate::flavour::scripted()))))
 }
 
 /// The app has the interceptor.
@@ -112,6 +129,7 @@ pub fn install(cx: &mut App) {
 /// further, so that what is listening for it under the root hears it once. It is also heard when an interceptor has taken the press: the first listener of a window is still called then.
 pub fn heard(event: &KeyDownEvent, window: &Window, cx: &mut App) {
     if !event.is_held {
+        with_keys(window, Keys::wire);
         return;
     }
     with_keys(window, |keys| keys.held(&event.keystroke.key, event.keystroke.modifiers, widgets::now()));
