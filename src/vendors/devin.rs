@@ -435,6 +435,15 @@ impl VendorHooks for DevinHooks {
     }
 }
 
+/// What kind each of Devin's modes is (`mode_look`), from the agent's own line for each one in its `session/new` (SEEN 2026-12-11): Code `accept-edits` "Write and edit code" (its CLI page says it
+/// auto-approves the edits of the workspace and a command still asks, which is how its row of `mode_power` reads it), Smart "Auto-approve actions the model judges safe" (a judge of its own, as
+/// Claude Code's `auto` is), Ask "Answer questions without code changes", Plan "Plan changes before implementing" and Bypass Permissions "Auto-approve all tool calls unless your organization's
+/// policy requires approval". Each kind is the one that the same row of `mode_power` allows (`mode_look_tests.rs`).
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook { modes: &[("accept-edits", EditsOnly), ("smart", Auto), ("ask", ReadOnly), ("plan", Plan), ("bypass", FullAccess)], others: &[] }
+};
+
 /// What Devin's own screen takes where Settings reaches it too (`own_screen`): its screen has `/logout`, `/mcp` and `/hooks`.
 const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     sign_out: super::own_screen::SignOut::Screen("/logout"),
@@ -783,7 +792,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its `sessions.db` has a row for each session with the model and the mode (SEEN on 3000.14.30821, 2026-12-04; `session_picks_newer`). No flag of its help that takes the mode was read for the screen's start.
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::DevinStore), mode: None },
     running: None,
-    mode_look: super::mode_look::NO_MODE_LOOK,
+    mode_look: MODE_LOOK,
     join: super::join::Door::Nothing { why: "no command of Devin CLI that was read opens a second screen onto a session that runs" },
     air: &[],
     model_list: super::model_list::ModelList::None { why: "`devin models list` exists and its output was never seen, so nothing reads it" },

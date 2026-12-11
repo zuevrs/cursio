@@ -18,7 +18,7 @@ fn words(line: &str) -> Vec<String> {
 fn what_a_start_of_droid_may_do_is_what_its_page_says_of_each_autonomy_word_and_a_plain_start_is_read_only() {
     let spec = droid();
     let power = |line: &str| power_of(&words(line), spec);
-    assert!(spec.power.is_known() && spec.power.floor == Level::Safe && spec.power.bare.is_none() && spec.power.mode_power.is_empty());
+    assert!(spec.power.is_known() && spec.power.floor == Level::Safe && spec.power.bare.is_none());
     assert_eq!(power("droid"), Level::Safe);
     assert_eq!(power("droid exec"), Level::Safe, "without a word a run is read only");
     assert_eq!(power("droid exec --auto low"), Level::Edits);

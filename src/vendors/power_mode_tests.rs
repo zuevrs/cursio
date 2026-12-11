@@ -47,8 +47,9 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
     ("gemini", &[("default", Level::Safe), ("autoEdit", Level::Edits), ("yolo", Level::Full), ("plan", Level::Safe)]),
     ("grok", &[]),
     ("dsh", &[("agent", Level::Unknown), ("plan", Level::Safe)]),
-    // Mended to the new fact (the card of Droid): a row for it. No mode of a session of Droid is recorded, so its card names none.
-    ("droid", &[]),
+    // Mended to the new fact (the card of Droid): a row for each of its five modes. Its recorded `session/new` of 2026-12-10 has the agent's own line for each, and `auto-medium` is the higher step
+    // for the reason that `--auto medium` is (the ladder has none between files and everything). It was empty while only the ids of the modes were seen.
+    ("droid", &[("normal", Level::Safe), ("spec", Level::Safe), ("auto-low", Level::Edits), ("auto-medium", Level::Full), ("auto-high", Level::Full)]),
     // Hermes Agent: no frame of it was looked at that says what a mode lets it do, so no mode is named (mended to the new fact, the real look of 2026-11-21, item 5: its card has the one word `--yolo`
     // and still no row for a mode), and only that word decides for it.
     ("hermes", &[]),
@@ -152,9 +153,14 @@ fn a_row_is_a_word_of_the_agent_with_where_it_is_said_and_no_mode_is_named_twice
                 "{key}: {row:?}"
             );
             // Where it is said: the fixture of the frame that carries it, the agent's own source, or (mended to the NEW fact, the Antigravity pack, item 5: no frame of a Thread
-            // of that agent exists yet) a saved page of the agent that is named with the day it was read.
+            // of that agent exists yet) a saved page of the agent that is named with the day it was read, or (mended again, Droid: its own line for each mode is in the `session/new` that
+            // was recorded) the agent's own answer, named with its day.
             assert!(
-                row.why.len() > 30 && (row.why.contains("fixture `") || row.why.contains("acp-agent.ts") || row.why.contains("CLI commands page (read on ")),
+                row.why.len() > 30
+                    && (row.why.contains("fixture `")
+                        || row.why.contains("acp-agent.ts")
+                        || row.why.contains("CLI commands page (read on ")
+                        || row.why.contains("its recorded `session/new` (")),
                 "{key}: say where it is said: {row:?}"
             );
             match row.level {

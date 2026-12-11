@@ -52,13 +52,33 @@ fn the_kind_of_full_access_is_a_mode_that_the_power_table_calls_full() {
 }
 
 #[test]
-fn claude_codex_and_gemini_name_every_mode_their_power_table_knows() {
-    for vendor in [VendorId::Claude, VendorId::Codex, VendorId::Gemini] {
+fn every_card_names_the_kind_of_each_mode_its_power_table_knows_but_the_one_whose_words_no_kind_says() {
+    // Mended to the new fact: this named three cards (Claude Code, Codex, Gemini CLI) and now holds every card, since Devin and Droid have their kinds. Droid's `auto-medium` "Auto-approves
+    // medium-risk actions" is read as the higher step by its power table, and no kind says that, so it is a quiet dot on purpose (`droid.rs`).
+    const QUIET: [(VendorId, &str); 1] = [(VendorId::Droid, "auto-medium")];
+    for &vendor in all() {
         let card = vendor.spec();
         for row in card.power.mode_power {
-            assert!(card.mode_look.mode_kind(row.id).is_some(), "{vendor:?}: the mode {} has no kind", row.id);
+            let quiet = QUIET.contains(&(vendor, row.id));
+            assert_eq!(card.mode_look.mode_kind(row.id).is_none(), quiet, "{vendor:?}: the mode {} {}", row.id, if quiet { "is quiet on purpose and has a kind" } else { "has no kind" });
         }
     }
+}
+
+#[test]
+fn the_kinds_of_devin_and_droid_are_the_ones_the_agents_own_lines_say() {
+    let devin = VendorId::Devin.spec().mode_look;
+    assert_eq!(devin.mode_kind("accept-edits"), Some(ModeKind::EditsOnly), "Code, \"Write and edit code\": the edits of the workspace go through and a command still asks");
+    assert_eq!(devin.mode_kind("smart"), Some(ModeKind::Auto), "\"Auto-approve actions the model judges safe\": a judge of its own");
+    assert_eq!(devin.mode_kind("ask"), Some(ModeKind::ReadOnly), "\"Answer questions without code changes\"");
+    assert_eq!(devin.mode_kind("plan"), Some(ModeKind::Plan), "\"Plan changes before implementing\"");
+    assert_eq!(devin.mode_kind("bypass"), Some(ModeKind::FullAccess), "\"Auto-approve all tool calls\"");
+    let droid = VendorId::Droid.spec().mode_look;
+    assert_eq!(droid.mode_kind("normal"), Some(ModeKind::AsksFirst), "\"Auto-approves only read operations\"");
+    assert_eq!(droid.mode_kind("spec"), Some(ModeKind::Plan), "\"Build feature specs (read-only)\"");
+    assert_eq!(droid.mode_kind("auto-low"), Some(ModeKind::EditsOnly), "\"Auto-approves file edits and low-risk actions\"");
+    assert_eq!(droid.mode_kind("auto-medium"), None, "\"Auto-approves medium-risk actions\": no kind says that");
+    assert_eq!(droid.mode_kind("auto-high"), Some(ModeKind::FullAccess), "\"Auto-approves all actions\"");
 }
 
 #[test]

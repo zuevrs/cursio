@@ -187,3 +187,94 @@ fn the_modes_the_agents_said_in_the_recordings_after_the_session_began_are_what_
     assert!(heard >= 10, "only {heard} recorded notices of a mode were replayed");
     no_faults(faults, "a recorded notice of a mode that the chip does not follow");
 }
+
+/// A mode that an agent lists and whose card names no picture for it, with the reason.
+const NO_KIND: [(VendorId, &str, &str); 1] = [(VendorId::Droid, "auto-medium", "its line, \"Auto-approves medium-risk actions\", is none of the kinds: no kind says it")];
+
+/// A mode that an agent lists and whose card has no row for what it lets the agent do, with the reason. Hermes Agent's three lines speak of edits only (`Ask before edits.`) and not of a command,
+/// so its card reads each as unknown rather than guess (`vendors/hermes.rs`).
+const NO_POWER_ROW: [(VendorId, &str, &str); 3] = [
+    (VendorId::Hermes, "ask", "its line, \"Ask before edits.\", says nothing of a command"),
+    (VendorId::Hermes, "workspace_session", "its line says what is allowed for edits and nothing of a command"),
+    (VendorId::Hermes, "session", "its line says what is allowed for edits and nothing of a command"),
+];
+
+#[test]
+fn every_mode_an_agent_lists_has_a_picture_and_a_power_row_in_its_card_or_the_card_says_why_not() {
+    let mut faults = Vec::new();
+    let mut seen = 0;
+    for shape in starts() {
+        let rec = Recording::read(shape.file);
+        let Some(list) = modes_of_agent(shape.agent, &rec) else { continue };
+        let card = shape.agent.spec();
+        let name = card.display_name;
+        for (value, _) in &list.values {
+            seen += 1;
+            // The picture of a row is looked up as the window looks it up (`chat_ui::mode_rows::kind_of`): by the value, then by the setting's own id.
+            let kind = card.mode_look.mode_kind(value).or_else(|| card.mode_look.other_kind(&list.id, value));
+            if kind.is_none() && !NO_KIND.iter().any(|(who, id, _)| *who == shape.agent && id == value) {
+                faults.push(format!("{name}: it lists the mode {value}, and its card names no kind for it"));
+            }
+            if crate::vendors::power::mode_row(card, value).is_none() && !NO_POWER_ROW.iter().any(|(who, id, _)| *who == shape.agent && id == value) {
+                faults.push(format!("{name}: it lists the mode {value}, and its card says nothing of what that lets the agent do"));
+            }
+        }
+    }
+    assert!(seen >= 40, "only {seen} listed modes were looked up");
+    no_faults(faults, "a mode that the agent lists and its card does not name");
+}
+
+/// The agent's own line for each mode it listed, as `(value, line)`: the line on the option's own value and, where that has none, the line of the older list's mode of the same name (Hermes Agent words the
+/// same three modes by other ids) or of the same id (Droid says both alike), which is the rule of `engine::mode_notes` written again from the recording.
+fn own_lines(rec: &Recording, list: &ModeList) -> Vec<(String, String)> {
+    let line_of = |item: &Value| item["description"].as_str().map(str::trim).filter(|line| !line.is_empty()).map(str::to_string);
+    let option = rec.opened["configOptions"].as_array().and_then(|options| options.iter().find(|option| option["id"] == list.id.as_str()));
+    let older: Vec<(String, String, Option<String>)> = rec.opened["modes"]["availableModes"]
+        .as_array()
+        .map(|modes| modes.iter().map(|mode| (mode["id"].as_str().unwrap_or_default().to_string(), mode["name"].as_str().unwrap_or_default().to_string(), line_of(mode))).collect())
+        .unwrap_or_default();
+    list.values
+        .iter()
+        .filter_map(|(value, name)| {
+            let own = option.and_then(|option| option["options"].as_array()).and_then(|items| items.iter().find(|item| item["value"] == value.as_str())).and_then(line_of);
+            let borrowed = || {
+                let same_name: Vec<_> = older.iter().filter(|(_, other, _)| other.trim().eq_ignore_ascii_case(name.trim())).collect();
+                match same_name.as_slice() {
+                    [only] => only.2.clone(),
+                    [] => older.iter().find(|(id, _, _)| id == value).and_then(|(_, _, line)| line.clone()),
+                    _ => None,
+                }
+            };
+            own.or_else(borrowed).map(|line| (value.clone(), line))
+        })
+        .collect()
+}
+
+#[test]
+fn a_mode_row_says_the_agents_own_line_for_the_mode_under_its_name_wherever_the_agent_said_one() {
+    let mut faults = Vec::new();
+    let mut said = 0;
+    for shape in starts() {
+        let rec = Recording::read(shape.file);
+        let Some(list) = modes_of_agent(shape.agent, &rec) else { continue };
+        let Some(mode) = begin(shape.agent, &rec).footer().mode else { continue };
+        let name = shape.agent.spec().display_name;
+        let lines = own_lines(&rec, &list);
+        for (value, line) in &lines {
+            let Some(row) = mode.rows.iter().find(|row| row.value == *value) else { continue };
+            // A line that is the row's own name, or that two rows share, is what the option is and not what the row is (`chat_options::notes_of`); omp's `default` is worded by the window.
+            let shared = lines.iter().filter(|(_, other)| other == line).count() > 1;
+            let repeats = line == row.title.trim() || line == value;
+            let rewritten = crate::vendors::default_mode_note(line).is_some();
+            if shared || repeats || rewritten {
+                continue;
+            }
+            said += 1;
+            if row.note != *line {
+                faults.push(format!("{name}: the mode {value} is {line:?} to the agent and its row says {:?}", row.note));
+            }
+        }
+    }
+    assert!(said >= 25, "only {said} lines of modes were compared");
+    no_faults(faults, "a mode whose own line the agent said and the row does not");
+}

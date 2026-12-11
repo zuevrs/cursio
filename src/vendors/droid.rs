@@ -675,10 +675,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `<id>.settings.json`; `session_picks_newer`). No flag of its help that takes the mode was read, so the screen begins in the mode that is its own.
     session_picks: super::session_picks::SessionPicks { record: Some(super::session_picks::Record::DroidSettings), mode: None },
     running: None,
-    // Five modes were SEEN in the `session/new` of a real 1.17.0 under the airgap switch (2026-11-21): `normal`, `spec`, `auto-low`, `auto-medium` and `auto-high`; only their ids were kept, with no line of
-    // the agent's own that says what each one lets it do, and a kind is written only where the agent's words say it (`mode_look.rs`), so none is. Its screen's own words for one (`Auto (Med) · allow
-    // reversible commands`) are the screen's, not a mode's description over ACP.
-    mode_look: super::mode_look::NO_MODE_LOOK,
+    // Five modes were SEEN in the `session/new` of a real 1.17.0 under the airgap switch (2026-11-21): `normal`, `spec`, `auto-low`, `auto-medium` and `auto-high`. The older list of modes of 1.25 and later
+    // (`session/new`, 2026-12-10) has the agent's own line for each, and a kind is written only where the agent's words say it (`mode_look.rs`): `normal` "Auto-approves only read operations" asks
+    // about the rest, `spec` is "read-only", `auto-low` "Auto-approves file edits and low-risk actions" and `auto-high` "Auto-approves all actions". `auto-medium` "Auto-approves medium-risk actions"
+    // stays a quiet dot: no kind says that. Its screen's own words for one (`Auto (Med) · allow reversible commands`) are the screen's, not a mode's description over ACP.
+    mode_look: MODE_LOOK,
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Droid on it" },
     air: &[],
     model_list: super::model_list::ModelList::None { why: "its page says that `droid exec --help` prints the available models, and nobody has run it to see how, so no command is relied on" },
@@ -756,8 +757,49 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
             why: "not raised: it turns off the skills that Factory supplies and nothing else (Factory's page for `droid exec`, read on 2026-11-18)",
         },
     ],
-    // The ids of its five modes were seen (`mode_look`) and nothing that says what each lets it do over ACP: a row of this list is written from the agent's own words for a mode or from a
-    // page that says what the mode of that id does, and neither was read, so no row names one. The words of `droid exec --auto` above are the flags of a start line, not the modes of a session.
-    mode_power: &[],
+    // A row of this list is written from the agent's own words for a mode: the older list of modes of its `session/new` (1.25 and later, 2026-12-10) has a line for each of the five, and the
+    // ladder is the one that `droid exec --auto` above reads: `auto-low` is `--auto low`, `auto-medium` is `--auto medium` (read as the higher step for the same reason) and `auto-high` is
+    // `--auto high`. The words of `droid exec --auto` above are the flags of a start line, these rows are the modes of a session.
+    mode_power: &[
+        super::power::ModePower {
+            id: "normal",
+            name: "auto off",
+            level: super::power::Level::Safe,
+            why: "\"Auto-approves only read operations\" (the older list of modes in its recorded `session/new` (2026-12-10)): everything else asks",
+        },
+        super::power::ModePower {
+            id: "spec",
+            name: "spec",
+            level: super::power::Level::Safe,
+            why: "\"Build feature specs (read-only)\" (the older list of modes in its recorded `session/new` (2026-12-10))",
+        },
+        super::power::ModePower {
+            id: "auto-low",
+            name: "auto low",
+            level: super::power::Level::Edits,
+            why: "\"Auto-approves file edits and low-risk actions during the session\" (the older list of modes in its recorded `session/new` (2026-12-10)): as far as `--auto low` above",
+        },
+        super::power::ModePower {
+            id: "auto-medium",
+            name: "auto medium",
+            level: super::power::Level::Full,
+            why: "\"Auto-approves medium-risk actions during the session\" (the older list of modes in its recorded `session/new` (2026-12-10)): `--auto medium` above, which the ladder reads as the higher step because it has none between files and everything",
+        },
+        super::power::ModePower {
+            id: "auto-high",
+            name: "auto high",
+            level: super::power::Level::Full,
+            why: "\"Auto-approves all actions\" (the older list of modes in its recorded `session/new` (2026-12-10))",
+        },
+    ],
     bare: None,
+};
+
+/// What kind each of Droid's modes is (`mode_look`), from the agent's own line for each in the older list of modes of its `session/new` (2026-12-10): `normal` "Auto-approves only read operations"
+/// asks about everything else, `spec` "Build feature specs (read-only)" plans and changes nothing, `auto-low` "Auto-approves file edits and low-risk actions" edits and asks for the rest, and `auto-high`
+/// "Auto-approves all actions" asks about nothing. `auto-medium` "Auto-approves medium-risk actions" has no row: its power row is the higher step (the ladder has none between files and everything),
+/// and an open lock would say more than the agent's words do, so it is a quiet dot, which claims nothing.
+const MODE_LOOK: super::mode_look::ModeLook = {
+    use super::mode_look::ModeKind::*;
+    super::mode_look::ModeLook { modes: &[("normal", AsksFirst), ("spec", Plan), ("auto-low", EditsOnly), ("auto-high", FullAccess)], others: &[] }
 };
