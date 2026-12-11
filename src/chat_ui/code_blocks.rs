@@ -1223,7 +1223,7 @@ pub(super) fn shared_block_view(
     match block {
         // A block is known by the id of its place (`chat-prose-ID`, `chat-heading-ID`, `chat-quote-ID`, `chat-list-ID`, as `chat-code-ID` and `chat-rule-ID` are), on the box that
         // stands in the answer's flow: the room between two blocks is not in either of them (`gap_between`, put on by the column that holds them), so that it is read from the
-        // boxes (`thread_gaps_lint`).
+        // boxes.
         // The words of the column hold a table that stands out of their edge to the box's, as every framed block of the column does; the words round it keep theirs (`prose_view_with`).
         SharedBlock::Prose(words) => {
             // The block that ends an answer that is being said is the one whose table has nothing under it yet that is written (`prose_view_writing_at_end`). Whether the answer is being said

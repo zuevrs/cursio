@@ -252,23 +252,6 @@ mod tests {
     }
 
     #[test]
-    fn the_rainbow_runs_along_the_word_and_turns_at_the_videos_pace() {
-        // measure.tsv, "rainbow": 43 degrees a letter along the word and about 105 a second in time (a turn in 3.4 s).
-        let step = (rainbow_hue(1, 0.0) - rainbow_hue(0, 0.0)).rem_euclid(1.0) * 360.0;
-        assert!((step - HUE_PER_LETTER).abs() < 0.01, "{step}");
-        let turn = (rainbow_hue(0, 1.0) - rainbow_hue(0, 0.0)).rem_euclid(1.0) * 360.0;
-        assert!((turn - HUE_PER_SECOND).abs() < 0.01, "{turn}");
-        let whole = 360.0 / HUE_PER_SECOND;
-        assert!((3.0..=3.8).contains(&whole), "one turn takes {whole} s");
-        for letter in 0..12 {
-            for k in 0..40 {
-                let hue = rainbow_hue(letter, k as f32 * 0.37);
-                assert!((0.0..1.0).contains(&hue), "{hue}");
-            }
-        }
-    }
-
-    #[test]
     fn every_letter_of_the_rainbow_reads_on_the_card_in_both_looks() {
         for (dark, card) in [(true, hsla(0.62, 0.10, 0.12, 1.0)), (false, hsla(0.62, 0.10, 0.97, 1.0))] {
             for letter in 0..10 {

@@ -1,6 +1,5 @@
 //! The corner of the writing field, as a relation to its row (his A964e: Cursor's input reads 0.30 of its height at the corner, the field read 0.17 to 0.22 with the panel's
-//! corner, and it was the same in every state). The field is the form `Composer`, and the cards that stand over it are `Card`, as every card of the Thread is. How it is drawn, at the usual width and at
-//! 300 points, is in `window_tests/field_corner_window.rs`.
+//! corner, and it was the same in every state). The field is the form `Composer`, and the cards that stand over it are `Card`, as every card of the Thread is.
 
 use super::*;
 use crate::design::Form;

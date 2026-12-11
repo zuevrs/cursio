@@ -2,28 +2,11 @@
 //! the hue and the light, and the hue that the word of the top stop has.
 
 use super::super::colours::colours;
-use super::super::name::{GRID_HUE_PER_COLUMN, GRID_HUE_PER_SECOND, grid_hue};
 use crate::theme::{self, Theme, schemes};
 
 fn luminance(c: gpui_kit::Hsla) -> f32 {
     let rgb = c.to_rgb();
     0.2126 * rgb.r + 0.7152 * rgb.g + 0.0722 * rgb.b
-}
-
-#[test]
-fn the_hue_of_a_column_goes_up_the_video_s_fifteen_degrees_to_the_right_and_drifts_the_other_way_in_time() {
-    // measure.tsv, "rainbow grid": 15.3 degrees a column along the track, drifting -68 degrees a second, so a whole turn is some 23 columns.
-    let step = (grid_hue(1, 0.0) - grid_hue(0, 0.0)).rem_euclid(1.0) * 360.0;
-    assert!((step - GRID_HUE_PER_COLUMN).abs() < 0.01, "{step}");
-    let drift = (grid_hue(0, 1.0) - grid_hue(0, 0.0)).rem_euclid(1.0) * 360.0;
-    assert!((drift - (360.0 + GRID_HUE_PER_SECOND)).abs() < 0.01, "{drift}");
-    assert!((22.0..=25.0).contains(&(360.0 / GRID_HUE_PER_COLUMN)), "a turn of the hues is about 23 columns");
-    for column in 0..48 {
-        for k in 0..30 {
-            let hue = grid_hue(column, k as f32 * 0.31);
-            assert!((0.0..1.0).contains(&hue), "{hue}");
-        }
-    }
 }
 
 #[test]

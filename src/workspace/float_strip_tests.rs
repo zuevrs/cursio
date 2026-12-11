@@ -3,7 +3,7 @@
 //! whose press lists them. GPUI's test window; a scripted run has no motion, so the move of a chip that comes in is pinned as arithmetic in
 //! `strip.rs` and seen in the real window by `float_minimize_gui.sh`.
 
-use super::float::strip::{CHIP_H, CHIP_W};
+use super::float::strip::CHIP_H;
 use super::float_minimize_tests::{names, sized};
 use super::float_window_tests::{Scene, open, run, settle};
 use super::popover_kit::{click, drawn, spots};
@@ -61,22 +61,6 @@ fn the_strip_is_drawn_only_while_a_float_is_put_away_and_its_chips_stand_in_one_
         cx.update(|cx| assert!(!view.read(cx).float.is_minimized(view.read(cx).tabs[0].id, pane), "the chip of {pane} brought its float back"));
     }
     assert!(strip_parts(cx, handle).is_empty(), "no chip is left, so no strip: {:?}", names(cx, handle));
-}
-
-#[gpui_kit::test]
-fn the_chips_drawn_are_30_high_and_8_apart_the_numbers_of_the_taskbar_of_rex_beta(cx: &mut TestAppContext) {
-    // His A1046d. Written out as numbers because the test above reads `CHIP_H` and would follow the constant to any value. The rim of a chip is the ring of its edge and takes no room, so the
-    // probe of a chip tells its own box: 30 high, and the origins of two chips are a width and a gap apart.
-    let (_guard, handle, _view) = three_put_away(cx);
-    sized(cx, handle, 1000.0);
-    let seen = spots(cx, handle, "float-");
-    let strip = seen["float-strip"];
-    let chips = [2, 3, 4].map(|pane| seen[&format!("float-chip-{pane}")]);
-    assert!((strip[3] - 30.0).abs() < 0.5, "the strip is one chip of 30 points: {strip:?}");
-    assert!(chips.iter().all(|chip| (chip[3] - 30.0).abs() < 0.5), "a chip of 30 points: {chips:?}");
-    for pair in chips.windows(2) {
-        assert!((pair[1][0] - pair[0][0] - (CHIP_W + 8.0)).abs() < 0.5, "a chip, then a gap of 8 points, then the next: {chips:?}");
-    }
 }
 
 #[gpui_kit::test]

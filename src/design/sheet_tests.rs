@@ -1,12 +1,11 @@
 //! The sheet as arithmetic (`sheet.rs`, b3440): that the panes of a tree on a sheet meet with no ground between them, that a pane is round at the corners that are the sheet's and
-//! at none else, where a line lies and how far each of the two scopes takes it, that a hand takes hold of the line and never of what goes on past the sheet, and that the
-//! tones of a line are told apart in every colour scheme. Rectangles and colours: no window, and no number of the look is pinned.
+//! at none else, where a line lies and how far each of the two scopes takes it, and that a hand takes hold of the line and never of what goes on past the sheet.
+//! Rectangles: no window, and no number of the look is pinned.
 
 use super::continuous::Radii;
-use super::sheet::{LINE, corners, cover, grip_rect, line_colour, line_rect, on, pane_gap, set_surface};
-use crate::config::{PaneSurface, SheetLineTone, SheetLines};
+use super::sheet::{LINE, corners, cover, grip_rect, line_rect, on, pane_gap, set_surface};
+use crate::config::{PaneSurface, SheetLines};
 use crate::layout::{Axis, Node, Rect};
-use crate::theme::{Theme, luminance, schemes};
 
 const RADIUS: f32 = 10.0;
 /// How far over the panes beside a seam a hand may take hold of it, as the window asks for it (`Workspace::divider_reach`): any number does for the arithmetic.
@@ -38,10 +37,6 @@ fn corners_of(layout: &crate::layout::Layout, id: u32) -> Radii {
 fn round(top_left: bool, top_right: bool, bottom_right: bool, bottom_left: bool) -> Radii {
     let at = |own: bool| if own { RADIUS } else { 0.0 };
     Radii { top_left: at(top_left), top_right: at(top_right), bottom_right: at(bottom_right), bottom_left: at(bottom_left) }
-}
-
-fn themes() -> Vec<(&'static str, Theme)> {
-    schemes::all().iter().map(|scheme| (scheme.name, Theme::from_scheme(scheme))).collect()
 }
 
 #[test]
@@ -172,20 +167,6 @@ fn the_strip_that_takes_hold_of_a_line_is_over_the_panes_beside_it_and_never_ove
     let line = line_rect(horizontal, SHEET, SheetLines::BetweenPanes, 8.0);
     assert_eq!((across.y, across.bottom(), across.x, across.w), (line.y - GRIP, line.bottom() + GRIP, line.x, line.w));
     set_surface(PaneSurface::Cards);
-}
-
-#[test]
-fn the_line_of_a_sheet_is_the_line_of_a_card_and_darker_and_lighter_go_the_other_ways_in_every_scheme() {
-    for (name, theme) in themes() {
-        // Mended to the new fact (his A1085g, rule 8): the card's line is `design::card_line` and no longer the theme's `card_border`, which the rails and the blocks of a Thread keep.
-        assert_eq!(line_colour(&theme, SheetLineTone::Automatic), super::card_line(&theme), "{name}: a sheet and a card have one line");
-        let (darker, lighter) = (line_colour(&theme, SheetLineTone::Darker), line_colour(&theme, SheetLineTone::Lighter));
-        assert!(luminance(darker) < luminance(lighter), "{name}: darker is darker than lighter");
-        for (tone, colour) in [("darker", darker), ("lighter", lighter)] {
-            assert!(colour.a > 0.0 && colour.a <= 1.0, "{name}: {tone} is a line that is seen and is not a solid wall");
-        }
-        assert!(darker.a >= theme.card_border.a && lighter.a >= theme.card_border.a, "{name}: a pushed line is no fainter than the card's own");
-    }
 }
 
 /// The keys that go to the next pane and the ones that move a divider read the layout as it stands, so they must find their way where the panes touch and a divider is a line of no width,

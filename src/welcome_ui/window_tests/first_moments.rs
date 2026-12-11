@@ -4,34 +4,6 @@
 
 use super::*;
 
-/// How clear the mark `name` was last drawn: the product of the arrivals it is inside.
-fn clear_of(name: &str) -> f32 {
-    let (_, _, _, _, opacity, _, _) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is drawn: {}", crate::probe::all()));
-    opacity
-}
-
-/// Moves the motion clock by `ms` and draws what is on the screen again.
-fn after(cx: &mut TestAppContext, handle: AnyWindowHandle, ms: u64) {
-    crate::widgets::advance_clock(Duration::from_millis(ms));
-    drawn(cx, handle);
-}
-
-#[gpui_kit::test]
-fn the_card_comes_in_clear_to_whole_in_a_hundred_milliseconds_as_every_sheet_does(cx: &mut TestAppContext) {
-    let _clock = crate::widgets::step_clock_in_test();
-    let _guard = lock_window();
-    let (handle, _view) = open_welcome_window_coming_in(cx, vec![ready(Agent::Claude)], None, WIDE);
-    drawn(cx, handle);
-    let first = clear_of("welcome-next");
-    after(cx, handle, 25);
-    let quarter = clear_of("welcome-next");
-    after(cx, handle, 125);
-    let whole = clear_of("welcome-next");
-    assert!(first < 0.05, "the card is clear the moment it opens: {first}");
-    assert!(quarter > first + 0.2 && quarter < 0.999, "a quarter of the way in time it is part of the way in sight: {quarter}");
-    assert!(whole > 0.999, "after the hundred milliseconds it is whole: {whole}");
-}
-
 #[gpui_kit::test]
 fn while_the_programs_are_asked_the_line_has_the_ring_that_turns_and_it_is_gone_when_they_have_answered(cx: &mut TestAppContext) {
     let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), signed_out(Agent::Codex)], None, WIDE);

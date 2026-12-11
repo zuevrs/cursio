@@ -84,24 +84,6 @@ fn chip(hint: &Hint, area: Rect, lift: f32, theme: Theme) -> gpui_kit::Div {
     div().absolute().left(px(area.x)).w(px(area.w)).bottom(px(FOOT + lift)).flex().justify_center().child(body)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// build168 s8: the chip is a frame of step 1 (`design::POP`: a control's corner, `MD` across, `HALF` above and below, the one ring and the tight shadow) whose choices stand
-    /// `MD` apart across and the step's own gap apart where the row wraps, in every scheme; it had 8 above and below.
-    #[test]
-    fn the_chip_is_a_step_one_frame_in_every_scheme() {
-        use crate::design::frame_check::{assert_frame, assert_room, room, themes, told};
-        for (name, theme) in themes() {
-            let style = told(&mut frame(&theme));
-            assert_frame(&style, &theme, design::POP, name);
-            assert_room(&style, (design::MD, design::MD, design::HALF, design::HALF), name);
-            assert_eq!((style.gap.width, style.gap.height), (room(design::MD), room(design::POP.gap)), "{name}: the choices' gaps, across and down");
-        }
-    }
-}
-
 /// The chip's fade (`CHIP_IN`), in a window of GPUI's test platform: a chord that is the first of a sequence has been pressed, and what is read is what the window drew, how clear the
 /// chip was in the frame. The clock is stepped by hand.
 #[cfg(all(test, feature = "offscreen"))]

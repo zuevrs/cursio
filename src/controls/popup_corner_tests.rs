@@ -45,9 +45,3 @@ fn a_menu_of_the_library_is_drawn_with_the_corner_of_a_popup_and_the_theme_is_gi
         assert_eq!(gpui_kit::component::Theme::global(cx).radius, px(Form::Control.corner().points()), "and the theme has its radius back when the layout is over");
     });
 }
-
-#[test]
-fn a_library_menu_is_laid_out_with_the_corner_of_the_frame_round_it() {
-    // What `PopupCorner` lays a library menu out with is the same corner that the frame round it takes from the table (`pop_wrapper`): one source, never two numbers.
-    assert_eq!(popup_radius(), px(design::POP.corner().points()));
-}

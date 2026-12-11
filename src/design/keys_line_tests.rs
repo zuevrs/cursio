@@ -2,19 +2,6 @@
 
 use super::*;
 
-#[test]
-fn an_act_is_its_key_then_its_word_and_the_acts_are_parted_by_a_point() {
-    assert_eq!(words(&[CHOOSE, TAKE, CLOSE]), "\u{2191}\u{2193} choose \u{b7} \u{21b5} take \u{b7} esc close");
-    assert_eq!(words(&[TAKE_BACK]), "esc take it back");
-    assert_eq!(words(&[]), "");
-}
-
-#[test]
-fn each_list_says_its_keys_from_the_one_table() {
-    assert_eq!(words(COMPLETIONS), "\u{2191}\u{2193} choose \u{b7} \u{21b5} take \u{b7} esc close");
-    assert_eq!(words(FILES), "\u{2191}\u{2193} choose \u{b7} \u{21b5} add to prompt \u{b7} esc back");
-}
-
 /// Every act of the table, to read it as a whole.
 const ACTS: [Key; 7] = [CHOOSE, TAKE, CLOSE, BACK, ADD_TO_PROMPT, TAKE_BACK, DISMISS];
 

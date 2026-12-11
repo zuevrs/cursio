@@ -1,7 +1,6 @@
 //! The pitch under the batch line (b2492, his A987a «они не упираются прямо в чат», Cursor's numbers; moved to 38 by his A1188, the picture of Cursor's work lines): the live line stands one `ROOM` under the top
 //! of a row of work (the room between rows, `AIR`, under the end of the row, and the line's own box, which is the height of a row of work), in the size of the rows over it and in the dim ink, where it stood
-//! 28 or 29 points under it in 12.5. The room is the same from the first frame of the line to the last, whatever the words do: held, rolling in or taken. The pitch as the gap lint reads it is
-//! `tests/thread_set.rs`; the data of the room is `tests/live_line.rs`.
+//! 28 or 29 points under it in 12.5. The room is the same from the first frame of the line to the last, whatever the words do: held, rolling in or taken. The data of the room is `tests/live_line.rs`.
 
 use super::follow_and_line::began;
 use super::thought_line::{Drawn, at_rest, ended, message, tell};

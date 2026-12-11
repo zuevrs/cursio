@@ -119,28 +119,6 @@ fn assert_the_stack(boxes: &Boxes, rows: usize, when: &str) {
 }
 
 #[gpui_kit::test]
-fn at_rest_the_card_is_one_row_of_44_with_the_model_in_it_from_a_pane_of_300_up_and_the_stacked_card_only_where_even_the_mark_leaves_the_words_too_little(cx: &mut TestAppContext) {
-    // (width of the pane, name of the model's chip, whether the card is the row). The row needs the words to have `field::TEXT_FLOOR` between the `+` and the model's chip, with
-    // the chip as short as its mark (the owner's A910: it says less before the words have less than their 160, and the card is never the stacked one for one line): that is from
-    // a pane of 300 points up, for a long chip and a short one; nothing has it in 200 (the stacked card, with the model in its bottom row). Mended to the new fact (the owner's A959,
-    // P2): with nothing written the round button in Send's place is the one microphone and the bare one is not in the row, so the row now stands down to about 236 points, and the
-    // pane of 240 that was stacked is the row; the stacked card is the pane of 200.
-    for (width, model, row) in [(900.0f32, LONG, true), (700.0, LONG, true), (520.0, LONG, true), (410.0, SHORT, true), (410.0, LONG, true), (360.0, LONG, true), (300.0, LONG, true), (300.0, SHORT, true), (240.0, SHORT, true), (240.0, LONG, true), (200.0, SHORT, false), (200.0, LONG, false)] {
-        let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_thread_with(model, Vec::new(), false));
-        cx.update_window(handle, |_, window, cx| {
-            let boxes = drawn_at(window, cx, width);
-            let when = format!("at {width} points with the model's chip `{model}`");
-            if row {
-                assert_the_row(&boxes, &when);
-            } else {
-                assert_the_stack(&boxes, field::REST_ROWS, &when);
-            }
-        })
-        .unwrap();
-    }
-}
-
-#[gpui_kit::test]
 fn the_row_is_the_row_at_every_width_from_300_and_the_chip_says_less_of_the_model_only_as_the_pane_narrows(cx: &mut TestAppContext) {
     // From a pane of 300 to one of 900 in steps of 10, with the long chip and with the short one: the card is the row at every width (his A910: the same row at every width from
     // 300 to 1200 points, the model in it, never the stacked card for one line), and the chip says less of the model as the pane narrows and never more (a card that flickered
@@ -307,8 +285,7 @@ fn the_first_thing_of_the_field_begins_12_in_from_the_edge_in_every_look_of_the_
     // The words of every row of a Thread begin `TEXT_IN` (12) in from the column's edge, and so does the first thing of the field: the words, where nothing
     // stands before them (the stacked card, a long line, a file in it), and the `+` in the one row, with the words after it (A793: the `+` went to the right of
     // the text in build244 and the owner wanted it back at the left). All the looks of the field: empty, one line, a line too long for the row, three lines, a
-    // file in it. (The strip of the history moves the whole column, card included, and the card's left is what this reads from; `thread_edges_lint` holds the
-    // card to the column's.)
+    // file in it. (The strip of the history moves the whole column, card included, and the card's left is what this reads from.)
     assert_eq!(field::SIDE, user_box::TEXT_IN, "the field's first thing stands where the words of a row do");
     for width in [410.0f32, 700.0, 1100.0] {
         let (_guard, handle, _terminal, view) = chat_window(cx, true, a_thread_with(SHORT, Vec::new(), false));

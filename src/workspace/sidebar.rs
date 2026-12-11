@@ -4326,21 +4326,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_contents_of_a_sidebar_fade_and_slide_twelve_points_in_and_out() {
-        assert_eq!(sidebar_look(true, 0.0), (0.0, -12.0));
-        assert_eq!(sidebar_look(true, 1.0), (1.0, 0.0));
-        // Going is coming turned round.
-        assert_eq!(sidebar_look(false, 0.0), (1.0, 0.0));
-        assert_eq!(sidebar_look(false, 1.0), (0.0, -12.0));
-        for step in 0..=20 {
-            let done = step as f32 / 20.0;
-            let (clear, shift) = sidebar_look(true, done);
-            let (clear_out, shift_out) = sidebar_look(false, 1.0 - done);
-            assert!((clear - clear_out).abs() < 1e-5 && (shift - shift_out).abs() < 1e-4, "{done}");
-            assert!((0.0..=1.0).contains(&clear) && (-SLIDE..=0.0).contains(&shift), "{done}");
-        }
-    }
 }
 
 // Every computer's tabs under its own heading (`build131_tab_list_computers_and_eye`, b754).

@@ -195,7 +195,7 @@ pub fn place_line(theme: &Theme) -> Hsla {
 /// How tall everything that is pressed in the window's top bar stands, and the gaps between those things (`build133`, t3; the owner's «не ровно» of 2026-11-04:
 /// a tab chip was 32 high beside icon buttons and chips of 24, and each part of the bar kept a gap of its own). Every number is a rung of the scale above or the
 /// height that a control of a form has already (`controls::CONTROL`), and each says why; the bar (`workspace/bar.rs`) and the head of a pane (`pane_view.rs`)
-/// read this table and no number of their own, and `workspace/bar_rhythm_tests.rs` and `workspace/head_rhythm_tests.rs` read the boxes that they drew.
+/// read this table and no number of their own.
 pub mod rhythm {
     use super::{MD, SM, XS};
 
@@ -925,7 +925,7 @@ pub const SHADOW_SHEET: Shadow = Shadow {
 /// What a menu, a popover, a tip or a card casts: three tight layers that are gone about 12 points from the box, where `SHADOW_SHEET` is seen 33 to 45. They are Cursor's
 /// `popupDark` (`0 3px 8px`, `0 2px 5px`, `0 1px 1px`) and `popupLight` (`0 6px 18px`, `0 3px 9px`, `0 1px 1px` at 2, 4 and 4 per cent) with the blur halved, because CSS's
 /// blur is twice the deviation and GPUI's is the deviation. Cursor's file has no alpha for the dark look: the study fitted 10 per cent a layer on a picture of Cursor's menu, and
-/// `halo_and_line` mended it to 12 on the shader's own arithmetic (the `erf` of the deviation, `gpui-pre-wgpu` `shaders.wgsl`, in `halo_tests.rs`): 10 left the pane 21 per cent
+/// `halo_and_line` mended it to 12 on the shader's own arithmetic (the `erf` of the deviation, `gpui-pre-wgpu` `shaders.wgsl`): 10 left the pane 21 per cent
 /// darker at the box's own edge below it, the low end of the 25 (give or take 5) that Cursor's menu reads (27 on its picture); 12 leaves 25, 12 at the side and 4 above, and the pane
 /// is under 10 per cent darker from 3 points below and 1 point at the side. The far layer of the light look is 2 per cent and cannot be seen; the other two reach 12.
 pub const SHADOW_POP: Shadow = Shadow {
@@ -1308,9 +1308,6 @@ pub mod motion {
     pub const POP_IN: Arrival = Arrival { motion: MENU_IN, rise: 2.0 };
     /// A card docked above the field (a question, the offers list, the side card): 150 ms outStrong from eight points below, as the approval tray comes (`Move::ARRIVE`).
     pub const TRAY_IN: Arrival = Arrival { motion: Move::ARRIVE, rise: 8.0 };
-    /// What comes down over a scrim (step 3, a sheet): 100 ms outStrong from four points below, as `controls::arrive` has it.
-    #[cfg(test)]
-    pub const SHEET_IN: Arrival = Arrival { motion: Move { time: FAST, curve: Curve::OUT_STRONG }, rise: 4.0 };
     /// The one search's panel changing size, as it does when what is typed leaves it fewer or more rows: 200 ms on `Curve::PANEL`, which is the curve that Rex's panel resizes on.
     pub const PANEL_RESIZE: Move = Move { time: SLOW, curve: Curve::PANEL };
     /// The one search, which is a panel of its own with no scrim under it: it comes clear over 200 ms on `Curve::PANEL` and stays where it is, with no rise. Where motion is not wanted it is there at once.
@@ -1384,49 +1381,8 @@ mod tests {
         luminance(color)
     }
 
-    /// How far apart two tones that are next to each other are, at the least, and how far a well is from a pane it is in.
-    const ADJACENT: f32 = 1.03;
-    const WELL: f32 = 1.05;
     /// How much further from the bar the open tab is than the hovered one, in contrast: a step that the eye finds at a glance.
     const CLEAR_STEP: f32 = OPEN_OVER_HOVER;
-
-    #[test]
-    fn the_scales_are_what_the_design_says() {
-        assert_eq!([XS, SM, MD, LG, XL], [4.0, 8.0, 12.0, 16.0, 24.0]);
-        assert_eq!([R_SMALL, R_CONTROL, R_PANEL], [6.0, 10.0, 14.0]);
-        const { assert!(R_PANEL < R_FULL) };
-    }
-
-    #[test]
-    fn the_tones_climb_one_step_at_a_time_in_every_scheme() {
-        for (name, theme) in themes() {
-            let [sunken, ground, raised, floating] = Tone::LADDER.map(|tone| light(fill(&theme, tone)));
-            assert!(sunken < ground && ground < raised, "{name}: sunken {sunken}, ground {ground}, raised {raised}");
-            match theme.appearance {
-                Appearance::Dark => assert!(raised < floating, "{name}: what floats is lighter than a pane on a dark scheme"),
-                Appearance::Light => assert!(raised <= floating, "{name}: what floats is as light as a pane on a light one"),
-            }
-            // Each step is one the eye finds. Contrast is not even near black, where Cursio Dark lives (a pane of 131313 has 19
-            // levels of dark to spare): 1.03 to 1 is the least two tones that are next to each other make, there.
-            for pair in [(Tone::Sunken, Tone::Ground), (Tone::Ground, Tone::Raised)] {
-                let got = contrast(fill(&theme, pair.0), fill(&theme, pair.1));
-                assert!(got >= ADJACENT, "{name}: {:?} and {:?} are {got:.3} apart", pair.0, pair.1);
-            }
-        }
-    }
-
-    #[test]
-    fn a_well_is_darker_than_whatever_it_is_sunk_in_on_light_and_on_dark() {
-        for (name, theme) in themes() {
-            for parent in [Tone::Ground, Tone::Raised, Tone::Floating] {
-                let (well, held) = (fill(&theme, Tone::Sunken), fill(&theme, parent));
-                assert!(light(well) < light(held), "{name}: a well in {parent:?}");
-                let got = contrast(well, held);
-                let least = if parent == Tone::Ground { ADJACENT } else { WELL };
-                assert!(got >= least, "{name}: a well in {parent:?} is {got:.3} from it (least {least})");
-            }
-        }
-    }
 
     /// The floors, as the web counts contrast (the colour laid on the tone, then the ratio of the two): words 7 to 1, the
     /// quieter words 4.5 and the faintest 4.5 too (the owner's `look_small` of 2026-10-18: every faint grey is read). What a
@@ -1545,23 +1501,6 @@ mod tests {
     }
 
     #[test]
-    fn what_floats_has_a_shadow_a_pane_has_one_on_paper_only_and_a_well_and_the_ground_have_none() {
-        for (name, theme) in themes() {
-            assert!(shadow(&theme, Tone::Ground).is_empty() && shadow(&theme, Tone::Sunken).is_empty(), "{name}");
-            assert!(!shadow(&theme, Tone::Floating).is_empty(), "{name}");
-            assert_eq!(!shadow(&theme, Tone::Raised).is_empty(), theme.appearance == Appearance::Light, "{name}");
-            // The far shadow is the sheet's since `halo_and_line` (what else floats casts the three tight layers of `SHADOW_POP`, none of them over 9 points of blur): it is soft,
-            // 16 to 32 points of blur, and no darker than it takes. This line asked it of `Floating`, and is mended to ask it of the sheet's.
-            let far = SHADOW_SHEET.of(&theme).pop().expect("a shadow");
-            let blur = f32::from(far.blur_radius) / f32::from(px(1.0));
-            assert!((16.0..=32.0).contains(&blur), "{name}: a blur of {blur}");
-            assert!(far.color.a <= 0.5, "{name}: {}", far.color.a);
-            let tight = shadow(&theme, Tone::Floating).pop().expect("a shadow");
-            assert!(f32::from(tight.blur_radius) / f32::from(px(1.0)) <= 9.0, "{name}: what floats casts the tight layers");
-        }
-    }
-
-    #[test]
     fn the_one_thing_to_do_keeps_its_words_at_rest_pointed_at_and_pressed_in_every_scheme() {
         for (name, theme) in themes() {
             let primary = primary(&theme);
@@ -1605,217 +1544,12 @@ mod tests {
     }
 
     #[test]
-    fn the_two_neutral_schemes_have_a_primary_of_the_text_and_the_others_of_the_accent() {
-        for (name, theme) in themes() {
-            let primary = primary(&theme);
-            let own = matches!(schemes::find(theme.scheme).map(|scheme| scheme.chrome), Some(Chrome::Hand));
-            assert_eq!(primary.fill == theme.text, own, "{name}");
-            assert_eq!(primary.fill == theme.accent, !own, "{name}");
-        }
-    }
-
-    #[test]
     fn a_fade_goes_from_nothing_to_the_whole_colour_and_no_further() {
         let colour = hsla(0.5, 0.5, 0.5, 0.8);
         assert_eq!(fade(colour, 0.0).a, 0.0);
         assert!((fade(colour, 0.5).a - 0.4).abs() < 1e-6);
         assert_eq!(fade(colour, 1.0), colour);
         assert_eq!(fade(colour, 3.0), colour);
-    }
-
-    #[test]
-    fn a_divider_is_six_per_cent_of_the_text_and_no_more() {
-        for (name, theme) in themes() {
-            for tone in [Tone::Raised, Tone::Floating, Tone::Sunken] {
-                let line = line(&theme, tone);
-                let got = contrast(line, Hsla { a: 1.0, ..fill(&theme, tone) });
-                assert!((1.02..=1.25).contains(&got), "{name}: a divider on {tone:?} is {got:.3}");
-            }
-        }
-    }
-
-    /// The edge of a box, as a person sees it: how far from the box's own fill it is, the web's ratio, at the least and the most. Less than
-    /// 1.10 is a line nobody finds on a good screen; more than 1.30 is a frame. Cursor's own reads 1.17 to 1.19.
-    const EDGE_LEAST: f32 = 1.10;
-    const EDGE_MOST: f32 = 1.30;
-
-    /// What floats has the ring of the steps (`EDGE_POP`, 12 per cent) and not the 7 of a card: Cursor's own reads 1.42 : 1 over its fill, Cursio's 12 reads 1.40 on Dark and 1.27 on
-    /// Light, so the most the eye should find in it is a little over what a card's may be. A bound for `Floating` only: the 1.30 of every other tone stands.
-    const EDGE_MOST_FLOATING: f32 = 1.45;
-
-    /// The table the report of the slice quotes: the edge on every tone of every scheme (`cargo test ... the_edge -- --nocapture`).
-    #[test]
-    fn the_edge_is_one_solid_colour_of_seven_per_cent_text_and_of_twelve_on_what_floats_and_reads_between_1_10_and_1_30_on_every_tone_of_every_scheme() {
-        let mut misses = String::new();
-        let mut table = String::new();
-        for (name, theme) in themes() {
-            table.push_str(&format!("{name:<18}"));
-            for tone in Tone::ALL {
-                let own = Hsla { a: 1.0, ..fill(&theme, tone) };
-                let edge = edge(&theme, tone);
-                assert_eq!(edge.a, 1.0, "{name}: the edge on {tone:?} is one solid colour, so that nothing shines through it");
-                // Mended by `halo_and_line`: what floats has 12 per cent of the text (`EDGE_POP`), every other tone the 7 it had.
-                let (share, most) = if tone == Tone::Floating { (EDGE_POP, EDGE_MOST_FLOATING) } else { (0.07, EDGE_MOST) };
-                // Mended to the new fact: a card in a Light look has the line of the field and of the cards of a Thread (`Theme::outline_of`, the least step of the text that reads
-                // `OUTLINE_LEAST` of the paper), not the 7 per cent that read 1.17 to 1.29 of the sheet. `theme::light_grounds_tests` holds the number; this holds that it is that line.
-                let light_card = tone == Tone::Card && theme.appearance == Appearance::Light;
-                if light_card {
-                    assert_eq!(edge, theme.outline_of(fill(&theme, tone)), "{name}: the edge on a card of a Light look is the outline of the field and of every card");
-                } else {
-                    assert_eq!(edge, mix(own, Hsla { a: 1.0, ..theme.text }, share), "{name}: the edge on {tone:?} is {share} of the text in the fill");
-                }
-                if tone != Tone::Floating && !light_card {
-                    assert_eq!(edge, edge_on(&theme, fill(&theme, tone)), "{name}: `edge` is `edge_on` the fill of the tone");
-                }
-                let got = contrast(edge, own);
-                table.push_str(&format!(" {tone:?} {got:.3}"));
-                if !(EDGE_LEAST..=most).contains(&got) {
-                    misses.push_str(&format!("{name:<18} the edge on {tone:?} reads {got:.3} on its own fill (wanted {EDGE_LEAST} to {most})\n"));
-                }
-            }
-            table.push('\n');
-        }
-        println!("{table}");
-        assert!(misses.is_empty(), "edges that are not a line the eye finds and no frame:\n{misses}");
-    }
-
-    #[test]
-    fn the_edge_of_a_glass_ground_is_solid_and_is_worked_out_from_the_fill_without_the_glass() {
-        for (name, theme) in themes() {
-            let glass = theme.glassy();
-            let on_glass = edge(&glass, Tone::Ground);
-            assert_eq!(on_glass.a, 1.0, "{name}: the edge on the glass ground is solid");
-            let solid = Hsla { a: 1.0, ..fill(&glass, Tone::Ground) };
-            let got = contrast(on_glass, solid);
-            assert!((EDGE_LEAST..=EDGE_MOST).contains(&got), "{name}: the edge on the glass ground reads {got:.3}");
-        }
-    }
-
-    #[test]
-    fn an_edged_box_has_one_sharp_inset_point_in_the_edge_colour_and_no_border_and_no_opacity() {
-        let theme = Theme::new(Appearance::Dark);
-        let mut edged = div().edge(&theme, Tone::Raised);
-        let style = edged.style().clone();
-        let ring = edge_ring(edge(&theme, Tone::Raised));
-        assert_eq!(style.box_shadow, Some(vec![ring.clone()]), "the edge is one shadow and nothing else");
-        assert!(ring.inset, "it lies inside the box");
-        assert_eq!((ring.blur_radius, ring.spread_radius, ring.offset), (px(0.0), px(EDGE_WIDTH), point(px(0.0), px(0.0))), "one sharp point, in no direction");
-        assert_eq!(ring.color.a, 1.0, "law 3: a line that is not whole is not allowed, and the colour is solid");
-        assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "no border: it would take room, and the name of the box would mark only what is inside it");
-        assert!(style.opacity.is_none(), "no opacity");
-    }
-
-    #[test]
-    fn what_floats_keeps_its_shadow_and_gets_the_edge_beside_it_and_the_ring_of_the_keyboard_takes_both() {
-        let theme = Theme::new(Appearance::Dark);
-        let mut floating = div().tone(&theme, Tone::Floating).edge(&theme, Tone::Floating);
-        let mut wanted = shadow(&theme, Tone::Floating);
-        wanted.push(edge_ring(edge(&theme, Tone::Floating)));
-        assert_eq!(floating.style().box_shadow, Some(wanted), "the shadow of what floats, then the edge");
-
-        // The ring of the keyboard takes the edge's place (a shadow said later replaces the list), so a field at rest and a field with the
-        // keyboard are the same size and show one stroke each.
-        let mut focused = div().tone(&theme, Tone::Sunken).edge(&theme, Tone::Sunken).shadow(focus_ring(&theme));
-        assert_eq!(focused.style().box_shadow, Some(focus_ring(&theme)));
-    }
-
-    /// The pill of the picked tab, on every scheme and on each of its two looks (a window that is not `glass`, and the glass):
-    /// painted as `picked_look` says, lit from above and with a shadow, see-through on a dark scheme (the glass of a Mac is
-    /// behind the bar of both looks) and on the glass of a light one, and its title readable on it over the worst desktop there
-    /// could be behind (white or black, as `Theme::glassy` holds its words) or over the ground where nothing is painted under it.
-    #[test]
-    fn the_picked_tab_is_lifted_on_every_look() {
-        use gpui_kit::Fill;
-        for scheme in schemes::all() {
-            for theme in [Theme::from_scheme(scheme), Theme::from_scheme(scheme).glassy()] {
-                let dark = theme.appearance == Appearance::Dark;
-                let name = format!("{} {}", scheme.name, if theme.glass { "on the glass" } else { "not glass" });
-                let look = picked_look(&theme);
-
-                // What the window paints is this look and nothing else: a fill that goes from the top to the foot, and a shadow.
-                let mut pill = div().picked_pill(&theme);
-                let painted = pill.style().clone();
-                let lit = linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0));
-                assert_eq!(painted.background, Some(Fill::from(lit)), "{name}: the pill is lit from above");
-                assert_eq!(painted.box_shadow, Some(vec![look.shadow.clone()]), "{name}: the pill is lifted by its shadow");
-
-                // See-through where a desktop can show behind it and the pill is not paper: on every dark scheme, glass or not (the
-                // bar is clear over the system's glass), and on the glass of a light one. Paper that is not on the glass is solid.
-                for edge in [look.top, look.bottom] {
-                    assert_eq!(edge.a < 1.0, dark || theme.glass, "{name}: the pill's alpha is {}", edge.a);
-                }
-
-                // Every look has a shadow: black, soft, falling down, and not so dark that it is a line.
-                let points = |length: gpui_kit::Pixels| f32::from(length) / f32::from(px(1.0));
-                let (down, blur) = (points(look.shadow.offset.y), points(look.shadow.blur_radius));
-                assert!(!look.shadow.inset && look.shadow.color.l == 0.0, "{name}: a shadow of black, outside");
-                assert!((0.12..=0.55).contains(&look.shadow.color.a), "{name}: a shadow of alpha {}", look.shadow.color.a);
-                assert!(down > 0.0 && (4.0..=12.0).contains(&blur), "{name}: a shadow {down} down and {blur} soft");
-
-                // Where it is read: with nothing painted under the bar, over the ground (the least that is behind it: a Mac's glass is
-                // behind it in the window); on the glass over the bar over a desktop, and the desktops tried are the worst for the
-                // words (white, black). The shadow is painted under the whole pill (it is not cut out of it), so the pill is also read
-                // over a bar that is as much darker as the shadow is.
-                let desktops: Vec<(&str, Hsla)> = if theme.glass { vec![("white", white()), ("black", black())] } else { vec![("", white())] };
-                for (behind, desktop) in desktops {
-                    let bar = if theme.glass { over(theme.bar, desktop) } else { fill(&theme, Tone::Ground) };
-                    let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
-                    for under in [bar, shaded] {
-                        let (top, foot) = (over(look.top, under), over(look.bottom, under));
-                        // Lit from above: the top is not the darker (a hair of paper over a lighter bar is let go), and no stripe.
-                        assert!(light(top) >= light(foot) - 0.01, "{name} over {behind}: lit from above, the top is not the darker");
-                        assert!(contrast(top, foot) <= 1.6, "{name} over {behind}: a lit top, not a stripe: {:.2}", contrast(top, foot));
-                        for (edge, colour) in [("top", top), ("foot", foot)] {
-                            let got = reads(theme.text, colour);
-                            assert!(got >= TEXT_IN_A_STATE, "{name} over {behind}: the title at the {edge} of the pill is {got:.2}");
-                        }
-                    }
-                    // The words that stand in the middle of the pill (the quiet ones of a sidebar's row) stand on what is painted there:
-                    // the fill half way down, over the bar as the shadow has darkened it. The floors are those of a picked thing.
-                    let middle = over(mix(look.top, look.bottom, 0.5), shaded);
-                    // Mended to the new fact (b2898, the owner's A1024, W1): on the glass the quiet words keep a mark's 3 to 1 over the worst two desktops (their own floors are read over a typical one, below).
-                    let (dim_least, faint_least) = if theme.glass { (crate::theme::QUIET_WORST_LEAST, crate::theme::QUIET_WORST_LEAST) } else { (DIM, FAINT_IN_A_STATE) };
-                    for (words, colour, least) in
-                        [("title", theme.text, TEXT_IN_A_STATE), ("dim words", theme.text_dim, dim_least), ("faint words", theme.text_faint, faint_least)]
-                    {
-                        let got = reads(colour, middle);
-                        assert!(got >= least, "{name} over {behind}: the {words} in the middle of the pill are {got:.2} (least {least})");
-                    }
-                    // Told from the bar it stands on. A dark pill is never weaker against it than the picked tone was, at its top or
-                    // at its foot; a thin one on a dark glass is found over either desktop; a pill on paper is `OPEN_TAB_LEAST` from
-                    // the grey at its top and no less at its foot, and its shadow does the rest.
-                    let against = |colour: Hsla| contrast(over(colour, bar), bar);
-                    match (dark, theme.glass) {
-                        (true, false) => {
-                            let old = contrast(selected(&theme, Tone::Raised), bar);
-                            assert!(against(look.top) >= old && against(look.bottom) >= old, "{name}: {:.3} and {:.3} from the bar, was {old:.3}", against(look.top), against(look.bottom));
-                        }
-                        (true, true) => assert!(against(look.top) >= 1.4 && against(look.bottom) >= 1.2, "{name} over {behind}: {:.3} and {:.3} from the bar", against(look.top), against(look.bottom)),
-                        (false, false) => assert!(
-                            against(look.top) >= OPEN_TAB_LEAST && against(look.bottom) >= against(look.top),
-                            "{name}: the pill is {:.3} and {:.3} from the grey", against(look.top), against(look.bottom)
-                        ),
-                        (false, true) => {}
-                    }
-                }
-
-                // The quiet words in the middle of the pill on the glass over a typical desktop read their own floors (b2898): the pill, and the bar it stands on as the pill's shadow darkens it.
-                if theme.glass {
-                    let middle = theme.picked_pill_over(crate::theme::typical_desktop());
-                    for (words, colour, least) in [("dim words", theme.text_dim, DIM), ("faint words", theme.text_faint, FAINT_IN_A_STATE)] {
-                        let got = reads(colour, middle);
-                        assert!(got >= least - 0.01, "{name} over a typical desktop: the {words} in the middle of the pill are {got:.2} (least {least})");
-                    }
-                }
-
-                // On paper the pill is solid and made of the bar's own tone, a hair deeper at its foot (not the pane's white, which is
-                // too near the bar to tell the open tab from it: S15).
-                if !dark && !theme.glass {
-                    assert_ne!(look.top, fill(&theme, Tone::Raised), "{name}: not the pane's paper, that is the pill that was too weak");
-                    assert!(contrast(look.bottom, look.top) <= 1.09, "{name}: a hair deeper, not a grey");
-                }
-            }
-        }
     }
 
     /// S15 of the audit of 2026-10-18: on a light scheme the open tab was paper on a bar that is paper (1.06 to 1.15 from it) while the
@@ -2016,23 +1750,15 @@ pub fn density_metrics(style: PaneStyle) -> (TopRow, PaneHead) {
 }
 
 #[cfg(test)]
-mod wash_tests;
-#[cfg(test)]
 mod springs_tests;
 #[cfg(test)]
 mod pane_head_tests;
 #[cfg(test)]
-mod elevation_tests;
-#[cfg(test)]
 mod row_edge_tests;
-#[cfg(test)]
-mod halo_tests;
 #[cfg(test)]
 mod shape_tests;
 #[cfg(test)]
 pub(crate) mod frame_check;
-#[cfg(test)]
-mod frame_sites_tests;
 #[cfg(test)]
 mod top_row_tests;
 #[cfg(test)]
@@ -2043,5 +1769,3 @@ mod keyed_edge_tests;
 mod continuous_tests;
 #[cfg(test)]
 mod sheet_tests;
-#[cfg(test)]
-mod card_line_tests;

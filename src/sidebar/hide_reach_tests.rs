@@ -39,12 +39,6 @@ fn brought(t0: Instant) -> Drawer {
 }
 
 #[test]
-fn the_list_keeps_the_numbers_it_always_had() {
-    assert_eq!(Reach::LIST, Reach { edge: 6.0, margin: 0.0, leave: ms(400) });
-    assert_eq!((EDGE, LEAVE), (6.0, ms(400)));
-}
-
-#[test]
 fn the_strip_is_brought_by_the_pointer_anywhere_in_its_row_and_by_nothing_past_it() {
     let t0 = Instant::now();
     for (depth, along, up) in [

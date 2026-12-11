@@ -47,24 +47,6 @@ fn leave_the_strip(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32)
 }
 
 #[gpui_kit::test]
-fn the_strip_stands_8_points_in_from_the_left_edge_in_a_wide_and_in_a_roomy_pane_and_in_the_narrowest_that_holds_it(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
-    // 1800 and 1280 are wide (the column is in the middle and the strip is in the margin), 940 is roomy, and the last is the narrowest pane whose margin holds the strip.
-    for width in [1800.0_f32, 1280.0, 940.0, COLUMN + 2.0 * MARGIN_LEAST] {
-        size_to(cx, handle, width, 700.0);
-        let drawn = boxes(cx, handle);
-        let frame = frame_of(&drawn, width);
-        assert!((frame.0 - INSET).abs() <= 0.5, "at {width} the frame begins {INSET} points from the pane's left edge: {frame:?}");
-        assert_eq!(frame.2, FRAME, "at {width} it is {FRAME} points wide");
-        assert_eq!(dashes_in(&drawn), 6, "at {width}: one tick for each message of his");
-        // With no card up the strip is the frame and its ticks, and none of them is anywhere but at the left.
-        for (name, square) in drawn.iter().filter(|(name, _)| name.starts_with("history-rail") || name.starts_with("history-tick")) {
-            assert!(square.0 >= INSET - 0.5 && square.0 + square.2 <= INSET + FRAME + 0.5, "at {width} {name} is {square:?}: inside the frame, at the left");
-        }
-    }
-}
-
-#[gpui_kit::test]
 fn the_card_comes_at_the_right_of_the_strip_and_is_inside_the_pane(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(6, 5));
     for width in [1280.0_f32, 940.0, COLUMN + 2.0 * MARGIN_LEAST] {

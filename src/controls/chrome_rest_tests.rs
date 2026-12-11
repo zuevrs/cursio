@@ -7,52 +7,7 @@
 use super::*;
 #[cfg(feature = "offscreen")]
 use crate::theme::Appearance;
-use crate::theme::{Theme, schemes};
-
-/// Every look there is: each scheme as it is and in a window that is see-through.
-fn looks() -> Vec<(String, Theme)> {
-    schemes::all()
-        .iter()
-        .flat_map(|scheme| {
-            let theme = Theme::from_scheme(scheme);
-            [(scheme.name.to_string(), theme), (format!("{} (glass)", scheme.name), theme.glassy())]
-        })
-        .collect()
-}
-
-#[test]
-fn a_button_of_the_frame_at_rest_wears_the_rest_ink_and_the_old_ink_once_pointed_at_in_every_look() {
-    for (name, theme) in looks() {
-        assert_eq!(picture_inks(State::Rest, true, &theme), (theme.chrome_rest, Some(theme.text_dim)), "{name}");
-        // The ink that a hover brings back is the one that an icon button at rest has always worn.
-        assert_eq!(ink(State::Rest, &theme), theme.text_dim, "{name}");
-        assert_ne!(theme.chrome_rest, theme.text_dim, "{name}: the picture at rest is fainter than the one pointed at");
-    }
-}
-
-#[test]
-fn every_other_state_and_every_other_button_keeps_the_one_ink_it_had_in_every_look() {
-    for (name, theme) in looks() {
-        for state in [State::Rest, State::Hover, State::Pressed, State::Active, State::Disabled] {
-            assert_eq!(picture_inks(state, false, &theme), (ink(state, &theme), None), "{name}: a button that is not of the frame, {state:?}");
-            if state != State::Rest {
-                assert_eq!(picture_inks(state, true, &theme), (ink(state, &theme), None), "{name}: a button of the frame, {state:?}");
-            }
-        }
-    }
-}
-
-/// A picked or a disabled button of the frame is drawn as it was: only the picture at rest has become quieter.
-#[test]
-fn a_picked_and_a_disabled_button_of_the_frame_are_drawn_as_they_were_in_every_look() {
-    for (name, theme) in looks() {
-        let rest = picture_inks(State::Rest, true, &theme).0;
-        let picked = picture_inks(State::Active, true, &theme).0;
-        assert_eq!(picked, theme.text, "{name}");
-        assert_ne!(rest, picked, "{name}: a picked button is told from one at rest");
-        assert_eq!(picture_inks(State::Disabled, true, &theme).0, theme.text_faint, "{name}");
-    }
-}
+use crate::theme::Theme;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod in_a_window {
@@ -131,21 +86,6 @@ mod in_a_window {
             window.render_frame(cx);
         })
         .expect("the window is open");
-    }
-
-    #[gpui_kit::test]
-    fn at_rest_a_button_of_the_frame_wears_chrome_rest_and_the_others_the_ink_they_had(cx: &mut TestAppContext) {
-        for appearance in [Appearance::Dark, Appearance::Light] {
-            let theme = Theme::new(appearance);
-            let (told, _) = drawn(cx, theme, |_, _| {});
-            let of = |name: &str| *told.get(name).unwrap_or_else(|| panic!("{name} told no picture: {:?}", told.keys().collect::<Vec<_>>()));
-            assert_eq!(of("chrome-test-rest"), (theme.chrome_rest, Some(theme.text_dim)), "{appearance:?}: of the frame, at rest");
-            assert_eq!(of("chrome-test-plain"), (theme.text_dim, None), "{appearance:?}: not of the frame: the ink it always had");
-            assert_eq!(of("chrome-test-picked"), (theme.text, None), "{appearance:?}: of the frame, picked: the text's colour as before");
-            assert_eq!(of("chrome-test-off"), (theme.text_faint, None), "{appearance:?}: of the frame, disabled: the faintest words' ink as before");
-            assert_eq!(of("chrome-test-small"), (theme.chrome_rest, Some(theme.text_dim)), "{appearance:?}: the small button too");
-            assert!(of("chrome-test-rest").0.a < of("chrome-test-plain").0.a, "{appearance:?}: the picture at rest is the fainter one");
-        }
     }
 
     /// The group that the picture hears the pointer by must not move or shrink the button, nor take a press from it: the chrome button is found

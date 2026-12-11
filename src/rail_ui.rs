@@ -2133,8 +2133,7 @@ fn send_look(theme: &Theme, lit: bool) -> SendLook {
     } else {
         let field = theme.field_ground();
         let solid = |tint: Hsla| crate::theme::over(tint, field);
-        // The hover and the press are the theme's own steps (`pill_hover`, `design::press`) laid on the field, not a colour made here for a hover: the one line that said
-        // so and also mixed the fill was read by `hover_rules` as a hover made by hand.
+        // The hover and the press are the theme's own steps (`pill_hover`, `design::press`) laid on the field, not a colour made here for a hover.
         let plate = crate::theme::mix(field, theme.text, 0.06);
         let arrow = crate::theme::mix(plate, theme.text, 0.36);
         SendLook {

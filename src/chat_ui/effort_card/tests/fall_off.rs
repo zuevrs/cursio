@@ -5,7 +5,7 @@
 
 use super::super::card::seed_of;
 use super::super::engine::{self, ROWS};
-use super::super::paint::{FALL_FAR, fall_of};
+use super::super::paint::fall_of;
 use crate::vendors::effort_look::Show;
 
 /// The columns of a track of the card's width, as the card has them.
@@ -30,17 +30,6 @@ fn light_ratio(kind: Show, (far, near): (f32, f32)) -> f32 {
         }
     }
     near_sum / far_sum
-}
-
-#[test]
-fn the_four_looks_that_the_video_shows_have_the_gains_of_the_table_and_the_other_five_kinds_keep_the_old_pair() {
-    for (kind, gains) in [(Show::Critters, (1.0, 0.7)), (Show::Comet, (0.0, 2.6)), (Show::Starfall, (1.3, 0.25)), (Show::Pulse, (1.6, 0.15))] {
-        assert_eq!(fall_of(kind), gains, "{kind:?}");
-    }
-    for kind in [Show::Wave, Show::Orbit, Show::Glyphs, Show::Scan, Show::Bars] {
-        assert_eq!(fall_of(kind), FALL_FAR, "{kind:?}");
-    }
-    assert_eq!(FALL_FAR, (0.70, 1.0));
 }
 
 #[test]

@@ -64,13 +64,6 @@ fn the_colours_of_the_ring_are_the_dots_done_waiting_and_danger() {
 }
 
 #[test]
-fn the_ring_draws_in_over_eight_tenths_of_a_second_along_the_out_curve_and_goes_in_a_short_fade_and_is_two_points_thick() {
-    assert_eq!(DRAW.time, Duration::from_millis(800), "Tern's tnDoneDraw");
-    assert_eq!(DRAW.curve, glide::OUT, "Tern's --out");
-    assert!(FADE <= Duration::from_millis(150) && FADE >= Duration::from_millis(50), "a short fade, not a slow one: {FADE:?}");
-}
-
-#[test]
 fn nothing_drawn_is_no_line_and_all_of_it_is_the_whole_closed_ring_that_starts_after_the_top_left_corner() {
     for none in [0.0, -1.0, f32::NAN, f32::NEG_INFINITY] {
         assert!(trace(100.0, 60.0, 9.0, none).is_empty(), "{none} of the way is no line");

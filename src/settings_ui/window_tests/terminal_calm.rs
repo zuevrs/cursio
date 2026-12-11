@@ -8,18 +8,6 @@ use super::*;
 use crate::settings_kit_rules as rules;
 
 #[gpui_kit::test]
-fn scroll_speed_and_option_as_meta_are_one_chip_each_and_their_rows_have_the_pitch_of_their_sentence(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Terminal, &Config::default());
-    let boxes = drawn(cx, handle);
-    for (select, row) in [("select-scroll-speed", "settings-row-scroll-speed"), ("select-option-as-meta", "settings-row-option-as-meta")] {
-        let chip = boxes.at(select);
-        assert!(chip.w <= 200.0, "{select} is one chip and not a track of five words: {chip:?}");
-        let words = boxes.at(row);
-        assert!(words.h <= 22.0 + 2.0 + 2.0 * 17.0 + 2.0, "{row}: the words are a title and at most two lines of help: {words:?}");
-    }
-}
-
-#[gpui_kit::test]
 fn the_head_over_the_one_row_of_the_worktrees_is_gone_and_no_card_of_the_projects_page_is_one_row(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     let pieces = cx

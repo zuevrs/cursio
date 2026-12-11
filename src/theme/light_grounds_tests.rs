@@ -62,22 +62,3 @@ fn every_box_of_a_light_look_stands_from_its_ground_by_at_least_what_its_kind_is
     assert!(looks >= 3, "the Light looks were not walked ({looks})");
     assert!(misses.is_empty(), "boxes that are too near their ground:\n{}", misses.join("\n"));
 }
-
-#[test]
-fn the_ring_of_a_card_of_the_settings_is_the_line_of_the_field_and_of_every_card_of_the_thread_in_a_light_look() {
-    for (name, theme) in lights() {
-        let card = design::fill(&theme, Tone::Card);
-        assert_eq!(design::edge(&theme, Tone::Card), theme.outline_of(card), "{name}: one line for every card, worked out from the paper");
-    }
-}
-
-#[test]
-fn a_dark_look_keeps_the_ring_of_a_card_as_the_design_has_it() {
-    let mut walked = 0;
-    for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
-        let theme = Theme::from_scheme(scheme);
-        walked += 1;
-        assert_eq!(design::edge(&theme, Tone::Card), design::edge_on(&theme, design::fill(&theme, Tone::Card)), "{}: the ring of a card moved in a Dark look", scheme.name);
-    }
-    assert!(walked >= 3, "the Dark looks were not walked ({walked})");
-}

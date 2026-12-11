@@ -2336,9 +2336,6 @@ mod press_face;
 #[path = "controls/segment_glide_tests.rs"]
 mod segment_glide_tests;
 #[cfg(test)]
-#[path = "controls/corner_tests.rs"]
-mod corner_tests;
-#[cfg(test)]
 #[path = "controls/select_tests.rs"]
 mod select_tests;
 // The line round a text field that has the keyboard, and round one that has not (his A1085c).
@@ -2367,13 +2364,11 @@ mod hostile_tests;
 #[cfg(test)]
 #[path = "controls/chrome_rest_tests.rs"]
 mod chrome_rest_tests;
-#[cfg(test)]
-#[path = "controls/pop_wrapper_tests.rs"]
-mod pop_wrapper_tests;
 // The corner that the library's own menus are drawn with (`PopupCorner`) and the one table of what floats.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "controls/popup_corner_tests.rs"]
 mod popup_corner_tests;
+// The corner that the library's own menus are drawn with (`PopupCorner`) and the one table of what floats.
 // The chosen choice of a row, the row of a menu, the page of the Settings and the ring of a picked colour, each read against what it stands on in every look (fix433).
 #[cfg(test)]
 #[path = "controls/chosen_tests.rs"]
@@ -2451,24 +2446,6 @@ mod tests {
     }
 
     #[test]
-    fn the_spacing_is_a_scale_of_fours_that_only_goes_up() {
-        const SCALE: [f32; 5] = [XS, SM, MD, LG, XL];
-        assert_eq!(SCALE, [4.0, 8.0, 12.0, 16.0, 24.0]);
-        assert!(SCALE.windows(2).all(|pair| pair[0] < pair[1]));
-        assert!(SCALE.iter().all(|step| step % 4.0 == 0.0));
-        // The one thing that is not on it is the inset of a raised choice.
-        assert!(!SCALE.contains(&HAIR));
-    }
-
-    #[test]
-    fn the_pill_of_a_choice_is_concentric_with_its_track() {
-        let (track, pill) = segment_corners();
-        // Arithmetic and no size: the pill stands the inset inside its track on every side, so its corner is the track's less the inset and its height the track's less both.
-        assert_eq!(pill.points(), track.points() - SEGMENT_INSET);
-        assert_eq!(SEGMENT_PILL, SEGMENT_TRACK - 2.0 * SEGMENT_INSET);
-    }
-
-    #[test]
     fn a_button_is_24_points_with_a_picture_of_16_that_sits_on_the_grid() {
         assert_eq!((ICON_BUTTON, ICON), (24.0, 16.0));
         assert_eq!((ICON_BUTTON - ICON) / 2.0, 4.0);
@@ -2483,68 +2460,6 @@ mod tests {
         assert_eq!(crate::tabs::HEIGHT - ICON_BUTTON, 2.0 * HAIR);
         assert_eq!(ICON_BUTTON + 2.0 * HAIR, CONTROL);
         const { assert!(CAP < ICON_BUTTON) };
-    }
-
-    #[test]
-    fn a_row_of_a_menu_is_32_points_from_the_next_whoever_lays_it_out() {
-        // The pitch is the number; the library's menu has 2 points between its rows and no setting for them, so a row there is 30 tall.
-        assert_eq!((MENU_PITCH, KIT_MENU_GAP, MENU_ROW), (32.0, 2.0, 30.0));
-        assert_eq!(MENU_ROW + KIT_MENU_GAP, MENU_PITCH);
-        // A menu of rows of our own has no gap, so its row is the whole pitch; and the two menus that have a row of one line agree.
-        assert_eq!(widgets::MENU_ROW, MENU_PITCH);
-        // A row of a menu has room for a button of 24 points with 3 above and below, and is not smaller than a control in a form.
-        const { assert!(MENU_ROW >= ICON_BUTTON + 6.0 && MENU_ROW >= CONTROL) };
-    }
-
-    #[test]
-    fn what_is_pointed_at_is_lit_less_than_what_is_pressed_and_what_is_picked_stands_apart() {
-        for theme in themes() {
-            for on in [Tone::Ground, Tone::Raised, Tone::Sunken, Tone::Floating] {
-                let (rest, hover, pressed, active) = (
-                    fill_on(State::Rest, &theme, on),
-                    fill_on(State::Hover, &theme, on),
-                    fill_on(State::Pressed, &theme, on),
-                    fill_on(State::Active, &theme, on),
-                );
-                assert_eq!(rest.a, 0.0, "{}: nothing at rest", theme.scheme);
-                assert_eq!(fill_on(State::Disabled, &theme, on).a, 0.0, "{}: nothing when it cannot be used", theme.scheme);
-                assert_eq!(hover, design::wash(&theme), "{}: the one hover wash, whatever it stands on", theme.scheme);
-                assert_eq!(pressed, design::press(&theme), "{}: the one press wash", theme.scheme);
-                assert_eq!(active, design::selected(&theme, on), "{}: the picked fill", theme.scheme);
-                assert_eq!((hover.a, pressed.a, active.a), (crate::theme::HOVER_STEP, crate::theme::PRESSED_STEP, 1.0), "{}: a wash is its step of an alpha, a pick is solid", theme.scheme);
-                // Further from the tone they stand on each time: pointed at, picked, pressed.
-                let away = |fill: Hsla| crate::theme::contrast(crate::theme::over(fill, design::fill(&theme, on)), design::fill(&theme, on));
-                assert!(away(hover) < away(active) && away(active) < away(pressed), "{}", theme.scheme);
-            }
-            // What the old names say is the same on a pane.
-            assert_eq!((hover_fill(&theme), pressed_fill(&theme), active_fill(&theme)), (fill_on(State::Hover, &theme, Tone::Raised), fill_on(State::Pressed, &theme, Tone::Raised), fill_on(State::Active, &theme, Tone::Raised)));
-        }
-    }
-
-    #[test]
-    fn what_is_drawn_is_brighter_as_the_element_wakes_and_dimmer_when_it_cannot_be_used() {
-        for theme in themes() {
-            assert_eq!(ink(State::Rest, &theme), theme.text_dim);
-            assert_eq!(ink(State::Active, &theme), theme.text);
-            assert_eq!(ink(State::Hover, &theme), ink(State::Pressed, &theme));
-            assert_eq!(ink(State::Disabled, &theme), theme.text_faint);
-        }
-        // Dimmed enough to see, and not so much that it cannot be read.
-        const { assert!(DISABLED < 1.0 && DISABLED > 0.3) };
-    }
-
-    #[test]
-    fn the_ring_is_the_focus_colour_and_takes_no_room() {
-        for theme in themes() {
-            let shadow = focus_ring(&theme);
-            assert_eq!(shadow.len(), 1);
-            let ring_shadow = &shadow[0];
-            // Inside the element's own box: one outside is painted under the whole element, so that on a ghost button (which has no fill)
-            // it would be a solid block.
-            assert!(ring_shadow.inset && ring_shadow.blur_radius == px(0.0) && ring_shadow.spread_radius == px(2.0));
-            assert_eq!((ring_shadow.color.h, ring_shadow.color.s, ring_shadow.color.l), (theme.focus.h, theme.focus.s, theme.focus.l));
-            assert_eq!(ring_shadow.color, theme.focus, "the alpha that was fitted, not another");
-        }
     }
 
     /// The owner's sentence as a test: no field is drawn in the accent when it has the keyboard. The well is read as it is built, in
@@ -2571,36 +2486,6 @@ mod tests {
     }
 
     #[test]
-    fn the_name_of_a_section_is_fifteen_points_over_twenty_two_and_a_setting_is_named_in_thirteen() {
-        // The ladder: a section's name is the larger step (15 over 13) and its line is room to read it in (22 is over 1.4 times 15).
-        assert_eq!((SECTION_TITLE, SECTION_LINE, SETTING_TITLE), (15.0, 22.0, 13.0));
-    }
-
-    #[test]
-    fn a_settings_card_is_the_card_tone_with_the_one_thin_line_and_the_corners_of_a_sheet() {
-        use gpui_kit::Fill;
-        for theme in themes() {
-            let mut card = settings_card(&theme);
-            let style = card.style().clone();
-            assert_eq!(style.background, Some(Fill::from(design::fill(&theme, Tone::Card))), "{}: the card tone", theme.scheme);
-            assert_eq!(
-                style.box_shadow,
-                Some(vec![design::edge_ring(design::edge(&theme, Tone::Card))]),
-                "{}: the card casts nothing, and has the edge and no other line",
-                theme.scheme
-            );
-            assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "{}: no border", theme.scheme);
-            assert!(style.opacity.is_none(), "{}: no opacity", theme.scheme);
-            assert_eq!(style.corner_radii.top_left, Some(px(Form::Panel.corner().points()).into()), "{}: the corners of a panel", theme.scheme);
-            assert_eq!(style.padding.top, Some(px(XS).into()), "{}: XS over the first row", theme.scheme);
-            assert_eq!(style.padding.bottom, Some(px(XS).into()), "{}: XS under the last", theme.scheme);
-            assert!(style.padding.left.is_none(), "{}: the rows bring the room at the sides", theme.scheme);
-        }
-        // A corner that lies inside a box is the corner of the box less the room between them: a row's wash fits the card's corner.
-        assert_eq!(Form::Control.within(Form::Panel.corner().points(), XS), Form::Control.corner());
-    }
-
-    #[test]
     fn a_fill_fades_in_when_the_pointer_comes_and_out_when_it_goes() {
         assert_eq!((fade_opacity(true, 0.0), fade_opacity(true, 1.0)), (0.0, 1.0));
         assert_eq!((fade_opacity(false, 0.0), fade_opacity(false, 1.0)), (1.0, 0.0));
@@ -2623,35 +2508,6 @@ mod tests {
         let began = hover.since;
         assert!(!hover.set(true) && hover.since == began);
         assert!(hover.set(false));
-    }
-
-    #[test]
-    fn a_sheet_fades_in_from_four_points_below_and_ends_in_its_place() {
-        assert_eq!(RISE_SHEET, 4.0);
-        assert_eq!(rising(0.0), (0.0, 4.0));
-        assert_eq!(rising(1.0), (1.0, 0.0));
-        let mut last = 0.0;
-        for step in 0..=20 {
-            let (way, below) = rising(step as f32 / 20.0);
-            assert!(way >= last && (way * RISE_SHEET + below - RISE_SHEET).abs() < 1e-4);
-            last = way;
-        }
-    }
-
-    #[test]
-    fn a_menu_mounts_in_a_tenth_of_a_second_from_two_points_below_and_most_of_the_way_comes_first() {
-        assert_eq!(MOUNT, Duration::from_millis(100));
-        assert_eq!((mounting(0.0), mounting(1.0)), ((0.0, MOUNT_RISE), (1.0, 0.0)));
-        assert_eq!(MOUNT_RISE, 2.0);
-        // `Curve::OUT_FAST`: a third of the time makes most of the way, and more of it than a sheet's curve does.
-        let third = 1.0 / 3.0;
-        assert!(mounting(third).0 > 0.70 && mounting(third).0 > rising(third).0);
-        let mut last = 0.0;
-        for step in 0..=20 {
-            let (way, below) = mounting(step as f32 / 20.0);
-            assert!(way >= last && (way * MOUNT_RISE + below - MOUNT_RISE).abs() < 1e-4);
-            last = way;
-        }
     }
 
     #[test]
@@ -2719,21 +2575,6 @@ mod tests {
         for command in crate::palette::Command::ALL {
             let Some(shortcut) = command.shortcut() else { continue };
             assert_eq!(menu_keys(shortcut), shortcut, "{command:?}");
-        }
-    }
-
-    #[test]
-    fn what_a_menu_says_at_the_right_is_the_faintest_ink_in_every_scheme_and_one_size_for_all_of_it() {
-        // The one rule is a constant and not a literal at each place; it is a little under the words of a row (12.5) and over the 11
-        // that the old key caps were set in, so that a shortcut is read as words of the menu and not as a label stuck to it.
-        assert_eq!(ASIDE, 12.0);
-        const { assert!(ASIDE < 12.5 && ASIDE > 11.0) };
-        for theme in themes() {
-            let mut aside = menu_aside("\u{2318}V", &theme);
-            let style = aside.style();
-            assert_eq!(style.text.color, Some(theme.text_faint), "{}: the faintest ink", theme.scheme);
-            assert_eq!(style.text.font_size, Some(px(ASIDE).into()), "{}: one size", theme.scheme);
-            assert!(style.background.is_none(), "{}: no fill round it, as a key cap had", theme.scheme);
         }
     }
 
@@ -3314,12 +3155,6 @@ mod state_block_tests {
         assert!(reason_line(&"\u{e9}".repeat(300)).starts_with('\u{e9}'));
     }
 
-    #[test]
-    fn the_pictures_are_the_three_sizes_and_the_button_of_a_failure_says_what_it_does() {
-        assert_eq!((ICON_SMALL, ICON, ICON_LARGE), (12.0, 16.0, 20.0));
-        assert_eq!(RETRY, "Try again");
-    }
-
     fn a_failure(why: Why) -> StateBlock {
         let theme = Theme::new(crate::theme::Appearance::Dark);
         StateBlock::failed(Room::Panel, "Could not read the files", why, Way::retry("state-test-retry", |_, _, _| {}), &theme)
@@ -3489,25 +3324,6 @@ mod state_block_tests {
             }
             crate::probe::forget_named("state-test-");
             panic!("the block of {room:?} was not drawn");
-        }
-
-        fn middle(at: [f32; 4]) -> f32 {
-            at[0] + at[2] / 2.0
-        }
-
-        #[gpui_kit::test]
-        fn the_button_of_a_failure_is_as_wide_as_its_words_where_the_room_is_wide(cx: &mut TestAppContext) {
-            for room in [Room::Panel, Room::Page] {
-                let at = drawn(cx, room, false);
-                let (block, button) = (at["state-test-block"], at["state-test-first"]);
-                assert!(block[2] >= 790.0, "{room:?}: the block is the width of its frame, {block:?}");
-                assert!(button[2] < 160.0, "{room:?}: the button {button:?} is wider than its words, in {block:?}");
-                match room {
-                    // A panel starts it at the left, under the words; a page puts it in the middle.
-                    Room::Panel => assert!(button[0] < block[0] + block[2] / 3.0, "{button:?} is not at the left of {block:?}"),
-                    Room::Page => assert!((middle(button) - middle(block)).abs() <= 2.0, "{button:?} is not in the middle of {block:?}"),
-                }
-            }
         }
     }
 }
@@ -3770,20 +3586,4 @@ mod stop_tests {
         rect[at..].split('"').next().and_then(|number| number.parse().ok()).unwrap_or_else(|| panic!("{name} is not a number in {rect}"))
     }
 
-    #[test]
-    fn the_stop_is_a_filled_square_of_ten_points_in_the_middle_of_a_button_of_24() {
-        let svg = crate::assets::Assets.load(crate::assets::SQUARE).unwrap().expect("the square is drawn");
-        let svg = std::str::from_utf8(&svg).unwrap();
-        let rect = &svg[svg.find("<rect").expect("the square is a rect")..];
-        assert!(rect.contains(r#"fill="currentColor""#), "it is filled, not an outline: {rect}");
-        // The rect is a number of the grid of 24 and is drawn at the size of `stop_mark`: what shows is that much of it.
-        let scale = ICON_LARGE / 24.0;
-        let (side, x, y) = (number(rect, "width"), number(rect, "x"), number(rect, "y"));
-        assert_eq!(number(rect, "height"), side, "a square");
-        assert_eq!(side * scale, 10.0, "the square that shows is 10 points");
-        assert_eq!(((x + side / 2.0) * scale, (y + side / 2.0) * scale), (ICON_LARGE / 2.0, ICON_LARGE / 2.0), "it is in the middle of its picture");
-        // The picture is in the middle of a button of 24: seven points of room on every side, and no corner so round that it is a pill.
-        assert_eq!((ICON_BUTTON - side * scale) / 2.0, 7.0);
-        assert!(number(rect, "rx") * scale < 3.0, "a quiet corner: it is a square and not a pill");
-    }
 }

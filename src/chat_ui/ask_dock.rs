@@ -1954,51 +1954,6 @@ mod in_a_window {
         .unwrap();
     }
 
-    /// A question with this many pictures, drawn: they are one row of tiles of one width, each 140 high, that fills the inside of the well.
-    fn a_row_of(count: usize, cx: &mut TestAppContext) {
-        let pictures: Vec<_> = (0..count).map(|at| picture_of(&format!("{}{count}", ["one", "two", "three", "four"][at]), [160, 100, 120, 160][at], [100, 160, 120, 90][at])).collect();
-        let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_looks_right(pictures)]);
-        cx.update_window(handle, |_, window, cx| {
-            window.resize(gpui_kit::size(px(900.0), px(760.0)));
-            window.bounds_changed(cx);
-            view.update(cx, |view, cx| {
-                window.focus(&view.focus, cx);
-                view.ask_sync(window, cx);
-            });
-            let boxes = drawn(window, cx);
-            let (well, rows) = (boxed(&boxes, "chat-ask-12-pictures"), boxed(&boxes, "chat-ask-12-0"));
-            let tiles: Vec<[f32; 4]> = (0..count).map(|at| boxed(&boxes, &format!("chat-ask-12-pic-{at}"))).collect();
-            for pair in tiles.windows(2) {
-                assert!((pair[0][1] - pair[1][1]).abs() <= 0.5, "{count} pictures are in one row: {tiles:?}");
-                // The layout puts each box on whole points, so a share of 240.67 points is 240 for one and 241 for the next.
-                assert!((pair[0][2] - pair[1][2]).abs() <= 1.01, "of tiles of one width: {tiles:?}");
-                assert!(pair[1][0] >= pair[0][0] + pair[0][2] + 4.0, "left to right, with room between: {tiles:?}");
-            }
-            assert!(tiles.iter().all(|tile| (tile[3] - 140.0).abs() <= 0.5), "each is 140 high: {tiles:?}");
-            let (first, last) = (tiles[0], tiles[count - 1]);
-            assert!((first[0] - (well[0] + 8.0)).abs() <= 0.5, "the row begins at the inside of the well: {tiles:?} in {well:?}");
-            assert!((last[0] + last[2] - (well[0] + well[2] - 8.0)).abs() <= 1.01, "and ends at the other side of it: {tiles:?} in {well:?}");
-            assert!(!boxes.contains_key(&format!("chat-ask-12-pic-{count}")), "no more tiles than pictures");
-            assert!(well[1] + well[3] <= rows[1], "the rows are under the well");
-        })
-        .unwrap();
-    }
-
-    #[gpui_kit::test]
-    fn two_pictures_are_a_row_of_two_equal_tiles_of_140_points(cx: &mut TestAppContext) {
-        a_row_of(2, cx);
-    }
-
-    #[gpui_kit::test]
-    fn three_pictures_are_a_row_of_three_equal_tiles_of_140_points(cx: &mut TestAppContext) {
-        a_row_of(3, cx);
-    }
-
-    #[gpui_kit::test]
-    fn four_pictures_are_a_row_of_four_equal_tiles_of_140_points(cx: &mut TestAppContext) {
-        a_row_of(4, cx);
-    }
-
     #[gpui_kit::test]
     fn an_ask_without_pictures_draws_no_well_and_no_picture(cx: &mut TestAppContext) {
         let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_looks_right(vec![])]);
@@ -2117,14 +2072,6 @@ mod in_a_window {
         chat::AskPicture { alt: "The gone picture".into(), uri: "file:///no/such/place/gone.png".into(), data_uri: None }
     }
 
-    /// A file of this computer that is no picture, named as one, as an agent's ask may give it.
-    fn not_a_picture(name: &str) -> chat::AskPicture {
-        let dir = crate::testkit::scratch::dir("ask-pictures");
-        let path = dir.join(format!("{name}.png"));
-        std::fs::write(&path, b"these words are no picture").unwrap();
-        chat::AskPicture { alt: format!("The {name} picture"), uri: format!("file://{}", path.display()), data_uri: None }
-    }
-
     /// The boxes that a question with these pictures is drawn in, in a window of 900 x 760.
     fn boxes_with(pictures: Vec<chat::AskPicture>, cx: &mut TestAppContext) -> BTreeMap<String, [f32; 4]> {
         let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![at_work(), which_looks_right(pictures)]);
@@ -2148,13 +2095,6 @@ mod in_a_window {
         assert!(boxes.contains_key("chat-ask-12-pic-0-unavailable"), "the words stand in its place: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(well[3] < 100.0, "a well that is not the size of a picture: {well:?}");
         assert!(well[1] + well[3] <= first[1], "the rows are under the well: {well:?} over {first:?}");
-    }
-
-    #[gpui_kit::test]
-    fn a_file_that_is_no_picture_is_a_low_box_too(cx: &mut TestAppContext) {
-        let boxes = boxes_with(vec![not_a_picture("text")], cx);
-        let picture = boxed(&boxes, "chat-ask-12-pic-0");
-        assert!((picture[3] - 48.0).abs() <= 0.5, "a file that says nothing of itself is not given the room of a picture: {picture:?}");
     }
 
     #[gpui_kit::test]

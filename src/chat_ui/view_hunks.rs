@@ -545,7 +545,7 @@ impl ChatView {
     pub(super) fn left_entry(&self, cx: &mut Context<Self>, at: usize, chip: &LeftChip, live: LiveTheme) -> slots::Entry {
         let theme = self.theme;
         let (ink, fill) = left_chip_look(chip.danger, theme);
-        // The one recipe (`hover_rules`): the wash over the chip's own fill where it has one, the wash alone where it is bare at rest.
+        // The one recipe: the wash over the chip's own fill where it has one, the wash alone where it is bare at rest.
         let hover = if chip.danger { design::hover_over(&theme, fill) } else { fill };
         // The plan nearly gone has its own colour; every other chip of the line has the ink of the button it is on, which lights up under the pointer (`field::foot_ink`).
         let words = field::foot_words(SharedString::from(chip.words.clone())).min_w_0().truncate();

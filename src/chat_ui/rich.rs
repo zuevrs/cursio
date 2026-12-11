@@ -395,8 +395,8 @@ fn code_el(words: &str, mono: &SharedString) -> AnyElement {
 
 /// The ink of what follows the verb in the line of a row of work, as Cursor sets it in two levels: the verb is `dim` (`verb_el`) and what it was done to, the words of a
 /// command, the time and the counts that come after it, are the third grey of the words, `text_faint`, which the theme holds to `FAINT_LEAST` on every surface. A look whose
-/// faint ink is not quieter than the verb's over the pane keeps the verb's ink for the thing, so that the line is as it was there and no look is made louder by the change (the lint of
-/// the ladder, `look_rules::ink_ladder_tests`, keeps the faint ink a step under `text_dim` in every look that ships, and `dim` is that or louder, so none of them does).
+/// faint ink is not quieter than the verb's over the pane keeps the verb's ink for the thing, so that the line is as it was there and no look is made louder by the change (the faint
+/// ink is a step under `text_dim` in every look that ships, and `dim` is that or louder, so none of them does).
 pub(super) fn thing_ink(theme: Theme) -> gpui_kit::Hsla {
     let (verb, on) = (dim(theme), pane(theme));
     if contrast(theme.text_faint, on) < contrast(verb, on) { theme.text_faint } else { verb }

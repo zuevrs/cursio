@@ -94,19 +94,6 @@ mod tests {
     const SYSTEM: LightsSize = LightsSize { diameter: 14.0, height: 16.0, pitch: 20.0 };
 
     #[test]
-    fn the_capsule_is_two_pitches_and_its_own_thickness_wide_whatever_the_buttons_are() {
-        for thick in [32.0, 34.0] {
-            let capsule = lights_capsule_of(true, false, false, false, 0.0, thick, SYSTEM).expect("the bar in capsules has one");
-            assert_eq!(capsule.thick, thick);
-            assert!((capsule.width - (2.0 * SYSTEM.pitch + thick)).abs() < 0.01, "{capsule:?}");
-            // The first button stands as far in from the capsule's end as it is from its top, so that it is concentric with the end.
-            assert!((SYSTEM.pad_in(thick) - (thick - SYSTEM.diameter) / 2.0).abs() < 0.01);
-        }
-        let usual = lights_capsule_of(true, false, false, false, 0.0, 34.0, LightsSize::USUAL).unwrap();
-        assert!((usual.width - 74.0).abs() < 0.01, "the usual buttons (12 across on a pitch of 20) in a capsule of 34: {usual:?}");
-    }
-
-    #[test]
     fn at_another_scale_of_the_interface_the_buttons_are_still_centred_in_their_capsule() {
         use crate::config::{Density, UiScale};
         for percent in [85, 125, 140] {

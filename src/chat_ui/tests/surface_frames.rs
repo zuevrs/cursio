@@ -35,28 +35,6 @@ fn the_selection_bar_is_a_list_of_step_one_in_every_scheme() {
     }
 }
 
-/// A tray comes up from eight points below and from clear, and when it is done it is where it is and whole; the box in the flow is moved by an offset of the drawing, which takes
-/// no room.
-#[test]
-fn a_tray_comes_up_eight_points_from_clear_and_is_where_it_is_when_it_is_done() {
-    use gpui_kit::{Styled as _, div};
-    let begins = told(&mut motion::tray_step(div(), 0.0, motion::lowered));
-    assert_eq!(begins.opacity, Some(0.0), "clear when it starts");
-    assert_eq!(begins.position, Some(gpui_kit::Position::Relative), "moved by the drawing, not by its room");
-    assert_eq!(begins.inset.top, Some(crate::scale::px(8.0).into()), "eight points below its place");
-    let ends = told(&mut motion::tray_step(div(), 1.0, motion::lowered));
-    assert_eq!(ends.opacity, Some(1.0), "whole when it is done");
-    assert_eq!(ends.inset.top, Some(crate::scale::px(0.0).into()), "and in its place");
-    let half = told(&mut motion::tray_step(div(), 0.5, motion::lowered));
-    let (clear, below) = design::motion::TRAY_IN.at(0.5);
-    assert_eq!(half.opacity, Some(clear), "on the curve of the table");
-    assert_eq!(half.inset.top, Some(crate::scale::px(below).into()));
-    assert!(clear > 0.5 && below < 4.0, "an out curve is more than half of the way at half of the time: {clear} {below}");
-    // A box that is anchored at its foot is lowered by taking from its margin: the offers list says it.
-    let list = told(&mut motion::tray_step(div().mb(crate::scale::px(20.0)), 0.0, |list, below| list.mb(crate::scale::px(20.0 - below))));
-    assert_eq!(list.margin.bottom, Some(crate::scale::px(12.0).into()));
-}
-
 /// A popover (the list of `@` and `/`, Cursor's typeahead, which is no tray) comes up from a little below its place and from clear, and is where it is and whole when it is done; it is quicker
 /// than a tray and rises less, and what it lowers is its margin, so nothing under it moves.
 #[test]

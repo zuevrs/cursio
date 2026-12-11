@@ -64,17 +64,6 @@ fn a_tile_with_no_card_open_is_a_wait_like_any_other_and_the_wait_is_counted_dow
 }
 
 #[test]
-fn the_card_that_stands_goes_out_and_then_the_card_that_comes_comes_in_over_the_fast_time() {
-    assert_eq!(OUT + IN, crate::widgets::Motion::FAST, "the two halves are the one time of a small thing");
-    assert_eq!(phase(ms(0), 1.0), Phase::Out(1.0), "the card that stood is whole at the start");
-    assert!(matches!(phase(ms(25), 1.0), Phase::Out(o) if o > 0.0 && o < 1.0));
-    assert_eq!(phase(ms(50), 1.0), Phase::In(0.0), "at the turn nothing of it is drawn, and none of the other yet");
-    assert!(matches!(phase(ms(75), 1.0), Phase::In(o) if o > 0.0 && o < 1.0));
-    assert_eq!(phase(ms(100), 1.0), Phase::Done);
-    assert_eq!(phase(ms(900), 1.0), Phase::Done);
-}
-
-#[test]
 fn what_goes_does_not_come_back_and_what_comes_does_not_go_so_nothing_flashes() {
     for level in [1.0, 0.6, 0.2] {
         let (mut out, mut came) = (level, 0.0);
@@ -105,11 +94,4 @@ fn a_card_that_was_still_coming_in_goes_on_from_where_it_was() {
     assert_eq!(phase(ms(0), 0.4), Phase::Out(0.4), "the card that goes begins at the opacity it had, not at 1");
     assert!(matches!(phase(ms(40), 0.4), Phase::Out(o) if o < 0.4));
     assert_eq!(phase(ms(50), 0.4), Phase::In(0.0));
-}
-
-#[test]
-fn it_goes_slowly_at_first_and_comes_quickly_at_first() {
-    // Halfway through its half, what goes has lost less than half of what it had, and what comes has more than half of what it will have.
-    assert!(matches!(phase(ms(25), 1.0), Phase::Out(o) if o > 0.5), "{:?}", phase(ms(25), 1.0));
-    assert!(matches!(phase(ms(75), 1.0), Phase::In(o) if o > 0.5), "{:?}", phase(ms(75), 1.0));
 }

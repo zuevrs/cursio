@@ -1747,7 +1747,7 @@ mod contrast_tests;
 #[cfg(test)]
 mod cursor_letter_tests;
 
-// The dark look a new person gets (`Theme::dark`): Cursor Dark's neutral grey, the list as dark as the window and darker than the pane (his A1129a).
+// The dark look a new person gets (`Theme::dark`) keeps its id and its name, so that a saved choice still finds it.
 #[cfg(test)]
 mod default_dark_tests;
 
@@ -1773,7 +1773,7 @@ mod text_contrast_tests;
 #[cfg(test)]
 mod raised_contrast_tests;
 
-// The three greys of the words, in numbers, over the pane as the screen has it (b2898). Its aim (`DIM_AIM`, `FAINT_AIM`) is read by the pin of every look (`look_rules`) and by the window test of the Files chip.
+// Where a grey of the words stands over the pane as the screen has it, as a number (`level`), and the aim of the quiet words (`DIM_AIM`) that the window test of the Files chip reads.
 #[cfg(test)]
 pub(crate) mod ink_ladder_tests;
 

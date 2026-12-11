@@ -31,6 +31,7 @@ const BEFORE: usize = 2;
 /// the page that holds the list reads the height that the tray measured.
 #[cfg(test)]
 pub(in crate::chat_ui) const BODY_MOST: f32 = BODY_TOP + BODY_FOOT + (2 * SHOWN + 2) as f32 * LINE + (SHOWN + 1) as f32 * GAP;
+
 /// How wide the Thread must be for the head to say in words how many tasks are blocked, besides the colour of its ring: in a narrower one the words would take the room of the task's
 /// own name, which is what the head is for, and the blocked task still has its row, in the warning's colour, when the tray is open.
 pub(in crate::chat_ui) const WORDS_FROM: f32 = 320.0;
@@ -431,4 +432,5 @@ mod tests {
         let blocked = |at: usize| Todo { blocker: Some("a reason".into()), ..todo(&format!("t{at}"), TodoStatus::Blocked) };
         rows(&[phase("", (0..20).map(blocked).collect())])
     }
+
 }

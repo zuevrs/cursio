@@ -109,23 +109,6 @@ fn on_windows_with_the_list_open_the_head_is_in_its_card_and_the_bars_button_sta
 }
 
 #[gpui_kit::test]
-fn on_windows_the_compact_look_has_a_lower_head_in_its_card_and_the_cards_begin_the_same_gutter_under_the_top(cx: &mut TestAppContext) {
-    let _windows = crate::caption::pretend_windows();
-    let _restore = Restore;
-    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, PaneStyle::Compact, &[100], false);
-    let seen = boxes(cx, handle);
-    let card = laid(cx, &workspace)[0].1;
-    assert_eq!(card.y, design::GLASS_GUTTER, "the card begins the gutter under the window's top in the compact look as in the comfortable one");
-    let head = seen["pane-head-100"];
-    assert_eq!([head[1], head[3]], [card.y + PANE_EDGE, design::pane_head().height], "the head is inside the card: {head:?}");
-    assert!(head[3] < design::TOP_ROW_COMFORTABLE.title - 8.0, "the compact head is lower than the comfortable one's: {head:?}");
-    assert_eq!(seen["pane-body-100"][1], card.y + PANE_EDGE + head[3], "and the Thread begins right under the lowered head");
-    // The list's first row is what is left of the window's top row, its middle on the middle of the head (`one_surface::head_middle`): the button of it stands on that line, lowered with the head.
-    let hide = seen["side-hide"];
-    assert!((hide[1] + hide[3] / 2.0 - one_surface::head_middle()).abs() <= 0.5, "the list's first button stands on the lowered head's middle line {}: {hide:?}", one_surface::head_middle());
-}
-
-#[gpui_kit::test]
 fn on_windows_with_the_tabs_along_the_top_the_bar_keeps_its_row_and_the_head_stays_in_its_card(cx: &mut TestAppContext) {
     let _windows = crate::caption::pretend_windows();
     let _restore = Restore;

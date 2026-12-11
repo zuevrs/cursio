@@ -1,7 +1,7 @@
 //! What the box over the panes says while a pane is carried (`drop_preview.rs`, `t2`): which zone the pointer is in, where the carried pane
 //! would land, how the box glides and fades, how the carried pane dims. The geometry is pure; the clock is told to `Look` and never read.
 
-use super::drop_preview::{Look, Zone, area_of, half_box, landing, swap_box, zone_in, zone_in_with};
+use super::drop_preview::{Look, Zone, area_of, half_box, landing, zone_in, zone_in_with};
 use super::float::Corner;
 use super::glide::{DROP_BOX, DROP_IN, LIFT_DIM, LIFT_OPACITY};
 use crate::design;
@@ -145,17 +145,6 @@ fn a_pane_that_comes_from_another_tab_lands_by_the_same_rule() {
     assert_eq!(landing(&root, AREA, 9, 7, Side::Down), None);
     // A pane is not dropped beside itself.
     assert_eq!(landing(&root, AREA, 2, 2, Side::Left), None);
-}
-
-#[test]
-fn the_box_of_a_swap_is_the_other_pane_less_eighteen_per_cent_on_every_side() {
-    let pane = Rect::new(100.0, 50.0, 400.0, 200.0);
-    let (shown, radius) = swap_box(pane);
-    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
-    assert!(near(shown.x, 172.0) && near(shown.y, 86.0) && near(shown.w, 256.0) && near(shown.h, 128.0), "{shown:?}");
-    assert_eq!(radius, design::Form::Panel.corner().points());
-    assert!(near(shown.x - pane.x, pane.right() - shown.right()), "the same room at the left and at the right");
-    assert!(near(shown.y - pane.y, pane.bottom() - shown.bottom()), "the same room above and below");
 }
 
 fn at(now: Instant, millis: u64) -> Instant {

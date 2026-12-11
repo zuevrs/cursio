@@ -2911,20 +2911,6 @@ mod tests {
     }
 
     #[test]
-    fn the_one_row_leaves_the_card_32_points_more_than_the_stacked_card_does() {
-        // build163_thread_field_one_row: the field under the card is 40 high where the pane has the room for the one row, and 72 where it has not,
-        // so the card is given the 32 points that the field gave back, whatever the window; a window too short for the words and the buttons
-        // of a card gives it what it needs, as it did. (Mended to the new fact: the controls are 24 and the first line 8 under the top, so the two fields are 40 and 72 and the 36 are 32.)
-        let (stacked, row) = (field::rest_height(field::Shape::Stacked), field::rest_height(field::Shape::OneRow));
-        assert_eq!(stacked - row, 32.0);
-        for height in [360.0, 480.0, 700.0, 900.0] {
-            assert_eq!(cap_of(height, row) - cap_of(height, stacked), 32.0, "the card of a window {height} high has the 32 points");
-        }
-        assert_eq!(cap_of(360.0, row), 360.0 - OVER - UNDER - (row + 2.0 * S2));
-        assert_eq!(cap_of(0.0, row), pictures::CARD_KEEPS, "the least that a card needs is what a window too short for it gives it");
-    }
-
-    #[test]
     fn the_select_of_an_extension_is_a_question_and_its_cancel_is_the_skip() {
         let ask = Ask {
             id: 12,

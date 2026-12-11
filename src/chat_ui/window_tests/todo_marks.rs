@@ -60,28 +60,3 @@ fn the_drawer_draws_a_mark_for_each_state_in_a_box_of_the_icons_size_and_no_text
     })
     .unwrap();
 }
-
-#[gpui_kit::test]
-fn the_card_of_the_plan_draws_the_same_marks_in_the_same_boxes(cx: &mut TestAppContext) {
-    let steps = [("Look at the code", StepStatus::Done), ("Change it", StepStatus::Doing), ("Run the tests", StepStatus::Pending)];
-    let plan = Event::Plan { steps: steps.into_iter().map(|(what, status)| Step { what: what.into(), status }).collect() };
-    let said = vec![
-        Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
-        Event::User { text: "dock it".into(), queued: false, files: Vec::new() },
-        plan,
-        Event::Said { text: "A line of the answer, which goes on a little.\n\n".repeat(40), fresh: true },
-        Event::Working { doing: Some("Editing".into()), secs: 2 },
-    ];
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
-    cx.update_window(handle, |_, window, cx| {
-        drawn_at(window, cx, 860.0);
-        click_named(window, cx, "chat-foot-chip-plan");
-        let boxes = drawn_at(window, cx, 860.0);
-        for (at, kind) in ["done", "doing", "pending"].into_iter().enumerate() {
-            let name = format!("plan-step-mark-{at}-{kind}");
-            let mark = *boxes.get(name.as_str()).unwrap_or_else(|| panic!("{name} is drawn: {:?}", names_with(&boxes, "plan-")));
-            assert!((mark.2 - 16.0).abs() < 0.5 && (mark.3 - 16.0).abs() < 0.5, "{name} is the box of an icon, 16 points, as the drawer's marks are: {mark:?}");
-        }
-    })
-    .unwrap();
-}

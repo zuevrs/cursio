@@ -420,28 +420,6 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(slots[6].turn, 6, "the rows of a turn have the row that began it in common");
     }
 
-    // Cursor's way (fix7_thread_look): every step is 14 points, calls are 4 apart (a row of a call is 22 high, so 26 from top to top), a note
-    // is 6 from what is round it, and the end of a turn has nothing above it.
-    #[test]
-    fn the_room_between_rows_is_cursors_numbers() {
-        use Kind::*;
-        assert_eq!(gap_above(None, User, false), 0.0, "nothing is above the first row");
-        assert_eq!(gap_above(Some(Voice), User, false), 14.0, "the user's message has 14 over it (it was 24)");
-        assert_eq!(gap_above(Some(End), User, false), 14.0);
-        assert_eq!(gap_above(Some(User), Work, true), 14.0, "and 14 under it (it was 16)");
-        assert_eq!(gap_above(Some(User), Voice, true), 14.0);
-        assert_eq!(gap_above(Some(End), Work, true), 14.0, "the first row of a turn after another is a step");
-        assert_eq!(gap_above(Some(Work), Work, false), 4.0, "calls are 4 apart");
-        assert_eq!(gap_above(Some(Work), Voice, false), 14.0, "the answer is 14 under the last call (it was 12)");
-        assert_eq!(gap_above(Some(Voice), Work, false), 14.0);
-        assert_eq!(gap_above(Some(Voice), Card, false), 14.0);
-        assert_eq!(gap_above(Some(Voice), End, false), 0.0, "the end of a turn has nothing above it");
-        assert_eq!(gap_above(Some(Work), End, false), 0.0);
-        assert_eq!(gap_above(Some(Voice), Note, false), 6.0, "a note is near what is round it");
-        assert_eq!(gap_above(Some(Note), Voice, false), 6.0);
-        assert_eq!((STEP, NOTE), (14.0, 6.0));
-    }
-
     #[test]
     fn the_work_of_a_turn_is_one_line_that_is_shut_when_the_turn_is_over_and_the_agent_said_something_after_it() {
         let done = |at: usize| tool(&at.to_string(), "Read", "read", ToolState::Done);

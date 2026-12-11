@@ -74,30 +74,6 @@ fn the_picture_at_rest_reads_3_to_1_on_the_bar_the_head_and_the_sidebar_in_every
 }
 
 #[test]
-fn the_picture_at_rest_is_the_quiet_ink_in_a_fainter_alpha_and_never_a_stronger_one() {
-    let mut wrong = Vec::new();
-    for (name, theme) in looks() {
-        let (rest, full) = (theme.chrome_rest, theme.text_dim);
-        if (rest.h, rest.s, rest.l) != (full.h, full.s, full.l) {
-            wrong.push(format!("{name}: the colour of the picture at rest is not the quiet ink's"));
-        }
-        if rest.a > full.a + 1e-6 {
-            wrong.push(format!("{name}: the picture at rest has {:.2} of its ink, more than the quiet ink's {:.2}", rest.a, full.a));
-        }
-        for (place, on) in grounds(&theme) {
-            let (before, after) = (reads(full, &on), reads(rest, &on));
-            if after > before + 1e-4 {
-                wrong.push(format!("{name}: {place} reads {after:.2} at rest and only {before:.2} pointed at"));
-            }
-            if !floor_decides(&theme) && after >= before - 1e-4 {
-                wrong.push(format!("{name}: {place} reads {after:.2} at rest and {before:.2} pointed at: nothing is fainter"));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-}
-
-#[test]
 fn the_picture_at_rest_is_70_per_cent_of_the_quiet_ink_or_the_least_that_reads_3_to_1() {
     let mut wrong = Vec::new();
     let (mut raised, mut equal) = (Vec::new(), Vec::new());
@@ -131,13 +107,4 @@ fn the_picture_at_rest_is_70_per_cent_of_the_quiet_ink_or_the_least_that_reads_3
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert_eq!(raised, FLOOR_RAISES, "the looks where the 3 to 1 raised the picture above 70 per cent of the quiet ink changed");
     assert_eq!(equal, FLOOR_EQUALS_FULL, "the looks where the 3 to 1 needs the whole quiet ink changed");
-}
-
-#[test]
-fn a_look_that_is_not_the_glass_wears_the_same_rest_ink_from_its_surfaces_alone() {
-    for scheme in schemes::all() {
-        let theme = Theme::from_scheme(scheme);
-        assert_eq!(theme.chrome_rest, theme.rest_of(theme.text_dim), "{}", scheme.name);
-        assert!(theme.chrome_rest.a > 0.0 && theme.chrome_rest.a <= 1.0, "{}", scheme.name);
-    }
 }

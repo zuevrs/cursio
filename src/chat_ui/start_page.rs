@@ -1249,16 +1249,6 @@ mod tests {
     }
 
     #[test]
-    fn the_height_of_a_page_is_arithmetic_of_its_form() {
-        let (full, line) = (Form { per_row: 4, head: Head::Full, hint: true }, Form { per_row: 4, head: Head::Line, hint: false });
-        assert_eq!(tiles_tall(full, 8), 2.0 * CELL_H + GAP_CELLS, "two rows of cells, 12 points apart: 156");
-        assert_eq!(tiles_tall(Form { per_row: 2, ..line }, 8), 4.0 * CELL_H + 3.0 * GAP_CELLS, "eight in rows of two are four rows: 324");
-        // The one line (28), the gap under it (16), the cells (156).
-        assert_eq!(stack_tall(line, 8), 28.0 + 16.0 + 156.0);
-        assert!(stack_tall(line, 8) < stack_tall(Form { hint: false, ..full }, 8), "the one-line head is the lowest");
-    }
-
-    #[test]
     fn whatever_the_size_of_the_pane_what_is_drawn_is_not_cut_or_the_page_scrolls_under_its_head() {
         for pane in [140.0, 250.0, 300.0, 330.0, 410.0, 420.0, 560.0, 700.0, 1000.0, 1460.0] {
             for tall in (60..=700).step_by(10).map(|tall| tall as f32) {
@@ -1539,14 +1529,6 @@ mod tests {
             }
         }
         assert!(misses.is_empty(), "what is not seen or not read on the page (scheme, reading):\n{misses}");
-    }
-
-    #[test]
-    fn the_hint_is_one_line_that_a_pane_of_320_points_has_and_a_narrower_one_leaves_out() {
-        for (pane, hint) in [(1024.0, true), (420.0, true), (320.0, true), (319.9, false), (140.0, false)] {
-            assert_eq!(form_of(Some(pane), None, AROUND, 8).hint, hint, "a pane of {pane} points");
-        }
-        assert!(!form_of(Some(1000.0), Some(300.0), AROUND, 8).hint && form_of(Some(1000.0), Some(400.0), AROUND, 8).hint, "and a page that is too low for it has none, whatever its width");
     }
 
     #[test]

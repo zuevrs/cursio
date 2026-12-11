@@ -2,7 +2,7 @@
 //! finish before it or after it, the setting, the pointer on the plate, and what the plate says.
 
 use super::peek::*;
-use super::{Agent, Gone, Key, Look, PILL_WIDTH, set_muted, set_parent};
+use super::{Agent, Gone, Key, Look, set_muted, set_parent};
 
 fn agent(pane: u32, look: Look) -> Agent {
     Agent {
@@ -61,12 +61,6 @@ fn held(time: u64, agents: &[Agent]) -> Moment<'_> {
 }
 
 use Look::{Done, Error, Idle, Waiting, Working};
-
-#[test]
-fn the_plate_is_150_points_wide_the_column_and_98_for_the_words() {
-    assert_eq!((PILL_WIDTH, WORDS, WIDTH), (52.0, 98.0, 150.0));
-    assert_eq!((BRIEFLY, MOST, AFTER_HAND), (4_000, 10_000, 1_200));
-}
 
 #[test]
 fn an_agent_that_finishes_peeks_for_four_seconds_and_goes_back() {

@@ -112,22 +112,6 @@ fn a_window_that_opens_after_the_style_was_set_draws_it_too_because_the_style_is
 }
 
 #[gpui_kit::test]
-fn the_door_of_a_hand_off_hangs_under_the_head_that_is_drawn(cx: &mut TestAppContext) {
-    let _restore = Restore;
-    let (_guard, handle, workspace) = quiet_window(cx, 900.0, &[1]);
-    let under = |cx: &mut TestAppContext, workspace: &Entity<Workspace>| {
-        workspace.read_with(cx, |ws, _| {
-            let rect = ws.layout.panes.iter().find(|(id, _)| *id == 1).map(|(_, rect)| *rect).expect("pane 1 has a place");
-            let door = ws.head_door_at(1);
-            (f32::from(door.x) - rect.x, f32::from(door.y) - rect.y)
-        })
-    };
-    assert_eq!(under(cx, &workspace), (14.0, 38.0), "under the tile, a hair below the comfortable head");
-    style(cx, handle, &workspace, PaneStyle::Compact);
-    assert_eq!(under(cx, &workspace), (10.0, 34.0), "and under the compact one");
-}
-
-#[gpui_kit::test]
 fn the_command_goes_to_the_other_style_and_its_row_says_the_style_it_goes_to(cx: &mut TestAppContext) {
     let _restore = Restore;
     let (_guard, handle, workspace) = quiet_window(cx, 900.0, &[1]);

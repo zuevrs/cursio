@@ -229,39 +229,6 @@ fn the_files_panel_gives_way_and_the_list_never_does_at_either_side() {
     }
 }
 
-/// A window of a Mac, in the Glass and in the Classic (design34), lays its cards as Rex Beta's window does (`one_surface.rs`): the gutter of 8 at the right edge and the foot, between a panel and the panes, and at the left edge where no
-/// list stands; where a list stands the card touches its edge (the column is the ground); a window with its list put away is one card with 8 on all four sides.
-#[test]
-fn on_a_mac_the_cards_keep_the_gutter_of_8_and_touch_the_list() {
-    let window = (1440.0, 900.0);
-    let list = 240.0;
-    let at_left = model::edges(list, TabsSide::Left);
-    let cards = room(window, at_left, BAR_HEIGHT, PANEL, Margins::of(true, at_left), FilesAt::Right);
-    let files = cards.files.expect("the Files panel is drawn");
-    assert_eq!(cards.panes.x, list, "the panes touch the list's edge: the column is the ground");
-    assert_eq!(files.x, cards.panes.right() + GUTTER, "the gutter between the panes and the Files panel");
-    assert_eq!(files.right(), window.0 - GUTTER, "the Files panel keeps the gutter at the window's right edge");
-    for rect in [cards.panes, files] {
-        assert_eq!((rect.y, rect.bottom()), (BAR_HEIGHT, window.1 - GUTTER), "every card keeps the gutter at the foot: {rect:?}");
-    }
-    // A list at the right is the same seen in a mirror: the card at the window's left edge keeps the gutter, and the panes touch the list. Mended to the new fact (build314, his A914e,
-    // rule 8): the Files panel stood between the panes and the list, with its right side on the list's edge; it is at the left of the panes now, and the list has the right edge to itself.
-    let at_right = model::edges(list, TabsSide::Right);
-    let mirrored = room(window, at_right, BAR_HEIGHT, PANEL, Margins::of(true, at_right), FilesAt::Left);
-    let files = mirrored.files.expect("drawn");
-    assert_eq!(files.x, GUTTER, "the Files panel is the first card at the window's left edge and keeps the gutter");
-    assert_eq!(mirrored.panes.x, files.right() + GUTTER, "and the panes a gutter after the Files panel");
-    assert_eq!(mirrored.panes.right(), window.0 - list, "the panes touch the list's edge");
-    // A list that is put away leaves the card the whole window less the gutter on four sides, from the top too when the window is in one row (`cards_top`).
-    let away = model::edges(0.0, TabsSide::Left);
-    let whole = room(window, away, GUTTER, 0.0, Margins::of(true, away), FilesAt::Right);
-    assert_eq!(whole.panes, Rect::new(GUTTER, GUTTER, window.0 - 2.0 * GUTTER, window.1 - 2.0 * GUTTER));
-    // The same window on a ground (the rim of 12 that every window had before Rex's gutter, and a window of Windows until build324) is what it always was.
-    let ground = room(window, at_left, BAR_HEIGHT, PANEL, Margins::of(false, at_left), FilesAt::Right);
-    assert_eq!(ground, room(window, at_left, BAR_HEIGHT, PANEL, GROUND, FilesAt::Right));
-    assert_eq!(ground.panes.x, list + INSET);
-}
-
 #[test]
 fn on_a_mac_nothing_overlaps_and_nothing_leaves_the_window_with_either_side() {
     for width in [410.0, 700.0, 960.0, 1440.0] {

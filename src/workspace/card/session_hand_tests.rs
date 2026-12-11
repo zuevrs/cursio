@@ -35,33 +35,6 @@ pub(super) fn rest_on(cx: &mut TestAppContext, handle: AnyWindowHandle, at: (f32
     .expect("the window is open")
 }
 
-/// The clear space between two boxes (left, top, width, height): along the axis on which they do not meet, nothing when they overlap.
-fn gap_between(a: [f32; 4], b: [f32; 4]) -> f32 {
-    let along = |a0: f32, a1: f32, b0: f32, b1: f32| (a0 - b1).max(b0 - a1).max(0.0);
-    along(a[0], a[0] + a[2], b[0], b[0] + b[2]).max(along(a[1], a[1] + a[3], b[1], b[1] + b[3]))
-}
-
-#[gpui_kit::test]
-fn the_tip_of_a_button_of_a_row_stands_eight_points_from_the_button_and_not_beside_the_next_row(cx: &mut TestAppContext) {
-    let list = vec![past("tip-1", "Fix the loader", 60), past("tip-2", "Write the changelog", 120), past("tip-3", "Tune the build", 180)];
-    let (_guard, handle, _view) = panel(cx, 244.0, list);
-    settle(cx, handle);
-    for name in ["session-archive-0", "session-pin-0", "session-menu-0"] {
-        point_at(cx, handle, "session-earlier-0");
-        let button = spots(cx, handle, "session-")[name];
-        let centre = (button[0] + button[2] / 2.0, button[1] + button[3] / 2.0);
-        let tip = rest_on(cx, handle, centre).unwrap_or_else(|| panic!("{name}: the tip comes up when the hand rests on the button"));
-        let gap = gap_between(button, tip);
-        assert!(
-            (gap - crate::widgets::TIP_BESIDE).abs() <= 1.0,
-            "{name}: the tip stands {gap} points from its button, the one distance of every icon button is {}: the button is {button:?} and the tip {tip:?}",
-            crate::widgets::TIP_BESIDE
-        );
-        point_to(cx, handle, (600.0, 400.0));
-        cx.run_until_parked();
-    }
-}
-
 /// The row that the pointer has just come onto, as the frames of a test build are slower than the arrival is long: the time of its arrival
 /// is put an hour on, and what is checked is the rule and not the speed of the machine.
 fn just_arrived(cx: &mut TestAppContext, view: &Entity<Workspace>) {

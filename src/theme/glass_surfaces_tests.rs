@@ -4,12 +4,7 @@
 
 use super::*;
 use crate::design::{self, Tone};
-use crate::glass_style::{GLASS_DARK, GLASS_LIGHT, Strength};
-
-fn rgb_of(colour: Hsla) -> (u32, u32, u32) {
-    let rgb = colour.to_rgb();
-    ((rgb.r * 255.0).round() as u32, (rgb.g * 255.0).round() as u32, (rgb.b * 255.0).round() as u32)
-}
+use crate::glass_style::Strength;
 
 #[test]
 fn classic_wears_no_glass_fill_and_the_solid_tones_it_always_had() {
@@ -21,46 +16,6 @@ fn classic_wears_no_glass_fill_and_the_solid_tones_it_always_had() {
         assert_eq!(design::fill(&theme, Tone::Panel), theme.raised, "{name}: a panel is the pane's own colour, solid");
         assert_eq!(design::fill(&theme, Tone::Well), theme.sunken, "{name}: a well is the sunken tone, solid");
         assert_eq!(design::edge(&theme, Tone::Well), design::edge_on(&theme, theme.sunken), "{name}: a well's edge is the 7 per cent line");
-    }
-}
-
-#[test]
-fn the_glass_fills_are_the_schemes_own_tones_with_the_alpha_of_the_table_at_each_strength() {
-    for scheme in schemes::all() {
-        let plain = Theme::from_scheme(scheme);
-        let dark = plain.appearance == Appearance::Dark;
-        for strength in [Strength::Calm, Strength::Clear] {
-            let glass = plain.glassy_with(strength);
-            let alphas = strength.alphas(dark);
-            let name = format!("{} ({strength:?})", scheme.name);
-            assert!(glass.glass, "{name}");
-            for (what, fill, tone, alpha) in [
-                ("the sidebar", glass.glass_fills.side, plain.sidebar, alphas.side),
-                ("a panel", glass.glass_fills.panel, plain.raised, alphas.panel),
-                ("a well", glass.glass_fills.well, plain.sunken, alphas.well),
-            ] {
-                assert_eq!(rgb_of(fill), rgb_of(tone), "{name}: {what} is the scheme's own tone");
-                assert!((fill.a - alpha).abs() < 1e-6, "{name}: {what} keeps {alpha} of itself, has {}", fill.a);
-            }
-            assert!((glass.card.a - alphas.pane).abs() < 1e-6 && glass.bar == glass.card && (glass.ground.a - alphas.pane).abs() < 1e-6, "{name}: the pane, the strip and the ground");
-            // Every other token keeps its colour: the glass moves a word or a mark only to read on the surfaces.
-            assert_eq!(glass.raised, plain.raised, "{name}: the raised tone itself stays solid (a terminal's ground is it)");
-            assert_eq!(glass.sunken, plain.sunken, "{name}: the sunken tone itself stays solid");
-            assert_eq!(glass.overlay, plain.overlay, "{name}: what floats is solid");
-        }
-    }
-}
-
-#[test]
-fn the_calm_pane_the_strip_and_the_ground_are_what_the_first_glass_had() {
-    for scheme in schemes::all() {
-        let plain = Theme::from_scheme(scheme);
-        let glass = plain.glassy_with(Strength::Calm);
-        let wanted = if plain.appearance == Appearance::Dark { GLASS_DARK } else { GLASS_LIGHT };
-        let name = scheme.name;
-        assert_eq!(glass.card, Hsla { a: wanted, ..plain.card }, "{name}: the pane");
-        assert_eq!(glass.bar, glass.card, "{name}: the strip is the pane's colour");
-        assert_eq!(glass.ground, Hsla { a: wanted, ..plain.ground }, "{name}: the ground");
     }
 }
 

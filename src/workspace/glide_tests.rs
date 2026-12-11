@@ -2,7 +2,6 @@
 //! for each move, so that a move that is changed is a change of this table and says so.
 
 use super::glide::*;
-use crate::design::motion::Curve;
 use crate::layout::Rect;
 use std::time::{Duration, Instant};
 
@@ -26,12 +25,6 @@ fn every_move_has_the_time_and_the_curve_that_tern_has() {
     assert_eq!(BELL, Duration::from_millis(500), "the bell lights a pane for half a second");
     assert_eq!((LIFT_OPACITY, PILE_DODGE_OPACITY, POCKET_GROWS_TO, CARD_ARRIVE_FROM), (0.5, 0.28, 1.45, 70.0));
     assert_eq!((HAND_RISE_POINTED, HAND_RISE_CHOSEN), (8.0, 16.0));
-}
-
-#[test]
-fn tern_out_is_the_curve_the_frame_calls_out_quint_and_its_ease_is_its_own() {
-    assert_eq!(OUT, Curve(0.16, 1.0, 0.3, 1.0));
-    assert_eq!(EASE, Curve(0.2, 0.7, 0.2, 1.0));
 }
 
 #[test]

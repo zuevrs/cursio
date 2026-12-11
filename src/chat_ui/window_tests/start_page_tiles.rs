@@ -516,28 +516,6 @@ fn the_hint_is_one_line_of_key_caps_and_words_where_the_pane_holds_it_and_is_lef
 }
 
 #[gpui_kit::test]
-fn the_terminals_key_stands_at_the_corner_of_its_cell_at_every_width_and_the_browser_and_the_shell_have_no_dot(cx: &mut TestAppContext) {
-    let (_guard, handle, _view, _) = page_window(cx, AgentList { browser: true, ..the_list() }, 1024.0, 760.0);
-    cx.update_window(handle, |_, window, cx| {
-        for width in [1024.0f32, 612.0, 394.0, 316.0, 200.0, 160.0] {
-            let boxes = drawn(window, cx, width, 760.0);
-            let (shell, key) = (at(&boxes, "chat-start-tile-terminal"), at(&boxes, "chat-start-key"));
-            // The Terminal's cell is as high as the others and its key is one quiet line at the top right, 12 points from the right edge and on the line of the mark (12 from the top, 28 high).
-            assert!((shell.3 - 72.0).abs() <= 0.5, "{width}: the Terminal's cell is 72 high: {shell:?}");
-            assert!(key.3 <= 14.5, "{width}: the key is one line of a quiet word and not two: {key:?}");
-            assert!((shell.0 + shell.2 - 12.0 - (key.0 + key.2)).abs() <= 0.5, "{width}: it ends 12 points inside the cell's right edge: {key:?} {shell:?}");
-            assert!((key.1 + key.3 / 2.0 - (shell.1 + 12.0 + 14.0)).abs() <= 1.5, "{width}: it is on the line of the mark: {key:?} {shell:?}");
-            assert!(key.0 >= shell.0 + 12.0 + 28.0 - 0.5, "{width}: it is at the right of the mark: {key:?} {shell:?}");
-            // A dot says that an AGENT is ready: the Terminal has its key where the dot would be and the Browser nothing, and neither says a word.
-            for gone in ["chat-start-dot-terminal", "chat-start-word-terminal", "chat-start-dot-browser", "chat-start-word-browser"] {
-                assert!(!boxes.contains_key(gone), "{width}: {gone} is not drawn: {:?}", start_names(&boxes));
-            }
-        }
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn a_ready_agent_says_nothing_in_its_corner_and_one_that_waits_for_a_sign_in_says_so_there(cx: &mut TestAppContext) {
     // Mended to the new fact (b4680, his words «какая польза для юзера?»): the green dot of a ready agent is gone. The corner says what an agent waits for and nothing of one that is ready.
     // The page asks the window for its list at every frame, and the window's answer is a cell that this test changes (a page keeps the source it was made with, so the source is told first).

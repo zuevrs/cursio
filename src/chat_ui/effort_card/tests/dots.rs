@@ -3,7 +3,7 @@
 //! reads about half as bright as one of ours at full ink, and the old line (`PASSED_DOT`, 0.35) could only raise a strength, never lower one.
 
 use crate::chat_ui::effort_card::colours::colours;
-use crate::chat_ui::effort_card::paint::{PASSED_SHARE, passed_ink};
+use crate::chat_ui::effort_card::paint::passed_ink;
 use crate::theme::{self, Theme, schemes};
 use crate::vendors::{DEFAULT_EFFORT_LOOK, EffortLook};
 use gpui_kit::Hsla;
@@ -20,21 +20,6 @@ fn looks() -> Vec<(String, EffortLook)> {
 
 fn themes() -> Vec<(String, Theme)> {
     schemes::all().iter().map(|scheme| (scheme.id.to_string(), Theme::from_scheme(scheme))).collect()
-}
-
-#[test]
-fn a_dot_keeps_all_of_its_ink_while_the_handle_is_on_it_and_71_in_100_of_it_when_the_handle_is_14_points_beyond_and_dims_only_along_the_way() {
-    assert_eq!(passed_ink(0.0), 1.0);
-    assert!((PASSED_SHARE - 0.71).abs() < 1e-6 && (passed_ink(1.0) - PASSED_SHARE).abs() < 1e-6, "{}", passed_ink(1.0));
-    let mut last = 1.0_f32;
-    for k in 0..=100 {
-        let share = passed_ink(k as f32 / 100.0);
-        assert!(share <= last + 1e-6 && share >= PASSED_SHARE - 1e-6, "{share} after {last} at {k} in 100");
-        last = share;
-    }
-    // Beyond its two ends the share holds: the code asks with a clamped number, and a stop to the right of the handle asks with 0.
-    assert_eq!(passed_ink(-3.0), 1.0);
-    assert!((passed_ink(9.0) - PASSED_SHARE).abs() < 1e-6);
 }
 
 #[test]

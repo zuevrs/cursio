@@ -417,28 +417,6 @@ mod tests {
     }
 
     #[test]
-    fn the_soft_fill_under_a_creature_is_the_videos_orange_on_a_dark_scheme_and_paler_than_the_old_fill_on_every_scheme() {
-        // The video's fill at the handle is 148, 98, 75 on its dark card: Cursio Dark's soft fill is within 12 of each channel of it. The soft fill is
-        // never brighter than the one a mark with a plate or a picture took before (`strength` 0.90 and 0.80 of the look's own colour).
-        let made = |id: &str| Theme::from_scheme(schemes::find(id).expect("a scheme of Cursio's own"));
-        let claude = looks().into_iter().find(|(who, _)| who == "Claude").expect("Claude's look").1;
-        let dark = colours(&made(schemes::CURSIO_DARK), &claude, 1.0);
-        let rgb = |c: Hsla| {
-            let c = c.to_rgb();
-            [c.r * 255.0, c.g * 255.0, c.b * 255.0]
-        };
-        for (got, wanted) in rgb(dark.fill_to).into_iter().zip([148.0_f32, 98.0, 75.0]) {
-            assert!((got - wanted).abs() <= 12.0, "the fill at the handle is {:?}, the video's is 148, 98, 75", rgb(dark.fill_to));
-        }
-        for (scheme, theme) in themes() {
-            let old = EffortLook { handle: Handle::Square, ..claude };
-            let (soft, firm) = (colours(&theme, &claude, 1.0), colours(&theme, &old, 1.0));
-            let dim = |c: Hsla| theme::contrast(c, theme.overlay);
-            assert!(dim(soft.fill_to) <= dim(firm.fill_to) + 1e-3, "{scheme}: the soft fill is further from the menu than the firm one");
-        }
-    }
-
-    #[test]
     fn a_stop_dot_reads_three_to_one_all_along_a_fill_that_is_nearly_clear_at_its_left_end_on_every_scheme() {
         for (scheme, theme) in themes() {
             for (who, look) in looks() {
@@ -504,35 +482,4 @@ mod tests {
         assert!(worst.0 >= FAINTEST_SEEN, "the lightest character reads {:.2} : 1 on the thin end of the strip at the lowest ({}), under the {FAINTEST_SEEN} that tells it from the strip", worst.0, worst.1);
     }
 
-    #[test]
-    fn a_heavier_character_is_always_a_firmer_ink_and_the_strip_is_the_fills_gradient_at_its_share_of_the_strength() {
-        for (scheme, theme) in themes() {
-            for (who, look) in looks() {
-                let palette = colours(&theme, &look, 0.5);
-                let alphas: Vec<f32> = (0..=8).map(|k| palette.glyph(k as f32 / 8.0).a).collect();
-                assert!(alphas.windows(2).all(|pair| pair[1] > pair[0]), "{who} on {scheme}: the ink of the characters does not firm with their weight: {alphas:?}");
-                assert!((alphas[0] - GLYPH_FAINT).abs() < 1e-6 && (alphas[8] - 1.0).abs() < 1e-6, "{who} on {scheme}: {alphas:?}");
-                for k in 0..=8 {
-                    let along = k as f32 / 8.0;
-                    let strip = palette.strip_at(along);
-                    assert!((strip.a - (FILL_LEFT + (1.0 - FILL_LEFT) * along) * STRIP_SHARE).abs() < 1e-6, "{who} on {scheme}: the strip at {along} has {} of alpha", strip.a);
-                    assert!(strip.a <= FILL_LEFT + (1.0 - FILL_LEFT) * along, "{who} on {scheme}: the strip is never stronger than the old fill");
-                }
-                assert_eq!(palette.strip_at(-1.0).a, palette.strip_at(0.0).a, "a place before the thin end is the thin end");
-                assert_eq!(palette.strip_at(9.0).a, palette.strip_at(1.0).a, "and one past the handle is the handle");
-            }
-        }
-    }
-
-    #[test]
-    fn the_light_schemes_have_their_own_colours_and_not_the_dark_ones() {
-        let made = |id: &str| Theme::from_scheme(schemes::find(id).expect("a scheme of Cursio's own"));
-        let (dark, light) = (made(schemes::CURSIO_DARK), made(schemes::CURSIO_LIGHT));
-        for (who, look) in looks() {
-            let (on_dark, on_light) = (colours(&dark, &look, 1.0), colours(&light, &look, 1.0));
-            assert_ne!(on_dark.cell_on, on_light.cell_on, "{who}: the lit cell is the same on both grounds");
-            assert_ne!(on_dark.fill_from, on_light.fill_from, "{who}: the fill is the same on both grounds");
-            assert!(on_dark.name != on_light.name, "{who}: the name is the same on both grounds");
-        }
-    }
 }

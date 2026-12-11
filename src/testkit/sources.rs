@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn the_lints_that_look_at_the_whole_tree_take_it_from_here_and_none_walks_the_folders_for_itself() {
         // Each of them that walks `src` and opens every file is a read of the tree more in a test program that runs them all.
-        let lints = ["src/clock_rules.rs", "src/hover_rules.rs", "src/look_rules.rs", "src/wall_clock_bound_tests.rs", "src/words_test.rs"];
+        let lints = ["src/clock_rules.rs", "src/look_rules.rs", "src/wall_clock_bound_tests.rs", "src/words_test.rs"];
         let files = rust_files();
         let walking: Vec<String> = lints
             .iter()

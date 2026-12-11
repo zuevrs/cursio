@@ -262,9 +262,7 @@ pub(super) fn is_one_row(first: usize, end: usize, has_row: impl Fn(usize) -> bo
 }
 
 /// The room between the things of a turn, Cursor's numbers (measured from Cursor itself): every step is 14 points, round what the user said (it was
-/// 16 under it and 24 over the next) and between an answer and the work before it (12). The numbers of this file that are a room between rows
-/// (`STEP`, `NOTE` and the S1 of `gap_above`) are the set `ROW_GAPS` of `tests/thread_set.rs`, which a test there reads
-/// `gap_above` against: a room that is new has a row there with its reason. The copy line of an answer is a row of the answer's own (`STRIP_HANG`), and the row after it is a step from
+/// 16 under it and 24 over the next) and between an answer and the work before it (12). The copy line of an answer is a row of the answer's own (`STRIP_HANG`), and the row after it is a step from
 /// it like any other: a row that `gap_above` sets nearer than that (a note, the end of a turn) has a step under an answer (`mark_strips_over`).
 pub(super) const STEP: f32 = 14.0;
 /// The room round a note, a line of the window's own words: a little less than a step (it was 8).

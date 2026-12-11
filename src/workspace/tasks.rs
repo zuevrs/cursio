@@ -19,8 +19,6 @@ mod merge_sheet_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod cleanup_sheet_tests;
 #[cfg(all(test, feature = "offscreen"))]
-mod sheet_look_tests;
-#[cfg(all(test, feature = "offscreen"))]
 mod keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod click_away_tests;

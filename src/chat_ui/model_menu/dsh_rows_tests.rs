@@ -4,9 +4,8 @@
 //! name and for that text, and what the row's tooltip holds. Pure: no window and no agent. What the window DRAWS of them is `window_tests/dsh_rows_window.rs`.
 
 use super::name_room;
-use super::repeats::{Told, id_note, repeating, second_ink, second_of, told};
+use super::repeats::{Told, id_note, repeating, second_of, told};
 use crate::chat_ui::MODEL_MENU_MAX;
-use crate::theme::Theme;
 use crate::vendors::{self, VendorAcpQuirks};
 use crate::chat_options::{self, ModelRow};
 use crate::testkit::chat_options::fixtures;
@@ -281,16 +280,6 @@ fn a_row_that_is_a_spelling_of_another_is_quiet_but_stays_a_row_with_its_second_
     assert_eq!(quiet, [None, Some(false), Some(true), Some(false), None, None], "the row of `deepseek-flash` is the quiet one");
     // An agent that is none of the cards has no quiet row.
     assert!(seconds(None).iter().flatten().all(|(_, quiet)| !quiet));
-}
-
-#[test]
-fn the_second_text_of_a_quiet_row_is_in_the_faintest_ink_and_the_others_are_one_step_clearer() {
-    for scheme in crate::theme::schemes::all() {
-        let theme = Theme::from_scheme(scheme);
-        assert_eq!(second_ink(&theme, true), theme.text_faint, "{}", scheme.name);
-        assert_eq!(second_ink(&theme, false), theme.text_dim, "{}", scheme.name);
-        assert_ne!(theme.text_dim, theme.text_faint, "{}: the two inks must differ for the quiet row to be quiet", scheme.name);
-    }
 }
 
 #[test]

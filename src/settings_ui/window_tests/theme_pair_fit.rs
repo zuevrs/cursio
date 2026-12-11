@@ -3,11 +3,11 @@
 //! five window widths, at Interface size 100 and 140 per cent (the most the app offers: a 150 that is asked for is read as 140, `UiScale::snapped`) and in both of Cursio's looks. The hostile
 //! catalogues (a look of a person's own with a name of three hundred letters, thirty of them) are in `theme_modes_hostile.rs` and call `the_block_holds` too.
 
-use super::welcome_settings::narrow;
 use super::*;
 use crate::config::{Density, UiScale};
 use crate::theme::Appearance;
 use super::super::theme_pair::{MODES, mode_word};
+use super::welcome_settings::narrow;
 
 /// The window widths in points. The two narrowest are windows that nobody can open (the app's least is 560, `window_min_size`); they stay
 /// because a row that holds there holds in every window the app has.

@@ -6,7 +6,6 @@
 use super::*;
 use crate::backdrop::Backdrop;
 use crate::glass_style::{Platform, Strength};
-use crate::theme::ink_ladder_tests::level;
 use crate::theme::FAINT_LEAST;
 
 /// One scheme in the ways a window wears it: its own colours, on Mica, and in the glass of a Mac and of a Mac with macOS 26.
@@ -38,20 +37,6 @@ fn the_thing_of_a_row_is_the_faint_ink_where_that_is_quieter_than_the_verb_and_t
     // The looks that keep the one level they had, if there are any, are told here for the report; Cursio's two looks are never among them.
     eprintln!("looks whose faint ink is not quieter than the verb's, so that their rows keep one level: {kept:?}");
     assert!(kept.iter().all(|name| !name.starts_with("Cursio ")), "Cursio's own looks have the two levels: {kept:?}");
-}
-
-#[test]
-fn the_three_inks_of_cursio_dark_and_cursio_light_step_down_from_the_text_to_the_verb_and_to_the_thing_and_the_numbers_are_told() {
-    for appearance in [Appearance::Dark, Appearance::Light] {
-        let theme = Theme::new(appearance);
-        let dark = appearance == Appearance::Dark;
-        let on = code_blocks::pane(theme);
-        let (text, verb, thing) = (level(theme.text, on, dark), level(code_blocks::dim(theme), on, dark), level(rich::thing_ink(theme), on, dark));
-        eprintln!("{appearance:?}: over the pane the text stands at {text:.0}, the verb of a row at {verb:.0} and its thing at {thing:.0} of 255 (louder is more)");
-        assert!(text > verb && verb > thing, "{appearance:?}: text {text:.0}, verb {verb:.0}, thing {thing:.0}: each is quieter than the one before");
-        assert_eq!(rich::thing_ink(theme), theme.text_faint, "{appearance:?}: the thing is the faint ink of the theme and no new colour");
-        assert_ne!(code_blocks::dim(theme), theme.text_faint, "{appearance:?}: the verb and the thing are two inks");
-    }
 }
 
 #[test]

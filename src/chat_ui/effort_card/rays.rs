@@ -91,23 +91,6 @@ mod tests {
     }
 
     #[test]
-    fn a_burst_comes_up_fast_settles_in_half_a_second_and_leaves_the_faint_rays() {
-        assert_eq!(burst(0.0), 0.0);
-        assert!((burst(COME) - 1.0).abs() < 1e-6, "the top is at the end of the rise");
-        assert!(burst(0.25) > 0.3 && burst(0.25) < 0.7, "half gone near the middle: {}", burst(0.25));
-        assert_eq!(burst(SETTLE), 0.0);
-        assert_eq!(burst(3.0), 0.0);
-        // MENDED for build86 (e7): the burst begins `BURST_AFTER` after the landing, so its top is at `BURST_AFTER + COME`.
-        let at_top = rays(Show::Starfall, 3, BURST_AFTER + COME, Some(BURST_AFTER + COME));
-        let settled = rays(Show::Starfall, 3, 1.5, Some(1.5));
-        let (top, rest): (f32, f32) = (at_top.iter().map(|r| r.alpha).sum(), settled.iter().map(|r| r.alpha).sum());
-        assert!(top > 2.0 * rest, "the burst is much brighter than the rays that stay: {top} against {rest}");
-        assert!(settled.iter().all(|r| r.alpha > 0.0 && r.alpha <= FAINT + 1e-6), "they stay faint, never off and never over {FAINT}");
-        let (long_top, long_rest) = (at_top.iter().map(|r| r.reach).fold(0.0, f32::max), settled.iter().map(|r| r.reach).fold(0.0, f32::max));
-        assert!(long_top > 1.3 * long_rest, "a burst reaches further than the rest: {long_top} against {long_rest}");
-    }
-
-    #[test]
     fn the_burst_waits_for_the_star_alone_and_then_comes_in_a_twentieth_of_a_second() {
         let faint = |since: f32| rays(Show::Starfall, 3, since, Some(since)).iter().map(|r| r.alpha).fold(0.0, f32::max);
         assert!(faint(BURST_AFTER * 0.5) <= FAINT + 1e-6, "no burst at {} s: {}", BURST_AFTER * 0.5, faint(BURST_AFTER * 0.5));

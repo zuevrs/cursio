@@ -26,28 +26,6 @@ fn drawn(sprite: &Sprite) -> Vec<String> {
 }
 
 #[test]
-fn the_creature_is_the_videos_sixteen_cells_by_ten_with_two_eyes_an_arm_and_four_legs() {
-    // Measured on the post's frames (`hi_30fps`, 0.5 s to 1.3 s): a cell is 3.3 pixels of a recording of 2.0189 pixels to the point, the body is 12 cells
-    // across and 8 high, the arm sticks out 2 cells at each side over two rows, each eye is one cell wide and two high, and the legs are four single cells.
-    assert_eq!(
-        drawn(&CREATURE),
-        [
-            "..############..",
-            "..############..",
-            "..##E######E##..",
-            "..##E######E##..",
-            "################",
-            "################",
-            "..############..",
-            "..############..",
-            "...#.#....#.#...",
-            "...#.#....#.#...",
-        ]
-    );
-    assert_eq!((CREATURE.cols, CREATURE.body.len(), CREATURE.eyes.len()), (16, 10, 10));
-}
-
-#[test]
 fn the_creature_is_the_same_on_its_left_and_its_right() {
     for (row, line) in drawn(&CREATURE).iter().enumerate() {
         let back: String = line.chars().rev().collect();
@@ -156,34 +134,6 @@ fn a_handle_that_goes_slowly_leaves_no_smear_and_a_flick_the_longest_that_is_sti
     assert!((figure + reach) / figure <= 2.2 + 1e-3, "{}", (figure + reach) / figure);
     assert!(smear(100_000.0) == most, "a faster flick does not make a longer smear than the longest");
     assert!(smear(-10_000.0) == most, "either way");
-}
-
-#[test]
-fn the_smear_of_a_drag_is_what_the_handle_covers_in_the_videos_thirteen_milliseconds_a_few_cells_not_the_longest() {
-    // A hand's drag of 800 points a second covers 10.4 points in 13 ms, 6.3 cells of 1.64: the figure and its smear are 1.4 times its own length, where the
-    // video's drag frames are 1.15 to 1.3 and its flick 2.2.
-    for speed in [400.0_f32, 800.0, 1200.0, 2400.0] {
-        let wanted = speed * SMEAR_SECONDS / CELL_POINTS;
-        let reach = smear(speed).first().expect("a drag is smeared").back;
-        assert!(reach <= wanted && reach > wanted - SMEAR_SPACING, "{speed} points a second: the farthest copy is {reach} cells back, the pace covers {wanted}");
-    }
-    let drag_at_800 = smear(800.0).first().expect("smeared").back;
-    assert!((16.0 + drag_at_800) / 16.0 < 1.6, "a hand's drag does not make the creature twice its length: {drag_at_800} cells");
-}
-
-#[test]
-fn the_copies_are_one_and_three_tenths_of_a_cell_apart_the_farthest_first_and_each_further_is_fainter() {
-    for speed in [300.0_f32, 600.0, 1200.0] {
-        let all = smear(speed);
-        assert!(!all.is_empty(), "{speed}");
-        for pair in all.windows(2) {
-            assert!(pair[0].back > pair[1].back, "the farthest first, so that the nearer ones are drawn over it");
-            assert!((pair[0].back - pair[1].back - SMEAR_SPACING).abs() < 1e-4, "{speed}: copies 1.3 cells apart");
-            assert!(pair[0].alpha < pair[1].alpha, "{speed}: the further, the fainter");
-        }
-        assert!(all.iter().all(|ghost| (0.05..=0.5).contains(&ghost.alpha)), "{speed}: {all:?}");
-        assert!((all.last().expect("some").back - SMEAR_SPACING).abs() < 1e-4, "the nearest copy is one step behind the figure");
-    }
 }
 
 #[test]

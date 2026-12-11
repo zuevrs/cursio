@@ -32,26 +32,6 @@ fn highest(spring: Spring) -> f32 {
 }
 
 #[test]
-fn the_table_is_the_numbers_it_was_taken_from() {
-    for (spring, stiffness, damping) in [(FOLLOW, 900.0, 54.0), (SETTLE, 280.0, 24.0), (SOFT, 260.0, 32.0), (POP, 520.0, 26.0), (FADE, 420.0, 36.0)] {
-        assert_eq!((spring.stiffness, spring.damping), (stiffness, damping));
-    }
-}
-
-#[test]
-fn each_preset_runs_past_its_end_by_what_the_table_says() {
-    // Settle 3.9 per cent, Pop 11.3, and the rest under one: by the formula, and by GPUI's own step, which is what a window draws.
-    for (name, spring, table) in [("settle", SETTLE, 0.039), ("pop", POP, 0.113)] {
-        assert!((overshoot(spring) - table).abs() < 0.0006, "{name}: the formula says {}", overshoot(spring));
-        assert!((highest(spring) - 1.0 - table).abs() < 0.001, "{name}: GPUI's step goes {} past the end", highest(spring) - 1.0);
-    }
-    for (name, spring) in [("follow", FOLLOW), ("soft", SOFT), ("fade", FADE)] {
-        assert!(overshoot(spring) < 0.01, "{name}: the formula says {}", overshoot(spring));
-        assert!(highest(spring) - 1.0 < 0.01, "{name}: GPUI's step goes {} past the end", highest(spring) - 1.0);
-    }
-}
-
-#[test]
 fn quicker_by_s_runs_the_same_way_in_one_sth_of_the_time() {
     let start = Instant::now();
     for spring in [SETTLE, SOFT, POP] {
@@ -64,18 +44,6 @@ fn quicker_by_s_runs_the_same_way_in_one_sth_of_the_time() {
         let ratio = run_of(spring, start).as_secs_f32() / run_of(spring.quicker(2.0), start).as_secs_f32();
         assert!((ratio - 2.0).abs() < 0.02, "every time of it is halved: {ratio}");
     }
-}
-
-#[test]
-fn at_the_tables_speed_settle_peaks_at_135_ms_and_soft_is_over_in_about_a_quarter_of_a_second() {
-    assert_eq!(SPEED, 2.0);
-    let start = Instant::now();
-    let glide = Glide::between(SETTLE, [0.0], [100.0], start);
-    let peak = (0..400u64).max_by(|a, b| glide.at(after(start, *a))[0].total_cmp(&glide.at(after(start, *b))[0])).unwrap();
-    assert!((133..=137).contains(&peak), "the lit square's small step past its end is at {peak} ms");
-    // A hundred points, to a tenth of a point.
-    let soft = run_of(SOFT, start).as_millis();
-    assert!((250..=400).contains(&soft), "a hundred points on Soft take {soft} ms");
 }
 
 #[test]

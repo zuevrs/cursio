@@ -160,7 +160,7 @@ pub(super) fn note_row(
                 .py(px(8.0))
                 .shaped(Form::Control)
                 .bg(theme.card)
-                // The one rim token, mixed into the card's own fill: no alpha is laid over the box (`look_rules::one_rounding_tests`).
+                // The one rim token, mixed into the card's own fill: no alpha is laid over the box.
                 .edged(theme.outline_of(theme.card))
                 .child(head)
                 .child(body),

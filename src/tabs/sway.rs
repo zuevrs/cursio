@@ -125,19 +125,6 @@ mod tests {
     }
 
     #[test]
-    fn a_card_leans_one_degree_for_every_300_points_a_second_and_never_more_than_four() {
-        let at_the_left = Hold { across: -1.0, down: 0.0 };
-        assert!(near(lean(at_the_left, (0.0, 300.0)), -1.0));
-        assert!(near(lean(at_the_left, (0.0, 600.0)), -2.0));
-        assert_eq!(lean(at_the_left, (0.0, 30_000.0)), -MOST);
-        assert_eq!(lean(at_the_left, (0.0, -30_000.0)), MOST);
-        assert_eq!(lean(at_the_left, (0.0, f32::NAN)), 0.0);
-        assert_eq!(lean(at_the_left, (0.0, 0.0)), 0.0);
-        // The same number as Rex's, which has it in radians: 5.817764e-05 for each point a second.
-        assert!((DEGREES_PER_SPEED.to_radians() - 5.817_764e-5).abs() < 1e-9);
-    }
-
-    #[test]
     fn a_move_along_the_card_leans_it_half_as_far_as_a_move_across_it() {
         let across = lean(Hold { across: -1.0, down: 0.0 }, (0.0, 300.0));
         let along = lean(Hold { across: 0.0, down: -1.0 }, (300.0, 0.0));

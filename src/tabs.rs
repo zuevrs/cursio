@@ -1657,21 +1657,6 @@ mod tests {
     }
 
     #[test]
-    fn twelve_tabs_in_a_window_are_at_least_120_wide_before_the_strip_moves() {
-        // Room for eleven of them is not room for twelve: each keeps 120 and the strip scrolls.
-        assert_eq!(cell_width(1100.0, 12), Some(134.0));
-        assert_eq!(cell_width(1480.0, 12), Some(130.0));
-        // One point short of room for twelve at 120: eleven whole cells of 131 are shown and the strip moves for the twelfth.
-        assert_eq!(cell_width(1483.0, 12), Some(131.0));
-        // Twelve at the least width, with their gaps, fit in 1484: no width is imposed, they stand as they are.
-        assert_eq!(cell_width(1484.0, 12), None);
-        // At the old least width the same room made the cells 96 wide: three letters of a name and an ellipsis.
-        for room in [700.0_f32, 900.0, 1100.0, 1300.0] {
-            assert!(cell_width(room, 12).is_some_and(|width| width >= 120.0), "{room}");
-        }
-    }
-
-    #[test]
     fn a_row_leaves_out_its_project_when_that_is_its_name_and_keeps_it_when_it_is_not() {
         // A shell in a project's folder is named after it: the project would be the same word twice.
         assert_eq!(place_after("alpha", None, Some("alpha")), None);

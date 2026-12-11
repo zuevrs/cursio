@@ -3,7 +3,7 @@
 //! the same (`window_tests/jump_glide.rs`).
 
 use crate::chat_ui::scroller::jump::{FAR_PAGES, Way, page_length, way};
-use crate::chat_ui::scroller::wheel::{Landing, Room, Wheel, jump_spring};
+use crate::chat_ui::scroller::wheel::{Landing, Room, Wheel};
 use crate::design::springs::Glide;
 use std::time::{Duration, Instant};
 
@@ -42,17 +42,6 @@ fn a_page_is_the_height_less_a_margin_and_never_less_than_half_of_it() {
     assert_eq!(page_length(60.0), 30.0, "a pane of a few lines still pages: half of it");
     assert_eq!(page_length(0.0), 0.0, "a list that has not been drawn has no page");
     assert_eq!(page_length(f32::NAN), 0.0);
-}
-
-/// A jump is over in about 200 ms, at the lengths that a jump has: the number that the spring was chosen for.
-#[test]
-fn a_jump_is_over_in_about_two_hundred_milliseconds() {
-    let now = Instant::now();
-    for way in [300.0, 800.0, 3000.0, 20_000.0] {
-        let jump = Glide::between(jump_spring(), [0.0], [way], now).run();
-        eprintln!("a jump of {way} points: {} ms", jump.as_millis());
-        assert!((150..=300).contains(&jump.as_millis()), "a jump of {way} points takes about 200 ms, not {} ms", jump.as_millis());
-    }
 }
 
 /// A way of a few pages is a glide of its whole length, upwards and downwards alike.

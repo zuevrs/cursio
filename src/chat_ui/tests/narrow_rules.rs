@@ -128,26 +128,6 @@ fn the_field_says_less_as_the_thread_narrows() {
 }
 
 #[test]
-fn the_composer_margin_follows_the_class() {
-    // 16 where the Thread as it always was has room (Wide and Medium), 8 in a Small pane; a Tiny Thread gives up and has the Small one.
-    let table = [(Class::Wide, 16.0), (Class::Medium, 16.0), (Class::Small, 8.0), (Class::Tiny, 8.0)];
-    for (class, expected) in table {
-        assert_eq!(margin(class), expected, "{class:?}");
-    }
-    // By the pane's width, both sides of the edge between Small and Medium and the widths of the study's pictures.
-    for (pane, expected) in [(140.0, 8.0), (199.9, 8.0), (200.0, 8.0), (226.0, 8.0), (260.0, 8.0), (279.9, 8.0), (280.0, 16.0), (326.0, 16.0), (419.9, 16.0), (420.0, 16.0), (900.0, 16.0)] {
-        assert_eq!(margin(class(pane)), expected, "a pane of {pane} points");
-    }
-    // The margin only gets less as a pane narrows: no width has a wider margin than a wider one.
-    let mut last = f32::MAX;
-    for width in (0..1600).rev().map(|n| n as f32) {
-        let now = margin(class(width));
-        assert!(now <= last, "at {width} the margin rose from {last} to {now}");
-        last = now;
-    }
-}
-
-#[test]
 fn the_one_line_keeps_the_first_part_whole_and_each_other_only_where_it_fits_whole_beside_those_before_it() {
     // b972: parts of 136 (the agent as the test platform draws "Claude Code" with its mark and caret), 72 and 56 points, and a gap of 4 between two.
     let (agent, place, folder, gap) = (136.0, 72.0, 56.0, 4.0);

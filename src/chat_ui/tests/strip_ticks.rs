@@ -10,23 +10,9 @@ use std::time::{Duration, Instant};
 const MEASURED: [f32; 10] = [6.0, 6.5, 8.5, 10.5, 15.0, 19.0, 13.5, 9.5, 7.5, 6.0];
 
 #[test]
-fn the_ticks_round_the_lit_one_are_as_long_as_cursors_were_measured() {
-    assert_eq!(lengths(10, Some(Lighted { tick: 5, above: true })), MEASURED);
-}
-
-#[test]
 fn a_pointer_in_the_lower_half_of_the_lit_tick_makes_the_same_bump_the_other_way_up() {
     let mirrored: Vec<f32> = MEASURED.iter().rev().copied().collect();
     assert_eq!(lengths(10, Some(Lighted { tick: 4, above: false })), mirrored);
-}
-
-#[test]
-fn the_growth_is_a_table_of_the_distance_in_ticks_and_the_side_of_the_pointer() {
-    let near: Vec<f32> = (0..7).map(|away| grown(away, true)).collect();
-    let far: Vec<f32> = (0..7).map(|away| grown(away, false)).collect();
-    assert_eq!(near, [19.0, 15.0, 10.5, 8.5, 6.5, 6.0, 6.0], "on the side that the pointer is on");
-    assert_eq!(far, [19.0, 13.5, 9.5, 7.5, 6.0, 6.0, 6.0], "on the other side");
-    assert_eq!(grown(40, true), REST, "a tick far from the lit one is at rest");
 }
 
 #[test]

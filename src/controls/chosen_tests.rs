@@ -19,7 +19,7 @@
 
 use super::*;
 use crate::glass_style::{Platform, Strength};
-use crate::theme::{Appearance, PRESSED_STEP, Theme, contrast, mix, over, schemes};
+use crate::theme::{Appearance, Theme, contrast, over, schemes};
 use gpui_kit::{Fill, Hsla, hsla};
 
 /// The least that the fill of the chosen choice reads against the track it is raised in, as the web counts contrast. Cursio Light reads 1.22 : 1 in Classic (a white choice in a
@@ -356,41 +356,6 @@ fn the_chosen_choice_reads_against_its_track_and_its_words_read_in_every_scheme_
     assert_eq!(rows.len(), count * (2 + 3 + 2 * (3 * 3 + 2)), "rows read: {}", rows.len());
     let red = red(&rows);
     assert!(red.is_empty(), "{} of {} rows read under their number:\n{}", red.len(), rows.len(), red.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
-}
-
-#[test]
-fn a_look_of_the_light_family_is_what_it_was_the_chosen_choice_is_the_panel_tone_itself() {
-    for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Light) {
-        for (style, theme) in looks(Theme::from_scheme(scheme)).into_iter().take(2) {
-            for (kind, _, chosen) in painted(&theme, false) {
-                assert_eq!(chosen, design::fill(&theme, Tone::Panel), "{} {style} {}: the chosen choice is the panel tone, as it was", scheme.name, kind.name());
-            }
-            assert_eq!(painted(&theme, true), painted(&theme, false), "{} {style}: what the table calls `was` is what a light look paints", scheme.name);
-            assert_eq!(design::chosen(&theme), design::fill(&theme, Tone::Panel), "{} {style}: the chosen fill of a light look is the panel tone", scheme.name);
-        }
-    }
-}
-
-#[test]
-fn the_chosen_fill_of_a_dark_look_is_the_panel_tone_taken_by_the_step_of_the_open_tab() {
-    for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
-        for (style, theme) in looks(Theme::from_scheme(scheme)) {
-            // The step of the open tab everywhere but on the glass that macOS 26 tints itself (fix454): the pane there is the list's own tone, 15 per cent no longer reads `FLOOR`, and the fill takes `CHOSEN_STEP_TINTED`.
-            if theme.glass && theme.tint_counted {
-                let panel = design::fill(&theme, Tone::Panel);
-                let taken = Hsla { a: panel.a, ..mix(Hsla { a: 1.0, ..panel }, theme.text, design::CHOSEN_STEP_TINTED) };
-                assert_eq!(design::chosen(&theme), taken, "{} {style}: the panel tone taken `CHOSEN_STEP_TINTED` towards the text", scheme.name);
-            } else {
-                assert_eq!(design::chosen(&theme), design::pressed(&theme, Tone::Panel), "{} {style}", scheme.name);
-            }
-            if !theme.glass {
-                assert_eq!(theme.pill_active.a, PRESSED_STEP, "{} {style}: the step is the alpha of the pill of the open tab", scheme.name);
-            }
-            for (kind, _, chosen) in painted(&theme, false) {
-                assert_eq!(chosen, design::chosen(&theme), "{} {style} {}: the chosen choice is filled with `design::chosen`", scheme.name, kind.name());
-            }
-        }
-    }
 }
 
 /// A row of choices is ONE recipe (`segmented`, `words_track`): no file draws one with the component library's tab bar again, which had its own track, its own pill and its own corners

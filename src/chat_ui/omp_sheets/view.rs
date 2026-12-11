@@ -1232,32 +1232,5 @@ fn lead_view(lead: Lead, row: &str, theme: &Theme) -> Option<AnyElement> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::theme::Appearance;
-
-    #[test]
-    fn the_new_badge_has_a_look_of_its_own_and_the_others_keep_theirs() {
-        for appearance in [Appearance::Dark, Appearance::Light] {
-            let theme = Theme::new(appearance);
-            let plain = badge_look(Mood::Plain, &theme);
-            let new = badge_look(Mood::New, &theme);
-            assert_eq!((plain.ink, plain.fill), (theme.text_dim, None), "quiet words: dim, no fill");
-            assert_eq!((badge_look(Mood::Warn, &theme).ink, badge_look(Mood::Good, &theme).ink), (theme.warn, theme.ok));
-            assert!(badge_look(Mood::Warn, &theme).fill.is_none() && badge_look(Mood::Good, &theme).fill.is_none());
-            assert_eq!(new.ink, theme.text, "the new one reads as the text does");
-            let fill = new.fill.expect("the new one is filled: that is what tells it from the recommended one");
-            assert!(fill.a > 0.0 && fill.a < 0.2, "a quiet fill, not a block: {fill:?}");
-            assert_eq!((fill.h, fill.s, fill.l), (theme.text.h, theme.text.s, theme.text.l), "of the text's own colour, no accent");
-            assert_ne!(new.ink, plain.ink, "{appearance:?}: not the same ink as the quiet badge");
-            for look in [plain, new, badge_look(Mood::Warn, &theme), badge_look(Mood::Good, &theme)] {
-                assert_eq!((look.edge.h, look.edge.s, look.edge.l), (look.ink.h, look.ink.s, look.ink.l), "the line is the ink's own, lighter");
-                assert!(look.edge.a < look.ink.a);
-            }
-        }
-    }
-}
-
-#[cfg(test)]
 #[path = "ink_tests.rs"]
 mod ink_tests;

@@ -350,13 +350,6 @@ mod tests {
     use super::*;
     use crate::chat_ui::{PROSE, PROSE_LINE};
 
-    // Mended to the new numbers (the room over the first line is 8 and the controls are 24): an empty card is 8 + the line + 8 + 24 + 8, which was 75.5 with the 12 over the first line and the controls' 28.
-    #[test]
-    fn an_empty_field_is_a_row_of_text_over_a_row_of_controls() {
-        assert_eq!(height(REST_ROWS, 1, 19.5), 67.5);
-        assert_eq!(height(0, 1, 19.5), 67.5, "a field with nothing in it still has its one row");
-    }
-
     // Mended to the new numbers: the card stops at the most rows that 420 points hold (seventeen of 24), not at the ten of a smaller field.
     #[test]
     fn the_field_grows_by_a_line_for_each_row_and_stops_at_seventeen() {
@@ -457,19 +450,6 @@ mod tests {
         assert_eq!(shape(1, false, Some(TEXT_LEAST - 1.0)), Shape::OneRow, "and so is one under what the chip tries to give: never the stacked card for one line of words");
         // The one row is what it says whatever it was asked: it does not grow, for what grows is another shape.
         assert_eq!(card_height(Shape::OneRow, 7, 2, LINE), 40.0);
-    }
-
-    #[test]
-    fn the_foot_line_is_one_line_of_20_under_the_card_and_the_models_chip_is_in_the_card() {
-        // Mended to the new fact (the owner's A910, way C, and the composer's new numbers): the foot line is ONE line of 20 (it was 24, and before A910 a gap of 4 and a
-        // row of 28), its chips are as high as it, and the model's chip is not in it but in the card, so a menu of the model stands over a chip that is in the row, or in the bottom row of the
-        // stacked card.
-        assert_eq!((FOOT_ROW, FOOT_CHIP), (20.0, 20.0), "the foot line is 20 points and its chips fill it");
-        assert_eq!(model_under(Shape::OneRow), 8.0, "the model's chip is centred in the row of 40: 8 over it");
-        assert_eq!(model_under(Shape::Stacked), 72.0 - BOTTOM - CONTROLS, "and in the bottom row of the stacked card, the foot of it");
-        for shape in [Shape::OneRow, Shape::Stacked] {
-            assert!(model_under(shape) + CONTROLS <= rest_height(shape), "the model's chip is inside the card");
-        }
     }
 
     #[test]

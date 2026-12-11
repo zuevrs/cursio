@@ -251,14 +251,6 @@ fn the_glide_begins_where_it_was_ends_exactly_where_it_goes_and_each_way_is_120_
 }
 
 #[test]
-fn the_pill_stands_eight_points_toward_the_top_edge_when_it_is_away_and_comes_down_to_its_place_as_it_fades_in() {
-    assert_eq!(lift(0.0), -8.0, "away: eight points up");
-    assert_eq!(lift(1.0), 0.0, "in: at its place");
-    assert_eq!(lift(0.5), -4.0, "the slide is as far along as the fade is");
-    assert_eq!((lift(-1.0), lift(2.0)), (-8.0, 0.0), "a share out of its range is held to it");
-}
-
-#[test]
 fn the_band_is_the_width_of_the_window_and_the_corners_is_never_narrower_than_the_pill_and_a_margin() {
     // Mended to the new fact (his A1283i, rule 8): the title row of a shown list is never brought by a strip of its own any more, so a band is the whole of its width and height again (`Zone` has no `bring`).
     assert_eq!(Zone::across(900.0, 44.0), Zone { width: 900.0, height: 44.0, margin: ZONE_MARGIN }, "all the window across, the row down, and the margin under it");

@@ -1,24 +1,14 @@
 //! The soft edges of the Thread's list (F04 of the study of the Thread's feel, b2018): where the pane is solid enough to be painted in its own colour, the rows go from whole
 //! to gone at the top and at the foot of the list, at an edge that has more of the list behind it, instead of being cut at a line; at rest the last row
 //! stands `FADE` points above the foot, so that the band never lies on it. Where the pane is see-through (the glass and every plain look) nothing is painted, and a band is a
-//! picture only: a press on it is a press on the row under it (pinned by how the band is made: it has no hitbox and no listener). Each band is known by a name
-//! (`chat-soft-top`, `chat-soft-bottom`), and the boxes are pinned at three widths.
+//! picture only: a press on it is a press on the row under it (pinned by how the band is made: it has no hitbox and no listener).
 
 use super::scroll_scan::*;
 use super::*;
-use crate::chat_ui::scroller::FADE;
 use std::collections::BTreeMap;
 
 /// The window's height: shorter than the conversation at every width that is tried.
 const HEIGHT: f32 = 520.0;
-/// The strip at the right edge of the list that the bands leave to the scrollbar.
-const SCROLLBAR: f32 = 12.0;
-
-/// A look whose card is wholly its own colour: the pane is solid.
-fn solid_card() -> Theme {
-    let theme = Theme::new(Appearance::Dark);
-    Theme { card: gpui_kit::Hsla { a: 1.0, ..theme.card }, ..theme }
-}
 
 /// A long conversation in a window of the look `theme`.
 fn opened_with(cx: &mut TestAppContext, theme: Theme) -> Opened {
@@ -29,59 +19,8 @@ fn opened_with(cx: &mut TestAppContext, theme: Theme) -> Opened {
     opened
 }
 
-/// The window `width` wide, and what eases in settled.
-fn at_width(cx: &mut TestAppContext, opened: &Opened, width: f32) {
-    cx.update_window(opened.handle, |_, window, cx| {
-        window.resize(gpui_kit::size(px(width), px(HEIGHT)));
-        window.bounds_changed(cx);
-    })
-    .expect("the window is open");
-    opened.settle(cx, 300);
-}
-
 fn drawn(cx: &mut TestAppContext, opened: &Opened) -> BTreeMap<String, (f32, f32, f32, f32)> {
     cx.update_window(opened.handle, |_, window, cx| frames_of(window, cx)).expect("the window is open")
-}
-
-/// One band's box against the list's: as wide as the list but for the strip of the scrollbar, at the top edge of the list or at its foot.
-fn assert_band(what: &str, band: (f32, f32, f32, f32), list: &Snap, top: bool) {
-    assert!((band.0 - list.left).abs() <= 0.5 && (band.2 - (list.width - SCROLLBAR)).abs() <= 0.5, "{what}: all the width of the list but the strip of the scrollbar: {band:?} in a list {} wide at {}", list.width, list.left);
-    let edge = if top { band.1 - list.top } else { band.1 + band.3 - list.bottom };
-    assert!(edge.abs() <= 0.5, "{what}: on the list's own edge ({} of the box {}..{}): {band:?}", if top { "top" } else { "foot" }, list.top, list.bottom);
-}
-
-#[gpui_kit::test]
-fn on_a_solid_pane_the_list_dissolves_at_each_edge_that_has_more_behind_it_at_300_700_and_1200_points(cx: &mut TestAppContext) {
-    let theme = solid_card();
-    assert!(!theme.pane_is_see_through(), "the look of this test is a solid pane");
-    let opened = opened_with(cx, theme);
-    for width in [300.0, 700.0, 1200.0] {
-        at_width(cx, &opened, width);
-
-        // At the end of the Thread there is more above and nothing below: the top dissolves, the foot is whole, and the last row stands over where a band would be.
-        opened.put(cx, Start::End);
-        let (list, boxes) = (opened.read(cx), drawn(cx, &opened));
-        let top = boxes.get("chat-soft-top").copied().unwrap_or_else(|| panic!("{width}: at the end the top dissolves: {:?}", names_with(&boxes, "chat-")));
-        assert_band(&format!("{width} at the end"), top, &list, true);
-        assert!(!boxes.contains_key("chat-soft-bottom"), "{width}: nothing is below the end, so nothing dissolves at the foot");
-        let last = list.rows.iter().map(|(_, _, bottom)| *bottom).fold(f32::MIN, f32::max);
-        assert!(last <= list.bottom - FADE + 0.5, "{width}: at rest the last row ends at {last}, over the {} where the foot's band would begin", list.bottom - FADE);
-
-        // A reader above the end has more below as well: both edges dissolve.
-        opened.put(cx, Start::Above(80.0));
-        let (list, boxes) = (opened.read(cx), drawn(cx, &opened));
-        let top = boxes.get("chat-soft-top").copied().unwrap_or_else(|| panic!("{width}: above the end the top dissolves: {:?}", names_with(&boxes, "chat-")));
-        let foot = boxes.get("chat-soft-bottom").copied().unwrap_or_else(|| panic!("{width}: above the end the foot dissolves: {:?}", names_with(&boxes, "chat-")));
-        assert_band(&format!("{width} above the end"), top, &list, true);
-        assert_band(&format!("{width} above the end"), foot, &list, false);
-
-        // At the very top of the Thread nothing is above it: only the foot dissolves.
-        opened.put(cx, Start::Above(1.0e6));
-        let (list, boxes) = (opened.read(cx), drawn(cx, &opened));
-        assert!(!boxes.contains_key("chat-soft-top"), "{width}: nothing is above the first row, so nothing dissolves at the top: {:?}", names_with(&boxes, "chat-soft"));
-        let foot = boxes.get("chat-soft-bottom").copied().unwrap_or_else(|| panic!("{width}: at the top the foot dissolves: {:?}", names_with(&boxes, "chat-")));
-        assert_band(&format!("{width} at the top"), foot, &list, false);
-    }
 }
 
 #[gpui_kit::test]

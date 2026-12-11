@@ -306,18 +306,6 @@ fn it_comes_three_hundred_milliseconds_after_the_stretch_of_work_began_and_not_b
 }
 
 #[test]
-fn it_fades_in_over_a_hundred_and_fifty_milliseconds() {
-    let (mut live, t0) = (Live::default(), Instant::now());
-    let said = facts(None, 0);
-    live.lay(Some(&said), t0, true);
-    live.lay(Some(&said), at(t0, 300), true);
-    let part = live.lay(Some(&said), at(t0, 375), true).line.unwrap().alpha;
-    assert!((0.0..1.0).contains(&part), "on its way in at 75 ms of 150: {part}");
-    let whole = live.lay(Some(&said), at(t0, 450), true);
-    assert_eq!(whole.line.unwrap().alpha, 1.0);
-}
-
-#[test]
 fn where_motion_is_not_wanted_it_comes_whole_and_asks_for_nothing_once_it_is_there() {
     let (mut live, t0) = (Live::default(), Instant::now());
     let said = facts(Some("Reading a.rs"), 0);

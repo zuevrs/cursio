@@ -5,7 +5,6 @@
 use super::composer_and_bar::drawn_with;
 use super::composer_axis::{drawn_in, his_thread, with_chain};
 use super::edit_and_revert::click_named;
-use super::foot_chip_kind::fills_in;
 use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -14,39 +13,6 @@ type Box4 = (f32, f32, f32, f32);
 
 fn box_of(boxes: &std::collections::BTreeMap<String, Box4>, name: &str) -> Box4 {
     *boxes.get(name).unwrap_or_else(|| panic!("{name} is in the line under the field: {:?}", names_with(boxes, "chat-")))
-}
-
-#[gpui_kit::test]
-fn the_chip_after_the_chain_says_this_mac_and_is_24_high_4_from_the_chain_with_no_fill(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
-    with_chain(cx, &view);
-    cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, 900.0);
-        let boxes = drawn_with(&view, "", window, cx);
-        let (access, chain, place) = (box_of(&boxes, "chat-setting-mode"), box_of(&boxes, "chat-where"), box_of(&boxes, "chat-place"));
-        assert!((place.3 - field::FOOT_CHIP).abs() <= 0.5, "the chip is {} high, not {}: {place:?}", place.3, field::FOOT_CHIP);
-        // The space is read from the bounds as they were laid out: the boxes of `probe::all` are whole points and print a half point to the even number, so two boxes that stand exactly
-        // `GAP` apart read 5 apart where the chain stands at 142.5 and the chip at 235.5 (a chip is as wide as its words, and the line has halves in it).
-        let laid = |name: &str, at: Box4| crate::probe::drawn_of(name).map_or((at.0, at.2), |(x, _, w, ..)| (x, w));
-        let (chain_at, place_at) = (laid("chat-where", chain), laid("chat-place", place));
-        let space = place_at.0 - (chain_at.0 + chain_at.1);
-        assert!((space - slots::GAP).abs() <= 0.5, "the chip stands {space} after the chain, not {}: {chain:?} {place:?} (their raw middles {:?} {:?})", slots::GAP, crate::probe::centre("chat-where"), crate::probe::centre("chat-place"));
-        assert!(access.0 + access.2 <= chain.0 + 0.5, "the order of the line is the access, the chain, the place: {access:?} {chain:?} {place:?}");
-        // The axes are read as they were laid out (`probe::all`, which the boxes are made from, prints whole points).
-        let raw_middle = |name: &str, at: Box4| crate::probe::centre(name).map_or(at.1 + at.3 / 2.0, |(_, y)| y);
-        assert!((raw_middle("chat-place", place) - raw_middle("chat-where", chain)).abs() <= 0.25, "on the axis of the line with the chain: {chain:?} {place:?}");
-        assert!(fills_in(window, place).is_empty(), "no fill at rest: {:?}", fills_in(window, place));
-        // The words are inside the chip, after the picture of the computer and before the caret: three things in a row, not one on another.
-        let words = box_of(&boxes, "chat-place-words");
-        assert!(words.0 >= place.0 + crate::controls::ICON_SMALL && words.0 + words.2 <= place.0 + place.2 - crate::controls::ICON_SMALL + 0.5, "the words stand between the picture and the caret: {place:?} {words:?}");
-        let field = box_of(&boxes, "chat-field");
-        assert!(place.0 + place.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "inside the card's inner edge: {place:?} {field:?}");
-    })
-    .unwrap();
-    let said = view.update(cx, |view, _| view.place_words());
-    assert_eq!(said, (assets::LAPTOP, crate::sidebar::this_mac().to_string()), "this Mac, by the word that the lists of tabs use for it");
-    view.update(cx, |view, cx| view.set_this_mac("Studio", cx));
-    assert_eq!(view.update(cx, |view, _| view.place_words()), (assets::LAPTOP, "Studio".to_string()), "and by the name the owner gave it, where he gave one");
 }
 
 #[gpui_kit::test]

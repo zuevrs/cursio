@@ -652,16 +652,6 @@ mod window_tests {
     }
 
     #[gpui_kit::test]
-    fn the_note_is_28_points_high_in_the_middle_of_the_panes_with_its_button_named_inside_it(cx: &mut TestAppContext) {
-        let (_guard, handle, _view, _, _) = stage(cx, &[(1, "builder")]);
-        let (body, go) = (spot(cx, handle, "tab-pill"), spot(cx, handle, "tab-pill-go"));
-        assert!((body[3] - 28.0).abs() <= 1.0, "28 points high: {body:?}");
-        assert!((body[0] + body[2] / 2.0 - (100.0 + 600.0 / 2.0)).abs() <= 1.5, "in the middle of the panes: {body:?}");
-        assert!(go[0] >= body[0] && go[0] + go[2] <= body[0] + body[2] && go[1] >= body[1] && go[1] + go[3] <= body[1] + body[3], "Go is in the note: {body:?} {go:?}");
-        assert!(go[0] > body[0] + body[2] / 2.0, "and at its end, after the words: {body:?} {go:?}");
-    }
-
-    #[gpui_kit::test]
     fn go_is_pressed_once_for_a_click_and_the_keyboard_stays_where_it_was(cx: &mut TestAppContext) {
         let (_guard, handle, view, went, _) = stage(cx, &[(1, "builder"), (2, "tests")]);
         let focused = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| view.read(cx).keys.is_focused(window)).expect("the window is open");

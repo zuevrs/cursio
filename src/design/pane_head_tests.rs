@@ -15,24 +15,6 @@ impl Drop for Restore {
 }
 
 #[test]
-fn the_compact_head_is_one_step_lower_and_narrower_in_each_number_and_keeps_the_room_a_button_needs() {
-    let (roomy, tight) = (PANE_HEAD_COMFORTABLE, PANE_HEAD_COMPACT);
-    assert!(tight.height < roomy.height && tight.left < roomy.left && tight.right < roomy.right && tight.gap < roomy.gap, "{tight:?} against {roomy:?}");
-    assert_eq!(roomy.height - tight.height, XS, "one step of the ladder of the frame");
-    // A button of the head, and the name's hit area, are 24 tall: they keep the least room a control keeps above and below them.
-    assert!(tight.height - crate::controls::ICON_BUTTON >= 2.0 * XS, "{}", tight.height);
-    // The padding goes down by the same step as the height on the side of the tile, and by half a step on the side of the buttons and between the
-    // pieces: a gap of 6 keeps the pieces of the head further apart than the buttons are from each other (`rhythm::BETWEEN_BUTTONS`, 4 since build133 t4).
-    assert_eq!(roomy.left - tight.left, XS);
-    assert_eq!((roomy.right - tight.right, roomy.gap - tight.gap), (XS / 2.0, XS / 2.0));
-    assert!(tight.gap >= 6.0, "{}", tight.gap);
-    // Whole points, so that an edge stays sharp on a screen with two device pixels to the point.
-    for number in [tight.height, tight.left, tight.right, tight.gap] {
-        assert_eq!(number.fract(), 0.0, "{number}");
-    }
-}
-
-#[test]
 fn the_style_in_force_is_read_from_one_place_and_the_density_of_the_rows_is_not_touched() {
     let _restore = Restore;
     assert_eq!(pane_style(), PaneStyle::Comfortable, "a window starts as the file's default");

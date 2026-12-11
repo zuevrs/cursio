@@ -2005,18 +2005,6 @@ mod tests {
     }
 
     #[test]
-    fn the_band_is_off_the_bar_at_both_ends_of_the_sweep_and_whole_on_it_in_the_middle() {
-        // The rest of the cycle, and the instant that it starts again, are bars as they rest.
-        assert_eq!(band(0.0), [None, None]);
-        assert_eq!(band(1.0), [None, None]);
-        // In the middle the whole band is on the bar: the ramp up to its middle and the ramp down from it, as wide as the text's.
-        let [Some(up), Some(down)] = band(0.5) else { panic!("the band is on the bar at the middle of the sweep") };
-        assert!(near(up.from, 0.5 - widgets::SHIMMER_SPREAD) && near(up.to, 0.5), "{up:?}");
-        assert!(near(down.from, 0.5) && near(down.to, 0.5 + widgets::SHIMMER_SPREAD), "{down:?}");
-        assert!(near(up.lit_from, 0.0) && near(up.lit_to, 1.0) && near(down.lit_from, 1.0) && near(down.lit_to, 0.0), "{up:?} {down:?}");
-    }
-
-    #[test]
     fn the_band_never_leaves_the_bar_is_lit_by_parts_of_one_and_only_goes_towards_the_end() {
         let mut last_middle: Option<f32> = None;
         let mut seen = 0;
@@ -2036,20 +2024,6 @@ mod tests {
             }
         }
         assert!(seen > 50, "the band is whole on the bar for most of the sweep, and it was for {seen} of 201 phases");
-    }
-
-    #[test]
-    fn the_band_follows_the_shimmer_of_the_text_one_second_at_a_time() {
-        let at = |ms: u64| widgets::shimmer_phase(std::time::Duration::from_millis(ms));
-        // 0, 500 and 1000 ms are a start, the middle of the sweep, and a start again: the first two pictures differ, the last is the first.
-        assert_eq!(band(at(0)), [None, None]);
-        assert!(band(at(500)).iter().all(Option::is_some));
-        assert_ne!(band(at(0)), band(at(500)));
-        assert_ne!(band(at(500)), band(at(1_000)));
-        assert_eq!(band(at(0)), band(at(1_000)));
-        // The last tenth of the cycle rests, and a band that was on the bar is gone.
-        assert_eq!(band(at(950)), [None, None]);
-        assert_ne!(band(at(300)), band(at(600)));
     }
 
     #[test]

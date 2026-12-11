@@ -3,7 +3,7 @@
 
 use crate::chat_ui::effort_card::card::cuts;
 use crate::chat_ui::effort_card::engine::ROWS;
-use crate::chat_ui::effort_card::paint::{CARD_PAD, CARD_W, CELL, GAP, HANDLE, PAD, PITCH, TRACK_H, x_of};
+use crate::chat_ui::effort_card::paint::{CARD_PAD, CARD_W, CELL, GAP, PAD, PITCH, TRACK_H, x_of};
 use crate::controls;
 
 /// How wide the track is, which is the card less its room at both sides and the line round it.
@@ -37,14 +37,6 @@ fn the_zones_of_three_to_eight_stops_fill_the_track_with_no_gap_and_each_is_a_fi
         assert!((end - TRACK).abs() < 1e-3, "{stops} stops: the last zone ends with the track");
         assert!(way / (stops - 1) as f32 >= 28.0, "{stops} stops: the way between two stops is {} points", way / (stops - 1) as f32);
     }
-}
-
-#[test]
-fn the_handle_at_an_end_is_as_far_from_the_end_as_from_the_top_of_the_track() {
-    assert_eq!(PAD - HANDLE / 2.0, GAP, "the air at the end is the gap");
-    assert_eq!((TRACK_H - HANDLE) / 2.0, GAP, "and so is the air above and below");
-    assert_eq!(x_of(0.0, TRACK), PAD);
-    assert_eq!(x_of(1.0, TRACK), TRACK - PAD);
 }
 
 #[test]

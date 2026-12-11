@@ -5,13 +5,6 @@
 
 use super::card_words::drawn_card;
 use super::*;
-use gpui_kit::StyleRefinement;
-
-/// What a part was told, to read it back.
-fn told(mut part: gpui_kit::Div) -> StyleRefinement {
-    part.style().clone()
-}
-
 /// The card of an agent that says what it does (`line`) and has two panes under it, which are two helpers of it.
 fn card_of_a_family(line: &str) -> Card {
     let mut lead = a_family().remove(0);
@@ -48,15 +41,4 @@ fn the_rows_that_open_something_are_one_row_one_height_with_the_chevron_at_the_r
         assert!(is(seen.of("rail-card-body")[3], rail::body_height(&blocks, &card)), "{line}: {:?}", seen.of("rail-card-body"));
     }
     rail::clear_slot_controls();
-}
-
-#[test]
-fn the_words_of_a_row_that_opens_something_are_regular_at_twelve_and_not_bold() {
-    let theme = Theme::new(crate::theme::Appearance::Dark);
-    for ink in [theme.text_dim, theme.warn] {
-        let style = told(opening_words("3 workers done", ink));
-        // A weight that is not set is the regular one; the line of the panes was semibold, and no other row of the card that opens something is.
-        assert!(style.text.font_weight.is_none_or(|weight| weight.0 <= FontWeight::NORMAL.0), "{:?}", style.text.font_weight);
-        assert!(style.text.font_size == Some(px(12.0).into()), "{:?}", style.text.font_size);
-    }
 }

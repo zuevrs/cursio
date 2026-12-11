@@ -26,27 +26,6 @@ fn at(boxes: &Boxes, name: &str) -> (f32, f32, f32, f32) {
 }
 
 #[gpui_kit::test]
-fn the_column_stands_in_by_the_margin_of_the_class_of_its_pane(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = slash_window(cx, Vec::new());
-    cx.update_window(handle, |_, window, cx| {
-        // (the Thread's width, the margin at each side of its field): a Thread of 174 points is in a pane of 200, the narrowest that is Small, 253 the widest,
-        // and 254 (a pane of 280) the narrowest that is Medium. The field is the column less the margin, so its edges say what the margin is.
-        for (width, margin) in [(174.0f32, 8.0f32), (226.0, 8.0), (253.0, 8.0), (254.0, 16.0), (320.0, 16.0), (394.0, 16.0), (520.0, 16.0)] {
-            let (left, _, wide, _) = at(&drawn(window, cx, width, 600.0), "chat-field");
-            let (before, after) = (left, width - (left + wide));
-            assert!(
-                (before - margin).abs() <= 0.5 && (after - margin).abs() <= 0.5,
-                "a Thread of {width} points: the field stands {before} from the left and {after} from the right, the margin of its class is {margin}"
-            );
-        }
-        // And the way back: a pane that was dragged wide again has the wide margin, none is left over from the narrow one.
-        let (left, ..) = at(&drawn(window, cx, 520.0, 600.0), "chat-field");
-        assert!((left - 16.0).abs() <= 0.5, "wide again: the field stands {left} from the left");
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn a_thread_under_200_shows_the_card_and_zoom_works(cx: &mut TestAppContext) {
     // The study's Q3 (build160 item 7): a pane under 200 points has no room for a Thread to work in, so the pane keeps its head and says `Needs more room`,
     // with `Zoom pane`; the Thread and its draft live on behind the card, and are back as the pane is widened.

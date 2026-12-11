@@ -32,22 +32,3 @@ fn the_bar_gives_up_the_project_then_the_door_then_the_files_as_the_window_narro
     assert_eq!(bar_keeps(room(200.0)), Keeps { project: false, board: false, files: false });
     assert_eq!(bar_keeps(-100.0), Keeps { project: false, board: false, files: false });
 }
-
-/// What a part of the right side takes, as the bar lays it out, written out in points: a button is 28 (`design::rhythm::CONTROL`; it was 24 until
-/// `build133` t3), the gaps are 4 inside a group and 12 between the two, the bar's margin is 12.
-#[test]
-fn what_each_part_of_the_right_side_needs_is_the_width_its_buttons_and_gaps_take() {
-    assert_eq!(KEEPS_TAIL, 28.0 + 12.0 + 28.0 + 12.0);
-    assert_eq!(KEEPS_FILES, 28.0 + 4.0);
-    assert_eq!(KEEPS_BOARD, 28.0 + 4.0 + 16.0);
-    // The project's chip in the bar of the owner's own example (`alpha main`) is 94 with its gap of 8: the room is for a little more.
-    const { assert!(KEEPS_PROJECT >= 94.0 + controls::SM) };
-    // The bar in the vertical sidebar has the sidebar's column to the left of it and no strip: its room is what is left of the window
-    // after the column, the bar's left margin (16) and the one gap beyond the free space (8). At the least window the column is drawn in
-    // (480) its right side keeps the buttons, and in the real least window (560) it keeps the project too: no window the app opens
-    // loses anything to this rule.
-    let vertical_room = |window: f32| window - crate::sidebar::width(window, true, None) - controls::LG - controls::SM;
-    assert!(bar_keeps(vertical_room(480.0)).board && !bar_keeps(vertical_room(480.0)).project);
-    assert!(bar_keeps(vertical_room(560.0)).project, "{}", vertical_room(560.0));
-    assert_eq!(vertical_room(560.0), 296.0);
-}

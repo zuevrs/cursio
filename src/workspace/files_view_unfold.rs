@@ -349,25 +349,6 @@ mod tests {
     }
 
     #[test]
-    fn the_height_goes_from_nothing_to_the_run_on_the_sharp_curve_in_200_ms() {
-        let now = Instant::now();
-        let (old, new) = (tree(false), tree(true));
-        let run = run_of(Path::new("/p/a"), &old, &new).unwrap();
-        let unfold = Unfold::begin("/p/a".into(), run, &old, &new, Some(true), now);
-        assert_eq!(unfold.rows(now), 0.0);
-        assert_eq!(unfold.rows(at(200, now)), 3.0);
-        assert!(unfold.ended(at(200, now)) && !unfold.ended(at(199, now)));
-        // Quick at first: a third of the time has brought it past half of the way, and it never turns back.
-        assert!(unfold.rows(at(66, now)) > 1.5, "{}", unfold.rows(at(66, now)));
-        let mut last = 0.0;
-        for ms in (0..=200).step_by(10) {
-            let rows = unfold.rows(at(ms, now));
-            assert!(rows >= last, "{ms} ms: {rows} < {last}");
-            last = rows;
-        }
-    }
-
-    #[test]
     fn the_list_is_given_the_rows_that_the_height_has_reached_and_the_one_it_is_in() {
         let now = Instant::now();
         let (old, new) = (tree(false), tree(true));

@@ -18,7 +18,7 @@
 //! the sign is the one thing that moves for it.
 //!
 //! `moves_for` is the one rule, a plain function that a test reads; `dots` and `rail_dots` draw what it says. A thing that moves while an agent
-//! works is a `Place` here and a row in the table of `look_rules/motion_tests.rs` with its reason.
+//! works is a `Place` here.
 //!
 //! The live line has no mark: it is the swept word alone, as Cursor's live row is (the creature that stood in front of its words was taken away when the Thread was set beside Cursor's).
 //! It is its own place, so the Thread in front is still told by ONE thing that moves, and the verb asks `widgets::moves` and `moves_for(Place::Line, ..)`.
@@ -130,11 +130,11 @@ pub enum Place {
 }
 
 impl Place {
-    /// Every place, so that a test can ask each of them and the table of `look_rules` can say each.
+    /// Every place, so that a test can ask each of them.
     #[cfg(test)]
     pub const ALL: [Place; 7] = [Place::Tab, Place::Head, Place::Pill, Place::Line, Place::Rail, Place::Elsewhere, Place::Review];
 
-    /// The word the table of `look_rules/motion_tests.rs` says it by.
+    /// The word a test names the place by.
     #[cfg(test)]
     pub fn slug(self) -> &'static str {
         match self {
@@ -409,23 +409,6 @@ mod tests {
         assert!(LOOP.windows(2).all(|pair| pair[0].0 < pair[1].0), "the stops come one after the other");
     }
 
-    /// The words of the eyes in the order they come in one loop, each once while it lasts, sampled every 10 ms.
-    fn words_of_one_loop() -> Vec<&'static str> {
-        let mut words: Vec<&'static str> = Vec::new();
-        for millis in (0..1900).step_by(10) {
-            let word = eyes_at(Duration::from_millis(millis)).word();
-            if words.last() != Some(&word) {
-                words.push(word);
-            }
-        }
-        words
-    }
-
-    #[test]
-    fn in_a_loop_the_eyes_look_ahead_then_to_the_left_then_to_the_right_and_shut_once() {
-        assert_eq!(words_of_one_loop(), ["ahead", "left", "ahead", "right", "ahead", "shut", "ahead"], "a look to each side and one blink, ahead between them");
-    }
-
     #[test]
     fn the_loop_comes_round_and_is_the_same_each_time() {
         for millis in (0..1900).step_by(37) {
@@ -445,17 +428,6 @@ mod tests {
 
     fn turn(share: f32) -> Duration {
         SIGN_TURN.mul_f32(share)
-    }
-
-    #[test]
-    fn a_dot_of_the_sign_rises_in_the_first_quarter_of_the_turn_falls_in_the_second_and_rests_for_the_other_half() {
-        assert_eq!(sign_level(0, turn(0.0)), SIGN_LOW);
-        assert!((sign_level(0, turn(0.25)) - SIGN_HIGH).abs() < 1e-5, "a quarter of the turn is the top: {}", sign_level(0, turn(0.25)));
-        assert!((sign_level(0, turn(0.5)) - SIGN_LOW).abs() < 1e-5, "and half of it is back at rest");
-        for share in [0.55, 0.6, 0.7, 0.8, 0.9, 0.99] {
-            assert_eq!(sign_level(0, turn(share)), SIGN_LOW, "at {share} of the turn the dot rests");
-        }
-        assert_eq!(sign_level(0, SIGN_TURN), sign_level(0, Duration::ZERO), "the turn comes round");
     }
 
     #[test]

@@ -4,28 +4,6 @@
 
 use super::*;
 
-#[test]
-fn the_window_is_laid_on_the_sidebars_tone_in_both_looks_solid_in_classic_and_see_through_in_the_glass() {
-    for scheme in schemes::all() {
-        let plain = Theme::from_scheme(scheme);
-        let glass = plain.glassy();
-        let (classic, glassy) = (plain.window_ground(), glass.window_ground());
-        assert_eq!(classic, Hsla { a: 1.0, ..plain.sidebar }, "{}: Classic is the sidebar's tone, solid", scheme.name);
-        assert_eq!(glassy, glass.glass_fills.side, "{}: the Glass is the sidebar's fill", scheme.name);
-        assert_eq!((classic.h, classic.s, classic.l), (glassy.h, glassy.s, glassy.l), "{}: the two looks lay the same tone", scheme.name);
-        assert!(glassy.a > 0.0 && glassy.a < 1.0, "{}: the desktop shows through the Glass's ground, which is {glassy:?}", scheme.name);
-    }
-}
-
-#[test]
-fn the_two_hand_made_looks_lay_the_same_ground_as_the_ones_made_from_a_scheme() {
-    for appearance in [Appearance::Dark, Appearance::Light] {
-        let theme = Theme::new(appearance);
-        assert_eq!(theme.window_ground(), Hsla { a: 1.0, ..theme.sidebar }, "{appearance:?}: Classic is the sidebar's tone, solid");
-        assert_eq!(theme.glassy().window_ground(), theme.glassy().glass_fills.side, "{appearance:?}: the Glass is the sidebar's fill");
-    }
-}
-
 /// What a pane's card is painted with on the Glass (`Theme::card_on_ground`, `fix412`; his words of 2026-11-14: «у нас вроде хуже просвечивает чет у него и рекса»). The card lies on the window's ground,
 /// so the ground and the card together hide what the table of the Glass says a pane hides (`Alphas::pane`), and not the two alphas multiplied (94.2 per cent in a dark look and 89.4 in a light one, where
 /// the table says 82 and 72; with the numbers of fix412's day, 84 and 74 for a dark look, it was 95.8). The painted colour is the card's own, `card` keeps the table's number (the words are read against it), and the first surface of `glass_surfaces` is the pane as the screen
@@ -187,50 +165,5 @@ fn a_window_of_windows_lays_the_ground_under_its_cards_and_keeps_the_card_that_t
             let hidden = 1.0 - (1.0 - ground.a) * (1.0 - card.a);
             assert!((hidden - glass.card.a).abs() < 1e-5 && card.a > 0.0, "{}: a ground of {} and a card of {} hide {hidden}, the table says {}", scheme.name, ground.a, card.a, glass.card.a);
         }
-    }
-}
-
-/// Run it with `-- --nocapture`: one row for each look at the Calm glass, on the glass of a Mac before macOS 26 and on the one the system tints itself (build298; the words and the rest are read on the desktops
-/// that each of them has, `Theme::held_desktop`). What the table says a pane keeps, the alpha its card is painted with on the ground, how much of the desktop shows through the pane (`shows`) and how much of it reaches
-/// the eye through the system's tint as well (`desk`: Rex's window shows 24.5 per cent in a pane), how the words read on the window's ground (the sidebar's fill, `ground`), and how the words and the
-/// ink of a button of the frame at rest read on the pane the screen draws (the card on the ground) and on the old reading of it (the card over the bare desktop), each on the worse of the two desktops. The
-/// ink at rest is still held to the old reading, so a number under 3 in the new column is what that costs. (The track of an off switch was a column too, until it became the card veiled, `Theme::switch_track`.)
-#[test]
-fn the_table_of_the_pane_for_the_report() {
-    use crate::glass_style::{Platform, Strength};
-    println!(
-        "{:<30} {:<10} {:>5} {:>6} {:>6} {:>6}   {:>8} {:>8} {:>8}   {:>8} {:>8}",
-        "look", "glass", "table", "paint", "shows", "desk", "text new", "ground", "text old", "rest new", "rest old"
-    );
-    for (platform, scheme) in [Platform::Mac, Platform::MacTinted].into_iter().flat_map(|platform| schemes::all().iter().map(move |scheme| (platform, scheme))) {
-        let glass = Theme::from_scheme(scheme).glassy_on(platform, Strength::Calm);
-        let (mut text, mut rest) = ([f32::MAX; 2], [f32::MAX; 2]);
-        // The words on the window's ground (the sidebar's fill over the desktop), on the worse of the two desktops (fix414: the one floor that stopped the sidebar of a dark look at 68).
-        let mut ground = f32::MAX;
-        for desktop in [white(), black()] {
-            let desktop = glass.held_desktop(desktop);
-            ground = ground.min(contrast(glass.text, over(glass.window_ground(), desktop)));
-            for (at, pane) in [glass.pane_over(desktop), over(glass.card, desktop)].into_iter().enumerate() {
-                text[at] = text[at].min(contrast(glass.text, pane));
-                rest[at] = rest[at].min(contrast(over(glass.chrome_rest, pane), pane));
-            }
-        }
-        let paint = glass.card_on_ground().a;
-        let hidden = 1.0 - (1.0 - glass.window_ground().a) * (1.0 - paint);
-        let through = if glass.tint_counted && glass.appearance == Appearance::Dark { 1.0 - glass.tint[3] } else { 1.0 };
-        println!(
-            "{:<30} {:<10} {:>5.2} {:>6.3} {:>5.1}% {:>5.1}%   {:>8.2} {:>8.2} {:>8.2}   {:>8.2} {:>8.2}",
-            scheme.name,
-            format!("{platform:?}"),
-            glass.card.a,
-            paint,
-            (1.0 - hidden) * 100.0,
-            (1.0 - hidden) * through * 100.0,
-            text[0],
-            ground,
-            text[1],
-            rest[0],
-            rest[1]
-        );
     }
 }

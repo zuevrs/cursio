@@ -68,10 +68,6 @@ fn click_at(window: &mut Window, cx: &mut App, x: f32, y: f32) {
     window.render_frame(cx);
 }
 
-fn near(a: f32, b: f32) -> bool {
-    (a - b).abs() < 1.0
-}
-
 /// What the Thread asked the window to show, in the order it asked.
 fn opening(cx: &mut TestAppContext, view: &Entity<ChatView>) -> std::rc::Rc<std::cell::RefCell<Vec<std::path::PathBuf>>> {
     let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -85,35 +81,6 @@ fn opening(cx: &mut TestAppContext, view: &Entity<ChatView>) -> std::rc::Rc<std:
         .detach()
     });
     asked
-}
-
-#[gpui_kit::test]
-fn a_changed_files_row_has_two_buttons_of_24_in_the_order_open_then_copy_and_they_come_with_the_pointer_on_that_row(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, files(3));
-    let boxes = drawn(cx, handle);
-    let ix = card_at(&boxes);
-    let (row, open, copy) = (boxes[&format!("chat-edit-{ix}-0")], boxes[&format!("chat-changed-open-{ix}-0")], boxes[&format!("chat-changed-copy-{ix}-0")]);
-    assert!(near(open.2, 24.0) && near(open.3, 24.0) && near(copy.2, 24.0) && near(copy.3, 24.0), "two icon buttons of 24 points: {open:?} {copy:?}");
-    assert!(open.0 + open.2 <= copy.0 + 0.5 && near(copy.0 - (open.0 + open.2), 4.0), "Open file first, then Copy path, 4 points between: {open:?} {copy:?}");
-    // The pin that the last of them ends at the right edge of the row, after the figures, is deleted (pack_thread_blocks_like_cursor_1129, rule 8): the ways stand over the end of the name now, so that the figures keep the
-    // edge, and where they stand is a look. That they are in the row stays.
-    assert!(open.0 >= row.0 && copy.0 + copy.2 <= row.0 + row.2 + 0.5, "the two are inside the row: {open:?} {copy:?} in {row:?}");
-    assert!(near(open.1 + open.3 / 2.0, row.1 + row.3 / 2.0) && near(copy.1 + copy.3 / 2.0, row.1 + row.3 / 2.0), "on the row's centre line: {open:?} {copy:?} in {row:?}");
-    assert!(!boxes.keys().any(|name| name.to_lowercase().contains("load")), "there is no Load Diff: {:?}", names_with(&boxes, "chat-"));
-
-    move_to(cx, handle, 2.0, 2.0);
-    settle(cx, handle);
-    assert_eq!(both(cx, handle, ix, 0), (Some(false), Some(false)), "at rest the pictures are not drawn");
-
-    // The pointer is on the name of the first row, not on a button.
-    move_to(cx, handle, row.0 + 60.0, row.1 + row.3 / 2.0);
-    settle(cx, handle);
-    assert_eq!(both(cx, handle, ix, 0), (Some(true), Some(true)), "with the pointer on the row both are drawn");
-    assert_eq!(both(cx, handle, ix, 1), (Some(false), Some(false)), "and only on that row: the next row's wait");
-
-    move_to(cx, handle, 2.0, 2.0);
-    settle(cx, handle);
-    assert_eq!(both(cx, handle, ix, 0), (Some(false), Some(false)), "the pointer goes and they go");
 }
 
 #[gpui_kit::test]

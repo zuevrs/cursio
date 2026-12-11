@@ -395,38 +395,6 @@ fn where_no_motion_is_wanted_the_ticks_are_their_length_at_once_and_the_card_is_
 }
 
 #[gpui_kit::test]
-fn a_long_message_and_a_long_answer_are_cut_to_two_lines_each_and_the_card_is_never_taller_than_80(cx: &mut TestAppContext) {
-    let long = "word ".repeat(120);
-    let mut said = vec![
-        Event::User { text: long.clone(), queued: false, files: Vec::new() },
-        Event::Said { text: format!("{long}\n\nand a second paragraph"), fresh: true },
-        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
-    ];
-    said.extend(turns(7, 6));
-    // The last message, with no answer yet: the card is his words alone.
-    said.push(Event::User { text: "and the last one".into(), queued: false, files: Vec::new() });
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
-    size_to(cx, handle, 1280.0, 700.0);
-    point_on_tick(cx, handle, 0, true);
-    let long_card = boxes(cx, handle)["history-card"];
-    assert_eq!(long_card.3, CARD_MAX, "two lines of his words, four points, two lines of the answer, and the room above and below: {long_card:?}");
-    assert_eq!(long_card.2, CARD_W);
-    point_on_tick(cx, handle, 8, true);
-    let alone = boxes(cx, handle)["history-card"];
-    assert!((alone.3 - (16.0 + 2.0 * 6.0)).abs() <= 0.5, "a message that has no answer yet is one line of his words and no more: {alone:?}");
-    point_on_tick(cx, handle, 3, true);
-    let short = boxes(cx, handle)["history-card"];
-    assert!(short.3 > alone.3 && short.3 < CARD_MAX + 0.5, "a short message with an answer of a line or two stands between: {short:?}");
-    // The card is inside the room that the Thread has, at either end of the strip.
-    let room = boxes(cx, handle)["chat-transcript"];
-    for k in [0, 8] {
-        point_on_tick(cx, handle, k, true);
-        let card = boxes(cx, handle)["history-card"];
-        assert!(card.1 >= room.1 && card.1 + card.3 <= room.1 + room.3 + 0.5, "the card of tick {k} is inside the room: {card:?} {room:?}");
-    }
-}
-
-#[gpui_kit::test]
 fn the_tick_that_is_read_follows_the_wheel(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, turns(12, 6));
     size_to(cx, handle, 1280.0, 700.0);

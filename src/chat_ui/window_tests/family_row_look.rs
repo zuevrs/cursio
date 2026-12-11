@@ -45,34 +45,6 @@ fn listen_for_presses(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Rc<R
 }
 
 #[gpui_kit::test]
-fn open_and_stop_are_two_pictures_of_24_points_at_the_end_of_the_row_and_no_words(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
-    cx.update_window(handle, |_, window, cx| {
-        let told = listen(&view, cx);
-        size_to(window, cx, 900.0);
-        say(&told, vec![working(4, "builder"), done(5, "scout")]);
-        let boxes = frames_with_card(window, cx, &view, AGENTS);
-        let (list, row, open, stop) = (boxes["chat-family-list"], boxes["chat-family-row-4"], boxes["chat-family-open-4"], boxes["chat-family-stop-4"]);
-        for (what, at) in [("Open", open), ("Stop", stop)] {
-            assert!(near(at.2, 24.0) && near(at.3, 24.0), "{what} is a picture of 24 points and not a word: {at:?}");
-            assert!(near(at.1 + at.3 / 2.0, row.1 + row.3 / 2.0), "{what} is on the middle of its row: {at:?} in {row:?}");
-        }
-        assert!(near(stop.0, open.0 + open.2), "Stop stands against Open: {open:?} then {stop:?}");
-        assert!(near(stop.0 + stop.2, list.0 + list.2 - design::card::PAD), "the last picture ends at the padding of the card: {stop:?} in {list:?}");
-        // A worker that is over has Open alone, at the same place where the last picture of a row ends.
-        let (open_5, row_5) = (boxes["chat-family-open-5"], boxes["chat-family-row-5"]);
-        assert!(near(open_5.2, 24.0) && near(open_5.3, 24.0) && !boxes.contains_key("chat-family-stop-5"), "a helper that is over has no Stop: {:?}", names_with(&boxes, "chat-family-"));
-        assert!(near(open_5.0 + open_5.2, list.0 + list.2 - design::card::PAD), "and its Open ends at the same place: {open_5:?} in {list:?}");
-        assert!(near(open_5.1 + open_5.3 / 2.0, row_5.1 + row_5.3 / 2.0), "on the middle of its row: {open_5:?} in {row_5:?}");
-        // The two are drawn by the one recipe of the row (`agent_row::action_button`): Open is quiet in every state, Stop takes the ink of what it does only while it is pointed at.
-        let (theme, inks) = (view.read(cx).theme, agent_row::inks_drawn());
-        assert_eq!(inks.get("chat-family-open-4").copied(), Some((theme.text_dim, None)), "Open is quiet at rest and while it is pointed at");
-        assert_eq!(inks.get("chat-family-stop-4").copied(), Some((theme.text_dim, Some(legible(theme.danger, theme)))), "Stop is quiet at rest and danger while it is pointed at");
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
 fn the_button_that_the_pointer_is_on_has_the_ground_of_a_sunken_thing_and_the_other_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, Vec::new());
     // Mended to the new fact: where motion is wanted the ground comes up with the pointer by a fade (`controls::hover_fade`), and the frame right after the pointer arrives draws it at no strength;

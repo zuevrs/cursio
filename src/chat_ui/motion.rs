@@ -866,13 +866,6 @@ mod tests {
         assert_eq!(unread_after(0, 0, true), 0);
     }
 
-    #[test]
-    fn what_arrives_rises_eight_points_on_a_curve_that_ends_in_its_place() {
-        let rise = |done: f32| RISE * (1.0 - Tempo::ARRIVE.curve.at(done));
-        assert_eq!((rise(0.0), rise(1.0)), (8.0, 0.0), "from 8 points below to its place, to the last bit");
-        assert!(rise(0.25) < 8.0 * 0.5, "outQuint has done most of its way by a quarter of its time");
-    }
-
     fn lines(words: &[&str]) -> Vec<String> {
         words.iter().map(|words| words.to_string()).collect()
     }

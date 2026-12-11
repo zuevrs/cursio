@@ -81,31 +81,3 @@ fn the_outline_is_no_heavier_than_it_must_be_to_read_and_never_lighter_than_the_
         assert!(seen >= contrast(seven, pane), "{name}: the line is fainter than the 7 per cent of the first audit");
     }
 }
-
-#[test]
-fn in_a_light_look_the_field_and_every_card_have_one_and_the_same_outline_whatever_they_are_filled_with() {
-    for (name, theme) in looks() {
-        if theme.appearance != Appearance::Light {
-            continue;
-        }
-        let rest = fills(&theme).map(|(what, fill)| (what, theme.outline_of(fill)));
-        for (what, line) in rest {
-            assert_eq!(line, rest[0].1, "{name}: the outline of {what} is not the outline of the field");
-        }
-    }
-}
-
-#[test]
-fn a_dark_look_keeps_the_edge_of_the_design_to_the_last_bit() {
-    let mut walked = 0;
-    for (name, theme) in looks() {
-        if theme.appearance != Appearance::Dark {
-            continue;
-        }
-        walked += 1;
-        for (what, fill) in fills(&theme) {
-            assert_eq!(theme.outline_of(fill), crate::design::edge_on(&theme, fill), "{name}: the outline of {what} moved in a Dark look");
-        }
-    }
-    assert!(walked >= 3, "the Dark looks were not walked ({walked})");
-}

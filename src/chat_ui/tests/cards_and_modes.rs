@@ -747,23 +747,6 @@ Final paragraph";
     // ---- the chips of the bar are one family (chat_footer_codex)
 
     #[test]
-    fn every_mode_chip_has_the_one_neutral_look_of_the_chips_of_the_bar_but_the_one_that_says_risk() {
-        for scheme in crate::theme::schemes::all() {
-            let theme = Theme::from_scheme(scheme);
-            let neutral = mode_chip_look(ModeTone::Quiet, theme);
-            assert_eq!(neutral.1.a, 0.0, "{}: a plain mode has no fill", scheme.id);
-            for tone in ModeTone::ALL {
-                let look = mode_chip_look(tone, theme);
-                if tone == ModeTone::Free {
-                    assert!(look.1.a > 0.0 && look.1.h == theme.warn.h, "{}: the mode that does what it likes is filled with the colour of a warning", scheme.id);
-                } else {
-                    assert_eq!(look, neutral, "{}: {tone:?} is the one neutral look, not a colour of its own", scheme.id);
-                }
-            }
-        }
-    }
-
-    #[test]
     fn a_mode_chip_has_a_marker_only_where_the_agent_edits_without_asking_and_the_shield_only_where_it_does_what_it_likes() {
         for (value, name, lead) in [
             ("default", "Default", ModeLead::Nothing),

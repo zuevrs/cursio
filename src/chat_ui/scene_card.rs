@@ -633,7 +633,7 @@ impl SceneCard {
             .child(thumbnail(entry, &theme))
             .when(worn == Some(at), |frame| {
                 // The one that stands: a dot in the text's ink on a round of the ground, which reads over any picture (the accent is for what can be pressed: `accent_rules`).
-                // Two dots of `widgets::dot`, the one in the other, so that this file draws no capsule of its own (`look_rules::capsule_tests`).
+                // Two dots of `widgets::dot`, the one in the other, so that this file draws no capsule of its own.
                 frame.child(widgets::dot(backdrops::ground(&theme), 14.0).absolute().top(px(5.0)).right(px(5.0)).flex().items_center().justify_center().child(widgets::dot(theme.text, 8.0)))
             });
         let tile = div()

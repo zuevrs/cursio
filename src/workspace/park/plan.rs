@@ -50,13 +50,6 @@ const PILE_ARC: f32 = 4.0;
 /// `.pk-pile` while a drag runs).
 #[cfg(test)]
 pub(in crate::workspace) const POCKET_SIZE: f32 = 200.0;
-/// The label over the pocket: 24 high, 56 wide at the least, its bottom edge 116 points above the foot.
-#[cfg(test)]
-pub(in crate::workspace) const POCKET_LABEL_H: f32 = 24.0;
-#[cfg(test)]
-pub(in crate::workspace) const POCKET_LABEL_MIN_W: f32 = 56.0;
-#[cfg(test)]
-pub(in crate::workspace) const POCKET_LABEL_BOTTOM: f32 = 116.0;
 
 /// The cards that the pile draws, oldest to newest: the newest `PILE_SHOWN` of `count`, and how many more there are (`+N`).
 #[cfg(test)]
@@ -121,13 +114,6 @@ pub(in crate::workspace) fn over_pocket(area: Rect, grown: f32, x: f32, y: f32) 
     let disc = pocket_in(area, grown);
     let foot = area.y + area.h;
     x >= disc.x && x <= disc.x + disc.w && y >= disc.y && y <= foot
-}
-
-/// The label over the pocket: where it stands and how wide it is for a text of `text_w` points.
-#[cfg(test)]
-pub(in crate::workspace) fn pocket_label_in(area: Rect, text_w: f32) -> Rect {
-    let width = (text_w + 24.0).max(POCKET_LABEL_MIN_W);
-    Rect::new(area.x + (area.w - width) / 2.0, area.y + area.h - POCKET_LABEL_BOTTOM - POCKET_LABEL_H, width, POCKET_LABEL_H)
 }
 
 /// How a card looks by how its pane stands. It is the rail's own reading (`mark::Status`), so a card and a row never disagree: a pane that

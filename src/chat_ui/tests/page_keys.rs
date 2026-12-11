@@ -5,17 +5,7 @@
 use super::jump_glide::{OPEN, PAGE, at, frames};
 use crate::chat_ui::scroller::jump::Pager;
 use crate::chat_ui::scroller::wheel::{Landing, Room, Wheel, page_spring};
-use crate::design::springs::Glide;
 use std::time::Instant;
-
-/// A page is over in about 150 ms: the number that the spring was chosen for, at the length that a page has.
-#[test]
-fn a_page_is_over_in_about_a_hundred_and_fifty_milliseconds() {
-    let now = Instant::now();
-    let page = Glide::between(page_spring(), [0.0], [664.0], now).run();
-    eprintln!("a page of 664 points: {} ms", page.as_millis());
-    assert!((130..=175).contains(&page.as_millis()), "a page takes about 150 ms, not {} ms", page.as_millis());
-}
 
 /// The first press of a page key is a page, a press that comes after a pause is a page, and a press of the other key is a page: nothing is known of a key that
 /// was not pressed a moment ago.

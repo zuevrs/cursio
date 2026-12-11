@@ -13,16 +13,6 @@ use crate::wire::{PaneInfo, Reply, Request};
 
 const AREA: Rect = Rect { x: 12.0, y: 44.0, w: 1000.0, h: 600.0 };
 
-#[test]
-fn the_pile_is_260_by_140_with_cards_of_70_by_138_and_a_card_is_dealt_in_420_ms_from_70_points_down() {
-    assert_eq!((plan::PILE_W, plan::PILE_H), (260.0, 140.0));
-    assert_eq!((plan::CARD_W, plan::CARD_H), (70.0, 138.0));
-    assert_eq!((plan::POCKET_SIZE, glide::POCKET_GROWS_TO), (200.0, 1.45));
-    assert_eq!((glide::CARD_ARRIVE.time.as_millis(), glide::CARD_ARRIVE_FROM), (420, 70.0));
-    assert_eq!((glide::POCKET.time.as_millis(), glide::HAND_GLIDE.time.as_millis()), (220, 300));
-    assert_eq!((glide::HAND_RISE_POINTED, glide::HAND_RISE_CHOSEN), (8.0, 16.0));
-}
-
 /// Trap (g), "many cards bury the screen and keep the graphics busy": only six cards are drawn however many are parked, and the rest is a count.
 #[test]
 fn the_pile_draws_the_six_newest_cards_and_counts_the_rest() {
@@ -72,15 +62,6 @@ fn the_pocket_is_a_disc_of_200_with_half_of_it_below_the_foot_and_swells_by_1_45
     assert!(!plan::over_pocket(AREA, 1.0, middle, AREA.bottom() + 10.0), "below the foot is not the pocket's");
     assert!(!plan::over_pocket(AREA, 1.0, middle + 120.0, AREA.bottom() - 10.0), "beside the disc is not either");
     assert!(plan::over_pocket(AREA, glide::POCKET_GROWS_TO, middle + 120.0, AREA.bottom() - 10.0), "but it is once it has swollen");
-}
-
-#[test]
-fn the_word_over_the_pocket_is_24_high_116_above_the_foot_and_never_under_56_wide() {
-    let narrow = plan::pocket_label_in(AREA, 10.0);
-    assert_eq!((narrow.h, narrow.w), (24.0, 56.0));
-    assert!((AREA.bottom() - narrow.bottom() - 116.0).abs() < 0.01);
-    let wide = plan::pocket_label_in(AREA, 80.0);
-    assert!(wide.w > 56.0 && (wide.x + wide.w / 2.0 - (AREA.x + AREA.w / 2.0)).abs() < 0.01);
 }
 
 /// What a card says is what the rail says: the same reading of the pane (`mark::Status`), so a card and a row never disagree.

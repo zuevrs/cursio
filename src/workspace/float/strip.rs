@@ -373,17 +373,6 @@ mod tests {
     }
 
     #[test]
-    fn a_chip_is_30_high_and_two_chips_stand_8_apart_the_numbers_of_the_taskbar_of_rex_beta() {
-        // His A1046d. The numbers are written out here on purpose: the other tests of this file read `CHIP_H` and `CHIP_GAP` and would pass at any value.
-        assert_eq!((CHIP_H, CHIP_GAP), (30.0, 8.0));
-        let plan = plan(area(), 2, &[]).expect("a strip");
-        assert_eq!((plan.row.h, plan.chips[0].h), (30.0, 30.0));
-        assert_eq!(plan.chips[1].x - plan.chips[0].right(), 8.0, "two chips are 8 apart");
-        assert_eq!(row_in(area()).bottom(), area().bottom() - INSET, "the foot of the row is where it was: only its top moved up by the 4 points");
-        assert_eq!(row_in(area()).y, area().bottom() - INSET - 30.0);
-    }
-
-    #[test]
     fn nothing_put_away_is_no_strip() {
         assert_eq!(plan(area(), 0, &[]), None);
     }

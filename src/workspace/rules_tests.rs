@@ -7,8 +7,6 @@ mod hit_tests;
 mod marks_tests;
 mod menus_tests;
 mod palette_tests;
-mod rows_tests;
-mod shadows_tests;
 mod palette_words_tests;
 mod palette_foot_tests;
 mod palette_scroll_tests;

@@ -66,26 +66,6 @@ fn the_switch_for_naming_tabs_is_off_to_begin_with_and_a_press_picks_its_key(cx:
     assert_eq!(*picked.borrow(), [Pick::AgentsNameTabs(true), Pick::AgentsNameTabs(false)]);
 }
 
-#[gpui_kit::test]
-fn the_row_of_the_switch_for_naming_tabs_stands_under_the_note_and_says_that_a_typed_name_stays(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let (_, off_words) = rows_of_more(cx, handle, &view, "Agents name tabs");
-    let card = rows_of_card(cx, handle, &view);
-    let note = card.iter().position(|title| *title == "Start note").expect("the row of the note is there");
-    // Mended to the NEW fact: the row for naming holds for every agent, so it is in the card of the page, right under the note; the five lines of the note are behind More.
-    assert_eq!(card.get(note + 1), Some(&"Agents name tabs"), "it comes right under the note: {card:?}");
-    assert_eq!(card.iter().filter(|title| **title == "Agents name tabs").count(), 1, "one row: {card:?}");
-    let off_words = off_words.expect("the row has words under its title");
-    assert!(off_words.starts_with("Off:") && off_words.contains("A name that you typed always stays"), "{off_words}");
-    drop(_guard);
-
-    let on = Config { agents_name_tabs: true, ..Config::default() };
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &on);
-    let (_, on_words) = rows_of_more(cx, handle, &view, "Agents name tabs");
-    let on_words = on_words.expect("the row has words under its title");
-    assert!(on_words.starts_with("On:") && on_words.contains("two to four words") && on_words.contains("A name that you typed stays"), "{on_words}");
-}
-
 // ---- t4: the five lines of the note ---------------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]

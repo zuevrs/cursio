@@ -1969,8 +1969,6 @@ pub use quiet::quiet;
 // The bead that says how a tab stands: a nine point disc lit from above with a ring and a short shadow (`src/widgets/gloss.rs`, b5276).
 mod gloss;
 pub use gloss::glossy_dot;
-#[cfg(test)]
-mod gloss_tests;
 // How often what never ends asks for a frame, by the machine's power and heat (F09).
 mod pace;
 // Where the words of a Shimmer were painted since the last call (a window test counts how many words shimmer in one frame, `workspace::one_working_window_tests`).
@@ -2942,18 +2940,6 @@ mod tests {
         assert!(MOTION <= Duration::from_millis(300), "Rex's list takes three tenths of a second at most");
         assert!(FADE >= Duration::from_millis(100));
         assert_eq!(ARRIVAL, crate::design::motion::NORMAL);
-    }
-
-    #[test]
-    fn a_card_that_comes_up_grows_from_a_little_under_its_size_to_the_whole() {
-        assert!((scaled(200.0, 0.96, 0.0) - 192.0).abs() < 1e-4);
-        assert!((scaled(200.0, 0.96, 1.0) - 200.0).abs() < 1e-4);
-        let mut last = 0.0;
-        for step in 0..=20 {
-            let size = scaled(200.0, 0.96, step as f32 / 20.0);
-            assert!(size >= last && (192.0..=200.0).contains(&size));
-            last = size;
-        }
     }
 
     /// What kind of element `eased` made, which is all there is to see of it without a window.

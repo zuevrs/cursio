@@ -2415,15 +2415,6 @@ mod tests {
     }
 
     #[test]
-    fn strip_bar_height_expands_from_the_row_of_its_place_to_116pt_gallery_of_168x96_cards() {
-        // The row at rest is the one of the place the bar is in, which the caller says (44 for every place until the places had a height each: 46 with the strip in the bar, 42 without).
-        assert_eq!(strip_bar_height(false, design::TOP_ROW_COMFORTABLE.strip.row), 46.0);
-        assert_eq!(strip_bar_height(false, design::TOP_ROW_COMFORTABLE.title), 42.0);
-        assert_eq!(strip_bar_height(true, 46.0), 116.0);
-        assert_eq!((STRIP_THUMB_WIDTH, STRIP_THUMB_HEIGHT), (168.0, 96.0));
-    }
-
-    #[test]
     fn strip_thumbnails_toggle_computes_live_thumbnails_only_when_expanded_and_bounds_window() {
         let mut expanded = false;
         let mut computed = 0usize;

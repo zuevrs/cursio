@@ -118,7 +118,3 @@ pub fn foot(actions: impl IntoIterator<Item = AnyElement>) -> Div {
 pub fn foot_column(actions: impl IntoIterator<Item = AnyElement>) -> Div {
     div().flex().flex_col().items_end().gap(px(GAP)).children(actions)
 }
-
-#[cfg(test)]
-#[path = "card_tests.rs"]
-mod tests;

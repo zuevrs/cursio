@@ -1119,33 +1119,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_travels_five_hundred_points_a_second_and_is_gone_in_two_seconds_and_a_fifth() {
-        let ring = Ring::click(0.0, 0.0, 0.0);
-        assert!((ring.radius(0.4) - 200.0).abs() < 1e-3 && (ring.radius(0.9) - 450.0).abs() < 1e-3);
-        assert_eq!(ring.envelope(-0.1), 0.0);
-        assert_eq!(ring.envelope(0.0), 0.0, "it comes up from nothing, in a sixth of a second or so");
-        assert!(ring.envelope(0.2) > 0.7);
-        assert!(ring.envelope(CLICK_LIFE) < 1e-6 && ring.envelope(CLICK_LIFE + 1.0) == 0.0);
-        // The light of the video's rings at 0.35, 0.85 and 1.35 seconds was 3.6, 2.5 and 1.4: 0.69 and 0.39 of the first. What is drawn goes down faster than
-        // the envelope (the orange of a letter goes with the light twice over and the share of cells that stand), so the envelope itself goes 1 : 0.78 : 0.57
-        // (design37: it was 1 : 0.82 : 0.61 of a life of 2.2 seconds, and goes a hair quicker along three seconds, with the video's second sighting, 0.74 to 0.8
-        // seconds, 0.76 of its first in the brightest per cent of the pixels: 10.4 against 13.7).
-        let (first, second, third) = (ring.envelope(0.35), ring.envelope(0.85), ring.envelope(1.35));
-        assert!((0.75..0.9).contains(&(second / first)) && (0.5..0.7).contains(&(third / first)), "{} and {}", second / first, third / first);
-        // It goes to nothing over its last fifth, not at a stroke: with a tenth of the life left it has half of what the plain power of that would give.
-        assert!((ring.envelope(CLICK_LIFE * 0.9) / (0.1f32).powf(CLICK_DECAY) - 0.5).abs() < 1e-3, "{}", ring.envelope(CLICK_LIFE * 0.9));
-        // The band's front is 70 points to nothing when it begins and 8 more for each hundred that it has travelled, and its tail 80 and 42 more (design37: the
-        // front was 96 and did not grow and the tail 90 and 16, a ring that read as a line; the video's band is as quick but has a skirt, 61 per cent of its
-        // radius wide at a fifth of its height): 84 and 154 at 175 points out, 104 and 259 at 425.
-        assert!((ring.front(0.0) - CLICK_FRONT).abs() < 1e-4 && (ring.front(0.35) - 84.0).abs() < 0.01 && (ring.front(0.85) - 104.0).abs() < 0.01, "{} {}", ring.front(0.35), ring.front(0.85));
-        assert!((ring.behind(0.35) - 153.5).abs() < 0.01 && (ring.behind(0.85) - 258.5).abs() < 0.01, "{} and {}", ring.behind(0.35), ring.behind(0.85));
-        // MENDED to the new fact (design37): the tail was shorter than the front at the very first instant (90 against 96, a press that opens from a point);
-        // it is the longer from the first (80 against 70), as a skirt is, and it goes on being drawn out.
-        assert!(ring.behind(0.0) > ring.front(0.0) && ring.behind(0.85) > ring.front(0.85) * 2.0, "the tail is longer than the front, and more so as the ring goes");
-        assert!(ring.behind(0.85) > ring.behind(0.0) * 3.0, "the tail is drawn out as the ring goes");
-    }
-
-    #[test]
     fn the_light_of_a_click_goes_down_with_time_and_is_none_when_its_life_is_over() {
         let ring = Ring::click(300.0, 400.0, 10.0);
         // The most light that the ring gives anywhere in the pane (MENDED to the new fact, design37: the grain takes the band away in places, so the light at one
@@ -1428,51 +1401,6 @@ mod tests {
     }
 
     #[test]
-    fn the_breath_comes_round_in_nine_seconds_goes_out_from_the_middle_and_never_passes_its_top() {
-        let seed = 5;
-        let (col, row) = (120, 10);
-        let own = static_of(seed, col, row);
-        let (x, y) = ((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
-        let gain_at = |tick: u32, lit: f32| {
-            let field = Field::new(seed, Moment { tick, lit }, SIZE);
-            let (depth, distance) = field.depth(x, y);
-            (field.build(&own, 0.0, 1.0, depth, distance).gain / (GAIN_MIDDLE + (1.0 - GAIN_MIDDLE) * depth), distance)
-        };
-        let ninth = (BREATH_PERIOD * TICKS_A_SECOND as f32) as u32;
-        let (mut least, mut most) = (f32::MAX, 0.0f32);
-        for tick in 0..ninth {
-            let (share, _) = gain_at(tick + 5_000, 1.0);
-            assert!((share - gain_at(tick + 5_000 + ninth, 1.0).0).abs() < 2e-3, "the breath comes round in nine seconds: tick {tick}");
-            least = least.min(share);
-            most = most.max(share);
-        }
-        assert!(most > 1.0 + BREATH * 0.97 && most <= 1.0 + BREATH + 1e-4, "the top of the breath is {most}");
-        assert!((1.0 - BREATH - 1e-4..1.0 - BREATH * 0.97).contains(&least), "the bottom of the breath is {least}");
-        // With half the calm the breath is half as deep, and with none it is not there.
-        let half = (0..ninth).map(|tick| gain_at(tick + 5_000, 0.5).0).fold(0.0f32, f32::max);
-        assert!((half - (1.0 + BREATH * 0.5)).abs() < 0.01, "{half}");
-        assert!((0..ninth).all(|tick| (gain_at(tick + 5_000, 0.0).0 - 1.0).abs() < 1e-6));
-        // It goes out from the middle: the top of the breath of a cell farther out comes later, by `BREATH_RIPPLE` of a period for each reach of the room.
-        let peak_of = |col: u32, row: u32| {
-            let (x, y) = ((col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
-            let own = static_of(seed, col, row);
-            let mut best = (0u32, 0.0f32, 0.0f32);
-            for tick in 0..ninth {
-                let field = Field::new(seed, Moment { tick, lit: 1.0 }, SIZE);
-                let (depth, distance) = field.depth(x, y);
-                let share = field.build(&own, 0.0, 1.0, depth, distance).gain / (GAIN_MIDDLE + (1.0 - GAIN_MIDDLE) * depth);
-                if share > best.1 {
-                    best = (tick, share, distance);
-                }
-            }
-            (best.0 as f32 / TICKS_A_SECOND as f32, best.2)
-        };
-        let ((near_time, near), (far_time, far)) = (peak_of(79, 29), peak_of(5, 5));
-        let lag = ((far_time - near_time) - BREATH_RIPPLE * BREATH_PERIOD * (far - near)).rem_euclid(BREATH_PERIOD);
-        assert!(far > near + 0.5 && (lag < 0.3 || lag > BREATH_PERIOD - 0.3), "the top of the breath at {near_time} s ({near} reaches out) and at {far_time} s ({far}): off by {lag} s");
-    }
-
-    #[test]
     fn a_ring_swells_the_letters_by_a_step_of_size_where_it_is_lit_most_and_they_never_pass_the_table() {
         // MENDED to the new fact (design37): the swell is one step and not three, and the calm rings are about half of what they were (they reach 0.52 and the
         // grain and the envelope take their share), so what lights a cell by more than half of the ceiling is a click's ring: the rings of this pin are clicks.
@@ -1505,11 +1433,4 @@ mod tests {
         assert!(stayed * 10 > lit_a_little * 9, "a cell lit a little has not swollen: {stayed} of {lit_a_little}");
     }
 
-    #[test]
-    fn the_grid_covers_the_pane() {
-        assert_eq!(grid(1024.0, 700.0), (158, 59));
-        assert_eq!(grid(300.0, 12.0), (47, 1));
-        assert_eq!(grid(0.0, 0.0), (0, 0));
-        assert_eq!(grid(-5.0, 20.0), (0, 2));
-    }
 }

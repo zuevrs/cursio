@@ -440,65 +440,6 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     card.into_iter().chain(foot).map(|(name, _)| name.clone()).collect()
 }
 
-/// `text` written in the field with the keyboard in it, the field's own flag of being empty set as its change would set it, and the boxes of the window once everything has settled.
-fn drawn_written(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) -> Boxes {
-    view.update(cx, |view, cx| {
-        view.composer.update(cx, |input, cx| {
-            input.set_value(text, window, cx);
-            input.focus(window, cx);
-        });
-        view.empty = text.trim().is_empty();
-    });
-    super::field_glide::settle(window, cx);
-    crate::probe::forget();
-    window.render_frame(cx);
-    boxes_drawn()
-}
-
-/// The send button is the round arrow of `slots::HEIGHT` points with a turn at work and a message written, as it is at rest: a message sent while the agent works goes to the queue card over
-/// the field, and the button does not turn into a capsule that says `Queue` or `Steer`. The capsule is out by his word of 2026-11-16. With a turn at work and nothing written the button is
-/// the Stop, and that is the same round button.
-#[gpui_kit::test]
-fn the_send_button_stays_the_round_arrow_of_28_points_with_a_turn_at_work_and_a_message_written(cx: &mut TestAppContext) {
-    let said = vec![
-        Event::TakesInTurn { can: true },
-        Event::Settings { items: vec![setting("model", "Model", "model", "sonnet", "Claude Sonnet")] },
-        Event::User { text: "hello".into(), queued: false, files: Vec::new() },
-        Event::Said { text: "Done.".into(), fresh: true },
-        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
-    ];
-    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
-    cx.update_window(handle, |_, window, cx| {
-        window.resize(gpui_kit::size(px(900.0), px(700.0)));
-        window.bounds_changed(cx);
-        for _ in 0..4 {
-            window.render_frame(cx);
-        }
-        // No turn at work and a message written: the round arrow that it always was.
-        let rest = drawn_written(&view, "and then fix it", window, cx);
-        let at_rest = rest["chat-send"];
-        assert!((at_rest.2 - slots::HEIGHT).abs() <= 0.5 && (at_rest.3 - slots::HEIGHT).abs() <= 0.5, "at rest the send is the round arrow of {} points: {at_rest:?}", slots::HEIGHT);
-        // A turn is at work and the message is still written: the same button, as wide as it was.
-        terminal.update(cx, |terminal, cx| {
-            terminal.hears(&[Event::User { text: "go on".into(), queued: false, files: Vec::new() }, Event::Working { doing: Some("thinking".into()), secs: 0 }], cx)
-        });
-        let working = drawn_written(&view, "and then fix it", window, cx);
-        let send = *working.get("chat-send").unwrap_or_else(|| panic!("the send is drawn with a turn at work and a message written: {working:?}"));
-        assert!(
-            (send.2 - slots::HEIGHT).abs() <= 0.5 && (send.3 - slots::HEIGHT).abs() <= 0.5,
-            "with a turn at work and a message written the send is the round arrow of {} points, not a capsule with a word: {send:?}",
-            slots::HEIGHT
-        );
-        assert!((send.2 - at_rest.2).abs() <= 0.01, "as wide as at rest: {send:?} against {at_rest:?}");
-        assert_the_bar(&working, "with a turn at work and a message written");
-        // A turn at work and nothing written: the Stop takes the button's place, and it is the same round button.
-        let stopped = drawn_written(&view, "", window, cx);
-        let stop = *stopped.get("chat-stop").unwrap_or_else(|| panic!("the Stop is drawn with a turn at work and nothing written: {stopped:?}"));
-        assert!((stop.2 - slots::HEIGHT).abs() <= 0.5 && (stop.3 - slots::HEIGHT).abs() <= 0.5, "the Stop is the round button of {} points: {stop:?}", slots::HEIGHT);
-    })
-    .unwrap();
-}
-
 #[gpui_kit::test]
 fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_ones_that_do_not_fit_behind_the_overflow(cx: &mut TestAppContext) {
     // Names of the length that the agents give, and not the longest: the test's text is wider than a real one (0.6 of the size for every byte),

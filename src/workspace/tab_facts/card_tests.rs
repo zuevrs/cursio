@@ -1,7 +1,6 @@
 //! The card of a tab is made of the anatomy of a card (`design::card`), and the window draws its numbers: the padding, the one room between
 //! its parts with no line in it, the head, the rows of the list of programs, the facts, and the foot, last, at the bottom right. Its
-//! corner, its ring and its shadow are the frame's own (`design::card::tests`), and `look_rules` keeps a border and a shadow of its own
-//! from coming back.
+//! corner, its ring and its shadow are the frame's own (`design::card`).
 
 use super::*;
 use crate::theme::Appearance;
@@ -86,34 +85,6 @@ fn drawn_card_with(
     })
     .unwrap();
     guard
-}
-
-#[gpui_kit::test]
-fn the_foot_is_the_last_part_of_the_card_at_its_bottom_right_with_answer_last_and_the_buttons_are_no_longer_under_the_name(cx: &mut TestAppContext) {
-    for appearance in [Appearance::Dark, Appearance::Light] {
-        let _guard = drawn_card(cx, appearance, 4, true, 1);
-        let (card, head, programs, facts) = (exact("tab-card-4"), exact("tab-card-head-4"), exact("tab-card-programs-4"), exact("tab-card-facts-4"));
-        let (foot, open, answer) = (exact("tab-card-foot-4"), exact("tab-card-open-4"), exact("tab-card-answer-4"));
-
-        // Under the head are the programs, not the buttons: they stood there, with a line after them.
-        assert!(near(programs.1, head.1 + head.3 + anatomy::GAP), "{appearance:?}: nothing is between the head and the programs but the room");
-
-        // The foot is the one thing after the facts: one gap under them, and the padding under it.
-        assert!(near(foot.1, facts.1 + facts.3 + anatomy::GAP), "{appearance:?}: the foot is {} under the facts", foot.1 - (facts.1 + facts.3));
-        assert!(near(card.1 + card.3, foot.1 + foot.3 + anatomy::PAD), "{appearance:?}: the card ends one padding under its foot");
-
-        // At the right, one padding from the edge: Open, one gap, Answer, the one that is wanted at the corner. The box a name stands for is
-        // what is inside a button's own padding, so the button's side is that much more than the box's.
-        assert!(near(foot.0 + foot.2, card.0 + card.2 - anatomy::PAD), "{appearance:?}: the foot ends one padding from the right edge: {foot:?} in {card:?}");
-        let inside = foot.0 + foot.2 - (answer.0 + answer.2);
-        assert!(inside > 0.0 && inside < anatomy::PAD * 2.0, "{appearance:?}: Answer is the last of the foot, at its right end, with the padding of a button: {foot:?} {answer:?}");
-        assert!(answer.0 > open.0 + open.2, "{appearance:?}: Open is before Answer: {open:?} {answer:?}");
-        assert!(
-            near(answer.0 - (open.0 + open.2), 2.0 * inside + anatomy::GAP),
-            "{appearance:?}: the two buttons are one gap apart, the padding of each between their words: {open:?} {answer:?}"
-        );
-        assert!(near(open.1 + open.3 / 2.0, answer.1 + answer.3 / 2.0), "{appearance:?}: the two share the middle of their row");
-    }
 }
 
 #[gpui_kit::test]

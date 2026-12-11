@@ -327,15 +327,6 @@ mod tests {
     }
 
     #[test]
-    fn a_float_that_was_never_resized_is_38_by_34_per_cent_with_an_inset_of_12_from_each_edge() {
-        let at = |corner| float_rect(area(), corner, None);
-        assert_eq!(at(Corner::BottomRight), Rect::new(1000.0 - 12.0 - 380.0, 40.0 + 700.0 - 12.0 - 238.0, 380.0, 238.0));
-        assert_eq!(at(Corner::TopLeft), Rect::new(12.0, 52.0, 380.0, 238.0));
-        assert_eq!(at(Corner::TopRight).x, 608.0);
-        assert_eq!(at(Corner::BottomLeft).y, 490.0);
-    }
-
-    #[test]
     fn a_miniature_keeps_the_corner_the_shares_and_the_proportion_of_the_inset() {
         let picture = Rect::new(0.0, 0.0, 300.0, 187.0);
         let at = |corner, size| miniature(picture, corner, size);

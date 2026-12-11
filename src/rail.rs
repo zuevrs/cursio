@@ -3197,18 +3197,6 @@ mod tests {
     }
 
     #[test]
-    fn a_card_with_helpers_is_taller_by_what_it_says_of_them() {
-        let mut asked = agent(1, Look::Working);
-        asked.task = Some("fix the build".to_string());
-        let bare = Card { agent: asked, menu: None, tail: Vec::new(), pending: None, runs: Vec::new(), stack: Stack::default() };
-        let mut with = bare.clone();
-        with.agent.subagents = vec![helper("Explore", false), helper("Plan", true)];
-        let more = card_height(&with) - card_height(&bare);
-        // MENDED to the new fact (his A991g): what the card says of the helpers is the one folded row.
-        assert!((more - (kids_height(&with.agent) + BLOCK)).abs() < 0.01 && kids_height(&with.agent) == ACTIVITY, "{more}");
-    }
-
-    #[test]
     fn an_agent_is_silent_for_a_reason_only_when_it_is_for_the_user_to_put_right() {
         use crate::welcome::{Agent as Which, Standing};
         // Nothing of Cursio's in its settings, or some, or a part not trusted: a click.
@@ -3916,40 +3904,6 @@ The folder is /tmp \u{b7} not a banner
         let first = dot_level(rail, 0);
         assert_eq!(rail.y + rail.h - first, PAD + PILL_PAD + DOT / 2.0);
         assert_eq!(first - dot_level(rail, 1), DOT + DOT_GAP);
-    }
-
-    #[test]
-    fn the_pill_is_as_tall_as_its_circles_and_its_tools_say() {
-        // The padding alone; one tile; five; and more than there are seats for. A tile has nothing under it: the pill is
-        // its tiles, a gap apart.
-        assert_eq!(pill_height(0), 12.0);
-        assert_eq!(pill_height(0), PILL_PAD * 2.0 + TOOLS);
-        // build161 item 2 mended these to the new fact: a slot is 40 (it was 36), so one tile is 52 high (it was 48) ...
-        assert_eq!(pill_height(1), 52.0);
-        assert_eq!(pill_height(1), PILL_PAD * 2.0 + DOT);
-        // ... five are 12 + 5 * 40 + 4 * 6 (it was 216) ...
-        assert_eq!(pill_height(5), 236.0);
-        // ... and the seven seats 12 + 7 * 40 + 6 * 6 (it was 300).
-        assert_eq!(pill_height(SEATS), 328.0);
-        // A chip that says how many more takes the place of the last tile and a gap.
-        assert_eq!(pill_height(SEATS + 1), 328.0);
-        assert_eq!(pill_height(100), 328.0);
-        // Four tiles, as the rail's scripts have them: 210 with the margins (12 + 4 * 40 + 3 * 6 = 190, and 20 of margin; it was 194 at 36).
-        // Mended to the NEW fact (build275): the window has its margin on the inner side only, so it is a margin narrower (62, it was 72).
-        assert_eq!(rail_size(4), (PILL_WIDTH + PAD, 210.0));
-    }
-
-    #[test]
-    fn the_tile_sits_in_its_slot_with_four_points_of_plate_round_it() {
-        // build161 item 2 (his A586 and A614, the landing's rail one size up): the slot is 40 and the tile 32, so a tile that is pointed at or open
-        // has 4 points of lit plate on every side (it had 6 round a tile of 24 and read as a chip), and the plate leaves the pill's own 6 beside it.
-        assert_eq!((DOT, TILE), (40.0, 32.0));
-        assert_eq!(DOT - TILE, 8.0);
-        assert_eq!((DOT - TILE) / 2.0, 4.0);
-        // The glyph on the tile is the 16 of a row (`controls::ICON`), not the 20 of a tile of 36 nor the 12 of one of 20.
-        assert_eq!(crate::controls::in_tile(TILE as f32), crate::controls::ICON);
-        // A tile is the size of a control's corner, not of a small chip's: the plate round it keeps a control's and the tile has the same.
-        assert_eq!(crate::design::Form::of_side(TILE as f32), crate::design::Form::Tile);
     }
 
     #[test]

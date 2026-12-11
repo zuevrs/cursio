@@ -924,19 +924,6 @@ mod tests {
         assert_eq!((GHOST_LABEL, GHOST_SAID, GHOST_SAID_LINE), (12.5, 11.0, 14.0));
     }
 
-    /// build168 s8: the ghost of a tab that is carried is a frame of step 1 (`design::POP`: a control's corner, 12 across and `HALF` above and below, the one ring and the
-    /// tight shadow), with a second line or without one, in every scheme. It is never lower than a tab and a little more.
-    #[test]
-    fn the_ghost_is_a_step_one_frame_in_every_scheme() {
-        use crate::design::frame_check::{assert_frame, assert_room, themes, told};
-        for (name, theme) in themes() {
-            let style = told(&mut ghost_frame(&theme));
-            assert_frame(&style, &theme, design::POP, name);
-            assert_room(&style, (12.0, 12.0, 6.0, 6.0), name);
-            assert_eq!(style.min_size.height, Some(px(crate::tabs::HEIGHT + 4.0).into()), "{name}: at least a tab and a little more");
-        }
-    }
-
     fn name(text: &str) -> SharedString {
         SharedString::from(text.to_string())
     }

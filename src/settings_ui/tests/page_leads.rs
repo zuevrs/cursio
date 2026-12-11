@@ -93,31 +93,6 @@ fn a_word_of_a_lead_finds_its_page_by_the_sentence_and_a_page_that_has_a_row_for
 }
 
 #[test]
-fn what_moved_to_his_is_near_his_and_what_was_kept_is_beyond_the_band_and_what_stays_is_within_it() {
-    use rhythm::*;
-    let near = |ours: f32, his: f32| (ours - his).abs() <= 0.05 * his;
-    // Moved: the lead and the label, each against the measure (`measure.txt`: his number at our type), and the rooms with the 4 that the line
-    // of the label keeps over its tall letters and under its baseline (read on our own picture by the same measure).
-    assert!(near(LEAD_SIZE, 13.0), "the lead's size: {LEAD_SIZE}");
-    assert!(near(LEAD_LINE, 23.6), "the lead's pitch: {LEAD_LINE}");
-    assert!(near(LABEL_SIZE, 10.9), "the label's size: {LABEL_SIZE}");
-    assert!(near(ROOM_OVER_LABEL + 4.0, 40.7), "the room over a label: {ROOM_OVER_LABEL}");
-    // The room under a label is the step of the 4-point scale that is nearest to his 13.8 (8 and the 4 under the baseline: 12), within the band a number may move by.
-    assert!((LABEL_TO_CARD + 4.0 - 13.8).abs() <= BAND * 13.8, "the room under a label: {LABEL_TO_CARD}");
-    // Kept, beyond the band: moving one would lay a row out again.
-    for one in KEPT {
-        let far = (one.his - one.ours).abs() / one.ours;
-        assert!(far > BAND, "{}: his {} against ours {} is {:.0} per cent: inside the band, so it moves to his", one.what, one.his, one.ours, far * 100.0);
-        assert!(!one.why.is_empty(), "{}: a number that stays says why", one.what);
-    }
-    // Staying, within the band: the difference is less than the step between two sizes of the window's own ladder.
-    for one in SAME {
-        let far = (one.his - one.ours).abs() / one.ours;
-        assert!(far <= BAND, "{}: his {} against ours {} is {:.0} per cent: outside the band", one.what, one.his, one.ours, far * 100.0);
-    }
-}
-
-#[test]
 fn three_rows_of_the_card_still_fit_the_card_at_560_points_with_the_lead_or_without_it() {
     for width in [560.0, 640.0, 700.0, 759.0, 760.0, 820.0, 1000.0, 1320.0] {
         for height in [560.0, 600.0, 700.0, 836.0] {

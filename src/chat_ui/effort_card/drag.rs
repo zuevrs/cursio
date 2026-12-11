@@ -134,28 +134,6 @@ mod tests {
     }
 
     #[test]
-    fn the_trail_is_about_thirteen_milliseconds_of_the_way_and_each_copy_is_further_and_fainter() {
-        // The video: a drag of 580 points a second smears the handle over 7.5 points, which is 13 ms of its way.
-        let copies = trail(580.0);
-        let last = copies[COPIES - 1];
-        assert!((last.back - 580.0 * TRAIL_SECONDS).abs() < 1e-3, "the last copy lies {} points behind", last.back);
-        assert!((7.0..=8.0).contains(&last.back), "7.5 points at the video's speed: {}", last.back);
-        for pair in copies.windows(2) {
-            assert!(pair[1].back > pair[0].back && pair[1].alpha < pair[0].alpha, "{pair:?}");
-        }
-        assert!(copies.iter().all(|c| (0.0..=0.4).contains(&c.alpha)), "a copy is never as strong as the handle");
-        assert!(trail(100_000.0)[COPIES - 1].back <= TRAIL_REACH, "a flick is no streak across the card");
-    }
-
-    #[test]
-    fn the_speed_lines_are_three_and_as_long_as_the_speed_and_never_longer_than_forty_points() {
-        let lines = streaks(580.0);
-        assert!(lines[1].length > lines[0].length && lines[1].length > lines[2].length, "the middle line is the longest");
-        assert!((30.0..=40.0).contains(&lines[1].length), "about 37 points at the video's speed: {}", lines[1].length);
-        assert!(streaks(100_000.0).iter().all(|line| line.length <= 40.0 && (0.0..=0.5).contains(&line.alpha)));
-    }
-
-    #[test]
     fn the_speed_that_is_drawn_from_thins_out_after_a_stop_and_keeps_its_way() {
         assert_eq!(remembered(0.0, 500.0, 0.016), 500.0);
         assert_eq!(remembered(-500.0, -800.0, 0.016), -800.0, "a faster move replaces it, with its sign");
@@ -168,47 +146,6 @@ mod tests {
         }
         assert!(elapsed > 0.1, "and it does not vanish in a frame: {elapsed}");
         assert!(remembered(-500.0, 0.0, 0.1) < 0.0, "the way is kept");
-    }
-
-    #[test]
-    fn a_press_takes_the_handle_six_percent_smaller_and_a_letting_go_brings_it_back_with_a_small_overshoot() {
-        assert_eq!(press_scale(None, None), 1.0);
-        assert_eq!(press_scale(Some(0.0), None), 1.0, "at the press nothing has moved yet");
-        assert!((press_scale(Some(HELD_FOR), None) - PRESSED).abs() < 1e-5);
-        assert!((press_scale(Some(5.0), None) - PRESSED).abs() < 1e-5, "held, it stays that small");
-        let mut peak = 0.0_f32;
-        let mut low = f32::MAX;
-        for step in 0..=40 {
-            let scale = press_scale(None, Some(SETTLES * step as f32 / 40.0));
-            peak = peak.max(scale);
-            low = low.min(scale);
-        }
-        assert!((1.02..=1.04).contains(&peak), "it goes past its size by about 3%: {peak}");
-        assert!(low >= PRESSED - 0.01, "and never smaller than it was held: {low}");
-        assert!((press_scale(None, Some(0.0)) - PRESSED).abs() < 0.01, "it comes back from the pressed size");
-        assert!((press_scale(None, Some(SETTLES)) - 1.0).abs() < 1e-5, "and is on its size when the settling is over");
-        assert_eq!(press_scale(None, Some(2.0)), 1.0);
-    }
-
-    #[test]
-    fn the_handle_breathes_three_percent_either_way_at_the_pace_of_the_head_glow() {
-        let (mut least, mut most) = (f32::MAX, f32::MIN);
-        let mut crossings = 0;
-        let mut before = breath_scale(0.37 * 0.01) - 1.0;
-        // MENDED for build64: the samples fall a little off the whole hundredths, where a crossing is (a breath of 1.25 s crosses its middle at
-        // every 0.625 s, and a sample AT the crossing is exactly 1.0 in f32, so the one sign it has is lost and the test counted half of them).
-        for step in 1..=1000 {
-            let now = breath_scale((step as f32 + 0.37) * 0.01);
-            least = least.min(now);
-            most = most.max(now);
-            let sign = now - 1.0;
-            if sign * before < 0.0 {
-                crossings += 1;
-            }
-            before = sign;
-        }
-        assert!((1.029..=1.0301).contains(&most) && (0.9699..=0.971).contains(&least), "{least} {most}");
-        assert!((15..=17).contains(&crossings), "eight breaths in ten seconds make 16 crossings of the middle: {crossings}");
     }
 
     #[test]

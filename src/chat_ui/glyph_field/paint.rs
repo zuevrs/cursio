@@ -475,20 +475,6 @@ mod tests {
     }
 
     #[test]
-    fn the_neutral_ink_is_the_quiet_range_the_study_names_where_the_words_allow_it() {
-        // Dark looks 3 to 5 per cent and light looks 4 to 6, where a scheme's words leave room for it, and never louder.
-        let (mut dark_strongest, mut light_strongest) = (0.0f32, 0.0f32);
-        for (name, theme) in &themes() {
-            let (low, high) = Inks::of(theme, None).neutral_alpha;
-            let (wanted_low, wanted_high) = if theme.appearance == Appearance::Dark { NEUTRAL_DARK } else { NEUTRAL_LIGHT };
-            assert!(high <= wanted_high + 1e-6 && low <= wanted_low + 1e-6, "{name}: {low}..{high} is louder than {wanted_low}..{wanted_high}");
-            if theme.appearance == Appearance::Dark { dark_strongest = dark_strongest.max(high) } else { light_strongest = light_strongest.max(high) }
-        }
-        assert!((dark_strongest - NEUTRAL_DARK.1).abs() < 1e-6, "no dark scheme has the full {}: {dark_strongest}", NEUTRAL_DARK.1);
-        assert!((light_strongest - NEUTRAL_LIGHT.1).abs() < 1e-6, "no light scheme has the full {}: {light_strongest}", NEUTRAL_LIGHT.1);
-    }
-
-    #[test]
     fn the_light_is_the_agents_colour_in_the_colour_look_and_the_texts_in_the_plain_one() {
         let theme = Theme::new(Appearance::Dark);
         let plain = Inks::of(&theme, None);

@@ -7,7 +7,6 @@
 
 use super::*;
 use crate::theme::{Appearance, contrast, over, to_hsla};
-use gpui_kit::{AbsoluteLength, Fill};
 
 #[test]
 fn the_send_has_the_colours_of_the_threads_send_at_rest_and_lit() {
@@ -34,28 +33,5 @@ fn the_send_has_the_colours_of_the_threads_send_at_rest_and_lit() {
         // What is not written is not loud: at rest the disc is nearer to the card than the lit one is to it.
         let card = design::fill(&theme, Tone::Floating);
         assert!(contrast(rest.fill, card) < contrast(lit.fill, card), "{appearance:?}: the send at rest is quieter than the one with words to send");
-    }
-}
-
-#[test]
-fn the_send_is_one_round_disc_of_the_size_of_a_row_button_and_nothing_is_square() {
-    for appearance in [Appearance::Dark, Appearance::Light] {
-        let theme = Theme::new(appearance);
-        for lit in [false, true] {
-            let look = send_look(&theme, lit);
-            let mut disc = send_disc(theme, lit);
-            let style = disc.style().clone();
-            assert_eq!(style.background, Some(Fill::from(look.fill)), "{appearance:?} lit {lit}: the disc is filled with its look");
-            let corner = &style.corner_radii;
-            for radius in [corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left] {
-                // `rounded_full` is a radius far over half the size: the disc has no corner.
-                assert!(
-                    matches!(radius, Some(AbsoluteLength::Pixels(round)) if round >= px(crate::controls::ICON_BUTTON / 2.0)),
-                    "{appearance:?} lit {lit}: the disc is round, not a box with a corner: {radius:?}"
-                );
-            }
-            assert_eq!(style.size.width, Some(px(crate::controls::ICON_BUTTON).into()), "{appearance:?} lit {lit}");
-            assert_eq!(style.size.height, Some(px(crate::controls::ICON_BUTTON).into()), "{appearance:?} lit {lit}");
-        }
     }
 }

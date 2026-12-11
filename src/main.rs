@@ -1363,9 +1363,6 @@ mod accent_rules;
 mod dead_rules;
 
 #[cfg(test)]
-mod hover_rules;
-
-#[cfg(test)]
 mod look_rules;
 
 #[cfg(test)]

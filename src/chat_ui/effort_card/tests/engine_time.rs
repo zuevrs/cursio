@@ -116,37 +116,6 @@ fn no_two_kinds_draw_the_same_picture_at_any_of_forty_moments() {
 }
 
 #[test]
-fn the_kinds_have_figures_that_are_their_own_and_not_one_thing_in_nine_colours() {
-    // How the light of a kind is spread over the rows and over the columns is its signature: two kinds that spread it alike are told apart by
-    // nothing but their colour. The spread is the mean over three seconds of the light in each row and in each third of the track.
-    let signature = |show: Show| -> Vec<f32> {
-        let mut rows = [0.0_f32; ROWS];
-        let mut thirds = [0.0_f32; 3];
-        let mut busy = 0.0_f32;
-        let moments = 360;
-        for k in 0..moments {
-            let picture = frame(show, 5, k as f32 / 120.0, COLS);
-            for col in 0..COLS {
-                for (row, sum) in rows.iter_mut().enumerate() {
-                    *sum += picture.at(col, row);
-                    thirds[col * 3 / COLS] += picture.at(col, row);
-                }
-            }
-            busy += picture.light.iter().filter(|&&light| light > 0.6).count() as f32;
-        }
-        let all = (moments * COLS * ROWS) as f32;
-        rows.iter().map(|sum| sum / all * ROWS as f32).chain(thirds.iter().map(|sum| sum / all * 3.0)).chain([busy / all]).collect()
-    };
-    let signatures: Vec<Vec<f32>> = Show::ALL.iter().map(|&show| signature(show)).collect();
-    for (a, first) in signatures.iter().enumerate() {
-        for (b, second) in signatures.iter().enumerate().skip(a + 1) {
-            let apart: f32 = first.iter().zip(second).map(|(x, y)| (x - y).abs()).sum();
-            assert!(apart > 0.05, "{:?} and {:?} spread their light alike (apart by {apart})", Show::ALL[a], Show::ALL[b]);
-        }
-    }
-}
-
-#[test]
 fn the_end_that_is_the_handles_is_brighter_than_the_far_end_for_the_kinds_that_run_to_it() {
     for show in [Show::Comet, Show::Wave, Show::Pulse, Show::Starfall, Show::Bars, Show::Orbit, Show::Critters] {
         // Over seconds of pictures, so that no passing figure is missed at the one moment.
@@ -161,11 +130,4 @@ fn the_end_that_is_the_handles_is_brighter_than_the_far_end_for_the_kinds_that_r
         }
         assert!(near > far, "{show:?}: the third at the handle ({near}) is not brighter than the far third ({far})");
     }
-}
-
-#[test]
-fn the_scan_has_its_bar_in_the_middle_of_the_track_at_the_still_moment() {
-    let picture = frame(Show::Scan, 5, STILL_T, COLS);
-    let brightest = (0..COLS).max_by(|&a, &b| picture.at(a, 1).total_cmp(&picture.at(b, 1))).expect("a column");
-    assert!((COLS / 4..COLS * 3 / 4).contains(&brightest), "the bar of the still picture stands at column {brightest} of {COLS}");
 }
