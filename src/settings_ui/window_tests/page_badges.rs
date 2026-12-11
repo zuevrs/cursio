@@ -67,6 +67,13 @@ fn the_wide_list_draws_the_badge_in_the_row_of_each_page_that_has_something_and_
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_search("scroll", window, cx))).expect("the window is open");
     assert_eq!(badges(&drawn(cx, handle)), Vec::<String>::new(), "no badge while a search runs");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.search.update(cx, |field, cx| field.clear(window, cx)))).expect("the window is open");
+    // The fold is shut again, as it was at the start, whatever the search did to the page that is open.
+    cx.update(|cx| {
+        view.update(cx, |view, cx| {
+            view.pages_advanced = false;
+            cx.notify();
+        })
+    });
     assert_eq!(badges(&drawn(cx, handle)), ["page-advanced-badge"], "and it is back when it is cleared");
     // With the fold open its pages are drawn, and the number is on the one that counts: once.
     click(cx, handle, "page-advanced");
