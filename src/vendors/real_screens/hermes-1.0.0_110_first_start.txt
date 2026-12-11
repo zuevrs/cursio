@@ -1,0 +1,6 @@
+user@host work % hermes
+hermes: preparing dependencies for this data root (the checkout's updates belong to /Users/person/.new_data_di
+r/hermes_home/.hermes)...
+Preparing the isolated Hermes runtime…
+  ✓ Installing Python dependencies
+  ✓ Installing Python dependencies

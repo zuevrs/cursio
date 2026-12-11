@@ -326,6 +326,8 @@ pub(crate) const STREAMS: &[Stream] = &[
 /// Gemini CLI 0.68.0 as it is drawn in the environment that Cursio gives a pane (`COLORTERM=truecolor`; the captures of the table were taken with none): empty, with a short text and with forty words
 /// wrapped over two rows, 110 columns wide, taken from a real run on 2026-12-05 (`draft_frame_band_tests`). The shell's prompt on their first row is written `user@host`. The last two are the text of one screen each of OpenCode 2.4.5 and pi 1.8.0 with words typed and not
 /// sent, 110 columns and 33 rows, taken on 2026-12-09, with no stream and no state of the table: `draft_frame_versions_tests` reads the words from them at the cursor.
+/// The last is the screen of Hermes Agent 1.0.0 at the end of 150 seconds of its first start in a data root that is new (taken on 2026-12-11, 110 columns wide; the blank rows at its foot and the place of its cursor were not kept,
+/// and the folder of the data root is written `/Users/person/.new_data_dir`): the agent's own setup, with no box and no prompt on it (`hermes_tests/first_start_screen`).
 pub(crate) const KEPT_FOR_A_TEST: &[&str] = &[
     "antigravity-1.5.14_110x34_permission1.txt",
     "gemini-0.68.0_110x24_truecolor_empty.txt",
@@ -333,6 +335,7 @@ pub(crate) const KEPT_FOR_A_TEST: &[&str] = &[
     "gemini-0.68.0_110x24_truecolor_wrapped.txt",
     "opencode-2.4.5_110x33_typed.txt",
     "pi-1.8.0_110x33_typed.txt",
+    "hermes-1.0.0_110_first_start.txt",
 ];
 
 /// The screens of one agent, by the key of its card.
