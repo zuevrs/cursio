@@ -601,10 +601,11 @@ fn list(lines: &[&str]) -> Option<Menu> {
 /// The most options that an unnumbered list is taken to have.
 const MOST: usize = 12;
 
-/// The words that say, under a list, which keys move through it.
+/// The words that say, under a list, which keys move through it. Claude Code's own boxes (the list of models, its settings) draw a cursor on a list with no numbers and end with the line
+/// `Enter to confirm · Esc to cancel`, which names no arrow: that line is the hint there (b6015).
 fn says_navigation(text: &str) -> bool {
     let text = text.to_lowercase();
-    ["↑/↓", "↑↓", "navigate", "arrow keys", "to select"].iter().any(|hint| text.contains(hint))
+    ["↑/↓", "↑↓", "navigate", "arrow keys", "to select", "enter to confirm"].iter().any(|hint| text.contains(hint))
 }
 
 /// A character of an icon font, which some programs draw their cursor with.
@@ -1153,6 +1154,21 @@ mod tests {
         for screen in [CLAUDE_STOPPED, CLAUDE_STOPPED_NO_DIALOG] {
             assert_eq!(find(screen), None);
         }
+    }
+
+    /// A box of Claude Code's own (the list of models, its settings) is a cursor on a list with no numbers and ends with the line of keys `Enter to confirm · Esc to cancel` (b6015). The screens are
+    /// stand-ins written from that description; the words of a real run are owed.
+    #[test]
+    fn a_list_with_no_numbers_that_ends_with_enter_to_confirm_is_a_question_too() {
+        let models = " Select model\n Switch between Claude models.\n\n \u{276f} Default (recommended) \u{2714}\n   Opus\n   Haiku\n\n Enter to confirm \u{b7} Esc to cancel\n";
+        let menu = find(models).expect("a list");
+        assert!(matches!(menu.kind, Kind::List), "{:?}", menu.options);
+        assert_eq!((menu.options.len(), menu.cursor), (3, Some(0)), "{:?}", menu.options);
+        let settings = " Settings\n\n \u{276f} Auto-compact        true\n   Show tips           true\n   Verbose output      false\n\n Enter to confirm \u{b7} Esc to exit\n";
+        assert_eq!(find(settings).expect("a list").cursor, Some(0));
+        // The same lines with no keys said under them are text, and two cursors are no list to choose from.
+        assert_eq!(find(&models.replace(" Enter to confirm \u{b7} Esc to cancel\n", "")), None);
+        assert_eq!(find(&models.replace("   Opus", " \u{276f} Opus")), None);
     }
 
     /// What Claude Code shows when it is idle: its prompt, and hints at the foot.

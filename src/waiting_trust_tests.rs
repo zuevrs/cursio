@@ -164,3 +164,25 @@ fn a_prompt_to_a_pane_that_asks_nothing_goes_at_once() {
     let server = seat(READY);
     assert_eq!(first_prompt(&server), InputDecision::Send);
 }
+
+/// A box of Claude Code's own (the list of models, its settings): a cursor on a list with no numbers, and `Enter to confirm · Esc to cancel` at the foot, which names no arrow (b6015). A stand-in written
+/// from that description; the words of a real run are owed.
+const CLAUDE_MODELS: &str = "\
+ Select model
+ Switch between Claude models.
+
+ \u{276f} Default (recommended) \u{2714}
+   Opus
+   Haiku
+
+ Enter to confirm \u{b7} Esc to cancel
+";
+
+#[test]
+fn a_first_prompt_is_held_back_while_a_box_of_claude_code_with_a_cursor_on_a_list_is_on_the_screen() {
+    let server = seat(CLAUDE_MODELS);
+    let held = first_prompt(&server);
+    assert!(is_refused(&held), "the prompt would be typed into the box and could choose in it: {held:?}");
+    show(&server, READY);
+    assert_eq!(first_prompt(&server), InputDecision::Send, "the box was closed and the prompt is still held");
+}
