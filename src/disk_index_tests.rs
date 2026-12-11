@@ -40,18 +40,3 @@ fn the_index_holds_100_000_files() {
 
     let _ = fs::remove_dir_all(&root);
 }
-
-#[cfg(feature = "gui")]
-#[test]
-fn the_first_look_keeps_the_files_near_the_root_and_the_package_folders_are_left_out_of_both_lists() {
-    let root = temp_tree("near");
-    for path in ["a.txt", "x/b.txt", "x/y/c.txt", "x/y/z/d.txt", "x/y/z/w/e.txt", "node_modules/p.js", "node_modules/q/r.js"] {
-        let at = root.join(path);
-        fs::create_dir_all(at.parent().unwrap()).unwrap();
-        fs::write(&at, b"x\n").unwrap();
-    }
-    assert_eq!(index_near(&root), ["a.txt", "x/b.txt", "x/y/c.txt"], "the first three levels, and no package folder");
-    assert_eq!(index_for_mentions(&root), ["a.txt", "x/b.txt", "x/y/c.txt", "x/y/z/d.txt", "x/y/z/w/e.txt"], "the whole walk has every level and no package folder");
-    assert_eq!(index_up_to(&root, 100).len(), 7, "the other lists of the app are not told to leave the package folder out");
-    let _ = fs::remove_dir_all(&root);
-}

@@ -99,7 +99,7 @@ const WINDOW: &[&str] = &[
     "sidebar_text", "sideways", "size_note", "speech", "spelling", "spend_read", "spotlight", "ssh_ask_ui", "statusbar", "storage",
     "strip_nest", "summon", "swap_keys", "system_look", "table_file", "tabs", "tailscale", "task_budget", "termfont",
     "terminal", "terminal_command", "theme", "theme_editor_ui", "this_computer", "thread_title", "thumb", "tray",
-    "tsp_cards_view", "tsp_view", "uninstall", "version_info", "view", "voice", "welcome_ui", "wheel", "widgets",
+    "tsp_cards_view", "tsp_view", "uninstall", "version_info", "view", "voice", "welcome_ui", "wheel", "whole_letters", "widgets",
     "window_capture", "windows", "words_running", "work_motion", "workspace",
 ];
 

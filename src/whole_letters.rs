@@ -5,10 +5,10 @@
 //! take what is selected as they always do. Left and Right put the caret where the letter ends, and the field does not move it again. Where the letter is one char (every letter of
 //! nearly every text, Russian included), where something is selected, or where an input method is making up a word, nothing here acts and the field's own key does all of it.
 
-use crate::graphemes::whole_letter;
 use gpui_kit::component::input::{Backspace, Delete, InputState, MoveLeft, MoveRight, TextareaState};
 use gpui_kit::{App, Entity, EntityInputHandler as _, InteractiveElement, Window};
 use std::ops::Range;
+use unicode_segmentation::GraphemeCursor;
 
 /// `whole_letters_of` for a text area and `whole_letters_of_line` for a line of text: the element that holds the field, so that the keys of the field are taken before the field has them
 /// (`capture_action`). A view that draws a field puts this in the chain of the element that holds it.
@@ -66,3 +66,49 @@ macro_rules! whole_letters_for {
 
 whole_letters_for!(of_text_area, TextareaState);
 whole_letters_for!(of_line, InputState);
+
+/// Where the cluster that ends at byte `at` of `text` begins: the place that Backspace and Left go back to, `0` at the start of the text. A place inside a cluster goes back to where that cluster
+/// begins, and one inside a char to the char before it. It reads the cluster and no more of the text (a flag looks back to the start of its run of flag letters, a family to its first member), so a
+/// key in a text of twenty megabytes costs what one in a short text costs.
+fn edge_before(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    if at == 0 {
+        return 0;
+    }
+    GraphemeCursor::new(at, text.len(), true)
+        .prev_boundary(text, 0)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| text[..at].char_indices().next_back().map_or(0, |(start, _)| start))
+}
+
+/// Where the cluster that begins at byte `at` of `text` ends: the place that Delete and Right go on to, the end of the text at its end. A place inside a cluster goes on to where that cluster ends,
+/// and one inside a char to the char after it. Where it cannot tell, it is one char on, so a key never stands still.
+fn edge_after(text: &str, at: usize) -> usize {
+    let mut at = at.min(text.len());
+    while !text.is_char_boundary(at) {
+        at += 1;
+    }
+    if at == text.len() {
+        return at;
+    }
+    GraphemeCursor::new(at, text.len(), true)
+        .next_boundary(text, 0)
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| at + text[at..].chars().next().map_or(0, char::len_utf8))
+}
+
+/// The letter next to the caret at byte `caret` of `text`, behind it (`back`) or in front of it, when it is made of more than one char: the bytes that it takes. A family of emoji, a flag, an emoji
+/// with a skin tone and a letter with an accent of its own are such letters, and a key that goes by one `char` takes a part of each and leaves the rest. `None` when the letter is one char, which that
+/// key takes whole already, and where there is no letter on that side.
+fn whole_letter(text: &str, caret: usize, back: bool) -> Option<Range<usize>> {
+    let letter = if back { edge_before(text, caret)..caret } else { caret..edge_after(text, caret) };
+    text.get(letter.clone())?.chars().nth(1).is_some().then_some(letter)
+}
+
+#[cfg(test)]
+mod whole_letter_tests;

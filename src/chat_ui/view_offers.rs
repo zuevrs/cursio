@@ -541,7 +541,7 @@ impl ChatView {
                 let (near, folders) = cx
                     .background_executor()
                     .spawn(async move {
-                        let near = crate::disk::index_near(&near_of);
+                        let near = chat_offer::walk::index_near(&near_of);
                         let folders = chat_offer::folders_of(&near);
                         (near, folders)
                     })
@@ -566,7 +566,7 @@ impl ChatView {
             let (index, folders) = cx
                 .background_executor()
                 .spawn(async move {
-                    let index = crate::disk::index_for_mentions(&root);
+                    let index = chat_offer::walk::index_for_mentions(&root);
                     let folders = chat_offer::folders_of(&index);
                     (index, folders)
                 })

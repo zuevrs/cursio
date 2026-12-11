@@ -4,6 +4,7 @@
 //! wherever the caret is, and that a plain letter is none of its business: the field's own keys take those whole.
 
 use super::*;
+use crate::graphemes::is_edge;
 use crate::testkit::hostile;
 
 const FAMILY: &str = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";

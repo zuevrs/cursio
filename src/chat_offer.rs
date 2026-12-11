@@ -11,6 +11,8 @@ use crate::sessions::Product;
 use std::ops::Range;
 use std::path::PathBuf;
 
+pub(crate) mod walk;
+
 /// What kind of word is being completed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
