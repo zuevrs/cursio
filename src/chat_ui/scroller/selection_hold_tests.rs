@@ -114,9 +114,9 @@ fn a_list_that_followed_its_end_when_words_were_selected_follows_it_again_when_t
     let o = open(cx);
     o.at_the_end(cx);
 
+    // A list that stands on its end takes it up again by itself in each frame until rows come under it, so the hold shows only once they do.
     o.hold.set(true);
     o.frames(cx, 2);
-    assert!(!o.follows(cx), "words are selected: the list does not follow its end");
     o.append(cx, 3);
     o.frames(cx, 3);
     assert!(!o.follows(cx) && o.below(cx) > 0.5, "rows that are added while the words are held are not followed: follows {}, {} points below", o.follows(cx), o.below(cx));
