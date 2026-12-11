@@ -210,10 +210,11 @@ impl Workspace {
         Self::note_carry(id, carried, why);
         let (input, session) = if release.fresh { (bridging.fresh.clone(), None) } else { (resume, session) };
         if let Some(words) = release.says.clone() {
-            // The card of a switch says it once, when it goes out; a pane that has none says it as a note.
+            // The card of a switch says it once, when it goes out; a pane that has none says it as a note, with no mark as the card has none: these words tell what
+            // happened to the earlier messages, which is neither a success (a tick) nor a fault (a triangle).
             match self.panes.get_mut(&id).and_then(|pane| pane.switching.as_mut()) {
                 Some(switching) => join_says(&mut switching.then_says, words),
-                None => self.say_for(id, words, false, SAYS_FOR, cx),
+                None => self.say_plain_for(id, words, SAYS_FOR, cx),
             }
         }
         #[cfg(test)]

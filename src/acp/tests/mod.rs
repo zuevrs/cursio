@@ -1395,3 +1395,7 @@ mod stop_cancelled_ask;
 mod echo_of_earlier_call_text;
 // A command that the person stopped says the same live and when the session is loaded: stopped, with the words that the agent ended it with.
 mod stopped_command_words;
+// What a command printed that one event cannot hold is filed whole, and the window is told where.
+mod filed_output;
+// A file that changed in its line ends alone is told with an entry of its own and not as a file with no lines.
+mod ends_only;

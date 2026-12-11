@@ -100,7 +100,8 @@ pub(super) fn is_of_call(draw: &Draw, id: &str) -> bool {
         | Draw::Output { id: of, .. }
         | Draw::Assigned { id: of, .. }
         | Draw::Made { id: of, .. }
-        | Draw::Ink { id: of, .. } => of == id,
+        | Draw::Ink { id: of, .. }
+        | Draw::Filed { id: of, .. } => of == id,
         Draw::Said { .. } | Draw::Thought(_) | Draw::Plan(_) | Draw::Asked(..) => false,
     }
 }

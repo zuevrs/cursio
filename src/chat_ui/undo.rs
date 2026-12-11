@@ -202,19 +202,39 @@ pub(super) fn footer_line(footer_ix: usize, theme: Theme, view: &WeakEntity<Chat
 /// do); where the agent is at work, or is on another computer (whose files are not here), it is not offered. A click puts the files back
 /// at once; when somebody changed some of them since, the line says so in words and asks whether to put back the rest. A turn that changed
 /// no file has no line.
-pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+///
+/// `beside` is how many of its files the card at the end of the turn does not list (`turn::checkpoint_beside`): the line then only says so, and has no way of its own (the
+/// card's `Undo all` puts those files back with the others, and says what comes of it), and it is gone once they are put back.
+pub(super) fn checkpoint_row(ix: usize, turn: Turn, files: usize, beside: Option<usize>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     if files == 0 {
         return div().w_full().h(px(0.0)).into_any_element();
     }
-    let (last, busy, local, line) = view
+    let (last, busy, local, line, undone) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
             let last = log.is_some_and(|log| log.items.iter().rposition(|item| matches!(item, Item::Checkpoint { .. })) == Some(ix));
             let undone = log.is_some_and(|log| put_back(&log.items, turn.n, &turn.scope));
-            (last, !may_undo(this, false, cx) || undone, this.local, this.undo.as_ref().filter(|going| going.turn == turn).map(Undoing::line))
+            (last, !may_undo(this, false, cx) || undone, this.local, this.undo.as_ref().filter(|going| going.turn == turn).map(Undoing::line), undone)
         })
-        .unwrap_or((false, true, false, None));
+        .unwrap_or((false, true, false, None, true));
     let n = turn.n as usize;
+    if let Some(more) = beside {
+        if undone {
+            return div().w_full().h(px(0.0)).into_any_element();
+        }
+        return named(
+            div()
+                .w_full()
+                .min_h(px(PILL))
+                .flex()
+                .items_center()
+                .text_size(px(THREAD_META))
+                .text_color(dim(theme))
+                .child(div().flex_1().min_w_0().child(SharedString::from(kept::beside_words(more)))),
+            move || format!("checkpoint-beside-{n}"),
+        )
+        .into_any_element();
+    }
     if let Some(line) = line {
         return line_row(n, line, theme, view).into_any_element();
     }

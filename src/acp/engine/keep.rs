@@ -272,6 +272,7 @@ fn adds_a_row(event: &chat::Event) -> bool {
             | chat::Event::ToolBegan { .. }
             | chat::Event::ToolEnded { .. }
             | chat::Event::Output { .. }
+            | chat::Event::Filed { .. }
             | chat::Event::Plan { .. }
             | chat::Event::Ask { .. }
             | chat::Event::Answered { .. }
@@ -886,6 +887,8 @@ mod hostile_tests;
 mod language_tests;
 #[cfg(test)]
 mod turn_starts_tests;
+#[cfg(test)]
+mod filed_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

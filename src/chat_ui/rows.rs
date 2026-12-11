@@ -663,12 +663,21 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
                 // line with another one would say it twice, so this one has no height (the item is still there for the line to use).
-                let yields = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| turn::checkpoint_yields(&log.items, ix, &super::govern::folder_of(&log.cwd)))).unwrap_or(false);
+                let (yields, beside) = view
+                    .read_with(cx, |this, cx| {
+                        this.terminal.read(cx).chat().map_or((false, None), |log| {
+                            let folder = super::govern::folder_of(&log.cwd);
+                            let yields = turn::checkpoint_yields(&log.items, ix, &folder);
+                            // A line that puts back files that the card does not list says how many, beside the card (`checkpoint_beside`).
+                            (yields, if yields { None } else { turn::checkpoint_beside(&log.items, ix, &folder) })
+                        })
+                    })
+                    .unwrap_or((false, None));
                 // A line with no height says nothing to a reader either.
                 if yields {
                     return div().w_full().h(px(0.0)).into_any_element();
                 }
-                undo::checkpoint_row(ix, crate::chat_checkpoint::Turn { root: root.into(), scope: scope.clone(), n: *turn }, *files, theme, view, cx)
+                undo::checkpoint_row(ix, crate::chat_checkpoint::Turn { root: root.into(), scope: scope.clone(), n: *turn }, *files, beside, theme, view, cx)
             }
             Item::Undone { words, .. } => undo::undone_row(words, theme),
             Item::Git(row) => git_turn_card::draw(ix, row, theme, mono, view, cx),

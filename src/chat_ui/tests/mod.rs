@@ -341,3 +341,5 @@ mod command_ticks;
 mod look_disk_stuck;
 // What an answer puts on the clipboard: the words as the window shows them under the message, in its menu and at the end of the turn, and the Markdown it was written in as the second line of the menu.
 mod copy_forms;
+// A file that changed in its line ends alone: words at the end of its row, and no figures to give.
+mod line_ends_only;

@@ -74,7 +74,7 @@ fn drawn_for(vendor: VendorId, updates: &[Value]) -> Vec<Draw> {
 /// The call that a draw is about, where it is about one.
 fn call_of(draw: &Draw) -> Option<&str> {
     match draw {
-        Draw::Began { id, .. } | Draw::Info { id, .. } | Draw::Ended { id, .. } | Draw::Output { id, .. } | Draw::Assigned { id, .. } | Draw::Made { id, .. } | Draw::Ink { id, .. } => Some(id),
+        Draw::Began { id, .. } | Draw::Info { id, .. } | Draw::Ended { id, .. } | Draw::Output { id, .. } | Draw::Assigned { id, .. } | Draw::Made { id, .. } | Draw::Ink { id, .. } | Draw::Filed { id, .. } => Some(id),
         Draw::Said { .. } | Draw::Thought(_) | Draw::Plan(_) | Draw::Asked(..) => None,
     }
 }

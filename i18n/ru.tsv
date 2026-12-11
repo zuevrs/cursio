@@ -6281,6 +6281,7 @@ Nothing restored	Ничего не восстановлено
 {shown} could not be put back	Не удалось вернуть: {shown}
 {name} changed	{name} изменён
 {shown} file changed	Изменился {shown} файл	Изменились {shown} файла	Изменилось {shown} файлов
+and {shown} more file changed outside the edits above	и ещё {shown} файл изменён вне правок выше	и ещё {shown} файла изменены вне правок выше	и ещё {shown} файлов изменено вне правок выше
 {who} since this turn: there is nothing else to put back	{who} с этого хода: больше возвращать нечего
 {who} since this turn, so it stays as it is	{who} с этого хода, поэтому остаётся как есть
 {who} since this turn, so they stay as they are	{who} с этого хода, поэтому остаются как есть
@@ -7284,6 +7285,7 @@ Steered	Направлено
 {n} unchanged line	Неизменённых строк: {n}	Неизменённых строк: {n}	Неизменённых строк: {n}
 {n} more line	Ещё строк: {n}	Ещё строк: {n}	Ещё строк: {n}
 {n} line left out	Пропущено строк: {n}	Пропущено строк: {n}	Пропущено строк: {n}
+line ends only	только концы строк
 Show all {} lines	Показать все строки ({})
 Show {} of {} lines	Показать строки: {} из {}
 # src/chat_ui/running_card.rs

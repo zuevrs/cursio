@@ -316,6 +316,12 @@ pub fn row_words(changed: usize) -> String {
     }
 }
 
+/// What the line beside the card of a turn says when `more` of the files that the turn changed are none of the card's: commands changed them, or a patch deleted them, and the card's `Undo All` puts them
+/// back with the rest.
+pub fn beside_words(more: usize) -> String {
+    tr_n!(more, "and {shown} more file changed outside the edits above", "and {shown} more files changed outside the edits above", shown = crate::diff::thousands(more))
+}
+
 #[cfg(test)]
 mod read_many_tests;
 

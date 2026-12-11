@@ -42,6 +42,9 @@ pub enum Draw {
     /// The lines that a call printed in colour, told after the lines of its `Ended` (and of its `Output`) that they are lines of: the words of each and where its colours stand
     /// in them (`escapes::Inked`). The words of the call are plain, as they were; a window draws the colours over the words that say the same.
     Ink { id: String, lines: Vec<Inked> },
+    /// Where the lines that a call printed are, all of them, when the lines of its `Output` leave some out: the name of the file and how many lines it holds
+    /// (`chat::filed_output`). Told right after that `Output`.
+    Filed { id: String, name: String, lines: usize },
 }
 
 /// A line of what a tool did.
@@ -1310,9 +1313,13 @@ fn leave_out_numbers(content: &mut [Value], card: &dyn crate::vendors::VendorAcp
 /// is, and from the text of its snippet where it does not. A block whose patch is not read has text fields that a bridge puts in to satisfy the schema, and they say nothing, so it is
 /// the name of a file with no lines and never an empty file.
 fn block_lines(entry: &Value) -> Vec<Detail> {
-    air::diff_patch_of(entry)
-        .and_then(patch::lines)
-        .unwrap_or_else(|| diff_lines(text(entry, "oldText").unwrap_or_default(), text(entry, "newText").unwrap_or_default()))
+    air::diff_patch_of(entry).and_then(patch::lines).unwrap_or_else(|| {
+        let (old, new) = (text(entry, "oldText").unwrap_or_default(), text(entry, "newText").unwrap_or_default());
+        let lines = diff_lines(old, new);
+        // A file whose line ends, last line break or blanks at the ends of its lines alone changed has no line that differs (`same` takes those for nothing), and a file with no lines
+        // would be told as a file that did not change: the row says what did change instead (`Detail::ends_only`).
+        if lines.is_empty() && old != new { vec![Detail::ends_only()] } else { lines }
+    })
 }
 
 /// What the content of a tool call that asks for permission shows: any `image` block that can be kept becomes an
@@ -2286,10 +2293,15 @@ impl Transcript {
             }
             let on_screen = details_of(&shown.content, tool.diff_shown);
             let in_window = (tool.diff_shown && parent_ok).then(|| details_of(&shown.content, false));
-            // What a card leaves out of what was printed can be had by opening it.
-            let whole = {
+            // What a card leaves out of what was printed can be had by opening it. What one event cannot hold of it is filed, whole, and a window that has the file opens to more of it.
+            let (whole, filed) = {
                 let seen = in_window.as_deref().unwrap_or(&on_screen);
-                is_cut(seen).then(|| whole_of(seen))
+                let whole = is_cut(seen).then(|| whole_of(seen));
+                let filed = whole
+                    .as_deref()
+                    .filter(|whole| whole.iter().any(|detail| matches!(detail, Detail::Left(_))))
+                    .and_then(|_| crate::chat::filed_output::file_away(seen));
+                (whole, filed)
             };
             // How a command ended, when not with 0: after what it printed, which is cut in its middle and not at its end.
             let exit: Vec<Detail> = shown.exit.filter(|code| *code != 0).map(Detail::Exit).into_iter().collect();
@@ -2305,6 +2317,9 @@ impl Transcript {
             draws.push(Draw::Ended { id: id.to_string(), title: tool.title.clone(), ok: parent_ok, details, printed });
             if let Some(lines) = whole {
                 draws.push(Draw::Output { id: id.to_string(), lines });
+                if let Some((name, lines)) = filed {
+                    draws.push(Draw::Filed { id: id.to_string(), name, lines });
+                }
             }
             if !inked.is_empty() {
                 draws.push(Draw::Ink { id: id.to_string(), lines: inked });

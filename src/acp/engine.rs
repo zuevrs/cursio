@@ -1995,6 +1995,7 @@ impl Engine {
             Draw::Assigned { id, text } => chat::Event::Assigned { id: id.clone(), text: text.clone() },
             Draw::Made { id, path } => chat::Event::Made { id: id.clone(), path: path.clone() },
             Draw::Ink { id, lines } => chat::Event::Ink { id: id.clone(), lines: lines.clone() },
+            Draw::Filed { id, name, lines } => chat::Event::Filed { id: id.clone(), name: name.clone(), lines: *lines },
         };
         self.window(out, event);
         // A call of a tool that the agent has not got says only `unknown tool`, in a row that is folded: one quiet line under it says which tool it was

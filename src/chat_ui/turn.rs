@@ -69,12 +69,28 @@ pub(super) fn status_line(agent: Option<&str>, state: ToolState, aborted: bool, 
 
 /// Whether the checkpoint line at `ix` has no place of its own: it follows the end of a turn that changed files, and the line of that end
 /// has the way back (`Undo All`, which goes through this very checkpoint), so a second line with another way would say it twice. A
-/// checkpoint after a turn in which no tool of the agent was seen to change a file (a command that wrote them) is alone, and is drawn.
+/// checkpoint after a turn in which no tool of the agent was seen to change a file (a command that wrote them) is alone, and is drawn. So is one that
+/// puts back more files than the card lists (`checkpoint_beside`): its line says how many.
 pub(super) fn checkpoint_yields(items: &[Item], ix: usize, cwd: &str) -> bool {
     ix > 0
         && matches!(items.get(ix), Some(Item::Checkpoint { .. }))
         && matches!(items.get(ix - 1), Some(Item::Footer { .. }))
         && super::cards::turn_touches_files(items, ix - 1, cwd)
+        && checkpoint_beside(items, ix, cwd).is_none()
+}
+
+/// How many files the checkpoint at `ix` puts back that the card at the end of its turn does not list: files that commands changed (`rm`, `mv`, `sed -i`, a formatter) or a patch that deleted one,
+/// of which the rows of the edits say nothing. The card's `Undo All` goes through this checkpoint and puts all of them back, so its line stays beside the card and says how many. None where the
+/// card lists them all, and where there is no card (the checkpoint is then alone and is drawn whole). The files are counted, not told apart: one that was edited and also changed by a command is one
+/// of both.
+pub(super) fn checkpoint_beside(items: &[Item], ix: usize, cwd: &str) -> Option<usize> {
+    let Some(Item::Checkpoint { files, root, .. }) = items.get(ix) else { return None };
+    // One file is the one that the card lists, so there is nothing more to say and the turn is not read.
+    if *files < 2 || ix == 0 || !matches!(items.get(ix - 1), Some(Item::Footer { .. })) || !super::cards::turn_touches_files(items, ix - 1, cwd) {
+        return None;
+    }
+    let listed = super::cards::turn_listed_up_to(items, ix - 1, cwd, root, *files);
+    files.checked_sub(listed).filter(|more| *more > 0)
 }
 
 /// A title for a thought, taken from what the agent wrote of it as Cursor takes one: the last phrase in `**bold**` or the last heading
@@ -549,5 +565,45 @@ mod tests {
         assert!(!checkpoint_yields(&changed, 3, ""));
         assert!(!checkpoint_yields(&[checkpoint()], 0, ""));
         assert!(!checkpoint_yields(&[user(), edit, checkpoint()], 2, ""));
+    }
+
+    #[test]
+    fn a_checkpoint_that_puts_back_more_files_than_the_card_lists_keeps_its_line_and_counts_them() {
+        let edited = |path: &str| {
+            Item::Tool(Tool {
+                id: path.into(),
+                title: format!("Edit {path}"),
+                kind: "edit".into(),
+                state: ToolState::Done,
+                details: vec![Detail::File(path.into()), Detail::Added("y".into())],
+                whole: Vec::new(),
+                parent: None,
+                agent: None,
+                args: None,
+                purpose: None,
+            })
+        };
+        let checkpoint = |files| Item::Checkpoint { turn: 1, scope: "s".into(), root: "/r".into(), files };
+        let turn = |files| [user(), edited("a.rs"), tool("execute"), said("done"), footer(), checkpoint(files)];
+        // The card lists a.rs and the checkpoint holds three files: two were changed by commands or by a patch that deleted them, which no row of an edit says. The line stays beside the card and counts them.
+        assert_eq!(checkpoint_beside(&turn(3), 5, ""), Some(2));
+        assert!(!checkpoint_yields(&turn(3), 5, ""));
+        assert_eq!(checkpoint_beside(&turn(2), 5, ""), Some(1));
+        // As many files as the card lists, or fewer (an edit that changed nothing in the end), leave nothing to say: the card's line is the only one.
+        assert_eq!(checkpoint_beside(&turn(1), 5, ""), None);
+        assert!(checkpoint_yields(&turn(1), 5, ""));
+        let two = [user(), edited("a.rs"), edited("b.rs"), said("done"), footer(), checkpoint(2)];
+        assert_eq!(checkpoint_beside(&two, 5, ""), None);
+        assert!(checkpoint_yields(&two, 5, ""));
+        // A file outside the folder of the checkpoints is in none of them: the card lists a.rs and that one, and the checkpoint holds a.rs and a file that a command changed.
+        let outside = [user(), edited("a.rs"), edited("/elsewhere/b.rs"), said("done"), footer(), checkpoint(2)];
+        assert_eq!(checkpoint_beside(&outside, 5, ""), Some(1));
+        // A turn with no card has no line to stand beside, and its checkpoint is alone.
+        let wrote = [user(), tool("execute"), said("done"), footer(), checkpoint(3)];
+        assert_eq!(checkpoint_beside(&wrote, 4, ""), None);
+        assert!(!checkpoint_yields(&wrote, 4, ""));
+        // Only a checkpoint that follows an end of turn is asked.
+        assert_eq!(checkpoint_beside(&turn(3), 4, ""), None);
+        assert_eq!(checkpoint_beside(&turn(3), 0, ""), None);
     }
 }

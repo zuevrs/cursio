@@ -15,8 +15,9 @@ const SHELL_MOST: f32 = 200.0;
 /// How many lines of a file a read shows, from its first, before the way to all of them.
 const HEAD: usize = 12;
 /// How many lines a card ever sets: what the agent printed is bounded where it is told (`acp::transcript`), and this is what is set of
-/// it, if more was handed over.
-const MOST_CARD: usize = 2000;
+/// it, if more was handed over. It is what a window reads of the file that holds all that a command printed (`chat::filed_output`), so that a card
+/// opened to all of its lines sets every row that was read.
+const MOST_CARD: usize = crate::chat::filed_output::WINDOW;
 /// How many places of a search show as chips before the way to the rest, and how many are set when all are shown.
 const PLACES: usize = 12;
 const MOST_PLACES: usize = 400;
@@ -119,7 +120,7 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
     let edits = lines.iter().any(|detail| matches!(detail, Detail::Added(_) | Detail::Removed(_)));
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let object = object_el(&Object::Words(said), &look);
-    let chips = change_counts(lines).map(|counts| row_counts(counts, theme).into_any_element()).into_iter().collect();
+    let chips = change_chips(lines, theme);
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left), cut));
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
@@ -156,6 +157,16 @@ fn chip(words: impl Into<String>, color: gpui_kit::Hsla, mono: Option<&SharedStr
 /// cards, where every word is of that size.)
 fn row_counts(counts: (usize, usize), theme: Theme) -> Div {
     counts_line(counts, S1, theme, None).text_size(px(THREAD_ROW)).ml(px(super::rows::STAT_GAP - S1))
+}
+
+/// What the row of a change has at its end: the figures of the lines that it put in and took away, or, where it changed a file and no line of it (only its line ends, its last line break
+/// or the blanks at the ends of its lines, `Detail::ends_only`), the words that say so, so that the row is not taken for one of a file that did not change.
+pub(super) fn change_chips(lines: &[Detail], theme: Theme) -> Vec<AnyElement> {
+    match change_counts(lines) {
+        Some(counts) => vec![row_counts(counts, theme).into_any_element()],
+        None if lines.iter().any(Detail::is_ends_only) => vec![chip(tr!("line ends only"), thing_ink(theme), None)],
+        None => Vec::new(),
+    }
 }
 
 /// What the chip of a search says of how many places it found: `No results`, `1 result`, `1,234 results`.
@@ -864,7 +875,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let all = binary.is_none().then(|| (opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
     // The code that it ended with is a line of its own at the foot of its box, under what scrolls, and no word at the end of its row.
     let code = exit_code(&tool.details, look.state);
-    let (details, whole) = (plain(lines), plain(&tool.whole));
+    let details = plain(lines);
     let mut chips: Vec<AnyElement> = Vec::new();
     // A command at work may be sent to the background where the agent's steer does that (b1699): the one action of its row.
     if look.state == ToolState::Running {
@@ -879,6 +890,8 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         look,
         parts,
         |all_open| {
+            // What the card is opened to is read only when it is: a call that printed a hundred thousand lines holds two thousand rows of them.
+            let whole = if all_open { plain(&tool.whole) } else { Vec::new() };
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
             // A command at work has not told its lines of its own yet (they come with its end): its box holds the last that it printed, which its shut row shows under its line (`tail_under`).
             let live = if source.is_empty() { live_lines(look) } else { Vec::new() };
@@ -1173,10 +1186,7 @@ fn change(look: &Look, cx: &App) -> AnyElement {
         Object::Words(_) => None,
     };
     let object = object_el(&shown, look);
-    let mut chips = Vec::new();
-    if let Some(counts) = change_counts(lines) {
-        chips.push(row_counts(counts, look.theme).into_any_element());
-    }
+    let chips = change_chips(lines, look.theme);
     let cut = if edits { CUT_DIFF } else { MOST_DETAIL };
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left), cut));

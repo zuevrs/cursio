@@ -451,7 +451,7 @@ pub enum Event {
     Beat,
     /// What a tool printed, as much of it as the program keeps, told after the tool ended when its `details` leave some of
     /// it out (`Detail::Left`): it is what the card is opened to show. It is an event of its own, so that one that is too
-    /// long for a window to take costs the card its way to more lines and not its end.
+    /// long for a window to take costs the card its way to more lines and not its end. What does not fit one event is filed (`Filed`).
     Output { id: String, lines: Vec<Detail> },
     /// How many tokens the context of the session holds, how many it can hold, and what the session cost so far, when the
     /// agent says: the whole of it, each time. It is no part of the conversation, and what is told last is what is.
@@ -799,6 +799,11 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         secs: Option<u64>,
     },
+    /// All that a call printed is in a file of Cursio's own folder on the computer of the program (`chat::filed_output`): `name` is the file and `lines` how many lines it holds. Told
+    /// after the call's `Output`, whose lines are the part that one event holds. A window that finds the file reads the rows that a card can set from it and keeps them as the
+    /// call's `whole`, so that the way to all of the lines opens to them (`ChatLog::apply`); one that does not (it is on another computer) keeps what `Output` told, and one that does
+    /// not know this event lets it go.
+    Filed { id: String, name: String, lines: usize },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -2505,6 +2510,7 @@ impl ChatLog {
                     | Event::ToolBegan { .. }
                     | Event::ToolEnded { .. }
                     | Event::Output { .. }
+                    | Event::Filed { .. }
                     | Event::Plan { .. }
             )
         {
@@ -2932,6 +2938,14 @@ impl ChatLog {
                         tool.state = ToolState::Stopped;
                     }
                     tool.whole = lines;
+                }
+            }
+            Event::Filed { id, name, lines } => {
+                // The rows that a card can open to, from the file where the call's lines are all of them: where the file is not on this computer the part that `Output` told stays.
+                if let Some(tool) = self.tool_mut(&id)
+                    && let Some(whole) = filed_output::whole_of_file(&name, lines)
+                {
+                    tool.whole = whole;
                 }
             }
             Event::Usage { used, size, cost } => self.usage = Some(Usage { used, size, cost }),
@@ -3870,7 +3884,7 @@ impl ChatLog {
                 self.hushed_running.remove(id);
                 self.hushed.contains(id)
             }
-            Event::Output { id, .. } => self.hushed.contains(id),
+            Event::Output { id, .. } | Event::Filed { id, .. } => self.hushed.contains(id),
             _ => false,
         }
     }
@@ -4727,6 +4741,11 @@ mod reset_keeps_omp_panels_tests;
 /// A prompt that another agent sent is read without its mark where its words name a saved Thread and head its part of an exported one.
 #[cfg(test)]
 mod sender_words_tests;
+
+/// What a command printed, whole, in a file of Cursio's own folder, so that a card opened to all of its lines has them and not only what one event holds.
+pub(crate) mod filed_output;
+#[cfg(test)]
+mod filed_output_tests;
 
 #[cfg(test)]
 mod tests {

@@ -128,3 +128,12 @@ fn a_turn_of_paths_that_windows_spells_in_other_ways_is_told_from_its_folder_and
     let whole = if cfg!(windows) { "D:/other/notes.md" } else { "/opt/other/notes.md" };
     assert_eq!(turn.diff, format!("{}{}--- {whole}\n+++ {whole}\n+three\n", headed("src/lexer.rs", "one"), headed("src/parser.rs", "two")));
 }
+
+/// A file whose line ends alone changed is in the brief by its name; its diff has no line to show, and it does not say that a part of the change was lost, for none was.
+#[test]
+fn a_file_whose_line_ends_alone_changed_is_named_and_no_part_of_its_change_is_said_to_be_lost() {
+    let rows = vec![user("tidy the file"), edit("/work/proj/src/a.rs", vec![Detail::ends_only()]), footer()];
+    let turn = turn_of_rows(&rows, 2, "/work/proj");
+    assert_eq!(turn.files, ["src/a.rs"]);
+    assert!(!turn.diff.contains("not kept"), "{}", turn.diff);
+}

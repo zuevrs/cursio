@@ -84,6 +84,8 @@ fn diff_of_rows(edits: &[Edited], cwd: &str) -> String {
                 Detail::Added(text) => out.push_str(&format!("+{text}\n")),
                 Detail::Removed(text) => out.push_str(&format!("-{text}\n")),
                 Detail::Skip(lines) => out.push_str(&format!("@@ {lines} lines that did not change are left out @@\n")),
+                // A file whose line ends alone changed has no line to put in a diff, and nothing of it was left out.
+                line if line.is_ends_only() => {}
                 Detail::More(_) | Detail::Cut { .. } => out.push_str("@@ more of the change was not kept @@\n"),
                 _ => {}
             }

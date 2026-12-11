@@ -1587,6 +1587,40 @@ pub(super) fn turn_touches_files(items: &[Item], footer: usize, cwd: &str) -> bo
     })
 }
 
+/// How many files of the folder `root` the card at the end of the turn that the footer at `footer` ends lists, counted as `turn_counts` counts them, and no more than `most`: the walk stops when
+/// that many are found, so that a turn whose edits changed all the files it changed is not read to its end. A path is read from `cwd` where it is not whole, and where either is not known a file is
+/// taken to lie in the folder (the slots are made with no folder of the Thread, `list_slots::end_is_bare`).
+pub(super) fn turn_listed_up_to(items: &[Item], footer: usize, cwd: &str, root: &str, most: usize) -> usize {
+    let end = footer.min(items.len());
+    let mut listed: std::collections::HashSet<&str> = std::collections::HashSet::new();
+    for item in &items[turn_start(items, end)..end] {
+        let Item::Tool(tool) = item else { continue };
+        for detail in &tool.details {
+            if let Detail::File(path) = detail
+                && !is_agents_own(path, cwd)
+                && lies_under(root, cwd, path)
+                && listed.insert(path.as_str())
+                && listed.len() >= most
+            {
+                return listed.len();
+            }
+        }
+    }
+    listed.len()
+}
+
+/// Whether the file `path` of a tool lies in the folder `root` of the checkpoints. A relative path is read from `cwd`; a file whose place cannot be told is taken to lie there.
+fn lies_under(root: &str, cwd: &str, path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    if root.is_empty() {
+        return true;
+    }
+    if path.is_absolute() {
+        return path.starts_with(root);
+    }
+    cwd.is_empty() || std::path::Path::new(cwd).join(path).starts_with(root)
+}
+
 /// `turn_edits` for the rows of a Thread, kept until they change (`Rows::memo_for`): the card of an end of a turn in sight is asked for in every frame, and a long turn was walked and its
 /// lines copied in each of them. What is handed on is shared and is not to be changed.
 pub(super) fn turn_edits_kept(rows: &crate::chat::filed_rows::Rows, footer: usize, cwd: &str) -> std::sync::Arc<Vec<Edited>> {
@@ -3172,7 +3206,12 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
             // The name is always in sight; the folder, which is only there where two files have the same name, gives way to it.
             .folder(&dirs[at])
             .name(name_of_file)
-            .figures(thread_card::figures((file.added, file.removed), seat, theme, mono))
+            .figures(if file.added == 0 && file.removed == 0 && file.lines.iter().any(Detail::is_ends_only) {
+                // A file whose line ends alone changed has no figures, and a row without them would say that it did not change: the row says what did.
+                div().flex_none().text_size(px(thread_card::FIGURE)).text_color(dim).child(SharedString::from(tr!("line ends only")))
+            } else {
+                thread_card::figures((file.added, file.removed), seat, theme, mono)
+            })
             .over([ways.into_any_element()])
             // The whole path of the file, as the agent said it, in a card at the row's side.
             .path(file.path.clone())

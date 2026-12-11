@@ -51,9 +51,24 @@ fn counted(count: usize, one: &str, many: &str) -> String {
 }
 
 impl Detail {
+    /// What stands after the name of a file that changed and has no line that differs: only its line ends, its last line break or the blanks at the ends of its lines are
+    /// not what they were (`transcript::diff_lines` takes those for nothing). It is a `Cut` that leaves out no line and no file, so what counts lines or says how many were
+    /// left out (`place_after`, the figures of a row) takes it for what it is, and an older window that reads it says `0 lines not shown`; a window that knows it says `line ends only`.
+    pub fn ends_only() -> Detail {
+        Detail::Cut { added: 0, removed: 0, files: 0 }
+    }
+
+    /// Whether this is the entry that `ends_only` makes.
+    pub fn is_ends_only(&self) -> bool {
+        matches!(self, Detail::Cut { added: 0, removed: 0, files: 0 })
+    }
+
     /// The line that says what a `Detail::Cut` left out (`2,981 lines not shown`, `128 more files not shown`, `3,000 lines in 128 more files
-    /// not shown`), for the places that show a cut as a line of the change; none for any other entry.
+    /// not shown`), for the places that show a cut as a line of the change; none for any other entry. For `ends_only` it says that the file changed and no line did.
     pub fn cut_words(&self) -> Option<String> {
+        if self.is_ends_only() {
+            return Some(tr!("line ends only").to_string());
+        }
         let Detail::Cut { added, removed, files } = self else { return None };
         let (lines, files) = (added + removed, *files);
         Some(match (lines, files) {

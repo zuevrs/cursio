@@ -120,6 +120,8 @@ fn draw_texts(draw: &Draw) -> Vec<&str> {
             all.extend(lines.iter().map(|line| line.text.as_str()));
             all
         }
+        // The name of the file is made here and is no word of the agent's.
+        Draw::Filed { id, .. } => vec![id.as_str()],
     }
 }
 

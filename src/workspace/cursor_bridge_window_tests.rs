@@ -365,3 +365,19 @@ fn a_pane_that_is_not_switched_and_whose_program_is_not_known_carries_no_bridge(
     let none = with(cx, handle, &workspace, |ws, _, cx| ws.switch_of(50, cx).is_none() && ws.bridging_for(50, &thread, None, cx).is_none());
     assert!(none, "with no card to say the agent and no program that says it, nothing is known of the pane, as before");
 }
+
+#[gpui_kit::test]
+fn what_the_bridge_says_to_a_pane_that_has_no_card_is_a_note_with_no_mark(cx: &mut TestAppContext) {
+    let place = place("says-plain");
+    let _kept = keep_releases();
+    let (_guard, handle, workspace) = scene(cx, 44, &place, Form::Chat);
+    with(cx, handle, &workspace, |ws, _window, cx| {
+        assert!(ws.panes[&44].switching.is_none(), "the pane has no card to say it");
+        let bridging = Bridging { way: BridgeWay::ToScreen, folder: None, old_pid: None, fresh: None, who: "Cursor Agent".to_string(), said: true };
+        ws.release_after_bridge(44, &Outcome::NothingToCopy, &bridging, None, None, cx);
+        let note = ws.panes[&44].note.as_ref().expect("the pane says it in its corner");
+        assert_eq!(note.text, Workspace::begins_anew_words("Cursor Agent", true));
+        assert!(!note.bad, "{}: it is no fault, so no triangle", note.text);
+        assert!(note.plain, "{}: and it is no success, so no tick", note.text);
+    });
+}
