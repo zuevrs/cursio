@@ -15,11 +15,34 @@ pub(super) const TITLE: &str = tr_const!("Needs more room");
 pub(super) const ZOOM: &str = tr_const!("Zoom pane");
 
 impl ChatView {
+    /// The keyboard that is in the card of a question, in its line for words, in the bar of the find or in another field that a pane with no room does not draw comes to the
+    /// field's own handle, which the card draws (`give_up_view`): a keyboard that stays in what is not drawn sends every key to the root of the window, where the key for the next pane
+    /// is not heard and the pane keeps the keyboard for good. The words that were written there stay where they are, and the card is whole again when the pane is wide.
+    pub(super) fn keyboard_to_what_is_drawn(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus.is_focused(window) || !self.keyboard_in_a_place_not_drawn(window, cx) {
+            return;
+        }
+        // The keyboard is moved after the frame is drawn, not while it is: the pane may have grown by then, and then the card keeps it as it had it.
+        cx.defer_in(window, |this, window, cx| {
+            if this.narrow_class() == narrow::Class::Tiny && !this.focus.is_focused(window) && this.keyboard_in_a_place_not_drawn(window, cx) {
+                window.focus(&this.focus, cx);
+            }
+        });
+    }
+
+    /// Whether the keyboard is in a field of the Thread other than the line to write in: the card that asks and its line for words, the bar of the find, the box that edits
+    /// a message, the answer to a helper.
+    fn keyboard_in_a_place_not_drawn(&self, window: &Window, cx: &App) -> bool {
+        self.ask.field.read(cx).focus.is_focused(window) || self.keyboard_in_a_field(window, cx)
+    }
+
     /// What the Thread is in a pane of the `Tiny` class: the card, and the canvas that measures the pane (`rest::pane_mark`), which has to be drawn too, or the
     /// next frame would never know that the pane has grown.
     pub(super) fn give_up_view(&self, view: &WeakEntity<ChatView>, cx: &mut Context<Self>) -> Div {
         let marks = self.rest.marks.clone();
-        named(div().size_full().min_h_0().relative().child(self.give_up_card(cx)).child(rest::pane_mark(&marks, view)), || "chat".to_string())
+        // The keyboard that was in the field stays in what is drawn: a window whose focused handle is in no frame sends every key to the root of the window, which has none of the
+        // window's own (the key for the next pane among them), and the pane would keep the keyboard for good. The field is drawn again when the pane is wide again, and has it.
+        named(div().size_full().min_h_0().relative().track_focus(&self.focus).child(self.give_up_card(cx)).child(rest::pane_mark(&marks, view)), || "chat".to_string())
     }
 
     /// The card of a Thread that gave up for want of room, over the whole of the pane: the words in the middle of it, and under them the button where there is

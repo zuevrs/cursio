@@ -146,6 +146,20 @@ impl Marks {
             });
         }
     }
+
+    /// The pane has no room for the list and the field (`give_up`): nothing of this view lays the room out until it has, so a move of the foot that stood when the pane shrank is no
+    /// move that anything will take, and the canvas of the pane asks for one more frame at each frame that one is left (`asked`): the window drew for ever while the pane stayed small and
+    /// the agent worked. The place of the foot goes with it, or the first frame of the wide pane would take the whole way from the old place for the move of a bar.
+    pub(super) fn forget_the_foot(&self) {
+        self.shift.set(0.0);
+        self.card.set(0.0);
+    }
+
+    /// How far the foot moved and has not been taken into the room yet, for the tests of a pane that gave up.
+    #[cfg(test)]
+    pub(super) fn foot_shift(&self) -> f32 {
+        self.shift.get()
+    }
 }
 
 /// A mark at the corner of the pane, with nothing to see, that says where the pane is, how tall and how wide.
@@ -280,6 +294,9 @@ impl ChatView {
 // The arithmetic of a room that gives up the height of a bar (no window needed).
 #[cfg(test)]
 mod bar_tests;
+// What a pane that gave up for want of room leaves of the foot's move (no window needed).
+#[cfg(test)]
+mod small_pane_tests;
 
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]

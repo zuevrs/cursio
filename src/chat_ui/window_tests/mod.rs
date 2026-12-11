@@ -176,6 +176,8 @@ mod new_room;
 mod new_room_starters;
 mod narrow_rules;
 mod narrow;
+// A card of two questions that took words while its pane was too small for it answers when the pane is big again.
+mod ask_card_small_pane;
 mod new_room_glide;
 mod field_glide;
 mod field_boxes;

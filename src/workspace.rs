@@ -1946,6 +1946,9 @@ mod fork_by_brief_window_tests;
 // The pane of a Thread keeps 2,000 lines of scrollback at the most, a Terminal the settings' number (b4997).
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_scrollback_tests;
+// The keyboard in a pane that is too narrow to draw its field leaves it by the key for the next pane, and what was typed there is in the field when the pane is wide again.
+#[cfg(all(test, feature = "offscreen"))]
+mod narrow_pane_keyboard_tests;
 // A paste is never written over a file, or through a link, that came to its name after the name was chosen (b4923).
 #[cfg(test)]
 mod files_ops_race_tests;

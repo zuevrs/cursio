@@ -448,6 +448,9 @@ impl ChatView {
         let view = cx.entity().downgrade();
         // A pane under 200 points has no room for the row, the field and the rows of the list: the Thread says so and offers `Zoom pane` (`give_up`).
         if self.narrow_class() == narrow::Class::Tiny {
+            self.keyboard_to_what_is_drawn(window, cx);
+            // A move of the foot of the list that stood when the pane shrank is asked for again at every frame by the canvas of the pane, and nothing here takes it (`Marks::forget_the_foot`).
+            self.rest.marks.forget_the_foot();
             return self.give_up_view(&view, cx);
         }
         let terminal = self.terminal.clone();
