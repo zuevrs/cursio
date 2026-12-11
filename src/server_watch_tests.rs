@@ -46,7 +46,7 @@ fn the_loop_that_looks_at_the_panes_ends_when_its_server_is_gone() {
     // server (a `Weak` that was never given one) and returns.
     let (ended, over) = mpsc::channel();
     std::thread::spawn(move || {
-        watch_panes(std::sync::Weak::new());
+        watch_panes(std::sync::Weak::new(), None);
         let _ = ended.send(());
     });
     assert!(waited_for(|| over.try_recv().is_ok()), "the loop returned when there was no server to look for");

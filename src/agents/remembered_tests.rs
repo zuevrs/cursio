@@ -2,6 +2,7 @@
 //! test lets it, so that what is waited for, and what is not, is told by the test and by no clock.
 
 use super::remembered::Remembered;
+use crate::testkit::{slack_below, slack_for};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
@@ -25,8 +26,8 @@ impl Gate {
 
     fn answer(&self) -> bool {
         self.asked.fetch_add(1, SeqCst);
-        let began = Instant::now();
-        while !self.open.load(SeqCst) && began.elapsed() < Duration::from_secs(30) {
+        let gives_up = Instant::now() + slack_for(Duration::from_secs(30));
+        while !self.open.load(SeqCst) && Instant::now() < gives_up {
             std::thread::sleep(Duration::from_millis(5));
         }
         self.yes.load(SeqCst)
@@ -40,8 +41,9 @@ impl Gate {
 /// Waits until `done` is true, for as long as a slow computer needs.
 fn until(done: impl Fn() -> bool) {
     let began = Instant::now();
+    let deadline = slack_for(Duration::from_secs(20));
     while !done() {
-        assert!(began.elapsed() < Duration::from_secs(20), "it did not come");
+        assert!(began.elapsed() < deadline, "it did not come");
         std::thread::sleep(Duration::from_millis(5));
     }
 }
@@ -102,7 +104,7 @@ fn an_ask_that_fell_leaves_no_answer_and_nobody_waits_the_whole_time_for_it() {
     }
     let began = Instant::now();
     assert!(!MEMORY.get(KEPT, WAIT, ask), "with nothing known the answer is no");
-    assert!(began.elapsed() < Duration::from_secs(20), "it was told that the ask was over");
+    assert!(began.elapsed() < slack_below(Duration::from_secs(20), WAIT), "it was told that the ask was over");
     // Nothing was remembered of the fall: the next that wants an answer asks again.
     assert!(!MEMORY.get(KEPT, WAIT, ask));
     assert_eq!(ASKED.load(SeqCst), 2);

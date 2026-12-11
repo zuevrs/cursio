@@ -6976,15 +6976,9 @@ struct PortsLook {
 /// Every so often, looks at what is running in each pane and tells the
 /// windows when it changes. The look at the program in front is made at every tick while a pane is not quiet, and at one tick in thirty while every pane is
 /// (`server_pace`): a program that starts in a quiet pane is seen up to twenty-one seconds later.
-/// Only the tests start the loop by this name, with no housekeeping thread to hand rounds to: a running server starts it through `start_watching`.
-#[cfg(test)]
-fn watch_panes(watching: std::sync::Weak<Server>) {
-    watch_panes_handing(watching, None);
-}
-
-/// `watch_panes`, which also hands the housekeeping thread of the standing server a round (`start_saving`) each time one is due: the sleep of this loop is the one timer that the standing server keeps
-/// for its housekeeping, and the thread that does the rounds is awake only while it does one.
-fn watch_panes_handing(watching: std::sync::Weak<Server>, rounds: Option<SyncSender<()>>) {
+/// It also hands the housekeeping thread of the standing server a round (`start_saving`) each time one is due: the sleep of this loop is the one timer that the standing server keeps
+/// for its housekeeping, and the thread that does the rounds is awake only while it does one. A server that has no such thread passes `None`.
+fn watch_panes(watching: std::sync::Weak<Server>, rounds: Option<SyncSender<()>>) {
     let mut pause = 200;
     let mut handing = pace::Rounds::new();
     // What was last found of the foreground of each pane, so that a program is not asked its name again and again.
@@ -7204,7 +7198,7 @@ fn start_watching_handing(server: &Arc<Server>, rounds: Option<SyncSender<()>>) 
     let server = Arc::downgrade(server);
     std::thread::Builder::new()
         .name("process watch".into())
-        .spawn(move || watch_panes_handing(server, rounds))
+        .spawn(move || watch_panes(server, rounds))
         .ok();
 }
 
@@ -8728,39 +8722,6 @@ impl Line {
     }
 }
 
-/// One request to the server at `socket`, and its word that it was done, with a wait of three seconds at each step. Only the tests of the order of a hook's reports
-/// send with it: what a hook runs goes through `tell_within`, whose wait has an end.
-#[cfg(test)]
-pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
-    let mut stream = UnixStream::connect(socket)?;
-    let timeout = Some(Duration::from_secs(3));
-    stream.set_read_timeout(timeout)?;
-    stream.set_write_timeout(timeout)?;
-    stream.write_all(&wire::control(&Request::Hello {
-        version: wire::VERSION,
-        outside: false,
-        native: false,
-        tabs: false,
-    }))?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    // The welcome, or the refusal of a server of another build.
-    if let wire::Outgoing::Reply(Reply::Error { message, .. }) =
-        wire::read_raw(&mut reader)?.into_outgoing()?
-    {
-        return Err(std::io::Error::other(message));
-    }
-    stream.write_all(&wire::control(&request))?;
-    loop {
-        match wire::read_raw(&mut reader)?.into_outgoing()? {
-            wire::Outgoing::Reply(Reply::Ok) => return Ok(()),
-            wire::Outgoing::Reply(Reply::Error { message, .. }) => {
-                return Err(std::io::Error::other(message));
-            }
-            _ => continue,
-        }
-    }
-}
-
 /// A timeout set on a socket whose peer has already closed it, which some systems refuse (macOS answers `Invalid argument`). What is left to read from such a socket is what the
 /// peer sent before it closed and then its end, so nothing is left to bound, and the words of a server that refused and hung up are still heard (without this, a hook that was refused said
 /// `invalid argument` in their place).
@@ -8902,6 +8863,11 @@ mod tests {
     use super::*;
     use crate::wire::{AgentState, Outgoing};
     use std::path::Path;
+
+    /// What a program that is in no pane says to the server (`cursio status`), told the way a hook tells it (`tell_within`), with a wait that only ends a hang.
+    fn tell(socket: &Path, request: Request) -> std::io::Result<()> {
+        tell_within(socket, &request, crate::testkit::slack_for(Duration::from_secs(10)))
+    }
 
     /// A server that listens on a socket in a folder of its own, with the
     /// pane watcher running. Where the place the tests run in does not let a

@@ -2,9 +2,9 @@
 //!
 //! The worry was that a hook report has no stamp, so a report that is late, a tool report that comes after the Stop of its turn, would leave
 //! the pane Working for good. What the code does is this: `hooks::tell` returns only when the server has answered `Ok`, and the server answers
-//! after `set_status` has applied the report under the pane's lock (`server.rs`, `set_status` and `tell`). An agent that runs its hooks one
+//! after `set_status` has applied the report under the pane's lock (`server.rs`, `set_status` and `tell_within`). An agent that runs its hooks one
 //! after the other and waits for each, as every agent that Cursio installs hooks into does, can therefore not have two reports in flight. The
-//! tests here go the real way: a real socket, one thread for each connection as the server has, and `server::tell` as the hook calls it.
+//! tests here go the real way: a real socket, one thread for each connection as the server has, and `server::tell_within` as the hook calls it.
 //! No program is started and no pane has a terminal, so no pseudo-terminal is opened and no agent runs.
 //!
 //! The measure that was asked for, two stand-in processes started 20 ms apart and how often the second one reaches the server first, was run
@@ -16,12 +16,18 @@
 use super::*;
 use crate::os_socket::Listener as UnixListener;
 use crate::testkit::ports::through_the_pool;
+use crate::testkit::slack_for;
 
 /// A pane's number is the key of stores that every test of the binary shares, so it is an unusual one.
 const PANE: u32 = 4320;
 
 /// How many times the same two reports are told, one after the other.
 const ROUNDS: usize = 300;
+
+/// The most that a hook of the test waits for the server, all of it: the hook's own wait is a second, and here it only ends a hang.
+fn hook_waits() -> Duration {
+    slack_for(Duration::from_secs(10))
+}
 
 /// A hook's report as `hooks::tell` sends it: a state and the step that goes with it.
 fn report(state: AgentState, step: Option<&str>) -> Request {
@@ -78,9 +84,9 @@ fn a_hook_the_agent_waits_for_is_applied_before_its_next_one_starts() {
     let Some((socket, server, dir)) = serve("waited") else { return };
     for round in 0..ROUNDS {
         // The tool report, then the Stop of the turn: the agent starts the second hook when the first has ended.
-        through_the_pool(|| tell(&socket, report(AgentState::Working, Some("Read src/a.rs")))).expect("the tool report is answered");
+        through_the_pool(|| tell_within(&socket, &report(AgentState::Working, Some("Read src/a.rs")), hook_waits())).expect("the tool report is answered");
         assert_eq!(state(&server), Some(AgentState::Working), "round {round}: when `tell` has returned the report is applied");
-        through_the_pool(|| tell(&socket, report(AgentState::Done, None))).expect("the Stop is answered");
+        through_the_pool(|| tell_within(&socket, &report(AgentState::Done, None), hook_waits())).expect("the Stop is answered");
         assert_eq!(state(&server), Some(AgentState::Done), "round {round}: when `tell` has returned the Stop is applied");
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -95,14 +101,14 @@ fn hooks_told_from_many_threads_are_all_applied_and_the_last_stop_is_the_end() {
         let hooks: Vec<_> = (0..8)
             .map(|n| {
                 let socket = socket.clone();
-                std::thread::spawn(move || through_the_pool(|| tell(&socket, report(AgentState::Working, Some(&format!("Read src/{n}.rs"))))))
+                std::thread::spawn(move || through_the_pool(|| tell_within(&socket, &report(AgentState::Working, Some(&format!("Read src/{n}.rs"))), hook_waits())))
             })
             .collect();
         for hook in hooks {
             hook.join().expect("the hook did not panic").expect("the report is answered");
         }
         assert_eq!(state(&server), Some(AgentState::Working), "round {round}");
-        through_the_pool(|| tell(&socket, report(AgentState::Done, None))).expect("the Stop is answered");
+        through_the_pool(|| tell_within(&socket, &report(AgentState::Done, None), hook_waits())).expect("the Stop is answered");
         assert_eq!(state(&server), Some(AgentState::Done), "round {round}: the Stop after the tools is the end");
     }
     let _ = std::fs::remove_dir_all(&dir);
