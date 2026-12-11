@@ -2306,11 +2306,15 @@ struct Pane {
     /// What the pane has looked like, to tell an agent that is not known by
     /// name.
     sense: Sense,
+    /// When the screen was last read to tell an agent that is not known by name: it is read again once it has printed (`look_for_unknown_agents`).
+    sense_read: Option<Instant>,
     /// Since when the pane has been in a tab that is not in front, if it is
     /// in one: after a while it lets go of most of its history.
     hidden_since: Option<Instant>,
     /// What the screen of an agent that says nothing shows of how it is.
     seen: Option<Seen>,
+    /// When that screen was last read: it is read again once it has printed (`look_at_silent_agents`).
+    seen_read: Option<Instant>,
     /// What the user marked the pane with: a colour and a picture to tell
     /// its agent by.
     mark: Mark,
@@ -2476,6 +2480,10 @@ pub(crate) fn light_after() -> Duration {
 /// How long a program has to have run before it is looked at for being an
 /// agent: a command that is over in a moment is not one.
 const SENSE_AFTER: Duration = Duration::from_secs(5);
+
+/// How long a screen that has printed nothing is trusted to show what it showed when it was read, by the looks that read a pane's screen to tell an agent (`look_for_unknown_agents`,
+/// `look_at_silent_agents`): after it the screen is read again, for a resize or a scroll through the history changes the text with no print.
+const SCREEN_REREAD: Duration = Duration::from_secs(10);
 
 /// How long after words are typed into an agent that Return follows.
 const REPLY_DELAY: Duration = Duration::from_millis(160);
@@ -2715,6 +2723,8 @@ struct FilesPanel {
     pop: sessions_door::Pop,
     /// The folder of the pane it follows, as it was last looked at.
     following: Option<PathBuf>,
+    /// The folders of panes that did not answer when the files were asked where they are rooted, and were said so: said once, and again only after one has answered in between.
+    silent: std::collections::HashSet<PathBuf>,
     tree: Option<files::Tree>,
     /// The tree of the library that draws the rows of it, made when the files are first shown; what its rows were
     /// last made of (a summary), the folder of the pane at the time, how many there were, and what git marks them with.
@@ -3149,6 +3159,8 @@ pub struct Workspace {
     projects: Projects,
     /// What the tabs say of themselves (see `facts`): what git said of their folders, what their agents said last.
     facts: tab_facts::FactsState,
+    /// The one timer that looks at the starts of this window's Threads and forms that are on the clock (`switch_timeline`).
+    start_looks: switch_timeline::Looks,
     files_menu: Option<FilesMenu>,
     /// Where the keyboard was put while that menu was open, to be taken out of it if the menu goes without being closed.
     files_menu_focus: Option<FocusHandle>,
@@ -3229,6 +3241,8 @@ pub struct Workspace {
     /// Every agent that could be offered, and which programs were found, so
     /// that the palette shows the ones that can actually be started.
     candidates: Vec<Agent>,
+    /// Which programs the candidates run as, kept for as long as they are the same (`is_agent`).
+    agent_programs: std::cell::RefCell<attention::AgentPrograms>,
     found: HashSet<String>,
     scanned: bool,
     _scan: Option<Task<()>>,

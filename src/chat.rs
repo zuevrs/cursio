@@ -4569,6 +4569,9 @@ mod filed_rows_asked_tests;
 // The question that waits and the counts of messages are kept for as long as the rows are as they were.
 #[cfg(test)]
 mod filed_rows_scan_tests;
+// What the window's looks at every Thread ask of the rows is kept the same way.
+#[cfg(test)]
+mod filed_rows_facts_tests;
 /// What the rows say of their agent's sign-in, asked of the rows alone so that a filed Thread answers without being read back.
 pub(crate) mod sign_in_signs;
 #[cfg(test)]

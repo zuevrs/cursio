@@ -488,7 +488,7 @@ impl Workspace {
         let mut kinds: Vec<crate::welcome::Agent> = Vec::new();
         let ids: Vec<PaneId> = self.panes.keys().copied().collect();
         for id in ids {
-            let (terminal, silent, blind, process) = {
+            let (terminal, silent, blind, process, kept) = {
                 let Some(pane) = self.panes.get(&id) else {
                     continue;
                 };
@@ -507,19 +507,27 @@ impl Workspace {
                         .as_deref()
                         .and_then(crate::welcome::Agent::of_program)
                         .is_some_and(|agent| !agent.tells_when_it_asks());
-                (pane.terminal.clone(), silent, blind, terminal.process.clone())
+                (pane.terminal.clone(), silent, blind, terminal.process.clone(), pane.seen_read.map(|at| (at, pane.seen)))
             };
-            let seen = if silent || blind { agent_sense::seen(&terminal.read(cx).screen_text()) } else { None };
-            if let Some(pane) = self.panes.get_mut(&id)
-                && pane.seen != seen
-            {
-                // It began to ask: a thing for the user to be told of, as when an
-                // agent says so itself.
-                if blind && seen == Some(Seen::Asking) {
-                    self.asked.push(id);
+            // A screen that has printed nothing since it was read shows what it showed: the same thing is seen in it, and its text is not made again before `SCREEN_REREAD`.
+            let (seen, read_at) = if !(silent || blind) {
+                (None, None)
+            } else if let Some((at, seen)) = kept.filter(|(at, _)| at.elapsed() < SCREEN_REREAD && !terminal.read(cx).printed_since(*at)) {
+                (seen, Some(at))
+            } else {
+                (agent_sense::seen(&terminal.read(cx).screen_text()), Some(Instant::now()))
+            };
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.seen_read = read_at;
+                if pane.seen != seen {
+                    // It began to ask: a thing for the user to be told of, as when an
+                    // agent says so itself.
+                    if blind && seen == Some(Seen::Asking) {
+                        self.asked.push(id);
+                    }
+                    pane.seen = seen;
+                    changed = true;
                 }
-                pane.seen = seen;
-                changed = true;
             }
             if silent
                 && let Some(agent) = process.as_deref().and_then(crate::welcome::Agent::of_program)

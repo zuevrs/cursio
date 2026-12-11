@@ -12,6 +12,8 @@ use std::ffi::OsStr;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+#[cfg(not(test))]
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The most that is listed of one folder: a folder with more has the rest
@@ -21,6 +23,45 @@ pub const MOST: usize = 1500;
 /// How many entries of one folder are looked at, in all. A folder that has more (a spool of a million files) is still read to its end, so that the number past
 /// the last row is its own, but what is past this is only counted: its names are not turned into text, asked of the ignore files or sorted.
 const MOST_LOOKED_AT: usize = 100_000;
+
+/// How long the reading of one folder's names may take, in all: a folder that is not read to its end by then has the rest left out (what is past the last row is counted only as far as it was read), and is
+/// said to be large (`with_large`).
+const LIST_TIME: Duration = Duration::from_secs(2);
+
+/// How long the walk that lists the files of a project may take, in all: a walk that is not done by then ends with the files it has found, and the project is said to be large.
+const INDEX_TIME: Duration = Duration::from_secs(3);
+
+/// How many entries are read between two looks at the clock.
+const CLOCK_EVERY: usize = 1024;
+
+/// How many large folders are kept to be said: a person has only so many.
+const LARGE_KEPT: usize = 64;
+
+/// Works on the folders that a walk or a reading of names gave up before its end, for the time it took or for the number of files, and that nobody has said so of yet. The walks are made on threads of their own and
+/// the window that says it is another thread, so this is the process's; a test has its own, since tests that run side by side must not take each other's. The window takes the folders out with
+/// `with_large(std::mem::take)`, and says of each, once and quietly, that only part of it is listed.
+#[cfg(not(test))]
+pub(crate) fn with_large<R>(work: impl FnOnce(&mut Vec<PathBuf>) -> R) -> R {
+    static LARGE: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+    work(&mut LARGE.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+#[cfg(test)]
+pub(crate) fn with_large<R>(work: impl FnOnce(&mut Vec<PathBuf>) -> R) -> R {
+    thread_local! {
+        static LARGE: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    LARGE.with(|large| work(&mut large.borrow_mut()))
+}
+
+/// Notes that `folder` is large: what is listed of it is a part. Once for each folder, until it is taken.
+pub(crate) fn note_large(folder: &Path) {
+    with_large(|large| {
+        if large.len() < LARGE_KEPT && !large.iter().any(|known| known == folder) {
+            large.push(folder.to_path_buf());
+        }
+    });
+}
 
 /// What is never listed, whatever the ignore files say.
 const NEVER: &[&str] = &[".git", ".DS_Store"];
@@ -69,6 +110,12 @@ pub fn list_with(dir: &Path, show_ignored: bool) -> Listing {
 
 /// [`list_with`] that looks at no more than `looked_at` entries of the folder: the rest are counted into `more`, ignore files or not.
 fn list_within(dir: &Path, show_ignored: bool, looked_at: usize) -> Listing {
+    list_in_time(dir, show_ignored, looked_at, LIST_TIME)
+}
+
+/// [`list_within`] that reads the folder for no longer than `time`: a folder that is not read to its end by then has the rest left out, and is noted as a large one (`with_large`). The clock is looked at once in
+/// `CLOCK_EVERY` entries, so a folder of fewer is always read whole.
+fn list_in_time(dir: &Path, show_ignored: bool, looked_at: usize, time: Duration) -> Listing {
     let found = match std::fs::read_dir(dir) {
         Ok(found) => found,
         Err(error) => return Listing { entries: Vec::new(), more: 0, shut: Some(error.kind()) },
@@ -77,7 +124,12 @@ fn list_within(dir: &Path, show_ignored: bool, looked_at: usize) -> Listing {
     let rules = Rules::of(dir);
     let mut entries: Vec<Entry> = Vec::new();
     let (mut seen, mut past) = (0usize, 0usize);
+    let began = Instant::now();
     for found in found.flatten() {
+        if seen > 0 && seen % CLOCK_EVERY == 0 && began.elapsed() >= time {
+            note_large(dir);
+            break;
+        }
         seen += 1;
         if seen > looked_at {
             past += 1;
@@ -545,9 +597,16 @@ pub fn index(root: &Path) -> Vec<String> {
 /// would list them (what the ignore files leave out is not there), in the
 /// order of the names.
 pub fn index_up_to(root: &Path, cap: usize) -> Vec<String> {
+    index_within(root, cap, INDEX_TIME)
+}
+
+/// [`index_up_to`] that walks for no longer than `time`. A walk that is not done by then, or that has found `cap` files, ends with the files it has, and the project is noted as a large one (`with_large`): a person
+/// whose project is a spool of files, or a disk that is slow, is told so and is not made to wait for the end of it.
+fn index_within(root: &Path, cap: usize, time: Duration) -> Vec<String> {
     if cap == 0 {
         return Vec::new();
     }
+    let began = Instant::now();
     let walk = ignore::WalkBuilder::new(root)
         .hidden(false)
         .git_ignore(true)
@@ -563,13 +622,18 @@ pub fn index_up_to(root: &Path, cap: usize) -> Vec<String> {
         })
         .build();
     let mut found = Vec::new();
-    for entry in walk.flatten() {
+    for (looked, entry) in walk.flatten().enumerate() {
+        if looked % CLOCK_EVERY == 0 && began.elapsed() >= time {
+            note_large(root);
+            break;
+        }
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
             continue;
         }
         if let Ok(path) = entry.path().strip_prefix(root) {
             found.push(crate::os_fs::git_name(path));
             if found.len() >= cap {
+                note_large(root);
                 break;
             }
         }
@@ -1745,6 +1809,11 @@ mod glance_tests {
 #[cfg(test)]
 #[path = "disk_index_tests.rs"]
 mod disk_index_tests;
+
+// A project or a folder that is too large to be read whole is not read whole, and is said to be large (`with_large`).
+#[cfg(test)]
+#[path = "disk_large_tests.rs"]
+mod disk_large_tests;
 
 // The home, and the folders that hold it, are too wide for the walk that makes a list of files to offer (`too_wide_to_index`).
 #[cfg(test)]

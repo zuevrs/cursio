@@ -2,10 +2,14 @@
 //! minute and more. The window must not be one of those programs: what it asks of a person's folder on the thread that draws it is asked here, on a thread of its own, and waited for only a
 //! moment. A folder that has not answered is not asked a second time while the first question is out, so one that never answers holds one thread and no more, and the window says once, quietly,
 //! that it is not answering (`not_answering`) and goes on without it.
+//!
+//! The threads that answer are kept for the next question, as many as there are questions out at once: the window asks every folder of its tabs about once a second, and a thread that is made
+//! and ended for each of those questions was most of what the idle window spent on its folders. A question never waits for a thread that is held by a folder that does not answer: when every
+//! thread is busy another is made.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 /// How long the thread that draws the window waits for a folder that it asks something: a blink. A folder that is slower than that is left alone until it has answered.
@@ -23,9 +27,89 @@ fn out() -> MutexGuard<'static, HashMap<PathBuf, Instant>> {
     OUT.get_or_init(Mutex::default).lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// How long a thread that answered for folders waits for the next question before it ends. The questions come in bursts, so a thread that waits this long is the one that answers the next burst.
+const KEPT_FOR: Duration = Duration::from_secs(10);
+
+/// A question for a folder, as it is handed to a thread: it asks, tells the answer to the one that waits for it, and lets the folder go.
+type Question = Box<dyn FnOnce() + Send + 'static>;
+
+/// The threads that answer for folders, and the questions that no thread has taken yet.
+#[derive(Default)]
+struct Threads {
+    waiting: VecDeque<Question>,
+    /// How many threads wait for a question now.
+    idle: usize,
+}
+
+fn threads() -> &'static (Mutex<Threads>, Condvar) {
+    static THREADS: OnceLock<(Mutex<Threads>, Condvar)> = OnceLock::new();
+    THREADS.get_or_init(Default::default)
+}
+
+fn held(threads: &Mutex<Threads>) -> MutexGuard<'_, Threads> {
+    threads.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Gives a question to a thread that waits for one, or makes a thread for it when every thread there is is busy: a question must never stand behind a folder that does not answer, so there are
+/// as many threads as questions that are out at the same time. False when no thread could be made.
+fn hand_over(question: Question) -> bool {
+    let (state, wake) = threads();
+    let mut state = held(state);
+    state.waiting.push_back(question);
+    // Each thread that waits takes one question: when there are more questions than threads that wait, one more thread is needed.
+    if state.waiting.len() <= state.idle {
+        wake.notify_one();
+        return true;
+    }
+    // A name and not a sentence: the check of the window's words takes a name with a blank in it for a text that a person reads.
+    if std::thread::Builder::new().name("disk-ask".into()).spawn(answer).is_err() {
+        state.waiting.pop_back();
+        return false;
+    }
+    #[cfg(test)]
+    MADE_HERE.with(|made| made.set(made.get() + 1));
+    true
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many threads the questions of a test's thread have made (`hand_over`): a question that finds a thread waiting makes none, and that is what a test counts to tell that the threads are kept.
+    pub(crate) static MADE_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A thread of the pool: takes the questions that come, and ends when none has come for a while.
+fn answer() {
+    let (state, wake) = threads();
+    let mut state_now = held(state);
+    loop {
+        if let Some(question) = state_now.waiting.pop_front() {
+            drop(state_now);
+            // A question that panics ends itself (its folder is let go with it) and not the thread.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(question));
+            state_now = held(state);
+            continue;
+        }
+        state_now.idle += 1;
+        let (woken, timeout) = wake.wait_timeout(state_now, KEPT_FOR).unwrap_or_else(PoisonError::into_inner);
+        state_now = woken;
+        state_now.idle -= 1;
+        if timeout.timed_out() && state_now.waiting.is_empty() {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many questions the thread that runs a test has asked (`within`): what a window test counts to tell what is asked of a folder on the thread that draws.
+    pub(crate) static ASKED_HERE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What `read` says of `place`, when it says it within `patience`. None when it does not, and at once when something that was asked of the place before has not come back yet. The thread that was
 /// asked ends when the system lets it go, and the place can be asked again after that.
 pub fn within<T: Send + 'static>(place: &Path, patience: Duration, read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    #[cfg(test)]
+    ASKED_HERE.with(|asked| asked.set(asked.get() + 1));
     {
         let mut asked = out();
         if asked.contains_key(place) {
@@ -35,13 +119,14 @@ pub fn within<T: Send + 'static>(place: &Path, patience: Duration, read: impl Fn
     }
     let (tell, hear) = mpsc::channel();
     let owner = place.to_path_buf();
-    // A name and not a sentence: the check of the window's words takes a name with a blank in it for a text that a person reads.
-    let spawned = std::thread::Builder::new().name("disk-ask".into()).spawn(move || {
-        // The place is free to be asked again when the question has come back, or when it ended some other way.
-        let _back = Back(owner);
-        let _ = tell.send(read());
-    });
-    if spawned.is_err() {
+    let handed = hand_over(Box::new(move || {
+        // The place is free to be asked again when the question has come back, or when it ended some other way, and that is before the one that waits is told: it may ask again at once.
+        let back = Back(owner);
+        let answer = read();
+        drop(back);
+        let _ = tell.send(answer);
+    }));
+    if !handed {
         out().remove(place);
         return None;
     }
@@ -57,9 +142,22 @@ impl Drop for Back {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How long a question must have been out, on the thread that runs a test, before the folder is said not to answer (`not_answering`): a test of the words that say so takes it down to nothing and waits for no clock.
+    pub(crate) static SAID_AFTER_HERE: std::cell::Cell<Duration> = const { std::cell::Cell::new(SAID_AFTER) };
+}
+
 /// Whether something asked of `place` has been out for so long that the place is not answering.
 pub fn not_answering(place: &Path) -> bool {
-    not_answering_after(place, SAID_AFTER)
+    #[cfg(test)]
+    {
+        not_answering_after(place, SAID_AFTER_HERE.with(std::cell::Cell::get))
+    }
+    #[cfg(not(test))]
+    {
+        not_answering_after(place, SAID_AFTER)
+    }
 }
 
 fn not_answering_after(place: &Path, after: Duration) -> bool {
@@ -90,6 +188,15 @@ mod tests {
         assert_eq!(within(&here, crate::testkit::slack_for(Duration::from_secs(2)), || 7), Some(7));
         assert!(!not_answering_after(&here, Duration::ZERO), "it came back");
         assert_eq!(within(&here, crate::testkit::slack_for(Duration::from_secs(2)), || 8), Some(8));
+    }
+
+    #[test]
+    fn a_folder_that_has_answered_is_free_at_the_moment_the_answer_is_heard() {
+        // The window asks the same folder again at its next frame: the one that was told the answer must never find the folder still out, whichever thread gets on first.
+        let here = place("again-at-once");
+        for n in 0..500usize {
+            assert_eq!(within(&here, crate::testkit::slack_for(Duration::from_secs(5)), move || n), Some(n), "the question {n} was refused: the folder was still out");
+        }
     }
 
     #[test]
@@ -130,5 +237,51 @@ mod tests {
         until_it_has_come_back(&dir);
         assert_eq!(within(&dir, crate::testkit::slack_for(Duration::from_secs(2)), || 1), Some(1));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn questions_that_come_one_after_another_are_answered_by_a_few_threads_that_are_kept() {
+        // Counted in the threads that these questions made, and not in the threads that answered: the tests that run beside this one leave threads of the same pool waiting, and any of them may answer.
+        let before = MADE_HERE.with(std::cell::Cell::get);
+        for n in 0..200usize {
+            assert_eq!(within(&place(&format!("burst-{n}")), crate::testkit::slack_for(Duration::from_secs(5)), move || n), Some(n));
+        }
+        let made = MADE_HERE.with(std::cell::Cell::get) - before;
+        assert!(made <= 40, "two hundred questions in a row made {made} threads: a thread is made for each");
+    }
+
+    #[test]
+    fn a_folder_that_does_not_answer_holds_one_thread_and_the_questions_for_other_folders_are_answered_beside_it() {
+        let stuck = place("holds-a-thread");
+        let (release, held) = mpsc::channel::<()>();
+        assert_eq!(within(&stuck, crate::testkit::slack_for(Duration::from_millis(30)), move || held.recv().is_ok()), None);
+        for n in 0..5usize {
+            let began = Instant::now();
+            assert_eq!(within(&place(&format!("beside-{n}")), crate::testkit::slack_for(Duration::from_secs(5)), move || n), Some(n), "another folder is answered");
+            assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(2)), "and not after the one that does not answer");
+        }
+        release.send(()).unwrap();
+        until_it_has_come_back(&stuck);
+    }
+
+    #[test]
+    fn as_many_questions_can_be_out_at_once_as_there_are_folders_asked() {
+        // Each question waits for all the others to be out: a pool of fewer threads than questions would never let them end.
+        let folders = 24;
+        let together = Arc::new(std::sync::Barrier::new(folders));
+        let askers: Vec<_> = (0..folders)
+            .map(|n| {
+                let together = together.clone();
+                std::thread::spawn(move || {
+                    within(&place(&format!("together-{n}")), crate::testkit::slack_for(Duration::from_secs(10)), move || {
+                        together.wait();
+                        n
+                    })
+                })
+            })
+            .collect();
+        for (n, asker) in askers.into_iter().enumerate() {
+            assert_eq!(asker.join().unwrap(), Some(n), "every folder answered, so each had a thread while the others were out");
+        }
     }
 }

@@ -66,6 +66,40 @@ fn stamp_changed(seen: &Stamp, now: &Stamp, front: bool) -> bool {
     seen.head != now.head || seen.index != now.index || (front && seen.said != now.said)
 }
 
+/// What the pass that finds the folders that are due a look at git is given of one project: plain data, so that the pass is made where a folder that is slow does not hold the window.
+struct Project {
+    root: PathBuf,
+    /// A tab in front is in it.
+    front: bool,
+    /// The branch its panes found it on.
+    branch: Option<String>,
+    /// What its agents said (`last_key`).
+    said: u64,
+    /// What the last look at it found: when it was made, the branch it was on, and how the folder was stamped.
+    last: Option<(Instant, Option<String>, Stamp)>,
+}
+
+/// Of the projects given, the folders that are due a look at git now, each with the stamp it was asked for: where git wrote since the last look, or an agent in a tab in front said something, or the branch is
+/// not the one that was looked at, or the last look is old (`facts::status_due`); the one in front first, and no more than `FOLDERS_AT_ONCE`. `stamp_of` asks a folder how it stands (`Stamp::of`): a folder that does
+/// not answer is left alone this time.
+fn due_folders(roots: Vec<Project>, now: Instant, mut stamp_of: impl FnMut(&Path, u64) -> Option<Stamp>) -> Vec<(PathBuf, Stamp)> {
+    let mut due: Vec<(PathBuf, bool, Stamp)> = roots
+        .into_iter()
+        .filter_map(|Project { root, front, branch, said, last }| {
+            let stamp = stamp_of(&root, said)?;
+            // Another branch than the one that was looked at, what git keeps written, or an agent that said something.
+            let changed = last
+                .as_ref()
+                .is_some_and(|(_, found, seen)| found.as_deref().is_some_and(|head| Some(head) != branch.as_deref()) || stamp_changed(seen, &stamp, front));
+            facts::status_due(last.map(|(at, ..)| at), false, changed, front, now).then_some((root, front, stamp))
+        })
+        .collect();
+    // The one in front first, and not more than a few at once.
+    due.sort_by_key(|(_, front, _)| !*front);
+    due.truncate(FOLDERS_AT_ONCE);
+    due.into_iter().map(|(root, _, stamp)| (root, stamp)).collect()
+}
+
 /// What a look at the git folder of a project found.
 #[derive(Clone, Debug, PartialEq)]
 struct Seen {
@@ -86,6 +120,8 @@ pub(super) struct FactsState {
     reading: Option<Task<()>>,
     /// The folders that did not answer and were said so: said once, and again only after one has answered in between.
     silent: std::collections::HashSet<PathBuf>,
+    /// The folders that were said to be large (`say_large_folders`): said once for each, for as long as the window lives.
+    large: std::collections::HashSet<PathBuf>,
     /// The last thing each pane's agent said.
     said: HashMap<PaneId, Said>,
     /// The last few things each pane's agent said, with when this window saw each: what a grown card of the Board lists as steps.
@@ -217,6 +253,7 @@ impl Workspace {
     /// says so. Called by `follow_projects`, so with every frame and with its timer.
     pub(super) fn keep_facts(&mut self, cx: &mut Context<Self>) {
         self.note_lasts(cx);
+        self.say_large_folders(cx);
         // What a computer over there has is not looked at from here: the branch is what it said, and nothing more.
         if self.machine.is_some() || self.facts.reading.is_some() {
             return;
@@ -226,8 +263,9 @@ impl Workspace {
         }
         let now = Instant::now();
         self.facts.asked_at = Some(now);
-        // Each project once: whether a tab in front is in it, the branch its panes found it on, and what its agents said.
-        let mut roots: Vec<(PathBuf, bool, Option<String>, u64)> = Vec::new();
+        // Each project once: whether a tab in front is in it, the branch its panes found it on, what its agents said, and what the last look at it found.
+        let mut roots: Vec<Project> = Vec::new();
+        let mut index: HashMap<PathBuf, usize> = HashMap::new();
         for (ix, tab) in self.tabs.iter().enumerate() {
             for id in self.float.panes(tab) {
                 let Some(pane) = self.panes.get(&id) else {
@@ -238,18 +276,22 @@ impl Workspace {
                 };
                 let (front, said) = (ix == self.active, last_key(pane.terminal.read(cx)));
                 let worktree = found.worktree();
-                match roots.iter_mut().find(|(root, ..)| root == worktree) {
-                    Some(known) => {
-                        known.1 |= front;
-                        known.3 = known.3.wrapping_add(said);
+                match index.get(worktree) {
+                    Some(&known) => {
+                        roots[known].front |= front;
+                        roots[known].said = roots[known].said.wrapping_add(said);
                     }
-                    None => roots.push((worktree.to_path_buf(), front, found.branch.clone(), said)),
+                    None => {
+                        index.insert(worktree.to_path_buf(), roots.len());
+                        let last = self.facts.seen.get(worktree).map(|(at, seen)| (*at, head_name(&seen.head).map(str::to_string), seen.stamp));
+                        roots.push(Project { root: worktree.to_path_buf(), front, branch: found.branch.clone(), said, last });
+                    }
                 }
             }
         }
-        self.facts.seen.retain(|root, _| roots.iter().any(|(known, ..)| known == root));
+        self.facts.seen.retain(|root, _| index.contains_key(root));
         // A folder that does not answer is said so once, quietly, and is left alone until it does.
-        for (root, ..) in &roots {
+        for Project { root, .. } in &roots {
             if !crate::stuck_disk::not_answering(root) {
                 self.facts.silent.remove(root);
             } else if self.facts.silent.insert(root.clone()) {
@@ -257,30 +299,14 @@ impl Workspace {
                 cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not answering.", shown = shown)));
             }
         }
-        let mut due: Vec<(PathBuf, bool, Stamp)> = roots
-            .into_iter()
-            .filter_map(|(root, front, branch, said)| {
-                let seen = self.facts.seen.get(&root);
-                let stamp = Stamp::of(&root, said)?;
-                // Another branch than the one that was looked at, what git keeps written, or an agent that said something.
-                let changed = seen.is_some_and(|(_, seen)| {
-                    head_name(&seen.head).is_some_and(|head| Some(head) != branch.as_deref()) || stamp_changed(&seen.stamp, &stamp, front)
-                });
-                facts::status_due(seen.map(|(at, _)| *at), false, changed, front, now).then_some((root, front, stamp))
-            })
-            .collect();
-        // The one in front first, and not more than a few at once.
-        due.sort_by_key(|(_, front, _)| !*front);
-        due.truncate(FOLDERS_AT_ONCE);
-        if due.is_empty() {
-            return;
-        }
-        let due: Vec<(PathBuf, Stamp)> = due.into_iter().map(|(root, _, stamp)| (root, stamp)).collect();
+        // How each folder stands is asked of the folder, and which of them are due a look at git is decided from that, all out of the way of the window: a folder that is slow is waited for a moment (`stuck_disk`),
+        // and the window does not stand for that moment once for each of the folders that it has.
         self.facts.reading = Some(cx.spawn(async move |this, cx| {
             let looked = cx
                 .background_executor()
                 .spawn(async move {
-                    due.into_iter()
+                    due_folders(roots, now, Stamp::of)
+                        .into_iter()
                         .map(|(root, stamp)| {
                             let git = crate::disk::git_folder(&root);
                             let head = git.as_deref().map_or(facts::Head::Unknown, crate::disk::head_of);
@@ -313,6 +339,17 @@ impl Workspace {
                 }
             });
         }));
+    }
+
+    /// Says, once for each folder and quietly, of a folder that a walk or a reading of its names gave up before its end (`disk::with_large`) that it is large and only part of it is listed: the list that it
+    /// gave is what the files, the search and the Threads' offers work with, and a person should know that it is not the whole.
+    fn say_large_folders(&mut self, cx: &mut Context<Self>) {
+        for root in crate::disk::with_large(std::mem::take) {
+            if self.facts.large.insert(root.clone()) {
+                let shown = projects::shown(&root, crate::procinfo::home().as_deref());
+                cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is large: only part of it is listed.", shown = shown)));
+            }
+        }
     }
 
     /// Reads what each pane's agent said last, for the panes whose agent said something since it was read.
@@ -1599,3 +1636,11 @@ mod fit_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/one_line_tests.rs"]
 mod one_line_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/pass_tests.rs"]
+mod pass_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/large_tests.rs"]
+mod large_tests;

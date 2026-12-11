@@ -82,6 +82,8 @@ pub struct Facts {
 }
 
 fn facts_of(rows: &[Item]) -> Facts {
+    #[cfg(test)]
+    FACTS_WALKS.with(|walks| walks.set(walks.get() + 1));
     let mut facts = Facts::default();
     for item in rows {
         match item {
@@ -128,6 +130,12 @@ fn scan_of(rows: &[Item]) -> Scan {
 
 /// The name under which the rows keep their `Scan` (`Rows::scan`).
 const SCAN: &str = "scan";
+
+#[cfg(test)]
+thread_local! {
+    /// How many walks over all the rows `facts_of` has made on a test's thread: what a test counts to tell that the window's look at a Thread does not walk its rows every time.
+    pub(crate) static FACTS_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 /// What the agent last said in words that are not blank.
 fn last_said_of(rows: &[Item]) -> Option<String> {
@@ -227,11 +235,19 @@ impl Rows {
         self.is_filed().then(|| format!(" [rows filed: {}]", self.len()))
     }
 
-    /// What the looks that the window makes at every Thread over and over ask of the rows. Filed rows are not read back for it, and it is no read of them.
+    /// What the looks that the window makes at every Thread over and over ask of the rows. Filed rows are not read back for it, and it is no read of them. The rows that are in memory are
+    /// walked once and the answer is kept until the first change of them, like a `Scan`: the window asks it of every Thread every second, and a long Thread is a walk over every row each time.
     #[cfg(any(feature = "gui", test))]
     pub fn facts(&self) -> Facts {
         match self.live.get() {
-            Some(rows) => facts_of(rows),
+            Some(rows) => {
+                let kept = self.said().iter().find(|(name, _)| *name == "facts").and_then(|(_, kept)| kept.downcast_ref::<Facts>().copied());
+                kept.unwrap_or_else(|| {
+                    let facts = facts_of(rows);
+                    self.said().push(("facts", Box::new(facts)));
+                    facts
+                })
+            }
             None => self.file().as_ref().map_or_else(Facts::default, |filed| filed.facts),
         }
     }

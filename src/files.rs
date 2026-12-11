@@ -12,6 +12,34 @@ pub use crate::disk::{Entry, Mark, branch_of, index, root_of};
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+/// How long the thread that draws the window waits for a folder that it reads: a blink. A folder that is slower than that is left unread for now, and the window's own reading of the open folders, which is out of its
+/// way, fills it in when it has come. A test waits longer: a thread that is late on a busy machine is no folder that does not answer.
+#[cfg(all(feature = "gui", not(test)))]
+const READ_WITHIN: std::time::Duration = std::time::Duration::from_millis(100);
+#[cfg(all(feature = "gui", test))]
+const READ_WITHIN: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Asks the disk of a folder for the tree, which is done on the thread that draws the window: where there is a window it is asked on a thread of its own and waited for a blink (`stuck_disk`), so that a folder on a mount
+/// that never answers holds no window, and a folder that has not answered is not asked again while the first question is out; where there is none (a computer that only answers for a window on another one)
+/// it is asked as it always was. None when the folder did not answer in time.
+fn ask<T: Send + 'static>(dir: &Path, read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    #[cfg(feature = "gui")]
+    {
+        crate::stuck_disk::within(dir, READ_WITHIN, read)
+    }
+    #[cfg(not(feature = "gui"))]
+    {
+        let _ = dir;
+        Some(read())
+    }
+}
+
+/// Whether `path` is a folder, when the disk says so in time (`ask`): none for one that did not answer, which is not known to be gone.
+fn is_folder(path: &Path) -> Option<bool> {
+    let asked = path.to_path_buf();
+    ask(path, move || asked.is_dir())
+}
+
 /// A line of the tree as it is shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
@@ -74,8 +102,10 @@ impl Tree {
 
     /// The files of a project, its first level open, with what the ignore files leave out listed too when `show_ignored` says so.
     pub fn new_with(root: PathBuf, show_ignored: bool) -> Tree {
+        // A folder that does not answer in a blink has no branch and no listing for now (`ask`): its first line says it is waited for, and the window's own reading of the open folders brings both when it has answered.
+        let branch_root = root.clone();
         let mut tree = Tree {
-            branch: branch_of(&root),
+            branch: ask(&root, move || branch_of(&branch_root)).flatten(),
             open: BTreeSet::new(),
             listings: HashMap::new(),
             root,
@@ -214,9 +244,12 @@ impl Tree {
                 break;
             }
             self.open.insert(next.clone());
-            if read_now && !self.far {
-                self.listings.insert(next.clone(), disk::list_with(&next, self.show_ignored));
-            } else {
+            // A folder that did not answer in a blink is one for the window to list out of its own way, as one that was not to be read here.
+            let listed = read_now && !self.far && {
+                let (shown, asked) = (self.show_ignored, next.clone());
+                ask(&next, move || disk::list_with(&asked, shown)).map(|listing| self.listings.insert(next.clone(), listing)).is_some()
+            };
+            if !listed {
                 self.opened.push(next.clone());
             }
             at = next;
@@ -302,16 +335,21 @@ impl Tree {
         let Some(inside) = names_below(&self.root, path) else { return };
         let mut at = self.root.clone();
         let mut changed = false;
+        let mut answered = true;
         for name in inside {
             if !self.open.contains(&at) {
                 self.open.insert(at.clone());
-                self.read(&at.clone());
+                answered = self.read(&at.clone());
                 changed = true;
             }
             at = self.spelled_in(&at, &name);
+            // A folder that did not answer holds the ones below it: they are not asked, and are opened by the window's reading when it has answered.
+            if !answered {
+                break;
+            }
         }
         // The folder the path is, when it is one (what is on another computer is told by the pane being there).
-        if at != self.root && (self.far || at.is_dir()) && !self.open.contains(&at) {
+        if answered && at != self.root && !self.open.contains(&at) && (self.far || is_folder(&at).unwrap_or(false)) {
             self.open.insert(at.clone());
             self.read(&at);
             changed = true;
@@ -339,23 +377,27 @@ impl Tree {
             return false;
         }
         let mut changed = false;
-        let branch = branch_of(&self.root);
-        if branch != self.branch {
+        // What did not answer in a blink (`ask`) is left as it was, the folders after it too: this is the thread that draws the window, and the window's own reading of the open folders is out of its way.
+        let branch_root = self.root.clone();
+        if let Some(branch) = ask(&self.root, move || branch_of(&branch_root))
+            && branch != self.branch
+        {
             self.branch = branch;
             changed = true;
         }
         let open: Vec<PathBuf> = self.open.iter().cloned().collect();
         for dir in open {
-            let now = disk::list_with(&dir, self.show_ignored);
+            let (shown, asked) = (self.show_ignored, dir.clone());
+            let Some(now) = ask(&dir, move || disk::list_with(&asked, shown)) else { break };
             if self.listings.get(&dir) != Some(&now) {
                 self.listings.insert(dir, now);
                 changed = true;
             }
         }
-        // A folder that went away is not open any more, the one of the project aside: it stays open and says that it is gone (`root_shut`).
+        // A folder that went away is not open any more, the one of the project aside: it stays open and says that it is gone (`root_shut`); one that did not answer is not known to have.
         let before = self.open.len();
         let root = self.root.clone();
-        self.open.retain(|dir| *dir == root || dir.is_dir());
+        self.open.retain(|dir| *dir == root || is_folder(dir).unwrap_or(true));
         let any_changed = changed || self.open.len() != before;
         if any_changed {
             self.bump();
@@ -497,14 +539,20 @@ impl Tree {
         self.open.iter().any(|dir| !self.listings.contains_key(dir))
     }
 
-    fn read(&mut self, dir: &Path) {
-        if !self.far {
-            let first = !self.listings.contains_key(dir);
-            self.listings.insert(dir.to_path_buf(), disk::list_with(dir, self.show_ignored));
-            if first {
-                self.follow_chain(dir, true);
-            }
+    /// Reads a folder into the tree. False when the folder did not answer in a blink (`ask`): it stays open and unread, the line of the tree says that it is waited for, and the window's reading of the open folders
+    /// lists it when it has come back.
+    fn read(&mut self, dir: &Path) -> bool {
+        if self.far {
+            return true;
         }
+        let first = !self.listings.contains_key(dir);
+        let (shown, asked) = (self.show_ignored, dir.to_path_buf());
+        let Some(listing) = ask(dir, move || disk::list_with(&asked, shown)) else { return false };
+        self.listings.insert(dir.to_path_buf(), listing);
+        if first {
+            self.follow_chain(dir, true);
+        }
+        true
     }
 
     /// The lines of the tree, from the top: a folder, and what is in it when it is open.
@@ -1519,3 +1567,6 @@ mod reveal_guard_tests;
 // The tree of the Files panel lists what git ignores only when it was made so or told so (`show_ignored_files`, pack_wv_set_links item 8).
 #[cfg(test)]
 mod ignored_tests;
+// A folder on a mount that does not answer is not read by the thread that draws the window (`ask`).
+#[cfg(all(test, feature = "gui"))]
+mod stuck_tests;

@@ -1,5 +1,12 @@
 use super::*;
 
+/// The programs that the candidates run as, with the candidates they were worked out from (`Workspace::is_agent`).
+#[derive(Default)]
+pub(super) struct AgentPrograms {
+    made_from: Vec<Agent>,
+    programs: HashSet<String>,
+}
+
 impl Workspace {
     pub(super) fn bell(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.attend(id, Kind::Bell, None, None, window, cx);
@@ -40,8 +47,15 @@ impl Workspace {
         }
     }
 
+    /// Whether `process` is the program of one of the agents that could be offered. Every pane asks it at every look, and working it out is a parse of the command
+    /// lines of every candidate, so the answer is kept for as long as the candidates are the ones it was worked out from.
     pub(super) fn is_agent(&self, process: &str) -> bool {
-        self.candidates.iter().any(|agent| agent.binaries().contains(&process))
+        let mut known = self.agent_programs.borrow_mut();
+        if known.made_from != self.candidates {
+            known.programs = self.candidates.iter().flat_map(|agent| agent.binaries()).map(str::to_string).collect();
+            known.made_from = self.candidates.clone();
+        }
+        known.programs.contains(process)
     }
 
     /// What a program is called when something is said about it: an agent
@@ -87,7 +101,12 @@ impl Workspace {
                 let terminal = terminal.read(cx);
                 terminal.status.is_none() && terminal.running_for().is_some_and(|ran| ran >= SENSE_AFTER)
             });
-            changed |= pane.sense.look(program.as_deref(), || terminal.read(cx).screen_text());
+            // A screen that has printed nothing since it was read is the screen that was read: what that look made of it is taken again, and the text is not made.
+            let unchanged = pane.sense_read.is_some_and(|at| at.elapsed() < SCREEN_REREAD && !terminal.read(cx).printed_since(at));
+            if program.is_some() && !unchanged {
+                pane.sense_read = Some(Instant::now());
+            }
+            changed |= pane.sense.look_as(program.as_deref(), unchanged, || terminal.read(cx).screen_text());
         }
         if changed {
             cx.notify();
@@ -1247,3 +1266,6 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod names_window_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod idle_cost_tests;

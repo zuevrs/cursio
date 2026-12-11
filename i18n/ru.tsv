@@ -6060,6 +6060,7 @@ Opened the first {MOST_DROPPED_TABS} folders as tabs; {n} more was left out	Пе
 # src/workspace/tab_facts.rs
 + {} more	+ ещё {}
 + {more} more	+ ещё {more}
+{shown} is large: only part of it is listed.	В {shown} слишком много файлов: показана только часть.
 # src/workspace/tab_hook.rs
 Not a Manager	Не Менеджер
 Already under {lead}	Уже подчинён: {lead}

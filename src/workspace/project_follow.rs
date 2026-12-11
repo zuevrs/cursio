@@ -1,6 +1,9 @@
 use super::*;
 use crate::config::NewTabOpens;
 
+/// The folders under a person's home that code is usually kept in: looked at for projects when none was named.
+const USUAL_FOLDERS: [&str; 6] = ["Projects", "Developer", "Code", "repos", "src", "work"];
+
 impl Workspace {
     // ---- projects ------------------------------------------------------------
 
@@ -132,26 +135,27 @@ impl Workspace {
             return;
         }
         let home = crate::procinfo::home();
-        let mut roots: Vec<PathBuf> =
+        let roots: Vec<PathBuf> =
             self.config.project_roots.iter().filter_map(|named| projects::expand_root(named, home.as_deref())).collect();
-        if roots.is_empty()
-            && std::env::var_os("CURSIO_SCRIPT").is_none()
-            && let Some(home_dir) = home.as_deref()
-        {
-            for candidate in ["Projects", "Developer", "Code", "repos", "src", "work"] {
-                let dir = home_dir.join(candidate);
-                if dir.is_dir() {
-                    roots.push(dir);
-                }
-            }
-        }
+        // With no folder named, the usual folders for code under the home are looked at, those that are there: which of them are is asked of the disk by the thread that scans, and not by this one, since a home on
+        // a share that is slow is one whose folders are slow to answer.
+        let usual = roots.is_empty() && std::env::var_os("CURSIO_SCRIPT").is_none() && home.is_some();
         self.projects.scanned_at = Some(Instant::now());
-        if roots.is_empty() {
+        if roots.is_empty() && !usual {
             self.projects.scanned.clear();
             return;
         }
         self.projects.scanning = Some(cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { projects::scan(&roots, home.as_deref()) }).await;
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    let mut roots = roots;
+                    if usual && let Some(home_dir) = home.as_deref() {
+                        roots.extend(USUAL_FOLDERS.iter().map(|candidate| home_dir.join(candidate)).filter(|dir| dir.is_dir()));
+                    }
+                    projects::scan(&roots, home.as_deref())
+                })
+                .await;
             let _ = this.update(cx, |this, cx| {
                 this.projects.scanning = None;
                 this.projects.scanned_at = Some(Instant::now());

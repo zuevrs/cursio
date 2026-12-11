@@ -36,6 +36,13 @@ impl Live {
 /// The most often what an agent says wakes the panels.
 const NUDGE_EVERY: Duration = Duration::from_secs(1);
 
+/// How long the thread that draws the window waits for the disk to say where the files of a folder are rooted: a blink. A folder that is slower than that is left alone until it has answered. A test waits longer: a thread
+/// that is late on a busy machine is no folder that does not answer.
+#[cfg(not(test))]
+const ROOT_WITHIN: Duration = crate::stuck_disk::PATIENCE;
+#[cfg(test)]
+const ROOT_WITHIN: Duration = Duration::from_secs(5);
+
 /// How long the timer of the files waits before it looks again: the files of another computer that have not come yet
 /// are looked for quickly, a folder that is listened to is looked at now and then as a net, and any other is looked at
 /// every little while, as it always was.
@@ -554,25 +561,24 @@ impl Workspace {
         if cwd == self.files.following {
             return;
         }
+        // Where the project's files are rooted is asked of the disk on a thread of its own and waited for a blink (`stuck_disk`): a folder on a mount that does not answer holds no window. The files stay as they were
+        // and the next look asks again.
+        let rooted = match cwd.as_deref() {
+            Some(folder) => match self.files_rooted(folder, cx) {
+                Some(rooted) => Some(rooted),
+                None => return,
+            },
+            None => None,
+        };
         // The folder that is left keeps how far its list was scrolled, and the tree it had, for the Tab that comes back to it (`files_memory`).
         self.remember_files_scroll(cx);
         let scrolled = cwd.as_deref().and_then(|folder| self.files.tree_memory.scroll_of(folder));
-        self.files.following = cwd.clone();
-        let Some(cwd) = cwd else {
+        self.files.following = cwd;
+        let Some((root, shown_cwd)) = rooted else {
             if let Some(left) = self.files.tree.take() {
                 self.files.tree_memory.keep_tree(left);
             }
             return;
-        };
-        let root = if self.machine.is_some() {
-            files::root_of(&cwd)
-        } else {
-            projects::files_root_of(&cwd, self.projects.recents.list(), crate::procinfo::home().as_deref())
-        };
-        let shown_cwd = if cwd.starts_with(&root) {
-            cwd
-        } else {
-            crate::os_fs::canonical(&cwd).unwrap_or(cwd)
         };
         let mut another = false;
         match self.files.tree.as_mut() {
@@ -612,6 +618,24 @@ impl Workspace {
         } else {
             self.put_back_files_scroll(0.0, cx);
         }
+    }
+
+    /// The root of the project whose files are shown when the pane is in `folder`, and `folder` as the files name it (as the system spells it when it is not under the root), asked of the disk on a thread of its own and waited
+    /// for a blink (`stuck_disk`). None when the folder did not answer; once it has been out for a while that is said, once and quietly, until it has answered.
+    fn files_rooted(&mut self, folder: &Path, cx: &mut Context<Self>) -> Option<(PathBuf, PathBuf)> {
+        let (asked, known, home) = (folder.to_path_buf(), self.projects.recents.list().to_vec(), crate::procinfo::home());
+        let found = crate::stuck_disk::within(folder, ROOT_WITHIN, move || {
+            let root = projects::files_root_of(&asked, &known, home.as_deref());
+            let shown = if asked.starts_with(&root) { asked } else { crate::os_fs::canonical(&asked).unwrap_or(asked) };
+            (root, shown)
+        });
+        if found.is_some() {
+            self.files.silent.remove(folder);
+        } else if crate::stuck_disk::not_answering(folder) && self.files.silent.insert(folder.to_path_buf()) {
+            let shown = projects::shown(folder, crate::procinfo::home().as_deref());
+            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not answering.", shown = shown)));
+        }
+        found
     }
 
     /// The tree of the library the rows of the files are drawn by, made the first time it is wanted. When one of
@@ -1849,4 +1873,9 @@ mod files_unfold_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "files_ignored_tests.rs"]
 mod files_ignored_tests;
+
+// A pane in a folder on a mount that does not answer holds no window (`files_rooted`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "files_stuck_tests.rs"]
+mod files_stuck_tests;
 

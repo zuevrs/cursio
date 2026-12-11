@@ -718,7 +718,21 @@ pub fn notes(pane: u32, stages: &[(Stage, u64)]) {
 /// How many bytes of notes the programs of the pane have written so far. A note is a line, so it grows as a stage comes, and the window
 /// tells a start that moves from one that stands still by it (`workspace/switch_cover.rs`, `Progress`).
 pub fn notes_len(pane: u32) -> u64 {
+    #[cfg(test)]
+    NOTES_ASKED.with(|asked| asked.set(asked.get() + 1));
     std::fs::metadata(notes_file(&notes_dir(), pane)).map_or(0, |meta| meta.len())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How many times a test's thread asked for the size of a pane's notes: what a window test counts to tell what a round of looks at the starts asks of the disk.
+    pub(crate) static NOTES_ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// When the folder of the notes last changed, or none when there is no such folder. A pane's notes are written by putting a new file in the folder in the place of the old one, which changes the time of the
+/// folder, so a window that follows two hundred starts asks for this once in a round of looks, and for the size of a pane's notes (`notes_len`) only when this has changed since it asked.
+pub fn notes_stamp() -> Option<std::time::SystemTime> {
+    std::fs::metadata(notes_dir()).and_then(|meta| meta.modified()).ok()
 }
 
 /// Says how the adapter of the pane was started: `direct`, `npx` or `warm`.

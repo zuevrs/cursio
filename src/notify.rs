@@ -492,6 +492,11 @@ impl Activity {
         now.saturating_duration_since(self.last.unwrap_or(born).max(born))
     }
 
+    /// Whether the program has printed anything since `at`.
+    pub fn printed_since(&self, at: Instant) -> bool {
+        self.last.is_some_and(|last| last > at)
+    }
+
     /// Whether the program worked for `work` and has been quiet for `quiet`
     /// since. It says yes once per stretch of work.
     pub fn went_quiet(&mut self, now: Instant, quiet: Duration, work: Duration) -> bool {

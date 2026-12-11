@@ -254,6 +254,8 @@ const MOST: u8 = 4;
 pub struct Sense {
     program: Option<String>,
     votes: u8,
+    /// Whether the screen looked like an agent's at the last look, for a look at a screen that has printed nothing since (`look_as`).
+    last: Option<bool>,
 }
 
 impl Sense {
@@ -261,15 +263,27 @@ impl Sense {
     /// one that could be an agent (else `None`), and a way to get its screen,
     /// asked for only when it is needed. Whether what is said of the pane
     /// changed is the answer.
+    #[cfg(test)]
     pub fn look(&mut self, program: Option<&str>, screen: impl FnOnce() -> String) -> bool {
+        self.look_as(program, false, screen)
+    }
+
+    /// `look`, with whether the screen is the one that the last look saw (it has printed nothing since): then what that look made of it is taken again, the same
+    /// vote as a second reading would give, and the screen is not asked for. A look at a program that was not looked at before reads the screen all the same.
+    pub fn look_as(&mut self, program: Option<&str>, unchanged: bool, screen: impl FnOnce() -> String) -> bool {
         let before = self.seems().map(str::to_string);
         match program {
             None => *self = Sense::default(),
             Some(program) => {
                 if self.program.as_deref() != Some(program) {
-                    *self = Sense { program: Some(program.to_string()), votes: 0 };
+                    *self = Sense { program: Some(program.to_string()), votes: 0, last: None };
                 }
-                if looks_like_agent(&screen()) {
+                let like = match self.last {
+                    Some(last) if unchanged => last,
+                    _ => looks_like_agent(&screen()),
+                };
+                self.last = Some(like);
+                if like {
                     self.votes = (self.votes + 1).min(MOST);
                 } else {
                     self.votes = self.votes.saturating_sub(1);
@@ -655,5 +669,37 @@ Type help() for interactive help, or help(object) for help about object.
         assert!(sense.look(None, || unreachable!("no one asked for the screen")));
         assert_eq!(sense, Sense::default());
         assert!(!sense.look(None, || unreachable!("no one asked for the screen")));
+    }
+
+    /// The votes of a pane whose screen printed nothing between the looks are the same as if its text had been read at every look.
+    #[test]
+    fn a_screen_that_has_not_changed_gives_the_vote_it_gave_and_is_not_read() {
+        for (screen, word) in [(CLAUDE_WORKING, "an agent's"), ("$ ", "a shell's")] {
+            let (mut read, mut kept) = (Sense::default(), Sense::default());
+            for look in 0..10 {
+                let told = read.look(Some("zed-agent"), || screen.to_string());
+                let told_again = kept.look_as(Some("zed-agent"), look > 0, || {
+                    assert_eq!(look, 0, "the text of {word} screen was made again at look {look}");
+                    screen.to_string()
+                });
+                assert_eq!((told, read.seems()), (told_again, kept.seems()), "{word} screen at look {look}");
+            }
+            assert_eq!(read, kept, "{word} screen");
+        }
+    }
+
+    #[test]
+    fn a_program_that_was_not_looked_at_before_is_read_though_the_screen_is_said_to_be_the_same() {
+        let mut sense = Sense::default();
+        let mut reads = 0;
+        sense.look_as(Some("one"), true, || {
+            reads += 1;
+            CLAUDE_WORKING.to_string()
+        });
+        sense.look_as(Some("two"), true, || {
+            reads += 1;
+            CLAUDE_WORKING.to_string()
+        });
+        assert_eq!(reads, 2, "there was no look to take again, and another program has not been looked at");
     }
 }

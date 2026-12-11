@@ -228,6 +228,12 @@ pub struct Agent {
     pub twin: Option<String>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a test's thread has had the programs of an agent worked out (`Agent::binaries`): a parse of its command lines, which a window that asks it of every pane at every look must not repeat.
+    pub static BINARIES_BUILT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Agent {
     /// The program that has to be installed for the agent to start: the same,
     /// but for an agent that is run by `cursio acp`, which is the one that
@@ -239,6 +245,8 @@ impl Agent {
     /// The programs that are in front in a pane while the agent runs in its own screen, in either form it has: an
     /// agent that is a chat runs as `cursio`, and what is in front of its own screen is the agent's.
     pub fn binaries(&self) -> Vec<&str> {
+        #[cfg(test)]
+        BINARIES_BUILT.with(|built| built.set(built.get() + 1));
         [Some(self.command.as_str()), self.twin.as_deref()]
             .into_iter()
             .flatten()

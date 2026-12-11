@@ -2064,11 +2064,29 @@ impl Terminal {
         self.activity.silent_for(Instant::now(), self.born)
     }
 
+    /// Whether the program has printed anything since `at`. A screen that has printed nothing since it was read shows what it showed: a look at it that was made once is not made again for
+    /// every second that it is quiet (only a resize or a scroll through its history changes it without a print, and a look that is made again every few seconds catches those).
+    pub fn printed_since(&self, at: Instant) -> bool {
+        self.activity.printed_since(at)
+    }
+
     /// A test makes a pane that nothing was printed in older than it is, so that its screen has been quiet for as long as a rule asks (the time is a real one, and no
     /// window test waits for it).
     #[cfg(test)]
     pub(crate) fn age(&mut self, by: Duration) {
         self.born = self.born.checked_sub(by).unwrap_or(self.born);
+    }
+
+    /// A test says that the program printed something just now, as the wake-up of a screen that changed does.
+    #[cfg(test)]
+    pub(crate) fn print_now(&mut self) {
+        self.activity.output(Instant::now());
+    }
+
+    /// A test makes a pane whose program began `ago`, as the one in a pane that was left alone for a while is (the time is a real one, and no window test waits for it).
+    #[cfg(test)]
+    pub(crate) fn began_running_ago(&mut self, ago: Duration) {
+        self.running_since = Instant::now().checked_sub(ago);
     }
 
     fn apply_process(&mut self, process: String, cwd: Option<String>, cx: &mut Context<Self>) {
