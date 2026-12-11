@@ -295,6 +295,9 @@ pub(super) struct Telling {
     preparing: Option<chat::Event>,
     fetching: Option<chat::Event>,
     printing: Option<chat::Event>,
+    /// That the Thread is being woken from its sleep and the agent has not said that it is up (`Event::Asleep { on: false }` until the next `Hello { ready: true }`): a window's log keeps the quiet notes of
+    /// a Thread that is woken, for they are of the conversation and no words of a start (`ChatLog::apply`), and what is kept here is kept the same way.
+    waking: bool,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -364,6 +367,20 @@ impl Telling {
             Some(pieces) => pieces.iter().for_each(|piece| self.keep_one(piece)),
             None => self.keep_one(event),
         }
+    }
+
+    /// The notes of a start that a window's log takes away when the agent comes up (`ChatLog::apply`, `Hello`) are no longer kept: a window that is told the Thread later would show them under
+    /// the `Hello` that was told before them, and the window that was there shows none.
+    fn forget_start_notes(&mut self) {
+        let mut freed = 0;
+        self.kept.retain(|kept| {
+            let start_note = matches!(kept, chat::Event::Note { text, bad: false } if chat::plain_note_makes_a_row(text));
+            if start_note {
+                freed += Self::weight(kept);
+            }
+            !start_note
+        });
+        self.size = self.size.saturating_sub(freed);
     }
 
     fn keep_one(&mut self, event: &chat::Event) {
@@ -1598,9 +1615,10 @@ impl Engine {
             self.page.fresh = true;
         }
         self.window(out, chat::Event::Over);
-        // Nothing is sent again once the program ends.
+        // Nothing is sent again once the program ends, and nothing is told of a silence: the turn that was at work is over with it.
         self.again.waiting = None;
         self.retry_at = None;
+        self.silence_ends();
         // Not for the one that stays (see `fatal`): it is let go of by the window, or by the keys.
         if !self.stays {
             out.push(Out::Exit(code));
@@ -1746,6 +1764,14 @@ impl Engine {
                 if *ready {
                     self.chat.loading = None;
                 }
+                // What was said about how the start goes is no part of the conversation once the agent is up, and a window's log takes it away at that `Hello` (`ChatLog::apply`), but for an agent that was
+                // only woken. It is taken out of what is told again, as well: a window that comes later would put the notes back, under a `Hello` that has no use for them.
+                if *ready && !self.chat.waking && !matches!(self.chat.hello, Some(chat::Event::Hello { ready: true, .. })) {
+                    self.chat.forget_start_notes();
+                }
+                if *ready {
+                    self.chat.waking = false;
+                }
                 self.chat.hello = Some(event.clone());
                 // The first `Hello` ends the words of a start in a window (`ChatLog::apply`), and so it does here.
                 self.chat.preparing = None;
@@ -1776,7 +1802,10 @@ impl Engine {
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
             chat::Event::ReadsHelpers { .. } => self.chat.reads_helpers = Some(event.clone()),
-            chat::Event::Asleep { .. } => self.chat.asleep = Some(event.clone()),
+            chat::Event::Asleep { on } => {
+                self.chat.asleep = Some(event.clone());
+                self.chat.waking = !*on;
+            }
             chat::Event::NextRun { .. } => self.chat.next_run = Some(event.clone()),
             chat::Event::Running { .. } => self.chat.running = Some(event.clone()),
             chat::Event::OwnRunning { .. } => self.chat.own_running = Some(event.clone()),

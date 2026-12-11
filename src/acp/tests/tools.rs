@@ -28,8 +28,10 @@ fn files_go_along_with_what_is_said_a_picture_in_itself_and_another_file_as_a_li
     let encoded: String = rest.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-_.~/".contains(&byte) { char::from(byte).to_string() } else { format!("%{byte:02X}") }).collect();
     let address = if cfg!(windows) { format!("file:///{drive}{encoded}") } else { format!("file://{drive}{encoded}") };
     assert_eq!(prompt[2]["uri"], address);
-    // A file that is not there is not sent.
-    assert_eq!(prompt.as_array().unwrap().len(), 3, "{prompt}");
+    // A file that is not there is not sent as a file, and the agent is told in words which it was (`gone_files`).
+    assert_eq!(prompt.as_array().unwrap().len(), 4, "{prompt}");
+    assert_eq!(prompt[3]["type"], "text", "{prompt}");
+    assert!(prompt[3]["text"].as_str().unwrap().starts_with(&format!("Attached file: {} (it is gone", named(&gone))), "{prompt}");
     // A window is told of it, files and all.
     let told = talk.heard();
     assert!(

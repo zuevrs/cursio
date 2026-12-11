@@ -206,16 +206,17 @@ mod tests {
 
     #[test]
     fn a_ladder_that_keeps_one_word_for_a_minute_says_it_once() {
-        // `elapsed::span` says `59s` and then `1m` until the second minute: sixty equal lines in a file would be noise, and nothing on a screen.
+        // Every second of an install past a minute has its own words (`adapters::install_time`), and from the tenth minute `elapsed::took` says whole minutes: `10m` for sixty seconds in a row.
+        // Sixty equal lines in a file would be noise, and nothing on a screen, so the one word that holds a minute is said once.
         let out = Shared::default();
         let mut writer = out.clone();
         let mut quiet = Quiet::new(&mut writer, false, 3);
-        for secs in 58..=121 {
+        for secs in 598..=661 {
             quiet.tell("Codex", Duration::from_secs(secs));
         }
         let text = out.text();
-        let counts: Vec<&str> = text.lines().map(|line| line.rsplit(' ').next().unwrap()).collect();
-        assert_eq!(counts, ["58s", "59s", "1m", "2m"], "{text}");
+        let times: Vec<&str> = text.lines().map(|line| line.rsplit("\u{2026} ").next().unwrap()).collect();
+        assert_eq!(times, ["9m 58s", "9m 59s", "10m", "11m"], "{text}");
     }
 
     #[test]

@@ -28,6 +28,7 @@ Working doing="Edit src/main.rs" secs=0
 ToolEnded id="r5" ok=true title="Edit src/main.rs" details=[file:"src/main.rs", same:"fn main() {", same:"    let mut seen: HashMap<String, usize> = HashMap::new();", del:"    for word in std::env::args().skip(1) {", add:"    // count the words that are given, and nothing else", add:"    let words: Vec<String> = std::env::args().skip(1).collect();", add:"    for word in words {", same:"        *seen.entry(word).or_default() += 1;", same:"    }"]
 ToolBegan id="r6" kind="edit" title="Write NOTES.md"
 Working doing="Write NOTES.md" secs=0
+{"t":"made","id":"r6","path":"/x/NOTES.md"}
 ToolEnded id="r6" ok=true title="Write NOTES.md" details=[file:"NOTES.md", add:"# Notes", add:"", add:"- the words are counted", add:"- and printed"]
 ToolBegan id="r7" kind="search" title="grep -n \"HashMap\" src/"
 Working doing="grep -n \"HashMap\" src/" secs=0

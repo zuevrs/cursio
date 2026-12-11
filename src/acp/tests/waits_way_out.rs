@@ -101,7 +101,8 @@ fn an_agent_that_dies_while_it_is_silent_ends_the_run_and_no_silence_is_said_aft
     assert!(talk.exit.is_some(), "the end of the agent ends the run: {}", talk.plain());
     talk.heard();
     tick_by(&mut talk, 600);
-    assert!(silences(&mut talk).is_empty());
+    let told = silences(&mut talk);
+    assert!(told.is_empty(), "a program that has left tells no silence: {told:?}");
 }
 
 #[test]

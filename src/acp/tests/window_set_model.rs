@@ -18,6 +18,9 @@
 //! is printed once with its seed and the steps that lead to it, shrunk: a step is dropped while the class stays. A class that was mended is pinned by its steps (the tests below that
 //! name them) and not by its seed, since the walk reads the state and a mend changes the state.
 //!
+//! A program that has left (`Out::Exit`: a second Stop, a start that did not come, an agent that is gone) is not spoken to any more, as the loop that runs it (`cli.rs`) ends with it: the walk
+//! ends there, and a window that asks for the Thread after it is told nothing.
+//!
 //! A few words are told by the program of its own accord and are no part of the conversation (`Once`: what a turn used of the prompt cache, and the three words of a start that is slow: what is
 //! fetched, the seconds, the last line printed). They go through the program's own way of telling (`Engine::told_by_program`), which keeps them as it keeps the usage, so that another window's
 //! asking, which begins the telling again with `Reset` for every window, gives them back to the windows that were there and to the one that asks (`TOLD_ONCE`).
@@ -403,6 +406,10 @@ impl Side {
 
     /// A step of the world, which both sides take alike.
     fn world(&mut self, op: &Op) {
+        // A program that ended is not spoken to again: the loop that runs it ends with `Out::Exit` (`cli.rs`), so what an agent, a window or the clock would say to it after that is said to nobody.
+        if self.talk.exit.is_some() {
+            return;
+        }
         match op {
             Op::Say(text) => self.talk.says(chat::Input::Say { text: text.clone(), files: Vec::new() }),
             Op::Answer { ask, choice } => self.talk.says(chat::Input::Answer { ask: *ask, choice: *choice }),
@@ -456,7 +463,8 @@ impl Side {
         let Some(input) = self.wins[at].writes.pop_front() else {
             return false;
         };
-        if signing {
+        // What a window writes to a program that ended is lost, as what it writes to a sign-in is.
+        if signing || self.talk.exit.is_some() {
             return false;
         }
         self.talk.says(input);
@@ -490,6 +498,24 @@ impl Failure {
     }
 }
 
+/// A row without the seconds that a window counts on the clock of the machine. The footer of a turn says how long it ran from the count that the window was told and the time that has gone by since,
+/// and the time of a walk is the program's own (`Op::Tick`), which no window's clock follows: the window that was told the turn again after the walk's seconds went by counts them, and the one that
+/// was there all along does not. In a real run both clocks are the same one, so the seconds are no fact to be set beside another window's.
+fn clock_free(row: &str) -> String {
+    if !row.starts_with("footer ") {
+        return row.to_string();
+    }
+    // The row ends with the seconds, and perhaps with a mark in brackets that says which of several footers it is.
+    let (body, mark) = match row.rfind(" [") {
+        Some(at) if row.ends_with(']') => row.split_at(at),
+        _ => (row, ""),
+    };
+    match body.rsplit_once(' ') {
+        Some((head, secs)) if secs.strip_suffix('s').is_some_and(|count| !count.is_empty() && count.bytes().all(|byte| byte.is_ascii_digit())) => format!("{head}{mark}"),
+        _ => row.to_string(),
+    }
+}
+
 /// What a window shows, a fact at a time, to be set beside what another window shows.
 fn project(log: &ChatLog) -> Vec<(&'static str, String)> {
     let ask = match log.asked() {
@@ -497,7 +523,7 @@ fn project(log: &ChatLog) -> Vec<(&'static str, String)> {
         None => "none".to_string(),
     };
     vec![
-        ("rows", log.describe().join("\n")),
+        ("rows", log.describe().iter().map(|row| clock_free(row)).collect::<Vec<_>>().join("\n")),
         ("question", ask),
         ("working", log.working.is_some().to_string()),
         ("over", log.over.to_string()),
@@ -520,7 +546,8 @@ fn project(log: &ChatLog) -> Vec<(&'static str, String)> {
         ("programs the agent runs", log.own_running.len().to_string()),
         ("helpers", log.subagents.len().to_string()),
         ("steered", log.steered.len().to_string()),
-        ("messages given back", (!log.dropped_queue.is_empty()).to_string()),
+        // The messages that a Stop gave back are told once, to the windows that are there, into their drafts: a window that asks has the words already (`Engine::window`, `QueueDropped`), so what a log
+        // holds of them is no fact of the Thread to be set beside another window's (`the_messages_that_a_stop_gave_back_are_told_once_and_not_again_to_a_window_that_asks`).
         ("providers to sign in to", log.login_providers.is_some().to_string()),
         ("accounts to sign out of", log.logout_accounts.is_some().to_string()),
         ("tree", log.tree.is_some().to_string()),
@@ -597,6 +624,11 @@ struct World {
 impl World {
     fn new(scenario: Scenario) -> World {
         World { ctl: Side::new(scenario, true), test: Side::new(scenario, false), names: 0, last_answered: None, broken: Vec::new(), engine_diverged: false }
+    }
+
+    /// Whether the program has left (a Stop that is given up, a start that did not come, the agent gone): its loop is over, and no step of the world reaches it.
+    fn ended(&self) -> bool {
+        self.ctl.talk.exit.is_some() || self.test.talk.exit.is_some()
     }
 
     fn sync_clocks(&mut self) {
@@ -861,6 +893,10 @@ fn walk_into(scenario: Scenario, seed: u64, ops: &mut Vec<Op>, failures: &mut Ve
     let mut rng = Rng::new(seed);
     let mut world = World::new(scenario);
     for at in 0..STEPS {
+        // The walk ends with the program: nothing more is said to one that has left (`Side::world`).
+        if world.ended() {
+            break;
+        }
         let op = world.pick(&mut rng);
         ops.push(op.clone());
         world.apply(&op);
@@ -1069,6 +1105,67 @@ fn a_window_that_answers_a_question_again_does_not_answer_the_next_one() {
     assert_eq!(world.ctl.wins[0].log.asked().map(|ask| ask.id), Some(second), "the question that waits still waits");
     let found = world.check();
     assert!(found.is_empty(), "{found:?}");
+    assert!(world.finish().is_empty());
+}
+
+/// The footer of a turn is set beside another window's by what it says and not by the seconds, which each window counts on its own clock.
+#[test]
+fn the_seconds_of_a_footer_are_left_out_of_what_windows_are_compared_by() {
+    assert_eq!(clock_free("footer stopped:  3s"), clock_free("footer stopped:  0s"));
+    assert_eq!(clock_free("footer fine: done 1s"), "footer fine: done");
+    assert_eq!(clock_free("footer failed: it failed: ECONNRESET 1s [failed 2x]"), "footer failed: it failed: ECONNRESET [failed 2x]");
+    assert_ne!(clock_free("footer stopped:  3s"), clock_free("footer fine: done 3s"));
+    assert_eq!(clock_free("user: m1 2s"), "user: m1 2s");
+}
+
+/// What a Stop gives back of the messages that waited goes into the field of the window that is there, once. Another window's asking begins the telling again with `Reset` for every window,
+/// and the field has the words already: no window is told them again, and the log of one that asks has none to compare with what the window that never asks was told.
+#[test]
+fn the_messages_that_a_stop_gave_back_are_told_once_and_not_again_to_a_window_that_asks() {
+    let mut world = World::new(Scenario::Plain);
+    for op in [Op::Say("waits".into()), Op::Stop] {
+        world.apply(&op);
+    }
+    assert!(!world.ctl.wins[0].log.dropped_queue.is_empty(), "the window that was there is given the words back");
+    for op in [Op::Join, Op::Settle] {
+        world.apply(&op);
+        let found = world.check();
+        assert!(found.is_empty(), "{found:?}");
+    }
+    assert!(world.test.wins.iter().all(|win| win.up && win.log.dropped_queue.is_empty()), "no window is given the same words again");
+    assert!(!world.ctl.wins[0].log.dropped_queue.is_empty(), "the window that was never told the Thread again still holds what it was given");
+    assert!(world.finish().is_empty());
+}
+
+/// The words of a start that stood while an agent signed in at the terminal and came up are taken away by the first `Hello` that says it is up. A window that is told the Thread later has them
+/// in what it is told before that `Hello` is told, so what is kept leaves them out.
+#[test]
+fn the_notes_of_a_start_that_is_over_are_not_told_again_to_a_window_that_comes_later() {
+    let mut world = World::new(Scenario::Unsigned);
+    let ask = world.ctl.wins[0].log.asked().expect("the ways are asked").id;
+    for op in [Op::Answer { ask, choice: Some(0) }, Op::Escape, Op::LoginEnds(true), Op::Say("m60".into()), Op::Join, Op::Settle] {
+        world.apply(&op);
+        let found = world.check();
+        assert!(found.is_empty(), "{found:?}");
+    }
+    let rows = world.test.wins.last().expect("a window came").log.describe();
+    assert!(rows.iter().all(|row| !row.starts_with("note: Signing in")), "the note of the sign-in at the terminal stands under the agent that is up: {rows:?}");
+    assert!(world.finish().is_empty());
+}
+
+/// A program that has left says nothing more and hears nothing: the second Stop of a turn that does not end gives the program up, and what the agent or a window does after it is no step.
+#[test]
+fn a_program_that_has_left_is_not_spoken_to_again() {
+    let mut world = World::new(Scenario::Plain);
+    for op in [Op::Settle, Op::Stop, Op::Stop] {
+        world.apply(&op);
+    }
+    assert!(world.ended(), "the second Stop ends the program");
+    for op in [Op::Form, Op::Words("late".into()), Op::Tick(60), Op::Join, Op::Settle] {
+        world.apply(&op);
+    }
+    assert!(world.test.talk.asks_is_empty() && world.ctl.talk.asks_is_empty(), "a question that the agent asks after the end is heard by nobody");
+    assert!(world.check().is_empty());
     assert!(world.finish().is_empty());
 }
 

@@ -58,6 +58,11 @@ impl Engine {
         self.guard.silence = (self.guard.on && matches!(self.phase, Phase::Turn(_))).then(|| Silence::begins(self.now, self.silent_within()));
     }
 
+    /// The program ends: the silence of the turn that was at work goes with it, for a program that has left says nothing more (`leave`), and a turn that was cut is no turn that is silent.
+    pub(super) fn silence_ends(&mut self) {
+        self.guard.silence = None;
+    }
+
     /// How long this agent may say nothing: its card's number, or the two minutes of every card.
     fn silent_within(&self) -> Duration {
         self.vendor().and_then(|card| card.acp_quirks.silent_within_secs()).map_or(SILENT_WITHIN, Duration::from_secs)

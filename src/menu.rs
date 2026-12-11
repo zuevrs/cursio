@@ -601,11 +601,16 @@ fn list(lines: &[&str]) -> Option<Menu> {
 /// The most options that an unnumbered list is taken to have.
 const MOST: usize = 12;
 
+/// The words that name the keys that move through a list: an arrow, `navigate`, `to select`. A line that says only `Enter to confirm` names none.
+fn names_the_keys(text: &str) -> bool {
+    let text = text.to_lowercase();
+    ["↑/↓", "↑↓", "navigate", "arrow keys", "to select"].iter().any(|hint| text.contains(hint))
+}
+
 /// The words that say, under a list, which keys move through it. Claude Code's own boxes (the list of models, its settings) draw a cursor on a list with no numbers and end with the line
 /// `Enter to confirm · Esc to cancel`, which names no arrow: that line is the hint there (b6015).
 fn says_navigation(text: &str) -> bool {
-    let text = text.to_lowercase();
-    ["↑/↓", "↑↓", "navigate", "arrow keys", "to select", "enter to confirm"].iter().any(|hint| text.contains(hint))
+    names_the_keys(text) || text.to_lowercase().contains("enter to confirm")
 }
 
 /// A character of an icon font, which some programs draw their cursor with.
@@ -618,6 +623,11 @@ fn is_icon(ch: char) -> bool {
 /// and the keys that move through it said right below.
 fn unnumbered(lines: &[&str]) -> Option<Menu> {
     let hint = lines.iter().rposition(|line| says_navigation(inside(line)))?;
+    // Claude Code's question of trust ends with the same line of keys as its lists and names no arrow: it is no list for a key to move through but the person's to answer, a row that
+    // nothing of ours answers (`trust`), for its cursor starts on `No, exit`.
+    if !names_the_keys(inside(lines[hint])) && trust(lines).is_some() {
+        return None;
+    }
     // Only what is still being asked.
     let below = lines[hint + 1..].iter().map(|line| inside(line)).filter(|line| !line.is_empty() && !is_rule(line));
     if below.count() > TRAILING {

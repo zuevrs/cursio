@@ -4501,6 +4501,13 @@ pub fn is_open_failure(text: &str) -> bool {
     text.starts_with("Could not open that session: ")
 }
 
+/// Whether a note that is no complaint is a row of the Thread when it is told on its own, as `ChatLog::apply` makes it: not the facts of omp's device (`mounts`), not machine speech (`quiet`) and not
+/// a notice of a turn that is sent again. The rows of such notes that stand when the agent comes up are taken away with it (`Hello`), so what the program keeps to tell again to a window that comes
+/// later leaves them out too (`Telling::forget_start_notes`).
+pub(crate) fn plain_note_makes_a_row(text: &str) -> bool {
+    mounts::read(text).is_none() && !quiet::is_machine_speech(text) && crate::acp::omp_rpc::retry_words(text).is_none()
+}
+
 /// Where the Thread works as a path of the disk, from the words its agent said it with (`ChatLog::folder`, b713).
 mod folder;
 
