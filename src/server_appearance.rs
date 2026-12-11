@@ -6,6 +6,9 @@
 //! this build says with its palette which ground it is drawn on (`Request::Palette::dark`), and by saying it says that it reads `Reply::ProgramsFor`: it is told which ground the programs chose for, which is the ground of
 //! the window that sent the palette last, and it raises the text contrast of its panes where its own is the other. A window of an older build says no ground and is told nothing (a word that it cannot read ends
 //! its conversation), and a command line is no window.
+//!
+//! The programs are told the same ground in their own words. One that asks to be told when the colours turn (`CSI ? 2031 h`, which pi sends at its start) is told when that ground changes (`CSI ? 997 ; 1 n`
+//! for a dark one and `2 n` for a light one), one that asks for the colours as they are (`CSI ? 996 n`) is answered from it (`osc::Taps::ground`), and one that starts here is given `COLORFGBG` for it.
 
 use super::*;
 
@@ -17,6 +20,12 @@ pub(super) struct Appearances {
     /// The ground that the programs chose for: the ground of the window that sent the palette last. It stays when that window goes (the server keeps the palette it sent), and is none until a window that says
     /// its ground has sent one.
     pub(super) chosen: Mutex<Option<bool>>,
+}
+
+/// What `COLORFGBG` says to a program that starts in a pane on this ground: the default text colour and the background as numbers of the sixteen colours, the way rxvt made it up and the
+/// way vim, bat, delta and the like read it to choose a dark or a light theme (white on black, black on white).
+pub(super) fn colorfgbg(dark: bool) -> &'static str {
+    if dark { "15;0" } else { "0;15" }
 }
 
 impl Server {
@@ -41,7 +50,7 @@ impl Server {
         lock(&self.appearances.said).remove(&client.id);
     }
 
-    /// The programs choose for this ground now. Says whether that is a change, in which case every window that has said its ground is told.
+    /// The programs choose for this ground now. Says whether that is a change, in which case every window that has said its ground is told, and so is every pane whose program asked for it.
     fn choose(&self, dark: bool) -> bool {
         let changed = {
             let mut chosen = lock(&self.appearances.chosen);
@@ -51,8 +60,32 @@ impl Server {
         };
         if changed {
             self.tell_chosen(None);
+            self.tell_panes_scheme(dark);
         }
         changed
+    }
+
+    /// The ground that the programs of this server choose their colours for, dark or not: the ground of the window that sent the palette last, and where that window said none (an older build) the
+    /// background of the palette it sent. None before any palette came, and then nothing is told to a program that asks (`osc::Taps::ground`) and no variable is made up for one that starts.
+    pub(super) fn ground(&self) -> Option<bool> {
+        if let Some(dark) = *lock(&self.appearances.chosen) {
+            return Some(dark);
+        }
+        lock(&self.palette).get(wire::PALETTE_BACKGROUND).map(|ground| wire::colour_is_dark([ground.r, ground.g, ground.b]))
+    }
+
+    /// Tells every pane whose program asked to be told when the colours turn dark or light (`CSI ? 2031 h`) which they are now (`CSI ? 997 ; 1|2 n`). Each pane is looked at alone and its lock is let go of
+    /// before the next, as the lightening of idle panes does it.
+    pub(super) fn tell_panes_scheme(&self, dark: bool) {
+        let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
+        for pane in panes {
+            let mut guard = lock(&pane.inner);
+            let inner = &mut *guard;
+            inner.taps.ground = Some(dark);
+            if inner.taps.scheme_notices {
+                pane.reply(osc::scheme_report(dark).into_bytes());
+            }
+        }
     }
 
     /// Tells the windows that have said their ground which ground the programs chose for (`Reply::ProgramsFor`): all of them, or only the window `only`. Nothing while there is no ground that they chose for.

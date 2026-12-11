@@ -175,6 +175,8 @@ enum Ask {
     Marked,
     /// After `CSI > 0`.
     Zero,
+    /// After `CSI ?`, reading the numbers of a private mode or a question (`Private`).
+    Private,
     /// In an operating system command.
     Osc,
     /// In one, after an Escape.
@@ -211,6 +213,82 @@ pub enum Tap {
     GraphicsQuestion(Vec<u8>),
     /// `OSC 7501 ; ? ST`: a program asks whether the terminal takes the Program Status Protocol (`program_status.rs`).
     StatusProbe,
+    /// `CSI ? 2031 h` or `l`: a program asks to be told when the colours of the terminal turn from dark to light and back (pi does at its start), or asks it no more.
+    SchemeNotices { on: bool },
+    /// `CSI ? 996 n`: a program asks whether the colours of the terminal are dark or light now.
+    SchemeQuestion,
+}
+
+/// The mode that asks to be told when the colours turn from dark to light (the colour palette update notifications that Contour made up and kitty, foot and Ghostty took).
+const SCHEME_MODE: u32 = 2031;
+/// The question for the colours as they are now: the answer is `scheme_report`.
+const SCHEME_QUESTION: u32 = 996;
+
+/// What the terminal says to a program that asked for the colours as they are (`CSI ? 996 n`) and to one that asked to be told when they change (`CSI ? 2031 h`): `CSI ? 997 ; 1 n` for a dark ground
+/// and `CSI ? 997 ; 2 n` for a light one.
+pub fn scheme_report(dark: bool) -> String {
+    format!("\x1b[?997;{}n", if dark { 1 } else { 2 })
+}
+
+/// How many numbers of one private sequence are kept: a program sets a few modes in one sequence, never dozens.
+const PRIVATE_MOST: usize = 8;
+/// How many digits a number of one may have: the modes are four or five digits long.
+const PRIVATE_LONGEST: u8 = 6;
+
+/// The numbers of a private sequence that is being read (`CSI ? 1000 ; 2031 h`): only so many are kept, and a number that is too long or too many are no mode that is asked about, so the
+/// sequence says nothing.
+#[derive(Default)]
+struct Private {
+    numbers: [u32; PRIVATE_MOST],
+    count: usize,
+    /// The digits of the number being read, and how many there are.
+    current: u32,
+    digits: u8,
+    /// A number was too long or too many came: the sequence is none of the two that are read.
+    spoilt: bool,
+}
+
+impl Private {
+    fn begin(&mut self) {
+        *self = Private::default();
+    }
+
+    fn digit(&mut self, byte: u8) {
+        if self.digits >= PRIVATE_LONGEST {
+            self.spoilt = true;
+            return;
+        }
+        self.current = self.current * 10 + u32::from(byte - b'0');
+        self.digits += 1;
+    }
+
+    /// A `;`, or the end of the sequence: the number that was read is kept, and the next begins. A number that has no digits (`CSI ? ; h`) is no mode.
+    fn next(&mut self) {
+        if self.digits == 0 {
+            self.spoilt = true;
+        } else if self.count < PRIVATE_MOST {
+            self.numbers[self.count] = self.current;
+            self.count += 1;
+        } else {
+            self.spoilt = true;
+        }
+        self.current = 0;
+        self.digits = 0;
+    }
+
+    /// What the sequence that ended with `last` says, once its last number is kept.
+    fn says(&mut self, last: u8) -> Option<Tap> {
+        self.next();
+        if self.spoilt {
+            return None;
+        }
+        let numbers = &self.numbers[..self.count];
+        match last {
+            b'h' | b'l' if numbers.contains(&SCHEME_MODE) => Some(Tap::SchemeNotices { on: last == b'h' }),
+            b'n' if numbers == [SCHEME_QUESTION] => Some(Tap::SchemeQuestion),
+            _ => None,
+        }
+    }
 }
 
 /// How far what the shell said of the command at the last marked prompt has been written into that prompt's mark. Writing
@@ -284,6 +362,13 @@ pub struct Taps {
     /// How many probes of the Program Status Protocol are answered: four at once and four a second after, so that a program that asks in a loop
     /// is not given a reply for each (`program_status::Asked`).
     asked: crate::program_status::Asked,
+    /// The numbers of the private sequence that is being read (`CSI ? ... h`).
+    private: Private,
+    /// Whether the program asked to be told when the colours turn dark or light (`CSI ? 2031 h`, until it says `l`): the server tells such a pane when they do.
+    pub scheme_notices: bool,
+    /// Whether the colours that the programs of this terminal were chosen for are dark, as the owner of this scanner knows it: the server sets it before each read, and a question
+    /// for the colours (`CSI ? 996 n`) is answered by it. None where nothing is known, and then the question is left unanswered, as it is by a terminal that has no answer.
+    pub ground: Option<bool>,
     /// What time it is for that pace, for a test.
     #[cfg(test)]
     pub clock: Option<std::time::Instant>,
@@ -411,6 +496,25 @@ impl Taps {
                     self.command.clear();
                     self.long = false;
                     Ask::Apc
+                }
+                (Ask::Csi, b'?') => {
+                    self.private.begin();
+                    Ask::Private
+                }
+                (Ask::Private, b'0'..=b'9') => {
+                    self.private.digit(byte);
+                    Ask::Private
+                }
+                (Ask::Private, b';') => {
+                    self.private.next();
+                    Ask::Private
+                }
+                // The end of the sequence: a letter between `@` and `~`. Anything between the numbers and it (`$` of a mode's question, a space) or a control is none of the two that are read.
+                (Ask::Private, b'@'..=b'~') => {
+                    if let Some(tap) = self.private.says(byte) {
+                        found.push((at, tap));
+                    }
+                    Ask::Ground
                 }
                 (Ask::Csi, b'>') => Ask::Marked,
                 (Ask::Marked, b'0') => Ask::Zero,
@@ -715,6 +819,18 @@ pub fn advance<L: EventListener>(
                     && taps.asked.allow(taps.instant())
                 {
                     replies.send_event(PtyEvent::PtyWrite(crate::program_status::PROBE_REPLY.to_string()));
+                }
+            }
+            // The mode is kept for whoever tells the colours when they change (the server). A window's own copy keeps it too and tells nobody.
+            Tap::SchemeNotices { on } => taps.scheme_notices = on,
+            // Answered in order, as the version is: a program asks it before the question for its device attributes and reads on until that answer comes. Paced as the probe above is, for the
+            // same reason, and left unanswered where the colours are not known.
+            Tap::SchemeQuestion => {
+                if let Some(replies) = replies
+                    && let Some(dark) = taps.ground
+                    && taps.asked.allow(taps.instant())
+                {
+                    replies.send_event(PtyEvent::PtyWrite(scheme_report(dark)));
                 }
             }
             Tap::Completions { line, candidates } => {
@@ -1244,6 +1360,8 @@ mod hostile_fourth_tests;
 mod hostile_fifth_tests;
 #[cfg(test)]
 mod shares_tests;
+#[cfg(test)]
+mod scheme_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

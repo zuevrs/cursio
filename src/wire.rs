@@ -1132,14 +1132,17 @@ pub fn reads() -> Vec<String> {
 }
 
 /// Where the background of a palette is among the colours of `Request::Palette` (`TermPalette::indexed`).
-const PALETTE_BACKGROUND: usize = 257;
+pub const PALETTE_BACKGROUND: usize = 257;
 
 /// Whether the ground that a palette is drawn on is dark: what a window says of itself with the palette it sends (`Request::Palette::dark`, b4939), and the ground that the programs' colours are told as (`Reply::ProgramsFor`).
 /// None for colours that stop short of a background: a window that cannot say says nothing, and is told nothing.
 pub fn ground_is_dark(colors: &[[u8; 3]]) -> Option<bool> {
-    let [red, green, blue] = *colors.get(PALETTE_BACKGROUND)?;
-    // The weights of Rec. 709 on the plain bytes, and the middle of the range as the line: the same for a window and for the palette that it is compared with.
-    Some(0.2126 * f32::from(red) + 0.7152 * f32::from(green) + 0.0722 * f32::from(blue) < 127.5)
+    colors.get(PALETTE_BACKGROUND).copied().map(colour_is_dark)
+}
+
+/// Whether one colour is a dark one. The weights of Rec. 709 on the plain bytes, and the middle of the range as the line: the same for a window and for the palette that it is compared with.
+pub fn colour_is_dark([red, green, blue]: [u8; 3]) -> bool {
+    0.2126 * f32::from(red) + 0.7152 * f32::from(green) + 0.0722 * f32::from(blue) < 127.5
 }
 
 /// When a helper wakes the Manager that started it: what `cursio agent start --notify` says, and what the row of a helper in a window can change. A wake is the report

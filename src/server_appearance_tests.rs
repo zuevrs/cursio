@@ -113,3 +113,85 @@ fn a_window_that_goes_takes_what_it_said_with_it_and_leaves_the_ground_that_the_
     assert_eq!(*lock(&server.appearances.chosen), Some(false), "the programs were given its palette, and that stays");
     assert!(told(&heard_dark).is_empty(), "nobody is told that a window left: the ground that the programs chose for is what it was");
 }
+
+/// The window sends a palette with a background (the colours that a window sends are a whole table, whose background is at `wire::PALETTE_BACKGROUND`), and says no ground, as a window of an older build does.
+fn gives_palette_of_background(server: &Arc<Server>, window: &Arc<Client>, background: [u8; 3], dark: Option<bool>) {
+    let mut colors = vec![[128, 128, 128]; wire::PALETTE_BACKGROUND + 1];
+    colors[wire::PALETTE_BACKGROUND] = background;
+    assert!(server.handle(window, Request::Palette { colors, dark }), "the connection goes on");
+}
+
+#[test]
+fn the_ground_of_the_programs_is_the_ground_the_window_said_and_for_a_window_that_said_none_the_background_of_its_palette() {
+    let server = Server::new_test_server();
+    let (window, _heard) = connection(1, true);
+    join(&server, &window);
+    assert_eq!(server.ground(), None, "before any palette nothing is known");
+    gives_palette_of_background(&server, &window, [250, 250, 245], None);
+    assert_eq!(server.ground(), Some(false), "a light background, said by the colours alone");
+    gives_palette_of_background(&server, &window, [18, 18, 24], None);
+    assert_eq!(server.ground(), Some(true), "a dark one");
+    gives_palette_of_background(&server, &window, [250, 250, 245], Some(true));
+    assert_eq!(server.ground(), Some(true), "what the window says of itself is the word, whatever its background");
+    assert_eq!((appearance::colorfgbg(true), appearance::colorfgbg(false)), ("15;0", "0;15"), "white on black and black on white, as rxvt says them");
+}
+
+#[test]
+fn a_pane_whose_program_asked_for_it_is_told_when_the_colours_turn_and_one_that_did_not_is_not() {
+    let server = Server::new_test_server();
+    let (window, _heard) = connection(1, true);
+    join(&server, &window);
+    let asks = server.add_test_shell(7);
+    let silent = server.add_test_shell(8);
+    gives_palette(&server, &window, Some(true));
+    // pi's start sets the mode, and nothing is said while it is set: the colours are asked for, or waited for.
+    server.print_test_pane(7, "\x1b[?25l\x1b[?2031h");
+    assert!(asks.try_recv().is_err() && silent.try_recv().is_err());
+    gives_palette(&server, &window, Some(false));
+    assert_eq!(asks.try_recv().expect("the pane that asked is told that the colours are light now"), b"\x1b[?997;2n");
+    assert!(silent.try_recv().is_err(), "a pane that did not ask is told nothing");
+    gives_palette(&server, &window, Some(false));
+    assert!(asks.try_recv().is_err(), "colours that did not change are not told again");
+    gives_palette(&server, &window, Some(true));
+    assert_eq!(asks.try_recv().expect("and dark again"), b"\x1b[?997;1n");
+    // The program says that it wants no more of it.
+    server.print_test_pane(7, "\x1b[?2031l");
+    gives_palette(&server, &window, Some(false));
+    assert!(asks.try_recv().is_err(), "a program that reset the mode is not told");
+}
+
+#[test]
+fn a_program_that_asks_for_the_colours_is_answered_with_the_ground_the_programs_were_given() {
+    let server = Server::new_test_server();
+    let (window, _heard) = connection(1, true);
+    join(&server, &window);
+    let input = server.add_test_shell(7);
+    let pane = server.pane(7).expect("the pane");
+    let ask = |server: &Arc<Server>| {
+        server.print_test_pane(7, "\x1b[?996n");
+        answer(server, &pane, &mut lock(&pane.inner));
+    };
+    // Nothing is known: the question is left, as a terminal with no answer leaves it.
+    ask(&server);
+    assert!(input.try_recv().is_err(), "no palette, no answer");
+    // A read of the pane gives its scanner the ground (`read_pane`); here the pane is given it as the server gives it to a read.
+    gives_palette(&server, &window, Some(false));
+    lock(&pane.inner).taps.ground = server.ground();
+    ask(&server);
+    assert_eq!(input.try_recv().expect("the answer"), b"\x1b[?997;2n");
+}
+
+#[test]
+fn a_pane_is_told_when_the_background_of_a_palette_that_says_no_ground_turns() {
+    let server = Server::new_test_server();
+    let (window, _heard) = connection(1, true);
+    join(&server, &window);
+    let asks = server.add_test_shell(7);
+    server.print_test_pane(7, "\x1b[?2031h");
+    gives_palette_of_background(&server, &window, [18, 18, 24], None);
+    assert_eq!(asks.try_recv().expect("the first ground that is known"), b"\x1b[?997;1n");
+    gives_palette_of_background(&server, &window, [18, 18, 24], None);
+    assert!(asks.try_recv().is_err(), "the same background is not told again");
+    gives_palette_of_background(&server, &window, [250, 250, 245], None);
+    assert_eq!(asks.try_recv().expect("and the light one"), b"\x1b[?997;2n");
+}

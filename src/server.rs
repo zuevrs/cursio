@@ -3141,7 +3141,12 @@ impl Server {
         // What a program in the pane needs to say how it is (`cursio status`).
         // A server inside a window has no socket to be reached by: it is
         // not to be mistaken for the one that has.
-        let (chat, extra) = pane_chat_and_env(spec, self.standalone);
+        let (chat, mut extra) = pane_chat_and_env(spec, self.standalone);
+        // A program that starts here chooses its colours for the ground that the window has: `COLORFGBG` says it to the ones that read it at their start (vim, bat, delta), and the ones that
+        // ask (`CSI ? 996 n`) are answered and told when it turns (`CSI ? 2031 h`, `osc::Taps`). Nothing is made up before a window has sent its palette.
+        if let Some(dark) = self.ground() {
+            extra.push(("COLORFGBG", appearance::colorfgbg(dark).to_string()));
+        }
         let spawned = spawn_the_shell(cwd.as_deref(), size, &extra, spec).map_err(|error| crate::io_words::why(&error))?;
         let pid = spawned.child.id();
 
@@ -5724,11 +5729,19 @@ impl Server {
                 }
             }
             Request::Palette { colors, dark } => {
+                let before = self.ground();
                 *lock(&self.palette) = colors
                     .into_iter()
                     .map(|[r, g, b]| Rgb { r, g, b })
                     .collect();
                 self.palette_given(client, dark);
+                // A window of an older build says no ground: what its background shows is the ground, and the panes are told when that turns, as for the others.
+                if dark.is_none()
+                    && let Some(now) = self.ground()
+                    && before != Some(now)
+                {
+                    self.tell_panes_scheme(now);
+                }
             }
             Request::List => {
                 client.reply(&Reply::Panes(self.infos()));
@@ -6529,6 +6542,8 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master) {
         }
         let mut guard = lock(&pane.inner);
         let inner = &mut *guard;
+        // What a program that asks for the colours in this read is told (`CSI ? 996 n`).
+        inner.taps.ground = server.ground();
         let shown;
         let bytes = if inner.tsp.is_some() {
             shown = hear_surface_burst(&pane, inner, &buffer[..read], |held| {
