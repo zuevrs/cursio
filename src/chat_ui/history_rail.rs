@@ -1007,6 +1007,9 @@ impl Render for HistoryRail {
                 // Enter or Space: the keyboard has no point to press at, so it is the message that is marked.
                 None => this.go_marked(cx),
             }));
+        // With more messages than ticks the wheel over the strip is the strip's. The Thread's own wheel takes the event in the capture phase wherever the pointer is over its box, before any
+        // listener of the strip is asked, so what keeps the Thread from hearing it is a hitbox in front that blocks the mouse.
+        let frame = if self.marks.len() > size { frame.occlude() } else { frame };
         let mut frame = crate::controls::key_stop(frame, &self.focus, "history-rail", &theme).on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.key(event, cx)));
         let levels = levels(theme);
         for (t, &k) in shown.iter().enumerate() {
