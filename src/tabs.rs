@@ -1399,7 +1399,8 @@ mod tests {
         // A tab's chip is the row's own (`design::top_row`: the one thickness of the strip's pills, in the bar's strip and at the foot alike), and not `HEIGHT`: the floor of a thing to click holds for it, a
         // row leaves at least 4 points above and below its chip, and the tile keeps 3 round it in the least chip.
         for (look, rows, _) in crate::design::DENSITY_METRICS {
-            for (place, row) in [("strip in the bar and at the foot", rows.strip)] {
+            {
+                let (place, row) = ("strip in the bar and at the foot", rows.strip);
                 assert!(row.capsule >= 24.0, "{look:?}, {place}: a chip of {} is under the floor of a thing to click", row.capsule);
                 assert!((row.row - row.capsule) / 2.0 >= 4.0, "{look:?}, {place}: the chip has {} above and below it in a row of {}", (row.row - row.capsule) / 2.0, row.row);
                 assert!((row.capsule - DISC) / 2.0 >= 3.0, "{look:?}, {place}: the tile has {} round it in a chip of {}", (row.capsule - DISC) / 2.0, row.capsule);

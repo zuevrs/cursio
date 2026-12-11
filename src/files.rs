@@ -1092,11 +1092,11 @@ mod tests {
         assert_eq!(tree.rows().len(), 1, "the file is listed");
         fs::remove_dir_all(&dir).unwrap();
         // The window's own reading of the open folders found the root not there (`refresh_local_in_background`) and tells the tree so.
-        assert!(tree.retain_existing_open_dirs(&[dir.clone()]));
+        assert!(tree.retain_existing_open_dirs(std::slice::from_ref(&dir)));
         assert_eq!(tree.root_shut(), Some(std::io::ErrorKind::NotFound), "not an empty folder: one that is not there");
         assert!(tree.rows().is_empty());
         assert_eq!(tree.wanted(), vec![dir.clone()], "the root is still asked for, so that the next reading sees it come back");
-        assert!(!tree.retain_existing_open_dirs(&[dir.clone()]), "said again, it is no news");
+        assert!(!tree.retain_existing_open_dirs(std::slice::from_ref(&dir)), "said again, it is no news");
         // The disk is put back: the reading that follows lists it and the tree is what it was.
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("b.txt"), "b").unwrap();

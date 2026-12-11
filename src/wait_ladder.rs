@@ -182,12 +182,14 @@ mod tests {
     const MS: fn(u64) -> Duration = Duration::from_millis;
     const SECS: fn(u64) -> Duration = Duration::from_secs;
 
+    /// A row of the table below: the wait, its age, whether it says its first word, the seconds of the second line and the ways out.
+    type Row = (Wait, Duration, bool, Option<u64>, &'static [Way]);
+
     /// Every wait at every rung: what is on screen at 0.3 s, 2 s, 10 s, 30 s and a long while after.
     #[test]
     fn the_ladder_of_every_wait_is_one_table() {
         let all_ways = |wait: Wait| wait.ways();
-        // (wait, age, says its first word, the seconds of the second line, the ways out)
-        let rows: Vec<(Wait, Duration, bool, Option<u64>, &[Way])> = {
+        let rows: Vec<Row> = {
             let mut rows = Vec::new();
             for wait in Wait::ALL {
                 rows.push((wait, Duration::ZERO, false, None, &[][..]));

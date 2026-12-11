@@ -183,8 +183,7 @@ fn what_a_person_set_is_never_behind_a_line_they_have_to_find() {
     config.agent_programs = vec!["my-agent".to_string()];
     assert_eq!(advanced_set(Page::Agents, &config, false), [ADVANCED_AGENTS]);
     // The folds of the pages made calm open for what was set in them, and for nothing that stands before them.
-    let mut config = Config::default();
-    config.hide_private = true;
+    let config = Config { hide_private: true, ..Config::default() };
     assert_eq!(advanced_set(Page::General, &config, false), [general_page::MORE_ID]);
     let mut config = Config::default();
     config.voice.enabled = !config.voice.enabled;

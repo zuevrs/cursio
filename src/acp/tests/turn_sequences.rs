@@ -710,10 +710,9 @@ impl Sim {
                 }
                 self.prompt_sent(id, words_of(line, "prompt"))?;
             }
-            (_, Some(id)) => {
-                if !self.ids_seen.insert(id) {
-                    return Err(format!("IDS: request number {id} ({method}) was used twice"));
-                }
+            // The guard notes the id as it asks: a number seen for the first time falls through to the empty arm below.
+            (_, Some(id)) if !self.ids_seen.insert(id) => {
+                return Err(format!("IDS: request number {id} ({method}) was used twice"));
             }
             _ => {}
         }

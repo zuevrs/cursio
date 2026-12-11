@@ -629,8 +629,8 @@ mod tests {
         while let Some(at) = text[from..].find(label) {
             let start = from + at;
             let word_at = start + label.len();
-            let end = text[word_at..].find(|c: char| matches!(c, ' ' | ';' | ',' | ')')).map_or(text.len(), |n| word_at + n);
-            if start == 0 || text[..start].ends_with(|c: char| c == ' ' || c == '(') {
+            let end = text[word_at..].find([' ', ';', ',', ')']).map_or(text.len(), |n| word_at + n);
+            if start == 0 || text[..start].ends_with([' ', '(']) {
                 found.push(&text[word_at..end]);
             }
             from = end.max(word_at);

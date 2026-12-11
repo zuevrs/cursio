@@ -181,7 +181,7 @@ fn an_answer_that_was_only_files_is_kept_for_the_line_too_and_restore_puts_the_f
     let dir = crate::testkit::scratch::fresh("ask-lost-files-alone");
     let only = file_of(&dir, "shot.png", 4);
     let (_guard, handle, terminal, view) = asked(cx, question(true, true, None));
-    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.ask_attach(&[only.clone()], cx))).unwrap();
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.ask_attach(std::slice::from_ref(&only), cx))).unwrap();
     goes_away(cx, handle, &terminal, &view);
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 900.0);
@@ -199,7 +199,7 @@ fn dismiss_lets_the_files_go_with_the_words(cx: &mut TestAppContext) {
     let only = file_of(&dir, "shot.png", 4);
     let (_guard, handle, terminal, view) = asked(cx, question(true, true, None));
     type_into_card(cx, handle, &view, "never mind");
-    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.ask_attach(&[only.clone()], cx))).unwrap();
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.ask_attach(std::slice::from_ref(&only), cx))).unwrap();
     goes_away(cx, handle, &terminal, &view);
     cx.update_window(handle, |_, window, cx| {
         drawn_at(window, cx, 900.0);

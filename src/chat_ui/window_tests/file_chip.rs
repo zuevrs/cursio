@@ -10,8 +10,11 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+/// The files that the Thread asked the window to show, each with the line it named.
+type Opened = Rc<RefCell<Vec<(PathBuf, Option<usize>)>>>;
+
 /// What the Thread asked the window to show, in the order it asked, and the line each time (none for a file asked for as it opens).
-fn opening(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Rc<RefCell<Vec<(PathBuf, Option<usize>)>>> {
+fn opening(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Opened {
     let asked = Rc::new(RefCell::new(Vec::new()));
     let listening = asked.clone();
     cx.update(|cx| {

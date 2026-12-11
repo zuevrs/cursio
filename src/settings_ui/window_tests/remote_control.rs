@@ -63,7 +63,7 @@ fn with_the_master_off_it_says_what_it_shuts_and_what_hangs_on_it_is_not_drawn(c
     let (words, flips) = master.expect("the master's row is there");
     assert!(flips && words.as_deref() == Some("No agent can start helpers, bring a tab forward or use Cursio's tools"), "{words:?}");
     for title in [START_AGENTS, BRING_FRONT, "Workers open", "Close finished workers", "Levels down", "Agents each"] {
-        assert!(!titles.iter().any(|one| *one == title), "{title}: a row that hangs on the master is not drawn while it is off: {titles:?}");
+        assert!(!titles.contains(&title), "{title}: a row that hangs on the master is not drawn while it is off: {titles:?}");
     }
     assert!(said(cx, &view).contains("remote control: off") && said(cx, &view).contains("agents may focus: off"), "{}", said(cx, &view));
     // The master's own press gives them back: it picks on.

@@ -6,7 +6,6 @@
 
 use super::carry_on::{self, WhatToDo};
 use super::thread_at_once_tests::{empty_window, folder, new_tab, with};
-use super::*;
 use crate::sessions::Product;
 use gpui_kit::TestAppContext;
 
@@ -62,5 +61,5 @@ fn a_line_that_is_no_thread_leaves_no_record_in_the_layout(cx: &mut TestAppConte
     let pane = new_tab(cx, &scene, &root, "ls -la\r");
     let layout = with(cx, scene.1, &scene.2, move |ws, _, cx| ws.state(cx));
     let _ = std::fs::remove_dir_all(&root);
-    assert!(layout.tabs[0].agents.get(&pane).is_none(), "a program in a shell is no Thread: {:?}", layout.tabs[0].agents);
+    assert!(!layout.tabs[0].agents.contains_key(&pane), "a program in a shell is no Thread: {:?}", layout.tabs[0].agents);
 }

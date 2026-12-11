@@ -16,10 +16,13 @@ use super::*;
 /// The ending of the file of a second start.
 const REOPEN: &str = "-reopen";
 
-/// What the second start of a case gets wrong today: the name of the case, and its lines as those of `Case::known`.
-const REOPEN_KNOWN: &[(&str, &[(&str, &str, &str)])] = &[];
+/// One line of what a case gets wrong, as `Case::known` has it: the call, the rule it breaks and what is wrong.
+type KnownLine = (&'static str, &'static str, &'static str);
 
-fn reopen_known(name: &str) -> &'static [(&'static str, &'static str, &'static str)] {
+/// What the second start of a case gets wrong today: the name of the case, and its lines as those of `Case::known`.
+const REOPEN_KNOWN: &[(&str, &[KnownLine])] = &[];
+
+fn reopen_known(name: &str) -> &'static [KnownLine] {
     for (case, known) in REOPEN_KNOWN {
         if *case == name {
             return known;

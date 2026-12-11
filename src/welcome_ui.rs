@@ -1155,7 +1155,8 @@ mod tests {
     #[test]
     fn the_line_of_why_is_taken_up_until_its_end_is_clear_of_the_fade_and_never_further_than_its_start_allows() {
         // (line top and foot, body top and foot, taken up now, fade) -> how far it is taken up
-        let table: [((f32, f32), (f32, f32), f32, f32, Option<f32>); 7] = [
+        type Row = ((f32, f32), (f32, f32), f32, f32, Option<f32>);
+        let table: [Row; 7] = [
             // Whole and clear already: it stays where it is, however far the body was taken.
             ((200.0, 244.0), (100.0, 330.0), 0.0, 40.0, None),
             ((330.0, 374.0), (100.0, 330.0), -300.0, 40.0, None),

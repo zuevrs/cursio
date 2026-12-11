@@ -83,7 +83,7 @@ fn nothing_that_asks_a_clone_or_a_worktree_for_its_branch_or_its_folders_waits_o
     std::thread::spawn(move || {
         let _ = crate::complete::git_refs_in(&clone);
         let _ = crate::complete::git_refs_in(&worktree);
-        let _ = crate::gitops::overlap::find(&[worktree.clone()]);
+        let _ = crate::gitops::overlap::find(std::slice::from_ref(&worktree));
         let _ = tell.send((
             crate::disk::branch_of(&clone),
             crate::handoff::branch_of(&clone),

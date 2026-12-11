@@ -104,7 +104,8 @@ fn the_compact_card_has_no_lead_and_the_head_it_always_had(cx: &mut TestAppConte
 fn the_first_card_of_two_pages_has_its_label_over_it_with_the_card_close_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     // MENDED to the new fact (the Appearance page made calm): the first card of Appearance has no label over it, the five rows a person comes for stand under the page's lead.
-    for (page, label) in [(Page::Shortcuts, "anywhere")] {
+    {
+        let (page, label) = (Page::Shortcuts, "anywhere");
         click(cx, handle, &format!("page-{}", page.name()));
         let boxes = drawn(cx, handle);
         let (head, card) = (boxes.at(&format!("settings-header-{label}")), boxes.at("settings-card-0"));

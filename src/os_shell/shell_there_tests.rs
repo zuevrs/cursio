@@ -68,7 +68,7 @@ fn a_file_that_nothing_may_run_is_no_shell_and_a_bare_name_is_left_to_the_path()
     assert!(can_be_started(&program), "a program that is there");
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o644)).unwrap();
     assert!(!can_be_started(&program), "a file that no one may run");
-    assert!(!can_be_started(&folder), "a folder");
+    assert!(!can_be_started(folder), "a folder");
     assert!(!can_be_started(&folder.join("gone")), "a path to nothing");
     assert!(can_be_started(Path::new("zsh")), "a name with no folder in it is found on the PATH by whoever starts it");
 }

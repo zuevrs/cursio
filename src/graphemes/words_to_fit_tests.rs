@@ -56,7 +56,7 @@ fn every_cut_of_the_hostile_corpus_is_whole_clusters() {
                 assert!(line.starts_with(body), "{what}: {cut:?} is a start of {line:?}");
                 assert!(is_edge(line, body.len()), "{what}: {cut:?} does not tear a cluster of {line:?}");
             }
-            if first.chars().count() + 1 <= room_for && room_for < line.chars().count() {
+            if first.chars().count() < room_for && room_for < line.chars().count() {
                 assert!(cut.is_some_and(|cut| cut.starts_with(first)), "{what}: a room of {room_for} holds the first word {first:?} whole");
             }
         }
