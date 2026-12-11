@@ -1009,6 +1009,8 @@ pub struct Engine {
     doing: Option<String>,
     spinner: bool,
     no_return_until: Option<Duration>,
+    /// How long nothing has been counted, for the beat of a Thread that has waited for its person for a minute (`ticks::Rest`).
+    rest: ticks::Rest,
     width: usize,
     /// Whether the agent's thoughts were being shown, in a line of their own.
     in_thought: bool,
@@ -1370,6 +1372,7 @@ impl Engine {
             doing: None,
             spinner: false,
             no_return_until: None,
+            rest: ticks::Rest::default(),
             width,
             in_thought: false,
             chat,
@@ -1628,6 +1631,7 @@ impl Engine {
         self.tell_next_run(&mut out);
         self.route_tool_replies(&mut out);
         self.route_plan_replies(&mut out);
+        self.note_rest();
         out
     }
 

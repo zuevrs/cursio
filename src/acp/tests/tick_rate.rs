@@ -1,11 +1,11 @@
 //! How often the program ticks the engine (`engine::ticks`): quickly while the engine counts something, once for each beat while the Thread waits for
-//! its person, once in five seconds while it sleeps, and told only when that changes. Every other test that ticks an engine at rest also holds it to
-//! telling nothing but the beat.
+//! its person, once in three seconds when it has waited for a minute, once in five seconds while it sleeps, and told only when that changes. Every other
+//! test that ticks an engine at rest also holds it to telling nothing but the beat.
 
 use super::asleep::{claude, comes_back, waiting_thread as thread_that_can_sleep};
 use super::*;
 use crate::acp::engine::CHANGE_WITHIN;
-use crate::acp::engine::ticks::{Pacer, Rate, keep_ticking, leftovers_wait};
+use crate::acp::engine::ticks::{BEAT_RESTED, Pacer, REST_DEEPENS_AFTER, Rate, keep_ticking, leftovers_wait};
 #[cfg(unix)]
 use crate::acp::engine::ticks::keep_looking;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -59,6 +59,60 @@ fn a_tick_of_a_thread_at_rest_tells_nothing_but_the_beat_and_each_beat_comes() {
         assert_eq!(talk.heard(), [chat::Event::Beat]);
     }
     assert_eq!(talk.engine.tick_rate(), Rate::Resting);
+}
+
+#[test]
+fn a_thread_that_has_waited_a_minute_is_ticked_and_beats_once_in_three_seconds_and_a_turn_begins_the_minute_again() {
+    for interactive in [true, false] {
+        assert_eq!(Rate::Rested.every(interactive), BEAT_RESTED, "interactive {interactive}");
+        assert!(Rate::Rested.every(interactive) > Rate::Resting.every(interactive), "slower than the beat of a Thread that has not waited long");
+        assert!(Rate::Rested.every(interactive) < Rate::Asleep.every(interactive), "and quicker than the beat of one that sleeps");
+    }
+    let mut talk = waiting_thread();
+    talk.heard();
+    let began = talk.now;
+    // The first minute is as it always was: a tick and a beat each second, so that a window that comes then is answered at once.
+    while talk.engine.tick_rate() == Rate::Resting {
+        talk.later(Duration::from_secs(1));
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.heard(), [chat::Event::Beat], "a beat for each tick of the first minute");
+        assert!(talk.now - began < REST_DEEPENS_AFTER + Duration::from_secs(5), "the minute is over and the rate is still the quick one");
+    }
+    assert_eq!(talk.engine.tick_rate(), Rate::Rested);
+    assert!(talk.now - began + Duration::from_millis(200) >= REST_DEEPENS_AFTER, "not before the minute is over: {:?}", talk.now - began);
+    // From then on the program ticks it once in `BEAT_RESTED`, and each tick is a beat: nothing else is told of a Thread that waits.
+    for _ in 0..4 {
+        talk.later(Rate::Rested.every(true));
+        talk.ev(Ev::Tick);
+        assert_eq!(talk.heard(), [chat::Event::Beat]);
+        assert_eq!(talk.engine.tick_rate(), Rate::Rested);
+    }
+    // A turn counts time: quick. When it is over the minute begins again, and the Thread is not at once as rested as it was.
+    say(&mut talk, "back");
+    assert_eq!(talk.engine.tick_rate(), Rate::Quick);
+    ends_turn(&mut talk);
+    assert_eq!(talk.engine.tick_rate(), Rate::Resting, "a minute of waiting is a minute since the turn");
+    talk.later(Duration::from_secs(1));
+    talk.ev(Ev::Tick);
+    assert_eq!(talk.engine.tick_rate(), Rate::Resting);
+}
+
+#[test]
+fn the_pacer_says_the_rested_rate_once_when_the_minute_is_over_and_the_quick_one_as_a_turn_begins() {
+    let (tell, told) = mpsc::channel();
+    let mut pacer = Pacer::new(vec![tell]);
+    let mut talk = waiting_thread();
+    pacer.follow(&talk.engine);
+    assert_eq!(told.try_recv(), Ok(Rate::Resting));
+    talk.later(REST_DEEPENS_AFTER + Duration::from_secs(1));
+    talk.ev(Ev::Tick);
+    pacer.follow(&talk.engine);
+    pacer.follow(&talk.engine);
+    assert_eq!(told.try_recv(), Ok(Rate::Rested));
+    assert!(told.try_recv().is_err(), "once for the change");
+    say(&mut talk, "back");
+    pacer.follow(&talk.engine);
+    assert_eq!(told.try_recv(), Ok(Rate::Quick));
 }
 
 /// A Thread whose agent was let go of: what is left of it is the program.
@@ -194,6 +248,20 @@ fn the_commands_are_looked_at_once_as_the_thread_begins_to_wait_and_not_again_wh
     drop(rates);
     thread.join().unwrap();
     assert!(looks.try_recv().is_err(), "none while it waits");
+}
+
+#[test]
+#[cfg(unix)]
+fn the_commands_are_not_looked_at_again_as_the_rest_of_a_thread_that_waits_deepens() {
+    let (look, looks) = look_that_counts();
+    let (rates, told) = mpsc::channel();
+    let thread = std::thread::spawn(move || keep_looking(&told, Duration::from_secs(365 * 24 * 3600), look));
+    rates.send(Rate::Resting).unwrap();
+    looks.recv_timeout(crate::testkit::slack_for(Duration::from_secs(10))).expect("one look as the Thread begins to wait");
+    rates.send(Rate::Rested).unwrap();
+    drop(rates);
+    thread.join().unwrap();
+    assert!(looks.try_recv().is_err(), "none as the rest deepens: nothing is counted, and nothing began");
 }
 
 #[test]

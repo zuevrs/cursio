@@ -1,7 +1,7 @@
 //! How often the program asks the engine for a tick. A turn draws a spinner that turns about eight times a second and a wait of a few seconds ends
 //! on time, so a Thread that counts something is ticked quickly; one that waits for its person counts nothing, and is ticked once for each beat,
-//! which is all that is left for it to say. Every clock that the engine keeps is named in `counts_time`, so a Thread that is not in it can wait
-//! as long as the person does without waking the program eight times a second for nothing.
+//! which is all that is left for it to say, and once in three seconds when it has waited for a minute (`Rest`). Every clock that the engine keeps is named
+//! in `counts_time`, so a Thread that is not in it can wait as long as the person does without waking the program eight times a second for nothing.
 
 use super::*;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -15,18 +15,55 @@ pub(in crate::acp) enum Rate {
     Resting,
     /// The Thread sleeps: its agent was let go of, and the program that is left counts nothing and waits for nobody. It ticks as often as it beats, which is seldom.
     Asleep,
+    /// The engine has waited for the person with nothing counted for a minute (`REST_DEEPENS_AFTER`): the beat is for a window that comes later, and a minute of nobody asking says that
+    /// it is not about to, so it comes once in `BEAT_RESTED`.
+    Rested,
 }
 
 impl Rate {
     /// The time between two ticks: a Thread with a keyboard draws a spinner that turns about eight times a second, one with none counts its waits at
-    /// two a second, one at rest ticks as often as the beat is told, and one that sleeps as often as it beats while it sleeps (`BEAT_ASLEEP`).
+    /// two a second, one at rest ticks as often as the beat is told, one that has rested for a minute once in `BEAT_RESTED`, and one that sleeps as often as it beats while it
+    /// sleeps (`BEAT_ASLEEP`).
     pub(in crate::acp) fn every(self, interactive: bool) -> Duration {
         match self {
             Rate::Quick if interactive => Duration::from_millis(120),
             Rate::Quick => Duration::from_millis(500),
             Rate::Resting => BEAT,
             Rate::Asleep => BEAT_ASLEEP,
+            Rate::Rested => BEAT_RESTED,
         }
+    }
+}
+
+/// How often a Thread that has waited for its person for a minute is ticked, and so how often it beats: a window that comes later waits up to this long for the first beat, which is
+/// what it asks the program for the rows by, so the rows of such a Thread come up to this much later than they did at a beat a second. The tick that comes is a beat at once (`beat_every` is
+/// less), so that a tick that is a hair early by the clocks of two threads does not wait another one.
+pub(in crate::acp) const BEAT_RESTED: Duration = Duration::from_secs(3);
+
+/// How long the engine counts nothing, and waits for the person, before its beat slows to `BEAT_RESTED`. A Thread that is looked at and typed into is not at rest for this long, and one
+/// that is not looked at costs the window a draw at each beat (soak: 0.9 wakeups a second for each Thread at rest).
+pub(in crate::acp) const REST_DEEPENS_AFTER: Duration = Duration::from_secs(60);
+
+/// Since when the engine has counted nothing, so that `tick_rate` can say that the rest is a minute old. It is told after every event (`Engine::note_rest`) and is as old as the first
+/// event after the clocks stopped, which is at most a beat late.
+#[derive(Default)]
+pub(super) struct Rest {
+    since: Option<Duration>,
+}
+
+impl Rest {
+    /// An event is over: `counting` is whether the engine counts the time now (`Engine::counts_time`), and `now` the time of the event.
+    fn note(&mut self, counting: bool, now: Duration) {
+        if counting {
+            self.since = None;
+        } else if self.since.is_none() {
+            self.since = Some(now);
+        }
+    }
+
+    /// Whether the engine has counted nothing for `REST_DEEPENS_AFTER` as of `now`.
+    fn is_deep(&self, now: Duration) -> bool {
+        self.since.is_some_and(|since| now.saturating_sub(since) >= REST_DEEPENS_AFTER)
     }
 }
 
@@ -42,18 +79,28 @@ pub(in crate::acp) fn leftovers_wait(awake: Duration, agent_is_up: bool) -> Dura
 pub(super) const BEAT_LEEWAY: Duration = Duration::from_millis(50);
 
 impl Engine {
-    /// How often the program is to tick now: quickly while any clock of the engine runs, once for each beat while none does, and once for each of the slower beats of a Thread that sleeps.
+    /// How often the program is to tick now: quickly while any clock of the engine runs, once for each beat while none does, once in `BEAT_RESTED` after a minute of that, and once for each of
+    /// the slower beats of a Thread that sleeps.
     pub(in crate::acp) fn tick_rate(&self) -> Rate {
         if self.counts_time() {
             Rate::Quick
         } else if self.phase == Phase::Asleep {
             Rate::Asleep
+        } else if self.rest.is_deep(self.now) {
+            Rate::Rested
         } else {
             Rate::Resting
         }
     }
 
-    /// How long the program waits between two beats, which tell a window that it is there: a second, and while the Thread sleeps `BEAT_ASLEEP`.
+    /// Notes, after an event, whether the engine counts the time: a minute of none is what slows the beat (`Rate::Rested`), and anything that counts, a turn or a wait, begins the minute again.
+    pub(super) fn note_rest(&mut self) {
+        let counting = self.counts_time();
+        self.rest.note(counting, self.now);
+    }
+
+    /// How long the program waits between two beats, which tell a window that it is there: a second, and while the Thread sleeps `BEAT_ASLEEP`. A Thread that has rested for a
+    /// minute is ticked once in `BEAT_RESTED` (`Rate::Rested`), and every tick it gets is a beat, so it needs no number of its own here.
     pub(super) fn beat_every(&self) -> Duration {
         if self.phase == Phase::Asleep { BEAT_ASLEEP } else { BEAT }
     }
@@ -115,7 +162,7 @@ pub(in crate::acp) fn keep_looking(rates: &Receiver<Rate>, every: Duration, look
     loop {
         let heard = match rate {
             Rate::Quick => rates.recv_timeout(every),
-            Rate::Resting | Rate::Asleep => rates.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            Rate::Resting | Rate::Asleep | Rate::Rested => rates.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
         match heard {
             Ok(told) => {
