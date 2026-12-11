@@ -65,7 +65,39 @@ impl Workspace {
                             let width = f32::from(crate::scale::viewport(window).width);
                             // A box that goes sideways by itself (a block of code, a table) keeps the fingers that come down over it: asked here, where the window is at hand.
                             let sideways = crate::sideways::under(window, event.position);
-                            let _ = this.update(cx, |workspace, cx| workspace.hear_swipe(event, width, sideways, cx));
+                            // A table of the library takes every step across, at its edge as well, and never says so there: the step before this one did not come to the last listener (`swipe_witness`).
+                            let across = match event.delta {
+                                ScrollDelta::Pixels(by) => f32::from(by.x).abs() > f32::from(by.y).abs(),
+                                ScrollDelta::Lines(by) => by.x.abs() > by.y.abs(),
+                            };
+                            let taken = crate::sideways::taken(window, across, matches!(event.touch_phase, TouchPhase::Started));
+                            let _ = this.update(cx, |workspace, cx| workspace.hear_swipe(event, width, sideways, taken, cx));
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .into_any_element(),
+        )
+    }
+
+    /// The last listener of the capture phase, laid after everything else in the window (`render`): it paints nothing, updates nothing and takes nothing, and tells the window that a step came to it, which
+    /// is a step that no box on the way took (`sideways::reached`). A strip that goes sideways by itself (a table in an answer) takes every step across that comes over it, at its edge as in the
+    /// middle, and is the only box of the window that takes a step across in that phase; the ear above, which hears first, learns from the silence of this one that the fingers are the table's.
+    pub(super) fn swipe_witness(&self) -> Option<AnyElement> {
+        if self.swipe_mode() == SidebarSwipe::Off || !self.vertical() || self.zen_on() {
+            return None;
+        }
+        Some(
+            canvas(
+                |_, _, _| {},
+                move |_, (), window, _| {
+                    window.on_mouse_event(move |_: &ScrollEvent, phase, window, _| {
+                        if phase.capture() {
+                            crate::sideways::reached(window);
                         }
                     });
                 },
@@ -79,8 +111,8 @@ impl Workspace {
     }
 
     /// One scroll event of the window: the reader hears it with what the window knows now, and the list goes or comes when it says so. `over_sideways` is whether the pointer is over a box that goes
-    /// sideways by itself (`sideways::under`).
-    fn hear_swipe(&mut self, event: &ScrollEvent, window_width: f32, over_sideways: bool, cx: &mut Context<Self>) {
+    /// sideways by itself (`sideways::under`), and `taken` whether the step before this one was taken by a table that the library draws (`sideways::taken`).
+    fn hear_swipe(&mut self, event: &ScrollEvent, window_width: f32, over_sideways: bool, taken: bool, cx: &mut Context<Self>) {
         let mode = self.swipe_mode();
         if mode == SidebarSwipe::Off || !self.vertical() {
             self.sidebar.swipe.forget();
@@ -101,8 +133,9 @@ impl Workspace {
                 return;
             }
         };
-        // A table of an answer in Markdown goes sideways by itself and is not offered to `sideways`: it says that a step moved it a moment ago, and the gesture is its own, begun or not.
-        if matches!(phase, Phase::Started | Phase::Moved) && crate::sideways::claimed() {
+        // A table of an answer in Markdown goes sideways by itself and is not offered to `sideways`: it says that a step moved it a moment ago, or took the step before this one where it moves no more (`taken`),
+        // and the gesture is its own, begun or not.
+        if matches!(phase, Phase::Started | Phase::Moved) && (taken || crate::sideways::claimed()) {
             self.sidebar.swipe.forget();
             return;
         }

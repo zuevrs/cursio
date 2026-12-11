@@ -4340,6 +4340,10 @@ impl Render for Workspace {
         if let Some(film) = crate::launch_reveal::frame(&self.theme, window) {
             root = root.child(film);
         }
+        // The last listener of the scroll events that the ear of the swipe hears first (`sidebar_swipe.rs`): nothing is laid after it, so a step that comes to it is one that no box took.
+        if let Some(witness) = self.swipe_witness() {
+            root = root.child(witness);
+        }
         match panes {
             // The last children of the window hide the views that no card put in this frame: the Browser's page, and the visuals of the Threads.
             Some(panes) => panes.child(gpui_kit::deferred(root)).children(self.native_sentinel(cx)).child(crate::chat_ui::visual::sentinel()),
