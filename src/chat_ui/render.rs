@@ -559,6 +559,7 @@ impl ChatView {
                 });
             // A turn that failed and is sent again by itself says so in the line (`build53_retry_after_failure`).
             let tries = term.chat().and_then(|log| log.retrying);
+            self.live.hold_room_for_words(!self.reveal.is_idle());
             self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())
         };
         if laid.frames && !widgets::step_mode() && !self.still {
@@ -1698,8 +1699,15 @@ impl ChatView {
                                     // through) a solid ground would show as a square round the card: there the stand has no fill and the rows are
                                     // cut at its foot instead (`cursor::below_stand`), which hides the same rows and leaves the pane as it is.
                                     .when(sticky.is_some() || todos.is_some(), |this| {
+                                        // A card that is pinned has the rows pass under it, and over a solid pane they come out from under its foot through a short fade of the pane's own colour; the
+                                        // drawer of to-dos alone has the first rows below it, and nothing passes under it.
+                                        let pinned = sticky.is_some();
                                         let stand = div().flex().flex_col().gap(px(S1)).pt(px(S2)).children(sticky).children(todos).children(card_under);
-                                        let stand = if theme.pane_is_see_through() { stand.child(cursor::foot_mark(&foot)) } else { stand.bg(pane(theme)) };
+                                        let stand = if theme.pane_is_see_through() {
+                                            stand.child(cursor::foot_mark(&foot))
+                                        } else {
+                                            stand.bg(pane(theme)).when(pinned, |stand| stand.child(cursor::soft_foot(pane(theme))))
+                                        };
                                         this.child(
                                             in_column(named(stand, || "chat-sticky-ground".to_string())).absolute().top_0().left_0().right_0().pl(px(margin)).pr(px(margin)),
                                         )
@@ -1716,7 +1724,7 @@ impl ChatView {
                 .children(selection)
                 .children(format)
                 .children(self.msg_menu_layer(window, cx))
-                .children(self.small_menu_layer(cx))
+                .children(self.small_menu_layer(window, cx))
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.picker_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.side_card((margin, margin), cx))

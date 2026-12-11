@@ -463,7 +463,11 @@ fn the_card_of_the_changes_with_its_undo_all_stands_below_an_answer_that_was_pac
     assert!(in_view(&view, cx).0 < in_view(&view, cx).1, "the answer is still on its way when the turn ends");
     let end = [done(), Event::Checkpoint { turn: 1, scope: scope.into(), root: dir.to_string_lossy().into_owned(), files: 1 }];
     tell(cx, handle, &terminal, &view, &end);
-    for _ in 0..30 {
+    // Mended to the new fact: the box of the answer goes to its height over a time that grows with the way (up to 600 ms for a wall that came in a piece, `glide::tempo_for`), and it stays
+    // part of the end of the list for `glide::STAY`. The test used to wait on the real time that thirty frames took, which was more than the move took; the motion clock is now moved
+    // by the frames, a second of it, so that the card stands below the whole answer when the move is over whatever the machine does.
+    for _ in 0..64 {
+        crate::widgets::advance_clock(Duration::from_millis(16));
         step(cx, handle, &view, 16);
     }
     assert_eq!(in_view(&view, cx).0, in_view(&view, cx).1, "all of the answer is in view after the end of the turn");

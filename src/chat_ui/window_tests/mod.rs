@@ -472,6 +472,12 @@ mod send_flip;
 mod indent_kept;
 // The end of a Thread at work goes up over a move for everything that comes in, in no step.
 mod end_of_reply_steps;
+// A long answer that comes in a wall, read frame by frame at the end of the Thread (the glide's time, the end of the turn, the cut into rows).
+mod wall_pace_steps;
+// The first line of a small menu that a key opened.
+mod small_menu_first_line;
+// The soft foot of the pinned prompt card.
+mod sticky_fade;
 mod model_stars;
 mod model_notes;
 mod paste_picture_file;

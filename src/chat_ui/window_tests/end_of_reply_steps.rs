@@ -37,7 +37,7 @@ impl Drop for Wanting {
 }
 
 /// How long a frame is, in milliseconds.
-const FRAME: u64 = 17;
+pub(super) const FRAME: u64 = 17;
 /// The pane is tall enough for a row to stay in sight while a turn grows by a screen.
 const PANE: f32 = 900.0;
 /// A way of fewer points than this is none that a reader sees, and has no step in it.
@@ -130,22 +130,29 @@ fn trace(rec: &Recorder, from: usize, moves: &[f32]) -> String {
         .join("\n")
 }
 
-fn ended(id: &str, title: &str, lines: usize) -> Event {
+pub(super) fn ended(id: &str, title: &str, lines: usize) -> Event {
     Event::ToolEnded { id: id.into(), title: title.into(), ok: true, details: (1..=lines).map(|at| Detail::Output(format!("{at}\tline {at} of what it printed"))).collect(), stopped: false }
 }
 
-fn said(text: &str, fresh: bool) -> Event {
+pub(super) fn said(text: &str, fresh: bool) -> Event {
     Event::Said { text: text.into(), fresh }
 }
 
-fn done() -> Event {
+pub(super) fn done() -> Event {
     Event::Done { how: How::Fine, words: "done".into(), secs: 3 }
+}
+
+/// What one thing that came in did to the end of the Thread: how far the end went up in each frame after it, and the frames of it as `trace` writes them.
+pub(super) struct Stepped {
+    pub(super) what: String,
+    pub(super) moves: Vec<f32>,
+    pub(super) trace: String,
 }
 
 /// What the agent does, in the order that a turn has it, in a Thread at work in a window that is settled and in front: `setup` is told and drawn to put the Thread in the state that the
 /// things after it begin in (it is not read), and `turn` is the thing that is told, the number of frames that are read after it, and what the end did in them against the frame before
 /// each.
-fn walk(cx: &mut TestAppContext, setup: Vec<(Vec<Event>, usize)>, turn: Vec<(&str, Vec<Event>, usize)>) {
+pub(super) fn table(cx: &mut TestAppContext, setup: Vec<(Vec<Event>, usize)>, turn: Vec<(&str, Vec<Event>, usize)>) -> Vec<Stepped> {
     let _wanting = Wanting::on();
     let _clock = widgets::step_clock_in_test();
     let mut rec = Recorder::default();
@@ -158,21 +165,30 @@ fn walk(cx: &mut TestAppContext, setup: Vec<(Vec<Event>, usize)>, turn: Vec<(&st
     for (told, after) in setup {
         step(cx, handle, &terminal, &view, &mut rec, told, after);
     }
-    let (mut table, mut steps) = (Vec::new(), Vec::new());
+    let mut out = Vec::new();
     for (what, told, after) in turn {
         let from = rec.frames.len();
         let moves = step(cx, handle, &terminal, &view, &mut rec, told, after);
-        let total: f32 = moves.iter().sum();
-        let worst = moves.iter().map(|by| by.abs()).fold(0.0_f32, f32::max);
-        let seen: Vec<String> = moves.iter().map(|by| format!("{by:.1}")).collect();
-        let line = format!("{what}: the end went up {total:.1} in all and {worst:.1} in the biggest frame: {}", seen.join(" "));
-        if is_a_step(&moves) {
-            steps.push(format!("{line}\n{}", trace(&rec, from, &moves)));
-        }
-        table.push(line);
+        out.push(Stepped { what: what.to_string(), trace: trace(&rec, from, &moves), moves });
     }
-    eprintln!("the end of a thread at work, step by step:\n{}", table.join("\n"));
-    assert!(steps.is_empty(), "the end of the Thread took a step ({} of {} things that came in):\n{}\n\nall of them:\n{}", steps.len(), table.len(), steps.join("\n\n"), table.join("\n"));
+    out
+}
+
+/// `table`, read for steps: the test is red when the end of the Thread took one.
+fn walk(cx: &mut TestAppContext, setup: Vec<(Vec<Event>, usize)>, turn: Vec<(&str, Vec<Event>, usize)>) {
+    let (mut lines, mut steps) = (Vec::new(), Vec::new());
+    for one in table(cx, setup, turn) {
+        let total: f32 = one.moves.iter().sum();
+        let worst = one.moves.iter().map(|by| by.abs()).fold(0.0_f32, f32::max);
+        let seen: Vec<String> = one.moves.iter().map(|by| format!("{by:.1}")).collect();
+        let line = format!("{}: the end went up {total:.1} in all and {worst:.1} in the biggest frame: {}", one.what, seen.join(" "));
+        if is_a_step(&one.moves) {
+            steps.push(format!("{line}\n{}", one.trace));
+        }
+        lines.push(line);
+    }
+    eprintln!("the end of a thread at work, step by step:\n{}", lines.join("\n"));
+    assert!(steps.is_empty(), "the end of the Thread took a step ({} of {} things that came in):\n{}\n\nall of them:\n{}", steps.len(), lines.len(), steps.join("\n\n"), lines.join("\n"));
 }
 
 #[gpui_kit::test]

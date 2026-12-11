@@ -77,6 +77,7 @@ mod server_tool_names;
 mod connecting_words;
 mod mermaid_memory;
 mod long_paragraph_rows;
+mod split_by_whole_answer;
 mod piece_cut_places;
 mod offer_file_icons;
 mod new_room_menu;

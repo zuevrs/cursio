@@ -379,6 +379,11 @@ pub(super) struct CachedSaid {
     pub(super) len: usize,
     pub(super) hash: u64,
     pub(super) split: bool,
+    /// How many rows the text that this was made for has by its blocks (`row_blocks_count`), cut into rows or not.
+    pub(super) cut_len: usize,
+    /// How many blocks the one row of the answer held when this build cut it into a row for each block for the first time: the first of the new rows are those blocks, and what comes
+    /// after them is new to the list. None for any other build.
+    pub(super) first_cut_of: Option<usize>,
     pub(super) ends_open: bool,
     pub(super) blocks: Arc<[SharedBlock]>,
     pub(super) block_sigs: Arc<[u64]>,
@@ -472,6 +477,12 @@ impl SaidCache {
     pub(super) fn set_writing(&self, writing: Option<usize>) {
         self.writing.set(writing);
     }
+
+    /// How many blocks the one row of the answer of item `ix` held when the answer was cut into a row for each block, if the last time its rows were made was the time it was
+    /// (`CachedSaid::first_cut_of`).
+    pub(super) fn first_cut_of(&self, ix: usize) -> Option<usize> {
+        self.map.borrow().get(&ix).and_then(|cached| cached.first_cut_of)
+    }
 }
 
 impl SaidStore for SaidCache {
@@ -545,8 +556,9 @@ fn row_blocks_count(raw: &[Block]) -> usize {
         .sum()
 }
 
-pub(super) fn might_split_said(text: &str) -> bool {
-    if text.len() > SPLIT_BYTES {
+/// Whether `text`, the part of an answer that is in view, may be cut into a row for each block. `long` is that the whole answer, and not only what is in view of it, is more than `SPLIT_BYTES`.
+pub(super) fn might_split_said(text: &str, long: bool) -> bool {
+    if long {
         // A text with no line end in it is one paragraph, which is more than one row when it is more than a piece (b476).
         return text.len() > MOST_PIECE || text.contains('\n');
     }
@@ -589,13 +601,15 @@ fn finish_cached_said(
     cache: &RefCell<HashMap<usize, CachedSaid>>,
     ix: usize,
     text: &str,
-    len: usize,
     hash: u64,
     split: bool,
+    cut_len: usize,
     raw: Vec<Block>,
 ) -> CachedSaid {
-    let ends_open = visual::ends_open(text);
+    let (len, ends_open) = (text.len(), visual::ends_open(text));
     let prev = cache.borrow().get(&ix).cloned();
+    // The build that cuts an answer into a row for each block for the first time knows how many blocks the one row of it held: that many of the new rows were in view before.
+    let first_cut_of = prev.as_ref().filter(|prev| split && !prev.split).map(|prev| prev.cut_len);
     let mut shared = Vec::with_capacity(raw.len());
     let mut sigs = Vec::with_capacity(raw.len());
     for (at, block) in raw.into_iter().enumerate() {
@@ -616,6 +630,8 @@ fn finish_cached_said(
         len,
         hash,
         split,
+        cut_len,
+        first_cut_of,
         ends_open,
         blocks: shared.into(),
         block_sigs: sigs.into(),
@@ -627,35 +643,39 @@ fn finish_cached_said(
 }
 
 pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -> Option<CachedSaid> {
-    // The answer that is being written is cut into blocks as far as it is in view, and no further (`reveal`).
+    // The answer that is being written is cut into blocks as far as it is in view, and no further (`reveal`). Whether it is cut into a row for each is for the whole of it: an answer that
+    // is longer than a row holds is in rows from its second block on, and not from the step of the pace that takes what is in view over `SPLIT_BYTES`, which took all that the step added in
+    // one frame and the row that was there with it.
     let hold = cache.held(ix);
+    let long = text.len() > SPLIT_BYTES;
     let text = cache.shown(ix, text);
     let cache = cache.map();
-    if !might_split_said(text) {
+    if !might_split_said(text, long) {
         return None;
     }
     let len = text.len();
-    let hash = hash_of(&(text, hold));
+    let hash = hash_of(&(text, hold, long));
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.split.then(|| found.clone());
     }
     let mended = if hold { mend_stream::mend(text) } else { None };
     let raw = blocks_held(mended.as_deref().unwrap_or(text), hold);
     let cut_len = row_blocks_count(&raw);
-    let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || len > SPLIT_BYTES);
+    let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || long);
     if !split {
         return None;
     }
     let cut = row_blocks_from(raw);
-    Some(finish_cached_said(cache, ix, text, len, hash, true, cut))
+    Some(finish_cached_said(cache, ix, text, hash, true, cut_len, cut))
 }
 
 pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> CachedSaid {
     let hold = cache.held(ix);
+    let long = text.len() > SPLIT_BYTES;
     let text = cache.shown(ix, text);
     let cache = cache.map();
     let len = text.len();
-    let hash = hash_of(&(text, hold));
+    let hash = hash_of(&(text, hold, long));
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.clone();
     }
@@ -664,9 +684,9 @@ pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> Cach
     let mended = if hold { mend_stream::mend(text) } else { None };
     let raw = blocks_held(mended.as_deref().unwrap_or(text), hold);
     let cut_len = row_blocks_count(&raw);
-    let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || len > SPLIT_BYTES);
+    let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || long);
     let raw = if split { row_blocks_from(raw) } else { raw };
-    finish_cached_said(cache, ix, text, len, hash, split, raw)
+    finish_cached_said(cache, ix, text, hash, split, cut_len, raw)
 }
 
 pub(super) fn build_rows_range(

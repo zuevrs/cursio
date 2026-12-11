@@ -624,6 +624,25 @@ pub(super) fn foot_mark(foot: &Foot) -> AnyElement {
     gpui_kit::canvas(move |bounds, _, _| foot.set(Some(bounds.bottom())), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
 }
 
+/// How tall the soft foot of the stand is, in points: where the pane is solid, a line of the answer that goes under the stand comes out from under its edge through this much of
+/// the pane's own colour and not at a cut that goes through the letters.
+pub(super) const STAND_FADE: f32 = 16.0;
+
+/// The soft foot of the stand, for a pane that is solid and a card that is pinned: the pane's own ground at the stand's edge, clear `STAND_FADE` points below it. It hangs under the stand,
+/// over the rows, and takes no pointer (it has no hitbox, as the soft edges of the list have none). Where the pane is see-through there is none: a ground that is not the pane's own
+/// would show as a band, and the rows are cut at the foot of the stand instead (`below_stand`).
+pub(super) fn soft_foot(ground: gpui_kit::Hsla) -> AnyElement {
+    named(
+        div().absolute().left_0().right_0().bottom(px(-STAND_FADE)).h(px(STAND_FADE)).bg(gpui_kit::linear_gradient(
+            180.0,
+            gpui_kit::linear_color_stop(ground, 0.0),
+            gpui_kit::linear_color_stop(design::fade(ground, 0.0), 1.0),
+        )),
+        || "chat-sticky-fade".to_string(),
+    )
+    .into_any_element()
+}
+
 /// A row of the list that is painted only from the foot of the stand down. The stand stands on the pane's own ground where the pane is solid:
 /// the list scrolls under all of it and nothing of the answer shows in the air over the card (T2-8). Where the pane is see-through
 /// (`Theme::pane_is_see_through`: the glass lets the desktop through, and a card that is a part of itself, as in every plain look, lets the

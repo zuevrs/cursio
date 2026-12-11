@@ -1156,7 +1156,7 @@ impl ChatView {
             let added = self.rows.len() - before_rows.len();
             if added > 0 {
                 // The rows that are added to the parts of an answer that was cut into rows already are rows that came (see `glide`).
-                self.glide.grew(super::glide::parts_that_came(&before_rows, &self.rows, lead), widgets::now());
+                self.glide.grew(super::glide::parts_that_came(&before_rows, &self.rows, lead, |ix| self.said_blocks.first_cut_of(ix)), widgets::now());
             }
             if added > 0 || !changed_ranges.is_empty() {
                 self.list.update(cx, |list, cx| {
@@ -1177,7 +1177,7 @@ impl ChatView {
             let old_len = before_rows.len();
             let new_len = self.rows.len();
             // The turn ended while the last words of its answer were being let out: the next block of the answer is put in above the footer, and comes by the glide (see `glide`).
-            let came = super::glide::parts_that_came_before_rows(&before_rows, &self.rows, lead);
+            let came = super::glide::parts_that_came_before_rows(&before_rows, &self.rows, lead, |ix| self.said_blocks.first_cut_of(ix));
             if !came.is_empty() {
                 self.glide.grew(came, widgets::now());
             }

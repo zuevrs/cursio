@@ -847,8 +847,9 @@ pub(super) struct Laid {
 
 /// The room under the last row that the line keeps, and the move it makes between none and `ROOM`: where the Thread itself leaves room under its end (a short Thread in a tall
 /// pane) the line costs nothing, and in every pane that the Thread fills the end rises once by `ROOM`, in the first frame of a turn at work (`Reserve::set`: the frame in which the
-/// message that began it is drawn, whose own arrival moves the end already), and falls once when the turn ends, over `Tempo::LEAVE`. It does not wait for the line, which comes
-/// `COME_AFTER` later: the end would rise a second time, under a reader's eyes, for a line that is not drawn yet.
+/// message that began it is drawn, whose own arrival moves the end already), and falls once when the turn ends, over `Tempo::LEAVE`: when the last words of an answer are still waiting
+/// to be let into view, after them (`Live::hold_room_for_words`). It does not wait for the line, which comes `COME_AFTER` later: the end would rise a second time, under a reader's eyes,
+/// for a line that is not drawn yet.
 #[derive(Default)]
 struct Reserve {
     to: f32,
@@ -906,10 +907,18 @@ pub(super) struct Live {
     kept: bool,
     /// Whether the last frame was a turn at work (a start is not one: `Facts::start`): the first frame of it has the room at once (`Reserve::set`).
     worked: bool,
+    /// That words of an answer are still waiting to be let into view (`hold_room_for_words`): the room stays while they come, and goes after them.
+    holds: bool,
     reserve: Reserve,
 }
 
 impl Live {
+    /// Says whether words of an answer are still waiting to be let into view at the pace (`Reveal::is_idle`): the room under the last row that the line keeps stays up while they are, also
+    /// after the line is gone, so that the end of the Thread does not go down by the room in the frames that the last words come into view in and up by them again.
+    pub(super) fn hold_room_for_words(&mut self, waiting: bool) {
+        self.holds = waiting;
+    }
+
     /// The line in the frame of `now`, from the facts of the Thread (none where the line may not stand). It comes `COME_AFTER` after the
     /// first frame of a stretch of work (`START_AFTER` after the beginning of a start) and fades in; after that the words that stand are replaced only once they have stood for
     /// `HOLD` (by what the agent does then, rolling in over `ROLL`); and it goes in the frame in which the Thread says that it may not stand. `moves` is whether motion is wanted.
@@ -1085,7 +1094,9 @@ impl Live {
             self.reserve.set(ROOM);
         }
         self.worked = at_work;
-        self.reserve.aim(if at_work || line.is_some() || self.kept { ROOM } else { 0.0 }, now, moves);
+        // A room that was up stays while the last words of the answer are let into view: a room that never was is not made for them.
+        let held = self.holds && self.reserve.to > 0.0;
+        self.reserve.aim(if at_work || line.is_some() || self.kept || held { ROOM } else { 0.0 }, now, moves);
         frames |= line.as_ref().is_some_and(|shown| shown.alpha < 1.0) || self.reserve.moving(now);
         Laid { room: self.reserve.at(now), line, frames, quiet: by_row }
     }

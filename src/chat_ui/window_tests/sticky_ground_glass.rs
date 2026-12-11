@@ -17,14 +17,14 @@ use crate::acp::plan::{Phase, Todo, TodoStatus};
 use crate::probe;
 
 /// The window: shorter than the answers, so that the list is read in the middle of one.
-const WINDOW: (f32, f32) = (860.0, 520.0);
+pub(super) const WINDOW: (f32, f32) = (860.0, 520.0);
 /// How far a turn of the wheel takes the reader. It divides no height a row has, so that the top of a box of code is in every place of the air in turn.
-const STEP: f32 = 29.0;
-const STEPS: usize = 46;
+pub(super) const STEP: f32 = 29.0;
+pub(super) const STEPS: usize = 46;
 
 /// Three turns, each with an answer of paragraphs and fenced code (a block of code is a solid box of its own tone: what would show under the
 /// card if the stand did not hide it), and the drawer of to-dos when `todos`.
-fn conversation(todos: bool) -> Vec<Event> {
+pub(super) fn conversation(todos: bool) -> Vec<Event> {
     let mut said = Vec::new();
     for turn in 0..3 {
         said.push(Event::User { text: format!("Prompt number {turn}: please do the thing, and show the code"), queued: false, files: Vec::new() });
@@ -47,7 +47,7 @@ fn conversation(todos: bool) -> Vec<Event> {
 /// card of a plain look is 0.74 and 0.78 of itself, so the pane is see-through in all four: the stand has no fill and the rows are cut at its
 /// foot), two schemes that are worked out from a palette and not written by hand (nothing is special to Cursio's own two), and the same light
 /// and dark with a card that is made SOLID, the one pane that a solid ground is the pane itself: its stand keeps its fill and its rows.
-fn looks() -> Vec<(&'static str, Theme, bool)> {
+pub(super) fn looks() -> Vec<(&'static str, Theme, bool)> {
     let solid_card = |theme: Theme| Theme { card: gpui_kit::Hsla { a: 1.0, ..theme.card }, ..theme };
     let scheme = |id: &str| Theme::from_scheme(crate::theme::schemes::find(id).expect("a scheme of the catalogue"));
     vec![
@@ -176,7 +176,7 @@ fn same(a: [f32; 4], b: [f32; 4]) -> bool {
 }
 
 /// A turn of the wheel over the list: `up` points towards the start of the Thread.
-fn wheel(window: &mut Window, cx: &mut App, up: f32) {
+pub(super) fn wheel(window: &mut Window, cx: &mut App, up: f32) {
     let event = gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
         position: gpui_kit::point(px(430.0), px(260.0)),
         delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(px(0.0), px(up))),
@@ -188,7 +188,7 @@ fn wheel(window: &mut Window, cx: &mut App, up: f32) {
 }
 
 /// Frames until the list has settled (what sticks is made of what the frame before drew), then the boxes of the last one.
-fn frames(window: &mut Window, cx: &mut App) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
+pub(super) fn frames(window: &mut Window, cx: &mut App) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
     for _ in 0..3 {
         window.render_frame(cx);
     }

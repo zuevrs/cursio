@@ -30,6 +30,8 @@ pub(super) struct Shown {
     at: (f32, f32),
     popup: Entity<PopupMenu>,
     back_to: Option<FocusHandle>,
+    /// That a key opened the menu and its first line is not lit yet: `small_menu_layer` lights it once the menu has stood in a frame that was drawn, as the menu of a message does.
+    light_first: std::cell::Cell<bool>,
     _let_go: Subscription,
 }
 
@@ -87,17 +89,18 @@ impl ChatView {
         });
         let focus = gpui_kit::Focusable::focus_handle(&popup, cx);
         window.focus(&focus, cx);
-        window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
         window.defer(cx, {
             let focus = focus.clone();
             move |window, cx| {
                 if !focus.is_focused(window) {
                     window.focus(&focus, cx);
-                    window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
                 }
             }
         });
-        self.small_menu = Some(Shown { id, at: (f32::from(at.x), f32::from(at.y)), popup, back_to, _let_go: let_go });
+        // A key that opened the menu lights its first line, so that Enter takes a line and the arrow keys go on from it; a pointer that opened it lights none until it is over one. A key that is sent
+        // now goes to the node that had the keyboard in the frame that is on the screen, and the menu is in none (it used to be sent here twice, and lit nothing).
+        let light_first = std::cell::Cell::new(window.last_input_was_keyboard());
+        self.small_menu = Some(Shown { id, at: (f32::from(at.x), f32::from(at.y)), popup, back_to, light_first, _let_go: let_go });
         cx.notify();
     }
 
@@ -113,8 +116,17 @@ impl ChatView {
     }
 
     /// The menu, as a layer over the whole window, when one is open.
-    pub(super) fn small_menu_layer(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn small_menu_layer(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let menu = self.small_menu.as_ref()?;
+        // The popup takes a key only once it stands in a frame that was drawn, so the first line is lit by one key that is sent when this frame is over (`msg_menu_layer`).
+        if menu.light_first.replace(false) {
+            let focus = gpui_kit::Focusable::focus_handle(&menu.popup, cx);
+            window.defer(cx, move |window, cx| {
+                if focus.is_focused(window) {
+                    window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+                }
+            });
+        }
         let this = cx.entity();
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_small_menu(window, cx));
