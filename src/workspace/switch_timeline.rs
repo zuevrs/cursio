@@ -128,7 +128,7 @@ thread_local! {
 /// Whether the start that stands `place`th among the starts of the window is looked at on this tick of the timer: every tick for a pane in front, and for the others one tick in `BEHIND_EVERY`, which one being
 /// the start's own, so that panes that were put on the clock together are not all looked at in the same frame.
 fn is_looked_at(tick: usize, place: usize, in_front: bool) -> bool {
-    in_front || (tick + place) % BEHIND_EVERY == 0
+    in_front || (tick + place).is_multiple_of(BEHIND_EVERY)
 }
 
 /// What a window keeps of its looks at the starts that are on the clock: the starts of its own panes, and the one timer that looks at them.

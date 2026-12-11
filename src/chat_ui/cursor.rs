@@ -1482,7 +1482,7 @@ impl ChatView {
                 self.render_summary.localhost_url.clone()
             } else {
                 // The rows are read for it once and again only after they change: this is asked in every frame, and in a Thread of many rows that is every word of text in it.
-                log.items.memo("localhost_url", |rows| session_localhost_url(rows))
+                log.items.memo("localhost_url", session_localhost_url)
             };
             let due = self.pills.due(&log.items, &govern::folder_of(&log.cwd));
             (due, self.pills.card(), localhost)

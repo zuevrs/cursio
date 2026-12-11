@@ -2539,7 +2539,7 @@ impl Workspace {
         let (room, inside, above) = match in_row {
             Some(_) => (None, None, Some(header)),
             None => (
-                Some(div().h(px(head_style.height)).flex_none()).filter(|_| !top_room.released),
+                (!top_room.released).then_some(div().h(px(head_style.height)).flex_none()),
                 Some(header.absolute().top_0().left_0().when(under_group <= 0.0, |head| head.right_0())),
                 None,
             ),

@@ -338,8 +338,8 @@ pub(super) fn walk(from: Page, key: &str, open: bool, held: bool) -> Option<(Pag
     let visible = shown(open);
     let at = visible.iter().position(|page| *page == from).unwrap_or(0);
     if !open && !held && at + 1 == visible.len() && matches!(key, "down" | "end") {
-        let behind = shown(true).into_iter().filter(|page| page.cluster() == Cluster::Advanced);
-        let into = if key == "down" { behind.clone().next() } else { behind.last() };
+        let mut behind = shown(true).into_iter().filter(|page| page.cluster() == Cluster::Advanced);
+        let into = if key == "down" { behind.next() } else { behind.next_back() };
         if let Some(into) = into {
             return Some((into, true));
         }

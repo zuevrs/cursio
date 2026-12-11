@@ -674,7 +674,21 @@ fn json_or_note(world: &World, card: &VendorSpec, kind: Kind, file: &Path, notes
     }
 }
 
-fn server_entry(here: &[VendorId], card: &VendorSpec, name: String, how: String, scope: Scope, ours: bool, switch: ServerSwitch, file: Option<PathBuf>) -> Entry {
+/// One server of an agent as its file tells it, and where that file stands: what `server_entry` lists.
+struct ServerRead {
+    /// The key that the file has the server under.
+    name: String,
+    /// How it starts (`how_it_runs`).
+    how: String,
+    scope: Scope,
+    /// The entry that `cursio mcp install` made.
+    ours: bool,
+    switch: ServerSwitch,
+    file: Option<PathBuf>,
+}
+
+fn server_entry(here: &[VendorId], card: &VendorSpec, read: ServerRead) -> Entry {
+    let ServerRead { name, how, scope, ours, switch, file } = read;
     // A name that is shown cut or cleaned is not the key in the file, and a switch that wrote by it would find no server: there is none for it.
     let switch = if clean(&name, MOST_NAME) == name { switch } else { ServerSwitch::None };
     Entry {
@@ -720,7 +734,7 @@ fn servers_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec
         for server in facts.servers.into_iter().take(MOST_PER_AGENT) {
             let scope = if server.scope == "you" { Scope::User } else { Scope::Project };
             let file = if scope == Scope::User { places.user_servers.clone() } else { None };
-            out.push(server_entry(here, card, server.name, server.how, scope, server.ours, server.switch, file));
+            out.push(server_entry(here, card, ServerRead { name: server.name, how: server.how, scope, ours: server.ours, switch: server.switch, file }));
         }
         for text in facts.servers_notes {
             notes.push(Note { agent: Some(card.id), kind: Kind::Servers, text });
@@ -735,7 +749,8 @@ fn servers_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec
         let Some(root) = json_or_note(world, card, Kind::Servers, &file, notes) else { continue };
         let Some(servers) = root.get(card.mcp_top_key()).and_then(Value::as_object) else { continue };
         for (name, entry) in servers.iter().take(room) {
-            out.push(server_entry(here, card, name.clone(), how_it_runs(entry, card.mcp_remote_url_key), scope, false, ServerSwitch::None, Some(file.clone())));
+            let how = how_it_runs(entry, card.mcp_remote_url_key);
+            out.push(server_entry(here, card, ServerRead { name: name.clone(), how, scope, ours: false, switch: ServerSwitch::None, file: Some(file.clone()) }));
             listed += 1;
         }
     }

@@ -6969,6 +6969,8 @@ struct PortsLook {
 /// Every so often, looks at what is running in each pane and tells the
 /// windows when it changes. The look at the program in front is made at every tick while a pane is not quiet, and at one tick in thirty while every pane is
 /// (`server_pace`): a program that starts in a quiet pane is seen up to twenty-one seconds later.
+/// Only the tests start the loop by this name, with no housekeeping thread to hand rounds to: a running server starts it through `start_watching`.
+#[cfg(test)]
 fn watch_panes(watching: std::sync::Weak<Server>) {
     watch_panes_handing(watching, None);
 }
@@ -6993,10 +6995,8 @@ fn watch_panes_handing(watching: std::sync::Weak<Server>, rounds: Option<SyncSen
             return;
         };
         // A round of housekeeping is handed over at most once a second; a thread that is still at its last round misses this one, which nobody waits for.
-        if handing.due(Instant::now()) {
-            if let Some(rounds) = &rounds {
-                let _ = rounds.try_send(());
-            }
+        if handing.due(Instant::now()) && let Some(rounds) = &rounds {
+            let _ = rounds.try_send(());
         }
         // The panes of closed tabs that were kept alive: one whose seconds are over, or whose program has ended, is ended as a close ends it (`server_keep`).
         server.end_kept(Instant::now());
@@ -8688,8 +8688,9 @@ impl Line {
     }
 }
 
-/// For `cursio status`: one request to the server at `socket`, and its word
-/// that it was done. Never waits long: an agent runs this between two steps.
+/// One request to the server at `socket`, and its word that it was done, with a wait of three seconds at each step. Only the tests of the order of a hook's reports
+/// send with it: what a hook runs goes through `tell_within`, whose wait has an end.
+#[cfg(test)]
 pub fn tell(socket: &std::path::Path, request: Request) -> std::io::Result<()> {
     let mut stream = UnixStream::connect(socket)?;
     let timeout = Some(Duration::from_secs(3));

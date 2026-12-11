@@ -455,6 +455,13 @@ struct Shape {
     lead: bool,
 }
 
+/// The words of the head of a page: its title, what is said beside the title (the count of a search), and the lead that stands under it where the window has room.
+struct HeadWords<'a> {
+    title: &'static str,
+    about: &'a str,
+    lead: Option<&'static str>,
+}
+
 /// The card of the sheet of Customize in a window of `width` x `height` points: most of the window up to `MOST_DOWN` high, and in a low and narrow one all of the window but a margin.
 /// It stands in the middle of the window. (The settings window is not a card: `window_shape`.)
 fn card_shape(width: f32, height: f32) -> Shape {
@@ -3959,16 +3966,8 @@ impl SettingsView {
     /// leaves room for it (`rhythm`). Without a lead the head is the 56 (40 in the compact window) high, the title centred in it, so a search and the sheet of Customize draw what they
     /// drew. The window takes itself by the head, as it does by the bar of the first window; the sheet of Customize has the close sign, which stands over the end of the row and
     /// takes no room of it (the window has the system's own button).
-    fn page_head(
-        &self,
-        shape: Shape,
-        title: &'static str,
-        about: &str,
-        lead: Option<&'static str>,
-        visit_buttons: Vec<AnyElement>,
-        extra: f32,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    fn page_head(&self, shape: Shape, words: HeadWords<'_>, visit_buttons: Vec<AnyElement>, extra: f32, cx: &mut Context<Self>) -> Div {
+        let HeadWords { title, about, lead } = words;
         let theme = self.theme;
         let pad = (shape.head - rhythm::TITLE_ROW) / 2.0;
         // The two arrows stand in one capsule, the one the first window's bar has for the same two steps (`workspace::nav_buttons`), centred on the title's row and as thick as a plate is
@@ -6075,7 +6074,7 @@ impl Render for SettingsView {
         // A control that a door put the keyboard in: the page is taken to it once it is drawn, if it is not in sight.
         self.follow_bring(cx);
 
-        let head = self.page_head(shape, title, &about, lead, visit_buttons, extra, cx);
+        let head = self.page_head(shape, HeadWords { title, about: &about, lead }, visit_buttons, extra, cx);
 
         // The page: the head, the choice of scope that stands under it, the body with its own scroll, and what stands under the body.
         let column = div()

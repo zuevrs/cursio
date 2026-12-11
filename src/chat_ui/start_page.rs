@@ -804,6 +804,13 @@ struct Setting {
     menu_open: bool,
 }
 
+/// What marks one cell out: whether it is the chosen one, and whether the ring of the keyboard is on it.
+#[derive(Clone, Copy)]
+struct Marks {
+    chosen: bool,
+    ringed: bool,
+}
+
 /// The corner of a cell, drawn: the word or the key, each with a name that a script knows it by (`chat-start-word-opencode`, `chat-start-key`). The word is the warning's colour moved only
 /// as far as it needs to read on the cell's own fill.
 fn corner_element(tile: &Tile, fill: gpui_kit::Hsla, theme: Theme) -> Option<AnyElement> {
@@ -821,8 +828,9 @@ fn corner_element(tile: &Tile, fill: gpui_kit::Hsla, theme: Theme) -> Option<Any
 /// One cell: its mark at the top left, what the agent waits for at the top right (nothing, where it is ready) and its name at the bottom left. At rest it has the fill of a card and its hairline, so that it is a cell on the
 /// pane; the chosen one (`StartPage::chosen_drawn`: the lit one, or the one that the ring was moved to) has the quiet fill of a chosen choice, the pointer's wash is for the others, and the ring of the
 /// keyboard is for the one that a key has moved it to. Each is a stop of the Tab key. One that waits says in its tip why; one that is ready has no tip, but for the name that its cell cuts.
-fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, chosen: bool, ringed: bool, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
+fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, marks: Marks, handle: &FocusHandle, me: &WeakEntity<StartPage>) -> AnyElement {
     let Setting { theme, menu_open } = setting;
+    let Marks { chosen, ringed } = marks;
     let probe = format!("{TILE_PREFIX}{}", tile.id);
     // A name that the cell may cut is told by the first row of its tip.
     let shows_name = tile.name.chars().count() <= NAME_FITS;
@@ -927,7 +935,8 @@ impl Render for StartPage {
             .iter()
             .flat_map(|current| current.tiles.iter().enumerate())
             .map(|(ix, tile)| {
-                tile_element(ix, tile, cell_wide(form), Setting { theme, menu_open }, chosen == Some(ix), ringed == Some(ix), &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me)
+                let marks = Marks { chosen: chosen == Some(ix), ringed: ringed == Some(ix) };
+                tile_element(ix, tile, cell_wide(form), Setting { theme, menu_open }, marks, &self.stop_handle(&format!("{TILE_PREFIX}{}", tile.id), cx), &me)
             })
             .collect();
         // The cells stand in rows of `per_row`, every row from the grid's left edge and the last one holding what is left: one grid of equal columns, and no row is centred on its own.

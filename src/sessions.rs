@@ -124,8 +124,9 @@ pub use live::homes_here;
 #[cfg(test)]
 pub(crate) use live::homes_for_test;
 // The sessions of every folder: the window's list of "All folders", and what `cursio sessions --find` looks through, so a build with no window has it too.
-mod everywhere;
-pub use everywhere::{earlier_everywhere, earlier_everywhere_counted};
+// The same list that also says whether it was cut (`everywhere::earlier_everywhere_counted`) is asked by its path, and only by the window's Sessions panel.
+pub(crate) mod everywhere;
+pub use everywhere::earlier_everywhere;
 // What the heads of the files said, kept from one list to the next, so that a list of a thousand files is a thousand stats.
 pub(crate) mod head_index;
 // The sessions that run right now on this computer, whoever started them, for the group `Running` of the Sessions panel (design41):

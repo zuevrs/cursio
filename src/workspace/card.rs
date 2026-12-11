@@ -766,7 +766,7 @@ fn earlier_in(far: Option<&Arc<Far>>, root: &Path, all: bool) -> Result<(Vec<ses
                 let cap = session_rows::read_cap(all);
                 // One read of the files tells both the rows and whether there were more of them than the cap (it asked a second read for one row more).
                 if all {
-                    sessions::earlier_everywhere_counted(&homes, cap, sessions::wall_now())
+                    sessions::everywhere::earlier_everywhere_counted(&homes, cap, sessions::wall_now())
                 } else {
                     sessions::earlier_listed_counted(root, &homes, cap, sessions::wall_now())
                 }

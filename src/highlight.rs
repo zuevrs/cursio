@@ -56,6 +56,8 @@ mod hunk_tests;
 
 #[cfg(feature = "gui")]
 pub use colors::{Palette, palette_on};
+// The window's Thread of a TSP session names a diff's lines by these; a build with no window has no use for them but the tests.
+#[cfg(any(feature = "gui", test))]
 pub use hunk::{Line as DiffLine, Reader as DiffReader};
 
 /// A text longer than this is left plain: the lexers are linear, but a block of this size is a log or a dump, and what colour

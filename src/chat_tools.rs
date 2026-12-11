@@ -1483,7 +1483,7 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
         } else if end.is_empty() {
             fallback
         } else {
-            *end
+            end
         };
         out.push_str(line);
         out.push_str(end);

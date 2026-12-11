@@ -972,7 +972,7 @@ impl Live {
                 // Where the engine spoke of the silence (`Event::Silent`: it keeps the clock, and the card's own time) its words take the place of the window's own, and the ways out stand beside them. Never said over a
                 // Stop that is on its way or a turn that is sent again by itself: those have words of their own.
                 let told_silent = facts.silent.filter(|_| tries.is_none() && !stopping && !facts.not_stopped);
-                let quiet = told_silent.map(|secs| silent_words(secs)).or(quiet);
+                let quiet = told_silent.map(silent_words).or(quiet);
                 // The ways out of the wait that has gone on long, as `wait_ladder` has them: the silence that the engine told, and the start that goes on (a run of pictures has none: its clock tells nothing).
                 let ways: &'static [Way] = match told_silent {
                     Some(secs) => wait_ladder(Wait::Silent, Duration::from_secs(secs)).ways,
@@ -983,10 +983,10 @@ impl Live {
                 // for an answer, and it goes on saying so for as long as that thought is the agent's last word, whatever the agent tells and counts
                 // meanwhile. A run of pictures that is not stepped has no time to count it on, and a wait that is sent again has words of its own.
                 self.waiting = facts.waits && !facts.steady && tries.is_none() && (self.waiting || silent >= WAITS_FROM);
-                let waits = self.waiting.then(|| waits_words());
+                let waits = self.waiting.then(waits_words);
                 // A Stop of this window that the agent has not heard for ten seconds: the line says so, as the time is said (told as it is, never held), and
                 // while it stands the notice of a quiet agent and the words of a wait for an answer have nothing to add to it.
-                let not_stopped = facts.not_stopped.then(|| not_stopped_words());
+                let not_stopped = facts.not_stopped.then(not_stopped_words);
                 let (quiet, waits) = if not_stopped.is_some() || stopping { (None, None) } else { (quiet, waits) };
                 // A row of the Thread that is at work says the work by its own shimmer (`Facts::carried`), and the agent's own text says it by streaming
                 // (`Facts::writes`, b2493): the line keeps quiet, and speaks only where no row can: the first moments of the work, the gap between two calls, and

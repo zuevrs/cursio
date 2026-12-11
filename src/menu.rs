@@ -907,7 +907,7 @@ fn keyed_page(lines: &[&str]) -> Option<Menu> {
         .filter(|label| !label.is_empty() && label.chars().all(|ch| ch.is_alphabetic() || ch == ' '))
         .map(str::to_string)
         .collect();
-    (!options.is_empty()).then(|| Menu { kind: Kind::Row, question: None, options, cursor: None, more: false })
+    (!options.is_empty()).then_some(Menu { kind: Kind::Row, question: None, options, cursor: None, more: false })
 }
 
 /// Whether a row is what a person typed after the mark of an agent's own box (`❯ Continue? [y/N]` in the box of Claude Code, `» ...` in Codex's): the

@@ -621,23 +621,24 @@ pub fn index_up_to(root: &Path, cap: usize) -> Vec<String> {
 /// [`index_up_to`] that walks for no longer than `time`. A walk that is not done by then, or that has found `cap` files, ends with the files it has, and the project is noted as a large one (`with_large`): a person
 /// whose project is a spool of files, or a disk that is slow, is told so and is not made to wait for the end of it.
 fn index_within(root: &Path, cap: usize, time: Duration) -> Vec<String> {
-    walk_files(root, cap, &[], None)
+    walk_files(root, cap, &[], None, Some(time))
 }
 
 /// The files that an `@` of a Thread's field can name (`MENTIONED` at most, and none of `NEVER_MENTIONED`), by their paths from the root, in the order of the names.
 #[cfg(feature = "gui")]
 pub(crate) fn index_for_mentions(root: &Path) -> Vec<String> {
-    walk_files(root, MENTIONED, NEVER_MENTIONED, None)
+    walk_files(root, MENTIONED, NEVER_MENTIONED, None, None)
 }
 
 /// The files of the first levels of a project, listed as `index_for_mentions` lists them: read in a moment, so that a first `@` has something to name while the whole walk goes on.
 #[cfg(feature = "gui")]
 pub(crate) fn index_near(root: &Path) -> Vec<String> {
-    walk_files(root, NEAR_FILES, NEVER_MENTIONED, Some(NEAR_DEPTH))
+    walk_files(root, NEAR_FILES, NEVER_MENTIONED, Some(NEAR_DEPTH), None)
 }
 
-/// `index_up_to`, with the names of folders that are not gone into besides `NEVER`, and no deeper than `depth` levels below the root when that is given.
-fn walk_files(root: &Path, cap: usize, not_into: &'static [&'static str], depth: Option<usize>) -> Vec<String> {
+/// `index_up_to`, with the names of folders that are not gone into besides `NEVER`, no deeper than `depth` levels below the root when that is given, and for no longer than `time` when that is given (the
+/// walks that an `@` asks for pass none: they end at their cap, so a big project is read to its end).
+fn walk_files(root: &Path, cap: usize, not_into: &'static [&'static str], depth: Option<usize>, time: Option<Duration>) -> Vec<String> {
     if cap == 0 {
         return Vec::new();
     }
@@ -659,7 +660,7 @@ fn walk_files(root: &Path, cap: usize, not_into: &'static [&'static str], depth:
         .build();
     let mut found = Vec::new();
     for (looked, entry) in walk.flatten().enumerate() {
-        if looked % CLOCK_EVERY == 0 && began.elapsed() >= time {
+        if looked % CLOCK_EVERY == 0 && time.is_some_and(|time| began.elapsed() >= time) {
             note_large(root);
             break;
         }

@@ -320,7 +320,7 @@ impl Tool {
             self.before = Some((file, text));
             return None;
         }
-        if !is_not_there(&file, folder) || self.sighted.iter().any(|told| *told == file) {
+        if !is_not_there(&file, folder) || self.sighted.contains(&file) {
             return None;
         }
         if self.sighted.len() < MOST_SIGHTED {
