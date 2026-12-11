@@ -136,6 +136,9 @@ const VERSION_WORDS: &str = "about version number cursio release which copy";
 const BUILD_NAME: &str = tr_const!("Build");
 const BUILD_WORDS: &str = "build id commit revision hash which exact";
 const OFFICIAL_NAME: &str = tr_const!("Official build");
+/// The row that says how the session server stands (`about_server_row`), where the window was told what holds its panes. Its words are the ones of the row of the page `Updates`, where the server's own
+/// row is.
+const SERVER_ABOUT_NAME: &str = tr_const!("Server");
 
 /// The version that runs, as ONE word: what comes before the first space, so that a version that is ever written with its build after it (`0.1.0 (4c2f9a1)`) is said without it. About keeps the
 /// whole line.
@@ -153,11 +156,8 @@ pub(super) const CHECKING_LABEL: &str = tr_const!("Checking\u{2026}");
 /// and cannot turn (a server from before the turn in place says nothing of it) the row says so in one plain line (`SERVER_OLDER` for a server that names no build, `server_other` for one of another
 /// build) and has `SERVER_END`: one end and one start of the server, the last that an update will ask. The press asks first, in the row (`SERVER_ASK`, then `SERVER_YES` or `SERVER_NO`), and ends
 /// nothing until the yes: then the window does what `Quit and End All Panes` does, which quits the app too (the app does not start itself again), so the question says it. What the two Quits do
-/// with panes that run is said in Diagnostics (`quit_line`); nothing is asked at `Quit`. The line over the list of pages that says the server is not of this build says the same in a tooltip
-/// (`SERVER_APART_TIP` and `SERVER_APART_HINT`, `server_status_line`), so that a person who has just updated reads, where he first sees it, what it means, what is kept and what a new server costs.
-pub(super) const SERVER_APART_TIP: &str = tr_const!("Another build holds your panes");
-pub(super) const SERVER_APART_HINT: &str =
-    tr_const!("Cursio updates it by itself and keeps your panes running. If it cannot, press to open Updates: end all panes there and open Cursio again");
+/// with panes that run is said in Diagnostics (`quit_line`); nothing is asked at `Quit`. The row `Server` of About says how the server stands in one word and, where it is not of this build, has
+/// `Open`, which comes to this row (`about_server_row`): a person who has just updated reads the word where the page says what runs, and has somewhere to go from it.
 pub(super) const SERVER_TURNING: &str = tr_const!("Updating the server to this version. Your panes keep running.");
 pub(super) const SERVER_TURNED: &str = tr_const!("The server was updated to this version. Your panes kept running.");
 pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window; panes keep running.");
@@ -259,11 +259,10 @@ pub(super) fn server_row(told: Option<&Holder>, ours: &str) -> ServerRow {
     ServerRow { value, apart }
 }
 
-/// What the line over the list of pages says of the server (his A1119: Rex Beta puts the state of its server, a dot and a word, at the head of the list of its pages): one word, and whether the
-/// state is one at rest. It is read from the same place as the row `Server` of About (`server_row`), so the two never disagree, and it is none where the window was told nothing: a line says what is
-/// known and never guesses (the row of About says `Not known`). Where the panes run in the window itself there is no other server to speak of, and the word is the row's own, `This window`.
-/// A server that is not of this build is said in the word of what a person sees after an update, a version: `Another version`, never the id of a build, and never older or newer where the window
-/// cannot know which (`server_row`).
+/// What the row `Server` of About says of the server: one word, and whether the state is one at rest. It is read from the same place as the row of the page `Updates` (`server_row`), so the two never
+/// disagree, and it is none where the window was told nothing: a row says what is known and never guesses. Where the panes run in the window itself there is no other server to speak of, and the word is
+/// `This window`. A server that is not of this build is said in the word of what a person sees after an update, a version: `Another version`, never the id of a build, and never older or newer where
+/// the window cannot know which (`server_row`).
 pub(super) fn server_status(told: Option<&Holder>) -> Option<(&'static str, bool)> {
     let apart = server_row(told, crate::BUILD).apart;
     match told? {
@@ -509,7 +508,7 @@ impl SettingsView {
     }
 
     /// The rows of the page, in one card of six: the version that runs (with `Copy version`), the build, whether it is the one that the release published, and the guide, the feedback page and the
-    /// licenses, each with one `Open`. Behind `More` stand the list of the settings and, on a Mac, the way to take Cursio off it.
+    /// licenses, each with one `Open`; a seventh, the server, once the window has told what holds its panes. Behind `More` stand the list of the settings and, on a Mac, the way to take Cursio off it.
     pub(super) fn about_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let said = |text: String, probe: &'static str| {
@@ -537,6 +536,7 @@ impl SettingsView {
         };
         let official = named(div().text_size(px(13.0)).text_color(colour).child(SharedString::from(word)), || "about-official".to_string());
         rows.push(self.calm_told(tr!(OFFICIAL_NAME), Some((detail.to_string(), theme.text_dim)), OFFICIAL_WORDS, official));
+        rows.extend(self.about_server_row(cx));
         rows.extend(self.about_door_rows(&about_links::Door::PAGE, cx));
         let mut items = self.calm_group(calm::Group::untitled(), rows);
         // Behind `More`: the list of the settings, and the way out of the app, which is what is done with all of the above.
@@ -546,43 +546,28 @@ impl SettingsView {
         items
     }
 
-    /// The line over the list of pages: a dot, `Server`, and at the right end the word that says how it stands (`server_status`). The dot is the colour of a state at rest, or the one of a state that
-    /// wants a look (a server that is not of this build). None where the window was told nothing, and in the strip of a narrow window, which has no room for a line of its own. A line that wants a
-    /// look says in a tooltip, where the person first meets it, where the panes are, that they are kept and what a new server costs (`SERVER_APART_TIP`), and it is a press that opens Updates, where the
-    /// row `Session server` says the same in full and has the button: a person who has just updated read the word and had nowhere to go from it. A line at rest is only a word and is no press.
-    pub(super) fn server_status_line(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// The row `Server`: how the server stands, in the one word of `server_status`, for what the window was told and nothing before (it never guesses). It was a line over the list of pages, on every
+    /// page (his A1119); it is a fact about what runs Cursio, and so it stands on the page that says what Cursio is (Diagnostics has the row of how the server fares). The word is quiet while the state is
+    /// at rest and takes the colour of a state that wants a look where the server is not of this build; there the row has `Open`, which goes to the row `Session server` of the page `Updates`, where
+    /// the plain line says what it means for the panes and the button is.
+    fn about_server_row(&self, cx: &mut Context<Self>) -> Option<Item> {
         let (word, at_rest) = server_status(self.about.server.as_ref())?;
         let theme = self.theme;
-        let dot = if at_rest { theme.done } else { theme.waiting };
-        let line = div()
-            .id("server-status-line")
-            .w_full()
-            .h(px(controls::ICON_BUTTON))
-            .flex_none()
-            .px(px(controls::MD))
-            .flex()
-            .items_center()
-            .gap(px(controls::SM))
-            .text_size(px(12.0))
-            .text_color(theme.text_dim)
-            .child(widgets::dot(dot, controls::card_kit::DOT))
-            .child(div().flex_1().min_w_0().truncate().child(tr!("Server")))
-            .child(div().flex_none().text_color(theme.text_faint).child(word))
-            .when(!at_rest, |line| {
-                // The corner and the hover are a page row's, so that the line that opens a page is lit as the rows under it are.
-                line.shaped(Form::of_height(controls::ICON_BUTTON))
-                    .cursor_pointer()
-                    .eased_hover_press_tone(&theme, crate::design::Tone::Panel)
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.go(Page::Updates, window, cx);
-                        window.focus(&this.focus, cx);
-                    }))
-                    .tooltip(widgets::tip(tr!(SERVER_APART_TIP), Some(tr!(SERVER_APART_HINT)), None, theme))
-            });
-        Some(named(line, || "settings-server-status".to_string()).into_any_element())
+        let ink = if at_rest { theme.text_dim } else { theme.warn };
+        let word = named(div().flex_none().text_size(px(13.0)).text_color(ink).child(word), || "about-server".to_string());
+        let open = (!at_rest).then(|| {
+            named(
+                widgets::button("about-server-open", tr!("Open"), Kind::Quiet, theme)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.show_row(Page::Updates, tr!(updates_page::SERVER_NAME), window, cx))),
+                || "about-server-open".to_string(),
+            )
+        });
+        let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(word).children(open);
+        Some(self.calm_told(SERVER_ABOUT_NAME, None, SERVER_WORDS, control))
     }
 
-    /// The window tells the page what holds its panes (`Session::holder`): the row `Server` says it, and where the server is older than the window, or of another build, it says that and has its button.
+    /// The window tells the page what holds its panes (`Session::holder`): the row `Server` of About says it in a word, and where the server is older than the window, or of another build, the row `Session
+    /// server` of the page `Updates` says that and has its button.
     pub fn set_server(&mut self, holder: Holder, cx: &mut Context<Self>) {
         self.about.server = Some(holder);
         cx.notify();
@@ -695,6 +680,10 @@ impl SettingsView {
             (tr!(BUILD_NAME), String::new(), BUILD_WORDS, None),
             (tr!(OFFICIAL_NAME), official_says(self.about.official).0.to_string(), OFFICIAL_WORDS, None),
         ];
+        // The row of the server is found where it is drawn: once the window has told what holds its panes.
+        if server_status(self.about.server.as_ref()).is_some() {
+            entries.push((tr!(SERVER_ABOUT_NAME), String::new(), SERVER_WORDS, None));
+        }
         entries.extend(SettingsView::about_links_searchable());
         entries.push((tr!(leave::MAC_TITLE), tr!(leave::MAC_ABOUT).to_string(), leave::MAC_WORDS, Some(MORE_ID)));
         entries

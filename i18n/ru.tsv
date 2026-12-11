@@ -3987,8 +3987,6 @@ Only the newest release is checked	Проверяется только самы�
 Checked once Cursio has looked for updates	Проверяется, когда Cursio посмотрит обновления
 The release's list could not be fetched; Cursio asks again tomorrow	Список релиза не удалось получить; Cursio спросит снова завтра
 Check now	Проверить сейчас
-Another build holds your panes	Другая сборка держит ваши панели
-Cursio updates it by itself and keeps your panes running. If it cannot, press to open Updates: end all panes there and open Cursio again	Cursio обновляет его сам и не останавливает ваши панели. Если не получится, нажмите, чтобы открыть «Обновления»: завершите там все панели и снова откройте Cursio
 This server is older than the window; panes keep running.	Сервер старее окна; панели продолжают работать.
 End all panes and restart server	Завершить все панели и перезапустить сервер
 End all panes and quit? Open Cursio again for a new server.	Завершить все панели и выйти? Откройте Cursio снова, чтобы запустить новый сервер.

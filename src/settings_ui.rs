@@ -5837,10 +5837,9 @@ impl SettingsView {
                     .gap(px(controls::XS))
                     .px(px(controls::MD))
                     .pb(px(controls::MD))
-                    // The search is the first thing under the window's buttons, as Rex's `Search Settings` is; how the server stands (his A1119) comes under it, and nothing where the
-                    // window was told nothing.
+                    // The search is the first thing under the window's buttons, as Rex's `Search Settings` is. How the server stands is no line over every page: it is a row of About
+                    // (`about_server_row`) and of Diagnostics.
                     .child(search)
-                    .children(self.server_status_line(cx))
                     .child(div().h(px(controls::XS)).flex_none())
                     .child(scrolled)
                     .child(div().flex_none().flex().items_center().gap(px(controls::XS)).child(open_config).child(open_docs)),

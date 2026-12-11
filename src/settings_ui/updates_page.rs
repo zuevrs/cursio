@@ -35,8 +35,8 @@ const CHECKED_NOT_YET: &str = tr_const!("Not yet");
 /// Cursio's own row, and the words that find it.
 const CURSIO_NAME: &str = tr_const!("Cursio");
 const CURSIO_WORDS: &str = "cursio app version newer newest release download install restart github alpha update updates";
-/// The row of the session server where it runs another build than this window.
-const SERVER_NAME: &str = tr_const!("Session server");
+/// The row of the session server where it runs another build than this window; the row `Server` of About opens the page at it.
+pub(super) const SERVER_NAME: &str = tr_const!("Session server");
 /// What the look's own row says (the page is this row alone while the look is off).
 const LOOK_NAME: &str = tr_const!("Look for updates");
 const LOOK_OFF: &str = tr_const!("Off: nothing is asked, so nothing is listed here");

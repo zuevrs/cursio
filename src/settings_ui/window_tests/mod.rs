@@ -596,7 +596,7 @@ mod scheme_editor_row;
 mod tabs_side_row;
 // The four cards of `Tab position` (a small window for each place, a word under it), the one row that says where the tabs stand: no row `Tabs` beside it, and no note under the card of the tab list.
 mod tab_position_cards;
-// The line over the list of pages that says how the server stands (his A1119): drawn for what the window was told, none in the strip of a narrow window.
+// The row of About that says how the server stands (his A1119): a word for what the window was told, with `Open` where the server is not of this build; no line over the list of pages.
 mod server_status_line;
 // The quiet word of a row of the Agents page, `Heard 2m ago` or `Not heard yet` (build195, h4).
 mod agents_heard_row;
