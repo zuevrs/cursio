@@ -58,7 +58,7 @@ fn a_level_chosen_in_the_thread_is_the_level_its_screen_starts_with_where_the_pr
                 Some(key) => format!("{key}={}", level.value.to_ascii_lowercase()),
                 None => level.value.to_ascii_lowercase(),
             };
-            if words.iter().any(|word| *word == wanted) && words.iter().any(|word| word == flag.flag) {
+            if words.contains(&wanted) && words.iter().any(|word| word == flag.flag) {
                 carried += 1;
             } else {
                 faults.push(format!("{name}: the Thread has the level {:?} and its screen is started with {words:?}, not with {wanted:?} after {}", level.value, flag.flag));

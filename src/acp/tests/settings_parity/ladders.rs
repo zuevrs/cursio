@@ -125,10 +125,10 @@ fn what_a_model_says_of_its_own_levels_before_it_is_picked_is_what_the_agents_li
             if !range.recommended.is_empty() && !range.values.contains(&range.recommended) {
                 faults.push(format!("{name}: {} recommends {:?}, which is none of its levels {:?}", range.model, range.recommended, range.values));
             }
-            if let Some((_, own)) = suffixed_levels(&rec).iter().find(|(base, _)| *base == range.model) {
-                if *own != range.values {
-                    faults.push(format!("{name}: the agent lists the levels {own:?} for {}, and the Thread says {:?}", range.model, range.values));
-                }
+            if let Some((_, own)) = suffixed_levels(&rec).iter().find(|(base, _)| *base == range.model)
+                && *own != range.values
+            {
+                faults.push(format!("{name}: the agent lists the levels {own:?} for {}, and the Thread says {:?}", range.model, range.values));
             }
         }
         for (id, value) in &thread.recommended {

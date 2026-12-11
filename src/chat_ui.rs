@@ -61,7 +61,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-mod ask_card;
+pub(crate) mod ask_card;
 // What a permission with no words of the agent's own asks: the banner of a permission drops the same question (`workspace/notify_actions.rs`).
 pub(crate) use ask_card::UNNAMED_CALL;
 mod ask_dock;
