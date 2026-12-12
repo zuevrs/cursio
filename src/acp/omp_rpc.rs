@@ -1543,12 +1543,24 @@ pub(super) fn message_updates(inner: &Value) -> Vec<Value> {
                         }
                     }
                 }
-                updates.push(json!({
+                let mut update = json!({
                     "sessionUpdate": "tool_call_update",
                     "toolCallId": call_id,
                     "status": if is_err { "failed" } else { "completed" },
                     "content": content
-                }));
+                });
+                // The time that a command took and the code that it ended with are in the `details` of its result, and the card reads the lines that the command printed out of the words with them
+                // (`vendors::omp::omp_shell_output`). A command that is told again says them as the one that ran in this window did (`tool_execution_end` hands over the whole result), so that its
+                // row has the lines and the code, and not omp's notices for them.
+                if let Some(details) = inner.get("details").filter(|details| ["wallTimeMs", "exitCode"].iter().any(|key| details.get(key).is_some_and(Value::is_number))) {
+                    let words = match inner.get("content") {
+                        Some(Value::String(words)) => json!([{"type": "text", "text": words}]),
+                        Some(blocks @ Value::Array(_)) => blocks.clone(),
+                        _ => json!([]),
+                    };
+                    update["rawOutput"] = json!({"content": words, "details": details});
+                }
+                updates.push(update);
             }
         }
         _ => {}
