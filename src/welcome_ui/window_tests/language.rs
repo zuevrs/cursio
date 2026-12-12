@@ -67,9 +67,10 @@ fn with_russian_the_one_line_under_the_marks_is_russian_and_with_english_it_has_
     assert!(!said.lines().any(|line| line.starts_with("  line: ") && (line.contains("needs sign-in") || line.contains("Settings"))), "{said}");
     assert!(said_in(cx, Lang::En, alone()).contains(&format!("  line: {claude} needs sign-in.")));
     let none = said_in(cx, Lang::Ru, vec![away(Agent::Codex)]);
-    assert!(none.contains("  line: На этом Mac не найден ни один агент."), "{none}");
+    // Mended to the new fact: the sentence is followed by where to go next after a colon (it is the line that the palette says too), and the words of the page that follow are Russian too.
+    assert!(none.contains("  line: На этом Mac не найден ни один агент: "), "{none}");
     assert!(!none.lines().any(|line| line.starts_with("  line: ") && (line.contains("No agent") || line.contains("Settings"))), "{none}");
-    assert!(said_in(cx, Lang::En, vec![away(Agent::Codex)]).contains("  line: No agent found on this Mac."));
+    assert!(said_in(cx, Lang::En, vec![away(Agent::Codex)]).contains("  line: No agent found on this Mac: "));
 }
 
 #[test]

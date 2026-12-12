@@ -265,7 +265,7 @@ fn add_in(vendor: VendorId, kind: Kind, places: &Places) -> Option<String> {
     })
 }
 
-/// The words of a line of status where they follow a colon: the first letter lower where the first word is a plain one (`Hooks are not installed` after `Needs one step:`), and as they stand where it is a name.
+/// The words of a line of status where they follow a colon: the first letter lower where the first word is a plain one (`Hooks are not installed` after `Needs setup:`), and as they stand where it is a name.
 pub fn after_a_colon(words: &str) -> String {
     let first = words.split(' ').next().unwrap_or_default();
     let mut letters = words.chars();

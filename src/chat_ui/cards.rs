@@ -191,7 +191,8 @@ impl ChatView {
 /// with no spinner, for nothing is starting. The field already says that none was found (`shut_field_words`), so this line does not say it again.
 pub(super) fn agentless_view(theme: Theme) -> AnyElement {
     named(
-        div().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(crate::controls::no_agent_way())),
+        // It stands alone as a line of its own, so it begins with a capital in every language (the words are written to follow a colon).
+        div().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(crate::thread_states::capitalised(&crate::controls::no_agent_way()))),
         || "chat-agentless".to_string(),
     )
     .into_any_element()

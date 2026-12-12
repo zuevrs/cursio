@@ -12,25 +12,23 @@ Continue	Продолжить
 Looking for your agents	Ищем ваших агентов
 No agent found on this Mac	На этом Mac не найден ни один агент
 Set up my agents so Cursio can tell me when one needs me	Настроить моих агентов, чтобы Cursio сообщал мне, когда кому-то из них нужна моя помощь
-Only your agents' own settings change	Меняются только собственные настройки агентов
-Undo it any time in Settings, Agents.	Отменить можно в любой момент в Настройках, на странице «Агенты».
+Changes only your agents' own settings; undo any time in [Settings, Agents]	Меняются только собственные настройки агентов; отменить можно в [Настройках, на странице «Агенты»]
 could not be set up	не удалось настроить
 
 # What the first screen says about its dots and where to go next (src/welcome/plan.rs, src/welcome_ui.rs); the badge of the bar's menu button
 Setup failed	Не удалось настроить
 {ready} or {found}	{ready} или {found}
 Settings, Agents shows how to install one.	В Настройках, на странице «Агенты», показано, как установить агента.
-Sign in from Settings, Agents.	Войти можно в Настройках, на странице «Агенты».
+[Settings, Agents] shows how to install one	в [Настройках, на странице «Агенты»], показано, как установить агента
+Sign in from [Settings, Agents].	Войти можно в [Настройках, на странице «Агенты»].
 {names} need sign-in	{names}: нужно войти
 {names} could not be set up: {cause}.	Не удалось настроить: {names}. Причина: {cause}.
 Continue tries again, then goes on.	«Продолжить» попробует ещё раз и пойдёт дальше.
+{names} cannot be run	Не удаётся запустить: {names}
 More: the bar has no room for all its buttons	Ещё: в панели не хватает места для всех кнопок
 
 # The line under the marks for the one agent that has to sign in, the sentence of an agent that is only found, and the `and` of a list of names (src/welcome/plan.rs, src/firstrun.rs)
 {name} needs sign-in	{name}: нужно войти
-{name} could not be run	{name}: не удалось запустить
-{names} could not be run	{names}: не удалось запустить
-Hover a mark to see why.	Наведите курсор на значок, чтобы увидеть причину.
 Cursio cannot see whether it is signed in. If it is not, its first message will say so.	Cursio не видит, вошёл ли он. Если нет, об этом скажет его первое сообщение.
 Cursio cannot see whether they are signed in. If one is not, its first message will say so.	Cursio не видит, вошли ли они. Если кто-то не вошёл, об этом скажет первое сообщение.
 {first} and {last}	{first} и {last}
@@ -290,7 +288,6 @@ To keep more, raise {key} in the settings file.	Чтобы сохранять б
 # The Thread's words that src/chat_ui/tests/language_thread_a.rs reads in Russian, one for each kind of text that had to be put behind the language by hand: a counted noun (src/chat_tools.rs), a sentence with a hole (src/chat_offer.rs) and the text of a const (src/chat_ui/agent_list.rs)
 {n} call	{n} вызов	{n} вызова	{n} вызовов
 /{name} is not available in a Thread.	Команда /{name} недоступна в Треде.
-No agent is installed yet.	Ни один агент ещё не установлен.
 # The Thread's own words that src/chat_ui/tests/language_thread_words.rs reads, one row for each kind of text the Thread asks for: the key of a const, a sentence with holes, a counted noun
 This Thread could not be drawn	Этот Тред не удалось отобразить
 and {} more in Review	и ещё {} в Ревью
@@ -7658,10 +7655,7 @@ Switch Thread and Terminal	Переключить Тред и Терминал
 Not selected	Не выбрано
 Selected	Выбрано
 It did not say why	Причину не назвал
-Thread agent	Агент Треда
-No {which} found on {on}	Не найдено: {which} ({on})
-{found}: Settings, Agents says where to get one	{found}: в настройках, на странице «Агенты», сказано, где его взять
-Settings, Agents says where to get one	В настройках, на странице «Агенты», сказано, где его взять
+No agent found on {name}	На {name} не найден ни один агент
 Taking longer than expected	Это занимает больше времени, чем ожидалось
 # src/controls/limits_card.rs
 {plan} plan	План {plan}
@@ -7832,7 +7826,7 @@ Folders your agents have worked in, newest first.	Папки, в которых 
 Choose another folder…	Выбрать другую папку…
 Start	Начать
 # src/welcome/stand.rs
-Needs one step	Нужен один шаг
+Needs setup	Нужна настройка
 Needs sign-in	Нужен вход
 Check failed	Проверка не удалась
 Needs an update	Нужно обновление

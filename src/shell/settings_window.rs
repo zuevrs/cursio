@@ -128,16 +128,31 @@ impl Shell {
     /// The other ways into the settings put the card away (`open_the_settings`) and the card is marked as read when it goes, so a line that took one of them would end the first run
     /// by a press on a sentence, with Continue never pressed: this one opens the window itself and leaves the card for Continue.
     pub fn open_permissions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_beside_the_card(window, cx, |settings, window, cx| {
+            settings.show_permissions(window, cx);
+            settings.take_keyboard(window, cx);
+        });
+    }
+
+    /// Opens the settings on the Agents page, with every agent that Cursio knows of on it and the keyboard in them: the words `Settings, Agents` of a line of the first card press it. The card
+    /// stays where it is, for Continue to end, as it does for `open_permissions`.
+    pub fn open_agents_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_beside_the_card(window, cx, |settings, window, cx| {
+            settings.show_agent_catalogue(window, cx);
+            settings.take_keyboard(window, cx);
+        });
+    }
+
+    /// Opens the settings window (or brings the open one forward) and asks its view for one thing, and leaves the first card where it is: the other ways into the settings put the card away
+    /// (`open_the_settings`).
+    fn open_settings_beside_the_card(&mut self, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut SettingsView, &mut Window, &mut Context<SettingsView>)) {
         if self.settings_window.is_some() {
             self.raise_settings_window(cx);
         } else {
             self.open_settings_window(window, cx);
             cx.notify();
         }
-        self.in_settings_window(cx, |settings, window, cx| {
-            settings.show_permissions(window, cx);
-            settings.take_keyboard(window, cx);
-        });
+        self.in_settings_window(cx, then);
     }
 
     /// Opens Customize, the sheet of what the agents on this Mac can use (`build172_customize_one_place`): on the pill that is asked for and narrowed to an agent where one is

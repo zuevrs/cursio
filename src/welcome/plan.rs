@@ -7,24 +7,49 @@
 //! switch of Settings, Agents writes for the same agent (`settings_ui::agents_page::change`); this says it first, from the agent's
 //! card in `vendors`, and a test of the window puts the two side by side.
 
-use super::Agent;
+use super::pointer;
 use super::stand::Stand;
+use super::Agent;
 use crate::agents_health::{self, Found, Grade, Health, Kind};
-use crate::firstrun::{self, Row};
+use crate::firstrun::{self, Probe, Row};
 
 /// The one sentence of the screen, which is also the label of its one switch: it says what Cursio is for, in the person's words, and nothing of how (no adapter, no protocol, no
-/// folder). What the switch changes, and where it is undone, is its tooltip (`welcome_ui`), and what each agent is given is `Gets`.
+/// folder). What the switch changes, and where it is undone, is the line under it (`switch_note`), and what each agent is given is `Gets`.
 pub const SWITCH_WORDS: &str = tr_const!("Set up my agents so Cursio can tell me when one needs me");
 
-/// The line under the marks when no program of an agent is on this computer: a PC says PC where a Mac says Mac (`os_words`). Only the window says it
-/// (`os_words` is the window's), so the session server, which has no first screen, has no such line.
+/// The line under the one switch: what pressing Continue edits, and where it is undone. A person who is asked to let a program write into other programs' settings reads this before he
+/// presses, so it stands on the screen and is no tooltip. Where the switch is drawn at all (`Readiness::serves`) the line is. The words of the page are marked (`pointer`): the window draws
+/// them as a press, and `switch_note` is the same line plain.
+pub fn switch_note_marked() -> &'static str {
+    tr!("Changes only your agents' own settings; undo any time in [Settings, Agents]")
+}
+
+/// `switch_note_marked` as it is said where nothing is pressed.
+pub fn switch_note() -> String {
+    pointer::plain(switch_note_marked())
+}
+
+/// The sentence of the screen that is no agent's: no program of an agent is on this computer. A PC says PC where a Mac says Mac (`os_words`). Only the window says it
+/// (`os_words` is the window's), so the session server, which has no first screen, has no such line. Every other place that says that no agent was found says it with these words
+/// (`controls::no_agent_found`), so that the first screen, the list of a Thread's agents, the palette and the field of a Thread say one thing.
 pub fn none_found() -> &'static str {
     tr!(crate::os_words::system_words(tr_const!("No agent found on this Mac")))
 }
 
-/// `none_found` and where to go next, in one line: Settings, Agents lists every agent that is not here and shows how to get its program (Cursio runs none of it).
+/// Where to go when no agent is here, marked (`pointer`): Settings, Agents lists every agent that is not here and shows how to get its program (Cursio runs none of it). It follows
+/// `none_found` after a colon where the two are one line (here, and in the palette: `controls::no_agent_found_line`), and stands alone under it in the field of a Thread.
+pub fn install_way() -> &'static str {
+    tr!("[Settings, Agents] shows how to install one")
+}
+
+/// `none_found` and where to go next, in one line with the words of the page marked, for the window that draws them as a press.
+pub fn none_found_marked() -> String {
+    format!("{}: {}", none_found(), install_way())
+}
+
+/// `none_found_marked` as it is said where nothing is pressed.
 pub fn none_found_line() -> String {
-    format!("{}. {}", none_found(), tr!("Settings, Agents shows how to install one."))
+    pointer::plain(&none_found_marked())
 }
 
 /// The dot under an agent's mark: green when its program is here (`Ready`: it said, or its files say, that it is signed in; `Found`: nothing says whether it is, which the mark's
@@ -324,11 +349,6 @@ impl Readiness {
         (!self.serves() && !self.needs_sign_in.is_empty()).then_some(self.needs_sign_in.as_slice())
     }
 
-    /// The agents that are here and cannot be run, when no agent is here that Continue can write for and none has to sign in: the line under the marks says it, and where to go next
-    /// (`broken_line_of`). Where another is ready or found the switch has the place, and the dots say it; where one has to sign in, that line has it (`sign_in_only`).
-    pub fn broken_only(&self) -> Option<&[Agent]> {
-        (!self.serves() && self.needs_sign_in.is_empty() && !self.broken.is_empty()).then_some(self.broken.as_slice())
-    }
 }
 
 /// The line of an agent that has to sign in first, and where to go next: `Claude Code needs sign-in. Sign in from Settings, Agents.`, in the language of the window
@@ -341,21 +361,42 @@ pub fn sign_in_line(agent: Agent) -> String {
 
 /// `sign_in_line` for the agents that have to sign in, one or more: several are named as `told` names them (`names`), and the way on is the same one line.
 pub fn sign_in_line_of(agents: &[Agent]) -> String {
+    pointer::plain(&sign_in_marked_of(agents))
+}
+
+/// `sign_in_line_of` with the words of the page marked (`pointer`), for the window that draws them as a press.
+pub fn sign_in_marked_of(agents: &[Agent]) -> String {
     let first = match agents {
         [one] => tr_f!("{name} needs sign-in", name = one.title()),
         _ => tr_f!("{names} need sign-in", names = names(agents)),
     };
-    format!("{first}. {}", tr!("Sign in from Settings, Agents."))
+    format!("{first}. {}", tr!("Sign in from [Settings, Agents]."))
 }
 
-/// The line of agents that are here and cannot be run, and where to go next: `Claude Code could not be run. Hover a mark to see why.` One agent or several, as a language has them;
-/// the reason of each stands in the tooltip of its mark (`firstrun::Probe::Broken`), and it is the one step: what it says is what is left to mend.
-pub fn broken_line_of(agents: &[Agent]) -> String {
-    let first = match agents {
-        [one] => tr_f!("{name} could not be run", name = one.title()),
-        _ => tr_f!("{names} could not be run", names = names(agents)),
-    };
-    format!("{first}. {}", tr!("Hover a mark to see why."))
+/// The agents whose program is here and cannot be run (`Dot::Broken`), gathered by the reason that asking it gave (`firstrun::Probe::Broken`), in the order each reason first came, so that a
+/// reason that several share is said once. The screen says each reason under the marks in every state: where another agent is ready the switch has the last place and the red dot was all that
+/// said it, and a reason that is only a tooltip is one that a person who does not rest the pointer on a mark never reads.
+pub fn cannot_run(rows: &[Row]) -> Vec<(Vec<Agent>, String)> {
+    let mut groups: Vec<(Vec<Agent>, String)> = Vec::new();
+    for row in rows {
+        let (Probe::Broken(why), Dot::Broken) = (&row.probe, Dot::of_row(row)) else { continue };
+        match groups.iter_mut().find(|(_, said)| said == why) {
+            Some((agents, _)) => agents.push(row.agent),
+            None => groups.push((vec![row.agent], why.clone())),
+        }
+    }
+    groups
+}
+
+/// What the screen says first of the agents that share one reason why their program cannot be run: that it cannot be, and whose it is. One agent or several are named as `told` names them (`names`).
+/// The reason that asking the program gave stands under it on a line of its own, in the program's own words (`it ended with exit code 127: a program that it needs was not found`).
+pub fn cannot_run_what(agents: &[Agent]) -> String {
+    tr_f!("{names} cannot be run", names = names(agents))
+}
+
+/// `cannot_run_what` and the reason as one line, for the dump of the window that a script reads.
+pub fn cannot_run_line(agents: &[Agent], why: &str) -> String {
+    format!("{}: {why}", cannot_run_what(agents))
 }
 
 /// What is said once, under the rows of the agents that are only found, of why they are not ready: Cursio cannot see whether they are signed in, and the first message of a Thread
@@ -647,6 +688,39 @@ mod tests {
         );
         assert_eq!(readiness(&[row(Agent::Codex, false, None)]).sign_in_only(), None, "none is here: that is the other line");
     }
+
+    /// What the first screen says in each state, as which of its parts stand and not in what words: where no program is here, only the line that says none was found; where an agent can be set
+    /// up, the switch and the note under it (and no line of a sign-in); where only sign-ins are left, that line; and a program that cannot be run says why in every one of these, whatever else stands.
+    #[test]
+    fn the_screen_says_one_thing_in_each_state_and_the_reason_of_a_program_that_cannot_be_run_in_every_one() {
+        let broken = |agent: Agent| Row {
+            agent,
+            here: true,
+            program: Some(PathBuf::from("/stand-in")),
+            probe: Probe::Broken("it ended with exit code 127".into()),
+            hooks: Hooks::Open,
+        };
+        // (no program is here, the switch stands, the line of the sign-in stands, how many reasons of a program that cannot be run stand)
+        let says = |rows: &[Row]| {
+            let here = readiness(rows);
+            (here.none_found(), here.serves(), here.sign_in_only().is_some(), cannot_run(rows).len())
+        };
+        assert_eq!(says(&[]), (true, false, false, 0), "no agent at all");
+        assert_eq!(says(&[row(Agent::Claude, false, None)]), (true, false, false, 0), "one that is not here is not found");
+        assert_eq!(says(&[row(Agent::Claude, true, Some(true))]), (false, true, false, 0), "one that is ready: the switch");
+        assert_eq!(says(&[row(Agent::Pi, true, None)]), (false, true, false, 0), "one that is only found: the switch as well");
+        assert_eq!(says(&[row(Agent::Codex, true, Some(false))]), (false, false, true, 0), "one that has to sign in: that line, and no switch");
+        assert_eq!(
+            says(&[row(Agent::Codex, true, Some(false)), row(Agent::Claude, true, Some(false))]),
+            (false, false, true, 0),
+            "two that have to sign in: one line for both"
+        );
+        assert_eq!(says(&[broken(Agent::Pi)]), (false, false, false, 1), "one that cannot be run is here, so none-found would be false; it says why and nothing else");
+        assert_eq!(says(&[broken(Agent::Pi), row(Agent::Claude, true, Some(true))]), (false, true, false, 1), "the switch, and the reason");
+        assert_eq!(says(&[broken(Agent::Pi), row(Agent::Codex, true, Some(false))]), (false, false, true, 1), "the line of the sign-in, and the reason");
+        assert!(!switch_note().is_empty(), "the switch is never drawn without the line that says what it edits");
+    }
+
     /// The line that names the dots says each colour that stands once, in the order green, amber, grey, red, and none that does not stand; ready and found are one green and say both
     /// words where both stand. The words are the ones of `Stand` (not pinned here, a pin of look): which colours are named, and in what order, is the logic.
     #[test]

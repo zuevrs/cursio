@@ -45,7 +45,7 @@ impl Head {
             Of::Installed => self.stand == Stand::NotInstalled,
             Of::SignedIn => self.stand == Stand::SignIn,
             Of::Update => self.update,
-            // `Needs one step` with its Set up IS the hooks (and the skill) that are not in place.
+            // `Needs setup` with its Set up IS the hooks (and the skill) that are not in place.
             Of::Hooks => self.stand == Stand::OneStep,
             Of::Adapter | Of::Sessions => false,
         }

@@ -164,7 +164,7 @@ fn an_agent_that_still_has_its_step_has_the_line_of_its_newer_version_all_the_sa
     told(cx, &view, vec![newer(VendorId::Claude, "2.1.2", "2.1.9")]);
     let boxes = drawn(cx, handle);
     let seen = said(cx, &view);
-    assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n"), "{seen}");
+    assert!(seen.contains("  stand claude-code: Needs setup [Set up]\n"), "{seen}");
     assert!(seen.contains("  newer claude-code: 2.1.9 is out, you have 2.1.2 [Updates page]\n"), "{seen}");
     assert!(boxes.has("agent-page-hooks-set-up") && boxes.has("agent-page-newer") && boxes.has("agent-page-updates-open"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 

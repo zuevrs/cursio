@@ -1,6 +1,6 @@
 //! The head of the page of one agent keeps the NAME of the agent whole at any width of the window. The word of how the agent stands and the menu of its accounts are beside the
 //! name where the head has the room for all three, and the word goes under the name where it has not: a name is the one thing that the head never gives up (it was cut to
-//! `Claud…` and `C…` by the word `Needs one step` and the chip of the account, at every width, and `update_agents_gui.sh` that pins "the name never gives way" saw it). The sentence that says what
+//! `Claud…` and `C…` by the word `Needs setup` and the chip of the account, at every width, and `update_agents_gui.sh` that pins "the name never gives way" saw it). The sentence that says what
 //! to do (`Cursio cannot hear it yet`, with `Set up` beside it, b5340) is never cut either: it takes the lines it needs, and the head is as tall as its lines (it was one line cut with `…` beside the account's menu).
 
 use super::agent_page::{pick, the_page};

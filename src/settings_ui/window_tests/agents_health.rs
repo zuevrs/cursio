@@ -89,7 +89,7 @@ fn what_the_head_and_the_hooks_line_say_is_not_said_again_and_a_fix_that_the_hea
     let no_hooks = |folder: &str| Found { hooks: Some(Hooks::Open), ..fine(folder) };
     told(cx, &view, vec![(VendorId::Claude, no_hooks("/claude")), (VendorId::Codex, no_hooks("/codex"))]);
     let (boxes, seen) = (drawn(cx, handle), said(cx, &view));
-    assert!(seen.contains("  stand codex: Needs sign-in") && seen.contains("  stand claude-code: Needs one step"), "{seen}");
+    assert!(seen.contains("  stand codex: Needs sign-in") && seen.contains("  stand claude-code: Needs setup"), "{seen}");
     assert!(seen.contains("  health claude-code: nothing to say\n"), "the step says it: {seen}");
     assert!(boxes.has("agent-page-hooks-set-up") && !boxes.has("agent-page-health") && !boxes.has("agents-health-fix-claude-code"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.0.keys().any(|name| name.starts_with("agent-page-action-")), "Set up is the one door of the head and has the name that it had in the frame, so no second button is named for it: {:?}", boxes.0.keys().collect::<Vec<_>>());

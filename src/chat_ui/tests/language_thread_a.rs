@@ -51,15 +51,14 @@ fn a_sentence_of_the_thread_with_a_hole_is_put_together_by_the_sentence_of_the_t
 
 #[test]
 fn the_text_of_a_const_is_asked_for_where_it_is_shown_and_stays_the_english_key_of_its_row() {
-    const ENGLISH: &str = "No agent is installed yet.";
-    assert_eq!(agent_list::NONE_HERE, ENGLISH);
-    assert_eq!(tr!(agent_list::NONE_HERE), ENGLISH);
+    // Mended to the new fact: the list's own words for no agent (`NONE_HERE`) are gone, the list says it with `controls::no_agent_found` like every place does, so this rule is pinned by the
+    // note of the row `Terminal`, which is a const of the same kind.
+    const ENGLISH: &str = "a plain shell, no agent";
+    assert_eq!(agent_list::TERMINAL_NOTE, ENGLISH);
+    assert_eq!(tr!(agent_list::TERMINAL_NOTE), ENGLISH);
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    assert_eq!(agent_list::NONE_HERE, ENGLISH, "the const is the key itself: what compares or looks up by it does not move with the language");
-    assert_eq!(tr!(agent_list::NONE_HERE), "Ни один агент ещё не установлен.");
-    // Mended to the new fact: this const has its row now, and stays the English key itself.
-    assert_eq!(agent_list::TERMINAL_NOTE, "a plain shell, no agent");
+    assert_eq!(agent_list::TERMINAL_NOTE, ENGLISH, "the const is the key itself: what compares or looks up by it does not move with the language");
     assert_eq!(tr!(agent_list::TERMINAL_NOTE), "обычная оболочка, без агента");
 }
 

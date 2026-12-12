@@ -62,7 +62,7 @@ fn a_fact_that_the_head_says_in_its_own_word_is_left_out_and_the_next_worst_is_s
 #[test]
 fn the_fix_that_the_heads_own_button_does_is_not_offered_twice() {
     let no_hooks = Found { hooks: Some(Hooks::Open), ..fine() };
-    // `Needs one step` with its Set up IS the hooks that are not in place: the head says it, and the line says nothing.
+    // `Needs setup` with its Set up IS the hooks that are not in place: the head says it, and the line says nothing.
     let set_up = Head { stand: Stand::OneStep, step: Some(Step::SetUp(Agent::Claude)), update: false };
     assert_eq!(said(VendorId::Claude, &no_hooks, set_up), None);
     // A head that has the button of Set up and says another word (a row that is working, say) leaves the line its words and not a second button for the act.

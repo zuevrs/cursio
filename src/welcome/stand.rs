@@ -69,7 +69,7 @@ impl Stand {
         match self {
             Stand::Ready => tr!("Ready"),
             Stand::Found => tr!("Installed"),
-            Stand::OneStep => tr!("Needs one step"),
+            Stand::OneStep => tr!("Needs setup"),
             Stand::SignIn => tr!("Needs sign-in"),
             Stand::NotInstalled => tr!("Not installed"),
             Stand::Failed => tr!("Check failed"),
@@ -131,7 +131,7 @@ mod tests {
             said,
             [
                 ("Ready", None),
-                ("Needs one step", Some("Set up")),
+                ("Needs setup", Some("Set up")),
                 ("Needs sign-in", Some("Sign in")),
                 ("Not installed", Some("Install\u{2026}")),
                 ("Check failed", Some("Check")),
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(Stand::Ready.plain(), "ready");
         assert_eq!(Stand::SignIn.plain(), "needs sign-in");
         assert_eq!(Stand::NotInstalled.plain(), "not installed");
-        assert_eq!(Stand::OneStep.plain(), "needs one step");
+        assert_eq!(Stand::OneStep.plain(), "needs setup");
         assert_eq!(Stand::Failed.plain(), "check failed");
     }
 

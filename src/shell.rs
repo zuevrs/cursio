@@ -1427,6 +1427,7 @@ impl Shell {
             WelcomeEvent::Done => self.close_welcome(window, cx),
             WelcomeEvent::Continued { told, note } => self.welcome_ended(told, *note, None, window, cx),
             WelcomeEvent::Started { folder, told, note } => self.welcome_ended(told, *note, Some(folder.clone()), window, cx),
+            WelcomeEvent::Agents => self.open_agents_page(window, cx),
         }
     }
 

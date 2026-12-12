@@ -155,6 +155,7 @@ mod first_moments;
 mod skip_fetch;
 mod continue_asking;
 mod legend;
+mod agents_link;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]
@@ -162,6 +163,7 @@ enum Heard {
     Done,
     Continued { told: Option<String>, note: bool },
     Started { folder: PathBuf, told: Option<String>, note: bool },
+    Agents,
 }
 
 fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Vec<Heard>>>, gpui_kit::Subscription) {
@@ -173,6 +175,7 @@ fn listen(cx: &mut TestAppContext, view: &Entity<WelcomeView>) -> (Rc<RefCell<Ve
                 WelcomeEvent::Done => Heard::Done,
                 WelcomeEvent::Continued { told, note } => Heard::Continued { told: told.clone(), note: *note },
                 WelcomeEvent::Started { folder, told, note } => Heard::Started { folder: folder.clone(), told: told.clone(), note: *note },
+                WelcomeEvent::Agents => Heard::Agents,
             });
         })
     });
@@ -780,8 +783,10 @@ fn with_no_agent_found_the_marks_are_quiet_one_line_says_so_there_is_no_switch_a
     let (_guard, handle, view) = welcome_window(cx, none_found(), Some(places), WIDE);
     let (heard, _listening) = listen(cx, &view);
     let said = describe(cx, &view);
-    // Mended to the new fact: the line goes on after its first sentence to say where to go next, so the old words are its start and not the whole of it.
-    assert!(said.contains("  line: No agent found on this Mac."), "{said}");
+    // Mended to the new fact: the line goes on after its first sentence, after a colon, to say where to go next, so the old words are its start and not the whole of it; it is the line that
+    // the palette says (`controls::no_agent_found_line`).
+    assert!(said.contains("  line: No agent found on this Mac: Settings, Agents shows how to install one\n"), "{said}");
+    assert!(said.contains(&format!("  line: {}\n", controls::no_agent_found_line(controls::AgentKind::Thread, controls::Host::ThisMac))), "the first screen says what every place says: {said}");
     for &agent in Agent::all() {
         assert!(said.contains(&format!("  {}: not installed\n", agent.title())), "{agent:?}\n{said}");
     }
@@ -835,12 +840,14 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_any_size_in_any_
                 for (b, [bx, by, bw, bh]) in &body[ix + 1..] {
                     let across = (ax + aw).min(bx + bw) - ax.max(*bx);
                     let down = (ay + ah).min(by + bh) - ay.max(*by);
-                    let one_in_the_other = a.starts_with("welcome-switch") && b.starts_with("welcome-switch");
+                    // Mended to the new fact: the words `Settings, Agents` are a press that stands inside the line under the switch's words, so those two are one over the other by design.
+                    let words_and_link = [a.as_str(), b.as_str()].contains(&"welcome-agents-link") && [a.as_str(), b.as_str()].contains(&"welcome-switch-words");
+                    let one_in_the_other = (a.starts_with("welcome-switch") && b.starts_with("welcome-switch")) || words_and_link;
                     // Mended to the new fact: the line that names the dots stands with the switch under the body and not in it, so in a low window, where the body scrolls, what is under the body's fold is
                     // clipped by the body and has a place on paper beyond it, over the line and the switch that stand under the body; what is not drawn is not over anything. The line and the switch are
                     // over each other's place at no size.
                     let in_the_body = |name: &str| name.starts_with("welcome-mark-") || name.starts_with("welcome-failed-");
-                    let under_the_body = |name: &str| name.starts_with("welcome-switch") || name == "welcome-legend";
+                    let under_the_body = |name: &str| name.starts_with("welcome-switch") || name == "welcome-legend" || name == "welcome-agents-link";
                     let low = size.1 < 540.0;
                     let clipped = low && ((in_the_body(a) && under_the_body(b)) || (under_the_body(a) && in_the_body(b)));
                     assert!(one_in_the_other || clipped || !(across > 1.0 && down > 1.0), "{state} at {size:?}: {a} and {b} are one over the other");
@@ -854,10 +861,13 @@ fn no_control_is_over_another_or_beyond_the_side_of_the_card_at_any_size_in_any_
 fn every_control_that_is_pressed_is_at_least_a_hand_wide_and_high(cx: &mut TestAppContext) {
     // What is not pressed: the marks (they say how an agent stands) and the title.
     const NOT_PRESSED: [&str; 2] = ["welcome-mark-", "welcome-title"];
+    // Mended to the new fact: the words `Settings, Agents` are a press too, and a press that is a few words of a sentence is as high as a line of it: a hand high and wide is the rule for a
+    // control that stands by itself, and a link in running text is left out of it.
+    const IN_A_SENTENCE: [&str; 1] = ["welcome-agents-link"];
     for rows in [vec![signed_out(Agent::Claude), ready(Agent::Codex), ready(Agent::Gemini)], none_found()] {
         let (_guard, handle, _view) = welcome_window(cx, rows, None, WIDE);
         for (name, [_, _, w, h]) in spots(cx, handle) {
-            if NOT_PRESSED.iter().any(|quiet| name.starts_with(quiet)) {
+            if NOT_PRESSED.iter().chain(IN_A_SENTENCE.iter()).any(|quiet| name.starts_with(quiet)) {
                 continue;
             }
             assert!(w >= controls::HIT && h >= controls::HIT, "{name} is {w} by {h}: a control is {} points at the least", controls::HIT);

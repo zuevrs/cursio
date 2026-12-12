@@ -66,7 +66,7 @@ Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="img/settings-agents-dark.png">
   <source media="(prefers-color-scheme: light)" srcset="img/settings-agents-light.png">
-  <img alt="Settings, Agents: a row for each agent. Claude Code, Codex, Gemini CLI, OpenCode, Droid, Aider and Amp say Ready; Cursor Agent and omp say Needs one step and have a Set up button." src="img/settings-agents-light.png">
+  <img alt="Settings, Agents: a row for each agent. Claude Code, Codex, Gemini CLI, OpenCode, Droid, Aider and Amp say Ready; Cursor Agent and omp say Needs setup and have a Set up button." src="img/settings-agents-light.png">
 </picture>
 
 **Next:** [Answer from the rail](#answer-from-the-rail).

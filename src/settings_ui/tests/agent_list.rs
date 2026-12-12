@@ -190,7 +190,7 @@ fn rows_for_a_table_of_agent_states_have_the_status_the_choice_the_word_and_the_
         // Found and never asked, the one with a skill and no hooks (found: nothing says that it is signed in, so the word is not ready, and nothing is left to press), the one with hooks and no
         // skill (one step left). MENDED to the new fact: the row of a program that was only found says `Installed`, not `Found`.
         (entry("omp"), State::Found, true, true, &on, "found", Some(true), Setup::On, "Installed", "no button"),
-        (entry("Gemini CLI"), State::Found, false, true, &off, "found", Some(false), Setup::Off, "Needs one step", "Set up"),
+        (entry("Gemini CLI"), State::Found, false, true, &off, "found", Some(false), Setup::Off, "Needs setup", "Set up"),
         // Not on this computer: nothing is set up in what is not there, though the choice of how it would open is the person's. This
         // entry has no line to install it by (as dsh has none; Grok had none until 2026-11-19), so the row has no button.
         (entry("Cursor Agent"), State::NotFound, true, true, &on, "not found", Some(true), Setup::Nothing, "Not installed", "no button"),
@@ -226,7 +226,7 @@ fn a_row_that_is_part_way_set_up_needs_one_step_so_that_set_up_finishes_it() {
     let line = line_of(&claude, &State::Ready, false, true, true, &part);
     assert_eq!(line.setup, Setup::Part(vec!["skill"]));
     let stand = rows::stand_of(&State::Ready, &line);
-    assert_eq!(rows::word_of(stand, None), "Needs one step");
+    assert_eq!(rows::word_of(stand, None), "Needs setup");
     assert_eq!(rows::step_of(&claude, &line, stand), Some(Step::SetUp(welcome::Agent::Claude)));
     // What Cursio cannot read, or what is somebody else's, is left alone: the row is ready, has no button, and its panel says why.
     let left = |_: welcome::Agent| Look { hooks: Some(Hooks::Trouble("not JSON".to_string())), skill: Some(Has::Not), ..Look::default() };

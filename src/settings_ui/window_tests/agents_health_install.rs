@@ -64,7 +64,7 @@ fn an_agent_that_is_being_set_up_says_nothing_of_the_facts_that_were_read_before
     let places = Places::under(&home);
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
     std::fs::create_dir_all(home.join(".claude")).unwrap();
-    // Two agents that are here and signed in, with none of Cursio's hooks: each head says `Needs one step`, which is the hooks, and nothing stands under either.
+    // Two agents that are here and signed in, with none of Cursio's hooks: each head says `Needs setup`, which is the hooks, and nothing stands under either.
     let list = entries_named(&["Claude Code", "Gemini CLI"]).into_iter().map(|entry| (entry, State::Ready)).collect();
     let (_guard, handle, view) = the_list(cx, &Config::default(), list, &home);
     cx.update(|cx| view.update(cx, |view, cx| view.catalogue_look_in(Where::under(&home), cx)));
@@ -73,7 +73,7 @@ fn an_agent_that_is_being_set_up_says_nothing_of_the_facts_that_were_read_before
     drawn(cx, handle);
     let rest = drawn(cx, handle);
     let seen = said(cx, &view);
-    assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n") && seen.contains("  health claude-code: nothing to say\n"), "{seen}");
+    assert!(seen.contains("  stand claude-code: Needs setup [Set up]\n") && seen.contains("  health claude-code: nothing to say\n"), "{seen}");
     // MENDED to the new fact (`agent_page_retire`): the line under the hooks line is the next line of the same frame, and what is measured is how far below it stands. The top of the page is
     // not the place: the line of the settings file in the frame above says `Found` and has `Open file` once the facts are read again after the step, and that is a fact that changed.
     // Mended again to the new fact: the tools line is behind the fold of the page now, so what stands under the frame of Cursio in the agent is the line of the fold (More), and the gap is measured to it.

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 // The page of folders reads the sessions of every folder, which only a build with a window has (`sessions::earlier_everywhere`).
 pub mod folders;
 pub mod plan;
+pub mod pointer;
 pub mod stand;
 
 crate::vendors::views::card_view! {

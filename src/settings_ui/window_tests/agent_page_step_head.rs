@@ -1,6 +1,6 @@
 //! The head of the page of an agent that needs its one step says which step it is (b3985) and carries the door of it (b5340): the word alone left the step to be found two screens down, in the frame
 //! of Cursio's own part, where the line of status says `Hooks are not installed` and the line of the hooks had the button that lays them. The head's words said the step in the label of that line
-//! (`Needs one step: hooks are not installed`), and its button stood in the frame, so that on a window of 756 points `Set up` was under the fold of a page whose headline asked for it.
+//! (`Needs setup: hooks are not installed`), and its button stood in the frame, so that on a window of 756 points `Set up` was under the fold of a page whose headline asked for it.
 
 use super::agent_page::{pick, the_page};
 use super::agents_health::{fine, told};

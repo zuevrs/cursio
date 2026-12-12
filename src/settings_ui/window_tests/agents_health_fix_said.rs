@@ -88,7 +88,7 @@ fn a_set_up_of_the_head_that_fails_says_what_failed_under_the_row_too(cx: &mut T
     // The extension is an older Cursio's and the skill is not in: one step is left, and the line of hooks and skill has it.
     let (_guard, handle, view, id) = the_row(cx, &home, "OpenCode", State::Ready);
     let seen = said(cx, &view);
-    assert!(seen.contains(&format!("  stand {id}: Needs one step [Set up]\n")), "{seen}");
+    assert!(seen.contains(&format!("  stand {id}: Needs setup [Set up]\n")), "{seen}");
     // MENDED to the new fact (`agent_page_retire`): the page reads the files at each frame, so a file that turns somebody else's after the page was drawn is no longer a step that fails (the
     // line says `Left alone` and has no button). A step that fails is one that the folder refuses: its way is shut, and the press cannot put the extension in.
     let _shut = Shut::the(file.parent().unwrap());

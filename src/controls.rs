@@ -3106,23 +3106,25 @@ impl Host<'_> {
     }
 }
 
-/// The one sentence that says that no agent of a kind was found, and where it was looked for. Every place that says it says it with
-/// this, so that the words and the way "this Mac" is written are the same on the Agents page, in the palette and in a note of the window.
+/// The one sentence that says that no agent of a kind was found, and where it was looked for. Every place that says it says it with this, so that the words and the way "this Mac" is
+/// written are the same on the first screen, in the list of a Thread's agents, on the Agents page, in the palette, in the field of a Thread and in a note of the window. This computer's
+/// sentence is the first screen's (`welcome::plan::none_found`: a Mac or a PC); another computer is named by the name that the person gave it.
 pub fn no_agent_found(kind: AgentKind, on: Host) -> String {
-    let which = match kind {
-        AgentKind::Thread => tr!("Thread agent"),
-    };
-    tr_f!("No {which} found on {on}", which = which, on = on.in_a_sentence())
+    match (kind, on) {
+        (AgentKind::Thread, Host::ThisMac) => crate::welcome::plan::none_found().to_string(),
+        (AgentKind::Thread, Host::Computer(name)) => tr_f!("No agent found on {name}", name = name),
+    }
 }
 
 /// The same for a place that has room for one line and no button: it says where the way to get one is.
 pub fn no_agent_found_line(kind: AgentKind, on: Host) -> String {
-    tr_f!("{found}: Settings, Agents says where to get one", found = no_agent_found(kind, on))
+    format!("{}: {}", no_agent_found(kind, on), no_agent_way())
 }
 
-/// Only where the way to get one is, for a place that stands under a sentence that already says that none was found (the field of a Thread with no agent).
+/// Only where the way to get one is, for a place that stands under a sentence that already says that none was found (the field of a Thread with no agent). The first screen says the
+/// same words with the page's name as a press (`welcome::plan::install_way`); here, where nothing is pressed, the marks are gone.
 pub fn no_agent_way() -> String {
-    tr!("Settings, Agents says where to get one").to_string()
+    crate::welcome::pointer::plain(crate::welcome::plan::install_way())
 }
 
 #[cfg(test)]
@@ -3230,16 +3232,15 @@ mod state_block_tests {
 
     #[test]
     fn no_agent_found_is_one_sentence_for_every_kind_of_agent_and_every_place_and_this_mac_is_written_one_way_in_it() {
-        // Thread has its capital (fix6_thread_capital).
-        let table = [
-            (AgentKind::Thread, Host::ThisMac, "No Thread agent found on this Mac"),
-            (AgentKind::Thread, Host::Computer("devbox"), "No Thread agent found on devbox"),
-        ];
+        // Mended to the new fact: the sentence no longer says `Thread agent` (a person on the first screen has no Thread yet) and is the first screen's own, so that the welcome, the list of a
+        // Thread's agents, the palette and the field say one thing; the way to one is the first screen's sentence, plain where nothing is pressed.
+        let table = [(AgentKind::Thread, Host::ThisMac, "No agent found on this Mac"), (AgentKind::Thread, Host::Computer("devbox"), "No agent found on devbox")];
         for (kind, on, said) in table {
             assert_eq!(no_agent_found(kind, on), said);
             // A line with no button says where the way to one is, after the same sentence.
-            assert_eq!(no_agent_found_line(kind, on), format!("{said}: Settings, Agents says where to get one"));
+            assert_eq!(no_agent_found_line(kind, on), format!("{said}: Settings, Agents shows how to install one"));
         }
+        assert_eq!(no_agent_found(AgentKind::Thread, Host::ThisMac), crate::welcome::plan::none_found(), "the first screen says the sentence of this computer with the same words");
         // "this Mac" in a sentence, "This Mac" as a name in a list; a computer is called what the person called it in both.
         assert_eq!((Host::ThisMac.in_a_sentence(), Host::ThisMac.in_a_list()), ("this Mac".to_string(), "This Mac".to_string()));
         assert_eq!((Host::Computer("devbox").in_a_sentence(), Host::Computer("devbox").in_a_list()), ("devbox".to_string(), "devbox".to_string()));

@@ -63,8 +63,6 @@ pub(crate) const NEW_THREAD: &str = "new-thread";
 /// What `New tab on <Computer>`, the verb at the heading of a computer in the list, asks a window to start (`WorkspaceEvent::StartOnComputer`): no agent of the catalogue has this id. The window of
 /// that computer is brought to the front and makes the tab that its own plus makes (`Workspace::start_choice`).
 pub(crate) const NEW_TAB: &str = "new-tab";
-/// What the list says where no agent is here at all (and `Add an agent…` is the line under it).
-pub(crate) const NONE_HERE: &str = tr_const!("No agent is installed yet.");
 /// What a choice of the last line, `Add an agent…`, is told as (`PickAgent`): not the id of an agent, and no agent of the catalogue has it. The window opens
 /// the Agents page of Settings with the whole catalogue on it (`WorkspaceEvent::AgentCatalogue`); nothing is installed or run by it.
 pub(crate) const ADD_AGENT: &str = "add-an-agent";
@@ -339,9 +337,12 @@ fn items(mut menu: PopupMenu, list: &AgentList, pick: &PickAgent, theme: Theme, 
         );
     }
     if list.rows.is_empty() {
+        // Where no agent is here the list says it in the one voice of every place that says it (`controls::no_agent_found`); `Add an agent…` is the line under it. The list is only ever of this
+        // Mac's agents: a Thread of another computer has none (`is_switchable_thread`).
+        let none = SharedString::from(crate::controls::no_agent_found(crate::controls::AgentKind::Thread, crate::controls::Host::ThisMac));
         menu = menu.item(
             crate::controls::menu_item(move |_, _| {
-                named(div().w(px(inner)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(tr!(NONE_HERE)), || "agent-list-none".to_string())
+                named(div().w(px(inner)).pb(px(design::XS)).text_size(px(11.5)).line_height(relative(1.4)).text_color(theme.text_dim).child(none.clone()), || "agent-list-none".to_string())
             })
             .disabled(true),
         );

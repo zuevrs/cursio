@@ -70,11 +70,12 @@ fn the_switch_of_the_welcome_is_one_stop_of_tab_and_not_two(cx: &mut TestAppCont
     finish(&home);
 }
 
-/// The walk of a person's Tab on the first screen, with the names that a script reads (`keyboard FILE`): the first press lands on the switch, Space turns it off, the next lands on Continue,
-/// one more goes round to the switch, Shift-Tab goes back, and Enter presses Continue where the keyboard is on it.
+/// The walk of a person's Tab on the first screen, with the names that a script reads (`keyboard FILE`): the first press lands on the switch, Space turns it off, the next lands on the words
+/// `Settings, Agents` under it (mended to the new fact: they are a press and a stop of the keyboard), the next on Continue, one more goes round to the switch, Shift-Tab goes back, and Enter
+/// presses Continue where the keyboard is on it.
 #[cfg(unix)]
 #[gpui_kit::test]
-fn tab_goes_from_the_switch_to_continue_and_round_and_shift_tab_goes_back_and_each_stop_has_its_name(cx: &mut TestAppContext) {
+fn tab_goes_from_the_switch_to_the_words_under_it_to_continue_and_round_and_shift_tab_goes_back_and_each_stop_has_its_name(cx: &mut TestAppContext) {
     let (home, places) = home_of("tab-walk");
     let (_guard, handle, view) = welcome_window(cx, vec![ready(Agent::Claude), ready(Agent::Codex)], Some(places), WIDE);
     let (held, switch, next) = cx.update(|cx| {
@@ -99,15 +100,19 @@ fn tab_goes_from_the_switch_to_continue_and_round_and_shift_tab_goes_back_and_ea
         .expect("the window is open")
     };
     let on_the_switch = (Some("welcome-switch".to_string()), true, false);
+    let on_the_words = (Some("welcome-agents-link".to_string()), false, false);
     let on_continue = (Some("welcome-next".to_string()), false, true);
     assert_eq!(after(cx, "tab"), on_the_switch, "the first press lands on the switch");
     tap(cx, handle, "space");
     assert!(describe(cx, &view).contains("  switch: off"), "Space turns it off, once: {}", describe(cx, &view));
-    assert_eq!(after(cx, "tab"), on_continue, "the next lands on Continue");
+    assert_eq!(after(cx, "tab"), on_the_words, "the next lands on the words of the page under the switch");
+    assert_eq!(after(cx, "tab"), on_continue, "then Continue");
     assert_eq!(after(cx, "tab"), on_the_switch, "one more goes round to the switch");
     assert_eq!(after(cx, "shift-tab"), on_continue, "Shift-Tab goes back, round the other way");
+    assert_eq!(after(cx, "shift-tab"), on_the_words);
     assert_eq!(after(cx, "shift-tab"), on_the_switch);
     // Enter presses Continue where the keyboard is on it; the switch is off, so nothing is written.
+    assert_eq!(after(cx, "tab"), on_the_words);
     assert_eq!(after(cx, "tab"), on_continue);
     assert!(heard.borrow().is_empty(), "{:?}", heard.borrow());
     tap(cx, handle, "enter");

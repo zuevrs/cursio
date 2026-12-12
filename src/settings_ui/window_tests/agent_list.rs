@@ -295,7 +295,7 @@ fn the_page_has_one_list_with_a_line_for_each_agent_that_is_here_and_no_other_pl
     assert!(seen.contains("agent aider: found; opens as one way; set up nothing to set up\n"), "{seen}");
     // The word of each is one of the five, and the one button it has at rest goes with it: a step that is left, a sign-in, none. An agent that is only found is not
     // called ready (`welcome::stand::Stand::Found`: nothing says it is signed in), and has no button on this page.
-    assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n"), "{seen}");
+    assert!(seen.contains("  stand claude-code: Needs setup [Set up]\n"), "{seen}");
     assert!(seen.contains("  stand codex: Needs sign-in [Sign in]\n"), "{seen}");
     // The word of an agent that is only found is no concern of this test (it said `Found` and says `Installed` now): what it holds is that the agent has a line of its stand and no button.
     assert!(seen.lines().any(|line| line.starts_with("  stand aider: ") && line.ends_with("[no button]")), "{seen}");
@@ -384,7 +384,7 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
     let seen = said(cx, &view);
     // MENDED to the new fact (`open_in`): a Thread is what Claude Code opens as where nothing says otherwise.
     assert!(seen.contains("agent claude-code: ready; opens as a thread; set up off\n") && seen.contains("agent omp: ready;") && seen.contains("; set up off\n"), "{seen}");
-    assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n") && seen.contains("  stand omp: Needs one step [Set up]\n"), "{seen}");
+    assert!(seen.contains("  stand claude-code: Needs setup [Set up]\n") && seen.contains("  stand omp: Needs setup [Set up]\n"), "{seen}");
 
     // The button of Claude Code puts the skill and the hooks in, and turns on the note that a session is told at its start.
     open_panel(cx, handle, &view, "claude-code");
@@ -471,8 +471,8 @@ fn a_part_set_up_agent_says_what_is_missing_and_a_press_on_its_set_up_finishes_i
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents(), &home);
     let seen = said(cx, &view);
     assert!(seen.contains("agent claude-code: ready; opens as a thread; set up partly, missing status\n"), "{seen}");
-    // the calm Agents page (build6_settings_agents): a part way set up agent needs one step, and its button finishes it.
-    assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n"), "{seen}");
+    // the calm Agents page (build6_settings_agents): a part way set up agent needs setup, and its button finishes it.
+    assert!(seen.contains("  stand claude-code: Needs setup [Set up]\n"), "{seen}");
     open_panel(cx, handle, &view, "claude-code");
     press_into(cx, handle, &view, "agent-page-hooks-set-up");
     cx.run_until_parked();

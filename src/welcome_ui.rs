@@ -1,9 +1,11 @@
 //! The welcome: shown once, when Cursio is first opened, and again from the palette ("Set Up Agents"). It is ONE screen and asks nothing about which agent to start or which tab to
 //! open: a mark for each agent that Cursio knows with its name under it and one dot on it (lit where its program is here, amber where the agent says it is signed out, quiet
 //! where it is not here), one dim line that names the colours of the dots (`legend`: only the colours that stand, standing with the switch and not in the body that scrolls), one sentence that is also the words of the one switch, and Continue. It has no
-//! link, no block of text, no instruction and no button to sign in or to install: what an agent still needs is said where the agent is used (its Thread, Settings, Agents) and, where there
+//! block of text, no instruction and no button to sign in or to install: what an agent still needs is said where the agent is used (its Thread, Settings, Agents) and, where there
 //! is no agent that Continue can write for, by the one line that says why and where to go next (`plan::none_found_line`, `plan::sign_in_line_of`); what a mark stands for is said by the
-//! legend and by the mark when it is rested on. The agents that could not be set up for one reason are told in one red line (`by_cause`).
+//! legend and by the mark when it is rested on. The agents that could not be set up for one reason are told in one red line (`by_cause`). The one press that is not the switch or Continue
+//! is the words `Settings, Agents` in the line that says where to go (and in the line under the switch that says where it is undone): they open that page over the card (`WelcomeEvent::Agents`),
+//! and the marks stay unpressed.
 //!
 //! Continue gives each agent that is here what its card says (`welcome::plan`), with the code that the Set up switch of Settings, Agents runs, and goes away to the first tab, which is
 //! what a new tab is (`Workspace::open_first_tab`): an empty Thread with the agent that is here, in which no word is sent until the person writes, or a plain shell where
@@ -23,6 +25,7 @@ use crate::scale::px;
 use crate::settings_ui::agents_page::{self, Places};
 use crate::theme::Theme;
 use crate::welcome::plan::{self, Dot};
+use crate::welcome::pointer;
 use crate::welcome::stand::Stand;
 use crate::welcome::Agent;
 use crate::widgets::{self, Kind};
@@ -82,6 +85,9 @@ pub enum WelcomeEvent {
     /// as a tab as Open Folder does (`Workspace::start_in_folder`), and the first tab goes if nothing was done in it. `told` and `note` are what
     /// `Continued` says.
     Started { folder: std::path::PathBuf, told: Option<String>, note: bool },
+    /// The words `Settings, Agents` of a line of the card were pressed: the window opens that page of Settings, with every agent that Cursio knows of on it, and the card stays where it is
+    /// for Continue to end.
+    Agents,
 }
 
 impl EventEmitter<WelcomeEvent> for WelcomeView {}
@@ -323,7 +329,10 @@ pub struct WelcomeView {
     focus: FocusHandle,
     /// The switch, as a stop of the Tab key: Space and Enter flip it while it has the keyboard.
     switch_focus: FocusHandle,
-    /// Continue, the second and last stop of the Tab key: it is the button's own handle, kept here so that the walk of Tab is a thing a test can read. Enter and Space press it
+    /// The words `Settings, Agents` of the one line under the marks (or under the switch), as a stop of the Tab key between the switch and Continue: Enter and Space press them. Only one
+    /// such line stands on the screen at a time, so one handle is all there is.
+    agents_focus: FocusHandle,
+    /// Continue, the last stop of the Tab key: it is the button's own handle, kept here so that the walk of Tab is a thing a test can read. Enter and Space press it
     /// while it has the keyboard, as they press any button.
     next_focus: FocusHandle,
     theme: Theme,
@@ -424,6 +433,7 @@ impl WelcomeView {
         let view = WelcomeView {
             focus: cx.focus_handle(),
             switch_focus: cx.focus_handle().tab_stop(true),
+            agents_focus: cx.focus_handle().tab_stop(true),
             next_focus: cx.focus_handle(),
             theme,
             rows: facts.rows,
@@ -569,8 +579,9 @@ impl WelcomeView {
             out.push_str(&format!("  line: {}\n", plan::none_found_line()));
         } else if let Some(agents) = readiness.sign_in_only() {
             out.push_str(&format!("  line: {}\n", plan::sign_in_line_of(agents)));
-        } else if let Some(agents) = readiness.broken_only() {
-            out.push_str(&format!("  line: {}\n", plan::broken_line_of(agents)));
+        }
+        for (agents, why) in self.cannot_run() {
+            out.push_str(&format!("  cannot run: {}\n", plan::cannot_run_line(&agents, &why)));
         }
         if !self.done.is_empty() {
             let names: Vec<&str> = self.done.iter().map(|agent| agent.title()).collect();
@@ -584,8 +595,20 @@ impl WelcomeView {
         }
         if !self.asking && readiness.serves() {
             out.push_str(&format!("  switch: {} ({})\n", if self.on { "on" } else { "off" }, tr!(plan::SWITCH_WORDS)));
+            out.push_str(&format!("  note: {}\n", plan::switch_note()));
         }
         out
+    }
+
+    /// The agents whose program cannot be run, gathered by their reason (`plan::cannot_run`), without one whose set-up failed: that one is red for the set-up, which the lines of `failed` say.
+    fn cannot_run(&self) -> Vec<(Vec<Agent>, String)> {
+        plan::cannot_run(&self.rows)
+            .into_iter()
+            .filter_map(|(agents, why)| {
+                let agents: Vec<Agent> = agents.into_iter().filter(|agent| !self.failed.iter().any(|(failed, _)| failed == agent)).collect();
+                (!agents.is_empty()).then_some((agents, why))
+            })
+            .collect()
     }
 
     // ---- what a click does ---------------------------------------------------
@@ -808,14 +831,9 @@ impl WelcomeView {
         });
         let ink = if away { theme.text_faint } else { theme.text_dim };
         let words = if failed { tr!("could not be set up").to_string() } else { dot.stand().plain() };
-        // A found agent says why it has no more than that: Cursio cannot see whether it is signed in (`plan::found_note`), and one that cannot be run says why, in the words that the
-        // asking of it gave (`firstrun::Probe::Broken`).
-        let hint = match (&row.probe, dot) {
-            _ if failed => None,
-            (firstrun::Probe::Broken(why), Dot::Broken) => Some(why.clone()),
-            (_, Dot::Found) => Some(plan::found_note(1)),
-            _ => None,
-        };
+        // A found agent says why it has no more than that: Cursio cannot see whether it is signed in (`plan::found_note`). What a program that cannot be run said, and what a set-up that
+        // failed said, stand on the screen as lines of their own (`plan::cannot_run`, `failed`), and a tooltip does not say again what is on the screen.
+        let hint = (!failed && dot == Dot::Found).then(|| plan::found_note(1));
         let label = format!("{title}: {words}");
         let mark = div()
             .id(SharedString::from(format!("welcome-mark-tip-{title}")))
@@ -879,8 +897,45 @@ impl WelcomeView {
         div().text_size(px(12.5)).line_height(px(self.gap(16.0, 18.0))).text_color(self.theme.text_dim).child(text.into())
     }
 
+    /// A sentence of the card with the words of a page marked in it (`pointer`), laid out as running text that wraps, those words being a press that opens the page. `size` is the size of
+    /// the text it stands in, which gives the space between the words. A sentence with no marks is plain words.
+    fn sentence(&self, marked: &str, size: f32, cx: &mut Context<Self>) -> Div {
+        let mut row = div().flex().flex_wrap().gap_x(px(size * 0.27));
+        for piece in pointer::pieces(marked) {
+            row = row.child(if piece.press { self.press(piece, cx) } else { div().flex_none().child(SharedString::from(piece.words)).into_any_element() });
+        }
+        row
+    }
+
+    /// The press of a sentence (`sentence`): its words, underlined, with the marks that touch them standing against them, in one piece that is not broken across lines. It is a stop of the
+    /// Tab key and is named `welcome-agents-link` for a script.
+    fn press(&self, piece: pointer::Piece, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let pressed = div()
+            .id("welcome-agents-link")
+            .cursor_pointer()
+            .underline()
+            .hover(move |style| style.text_color(theme.text))
+            // A press on the words is theirs and not the row's that they stand in (the row of the switch flips the switch on a click).
+            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                cx.emit(WelcomeEvent::Agents);
+            }))
+            .child(SharedString::from(piece.words));
+        let pressed = named(controls::key_stop(pressed, &self.agents_focus, "welcome-agents-link", &theme), || "welcome-agents-link".to_string());
+        let mut group = div().flex_none().flex();
+        if !piece.head.is_empty() {
+            group = group.child(SharedString::from(piece.head));
+        }
+        group = group.child(pressed);
+        if !piece.tail.is_empty() {
+            group = group.child(SharedString::from(piece.tail));
+        }
+        group.into_any_element()
+    }
+
     /// The one switch, and the one sentence that is its words. A press on the words flips the switch as a press on the switch does, and the switch takes the keyboard (Space and
-    /// Enter flip it). What the switch changes, and that it can be undone, is said by the tooltip of the row and by nothing that stands on the screen.
+    /// Enter flip it). What the switch changes, and where it is undone, stands under its words (`plan::switch_note`).
     fn switch_row(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let on = self.on;
@@ -924,10 +979,19 @@ impl WelcomeView {
                 .gap(px(controls::MD))
                 .cursor_pointer()
                 .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
-                .tooltip(widgets::tip_with(tr!("Only your agents' own settings change").to_string(), tr!("Undo it any time in Settings, Agents.").to_string(), theme))
                 .child(switch)
-                // The words may take a second line: in a narrow window, and in Russian, and the switch stays where it is.
-                .child(div().flex_1().min_w_0().text_size(px(13.5)).line_height(px(19.0)).text_color(theme.text).child(no_widow(tr!(plan::SWITCH_WORDS)))),
+                // The words may take a second line: in a narrow window, and in Russian, and the switch stays where it is. Under them stands what the switch edits and where it is undone: a line to
+                // read before pressing, and no tooltip.
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(div().text_size(px(13.5)).line_height(px(19.0)).text_color(theme.text).child(no_widow(tr!(plan::SWITCH_WORDS))))
+                        .child(div().text_size(px(12.5)).line_height(px(17.0)).text_color(theme.text_dim).child(self.sentence(plan::switch_note_marked(), 12.5, cx))),
+                ),
             || "welcome-switch-words".to_string(),
         )
         .into_any_element()
@@ -1014,6 +1078,27 @@ impl Render for WelcomeView {
                 .into_any_element(),
             );
         }
+        // A program that is here and cannot be run says that, and why, on the screen, whatever else it holds, and it is no tooltip: what happened on one line and the reason that asking the program
+        // gave, in the program's own words, on the next. These come after the lines of a set-up that failed, which `bring_why` takes up into the view as the first of the parts after the marks.
+        for (agents, why) in self.cannot_run() {
+            let slug = probe::slug(agents[0].title(), String::new);
+            parts.push(
+                named(
+                    div()
+                        .flex_none()
+                        .pt(px(8.0))
+                        .flex()
+                        .flex_col()
+                        .text_size(px(12.5))
+                        .line_height(px(18.0))
+                        .text_color(theme.danger)
+                        .child(no_widow(&plan::cannot_run_what(&agents)))
+                        .child(no_widow(&crate::thread_states::capitalised(&why))),
+                    move || format!("welcome-cannot-run-{slug}"),
+                )
+                .into_any_element(),
+            );
+        }
         if let Some(problem) = self.trouble.clone() {
             parts.push(
                 div().flex_none().pt(px(8.0)).text_size(px(12.5)).text_color(theme.danger).child(SharedString::from(problem)).into_any_element(),
@@ -1024,13 +1109,11 @@ impl Render for WelcomeView {
             let looking = div().flex().items_center().gap(px(controls::SM)).child(self.ring("welcome-looking")).child(tr!(LOOKING));
             Some(self.line(looking).text_color(theme.text_dim).into_any_element())
         } else if readiness.none_found() {
-            Some(self.line(no_widow(&plan::none_found_line())).into_any_element())
+            Some(self.line(self.sentence(&plan::none_found_marked(), 13.5, cx)).into_any_element())
         } else if readiness.serves() {
             Some(self.switch_row(window, cx))
-        } else if let Some(agents) = readiness.sign_in_only() {
-            Some(self.line(no_widow(&plan::sign_in_line_of(agents))).into_any_element())
         } else {
-            readiness.broken_only().map(|agents| self.line(no_widow(&plan::broken_line_of(agents))).into_any_element())
+            readiness.sign_in_only().map(|agents| self.line(self.sentence(&plan::sign_in_marked_of(agents), 13.5, cx)).into_any_element())
         };
         // The room after the last thing of the screen is the settle's while it has something, the body's otherwise (and the page of folders' own). What stands in it is the line that names the dots
         // and, under it, the switch or the one line that says where to go next: both stay where they are while the body scrolls.
