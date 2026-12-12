@@ -176,6 +176,8 @@ const JUDGED: &[(&str, usize)] = &[
     ("grok_title", 31),
     ("grok_tools", 13),
     ("hermes_attachments", 93),
+    // Mended to the new fact: a trace was added, the three days that a Hermes Agent turn failed on (17 lines, `hermes_failed_turns.jsonl`).
+    ("hermes_failed_turns", 17),
     ("hermes_helper", 271),
     ("hermes_loop", 75),
     ("hermes_question", 356),

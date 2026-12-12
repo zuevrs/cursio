@@ -44,6 +44,7 @@ pub(super) const CELLS: &[Cell] = &[
     Cell { vendor: VendorId::Dsh, trace: "dsh/dsh_first" },
     Cell { vendor: VendorId::Pi, trace: "pi/pi_first" },
     Cell { vendor: VendorId::Grok, trace: "grok/grok_loop_fire" },
+    Cell { vendor: VendorId::Hermes, trace: "hermes/hermes_failed_turns" },
 ];
 
 /// The cells whose recording was made with Cursio's tool server given to the agent (`mcpServers` of its `session/new` names `cursio`): the replay opens the Thread's door for them as the window does, so that what the Thread
