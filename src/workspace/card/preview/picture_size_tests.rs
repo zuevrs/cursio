@@ -1,7 +1,8 @@
 //! The size that a picture says under it (`picture_size_by`) is asked of the disk on a thread of its own: a click on a picture in a folder that does not answer holds no window.
 
 use super::picture_size_by;
-use crate::stuck_disk::{hold_out, place_of, until_back};
+use crate::stuck_disk::place_of;
+use crate::testkit::stuck_disk::{hold_out, until_back};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

@@ -2,7 +2,8 @@
 //! folder on a mount that does not answer holds none of them.
 
 use super::in_repository_by;
-use crate::stuck_disk::{hold_out, place_of, until_back};
+use crate::stuck_disk::place_of;
+use crate::testkit::stuck_disk::{hold_out, until_back};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

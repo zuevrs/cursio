@@ -1,7 +1,8 @@
 //! How the login item is asked of the system when the system is slow to say (`status_by`): the window that asks waits a moment, keeps what it had, and asks again at its next look.
 
 use super::{LoginItemStatus, status_by};
-use crate::stuck_disk::{hold_out, place_of, until_back};
+use crate::stuck_disk::place_of;
+use crate::testkit::stuck_disk::{hold_out, until_back};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

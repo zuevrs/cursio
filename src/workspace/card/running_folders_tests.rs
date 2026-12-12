@@ -2,7 +2,8 @@
 //! own folder alone, and the others are not kept waiting.
 
 use super::running_group::folders_by;
-use crate::stuck_disk::{hold_out, place_of, until_back};
+use crate::stuck_disk::place_of;
+use crate::testkit::stuck_disk::{hold_out, until_back};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

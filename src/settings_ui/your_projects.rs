@@ -194,7 +194,8 @@ pub(super) fn branch_of(root: &std::path::Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stuck_disk::{hold_out, place_of, until_back};
+    use crate::stuck_disk::place_of;
+    use crate::testkit::stuck_disk::{hold_out, until_back};
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};

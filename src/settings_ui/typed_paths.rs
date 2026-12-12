@@ -18,7 +18,8 @@ pub(super) fn file_is_there(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stuck_disk::{hold_out, place_of, until_back};
+    use crate::stuck_disk::place_of;
+    use crate::testkit::stuck_disk::{hold_out, until_back};
 
     #[test]
     fn a_path_that_answers_is_what_it_says() {

@@ -1,7 +1,8 @@
 //! The listening to the folder of a project (`listen_to_by`) is begun on a thread of the disk's own, so the frame that asks for it does not wait for a folder on a mount that does not answer.
 
 use super::listen_to_by;
-use crate::stuck_disk::{hold_out, place_of, until_back};
+use crate::stuck_disk::place_of;
+use crate::testkit::stuck_disk::{hold_out, until_back};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

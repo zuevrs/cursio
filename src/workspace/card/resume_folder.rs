@@ -58,12 +58,12 @@ mod tests {
     #[test]
     fn a_folder_that_does_not_answer_holds_no_click_and_is_not_taken_for_gone() {
         let dir = crate::testkit::scratch::fresh("resume-folder-stuck");
-        let release = stuck_disk::hold_out(&dir);
+        let release = crate::testkit::stuck_disk::hold_out(&dir);
         let began = Instant::now();
         assert_eq!(standing_of(&dir), Folder::NotAnswering, "the question that stands out for the folder is not asked a second time, and nothing waits for it");
         assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_millis(500)), "the click did not wait for the disk");
         release.send(()).unwrap();
-        stuck_disk::until_back(&dir);
+        crate::testkit::stuck_disk::until_back(&dir);
         assert_eq!(standing_of(&dir), Folder::There, "the folder is asked again once it has come back");
         let _ = std::fs::remove_dir_all(&dir);
     }
