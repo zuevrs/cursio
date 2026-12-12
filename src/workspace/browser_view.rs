@@ -3976,7 +3976,7 @@ mod tests {
                     );
                     assert!(ws.browser_shown(), "the Browser must stay shown");
                     let said = ws.browser.said.as_ref().map(|(s, _)| s.as_str()).unwrap_or("");
-                    assert_eq!(said, "No agent open \u{2014} copied to clipboard (paste with \u{2318}V)");
+                    assert_eq!(said, "No agent open: copied to clipboard (paste with \u{2318}V)");
                 });
             })
             .expect("window open");

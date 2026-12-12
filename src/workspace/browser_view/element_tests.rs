@@ -187,7 +187,7 @@ fn with_no_agent_open_the_element_is_on_the_clipboard_and_the_foot_says_where(cx
         ws
     });
     deliver(cx, handle, &view, element(None));
-    cx.update(|cx| assert_eq!(foot(view.read(cx)).as_deref(), Some("No agent open \u{2014} copied to clipboard (paste with \u{2318}V)")));
+    cx.update(|cx| assert_eq!(foot(view.read(cx)).as_deref(), Some("No agent open: copied to clipboard (paste with \u{2318}V)")));
     assert_eq!(on_clipboard(cx).as_deref(), Some(WORDS));
 }
 

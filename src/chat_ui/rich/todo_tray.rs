@@ -404,11 +404,12 @@ mod tests {
         let (title, count) = head_words(&list(5, 2));
         assert_eq!((title.as_str(), count.as_deref()), ("task 2", Some("2/5")), "the count is what is done, as the Thread's own card says it: the task at work is not counted");
         let all = vec![phase("", vec![todo("a", TodoStatus::Completed), todo("b", TodoStatus::Abandoned)])];
-        assert_eq!(head_words(&all), (tr_f!("{} of {} To-dos Completed", 2, 2), None));
+        // Mended to the new words of the head: `2 of 2 to-dos completed` and `2 to-dos`, as a count (one to-do is `1 to-do`).
+        assert_eq!(head_words(&all), (tr_n!(2usize, "{done} of {n} to-do completed", "{done} of {n} to-dos completed", done = 2), None));
         let some_waiting = vec![phase("", vec![todo("a", TodoStatus::Completed), todo("b", TodoStatus::Pending)])];
-        assert_eq!(head_words(&some_waiting), (tr_f!("{} of {} To-dos Completed", 1, 2), None), "nothing in progress: the head says how far it has come");
+        assert_eq!(head_words(&some_waiting), (tr_n!(2usize, "{done} of {n} to-do completed", "{done} of {n} to-dos completed", done = 1), None), "nothing in progress: the head says how far it has come");
         let none_begun = vec![phase("", vec![todo("a", TodoStatus::Pending), todo("b", TodoStatus::Pending)])];
-        assert_eq!(head_words(&none_begun), (tr_f!("{} To-dos", 2), None));
+        assert_eq!(head_words(&none_begun), (tr_n!(2usize, "{n} to-do", "{n} to-dos"), None));
         // The last task at work: all but it are done, and the count says so.
         let last = vec![phase("", vec![todo("a", TodoStatus::Completed), todo("b", TodoStatus::Completed), todo("c", TodoStatus::InProgress)])];
         assert_eq!(head_words(&last).1.as_deref(), Some("2/3"));

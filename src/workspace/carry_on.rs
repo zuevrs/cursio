@@ -1706,11 +1706,9 @@ mod tests {
             // Leaf 2 (was 12): GuessOnly (`omp` without session id) -> plain shell with quiet selectable line.
             let t2 = ws.panes[&leaves[2]].terminal.read(cx);
             assert_eq!(t2.initial_command(), None);
-            assert!(
-                t2.screen_text().contains("omp was running here before the restart (no session ID was reported)"),
-                "screen text: {}",
-                t2.screen_text()
-            );
+            // The note says what happened and the one thing to do, and its cause on a line of its own (mended to the new words of `guess_only_note`).
+            assert!(t2.screen_text().contains("omp was running here before the restart."), "screen text: {}", t2.screen_text());
+            assert!(t2.screen_text().contains("No session ID was reported."), "screen text: {}", t2.screen_text());
 
             // Leaf 3 (was 13): plain shell -> untouched shell.
             let t3 = ws.panes[&leaves[3]].terminal.read(cx);

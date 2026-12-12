@@ -424,7 +424,7 @@ mod tests {
             ("budget", letters("Budget used"), 0, 0, words(&["Add $5"])),
             ("compact", letters("Compact this Thread?"), 0, 0, words(&["Not now", "Compact now"])),
             ("lost", letters("Question gone, answer kept"), 0, 0, words(&["Dismiss", "Restore answer"])),
-            ("notice", letters("Branch changed"), 0, letters("main -> other-work"), words(&["Checkout main"])),
+            ("notice", letters("Branch changed"), 0, letters("main -> other-work"), words(&["Check out main"])),
             ("asking", letters("3 changed files in the way"), 0, 0, words(&["Stash", "Commit", "Discard", "Cancel"])),
             ("cache", letters("Cache expired, about 42k tokens to re-read"), 0, 0, Vec::new()),
         ]

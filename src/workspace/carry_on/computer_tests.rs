@@ -309,7 +309,9 @@ fn a_session_that_is_gone_is_told_by_the_agents_refusal_in_the_pane_it_was_start
     assert_eq!(cx.update(|cx| terminal.read(cx).resumed_from().map(str::to_string)), Some("sess-gone-1".to_string()), "the pane knows the session that it was started to go back to");
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.command_over(Some(1), cx)));
     let screen = screens(cx, &ws).remove(0);
-    assert!(screen.contains("could not resume session sess-gone-1 (the session is gone)"), "the pane says that the session is gone, as a restart of this Mac says it: {screen:?}");
+    // The note says what happened and the one thing to do, and which session is gone on a line of its own (mended to the new words of `session_gone_note`).
+    assert!(screen.contains("could not resume that session."), "the pane says that the session cannot be resumed, as a restart of this Mac says it: {screen:?}");
+    assert!(screen.contains("The session sess-gone-1 is gone."), "the pane says which session is gone: {screen:?}");
 }
 
 #[gpui_kit::test]
