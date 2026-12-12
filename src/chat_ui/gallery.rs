@@ -15,7 +15,7 @@ use super::*;
 use gpui_kit::{ImageSource, ObjectFit, ScrollStrategy, StyledImage as _, UniformListScrollHandle, img, uniform_list};
 use std::cell::Cell;
 use std::rc::Rc;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// The most pictures that the gallery lists: the newest of a Thread that holds more.
 pub(crate) const MOST: usize = 200;
@@ -272,7 +272,7 @@ fn tile(picture: &ThreadPicture, at: usize, lit: bool, theme: Theme, this: &Enti
         .gap(px(design::XS))
         .shaped(Form::Tile)
         .cursor_pointer()
-        .eased_hover_tone(&theme, Tone::Floating)
+        .lit_shaped(&theme, Lit::Card)
         .when(lit, |tile| tile.selected_tone(&theme, Tone::Floating))
         .on_click(move |_: &ClickEvent, _, cx| {
             this.update(cx, |this, cx| {

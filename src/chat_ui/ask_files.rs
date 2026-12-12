@@ -9,7 +9,7 @@
 
 use super::*;
 use crate::answer_files::{self, Offer};
-use crate::design::{Form, Shaped};
+use crate::design::Lit;
 
 /// What the window keeps of the files of the card that asks.
 #[derive(Default)]
@@ -150,9 +150,8 @@ impl ChatView {
                 .flex()
                 .items_center()
                 .gap(px(S1))
-                .shaped(Form::Chip)
                 .cursor_pointer()
-                .eased_hover_tone(&theme, Tone::Sunken)
+                .lit(&theme, Lit::Chip)
                 .tooltip(widgets::tip(tr!("Attach files"), Some(tr!("A picture or a file goes to the agent with your answer")), None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     // The button is in the row for words, and a press that is the button's is not the row's.

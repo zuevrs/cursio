@@ -5,7 +5,7 @@
 //! sends nothing: it tells the shell what was asked as a `QuickEvent`, and the shell answers with a note when something could not be sent.
 
 use crate::whole_letters::WholeLetters as _;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::probe;
 use crate::quick_entry::{self, Act, Added, Agent, Chip, Chips, Groups, Mods, Target};
 use crate::rail::{self, Key, Look};
@@ -602,7 +602,7 @@ impl QuickEntryView {
             .items_center()
             .gap(px(6.0))
             .shaped(crate::design::Form::Control)
-            .eased_hover_press_tone(&theme, Tone::Floating)
+            .lit_shaped(&theme, Lit::Row)
             .when(self.list.is_some(), |this| this.selected_tone(&theme, Tone::Floating))
             .cursor_pointer()
             .child(self.tile(target, 20.0))
@@ -709,7 +709,7 @@ impl QuickEntryView {
                 .justify_center()
                 .shaped(crate::design::Form::Round)
                 .cursor_pointer()
-                .eased_hover_tone(&theme, Tone::Floating)
+                .lit_shaped(&theme, Lit::IconButton)
                 .child(glyph(assets::CLOSE, crate::controls::ICON_SMALL, theme.text_dim))
                 .on_click(cx.listener(move |this, _, _, cx| this.remove_chip(ix, cx))),
             move || format!("quick-entry-chip-remove-{}", ix + 1),
@@ -766,7 +766,7 @@ impl QuickEntryView {
                     .shaped(crate::design::Form::Control)
                     .cursor_pointer()
                     .when(ix == lit, |this| this.selected_tone(&theme, Tone::Floating))
-                    .when(ix != lit, |this| this.eased_hover_tone(&theme, Tone::Floating))
+                    .when(ix != lit, |this| this.lit_shaped(&theme, Lit::Menu))
                     .child(self.tile(row, 24.0))
                     .child(div().flex_none().text_size(px(14.0)).text_color(theme.text).child(row.label()));
                 if let Some(place) = row.place() {

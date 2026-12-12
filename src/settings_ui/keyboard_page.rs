@@ -18,7 +18,7 @@ use crate::keymap::table::{self, Group, Row, row_of};
 use crate::keymap::taps::{self, Tap};
 use gpui_kit::Keystroke;
 use std::time::Instant;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit};
 
 /// The words that find a command on the page, besides its name.
 const KEY_WORDS: &str = "keyboard shortcut shortcuts key keys chord command bind rebind record";
@@ -466,9 +466,8 @@ impl SettingsView {
             .flex_none()
             .flex()
             .items_center()
-            .shaped(Form::Chip)
             .cursor_pointer()
-            .eased_hover_press_tone(&theme, Tone::Sunken)
+            .lit(&theme, Lit::Chip)
             .child(self.key_caps(token))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.keys_record(id, Some(at), window, cx)));
         named(chip, move || format!("key-chord-{id}-{at}")).into_any_element()

@@ -9,7 +9,7 @@
 use super::ask_card::{self, Act, Look, On, Spec};
 use super::rich::TOOL_LINE;
 use super::*;
-use crate::design::{self, Tone};
+use crate::design::{self, Lit, Tone};
 use gpui_kit::component::text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast};
 use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img};
 use std::cell::Cell;
@@ -195,7 +195,7 @@ fn tile(id: u64, at: usize, picture: &chat::AskPicture, height: f32, theme: Them
         .when(viewable(picture).is_some(), |this| {
             let (on_menu, failed) = (on.clone(), failed.clone());
             this.cursor_pointer()
-                .eased_hover_press_tone(&theme, Tone::Sunken)
+                .lit_shaped(&theme, Lit::Row)
                 .tooltip(widgets::tip(tr!("Open the picture"), None, None, theme))
                 .on_click(move |_: &ClickEvent, window, cx| on(Act::OpenPicture(at), window, cx))
                 // The menu of the picture opens where the right button is let go (`picture_menu`), but not for a picture that was not drawn.

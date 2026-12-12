@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::vendors::{VendorId, rules_file::RulesFile};
+use crate::design::Lit;
 
 /// The message that a press sends. It asks for the file by name and says what is in it, and it leaves the choice of what to read to the agent: in a folder with almost nothing in it
 /// the agent has little to go on, so the message says to keep the file short and ask.
@@ -61,7 +62,7 @@ impl ChatView {
                 .text_size(px(THREAD_META))
                 .text_color(theme.text)
                 .cursor_pointer()
-                .eased_hover_press_tone(&theme, Tone::Floating)
+                .lit_shaped(&theme, Lit::Menu)
                 .tooltip(widgets::tip_with(
                     create.clone(),
                     tr_f!("Sends {agent} one message that asks for it \u{b7} you can stop it like any message", agent = who),

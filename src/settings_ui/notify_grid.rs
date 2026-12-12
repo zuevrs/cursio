@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::config::grid::{STATES, State, WAYS, Way};
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// What the grid is called, over it, and in a search.
 pub(super) const GRID_TITLE: &str = tr_const!("Events");
@@ -293,7 +293,7 @@ impl SettingsView {
                         div().flex_none().size(px(controls::ICON_SMALL)).flex().items_center().justify_center().child(glyph(assets::CHECK, controls::ICON, theme.on_fill)),
                     )
                 })
-                .when(!on, |place| place.bg(quiet).eased_hover_press_tone(&theme, Tone::Floating));
+                .when(!on, |place| place.bg(quiet).lit_shaped(&theme, Lit::Chip));
             let place = div()
                 .id(("notice-place", at))
                 .absolute()

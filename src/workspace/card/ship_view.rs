@@ -14,7 +14,7 @@ use crate::whole_letters::WholeLetters as _;
 use crate::workspace::ship_text::{Aim, Offer};
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
 use gpui_kit::component::switch::Switch;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// A tooltip that is made when it is shown. A button has one of several, so it is held as a box.
 type TipOf = Box<dyn Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView>;
@@ -670,7 +670,7 @@ impl Workspace {
             .gap(px(design::XS))
             .shaped(Form::of_height(GROUP_HEAD))
             .cursor_pointer()
-            .eased_hover_press_tone(&theme, Tone::Panel)
+            .lit_shaped(&theme, Lit::Row)
             .text_size(px(11.0))
             .font_weight(gpui_kit::FontWeight::MEDIUM)
             .text_color(if conflicts { theme.danger } else { theme.text_faint })
@@ -1594,10 +1594,9 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(design::XS))
-                .shaped(Form::Chip)
                 .cursor_pointer()
                 .bg(design::hover(&theme, Tone::Raised))
-                .eased_hover_press_tone(&theme, Tone::Raised)
+                .lit(&theme, Lit::Chip)
                 .text_size(px(11.0))
                 .font_weight(gpui_kit::FontWeight::MEDIUM)
                 .text_color(theme.text_dim)
@@ -1649,7 +1648,7 @@ impl Workspace {
                     .items_center()
                     .gap(px(design::SM))
                     .shaped(Form::Chip)
-                    .when(linked, |line| line.cursor_pointer().eased_hover_tone(&theme, Tone::Floating))
+                    .when(linked, |line| line.cursor_pointer().lit_shaped(&theme, Lit::Menu))
                     .child(widgets::dot(check_colour(check.state, theme), 7.0))
                     .child(div().flex_1().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text).child(SharedString::from(ship::check_name(check))))
                     .child(if check.state == CheckState::Failed {

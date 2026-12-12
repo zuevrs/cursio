@@ -1,6 +1,6 @@
 use super::*;
 use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::keymap::live::tip_keys;
 use crate::design::{Form, Shaped};
 
@@ -237,7 +237,7 @@ impl Workspace {
             .shaped(Form::of_height(files_list::row_height()))
             .cursor_pointer()
             .group("files-root-row")
-            .eased_hover_press_tone(&theme, Tone::Panel)
+            .lit_shaped(&theme, Lit::Row)
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.fold_tree(cx)))
             // Its picture is a folder's in the tree: the arrow takes its place while the pointer is on the row, turned down while the tree is open.
             .child(files_list::folder_slot(
@@ -926,9 +926,8 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::SM))
-            .shaped(Form::Control)
             .cursor_pointer()
-            .eased_hover_press_tone(&theme, Tone::Raised)
+            .lit(&theme, Lit::Row)
             .when(index == self.files.pick || chosen, |this| this.selected_tone(&theme, Tone::Raised))
             .child(if chosen {
                 glyph(assets::CHECK, controls::ICON, theme.text)

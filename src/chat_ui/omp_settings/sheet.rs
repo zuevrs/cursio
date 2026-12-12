@@ -12,7 +12,7 @@ use crate::agents::Form;
 use crate::assets;
 use crate::chat_ui::{ChatEvent, ChatView};
 use crate::controls::{self, FieldState};
-use crate::design::{Surface as _, Tone};
+use crate::design::{Lit, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::omp_config::{self, Error, Kind, Out, Runner, Saved, Setting};
 use crate::probe::{forget_named, named, slug};
@@ -914,7 +914,7 @@ impl Sheet {
                             theme.text_dim
                         })
                         .when(active, |tab| tab.selected_tone(&theme, Tone::Floating))
-                        .when(!active, |tab| tab.eased_hover_press_tone(&theme, Tone::Floating))
+                        .when(!active, |tab| tab.lit_shaped(&theme, Lit::Tab))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pick_tab(&id, window, cx)))
                         .child(div().min_w_0().truncate().child(SharedString::from(name)))
                         .children(count.map(|count| {
@@ -1158,7 +1158,7 @@ impl Sheet {
                 .when(stack, |line| line.flex_col().gap(px(controls::XS)))
                 .when(!stack, |line| line.items_start().gap(px(controls::XL)))
                 .when(on_cursor, |line| line.selected_tone(&theme, Tone::Floating))
-                .when(!on_cursor, |line| line.eased_hover_tone(&theme, Tone::Floating))
+                .when(!on_cursor, |line| line.lit_shaped(&theme, Lit::Row))
                 .when(on_cursor && keyboard, |line| line.shadow(controls::focus_ring(&theme)))
                 // A press on a row puts the arrow keys on it; the keyboard stays in the field that is being edited.
                 .on_mouse_down(

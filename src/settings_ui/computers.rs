@@ -10,7 +10,7 @@ use futures::StreamExt as _;
 use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// Key in `meters` for this computer's own readings.
 pub(super) const THIS_MAC_KEY: &str = "__this_mac__";
@@ -1319,12 +1319,11 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .shaped(Form::Chip)
                     .text_size(px(12.5))
                     .text_color(if disabled { theme.text_faint } else { theme.text })
                     .when(!disabled, |row| {
                         row.cursor_pointer()
-                            .eased_hover_press_tone(&theme, Tone::Floating)
+                            .lit(&theme, Lit::Menu)
                             .when(active, |row| row.selected_tone(&theme, Tone::Floating))
                     })
                     .child(label),

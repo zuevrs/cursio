@@ -11,7 +11,7 @@ use crate::browser::{self, Cmd};
 use crate::chat_ui::{ElementShot, PickedElement};
 use crate::config::BrowserPanel;
 use crate::controls::{FieldState, Phase, Room, StateBlock, Way, Why, state_block};
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use futures::StreamExt as _;
 use super::menus::{LineDo, MenuLine};
 use gpui_kit::{ImageSource, MouseUpEvent, ObjectFit, RenderImage, ScrollDelta, ScrollEvent, StyledImage as _, img};
@@ -2709,9 +2709,8 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .shaped(Form::Chip)
                     .cursor_pointer()
-                    .eased_hover_press_tone(&theme, Tone::Raised)
+                    .lit(&theme, Lit::IconButton)
                     .on_click(on_click);
                 anchor.hang(el.interactivity(), tip);
                 probe::named(
@@ -3050,11 +3049,10 @@ impl Workspace {
                     .id("browser-take-over")
                     .flex_none()
                     .px(px(6.0))
-                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(11.0))
                     .text_color(theme.text_dim)
-                    .eased_hover_tone(&theme, Tone::Raised)
+                    .lit(&theme, Lit::Chip)
                     .tooltip(widgets::tip(
                         tr!("Take over browser control"),
                         Some(tr!("Pauses the agent's browser actions while you use the page")),
@@ -3076,13 +3074,12 @@ impl Workspace {
                     .id("browser-hand-back")
                     .flex_none()
                     .px(px(6.0))
-                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text)
                     .selected_tone(&theme, Tone::Raised)
-                    .eased_hover_tone(&theme, Tone::Raised)
+                    .lit(&theme, Lit::Chip)
                     .tooltip(widgets::tip(
                         tr!("Hand control back to the agent"),
                         Some(tr!("Lets the agent drive the browser again")),
@@ -3243,7 +3240,7 @@ impl Workspace {
                         .cursor_pointer()
                         // The red is in the words and the dot, not in a tile behind them.
                         .text_color(theme.danger)
-                        .eased_hover_tone(&theme, Tone::Raised)
+                        .lit_shaped(&theme, Lit::Row)
                         .tooltip(widgets::tip(
                             tr!("Add console errors to the prompt"),
                             None,

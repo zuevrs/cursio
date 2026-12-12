@@ -9,7 +9,7 @@
 //! the pane are what they always were), and a click here is turned into what the protocol says (a `pointer` event, when the
 //! program asked for those) or else into the keys that do the same in the program's own screen.
 
-use crate::design::{self, LG, MD, SM, Surface as _, Tone, XL, XS};
+use crate::design::{self, LG, Lit, MD, SM, Surface as _, Tone, XL, XS};
 use crate::keymap::chord::Mods;
 use crate::menu::Press;
 use crate::probe;
@@ -1256,8 +1256,7 @@ impl Ctx<'_> {
             .shaped(Form::Control)
             .cursor_pointer()
             .when(picked, |row| row.selected_tone(&theme, on))
-            .when(!picked, |row| row.eased_hover_tone(&theme, on))
-            .pressed_tone(&theme, on)
+            .when(!picked, |row| row.lit_shaped(&theme, Lit::Row))
             .on_click(move |event: &ClickEvent, _window, cx| {
                 let (view, list, item) = (view.clone(), list.clone(), item.clone());
                 let at = event.position();
@@ -1473,7 +1472,7 @@ impl Ctx<'_> {
             crate::controls::fade_fill_with_press(look.bg(fills.fill).text_color(fills.ink), fills.hover).active(move |style| style.bg(fills.pressed))
         } else {
             let ink = button.tone.as_deref().and_then(|word| tone_colour(word, &theme)).unwrap_or(theme.text_dim);
-            look.text_color(ink).eased_hover_press_tone(&theme, Tone::Raised)
+            look.text_color(ink).lit_shaped(&theme, Lit::Row)
         };
         let look = if button.disabled {
             look.opacity(controls::DISABLED)
@@ -2278,8 +2277,7 @@ impl TspView {
                 .shaped(Form::Control)
                 .cursor_pointer()
                 .when(here, |row| row.selected_tone(&theme, Tone::Floating))
-                .when(!here, |row| row.eased_hover_tone(&theme, Tone::Floating))
-                .pressed_tone(&theme, Tone::Floating)
+                .when(!here, |row| row.lit_shaped(&theme, Lit::Menu))
                 .on_mouse_down(MouseButton::Left, click(ask.pick(at)))
                 .child(div().flex_none().w(px(16.0)).text_color(if here { theme.text } else { theme.text_faint }).child(marker))
                 .child(

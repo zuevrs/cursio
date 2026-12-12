@@ -10,7 +10,7 @@
 use super::peek::{Peek, Review};
 use super::*;
 use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block, waiting_block};
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::{asked, diff, family, gitops, limits, sessions};
 use std::collections::BTreeMap;
 use std::time::SystemTime;
@@ -1026,7 +1026,7 @@ pub(super) fn head_word(id: impl Into<gpui_kit::ElementId>, label: impl Into<Sha
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .when(open, |word| word.text_color(controls::ink(controls::State::Active, &theme)).selected_tone(&theme, Tone::Panel))
         .when(!open, |word| {
-            word.text_color(controls::ink(controls::State::Rest, &theme)).eased_hover_press_tone(&theme, Tone::Panel)
+            word.text_color(controls::ink(controls::State::Rest, &theme)).lit_shaped(&theme, Lit::Chip)
         })
         .child(label.into())
 }
@@ -1345,7 +1345,7 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
         let primary = design::primary(&theme);
         crate::controls::fade_fill_with_press(button.bg(primary.fill).text_color(primary.ink), primary.hover).active(move |style| style.bg(primary.pressed)).child(label.into())
     } else {
-        button.text_color(theme.text_dim).eased_hover_press_tone(&theme, Tone::Raised).child(label.into())
+        button.text_color(theme.text_dim).lit_shaped(&theme, Lit::Chip).child(label.into())
     }
 }
 
@@ -2454,7 +2454,7 @@ impl Workspace {
             .when(focused, |line| session_rows::ringed_stop(line, theme))
             .when(!asking, |line| {
                 line.cursor_pointer()
-                    .eased_hover_press_tone(&theme, Tone::Raised)
+                    .lit_shaped(&theme, Lit::Row)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_by_click(&asked_name, cx)))
             });
         probe::named(probe::named(line, move || format!("session-ask-{ix}")), move || format!("sessions-ask-again-{slug}")).into_any_element()

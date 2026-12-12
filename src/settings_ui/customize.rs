@@ -36,7 +36,7 @@ mod reader_tests;
 mod read_tests;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use tests::Stand;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// What the page says of itself, at its head.
 const LEAD: &str = tr_const!("What your agents can use, in one place.");
@@ -681,9 +681,8 @@ impl SettingsView {
                 .flex()
                 .items_center()
                 .gap(px(controls::SM))
-                .shaped(Form::Chip)
                 .cursor_pointer()
-                .eased_hover_tone(&theme, Tone::Well)
+                .lit(&theme, Lit::Menu)
                 .child(div().w(px(16.0)).flex_none().children(on.then(|| glyph(assets::CHECK, controls::ICON_SMALL, theme.text))))
                 .child(div().flex_1().min_w_0().truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(label)))
                 .child(div().flex_none().text_size(px(12.0)).text_color(theme.text_faint).child(note))

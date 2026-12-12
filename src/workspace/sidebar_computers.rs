@@ -20,7 +20,7 @@
 use super::*;
 use crate::machines::Status;
 use std::sync::Arc;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// How tall the one quiet line of a computer with nothing to list is, and the one under the last computer that says how many were left out.
 pub(super) const QUIET: f32 = 28.0;
@@ -534,9 +534,8 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(9.0))
-                .shaped(Form::Control)
                 .cursor_pointer()
-                .eased_hover_press_tone(&theme, Tone::Ground)
+                .lit(&theme, Lit::Row)
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.sidebar.disconnected_open = !this.sidebar.disconnected_open;
                     cx.notify();

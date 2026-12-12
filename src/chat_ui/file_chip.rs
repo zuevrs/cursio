@@ -10,7 +10,7 @@
 use super::*;
 use super::small_menu::Line;
 use gpui_kit::component::text::{MarkdownExtensions, MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast};
-use crate::design::{Form, Shaped};
+use crate::design::Lit;
 
 /// The longest word of code that is read as a file: a path of a real project is far under it.
 const MOST_WORD: usize = 300;
@@ -283,9 +283,8 @@ fn drawn(chip: &Chip, theme: Theme, root: &Path, door: &WeakEntity<ChatView>) ->
             .flex()
             .items_center()
             .gap(px(S1))
-            .shaped(Form::Chip)
             .bg(design::hover(&theme, Tone::Raised))
-            .eased_hover_press_tone(&theme, Tone::Raised)
+            .lit(&theme, Lit::Chip)
             .cursor_pointer()
             .text_size(px(META + 1.0))
             .text_color(theme.text)

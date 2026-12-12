@@ -4,7 +4,7 @@
 //! least room a control keeps. Nothing is drawn round it and the strip has no line of its own.
 
 use super::*;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// How tall a chip is, and the strip it stands in: the chip with `XS` above and below it.
 pub(super) const TAB_CHIP: f32 = 24.0;
@@ -60,7 +60,7 @@ pub(super) fn tab_chip(
         .cursor_pointer()
         .text_color(if front { theme.text } else { theme.text_dim })
         .when(front, |chip| chip.picked_pill(&theme))
-        .when(!front, |chip| chip.eased_hover_tone(&theme, Tone::Raised))
+        .when(!front, |chip| chip.lit_shaped(&theme, Lit::Tab))
         .on_click(on_select)
         .child(probe::named(div().flex_1().min_w_0().truncate().child(SharedString::from(title_of(label).to_string())), move || format!("{}-name-{n}", names.chip)))
         .child(probe::named(close.on_click(on_close), move || format!("{}-{n}", names.close)));

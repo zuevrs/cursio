@@ -3,7 +3,7 @@ use super::*;
 use crate::chrome_buttons::{self, Hidden, Slot};
 use crate::keymap::live::tip_keys;
 use crate::widgets::TipBeside as _;
-use crate::design::{self, Surface, Tone};
+use crate::design::{self, Lit, Surface, Tone};
 use crate::design::Form;
 
 /// A name for each tab of the strip, and what follows it when something does (the folder of the tab, or where it is).
@@ -410,9 +410,8 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .shaped(Form::Press)
             .cursor_pointer()
-            .eased_hover_press_tone(&theme, Tone::Ground)
+            .lit(&theme, Lit::Tab)
             .when_some(cell, |this, cell| this.w(px(cell)).min_w(px(cell)).max_w(px(cell)))
             .flex_none()
             .tooltip(widgets::tip_with(tr_f!("Unfold {named}", named = named), tip, theme))

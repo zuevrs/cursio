@@ -10,7 +10,7 @@ use super::session_groups::{self, Entry, GroupBy, Input, Kind, Layout, Mine, Pha
 use super::session_marks::{Edit, GroupEdit, Standing};
 use super::session_rows::{SessionDo, SessionMenu, SessionsCache, filter_line, funnel_caption, list_rest_shown, rest_shown};
 use super::*;
-use crate::design::{Form, Shaped};
+use crate::design::Lit;
 
 /// The word that the harness puts before the name of the group a session is in, in the line it says of the session: a word for the scripts, not one of the window.
 pub(super) const DUMP_GROUP: &str = "group";
@@ -180,8 +180,7 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(design::XS))
-            .shaped(Form::Control)
-            .eased_hover_tone(&theme, Tone::Raised)
+            .lit(&theme, Lit::Row)
             .text_size(px(12.0))
             .line_height(px(16.0))
             .font_weight(gpui_kit::FontWeight::MEDIUM)

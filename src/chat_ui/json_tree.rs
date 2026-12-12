@@ -5,7 +5,7 @@
 use super::*;
 use crate::json_fold::{self, Kind, Line};
 use serde_json::Value;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// How far each level of the tree is set in from the one over it, and the room of the chevron that a line that opens has (the others keep it empty, so that the words line up).
 const INDENT: f32 = 14.0;
@@ -97,7 +97,7 @@ fn row(line: &Line, (ix, root): (usize, usize), theme: Theme, view: &WeakEntity<
     let opens = line.opens;
     let row = base
         .when(opens, |this| {
-            this.cursor_pointer().eased_hover_tone(&theme, Tone::Raised).on_click(move |_: &ClickEvent, _, cx| {
+            this.cursor_pointer().lit_shaped(&theme, Lit::Row).on_click(move |_: &ClickEvent, _, cx| {
                 let key = key.clone();
                 toggle.update(cx, |this, cx| this.toggle(&key, root, cx)).ok();
             })

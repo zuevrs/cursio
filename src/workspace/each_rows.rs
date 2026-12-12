@@ -15,7 +15,7 @@
 
 use super::sidebar::{SIDE, card_may_show, row_height, second_line_ink};
 use super::*;
-use crate::design::{Surface, Tone};
+use crate::design::{Lit, Surface, Tone};
 use crate::sidebar::morph::Parts;
 use crate::sidebar::{self as model, Each, Row};
 use crate::design::{Form, Shaped};
@@ -207,9 +207,8 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(controls::SM))
-            .shaped(Form::Control)
             .cursor_pointer()
-            .eased_hover_press_tone(&theme, Tone::Ground)
+            .lit(&theme, Lit::Row)
             .child(div().flex_none().size(px(MARK_BOX)).flex().items_center().justify_center().child(mark))
             .child(
                 div()

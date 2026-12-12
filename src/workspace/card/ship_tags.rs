@@ -6,7 +6,7 @@
 use super::ship_depth::{BELIEVED_HERE, BELIEVED_THERE, Line, Listed, ROW, SHOWN, quoted};
 use super::ship_view::{foot_button, notice};
 use super::*;
-use crate::design::{self, Tone};
+use crate::design::{self, Lit};
 use crate::gitops::{self, Oid, Tag};
 use crate::workspace::ship::{self, Do, ask, field};
 use serde_json::Value;
@@ -115,7 +115,7 @@ impl Workspace {
                             .gap(px(design::SM))
                             .shaped(Form::Chip)
                             .cursor_pointer()
-                            .eased_hover_tone(&theme, Tone::Raised)
+                            .lit_shaped(&theme, Lit::Row)
                             .tooltip(widgets::tip_with(tag.name.clone(), hint, theme))
                             .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text).child(SharedString::from(tag.name.clone())))
                             .children(tag.here.then(|| div().flex_none().text_size(px(10.5)).text_color(theme.text_faint).child("here")))

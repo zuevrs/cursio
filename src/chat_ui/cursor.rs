@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::chat::{Rows, RowsMark};
-use crate::design::{self, Tone};
+use crate::design::{self, Lit, Tone};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::{Pixels, Point, anchored, deferred, point};
 use crate::design::{Form, Shaped};
@@ -1034,7 +1034,7 @@ impl ChatView {
                     .text_size(px(THREAD_ROW))
                     .text_color(theme.text)
                     .cursor_pointer()
-                    .eased_hover_press_tone(&theme, Tone::Floating)
+                    .lit_shaped(&theme, Lit::Menu)
                     .on_click(move |_: &ClickEvent, window, cx| {
                         let text = text.clone();
                         view.update(cx, |this, cx| {

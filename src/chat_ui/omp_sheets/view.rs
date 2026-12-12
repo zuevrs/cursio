@@ -10,7 +10,7 @@ use crate::chat_ui::model_marks::Lead;
 use crate::assets;
 use crate::controls::{self, FieldState};
 use crate::design::card as anatomy;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::probe::{forget_named, named};
 use crate::scale::{self, px};
@@ -799,7 +799,7 @@ impl PickerSheet {
             .when(tells, |row| row.min_h(px(INFO_LINE)).py(px(controls::XS)))
             .when(!tells, |row| row.cursor_pointer())
             .when(lit && !tells, |row| row.bg(design::selected(&theme, Tone::Floating)))
-            .when(!lit && !tells, |row| row.eased_hover_tone(&theme, Tone::Floating))
+            .when(!lit && !tells, |row| row.lit_shaped(&theme, Lit::Row))
             .when(!tells, |row| {
                 row.on_mouse_down(
                     MouseButton::Left,

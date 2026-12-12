@@ -4,7 +4,7 @@
 
 use super::models::{self as words, MODELS_SHOWN};
 use super::{Spent, Subs};
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::scale::px;
 use crate::theme::Theme;
 use crate::{controls, pricing, probe, sessions, widgets};
@@ -274,11 +274,10 @@ fn more_row(name: &'static str, all: bool, more: usize, flag: fn(&mut Subs) -> &
             .h(px(ROW))
             .flex()
             .items_center()
-            .shaped(Form::Chip)
             .cursor_pointer()
             .text_size(px(11.5))
             .text_color(theme.text_faint)
-            .eased_hover_tone(&theme, ON)
+            .lit(&theme, Lit::Chip)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 let on = flag(&mut this.subs);
                 *on = !*on;

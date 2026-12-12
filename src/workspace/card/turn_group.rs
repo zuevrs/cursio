@@ -15,7 +15,7 @@ use crate::checkpoint;
 use crate::workspace::ship::{Group, Row};
 use std::cell::OnceCell;
 use std::collections::HashSet;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// A stretch of the list under one heading: a group of git, or the files that the last turn of a Thread changed, which are taken out
 /// of the groups that are not staged.
@@ -533,7 +533,7 @@ impl Workspace {
                     .gap(px(design::XS))
                     .shaped(Form::Chip)
                     .cursor_pointer()
-                    .eased_hover_press_tone(&theme, Tone::Raised)
+                    .lit_shaped(&theme, Lit::Row)
                     .text_size(px(12.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text_dim)

@@ -23,7 +23,7 @@ use crate::mark::Status;
 use crate::rail::Look;
 use crate::wire::WorkflowRun;
 use crate::workflow_run::{State as RunState, Step};
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// How tall the list is at most before it scrolls inside itself: six rows fit when one of them asks (a head over it of one line makes the
 /// bar about 270 points). Twelve panes, which were two lists of 230 and 168 points under two heads, are this one.
@@ -553,9 +553,8 @@ fn stop_all_button(confirming: bool, live: Vec<u32>, theme: Theme, view: &WeakEn
         .flex_none()
         .items_center()
         .justify_center()
-        .shaped(Form::Chip)
         .cursor_pointer()
-        .eased_hover_press_tone(&theme, design::Tone::Sunken)
+        .lit(&theme, Lit::Chip)
         .tab_stop(false)
         .my(px(-(anatomy::ROW - anatomy::HEAD_LINE) / 2.0))
         .child(

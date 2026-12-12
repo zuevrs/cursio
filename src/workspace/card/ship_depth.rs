@@ -4,7 +4,7 @@
 //! at a time. Nothing is drawn until there is something to say, so a project with no stash looks as it did.
 
 use super::*;
-use crate::design::{self, Tone};
+use crate::design::{self, Lit};
 use crate::gitops::{self, Oid, Stash};
 use crate::workspace::card::session_rows::SessionMenu;
 use gpui_kit::Focusable as _;
@@ -193,7 +193,7 @@ impl Workspace {
                 .cursor_pointer()
                 .text_size(px(11.5))
                 .text_color(theme.text_dim)
-                .eased_hover_tone(&theme, Tone::Raised)
+                .lit_shaped(&theme, Lit::Row)
                 .tooltip(widgets::tip(tr!("Changes put aside"), Some(if open { tr!("Press to put the list away") } else { tr!("Press to list them") }), None, theme))
                 .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, controls::ICON_SMALL, theme.text_faint))
                 .child(SharedString::from(stashes_words(all.len())))
@@ -220,7 +220,7 @@ impl Workspace {
                         .gap(px(design::SM))
                         .shaped(Form::Chip)
                         .cursor_pointer()
-                        .eased_hover_tone(&theme, Tone::Raised)
+                        .lit_shaped(&theme, Lit::Row)
                         .tooltip(widgets::tip_with(stash.title(), format!("{} {on}", stash.short), theme))
                         .child(div().flex_none().font_family(mono.clone()).text_size(px(10.5)).text_color(theme.text_faint).child(SharedString::from(stash.short.clone())))
                         .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(stash.title())))

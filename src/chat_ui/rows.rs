@@ -1,6 +1,6 @@
 use crate::whole_letters::WholeLetters as _;
 use super::*;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// What a tool took, as the window saw it: from when it was seen at work to when it was seen done, less the time that a person took to say yes
 /// to it. A tool that was never seen at work (a conversation that was taken up again) has none, and nothing is said of its time.
@@ -2743,7 +2743,7 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
         .text_size(px(THREAD_META))
         // accent: press — the word button that shows all the lines of a tool
         .text_color(legible(theme.accent, theme))
-        .eased_hover_tone(&theme, Tone::Raised)
+        .lit_shaped(&theme, Lit::Row)
         .child(SharedString::from(words))
         .on_click(move |_: &ClickEvent, _, cx| {
             let key = key.clone();

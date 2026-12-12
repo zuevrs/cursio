@@ -24,7 +24,7 @@ use crate::browser::native::model::Refusal;
 use crate::browser::profile;
 use crate::config::BrowserView;
 use log::warn;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 mod suggest;
 mod pick_elsewhere;
@@ -1285,7 +1285,7 @@ impl Workspace {
                 .text_size(px(12.0))
                 .cursor_pointer()
                 .text_color(theme.text_dim)
-                .eased_hover_tone(&theme, Tone::Raised)
+                .lit_shaped(&theme, Lit::Chip)
                 .tooltip(widgets::tip(tr!("The browser an agent drives"), None, None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.native_show(Source::Agent, cx)))
                 .children(at_work.then(|| probe::named(widgets::dot(theme.working(), 6.0), || "native-source-agent-dot".to_string())))
@@ -1317,11 +1317,10 @@ impl Workspace {
                         .px(px(8.0))
                         .flex()
                         .items_center()
-                        .shaped(Form::Chip)
                         .text_size(px(11.5))
                         .cursor_pointer()
                         .text_color(theme.text)
-                        .eased_hover_tone(&theme, Tone::Raised)
+                        .lit(&theme, Lit::Chip)
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.browser_hand_back(window, cx);
                             this.native_show(Source::Agent, cx);
@@ -1355,11 +1354,10 @@ impl Workspace {
                         .px(px(9.0))
                         .flex()
                         .items_center()
-                        .shaped(Form::Chip)
                         .text_size(px(11.5))
                         .cursor_pointer()
                         .text_color(theme.text_dim)
-                        .eased_hover_tone(&theme, Tone::Raised)
+                        .lit(&theme, Lit::Chip)
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                             this.native_show(Source::Person, cx);
                             let focus = this.browser.focus.clone();
@@ -1567,9 +1565,8 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.0))
-                                .shaped(Form::Control)
                                 .cursor_pointer()
-                                .eased_hover_tone(&theme, Tone::Raised)
+                                .lit(&theme, Lit::Menu)
                                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.native_navigate(go.clone(), window, cx)))
                                 .child(div().flex_none().max_w(px(280.0)).truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(label)))
                                 .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(shown_address(&url)))),

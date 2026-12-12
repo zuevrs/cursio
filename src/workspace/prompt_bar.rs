@@ -9,7 +9,7 @@
 
 use crate::whole_letters::WholeLetters as _;
 use crate::controls::{self, FieldState};
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::history;
 use crate::probe;
 use crate::scale::px;
@@ -631,12 +631,11 @@ impl Render for PromptBar {
                 .flex()
                 .items_center()
                 .justify_center()
-                .shaped(Form::Chip)
                 .cursor_pointer()
                 .text_size(px(13.0))
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(if focused { theme.text } else { theme.text_dim })
-                .eased_hover_tone(&theme, Tone::Sunken)
+                .lit(&theme, Lit::Chip)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
                     this.toggle_mode(window, cx);

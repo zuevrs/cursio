@@ -16,7 +16,7 @@ use crate::design::card as anatomy;
 use gpui_kit::component::{Disableable as _, Sizable as _, switch::Switch};
 use crate::workspace::card::branch_view::{self, Mark, Plan, Tone};
 use crate::workspace::card::commit_page;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 const HEAD: f32 = 28.0;
 const VERDICT: f32 = 24.0;
@@ -408,9 +408,8 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap(px(2.0))
-                    .shaped(Form::Chip)
                     .cursor_pointer()
-                    .eased_hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
+                    .lit(&theme, Lit::Chip)
                     .tooltip(widgets::tip(tr!("Compare with another branch"), None, None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.branch_base_pick_menu(&at, event.position(), window, cx)))
                     .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_dim).child(into_words))
@@ -461,9 +460,8 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(design::SM))
-                .shaped(Form::Chip)
                 .cursor_pointer()
-                .eased_hover_tone(&theme, if in_popover { design::Tone::Floating } else { design::Tone::Raised })
+                .lit(&theme, Lit::Chip)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.branch_commit_open(&opened_root, &opened_oid, cx)))
                 .when(clash.is_some(), |row| row.bg(clash_tint(ground, theme)))
                 .child(gutter(plan, ix, (his_lane, theme.text_faint), dot))

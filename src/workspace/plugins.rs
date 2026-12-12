@@ -10,7 +10,7 @@ use super::notice_card::{BUTTON_MOST, CROSS, Face, Handler, card, come, go, is_l
 use super::pill::AFTER_POINTER;
 use super::*;
 use crate::chat_ui::ComposerAction;
-use crate::design::{Surface as _, Tone};
+use crate::design::{Lit, Surface as _, Tone};
 use crate::plugin_proto::{PluginStatus, PluginSummary, ToastAction, Tone as PluginTone};
 use crate::settings_ui::plugins_page::PluginDo;
 use std::collections::VecDeque;
@@ -1333,7 +1333,7 @@ impl Workspace {
                 return button.into_any_element();
             }
             probe::named(
-                button.cursor_pointer().eased_hover_tone(&theme, Tone::Raised).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                button.cursor_pointer().lit_shaped(&theme, Lit::Card).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.plugin_toast_action(id, cx);
                 })),

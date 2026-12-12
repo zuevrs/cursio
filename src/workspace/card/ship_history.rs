@@ -5,7 +5,7 @@
 
 use super::ship_depth::{ROW, SHOWN};
 use super::*;
-use crate::design::{self, Tone};
+use crate::design::{self, Lit};
 use crate::gitops::{self, FileCommit};
 use crate::workspace::ship::{self, Do, ask, field};
 use serde_json::Value;
@@ -103,7 +103,7 @@ impl Workspace {
                             .gap(px(design::SM))
                             .shaped(Form::Chip)
                             .cursor_pointer()
-                            .eased_hover_tone(&theme, Tone::Raised)
+                            .lit_shaped(&theme, Lit::Row)
                             .tooltip(widgets::tip_with(commit.subject.clone(), hint, theme))
                             .child(div().flex_none().font_family(mono.clone()).text_size(px(10.5)).text_color(theme.text_faint).child(SharedString::from(commit.short.clone())))
                             .child(

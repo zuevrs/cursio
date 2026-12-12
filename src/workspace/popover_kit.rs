@@ -6,7 +6,7 @@
 //! what the tests of the popovers that hang from the bar share (`harness`).
 
 use super::*;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use gpui_kit::{AnyElement, Div};
 use crate::design::{Form, Shaped};
 
@@ -34,9 +34,8 @@ pub(in crate::workspace) use crate::widgets::menu_overlay as overlay;
 /// The same with the place of the card given as it is, at the top or rising from the foot (`MenuPlace`).
 pub(in crate::workspace) use crate::widgets::{MenuPlace, menu_overlay_at as overlay_at};
 
-/// A row of a popover that can be chosen: the pitch of a menu tall (rows of our own have no gap between them), lit when pointed at, and
-/// one step more when it is the one the keys are on. Its corner runs round in the surface's (`design::inner_radius`: the popup's 16 less the `PAD` between them is the 10 of a control, which
-/// is also what a row of this height takes by `one rounding`).
+/// A row of a popover that can be chosen: the pitch of a menu tall (rows of our own have no gap between them), lit when pointed at as every row of a menu is (`Lit::Menu`), and
+/// one step more when it is the one the keys are on. Its corner is the menu row's, which runs round in the surface's (`design::inner_radius`: the popup's 16 less the `PAD` between them is the 10 of a control).
 pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Theme) -> Stateful<Div> {
     div()
         .id(id)
@@ -47,9 +46,8 @@ pub(in crate::workspace) fn choice(id: impl Into<ElementId>, on: bool, theme: Th
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .shaped_in(Form::Control, Form::Popup.corner().points(), PAD)
         .cursor_pointer()
-        .eased_hover_press_tone(&theme, Tone::Floating)
+        .lit(&theme, Lit::Menu)
         .when(on, |row| row.selected_tone(&theme, Tone::Floating))
 }
 

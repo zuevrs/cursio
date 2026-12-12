@@ -5,7 +5,7 @@
 //! look. It is kept for the project's folder (`State::project_colours`) whether or not a tab of the project is open, as the lock is.
 
 use super::*;
-use crate::design::{Surface, Tone};
+use crate::design::{Lit, Surface};
 use crate::theme::{PROJECT_COLOURS, PROJECT_NAMES};
 use std::collections::BTreeMap;
 use crate::design::{Form, Shaped};
@@ -210,11 +210,10 @@ impl Workspace {
                     .px(px(controls::SM))
                     .flex()
                     .items_center()
-                    .shaped(Form::Chip)
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .text_color(if now.is_some() { theme.text_dim } else { theme.text_faint })
-                    .eased_hover_tone(&theme, Tone::Floating)
+                    .lit(&theme, Lit::Chip)
                     .child(tr!("No color"))
                     .on_click(move |_, window, cx| {
                         cx.stop_propagation();

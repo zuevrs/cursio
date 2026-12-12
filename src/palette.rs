@@ -4,7 +4,7 @@
 use crate::agents::{Agent, Form};
 use crate::assets;
 use crate::controls;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::probe;
 use crate::theme::{Scheme, Theme, schemes};
@@ -6565,7 +6565,7 @@ impl Render for Palette {
                             .cursor_pointer()
                             .text_size(px(11.5))
                             .text_color(theme.text_faint)
-                            .eased_hover_press_tone(&theme, Tone::Floating)
+                            .lit_shaped(&theme, Lit::Chip)
                             // The tooltip says what the chip narrows to and the keys that pick it: Control and its number.
                             .tooltip(crate::widgets::tip_for_icon(prefix_about(narrow), command_key::chip(place), theme))
                             .child(controls::key_cap(mark.to_string(), &theme))

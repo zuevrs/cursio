@@ -14,7 +14,7 @@ use super::motion::{self, Arrivals};
 use super::steps;
 use super::*;
 use crate::design::card as anatomy;
-use crate::design::{self, Tone};
+use crate::design::{self, Lit, Tone};
 use crate::manager::Count;
 use crate::theme::{contrast, luminance, over};
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -1027,10 +1027,9 @@ impl Workspace {
             .flex_col()
             .p(px(if kid { KID_PAD } else { CARD_PAD }))
             .overflow_hidden()
-            .shaped(Form::Card)
             .tone(&theme, Tone::Raised)
             .edge(&theme, Tone::Raised)
-            .eased_hover_tone(&theme, Tone::Raised)
+            .lit(&theme, Lit::Card)
             .when(keyed, |card| card.selected_tone(&theme, Tone::Raised))
             .child(title)
             .child(div().h(px(design::XS)).flex_none())

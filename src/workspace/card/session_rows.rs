@@ -18,7 +18,7 @@ use crate::session_notes::Notes;
 use super::session_tail::{only_in_archived, tail_of, Tail};
 use super::*;
 use std::collections::BTreeSet;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// How many sessions are read of a project, and of all folders (the newest ones): more than the list shows at first, so that
 /// a pin or a filter has something to work on.
@@ -1727,8 +1727,7 @@ impl Workspace {
             div()
                 .id("session-more")
                 .cursor_pointer()
-                .shaped(Form::Control)
-                .eased_hover_tone(&theme, Tone::Raised)
+                .lit(&theme, Lit::Row)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
                 .child(fold_row(words, theme)),
@@ -1744,8 +1743,7 @@ impl Workspace {
             div()
                 .id("session-fewer")
                 .cursor_pointer()
-                .shaped(Form::Control)
-                .eased_hover_tone(&theme, Tone::Raised)
+                .lit(&theme, Lit::Row)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
                 .child(fold_row(tr!("Show fewer"), theme)),
@@ -1762,8 +1760,7 @@ impl Workspace {
             div()
                 .id("session-only-archived")
                 .cursor_pointer()
-                .shaped(Form::Control)
-                .eased_hover_tone(&theme, Tone::Raised)
+                .lit(&theme, Lit::Row)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::OnlyArchived, cx)))
                 .child(fold_row(only_archived_words(count), theme)),
@@ -1780,8 +1777,7 @@ impl Workspace {
             div()
                 .id("session-untitled")
                 .cursor_pointer()
-                .shaped(Form::Control)
-                .eased_hover_tone(&theme, Tone::Raised)
+                .lit(&theme, Lit::Row)
                 .when(focused, |row| ringed_stop(row, theme))
                 .tooltip(widgets::tip(tr!("Sessions with no title"), Some(tr!(NO_TITLE_IS_NOT_LOST)), None, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::Untitled, cx)))

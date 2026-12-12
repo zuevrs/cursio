@@ -2,7 +2,7 @@
 //! wherever it is, and a card the same card.
 
 use crate::config::AgentIcons;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::vendors::MarkInk;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
@@ -668,12 +668,11 @@ pub fn menu_row(
         .flex()
         .items_center()
         .gap(px(8.0))
-        .shaped(Form::of_height(MENU_ROW))
         .cursor_pointer()
         .text_size(px(12.5))
         .text_color(if enabled { theme.text } else { theme.text_faint })
         .when(cursor, |row| row.selected_tone(&theme, Tone::Floating))
-        .eased_hover_press_tone(&theme, Tone::Floating)
+        .lit(&theme, Lit::Menu)
         .children(lead)
         .child(div().flex_1().min_w_0().truncate().child(label.into()))
         .children(hint.map(|hint| crate::controls::menu_aside(hint, &theme)))

@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::chrome_buttons;
-use crate::design::{self, Surface, Tone};
+use crate::design::{self, Lit, Surface, Tone};
 use crate::keymap::live::{keys_or, tip_keys};
 use crate::sidebar as model;
 use model::Row;
@@ -2197,9 +2197,8 @@ impl Workspace {
                 .flex()
                 .items_center()
                 .gap(px(9.0))
-                .shaped(Form::Control)
                 .cursor_pointer()
-                .eased_hover_press_tone(&theme, Tone::Ground)
+                .lit(&theme, Lit::Row)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.machine_heading_pressed(ix, cx)))
                 // A right press on the name of a computer that is not this Mac opens its menu (`computer_menu.rs`, b3339).
                 .when(chip.is_remote(), |this| {

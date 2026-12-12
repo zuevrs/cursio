@@ -20,7 +20,7 @@ use super::thread_card;
 use super::*;
 use crate::chat_tools as tools;
 use crate::design::Tone;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// The width of the room of the mark, before the title: Cursor's slot of the indicator, 20 points.
 const SLOT: f32 = 20.0;
@@ -765,7 +765,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
         .py(px(1.0))
         .shaped(Form::Chip)
         .when(has_body, |this| {
-            let line = this.cursor_pointer().eased_hover_tone(&theme, Tone::Raised).on_click(move |_: &ClickEvent, _, cx| {
+            let line = this.cursor_pointer().lit_shaped(&theme, Lit::Row).on_click(move |_: &ClickEvent, _, cx| {
                 let (key, seen) = (press_key.clone(), seen_key.clone());
                 toggle
                     .update(cx, |this, cx| {
