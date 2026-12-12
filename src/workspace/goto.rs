@@ -490,9 +490,10 @@ impl Workspace {
         if self.machine.is_some() && self.far.is_none() {
             return None;
         }
-        if self.machine.is_none() && !past.cwd.is_dir() {
-            let shown = projects::shown(&past.cwd, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
+        if self.machine.is_none()
+            && let Some(words) = super::project_follow::folder_cannot_be_gone_to(&past.cwd)
+        {
+            cx.emit(WorkspaceEvent::Tell(words));
             return None;
         }
         if beside && !self.tabs.is_empty() {

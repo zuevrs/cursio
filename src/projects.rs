@@ -124,6 +124,16 @@ pub fn same_folder(a: &Path, b: &Path) -> bool {
     }
 }
 
+/// `same_folder` for a look on the thread that draws the window or answers a key: the links of the two paths are followed on a thread of the disk's own and waited for a blink (`os_fs::asked_in_time`, asked under the
+/// folder of `a`), so a path on a mount that does not answer holds no frame and no key. Where the disk has not answered the two are the same folder only as they are spelled.
+pub fn same_folder_in_time(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    let (first, second) = (a.to_path_buf(), b.to_path_buf());
+    crate::os_fs::asked_in_time("same_folder", a, move || same_folder(&first, &second)).unwrap_or(false)
+}
+
 /// The project a folder is in, when no non-git starting folder is given (`find_in(dir, None, home)`).
 pub fn find(dir: &Path, home: Option<&Path>) -> Option<Found> {
     find_in(dir, None, home)
@@ -196,9 +206,25 @@ pub struct Known<'a> {
     real: Vec<std::cell::OnceCell<Option<PathBuf>>>,
 }
 
+/// The most real paths that are kept (`real_notes`): a list of remembered folders is a few dozen, and when the notes are full they begin again.
+const REAL_NOTED_MOST: usize = 512;
+
+/// What the disk said of the real path of each remembered folder the last time that a pass asked it (`Known::new`): kept, so that a look on the thread that draws the window (`find_among_in_time`) asks no folder
+/// again, for a remembered folder may lie on a mount that does not answer. None for a folder whose real path the disk could not say.
+fn real_notes() -> std::sync::MutexGuard<'static, HashMap<PathBuf, Option<PathBuf>>> {
+    static NOTES: std::sync::OnceLock<std::sync::Mutex<HashMap<PathBuf, Option<PathBuf>>>> = std::sync::OnceLock::new();
+    NOTES.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 impl<'a> Known<'a> {
     pub fn new(roots: &'a [PathBuf]) -> Known<'a> {
         Known { roots, real: roots.iter().map(|_| std::cell::OnceCell::new()).collect() }
+    }
+
+    /// These folders as the last pass that asked the disk left them (`real_notes`): what the disk said of a folder is not asked of it again, and a folder that no pass has said anything of is asked, as `new` does.
+    pub fn from_notes(roots: &'a [PathBuf]) -> Known<'a> {
+        let notes = real_notes();
+        Known { roots, real: roots.iter().map(|root| notes.get(root).map_or_else(std::cell::OnceCell::new, |real| std::cell::OnceCell::from(real.clone()))).collect() }
     }
 
     /// `nearest_folder` of the folders that this holds. A folder that is plainly below a remembered one (by its path) asks the disk for nothing; one that is not is compared by the real paths of both,
@@ -208,7 +234,7 @@ impl<'a> Known<'a> {
         let mut nearest: Option<(&PathBuf, usize)> = None;
         for (root, real) in self.roots.iter().zip(&self.real) {
             let within = crate::os_fs::is_within(dir, root)
-                || match (real.get_or_init(|| crate::os_fs::canonical(root).ok()), real_dir.get_or_init(|| crate::os_fs::canonical(dir).ok())) {
+                || match (real.get_or_init(|| noted_real(root)), real_dir.get_or_init(|| crate::os_fs::canonical(dir).ok())) {
                     (Some(root), Some(dir)) => crate::os_fs::is_within(dir, root),
                     _ => false,
                 };
@@ -227,6 +253,69 @@ impl<'a> Known<'a> {
     pub fn find(&self, dir: &Path, home: Option<&Path>) -> Option<Found> {
         find_in(dir, self.nearest(dir), home)
     }
+}
+
+/// The real path of a remembered folder, asked of the disk, and kept for the looks that do not ask it (`Known::from_notes`).
+fn noted_real(root: &Path) -> Option<PathBuf> {
+    let real = crate::os_fs::canonical(root).ok();
+    let mut notes = real_notes();
+    if notes.len() >= REAL_NOTED_MOST {
+        notes.clear();
+    }
+    notes.insert(root.to_path_buf(), real.clone());
+    real
+}
+
+/// The most main projects that are kept (`main_notes`): the folders that a window looks at are a few, and when the notes are full they begin again.
+const MAINS_NOTED_MOST: usize = 256;
+
+/// How long what the disk said of the main project of a folder is taken for what it is (`main_project_kept`).
+const MAIN_NOTE_LIFE: Duration = Duration::from_secs(10);
+
+type MainNotes = HashMap<(PathBuf, Option<PathBuf>), (PathBuf, Instant)>;
+
+/// What the disk said of the main project of each folder that a look asked about, and when (`main_project_kept`).
+fn main_notes() -> std::sync::MutexGuard<'static, MainNotes> {
+    static NOTES: std::sync::OnceLock<std::sync::Mutex<MainNotes>> = std::sync::OnceLock::new();
+    NOTES.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// `main_project_of` for a look that the window makes in every frame (the project whose Sessions a panel shows): what the disk said of a folder is kept for a few seconds and not asked again, and it is asked on a thread of its
+/// own and waited for a blink (`stuck_disk`, under the folder that holds `path`), so that a folder on a mount that does not answer holds no frame. The answer is kept by the thread that asks, so a disk that is slow and not
+/// stuck is asked once and the next frame has it. Where the disk has not answered the look has the last thing it said, and the folder itself where it said none.
+pub fn main_project_kept(path: &Path, home: Option<&Path>) -> PathBuf {
+    let key = (path.to_path_buf(), home.map(Path::to_path_buf));
+    let kept = main_notes().get(&key).cloned();
+    if let Some((main, at)) = &kept
+        && at.elapsed() < MAIN_NOTE_LIFE
+    {
+        return main.clone();
+    }
+    let asked = key.clone();
+    crate::stuck_disk::looked_in("main_project", path, move || {
+        let main = main_project_of(&asked.0, asked.1.as_deref());
+        let mut notes = main_notes();
+        if notes.len() >= MAINS_NOTED_MOST {
+            notes.clear();
+        }
+        notes.insert(asked, (main.clone(), Instant::now()));
+        main
+    })
+    .unwrap_or_else(|| kept.map_or_else(|| path.to_path_buf(), |(main, _)| main))
+}
+
+/// `find_among` for a look on the thread that draws the window or answers a key or a click (a new tab, the agent that a new Thread takes): asked on a thread of the disk's own and waited for a blink (`stuck_disk`, under the
+/// folder that holds `dir`), and the remembered folders are compared as the last pass that asked the disk left them (`Known::from_notes`), not asked again, for one of them may lie on a mount that does not answer. None
+/// where the disk has not answered: the folder is in no project for that look, and the window's own look at its panes finds the project when the disk answers (a pass asks every remembered folder, away from the window).
+pub fn find_among_in_time(dir: &Path, remembered: &[PathBuf], home: Option<&Path>) -> Option<Found> {
+    let (asked, known, home) = (dir.to_path_buf(), remembered.to_vec(), home.map(Path::to_path_buf));
+    crate::stuck_disk::looked_in("project_of", dir, move || Known::from_notes(&known).find(&asked, home.as_deref())).flatten()
+}
+
+/// `find_in` for the same looks, with `started` the folder where the tab or the agent began.
+pub fn find_in_time(dir: &Path, started: Option<&Path>, home: Option<&Path>) -> Option<Found> {
+    let (asked, started, home) = (dir.to_path_buf(), started.map(Path::to_path_buf), home.map(Path::to_path_buf));
+    crate::stuck_disk::looked_in("project_of", dir, move || find_in(&asked, started.as_deref(), home.as_deref())).flatten()
 }
 
 /// What a root is by what is in it: a `.git` makes it a repository, and a folder without one is a plain folder.
@@ -575,10 +664,15 @@ impl Recents {
 /// The projects the list of `⌘O` offers: the ones that were worked in lately (repositories and remembered folders, the latest
 /// first), then the repositories that were found in the folders the config names, each once. A folder that is not there any more
 /// is left out without a word: it is no error to have moved or deleted a project, and it comes back when the folder does.
+///
+/// The window asks it where it draws or answers a key (the palette, Settings, the folder pickers), so the disk is not asked on its thread: the roots are asked about together on threads of the disk's own and
+/// waited for a blink (`recent_paths::Seen`), a question for each folder that holds some of them. A root whose disk has not answered is what it was said to be the last time, and left out if it never was.
 pub fn listed(recent: &[PathBuf], scanned: &[PathBuf]) -> Vec<PathBuf> {
+    let roots: Vec<&PathBuf> = recent.iter().chain(scanned.iter().filter(|root| !recent.iter().any(|known| crate::os_fs::same_place(known, root)))).collect();
+    let seen = crate::recent_paths::seen::Seen::by_folder(roots.iter().map(|root| (*root).clone()).collect());
     let mut all: Vec<PathBuf> = Vec::new();
-    for root in recent.iter().chain(scanned.iter().filter(|root| !recent.iter().any(|known| crate::os_fs::same_place(known, root)))) {
-        if root.is_dir() && !all.iter().any(|known| crate::os_fs::same_place(known, root)) {
+    for root in roots {
+        if seen.is_dir(root) && !all.iter().any(|known| crate::os_fs::same_place(known, root)) {
             all.push(root.clone());
         }
     }
@@ -595,6 +689,21 @@ pub const FOLDER_WITHIN: Duration = Duration::from_millis(500);
 /// folder takes it for gone, and the lock or the colour of a project takes it for there.
 pub fn dirs_within(dirs: &[PathBuf], within: Duration) -> HashMap<PathBuf, bool> {
     asked_together(dirs.to_vec(), within, |dir| dir.is_dir())
+}
+
+/// The main project of each of `paths` (`main_project_of`) and where `home` is for real (it may be a link), asked of the disk together and waited for until `within` is up, in all: the layout file names its folders by the dozen
+/// and the window reads it before there is a window, so a folder on a share that is gone must hold the start for one wait and no more (b1624 did it for the folders that the window is made with). A folder that had not answered by
+/// then has no entry, and stays as it was saved.
+pub fn mains_within(paths: &[PathBuf], home: Option<&Path>, within: Duration) -> (HashMap<PathBuf, PathBuf>, Option<PathBuf>) {
+    // The key says what is asked: true for where `home` is for real, false for the main project of a folder.
+    let mut keys: Vec<(bool, PathBuf)> = paths.iter().map(|path| (false, path.clone())).collect();
+    keys.extend(home.map(|home| (true, home.to_path_buf())));
+    let asked_home = home.map(Path::to_path_buf);
+    let mut found = asked_together(keys, within, move |(real, path)| {
+        if *real { crate::os_fs::canonical(path).unwrap_or_else(|_| path.clone()) } else { main_project_of(path, asked_home.as_deref()) }
+    });
+    let real_home = home.and_then(|home| found.remove(&(true, home.to_path_buf())));
+    (found.into_iter().map(|((_, path), main)| (path, main)).collect(), real_home)
 }
 
 /// `ask` of each of `keys` on a thread of its own, and the answers that are in when `within` is up. A thread whose ask is not over then
@@ -1298,6 +1407,12 @@ mod text_folding_tests;
 
 #[cfg(all(test, feature = "gui"))]
 mod shown_stuck_tests;
+
+#[cfg(test)]
+mod listed_stuck_tests;
+
+#[cfg(test)]
+mod find_in_time_tests;
 
 // What the list of Sessions keeps of `copy_name_in` for its rows (b3763). The window tests of that list use its project, its copies that a Task makes and takes away.
 #[cfg(test)]

@@ -139,6 +139,22 @@ pub(super) fn paste(from: &Path, into: &Path) -> Result<PathBuf, Trouble> {
     Ok(to)
 }
 
+/// The folder that a paste onto the row `target` goes into: the row itself when it is a folder, the folder beside it when it is a file, and none when the row has gone since the
+/// list was drawn. It asks the disk, so it is only asked on the thread that makes the paste (`paste_onto`) and never on the window's own.
+fn paste_place(target: &Path) -> Option<PathBuf> {
+    match std::fs::metadata(target) {
+        Ok(meta) if meta.is_dir() => Some(target.to_path_buf()),
+        Ok(_) => Some(target.parent().map_or_else(|| target.to_path_buf(), Path::to_path_buf)),
+        Err(_) => None,
+    }
+}
+
+/// `paste` onto the row `target` of the list: into it when it is a folder, beside it when it is a file (`paste_place`).
+pub(super) fn paste_onto(from: &Path, target: &Path) -> Result<PathBuf, Trouble> {
+    let into = paste_place(target).ok_or(Trouble::NoFolder)?;
+    paste(from, &into)
+}
+
 /// `from` as `to`, which is not there yet.
 fn copy_all(from: &Path, to: &Path) -> io::Result<()> {
     let kind = std::fs::symlink_metadata(from)?.file_type();
@@ -210,17 +226,10 @@ impl Workspace {
             self.say_here(tr!("Nothing was copied yet: copy a file or a folder first.").to_string(), true, cx);
             return;
         };
-        // A row that is a folder takes the paste into it; a file's takes it beside the file; a row of a folder that went since the list was drawn takes nothing.
-        let into = match std::fs::metadata(&target) {
-            Ok(meta) if meta.is_dir() => target,
-            Ok(_) => target.parent().map_or(target.clone(), Path::to_path_buf),
-            Err(_) => {
-                self.say_here(Trouble::NoFolder.words(), true, cx);
-                return;
-            }
-        };
+        // A row that is a folder takes the paste into it; a file's takes it beside the file; a row of a folder that went since the list was drawn takes nothing. Which of them it is is
+        // asked of its disk with the paste, on a thread of its own: a row on a mount that does not answer would hold the window here.
         cx.spawn(async move |this, cx| {
-            let done = cx.background_executor().spawn(async move { paste(&from, &into) }).await;
+            let done = cx.background_executor().spawn(async move { paste_onto(&from, &target) }).await;
             let _ = this.update(cx, |this, cx| this.files_pasted(done, cx));
         })
         .detach();

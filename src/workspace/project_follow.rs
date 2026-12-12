@@ -303,14 +303,15 @@ impl Workspace {
         }
         let home = crate::procinfo::home();
         // What was worked in lately comes first (repositories and the folders that were opened, which have no branch to say); then what
-        // was found in the folders that are named, by name. A folder that is gone is left out, saying nothing.
+        // was found in the folders that are named, by name. A folder that is gone is left out, saying nothing. What each says of itself is asked of its
+        // disk away from the window's thread and waited for a blink (`project_rows`).
+        let order = self.tab_stands(cx);
         self.listed_projects()
             .into_iter()
             .map(|root| {
-                let open = self.tab_in(&root, cx).is_some();
-                let kind = projects::kind_of(&root);
-                let branch = (kind == projects::Kind::Git).then(|| files::branch_of(&root)).flatten();
-                (Entry::project(&root, &self.config.project_label(&root), branch.as_deref(), kind, home.as_deref(), open), open)
+                let row = project_rows::row_of(&root, &order, crate::stuck_disk::patience());
+                let open = row.open.is_some();
+                (Entry::project(&root, &self.config.project_label(&root), row.branch.as_deref(), row.kind, home.as_deref(), open), open)
             })
             .collect()
     }
@@ -330,24 +331,6 @@ impl Workspace {
         let mut listed = projects::listed(self.projects.recents.list(), &self.projects.scanned);
         listed.retain(|root| !self.config.project_removed(root));
         listed
-    }
-
-    /// The tab that has a pane in a project, from the one in front on: one
-    /// whose pane in front is in it before one that has another pane there.
-    fn tab_in(&self, root: &Path, cx: &gpui_kit::App) -> Option<usize> {
-        // The copies of the project are read from the disk once for the pass, and only if a pane is outside it: many panes in a folder cost one read of it.
-        let copies = std::cell::LazyCell::new(|| projects::CopyNames::new(root));
-        let inside = |id: &PaneId| {
-            self.panes.get(id).is_some_and(|pane| {
-                pane.project.as_ref().is_some_and(|found| projects::same_folder(&found.root, root))
-                    || pane.terminal.read(cx).cwd.as_deref().is_some_and(|cwd| copies.holds(cwd))
-            })
-        };
-        let order = (self.active..self.tabs.len()).chain(0..self.active);
-        order
-            .clone()
-            .find(|&ix| inside(&self.tabs[ix].focused))
-            .or_else(|| order.into_iter().find(|&ix| self.float.panes(&self.tabs[ix]).iter().any(inside)))
     }
 
     /// Opens the list of the projects; the key that opens it closes it again.
@@ -396,8 +379,7 @@ impl Workspace {
         }
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
         if self.machine.is_none() {
-            let asked = root.clone();
-            let there = crate::stuck_disk::within(&root, crate::stuck_disk::PATIENCE_ASKED, move || asked.is_dir());
+            let there = folder_asked(&root);
             let shown = projects::shown(&root, crate::procinfo::home().as_deref());
             match there {
                 // A folder that does not answer is not forgotten: it may be a share that comes back.
@@ -529,7 +511,7 @@ impl Workspace {
         if self.machine.is_some() {
             return;
         }
-        let Some(found) = projects::find_in(dir, Some(dir), crate::procinfo::home().as_deref()) else { return };
+        let Some(found) = projects::find_in_time(dir, Some(dir), crate::procinfo::home().as_deref()) else { return };
         // A folder that is opened on purpose is a project that is listed: one that was taken out of the list is put back by it (the shell writes the key out of the file).
         if self.config.project_removed(&found.root) {
             let key = self.config.project_table_key(&found.root).map_or_else(|| found.root.to_string_lossy().into_owned(), str::to_string);
@@ -540,6 +522,26 @@ impl Workspace {
             self.touch(cx);
         }
     }
+}
+
+/// Whether `dir` is a folder, as a click that goes back to it asks (a tab brought back, a session gone on with, a Thread handed to another agent): on a thread of the disk's own and waited for a moment
+/// (`stuck_disk::PATIENCE_ASKED`), so that a folder on a mount that never answers is a folder that is not answering and not a window that stands still. None when it did not answer: it is not known to be gone.
+pub(super) fn folder_asked(dir: &Path) -> Option<bool> {
+    let asked = dir.to_path_buf();
+    crate::stuck_disk::within(dir, crate::stuck_disk::PATIENCE_ASKED, move || asked.is_dir())
+}
+
+/// What a click is told when the folder it goes back to cannot be gone to: that it is not there any more, or that it is not answering. None when the folder is there.
+pub(super) fn folder_cannot_be_gone_to(dir: &Path) -> Option<String> {
+    let there = folder_asked(dir);
+    if there == Some(true) {
+        return None;
+    }
+    let shown = projects::shown(dir, crate::procinfo::home().as_deref());
+    Some(match there {
+        Some(_) => tr_f!("{shown} is not there any more.", shown = shown),
+        None => tr_f!("{shown} is not answering.", shown = shown),
+    })
 }
 
 /// What is wrong with a folder that was asked to be opened, in words that go after its name; none when it can be opened.

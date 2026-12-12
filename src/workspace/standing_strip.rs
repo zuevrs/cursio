@@ -118,7 +118,10 @@ impl Workspace {
             return self.standing_cannot(name, cx);
         };
         let home = crate::procinfo::home();
-        let folder = schedule.project_dir().map(|dir| PathBuf::from(crate::worktree::expand(dir, home.as_deref()))).filter(|dir| dir.is_dir());
+        let folder = schedule
+            .project_dir()
+            .map(|dir| PathBuf::from(crate::worktree::expand(dir, home.as_deref())))
+            .filter(|dir| super::project_follow::folder_asked(dir) == Some(true));
         let cwd = folder.or_else(|| self.current_directory(cx));
         let line = entry.start_line_with_starts(&self.config);
         match self.start_thread_tab(cwd, &entry, line, window, cx) {

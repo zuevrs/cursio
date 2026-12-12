@@ -57,7 +57,7 @@ impl Workspace {
     /// file's with the agents that said them, and the last row is a line that says where it came from and what to do now: the agent is the person's to choose.
     pub(super) fn open_imported_thread(&mut self, name: &str, thread: Thread, window: &mut Window, cx: &mut Context<Self>) -> PaneId {
         let Thread { title, folder, rows, .. } = thread;
-        let wrote_in = Some(PathBuf::from(&folder)).filter(|dir| !folder.is_empty() && dir.is_dir());
+        let wrote_in = Some(PathBuf::from(&folder)).filter(|dir| !folder.is_empty() && super::project_follow::folder_asked(dir) == Some(true));
         let cwd = wrote_in.or_else(|| self.current_directory(cx));
         let pane = self.open_agentless_tab(cwd, window, cx);
         let note = tr_f!("Imported from {file} \u{b7} choose an agent to go on", file = name);

@@ -9043,7 +9043,6 @@ pub const RESTORES_IN_A_ROW: u32 = 2;
 /// The largest layout file `State::load_from` will read: anything past this is moved aside as unreadable. It is the largest that is written too (`write_state_file`), so that
 /// what the next start would set aside is never what was saved.
 pub const STATE_MOST_BYTES: u64 = 4 << 20;
-
 fn is_current_state_version(version: &u32) -> bool {
     *version == 0 || *version == STATE_VERSION
 }
@@ -9666,36 +9665,66 @@ impl State {
     }
 
     /// Rewrites copy roots in saved project lists and `kept_with` links to their main project roots, deduplicating in order
-    /// while leaving pane working folders untouched.
+    /// while leaving pane working folders untouched. The window waits for this before there is a window, so the disk is asked about all the
+    /// folders together and for no longer than a moment in all (`projects::mains_within`): a folder on a share that is gone stays as it was saved.
     pub fn migrate_projects(&mut self, home: Option<&std::path::Path>) {
+        let mut named = self.saved_folders();
+        named.sort();
+        named.dedup();
+        let within = if cfg!(test) { std::time::Duration::from_secs(5) } else { crate::projects::FOLDER_WITHIN };
+        let (mains, real_home) = crate::projects::mains_within(&named, home, within);
+        self.migrate_projects_by(home, &mains, real_home.as_deref());
+    }
+
+    /// Every folder that the layout names and that may be a copy of a project: the projects, the ones that are folded and locked, the strip's scope, the folders that carry a colour and the ones that tabs were kept with.
+    fn saved_folders(&self) -> Vec<std::path::PathBuf> {
+        let kept = |kept_with: &Option<String>| kept_with.as_deref().map(std::path::PathBuf::from);
+        self.projects
+            .iter()
+            .chain(&self.folded)
+            .chain(&self.locked)
+            .chain(&self.strip_scope)
+            .cloned()
+            .chain(self.project_colours.keys().map(std::path::PathBuf::from))
+            .chain(self.tabs.iter().filter_map(|tab| kept(&tab.kept_with)))
+            .chain(self.closed_tabs.iter().filter_map(|closed| kept(&closed.kept_with)))
+            .collect()
+    }
+
+    /// `migrate_projects` with the main project of each folder as the disk said it (`mains`) and where the home folder is for real: a folder that is not in `mains` was not answered, and stays as it was saved.
+    fn migrate_projects_by(
+        &mut self,
+        home: Option<&std::path::Path>,
+        mains: &std::collections::HashMap<std::path::PathBuf, std::path::PathBuf>,
+        real_home: Option<&std::path::Path>,
+    ) {
+        let main_of = |path: &std::path::Path| mains.get(path).cloned().unwrap_or_else(|| path.to_path_buf());
+        let is_home = |main: &std::path::Path| home.into_iter().chain(real_home).any(|home| crate::os_fs::same_place(home, main));
         let mut projects: Vec<std::path::PathBuf> = Vec::with_capacity(self.projects.len());
         for path in self.projects.drain(..) {
-            let main = crate::projects::main_project_of(&path, home);
+            let main = main_of(&path);
             // The root of a disk is no project: `/` on a Unix, and `C:\` on Windows, where `/` is looked at as the root of the current disk.
             let is_root = main.has_root() && main.parent().is_none();
-            if !is_root
-                && home.is_none_or(|h| !crate::projects::same_folder(&main, h))
-                && !projects.iter().any(|known| crate::projects::same_folder(known, &main))
-            {
+            if !is_root && !is_home(&main) && !projects.iter().any(|known| crate::os_fs::same_place(known, &main)) {
                 projects.push(main);
             }
         }
         self.projects = projects;
         let mut folded: Vec<std::path::PathBuf> = Vec::with_capacity(self.folded.len());
         for path in self.folded.drain(..) {
-            let main = crate::projects::main_project_of(&path, home);
-            if !folded.iter().any(|known| crate::projects::same_folder(known, &main)) {
+            let main = main_of(&path);
+            if !folded.iter().any(|known| crate::os_fs::same_place(known, &main)) {
                 folded.push(main);
             }
         }
         self.folded = folded;
         // The strip's scope is of the project too: one that was picked in a copy of it is the project itself.
-        self.strip_scope = self.strip_scope.take().map(|path| crate::projects::main_project_of(&path, home));
+        self.strip_scope = self.strip_scope.take().map(|path| main_of(&path));
         // A lock is of the project, so a lock that was set in a copy of it is the lock of the project itself.
         let mut locked: Vec<std::path::PathBuf> = Vec::with_capacity(self.locked.len());
         for path in self.locked.drain(..) {
-            let main = crate::projects::main_project_of(&path, home);
-            if !locked.iter().any(|known| crate::projects::same_folder(known, &main)) {
+            let main = main_of(&path);
+            if !locked.iter().any(|known| crate::os_fs::same_place(known, &main)) {
                 locked.push(main);
             }
         }
@@ -9704,19 +9733,19 @@ impl State {
         // the first of them (in the order of the folders) stays.
         let mut project_colours = std::collections::BTreeMap::new();
         for (path, colour) in std::mem::take(&mut self.project_colours) {
-            let main = crate::projects::main_project_of(std::path::Path::new(&path), home);
+            let main = main_of(std::path::Path::new(&path));
             project_colours.entry(main.to_string_lossy().into_owned()).or_insert(colour);
         }
         self.project_colours = project_colours;
         for tab in &mut self.tabs {
             if let Some(kept) = tab.kept_with.as_deref() {
-                let main = crate::projects::main_project_of(std::path::Path::new(kept), home);
+                let main = main_of(std::path::Path::new(kept));
                 tab.kept_with = Some(main.to_string_lossy().into_owned());
             }
         }
         for closed in &mut self.closed_tabs {
             if let Some(kept) = closed.kept_with.as_deref() {
-                let main = crate::projects::main_project_of(std::path::Path::new(kept), home);
+                let main = main_of(std::path::Path::new(kept));
                 closed.kept_with = Some(main.to_string_lossy().into_owned());
             }
         }
@@ -12185,6 +12214,9 @@ mod panel_state_tests;
 // The colour a person gave each project is written as the folder and the colour's word and read leniently (`build100_g3`, t3).
 #[cfg(test)]
 mod project_colour_state_tests;
+// A folder of the layout on a mount that does not answer stays as it was saved, and holds no start of the window.
+#[cfg(test)]
+mod saved_folders_stuck_tests;
 #[cfg(test)]
 mod cell_tests;
 

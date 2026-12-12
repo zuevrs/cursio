@@ -533,7 +533,8 @@ impl Workspace {
             return Some(tree_root.to_path_buf());
         }
         let home = crate::procinfo::home();
-        Some(projects::main_project_of(tree_root, home.as_deref()))
+        // Asked in every frame of the card, so the disk is asked for it on a thread of its own and what it said is kept for a few seconds (`projects::main_project_kept`).
+        Some(projects::main_project_kept(tree_root, home.as_deref()))
     }
 
     /// Keeps the tree of the project on the folder of the pane in front, for as long as either panel is open: the sessions

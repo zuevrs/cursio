@@ -87,7 +87,7 @@ impl Workspace {
     /// folder itself. None where the tab has no folder.
     pub fn quick_project(&self, cx: &gpui_kit::App) -> Option<String> {
         let folder = self.current_directory(cx)?;
-        let root = projects::find(&folder, crate::procinfo::home().as_deref()).map_or(folder, |found| found.root);
+        let root = projects::find_in_time(&folder, None, crate::procinfo::home().as_deref()).map_or(folder, |found| found.root);
         Some(self.config.project_label(&root))
     }
 

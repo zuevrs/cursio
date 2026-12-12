@@ -4,7 +4,7 @@
 //! person has not written. So a file that was written a moment ago is not read yet: the look that comes when it has stood quiet (`CONFIG_QUIET`
 //! after the one that found it busy, or at the next poll) finds it whole.
 
-use super::{CONFIG_QUIET, still_being_written};
+use super::{CONFIG_QUIET, is_changed_and_quiet, still_being_written};
 use std::time::{Duration, SystemTime};
 
 #[test]
@@ -26,4 +26,14 @@ fn the_quiet_time_is_shorter_than_a_look_so_a_file_is_taken_up_by_the_look_after
     // that was written again meanwhile at the poll after it, so the wait that a person sees for a change they made is no more than
     // one poll (the same as before the quiet time was there), and the quiet time is far shorter than a poll.
     assert!(CONFIG_QUIET < super::CONFIG_POLL / 2, "{CONFIG_QUIET:?} is too long beside a look every {:?}", super::CONFIG_POLL);
+}
+
+#[test]
+fn a_file_is_taken_up_when_it_changed_and_stood_quiet_and_not_before_or_for_what_was_seen() {
+    let now = SystemTime::now();
+    let (seen, changed) = (Some((now - Duration::from_secs(30), 120)), Some((now - Duration::from_secs(20), 130)));
+    assert!(is_changed_and_quiet(seen, changed, now), "a file that changed and has stood quiet is taken up");
+    assert!(!is_changed_and_quiet(seen, seen, now), "a file that is what was seen is not read again");
+    assert!(!is_changed_and_quiet(seen, Some((now, 130)), now), "one that is being written is left for the look after it");
+    assert!(is_changed_and_quiet(seen, None, now), "a file that is gone is a change: it is marked as seen, and nothing is read");
 }

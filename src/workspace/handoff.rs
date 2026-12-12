@@ -843,13 +843,13 @@ impl Workspace {
         if self.machine.is_some() {
             return self.far.is_some();
         }
-        match cwd {
-            Some(dir) if !dir.is_dir() => {
-                let shown = projects::shown(dir, crate::procinfo::home().as_deref());
-                cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
+        // The folder is asked as a click asks it (`folder_asked`): one that does not answer is said so, and nothing is started in it.
+        match cwd.and_then(super::project_follow::folder_cannot_be_gone_to) {
+            Some(words) => {
+                cx.emit(WorkspaceEvent::Tell(words));
                 false
             }
-            _ => true,
+            None => true,
         }
     }
 }

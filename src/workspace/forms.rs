@@ -669,7 +669,7 @@ impl Workspace {
         // looks for the session in a folder that has none, so the person would see the agent's own error and no word of why. The pane says it once, as a restart does (`restore`, b436).
         // A folder on another computer is for that computer to say.
         if local
-            && let Some(dir) = switch.cwd.as_deref().filter(|dir| !dir.is_dir())
+            && let Some(dir) = switch.cwd.as_deref().filter(|dir| super::project_follow::folder_asked(dir) == Some(false))
             && let Some(held) = held.as_mut()
         {
             super::cursor_bridge::join_says(&mut held.then_says, Self::folder_gone_words(dir));

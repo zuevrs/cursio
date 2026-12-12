@@ -138,7 +138,14 @@ impl History {
 /// Whether a place can be gone to: its tab is still open, and its file, if it has one, is still there. A file of another computer cannot
 /// be looked at from here (`remote`), so it is taken to be there, and the window that opens it says if it is not.
 fn usable(tabs: &[Tab], remote: bool, place: &Place) -> bool {
-    tabs.iter().any(|tab| tab.id == place.tab) && place.file.as_ref().is_none_or(|file| remote || std::fs::metadata(file).is_ok())
+    tabs.iter().any(|tab| tab.id == place.tab) && place.file.as_ref().is_none_or(|file| remote || file_is_there(file))
+}
+
+/// Whether the file of a place is still there, as the folder that holds it says within a blink (`stuck_disk`): a press of Back asks it of the places in turn, and the badge of a run of steps asks it of all
+/// the places forward in every frame that draws it, so a file on a mount that does not answer must hold neither. A folder that has not answered has not said that the file is gone: the place is taken to be there,
+/// as a place of another computer is, and the window that opens it says if it is not.
+fn file_is_there(file: &Path) -> bool {
+    crate::stuck_disk::exists_in("place", file).unwrap_or(true)
 }
 
 /// What the window keeps for Back and Forward.
@@ -495,5 +502,25 @@ mod tests {
         assert_eq!(numbers(&history.ahead(true, &at(2), all)), [4, 5], "the fourth place is tab 2, where he is");
         assert_eq!(history.jump(9), None, "a number that the list has not is no place");
         assert_eq!(history.here(), Some(&at(3)), "and the cursor stayed");
+    }
+
+    #[test]
+    fn a_file_in_a_folder_that_does_not_answer_is_taken_to_be_there_and_holds_no_press() {
+        use crate::testkit::stuck_disk::{hold_out, until_back};
+        let dir = crate::testkit::scratch::fresh("nav-stuck");
+        let (here, gone) = (dir.join("here.rs"), dir.join("gone.rs"));
+        std::fs::write(&here, "fn main() {}\n").unwrap();
+        assert!(file_is_there(&here), "the disk answers: the file is there");
+        assert!(!file_is_there(&gone), "and the file that is not is not");
+        // The folder that holds the files stops answering.
+        let place = crate::stuck_disk::place_of("place", &dir);
+        let release = hold_out(&place);
+        let began = std::time::Instant::now();
+        assert!(file_is_there(&gone), "a folder that has not answered has not said that the file is gone");
+        assert!(file_is_there(&here));
+        assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_millis(500)), "the press was held by a disk that does not answer");
+        release.send(()).unwrap();
+        until_back(&place);
+        assert!(!file_is_there(&gone), "and once the folder has answered a file that is gone is gone");
     }
 }

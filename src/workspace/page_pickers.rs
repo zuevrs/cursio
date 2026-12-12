@@ -315,7 +315,7 @@ impl Workspace {
             None => super::start_directory(),
         };
         // The chip's folder may be written another way than the list's (a link, a slash): it is the one of the list that is the same folder, so that it is ticked and listed once.
-        let current = current.map(|dir| if local { recent.iter().find(|known| projects::same_folder(known, &dir)).cloned().unwrap_or(dir) } else { dir });
+        let current = current.map(|dir| if local { recent.iter().find(|known| projects::same_folder_in_time(known, &dir)).cloned().unwrap_or(dir) } else { dir });
         folder_lines(&recent, current.as_deref(), home.as_deref(), local)
     }
 
@@ -381,7 +381,7 @@ impl Workspace {
             return;
         };
         // A Thread that has said something stays where it is: its chips are not drawn then, and this is a list that was out of date. The folder it is in already is nothing to change.
-        if said || now.as_deref().is_some_and(|now| projects::same_folder(now, &dir)) {
+        if said || now.as_deref().is_some_and(|now| projects::same_folder_in_time(now, &dir)) {
             return;
         }
         let who = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();

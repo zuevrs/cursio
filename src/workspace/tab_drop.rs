@@ -73,7 +73,7 @@ pub(super) struct DroppedTabs {
 
 /// Filters `paths` down to existing directories (following symlinks to directories), capped at [`MOST_DROPPED_TABS`].
 pub(super) fn folders_for_tabs(paths: &[PathBuf]) -> DroppedTabs {
-    let all: Vec<PathBuf> = paths.iter().filter(|path| path.is_dir()).cloned().collect();
+    let all: Vec<PathBuf> = paths.iter().filter(|path| super::project_follow::folder_asked(path) == Some(true)).cloned().collect();
     let total = all.len();
     let folders: Vec<PathBuf> = all.into_iter().take(MOST_DROPPED_TABS).collect();
     let extra = total.saturating_sub(MOST_DROPPED_TABS);

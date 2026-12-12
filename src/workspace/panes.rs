@@ -761,7 +761,7 @@ impl Workspace {
             let dir = start_directory();
             if self.machine.is_none()
                 && let Some(dir) = &dir
-                && let Some(found) = projects::find_in(dir, Some(dir), crate::procinfo::home().as_deref())
+                && let Some(found) = projects::find_in_time(dir, Some(dir), crate::procinfo::home().as_deref())
             {
                 self.projects.recents.touch(&found.root);
             }
@@ -1139,9 +1139,11 @@ impl Workspace {
         id
     }
 
-    /// The project a folder is in: its repository, or the nearest of the folders that were opened or started in (`projects::find_among`).
+    /// The project a folder is in: its repository, or the nearest of the folders that were opened or started in (`projects::find_among`). It is asked for a look on the thread that draws the window or answers a key or a
+    /// click (a new tab, the agent that a new Thread takes), so the disk is asked on a thread of its own and waited for a blink, and none of the remembered folders is asked again (`projects::find_among_in_time`). None where
+    /// the disk did not answer: the window's own look at its panes finds the project when it does (`follow_projects`).
     pub(super) fn find_project(&self, dir: &Path, home: Option<&Path>) -> Option<Found> {
-        projects::find_among(dir, self.projects.recents.list(), home)
+        projects::find_among_in_time(dir, self.projects.recents.list(), home)
     }
 
     pub(super) fn open_tab(

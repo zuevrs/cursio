@@ -102,6 +102,10 @@ mod one_order_tests;
 #[cfg(test)]
 mod set_tests;
 
+// A file that was picked lately, in a folder that does not answer: it is left out of the list, and the list is not held by it.
+#[cfg(test)]
+mod recalled_stuck_tests;
+
 // The panes of a tab that has several, as rows of the one search (`palette_panes`): their kind, their words, their place in the lists.
 #[cfg(test)]
 mod pane_rows_tests;
@@ -5584,7 +5588,8 @@ fn recalled(entries: &[Entry], key: &str) -> Option<Entry> {
     match key.split_once(':')? {
         ("file", path) => {
             let path = Path::new(path);
-            path.is_file().then(|| Entry::file(path, &parent_shown(path)))
+            // The folder is asked within a blink (`stuck_disk`): a file on a mount that does not answer is left out of the list until it does, and the list is not held by it.
+            (crate::stuck_disk::is_file_in("recent_file", path) == Some(true)).then(|| Entry::file(path, &parent_shown(path)))
         }
         ("history", command) => Some(Entry::history(command)),
         _ => entries.iter().find(|entry| entry.choice.key().as_deref() == Some(key)).cloned(),

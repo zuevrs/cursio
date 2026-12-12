@@ -45,6 +45,7 @@ mod pane_view;
 mod panes;
 mod peek;
 mod project_follow;
+mod project_rows;
 mod open_from_outside;
 mod auto_clean;
 mod model_reads;

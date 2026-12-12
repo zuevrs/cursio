@@ -1,7 +1,7 @@
 //! Copy and Paste of the Files tree (`b3369`, `files_ops.rs`): what a paste names, what it copies, what it will not do, and the lines of the menu that these are behind. The
 //! files are those of a folder made for the test; a test that writes where it may not or that needs a link is for a system that has them.
 
-use super::files_ops::{Trouble, free_name, more_items, paste};
+use super::files_ops::{Trouble, free_name, more_items, paste, paste_onto};
 use super::*;
 use crate::testkit::scratch::Scratch;
 use std::ffi::OsStr;
@@ -170,6 +170,26 @@ fn a_paste_says_so_when_what_was_copied_or_the_folder_to_paste_into_is_gone_and_
     assert_eq!(Trouble::Gone.words(), "What was copied is not there any more.");
     assert_eq!(Trouble::NoFolder.words(), "The folder to paste into is not there any more.");
     assert_eq!(Trouble::IntoItself.words(), "A folder is not copied into itself.");
+}
+
+#[test]
+fn a_paste_onto_a_row_goes_into_a_folder_and_beside_a_file_and_says_so_for_a_row_that_went() {
+    let scratch = Scratch::new("ops-onto");
+    let root = scratch.create();
+    let folder = root.join("folder");
+    let beside = root.join("beside");
+    fs::create_dir_all(&folder).unwrap();
+    fs::create_dir_all(&beside).unwrap();
+    let row = beside.join("row.txt");
+    fs::write(&row, "row").unwrap();
+    let file = root.join("a.txt");
+    fs::write(&file, "a").unwrap();
+
+    assert_eq!(paste_onto(&file, &folder), Ok(folder.join("a.txt")), "a row that is a folder takes the paste into it");
+    assert_eq!(paste_onto(&file, &row), Ok(beside.join("a.txt")), "a row that is a file takes it beside the file");
+    assert_eq!(paste_onto(&file, &root.join("went")), Err(Trouble::NoFolder), "a row that went since the list was drawn takes nothing");
+    assert_eq!(names(&folder), vec!["a.txt".to_string()]);
+    assert_eq!(names(&beside), vec!["a.txt".to_string(), "row.txt".to_string()]);
 }
 
 #[cfg(unix)]

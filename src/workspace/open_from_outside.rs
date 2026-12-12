@@ -22,16 +22,20 @@ impl Workspace {
         }
         let home = crate::procinfo::home();
         let shown = projects::shown(path, home.as_deref());
-        match std::fs::metadata(path) {
-            Err(error) => Said::Refused(format!("{shown}: {}", crate::io_words::why(&error))),
-            Ok(meta) if meta.is_dir() => match folder_trouble(path) {
+        // What the path is is asked of its disk as a click asks (`folder_asked`): a path on a mount that does not answer is refused as one that is not answering.
+        let asked = path.to_path_buf();
+        let is_dir = crate::stuck_disk::within(path, crate::stuck_disk::PATIENCE_ASKED, move || std::fs::metadata(&asked).map(|meta| meta.is_dir()));
+        match is_dir {
+            None => Said::Refused(format!("{shown} {}", tr!("is not answering"))),
+            Some(Err(error)) => Said::Refused(format!("{shown}: {}", crate::io_words::why(&error))),
+            Some(Ok(true)) => match folder_trouble(path) {
                 Some(trouble) => Said::Refused(format!("{shown} {trouble}")),
                 None => {
                     self.start_in_folder(path.to_path_buf(), window, cx);
                     Said::Opened
                 }
             },
-            Ok(_) => {
+            Some(Ok(false)) => {
                 self.preview_open(path, window, cx);
                 // The viewer reads a file that lies in a folder it can name a project's; where it cannot, nothing is shown.
                 if self.preview_subject().is_some_and(|(looked_at, _)| looked_at == path) {
@@ -105,7 +109,8 @@ impl Workspace {
     /// opened: a link never makes one and never shows a file. What the folder says of itself (a path that cannot be read) is told as it is for a folder that was dropped on the Dock.
     fn open_folder_link(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> Said {
         let path = PathBuf::from(path);
-        if !path.is_dir() {
+        // A folder that does not answer is not known to be gone: `open_from_outside` below says what it is.
+        if super::project_follow::folder_asked(&path) == Some(false) {
             return self.link_refused(tr!("That link names a folder that is not there, so nothing was opened.").to_string(), cx);
         }
         match self.open_from_outside(&path, window, cx) {

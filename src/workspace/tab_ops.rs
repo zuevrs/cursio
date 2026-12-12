@@ -1382,10 +1382,9 @@ impl Workspace {
         // A folder that is gone (on this Mac; another computer is not looked at from here) is said, and the tab
         // is not made in a place that is not there.
         if self.machine.is_none()
-            && let Some(dir) = cwd.as_ref().filter(|dir| !dir.is_dir())
+            && let Some(words) = cwd.as_deref().and_then(super::project_follow::folder_cannot_be_gone_to)
         {
-            let shown = projects::shown(dir, crate::procinfo::home().as_deref());
-            self.say_here(tr_f!("{shown} is not there any more.", shown = shown), true, cx);
+            self.say_here(words, true, cx);
             self.touch(cx);
             cx.notify();
             return;

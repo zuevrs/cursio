@@ -41,7 +41,7 @@ impl Workspace {
     pub(super) fn folders_chosen(&mut self, pane: PaneId, product: Product, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let mut added = Vec::new();
         for path in paths {
-            if path.is_absolute() && path.is_dir() && !self.added_folders.iter().any(|(who, kept)| *who == product.id() && *kept == path) && !added.contains(&path) {
+            if path.is_absolute() && super::project_follow::folder_asked(&path) == Some(true) && !self.added_folders.iter().any(|(who, kept)| *who == product.id() && *kept == path) && !added.contains(&path) {
                 added.push(path);
             }
         }

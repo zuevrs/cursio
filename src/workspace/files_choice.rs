@@ -199,6 +199,15 @@ fn make_entry(root: &Path, path: &Path, make: Make) -> Result<(), String> {
     })
 }
 
+/// `new_path` and `make_entry` as the disk answers them: asked on a thread of its own and waited for a moment (`stuck_disk::PATIENCE_ASKED`), so that a project on a mount that does not answer is told
+/// to be one that does not, and holds no press of Enter. None when the disk did not answer; what was asked of it may still be done when it does.
+fn made_within(root: &Path, typed: &str, make: Make) -> Option<Result<PathBuf, String>> {
+    let (root_asked, typed_asked) = (root.to_path_buf(), typed.to_string());
+    crate::stuck_disk::within(root, crate::stuck_disk::PATIENCE_ASKED, move || {
+        new_path(&root_asked, &typed_asked, make).and_then(|path| make_entry(&root_asked, &path, make).map(|()| path))
+    })
+}
+
 /// What the harness is told of the line that names something new: what it makes, and why the last name was refused.
 fn naming_said(make: Make, trouble: Option<&str>) -> String {
     match trouble {
@@ -490,7 +499,8 @@ impl Workspace {
         else {
             return;
         };
-        let made = new_path(&root, &typed, make).and_then(|path| make_entry(&root, &path, make).map(|()| path));
+        let made = made_within(&root, &typed, make)
+            .unwrap_or_else(|| Err(tr_f!("{shown} is not answering.", shown = projects::shown(&root, crate::procinfo::home().as_deref()))));
         match made {
             Err(trouble) => {
                 if let Some(open) = self.files.card.new_entry.as_mut() {
@@ -540,6 +550,10 @@ mod text_folding_tests;
 #[cfg(test)]
 #[path = "files_choice/windows_names_tests.rs"]
 mod windows_names_tests;
+
+#[cfg(test)]
+#[path = "files_choice/stuck_tests.rs"]
+mod stuck_tests;
 
 #[cfg(test)]
 mod tests {

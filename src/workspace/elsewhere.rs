@@ -237,11 +237,9 @@ impl Workspace {
         let cwd = outside.cwd.map(PathBuf::from);
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it.
         if self.machine.is_none()
-            && let Some(cwd) = &cwd
-            && !cwd.is_dir()
+            && let Some(words) = cwd.as_deref().and_then(super::project_follow::folder_cannot_be_gone_to)
         {
-            let shown = projects::shown(cwd, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
+            cx.emit(WorkspaceEvent::Tell(words));
             return;
         }
         self.open_tab(cwd, Some(format!("{command}\r")), window, cx);

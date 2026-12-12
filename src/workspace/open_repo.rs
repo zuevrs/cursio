@@ -89,10 +89,12 @@ fn failed_words(shown: &str, error: &gitops::Error) -> String {
 /// of their own (not the home folder itself); else the folder that holds a worktree folder they have named (`worktree_dir`), on the same
 /// terms; else `Projects` in the home folder, which the clone makes when it is not there.
 pub(super) fn default_parent(roots: &[PathBuf], projects: &[PathBuf], worktrees: Option<&Path>, home: Option<&Path>) -> PathBuf {
-    if let Some(root) = roots.iter().find(|root| root.is_dir()) {
+    // A folder is asked of its disk for a blink (`stuck_disk`): one that does not answer is not known to be there, and the next place is looked at.
+    let is_there = |folder: &Path| crate::stuck_disk::is_dir_in("clone", folder).unwrap_or(false);
+    if let Some(root) = roots.iter().find(|root| is_there(root)) {
         return root.clone();
     }
-    let own = |folder: &Path| home.is_some_and(|home| folder.starts_with(home) && folder != home) && folder.is_dir();
+    let own = |folder: &Path| home.is_some_and(|home| folder.starts_with(home) && folder != home) && is_there(folder);
     let mut counts: Vec<(PathBuf, usize)> = Vec::new();
     for project in projects {
         let Some(parent) = project.parent().filter(|parent| own(parent)) else { continue };
@@ -217,7 +219,9 @@ impl Workspace {
             }
         };
         // A folder that is there is never written over, and an empty one is not taken either: it is asked again, with the reason.
-        if dest.symlink_metadata().is_ok() {
+        // A disk that does not answer has not said that it is there: the clone meets it if it is, and says so.
+        let asked = dest.clone();
+        if crate::stuck_disk::looked_in("clone", &dest, move || asked.symlink_metadata().is_ok()).unwrap_or(false) {
             let hint = tr_f!("{} is there already. A clone is never written over a folder: give one that is not there.", projects::shown(&dest, home.as_deref()));
             self.ask_folder(&carried, projects::shown(&dest, home.as_deref()), hint, window, cx);
             return;
@@ -363,5 +367,24 @@ mod tests {
         assert!(words.starts_with("owner/repo did not open: ") && words.contains("gh auth login") && !words.contains('\n'), "{words}");
         let long = failed_words("o/r", &gitops::Error::Failed { code: Some(1), output: "x".repeat(1000) });
         assert!(long.chars().count() <= 200, "a line is a line");
+    }
+
+    #[test]
+    fn a_folder_that_does_not_answer_is_not_the_one_a_repository_is_put_in_and_holds_no_press() {
+        use crate::testkit::stuck_disk::{hold_out, until_back};
+        let base = tree("parent-stuck", &["home/code", "home/dev/a"]);
+        let home = base.join("home");
+        let (code, project) = (home.join("code"), home.join("dev/a"));
+        assert_eq!(default_parent(&[code.clone()], &[project.clone()], None, Some(&home)), code, "the disk answers: the first folder of the settings that is there");
+        // The folder that holds the folders of the settings and of the projects stops answering.
+        let place = crate::stuck_disk::place_of("clone", &home);
+        let release = hold_out(&place);
+        let began = std::time::Instant::now();
+        assert_eq!(default_parent(&[code.clone()], &[project.clone()], None, Some(&home)), home.join("Projects"), "a folder that has not answered is not known to be there");
+        assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_millis(500)), "the press was held by a disk that does not answer");
+        release.send(()).unwrap();
+        until_back(&place);
+        assert_eq!(default_parent(&[code.clone()], &[project], None, Some(&home)), code, "and once it has answered the folder is the one");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

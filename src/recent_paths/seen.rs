@@ -49,6 +49,24 @@ impl Seen {
         Seen { there }
     }
 
+    /// `of`, with a question for each folder that holds some of `paths`: a folder on a mount that does not answer holds the look at its own paths (a blink the first time, nothing after it) and at no other's,
+    /// where one question for all of them would stand behind the first that does not answer and leave out every path after it. For the projects of a person, which lie in a few folders on a few mounts.
+    pub fn by_folder(paths: Vec<PathBuf>) -> Seen {
+        let mut folders: Vec<(Option<PathBuf>, Vec<PathBuf>)> = Vec::new();
+        for path in paths {
+            let folder = path.parent().map(Path::to_path_buf);
+            match folders.iter_mut().find(|(held, _)| *held == folder) {
+                Some((_, group)) => group.push(path),
+                None => folders.push((folder, vec![path])),
+            }
+        }
+        let mut there = HashMap::new();
+        for (_, group) in folders {
+            there.extend(Seen::of(group).there);
+        }
+        Seen { there }
+    }
+
     /// Whether the path is there.
     pub fn exists(&self, path: &Path) -> bool {
         self.there.contains_key(path)

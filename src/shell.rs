@@ -220,6 +220,11 @@ fn still_being_written(stamp: Option<Stamp>, now: SystemTime) -> bool {
     stamp.is_some_and(|(written, _)| now.duration_since(written).is_ok_and(|age| age < CONFIG_QUIET))
 }
 
+/// Whether the file, as `stamp` says it is, is not what was last seen (`seen`) and has stood quiet: the look that finds it so takes it up.
+fn is_changed_and_quiet(seen: Option<Stamp>, stamp: Option<Stamp>, now: SystemTime) -> bool {
+    stamp != seen && !still_being_written(stamp, now)
+}
+
 /// What makes the taskbar button of a window flash, for a window that a person uses: GPUI's own call, which leaves a window that is in front alone.
 #[cfg(windows)]
 fn flash_the_button(window: &Window) {
@@ -2085,46 +2090,55 @@ impl Shell {
 
     /// Looks at the config file now and then: what is changed in it by hand
     /// is taken up at once, as what is changed in the settings is.
+    ///
+    /// The file is looked at, and read when it has changed, on the executor's threads and not the window's: the folder it is in is under the person's home, and a home on a disk that is slow or gone
+    /// holds this loop for as long as the system takes to give up, and no frame and no key.
     fn watch_config(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.config_watch = Some(cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(CONFIG_POLL).await;
-                let Ok(busy) = this.update_in(cx, |this, _, _| this.config_file_is_busy()) else { break };
-                if busy {
+                let stamp = cx.background_executor().spawn(async { config_stamp() }).await;
+                let Ok(busy) = this.update(cx, |this, _| this.config_file_is_busy(stamp)) else { break };
+                let stamp = if busy {
                     // Found as it is being written: looked at again once it has stood quiet, so that what a person changed is taken
                     // up no later than a look that found it whole would have (the look after this one is a second on).
                     cx.background_executor().timer(CONFIG_QUIET).await;
+                    cx.background_executor().spawn(async { config_stamp() }).await
+                } else {
+                    stamp
+                };
+                let Ok(due) = this.update(cx, |this, _| this.config_file_due(stamp)) else { break };
+                if !due {
+                    continue;
                 }
-                if this.update_in(cx, |this, window, cx| this.config_file_looked_at(window, cx)).is_err() {
+                let text = cx.background_executor().spawn(async { std::fs::read_to_string(crate::config::config_path()) }).await;
+                if this.update_in(cx, |this, window, cx| this.config_file_read(text, window, cx)).is_err() {
                     break;
                 }
             }
         }));
     }
 
-    /// Whether the file is not what was last seen and was written so lately that it may still be being written.
-    fn config_file_is_busy(&self) -> bool {
-        let stamp = config_stamp();
+    /// Whether the file, as `stamp` says it is, is not what was last seen and was written so lately that it may still be being written.
+    fn config_file_is_busy(&self, stamp: Option<Stamp>) -> bool {
         stamp != self.config_seen && still_being_written(stamp, SystemTime::now())
     }
 
-    fn config_file_looked_at(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let stamp = config_stamp();
-        if stamp == self.config_seen {
-            return;
-        }
-        // Not yet: the file is not marked as seen, so the look that finds it quiet takes it up (the loop above comes back to it after
-        // `CONFIG_QUIET`, and the next poll is a second on).
-        if still_being_written(stamp, SystemTime::now()) {
-            return;
+    /// Whether the file is to be read now: it is not what was last seen, it has stood quiet, and it is there. It is marked as seen then.
+    fn config_file_due(&mut self, stamp: Option<Stamp>) -> bool {
+        // Not yet, when it is being written: the file is not marked as seen, so the look that finds it quiet takes it up (the loop above comes back to
+        // it after `CONFIG_QUIET`, and the next poll is a second on).
+        if !is_changed_and_quiet(self.config_seen, stamp, SystemTime::now()) {
+            return false;
         }
         self.config_seen = stamp;
         // A file that is gone leaves things as they are.
-        if stamp.is_none() {
-            return;
-        }
-        let path = crate::config::config_path();
-        let text = match std::fs::read_to_string(&path) {
+        stamp.is_some()
+    }
+
+    /// What the file said when it was read (`config_file_due`): taken up, or a word of what is wrong with it.
+    fn config_file_read(&mut self, read: std::io::Result<String>, window: &mut Window, cx: &mut Context<Self>) {
+        let text = match read {
             Ok(text) => text,
             Err(error) => {
                 self.config_trouble(tr_f!("cannot read config.toml: {}; the settings in use stay", crate::io_words::why(&error)), cx);

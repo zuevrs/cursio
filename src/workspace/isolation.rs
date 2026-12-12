@@ -306,7 +306,7 @@ impl Workspace {
     fn isolation_name(project: &worktree::Project, dir: Option<&Path>, prefix: Option<&str>, said: &str) -> String {
         let taken = |name: &str| {
             let branch = worktree::branch_for(prefix, name);
-            project.branches.contains(&branch) || worktree::place(&project.main, name, dir).is_some_and(|path| std::fs::symlink_metadata(path).is_ok())
+            project.branches.contains(&branch) || worktree::place(&project.main, name, dir).is_some_and(|path| folder_in_use(&path))
         };
         worktree::name_for(said, taken)
     }
@@ -521,6 +521,13 @@ impl Workspace {
         }
         self.touch(cx);
     }
+}
+
+/// Whether something is at `path` already (a folder of a task that has the name), asked of its disk for a blink (`stuck_disk`): one that does not answer has not said that the name is taken, and the making that
+/// goes on away from the window meets the name if it is, and tries the next number (`isolation_make`).
+pub(super) fn folder_in_use(path: &Path) -> bool {
+    let asked = path.to_path_buf();
+    crate::stuck_disk::looked_in("worktree", path, move || std::fs::symlink_metadata(&asked).is_ok()).unwrap_or(false)
 }
 
 mod doors;

@@ -57,13 +57,7 @@ fn the_disk_is_asked_about_copies_for_the_pass_and_not_for_each_pane_and_a_copy_
         AT_WORK.len(),
         running_one.0
     );
-    assert!(
-        entries_all.0 <= entries_one.0,
-        "the projects asked the disk {} times for {} panes in one folder and {} times for one: the pass reads it once, not once for each pane",
-        entries_all.0,
-        AT_WORK.len(),
-        entries_one.0
-    );
+    // The projects of the palette ask the disk on a thread of the disk's own (`project_rows`), which this thread does not count: that they read the copies once for a pass is pinned there, beside the code.
 
     // A copy that is made after a pass is read by the pass that follows it: the panes that were in no project are in one now.
     make_copy(&app, &copy);
