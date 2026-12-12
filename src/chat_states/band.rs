@@ -4,7 +4,7 @@
 use super::*;
 use super::ended::*;
 use crate::probe::forget_exact;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped, Surface as _};
 
 /// The name that a script presses `Install in a terminal` by for this agent: the one of the Agents page and of the first screen
 /// (`agent-install-terminal-ID`, the id being the slug of the card's name).
@@ -137,7 +137,7 @@ impl States {
                     .cursor_pointer()
                     .text_size(px(META))
                     .text_color(dim)
-                    .hover(move |style| style.text_color(theme.text))
+                    .lit_shaped(&theme, Lit::Link)
                     .child(details_trigger(self.open, theme.text_faint))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.open = !this.open;
@@ -158,7 +158,7 @@ impl States {
                     .cursor_pointer()
                     .text_size(px(META))
                     .text_color(dim)
-                    .hover(move |style| style.text_color(theme.text))
+                    .lit_shaped(&theme, Lit::Link)
                     .child(SharedString::from(tr!(words::COPY_DETAILS)))
                     .on_click(move |_: &ClickEvent, _, cx| {
                         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copied.clone()));

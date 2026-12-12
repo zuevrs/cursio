@@ -15,7 +15,7 @@ use crate::chat::ChatLog;
 // The tests of this file and of its folder write the items of a log as they were read in this module.
 #[cfg(test)]
 use crate::chat::Item;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::probe::{forget_named, named};
 use crate::sessions::{self, Product};
 use crate::terminal::Terminal;
@@ -848,7 +848,7 @@ impl States {
                 .cursor_pointer()
                 .text_size(px(META))
                 .text_color(dim)
-                .hover(move |style| style.text_color(theme.text))
+                .lit_shaped(&theme, Lit::Link)
                 .child(details_trigger(self.open, theme.text_faint))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.open = !this.open;
@@ -864,7 +864,7 @@ impl States {
                 .cursor_pointer()
                 .text_size(px(META))
                 .text_color(dim)
-                .hover(move |style| style.text_color(theme.text))
+                .lit_shaped(&theme, Lit::Link)
                 .child(SharedString::from(tr!(words::COPY_DETAILS)))
                 .on_click(move |_: &ClickEvent, _, cx| {
                     cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(copy_text.clone()));

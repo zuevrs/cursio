@@ -24,7 +24,7 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::{ElementId, Stateful};
 use std::rc::Rc;
 use widgets::Tempo;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// The rows of a card that the keys reach by their own letter: `A` to `Z`, as the questionnaire of Cursor has them. The digits `1` to
 /// `9` reach the same rows.
@@ -2200,7 +2200,7 @@ fn details_of(spec: &Spec, draft: &Draft, theme: Theme, on: &On) -> Option<AnyEl
             .cursor_pointer()
             .text_size(px(THREAD_META))
             .text_color(dim(theme))
-            .hover(move |style| style.text_color(theme.text))
+            .lit_shaped(&theme, Lit::Link)
             .child(crate::chat_states::details_trigger(whole, theme.text_faint))
             .on_click(move |_: &ClickEvent, window, cx| on(Act::WholeCode(!whole), window, cx)),
         move || format!("chat-ask-{id}-details"),

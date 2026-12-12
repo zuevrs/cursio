@@ -17,7 +17,7 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// How many lines the field grows to before it scrolls.
 const FIELD_LINES: usize = 4;
@@ -653,7 +653,7 @@ impl SideCard {
                     .cursor_pointer()
                     .text_size(px(THREAD_META))
                     .text_color(theme.text_dim)
-                    .hover(move |style| style.text_color(theme.text))
+                    .lit_shaped(&theme, Lit::Link)
                     .child(chat_states::details_trigger(open, theme.text_faint))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         this.details_open = !this.details_open;

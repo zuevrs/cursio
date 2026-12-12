@@ -7,7 +7,7 @@
 use super::*;
 use gpui_kit::component::text::TextViewState;
 use std::ops::Range;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped, Surface as _};
 
 /// The width of the list.
 pub(super) const WIDTH: f32 = 200.0;
@@ -284,7 +284,7 @@ impl Workspace {
                     .text_size(px(12.0))
                     .line_height(px(16.0))
                     .text_color(if heading.level == shallowest { theme.text_dim } else { theme.text_faint })
-                    .hover(move |style| style.text_color(theme.text))
+                    .lit_shaped(&theme, Lit::Link)
                     .on_click(move |_: &ClickEvent, _, cx| show(&state, &page, &at, cx))
                     .child(SharedString::from(heading.title.clone())),
                 move || format!("file-preview-outline-{ix}"),

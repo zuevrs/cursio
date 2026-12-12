@@ -9,7 +9,7 @@
 use super::plugins::Level;
 use super::*;
 use crate::config::NoticePosition;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use gpui_kit::component::scroll::ScrollableElement as _;
 
 impl Level {
@@ -226,7 +226,7 @@ pub(super) fn card(theme: &Theme, name: &'static str, id: impl Into<ElementId>, 
                     .cursor_pointer()
                     .text_size(px(SMALL))
                     .text_color(theme.text_dim)
-                    .hover(move |style| style.text_color(theme.text))
+                    .lit_shaped(&theme, Lit::Link)
                     .child(words)
                     .on_click(move |event, window, cx| {
                         cx.stop_propagation();

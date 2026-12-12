@@ -626,7 +626,7 @@ impl Workspace {
                     .flex_none()
                     .cursor_pointer()
                     .text_color(theme.text_dim)
-                    .hover(move |style| style.text_color(theme.text))
+                    .lit_shaped(&theme, Lit::Link)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| match again {
                         Some(()) => this.machines.update(cx, |machines, cx| machines.reconnect(ix, cx)),
                         None => this.new_tab_on_computer(ix, cx),
