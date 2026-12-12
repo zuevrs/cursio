@@ -1,5 +1,5 @@
 //! What the end of a turn, or of the program behind it, leaves in the rows of the tools (b217). A tool that was told as begun and never as ended
-//! is not at work once its turn was stopped or failed, or once the agent is gone: the agent cannot say that it ended, and a row that says
+//! is not at work once its turn was stopped, failed or ended well, or once the agent is gone: the agent cannot say that it ended, and a row that says
 //! Running goes on saying it for good. `chat_tools::Tree::state` already shows a call of a turn that has a footer as stopped, but what does not
 //! go through the tree (the step that a tab says its agent is at, what a handoff carries, the words of the cards of edits) reads the log's own
 //! state, which `Event::Over` settles where the agent is gone in the middle of a turn (the turn gets a `Stopped` footer there too since b5041, but what is read from the log must not wait for it).
@@ -78,21 +78,56 @@ fn the_word_that_the_agent_says_later_is_the_one_that_stays() {
     assert_eq!(states(&log), [("t", ToolState::Done), ("u", ToolState::Failed)]);
 }
 
+// A good end used to leave a call that nobody ended at work (the agent was said to own a command that goes on): the recorded wires, damaged by machine, left rows that said Running for
+// good in a Thread that stood idle, so the end of a turn settles such a call whichever way the turn ended, and the word that comes later is still the one that stays.
 #[test]
-fn a_turn_that_ended_well_leaves_the_tool_that_the_agent_still_owns_at_work_until_the_agent_is_gone() {
-    // The agent said all it had to and a command of it goes on (it was started to run apart from the turn): no row of it is settled by the end.
+fn a_turn_that_ended_well_stops_the_tool_that_nobody_said_the_end_of_and_takes_its_word_when_it_comes() {
+    // The agent said all it had to, and the end of a command of it was never said (a command that goes on, or a line of the agent that was lost).
     let mut events = at_work_on(&["background"]);
     events.push(done(How::Fine));
     let mut log = told(events);
-    assert_eq!(states(&log), [("background", ToolState::Running)], "a good end is the agent's word that the turn is over, and not that its commands are");
+    assert_eq!(states(&log), [("background", ToolState::Stopped)], "the turn is over, and a row that says Running for good is a wheel that turns in a Thread that stands idle");
+    assert_eq!(log.doing().now, None, "the step that a tab says its agent is at is no command of a turn that ended: {:?}", log.doing());
     // Its own word ends it, whenever it comes.
     let mut later = told(vec![user("go"), began("background"), done(How::Fine), ended("background", true, false)]);
     assert_eq!(states(&later), [("background", ToolState::Done)]);
     later.apply(Event::Over);
     assert_eq!(states(&later), [("background", ToolState::Done)]);
-    // The program that was to say it is gone: nothing can end it any more.
+    let mut taken = told(vec![user("go"), began("background"), done(How::Fine)]);
+    taken.apply(ended("background", false, false));
+    assert_eq!(states(&taken), [("background", ToolState::Failed)], "a word that comes after the end of the turn is taken, whatever the end had settled");
+    // The program that was to say it is gone: what was stopped stays so.
     log.apply(Event::Over);
-    assert_eq!(states(&log), [("background", ToolState::Stopped)], "a row that is at work for a program that is gone is not at work");
+    assert_eq!(states(&log), [("background", ToolState::Stopped)]);
+}
+
+#[test]
+fn a_turn_that_ended_well_leaves_no_call_at_work_but_the_one_that_a_question_waits_on() {
+    let mut events = at_work_on(&["lost", "told", "asked"]);
+    events.extend([
+        ended("told", true, false),
+        Event::Ask {
+            id: 4,
+            what: AskKind::Permission,
+            title: "Run asked".into(),
+            details: Vec::new(),
+            offers: vec!["Allow once".into(), "Reject".into()],
+            shape: Shape { call: Some("asked".into()), ..Shape::default() },
+        },
+        done(How::Fine),
+    ]);
+    let log = told(events);
+    assert_eq!(
+        states(&log),
+        [("lost", ToolState::Stopped), ("told", ToolState::Done), ("asked", ToolState::Running)],
+        "the call whose end was lost is stopped, the one that ended keeps its word, and the person's answer is still to come for the third"
+    );
+}
+
+#[test]
+fn a_call_of_a_turn_that_ended_well_is_stopped_in_the_turn_it_was_in_and_not_in_one_that_comes() {
+    let log = told(vec![user("one"), began("a"), done(How::Fine), user("two"), began("b")]);
+    assert_eq!(states(&log), [("a", ToolState::Stopped), ("b", ToolState::Running)], "the second turn is at work, and its call with it");
 }
 
 #[test]
@@ -121,9 +156,9 @@ fn the_end_of_a_turn_settles_that_turn_and_not_the_one_that_goes_on_after_it() {
     // did not settle what had not begun yet.
     let log = told(vec![user("one"), began("a"), done(How::Stopped), began("late")]);
     assert_eq!(states(&log), [("a", ToolState::Stopped), ("late", ToolState::Running)]);
-    // The next turn is another turn: its tools are its own, and a tool of an earlier turn that ended well and was left is not touched by this stop.
+    // The next turn is another turn: its tools are its own, and the tool of an earlier turn was settled by the end of that turn (a good end settles it too), and this stop does not touch it again.
     let log = told(vec![user("one"), began("a"), done(How::Fine), user("two"), began("b"), done(How::Stopped)]);
-    assert_eq!(states(&log), [("a", ToolState::Running), ("b", ToolState::Stopped)]);
+    assert_eq!(states(&log), [("a", ToolState::Stopped), ("b", ToolState::Stopped)]);
 }
 
 #[test]

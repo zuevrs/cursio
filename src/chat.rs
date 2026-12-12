@@ -3101,6 +3101,8 @@ impl ChatLog {
                     // A turn that was cut ends what it had at work, but for the rows of the jobs that run apart and the calls that go on (`going`) with the steps under them.
                     let keep: Vec<String> = apart.iter().cloned().chain(going.iter().cloned()).chain(self.steps_under(from, &going)).collect();
                     self.settle_tools(from, &keep);
+                } else {
+                    self.settle_plain_calls(from);
                 }
                 // A child of the turn that nobody said the end of is not at work when the turn is over, whichever way it ended: the agent that says a
                 // roster says its end when it has one, and the call that began a child is all that another agent says (b631).
@@ -4104,6 +4106,33 @@ impl ChatLog {
         }
     }
 
+    /// The calls of the items from `from` on that were told as begun and never as ended, when their turn ends well, but for those that began a child and the steps of one (`settle_children`
+    /// and `goes_on` have those): the end of a turn is the agent's word that nothing of it is at work, and the word that ended a call may have been lost (a line that the agent said badly, or
+    /// not at all). A row that says Running for good is a wheel that turns in a Thread that stands idle, the step that a tab says its agent is at, and a Thread that is never let go of. Each is
+    /// stopped, as a call of a turn that was cut is; a word of the agent that comes later (`ToolEnded`) is still taken. The call that a question waits on stays at work, for the person's answer
+    /// is still to come.
+    fn settle_plain_calls(&mut self, from: usize) {
+        let waiting: Vec<String> = self
+            .items
+            .iter()
+            .skip(from)
+            .filter_map(|item| match item {
+                Item::Ask(ask) if ask.answer.is_none() => ask.call().map(str::to_string),
+                _ => None,
+            })
+            .collect();
+        for item in self.items.iter_mut().skip(from) {
+            if let Item::Tool(tool) = item
+                && tool.state == ToolState::Running
+                && tool.parent.is_none()
+                && !tool.starts_child()
+                && !waiting.contains(&tool.id)
+            {
+                tool.state = ToolState::Stopped;
+            }
+        }
+    }
+
     /// The subagents that the roster says are at work, when nothing more can be said of them: the turn that began them is over (`all` is false: a job
     /// that the agent says runs on its own goes on), or the program that would say their end is gone or the session was only read (`all`). Each is
     /// marked as stopped, never as completed: nobody said that it was. What the agent last told of it is kept (`stopped_subagents`), so that a roster
@@ -5045,7 +5074,8 @@ mod tests {
             Event::Said { text: "c".into(), fresh: true },
         ]);
         let lines = log.describe();
-        assert_eq!(lines, vec!["user: one", "said: a b", "tool running: Run it [execute]", "footer fine: done 1s", "user: two", "said: c", "working: -"], "{lines:?}");
+        // The call that nobody said the end of is stopped by the end of its turn, as a good end settles it too.
+        assert_eq!(lines, vec!["user: one", "said: a b", "tool stopped: Run it [execute]", "footer fine: done 1s", "user: two", "said: c", "working: -"], "{lines:?}");
     }
 
     #[test]

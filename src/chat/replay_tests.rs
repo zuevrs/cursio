@@ -130,7 +130,8 @@ fn a_tool_at_work_before_a_steered_message_is_the_one_that_ends_but_not_one_befo
     for event in [user("go", false), began("t"), done(), user("next", false), ended("t")] {
         over.apply(event);
     }
-    assert_eq!(tools(&over), [("t", ToolState::Running), ("t", ToolState::Done)], "a tool of a turn that ended is not the one of the next");
+    // The tool of the turn that ended was stopped by its end (a good end stops what nobody ended); the word of the next turn is the word of another tool.
+    assert_eq!(tools(&over), [("t", ToolState::Stopped), ("t", ToolState::Done)], "a tool of a turn that ended is not the one of the next");
 }
 
 #[test]

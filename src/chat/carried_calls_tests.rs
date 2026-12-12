@@ -142,11 +142,12 @@ fn of_two_helpers_the_one_that_ends_is_what_it_says_and_the_other_goes_on_to_the
     assert_eq!((state(&log, "a"), state(&log, "b")), (ToolState::Done, ToolState::Stopped), "what ended keeps its word; the other is settled");
 }
 
+// A good end used to leave such a command at work for its own word; the end of a turn stops it now, as the end of a cut turn does, and a word of its own that comes later is still taken.
 #[test]
-fn a_command_that_no_helper_began_is_not_carried_and_is_left_as_it_always_was() {
+fn a_command_that_no_helper_began_is_not_carried_and_is_stopped_with_its_turn() {
     let log = told(vec![hello("Droid"), user("run it"), Event::Started, command("c1"), done(How::Fine)]);
     assert!(log.going_on.is_empty());
-    assert_eq!(state(&log, "c1"), ToolState::Running, "a command at work when a good turn ends is left to its own word, as before");
+    assert_eq!(state(&log, "c1"), ToolState::Stopped, "a command at work when a good turn ends is not carried: the end of the turn stops it");
 }
 
 #[test]
