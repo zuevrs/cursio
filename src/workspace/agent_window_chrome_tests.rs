@@ -189,7 +189,9 @@ fn the_head_menu_and_the_palette_of_an_agent_in_its_own_window_say_move_back_and
         cx.update(|cx| {
             let facts = workspace.read(cx).pane_facts(id, PaneMenuKind::Head, cx);
             let lines = pane_menu_lines(PaneMenuKind::Head, facts);
-            lines.keys().concat().into_iter().map(str::to_string).collect()
+            // MENDED to the new fact: the way out and the way back are places of the list that `Move to…` opens (`move_places`), and not lines of the menu.
+            let places = workspace.read(cx).move_places(id, cx);
+            lines.keys().concat().into_iter().map(str::to_string).chain(places.iter().flatten().map(|line| line.key.clone())).collect()
         })
     };
     let has = |keys: &[String], key: &str| keys.iter().any(|line| line == key);
@@ -199,7 +201,7 @@ fn the_head_menu_and_the_palette_of_an_agent_in_its_own_window_say_move_back_and
     let there = keys_of(cx, &agent, 2);
     assert!(has(&there, "move-back-to-window") && !has(&there, "move-to-window"), "the window of the agent offers the way back, and no second window: {there:?}");
     let on_the_screen = cx.update(|cx| agent.read(cx).pane_facts(2, PaneMenuKind::Screen, cx).window.is_some());
-    assert!(!on_the_screen, "the way back is a line of the head's menu, as the line that took the agent out was");
+    assert!(on_the_screen, "the way back is a place of the list that both menus open, as the way out was");
     let title = cx.update(|cx| agent.read(cx).palette_entries(cx).into_iter().find(|entry| entry.choice == Choice::Command(Command::MoveToWindow)).map(|entry| entry.title));
     assert_eq!(title.as_deref(), Some("Move back to window"), "the palette of the agent's window lists the command as the way back");
     assert!(cx.update(|cx| agent.read(cx).can_move_back_to_window(2, cx) && !agent.read(cx).can_move_to_window(2, cx)), "the two are twins: where one works the other does not");

@@ -101,7 +101,7 @@ impl Workspace {
     /// on this computer to be read, and the door of a hand-off in the same case.
     pub(super) fn row_carry_lines(&self, product: Product, id: &str, readable: bool) -> Vec<(String, String, Carry)> {
         let by_brief = readable && self.machine.is_none() && self.can_start_here(product);
-        let fork = (handoff::fork_route_on(product, None, id, self.program_kind_for(product.spec())).is_some() || by_brief).then_some(tr!("Fork"));
+        let fork = (handoff::fork_route_on(product, None, id, self.program_kind_for(product.spec())).is_some() || by_brief).then_some(tr!("Fork this session"));
         let door = readable && self.machine.is_none() && !self.hand_off_targets(Some(product)).is_empty();
         carry_rows(fork, door)
     }

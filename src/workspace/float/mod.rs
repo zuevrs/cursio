@@ -244,7 +244,16 @@ impl Hand {
             _ => None,
         }
     }
+
+    /// Whether the pane cannot float and nothing that a person does with the tab changes it: the last tiled pane of a tab, a Browser, a card of the pile. The menu leaves that line out. A tab
+    /// that keeps three floats already can have one more when one of them goes, so its line stays, greyed, and its tip says why.
+    pub(super) fn is_never(self) -> bool {
+        matches!(self, Hand::Cannot(why) if why != tr!(CAP_WORDS))
+    }
 }
+
+/// Why a tab that has three floats takes no more.
+const CAP_WORDS: &str = tr_const!("A tab keeps three floating panes at most");
 
 /// Why a pane cannot pop out of a tab that has `tiled` tiled panes and `floats` floats, if it cannot: the last tiled pane is the tab's split, and a
 /// tab keeps three floats at most.
@@ -252,7 +261,7 @@ pub(super) fn refusal(tiled: usize, floats: usize) -> Option<&'static str> {
     if tiled < 2 {
         Some(tr!("A tab keeps one pane in its split"))
     } else if floats >= MAX_FLOATS {
-        Some(tr!("A tab keeps three floating panes at most"))
+        Some(tr!(CAP_WORDS))
     } else {
         None
     }

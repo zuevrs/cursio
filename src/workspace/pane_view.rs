@@ -1188,9 +1188,10 @@ impl Workspace {
         if self.can_mark_thread_unread(id, cx) {
             rows.push((tr!("Mark as unread").to_string(), "mark-thread-unread".to_string(), HeaderMenuDo::MarkThreadUnread, true));
         }
-        // A folder for the next Thread of this agent, where the agent takes more than the one it works in (`add_folder.rs`): the menu says that it is for the next one.
+        // A folder for the next Thread of this agent, where the agent takes more than the one it works in (`add_folder.rs`): a folder is told to an agent as a session begins, so the Thread
+        // that is open is not given it, and the line says so in its own words.
         if self.folder_taker_of(id, cx).is_some() {
-            rows.push((tr!("Add folder\u{2026}").to_string(), "add-folder".to_string(), HeaderMenuDo::AddFolder, true));
+            rows.push((tr!("Add folder to next Thread\u{2026}").to_string(), "add-folder".to_string(), HeaderMenuDo::AddFolder, true));
         }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
         rows.push((tr!("Copy pane number").to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));

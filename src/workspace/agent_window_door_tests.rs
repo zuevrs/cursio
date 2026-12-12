@@ -31,11 +31,13 @@ fn run_it(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<W
     cx.run_until_parked();
 }
 
-/// Whether the head's menu of the pane has the line `Move to window`.
+/// Whether the list that `Move to…` opens for the pane has the line that takes the agent out into a window of its own (MENDED to the new fact: it is a place of the list, `New window`, and no line of the menu).
 fn head_menu_has_it(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> bool {
     cx.update(|cx| {
         let facts = workspace.read(cx).pane_facts(id, PaneMenuKind::Head, cx);
-        pane_menu_lines(PaneMenuKind::Head, facts).keys().concat().contains(&"move-to-window")
+        let in_the_menu = pane_menu_lines(PaneMenuKind::Head, facts).keys().concat().contains(&"move-to-window");
+        assert!(!in_the_menu, "the menu has the one line `Move to…` and not the window's");
+        workspace.read(cx).move_places(id, cx).iter().flatten().any(|line| line.key == "move-to-window")
     })
 }
 
@@ -89,11 +91,14 @@ fn the_head_menu_of_an_agent_has_the_line_and_a_press_on_it_takes_the_agent_out(
     let (_guard, handle, first) = three_tabs(cx);
     assert!(head_menu_has_it(cx, &first, 2), "the head's menu of a Thread has the line");
     assert!(!head_menu_has_it(cx, &first, 1), "and the head's menu of a shell has not");
+    // MENDED to the new fact: the places that a pane can go to are one list that both menus open, so the menu that a right press on the screen opens has the way out as the head's has.
     let on_the_screen = cx.update(|cx| first.read(cx).pane_facts(2, PaneMenuKind::Screen, cx).window.is_some());
-    assert!(!on_the_screen, "the menu that a right press on the screen opens is the pane's own: the line is the session's, and stands in the head's menu");
+    assert!(on_the_screen, "the list of places is the same behind both menus");
     cx.update_window(handle, |_, window, cx| first.update(cx, |ws, cx| ws.open_head_menu(2, at(), window, cx))).expect("the window is open");
     cx.run_until_parked();
-    assert!(drawn(cx, handle, "pane-menu-").iter().any(|name| name == "pane-menu-move-to-window"), "the line is drawn in the menu");
+    click(cx, handle, "pane-menu-", "pane-menu-move");
+    cx.run_until_parked();
+    assert!(drawn(cx, handle, "pane-menu-").iter().any(|name| name == "pane-menu-move-to-window"), "the line is drawn in the list");
     click(cx, handle, "pane-menu-", "pane-menu-move-to-window");
     cx.run_until_parked();
     assert_eq!(tab_panes(cx, &first), vec![vec![1], vec![3]], "the press took the Thread out of this window");

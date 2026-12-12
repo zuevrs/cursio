@@ -134,7 +134,7 @@ fn the_menu_of_a_thread_has_the_lines_that_apply_to_it_and_no_screen(cx: &mut Te
     // The head's menu has the same lines, and the head's own lines (which are a Thread's) between them and Close.
     let head = keys_of(cx, &view, 2, PaneMenuKind::Head);
     let flat: Vec<&String> = head.iter().flatten().collect();
-    for key in ["paste", "split-right", "split-down", "float", "zoom", "move", "break-out", "close"] {
+    for key in ["paste", "split-right", "split-down", "float", "zoom", "move", "close"] {
         assert!(flat.iter().any(|have| have.as_str() == key), "{key} is in a Thread's head menu: {head:?}");
     }
     for key in ["select-all", "open-scrollback", "clear", "restart"] {
@@ -161,10 +161,11 @@ fn the_head_menu_has_every_line_of_the_screen_menu_in_its_order_and_none_twice(c
         // Mended to the new fact (b1618): the last line is `Close other panes` where the pane has company (1, 2, 3), and Close pane for the one that is alone (4).
         assert_eq!(head.last().map(String::as_str), Some(if id == 4 { "close" } else { "close-others" }), "pane {id}");
     }
-    // The pane that is all its tab has cannot be broken out of it.
-    let alone: Vec<String> = keys_of(cx, &view, 4, PaneMenuKind::Head).into_iter().flatten().collect();
+    // The pane that is all its tab has cannot be broken out of it. MENDED to the new fact: the way out into a tab of its own is a place of the list that `Move to…` opens, and no line of the menu.
+    let places = |cx: &mut TestAppContext, id: PaneId| -> Vec<String> { cx.update(|cx| view.read(cx).move_places(id, cx).into_iter().flatten().map(|line| line.key).collect()) };
+    let alone = places(cx, 4);
     assert!(!alone.iter().any(|key| key == "break-out"), "{alone:?}");
-    let shared: Vec<String> = keys_of(cx, &view, 1, PaneMenuKind::Head).into_iter().flatten().collect();
+    let shared = places(cx, 1);
     assert!(shared.iter().any(|key| key == "break-out"), "{shared:?}");
 }
 

@@ -126,9 +126,10 @@ pub(super) struct PaneFacts {
     pub new_float: Option<MenuLine>,
     /// The tabs the pane can go to, one line each: the list that "Move to…" opens.
     pub tabs: Vec<MenuLine>,
-    /// "Break pane out to a tab".
+    /// "New tab": the pane goes out into a tab of its own, the last place of the list that "Move to…" opens (it is none where the pane is all its tab has).
     pub break_out: Option<MenuLine>,
-    /// "Move to window": an agent that runs in this window goes out into a window of its own (`Workspace::can_move_to_window`); the head's menu has it, after the line that breaks the pane out to a tab.
+    /// "New window": an agent that runs in this window goes out into a window of its own (`Workspace::can_move_to_window`), the line after "New tab"; in the window of an agent, "Main window",
+    /// the way back (`Workspace::window_line`). Both menus have it in the list: the list is the one place that says where a pane can go.
     pub window: Option<MenuLine>,
     /// The chips of the head that had no room, and what the head does not carry at all.
     pub head: Vec<MenuLine>,
@@ -181,14 +182,14 @@ impl PaneMenuLines {
 }
 
 /// "Ask agent" with the keys that do the same: where it is taken to is said by `taker` ("Ask agent…" is a list of agents to pick
-/// from, and a line that nobody can take is greyed and says the same words).
-fn ask_line(taker: Taker) -> MenuLine {
+/// from). Where nobody can take the words there is no line: a grey one has no tip to say why, and a line that cannot apply is left out.
+fn ask_line(taker: Taker) -> Option<MenuLine> {
     let (label, what) = match taker {
+        Taker::Nobody => return None,
         Taker::Pick => (tr!("Ask agent\u{2026}"), PaneDo::AskWhich),
         _ => (tr!("Ask agent"), PaneDo::Ask),
     };
-    let line = MenuLine::pane(label, "ask", crate::keymap::live::shown("ask-agent"), what).with_icon(assets::BOT);
-    MenuLine { enabled: taker != Taker::Nobody, ..line }
+    Some(MenuLine::pane(label, "ask", crate::keymap::live::shown("ask-agent"), what).with_icon(assets::BOT))
 }
 
 /// The lines that are about the text: Copy and Ask agent while something is selected, then Paste and, for a Terminal, Select all (a Thread
@@ -197,7 +198,7 @@ fn screen_groups(shows_chat: bool, selected: bool, taker: Option<Taker>) -> Vec<
     let mut about_text = Vec::new();
     if selected {
         about_text.push(MenuLine::pane(tr!("Copy"), "copy", crate::keymap::live::shown("copy"), PaneDo::Copy).with_icon(assets::COPY));
-        about_text.push(ask_line(taker.unwrap_or(Taker::Nobody)));
+        about_text.extend(ask_line(taker.unwrap_or(Taker::Nobody)));
     }
     let mut rest = vec![MenuLine::pane(tr!("Paste"), "paste", crate::keymap::live::shown("paste"), PaneDo::Paste).with_icon(assets::PASTE)];
     if !shows_chat {
@@ -293,62 +294,87 @@ pub(super) fn link_lines(link: &crate::links::Link) -> Vec<MenuLine> {
     Vec::new()
 }
 
+/// Where a line of the head's menu stands, in the order that the menu draws them: what is done to the pane (its number is one of its names, beside Rename), what the head shows of the
+/// Thread and of what runs in the pane, the ways to carry the Thread on, what is taken out of it, what the Thread is (its mark, its folders, its agent's settings, its managers), and
+/// Sleep with the notices at the foot.
+#[derive(Clone, Copy)]
+enum Part {
+    Pane,
+    Shows,
+    Carry,
+    Taken,
+    Session,
+    Tail,
+}
+
+/// How many places the head's lines have (`Part`).
+const PARTS: usize = 6;
+
+/// The place of a line of the head: by what it does, whatever its words are.
+fn part_of(what: &LineDo) -> Part {
+    match what {
+        LineDo::Head(HeaderMenuDo::CopyPaneNumber) => Part::Pane,
+        LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown) => Part::Taken,
+        LineDo::Head(HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::AddFolder | HeaderMenuDo::OmpSettings) => Part::Session,
+        LineDo::Head(HeaderMenuDo::Sleep | HeaderMenuDo::Wake | HeaderMenuDo::Notices) => Part::Tail,
+        _ => Part::Shows,
+    }
+}
+
 /// The lines of the menu `kind` of a pane, in the order of one list for both: the link or the path under the pointer, for the screen's menu only (Show in Finder for a
-/// path, Preview for a web address: b3453) | the text (Copy and Ask agent while something is selected,
-/// Paste, Select all) | the pane (Split right, Split down, Float pane or Dock pane, New floating pane, Zoom, Move to, Rename pane…) | the screen of a
-/// Terminal (Find, Open scrollback in editor, Clear screen, Reset terminal, Restart shell) | Close pane and, where the pane has company, Close other panes at the very end. The menu of the head has all of that, and
-/// between the screen's lines and Close what the head alone has: Break pane out, what its head had no room for, Mark as read or as unread (b3705), what carries its session
-/// on and what is said to managers. Nothing is only in the right button's menu but the lines for a link under the pointer, and a Thread keeps the lines that apply to it. None of the bar's lines is in it: where a
-/// head carries them (`Workspace::window_groups_of`), its `bar-more` opens them as a menu of their own.
+/// path, Preview for a web address: b3453) | the text (Copy and Ask agent while something is selected, Paste, Select all) | what is done to the pane (Split right, Split down,
+/// Float pane or Dock pane, New floating pane | Zoom, Rename pane…, Move to…, which opens the list of the places it can go to) | the screen of a Terminal (Find, Open scrollback in
+/// editor, Clear screen, Reset terminal, Restart shell) | Close pane and, where the pane has company, Close other panes at the very end. The menu of the head has all of that, and
+/// between the screen's lines and Close what the head alone has, as three families with a line between them: what is done to the pane (its number, beside Rename), what is done to
+/// its Thread (the switch to the Terminal and what runs in the pane, then Fork and the other ways to carry it on, then what is copied and exported, then its mark, its folders, its settings
+/// and its managers), and last Sleep and the notices. Nothing is only in the right button's menu but the lines for a link under the pointer, and a Thread keeps the lines that apply
+/// to it. None of the bar's lines is in it: where a head carries them (`Workspace::window_groups_of`), its `bar-more` opens them as a menu of their own.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
     let PaneFacts { shows_chat, selected, taker, zoom, float, new_float, tabs, break_out, window, head, carry, managers, scrollback, close, restart, read, link, close_others, rename, reset } = facts;
-    let move_to = || (!tabs.is_empty()).then(|| MenuLine::new(tr!("Move to\u{2026}"), "move", "", LineDo::Tabs).with_icon(assets::SWAP));
+    // ONE line goes to the places that a pane can go to (a tab, a tab of its own, a window): they are a list of their own, which the line opens in place of the menu (`open_move_list`).
+    let move_to = (!tabs.is_empty() || break_out.is_some() || window.is_some()).then(|| MenuLine::new(tr!("Move to\u{2026}"), "move", "", LineDo::Tabs).with_icon(assets::SWAP));
     let mut groups = screen_groups(shows_chat, selected, taker);
     // What the right button is on stands first: the link or the path of the screen's text that is under it (`link_lines`), a group of its own.
     if kind == PaneMenuKind::Screen {
         groups.insert(0, link);
     }
-    // What is done to the pane: how it stands among the others (split it, make it float), what it is called and how it is shown (zoom, rename), and where it goes (the tabs it can move
-    // to and, in the head's menu, out into a tab or a window of its own). Each group has one to four lines (`at_most_four`).
+    // What is done to the pane: how it stands among the others (split it, make it float), then what it is called and how it is shown (zoom, rename, its number) and where it goes. Each
+    // group has one to four lines (`at_most_four`).
     groups.push(split_lines().into_iter().chain(float).chain(new_float).collect());
-    groups.push(zoom.into_iter().chain(rename).collect());
-    let mut goes: Vec<MenuLine> = move_to().into_iter().collect();
+    let mut about_pane: Vec<MenuLine> = zoom.into_iter().chain(rename).collect();
+    let screen: Vec<Vec<MenuLine>> = if shows_chat { Vec::new() } else { screen_lines(scrollback, reset, restart).into() };
+    let mut of_the_thread: Vec<Vec<MenuLine>> = Vec::new();
     if kind == PaneMenuKind::Head {
-        goes.extend(break_out);
-        goes.extend(window);
-    }
-    groups.push(goes);
-    if !shows_chat {
-        groups.extend(screen_lines(scrollback, reset, restart));
-    }
-    if kind == PaneMenuKind::Head {
-        let shown: Vec<String> = groups.iter().flatten().map(|line| line.key.clone()).collect();
-        let mut pane_group: Vec<MenuLine> = Vec::new();
+        let shown: Vec<String> = groups.iter().chain(&screen).flatten().chain(&about_pane).map(|line| line.key.clone()).collect();
+        let mut parts: Vec<Vec<MenuLine>> = (0..PARTS).map(|_| Vec::new()).collect();
         // ONE line says what the mark of a pane can be made now. A pane that rings has `Mark as read` and nothing offers `Mark as unread` over it (it is unread). One that does not ring has
         // `Mark as unread`: the Thread's own line where the Thread has one (`thread_unread.rs`: it brings the `New` line back and rings the pane too, `line_do`), else the pane's.
         let rings = read.as_ref().is_some_and(|line| line.key == "mark-read");
         let thread_marks = !rings && head.iter().any(is_thread_mark);
-        // What the session is (its mark, its folders and settings, where it is carried on) stands apart from what is taken out of it (its id, its document, its export): the two exports are
+        // What the session is (its mark, its folders and settings, its managers) stands apart from what is taken out of it (its id, its document, its export): the two exports are
         // never cut apart, as a chop of the whole run into fours did.
-        let mut session_group: Vec<MenuLine> = read.into_iter().filter(|line| !(thread_marks && line.key == "mark-unread")).collect();
-        let mut taken_group: Vec<MenuLine> = Vec::new();
+        parts[Part::Session as usize] = read.into_iter().filter(|line| !(thread_marks && line.key == "mark-unread")).collect();
         for line in head.into_iter().filter(|line| !shown.contains(&line.key) && !(rings && is_thread_mark(line))).map(pictured) {
-            let taken = matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::ExportThread | HeaderMenuDo::ExportThreadMarkdown));
-            let session = matches!(line.what, LineDo::Head(HeaderMenuDo::MarkThreadUnread | HeaderMenuDo::AddFolder | HeaderMenuDo::OmpSettings));
-            if taken {
-                taken_group.push(line);
-            } else if session {
-                session_group.push(line);
-            } else {
-                pane_group.push(line);
-            }
+            parts[part_of(&line.what) as usize].push(line);
         }
-        session_group.extend(carry.into_iter().map(pictured));
-        session_group.extend(managers.into_iter().map(pictured));
-        groups.push(pane_group);
-        groups.push(session_group);
-        groups.push(taken_group);
+        parts[Part::Carry as usize].extend(carry.into_iter().map(pictured));
+        parts[Part::Session as usize].extend(managers.into_iter().map(pictured));
+        about_pane.append(&mut parts[Part::Pane as usize]);
+        // The head's order, which is also the order of what a person does with a Thread: how it is shown, where it is carried on, what is taken out of it, what it is, then Sleep. What is shown
+        // and the ways to carry it on are one group while they are four lines or fewer: two lines that stand side by side have no need of a divider between them.
+        let mut take = |part: Part| std::mem::take(&mut parts[part as usize]);
+        let (shows, carries) = (take(Part::Shows), take(Part::Carry));
+        if shows.len() + carries.len() <= controls::MOST_IN_A_GROUP {
+            of_the_thread.push(shows.into_iter().chain(carries).collect());
+        } else {
+            of_the_thread.extend([shows, carries]);
+        }
+        of_the_thread.extend([take(Part::Taken), take(Part::Session), take(Part::Tail)]);
     }
+    about_pane.extend(move_to);
+    groups.push(about_pane);
+    groups.extend(screen);
+    groups.extend(of_the_thread);
     groups.push(close.into_iter().chain(close_others).collect());
     PaneMenuLines { groups: at_most_four(groups.into_iter().filter(|group| !group.is_empty()).collect()) }
 }
@@ -378,7 +404,7 @@ pub(super) fn mark_line(rings: bool) -> MenuLine {
     MenuLine::new(label, key, "", LineDo::Pane(what)).with_icon(icon)
 }
 
-/// The pictures of the lines that are made where the pane is known (`move_pane`, `float`, the menu's own `window` line) and so are not given by `head_line_icon`. Said here beside it, so that
+/// The pictures of the lines that are made where the pane is known (`move_pane`, `float`, the menu's own `window` line) and so are not given by `act_icon`. Said here beside it, so that
 /// the one test (`no_two_lines_of_a_panes_menu_share_a_picture`) holds the whole list: a line has a picture of its own, and a pair that did the same thing (Zoom and Move to window, Picture in
 /// picture and New floating pane) is told apart by it.
 pub(super) mod picture {
@@ -388,47 +414,91 @@ pub(super) mod picture {
     pub(crate) const FLOAT: &str = assets::PIP;
     pub(crate) const FLOAT_BACK: &str = assets::PIP_BACK;
     pub(crate) const NEW_FLOAT: &str = assets::PLUS;
-    pub(crate) const BREAK_OUT: &str = assets::ARROW_RIGHT;
+    /// A tab in the list of "Move to…": the picture that the palette's list of tabs gives a tab.
+    pub(crate) const TAB: &str = assets::PROMPT;
+    /// "New tab" in that list: a plus, as the palette's `Move pane to new tab` has.
+    pub(crate) const NEW_TAB: &str = assets::PLUS;
     pub(crate) const TO_WINDOW: &str = assets::OPEN;
+    /// The line that stops something (`Stop task run`, `End` of a row): the one square that stops anything (`controls::stop_mark`), and no other shape.
+    pub(crate) const STOP: &str = assets::SQUARE; // look-allow: the one stop square, as the picture of a line that stops something
 }
 
-/// The picture of a line that only the head has. `pane_view`, `managers` and the carry lines make these rows and know no pictures; the menu gives
-/// the ones that are an act a picture of the window's own set, so that a line that is not of the screen's menu is not the one without it. What is a
-/// fact (a branch, a status, a count of subagents) and what has no settled picture has none, and the menu keeps its place free. `Stop task run` is of the second kind on purpose: a stop is
-/// the one square of `controls::stop_mark`, which a button draws, and no menu row draws another. No two lines of one menu have the same picture: the three that copy, the two that
-/// export and the one that opens the list of notices each have their own, and the bell is the mark's alone (`read_marks`).
-fn head_line_icon(key: &str) -> Option<&'static str> {
-    Some(match key {
-        "find-in-thread" => assets::SEARCH,
-        "copy-pane-number" => assets::LIST_ORDERED,
-        "copy-session-id" => assets::LINK,
-        "copy-thread-markdown" => assets::CODE_BLOCK,
-        "export-thread" => assets::ARROW_DOWN,
-        "export-thread-markdown" => assets::FILE_TEXT,
-        "mark-thread-unread" => assets::BELL_DOT,
-        "add-folder" => assets::FOLDER_PLUS,
+/// The picture of what a line of the head does, for every act that `HeaderMenuDo` has. `pane_view` makes these rows and knows no pictures; the menu gives them one. There is no `_` arm,
+/// so that an act that is added does not build until it has a picture here, or is said to be a fact (a branch, a status, a count of subagents), which is told and not done and has none:
+/// a line of a menu cannot ship bare. No two lines of one menu have the same picture: the three that copy, the two that export and the one that opens the list of notices each have their
+/// own, and the bell is the mark's alone (`read_marks`). Sleep and Wake share the crescent, the one mark of a Thread that sleeps (`assets::MOON`): a Thread has one of them, never both.
+fn head_act_icon(what: &HeaderMenuDo) -> Option<&'static str> {
+    use HeaderMenuDo as Act;
+    Some(match what {
+        Act::SwitchForm(crate::agents::Form::Terminal) => assets::TERMINAL,
+        Act::SwitchForm(crate::agents::Form::Chat) => assets::CHAT,
+        Act::SetUp => assets::SLIDERS_HORIZONTAL,
+        Act::Track(_) => assets::EYE,
+        Act::NotAnAgent(_) => assets::BELL_OFF,
+        Act::Info => return None,
+        Act::GoToManager(_) => assets::ARROW_LEFT,
+        Act::Services => assets::PLUG,
+        Act::Processes => assets::LIST,
+        Act::Roster => assets::KANBAN,
+        Act::SplitRight => assets::SPLIT_RIGHT,
+        Act::SplitDown => assets::SPLIT_DOWN,
+        Act::CopySessionId(_) => assets::LINK,
+        // A plugin's command, as the palette draws one (`Choice::PluginCommand`).
+        Act::Plugin { .. } => assets::ZAP,
+        Act::OmpSettings => assets::SETTINGS,
+        Act::FindInThread => assets::SEARCH,
+        Act::Wake | Act::Sleep => assets::MOON,
+        Act::CopyPaneNumber => assets::LIST_ORDERED,
         // The list of what the window said is information, not a warning: the triangle is for what needs the person (a failed turn, an ask) everywhere else in the window.
-        "notices" => assets::INFORMATION_CIRCLE,
-        "services" => assets::PLUG,
-        "task-run" => assets::PLAY,
-        "task-test" => assets::CHECK,
-        "task-build" => assets::WRENCH,
-        "agent-settings" | "omp-settings" => assets::SETTINGS,
-        "processes" => assets::LIST,
-        "form-screen" => assets::TERMINAL,
-        "form-chat" => assets::CHAT,
-        "manager-make" => assets::CROWN,
+        Act::Notices => assets::INFORMATION_CIRCLE,
+        Act::CopyThreadMarkdown => assets::CODE_BLOCK,
+        Act::ExportThread => assets::ARROW_DOWN,
+        Act::ExportThreadMarkdown => assets::FILE_TEXT,
+        Act::MarkThreadUnread => assets::BELL_DOT,
+        Act::RunTask(crate::worktree::run::Action::Run) => assets::PLAY,
+        Act::RunTask(crate::worktree::run::Action::Test) => assets::CHECK,
+        Act::RunTask(crate::worktree::run::Action::Build) => assets::WRENCH,
+        Act::StopTaskRun => picture::STOP,
+        Act::AddFolder => assets::FOLDER_PLUS,
         // The sound of a scene: the line that does what the speaker of the head does, the one that sets the volume and the one that sets the ambience.
-        "scene-sound" => assets::VOLUME_HIGH,
-        "scene-sound-volume" => assets::VOLUME_UP,
-        "scene-sound-ambience" => assets::AUDIO_LINES,
-        _ => return None,
+        Act::SceneSound => assets::VOLUME_HIGH,
+        Act::SceneVolume => assets::VOLUME_UP,
+        Act::SceneAmbience => assets::AUDIO_LINES,
     })
 }
 
-/// The line with the picture that `head_line_icon` has for it, unless it has one already.
+/// The picture of a way to carry a session on: a fork is a branch, as the Thread's own Fork button has it, and a hand-off goes on to another agent.
+pub(super) fn carry_icon(what: Carry) -> &'static str {
+    match what {
+        Carry::Fork => assets::GIT_BRANCH,
+        Carry::HandOff(_) | Carry::Door => assets::ARROW_RIGHT,
+    }
+}
+
+/// The picture of a line about managers: a manager wears the crown, a brief goes to it, and the mark that is taken off steps down.
+fn manager_icon(what: ManagerDo) -> &'static str {
+    match what {
+        ManagerDo::Adopt => assets::CROWN,
+        ManagerDo::Brief => assets::SEND,
+        ManagerDo::Unmake => assets::CHEVRONS_DOWN,
+    }
+}
+
+/// The picture that a line has from what it does, for the lines whose makers (`pane_view`, `managers`, the carry lines) know no pictures. The lines that are made where the pane is known
+/// (`Workspace::move_lines`, `mark_line`) and the lines of the bar, the page and a link come with their own, and none is given here.
+pub(super) fn act_icon(what: &LineDo) -> Option<&'static str> {
+    match what {
+        LineDo::Head(what) => head_act_icon(what),
+        LineDo::Carry(what) => Some(carry_icon(*what)),
+        LineDo::Manager(what) => Some(manager_icon(*what)),
+        LineDo::Side => Some(assets::PANEL_RIGHT),
+        LineDo::Pane(_) | LineDo::Words(..) | LineDo::Tabs | LineDo::Bar(_) | LineDo::Page(_) | LineDo::Link(_) => None,
+    }
+}
+
+/// The line with the picture that `act_icon` has for it, unless it has one already.
 pub(super) fn pictured(line: MenuLine) -> MenuLine {
-    match (line.icon, head_line_icon(&line.key)) {
+    match (line.icon, act_icon(&line.what)) {
         (None, Some(icon)) => line.with_icon(icon),
         _ => line,
     }
@@ -495,6 +565,19 @@ impl Workspace {
         self.open_menu_lines(id, at, PaneMenuLines { groups }, window, cx);
     }
 
+    /// The line of the list of "Move to…" that is about windows (`agent_window.rs`): "New window" where the agent in the pane is in the window it began in (it goes out into a window of its
+    /// own), "Main window" where it is in a window of its own (it goes back to the window it came from, which is still there). A pane that can do neither has none.
+    pub(super) fn window_line(&self, id: PaneId, cx: &gpui_kit::App) -> Option<MenuLine> {
+        let keys = crate::keymap::live::shown("move-to-window");
+        if self.can_move_to_window(id, cx) {
+            Some(MenuLine::pane(tr!("New window"), "move-to-window", keys, PaneDo::MoveToWindow).with_icon(picture::TO_WINDOW))
+        } else if self.can_move_back_to_window(id, cx) {
+            Some(MenuLine::pane(tr!("Main window"), "move-back-to-window", keys, PaneDo::MoveBackToWindow).with_icon(picture::TO_WINDOW))
+        } else {
+            None
+        }
+    }
+
     /// What is known of a pane where its menu is opened, as much of it as the menu `kind` has lines for.
     pub(super) fn pane_facts(&self, id: PaneId, kind: PaneMenuKind, cx: &gpui_kit::App) -> PaneFacts {
         self.pane_facts_as(crate::caption::windows_window(), id, kind, cx)
@@ -526,16 +609,7 @@ impl Workspace {
             new_float: drawn(moves.new_float),
             tabs: moves.tabs,
             break_out: moves.break_out,
-            // The one line of the window: out where the agent is in the window it began in, back where it is in a window of its own (`agent_window.rs`); a pane that can do neither has none.
-            window: if kind != PaneMenuKind::Head {
-                None
-            } else if self.can_move_to_window(id, cx) {
-                Some(MenuLine::pane(tr!("Move to window"), "move-to-window", crate::keymap::live::shown("move-to-window"), PaneDo::MoveToWindow).with_icon(picture::TO_WINDOW))
-            } else if self.can_move_back_to_window(id, cx) {
-                Some(MenuLine::pane(tr!("Move back to window"), "move-back-to-window", crate::keymap::live::shown("move-to-window"), PaneDo::MoveBackToWindow).with_icon(picture::TO_WINDOW))
-            } else {
-                None
-            },
+            window: self.window_line(id, cx),
             head: if kind == PaneMenuKind::Head {
                 self.header_menu_rows(id, cx)
                     .into_iter()
@@ -547,9 +621,7 @@ impl Workspace {
                             HeaderMenuDo::SwitchForm(_) => crate::keymap::live::shown("switch-form"),
                             _ => "",
                         };
-                        // A folder is told to an agent as a session begins: the line says that the Thread that is open is not the one (`add_folder.rs`).
-                        let note = if matches!(what, HeaderMenuDo::AddFolder) { tr!(add_folder::NEXT_THREAD) } else { "" };
-                        MenuLine { enabled, note, ..MenuLine::new(label, key, keys, LineDo::Head(what)) }
+                        MenuLine { enabled, ..MenuLine::new(label, key, keys, LineDo::Head(what)) }
                     })
                     .collect()
             } else {
@@ -660,13 +732,12 @@ impl Workspace {
     /// to copy and no shell to find in, clear or restart.
     pub(super) fn browser_menu_lines(&self, id: PaneId, cx: &gpui_kit::App) -> PaneMenuLines {
         let moves = self.move_lines(id, cx);
-        let move_to = (!moves.tabs.is_empty()).then(|| MenuLine::new(tr!("Move to\u{2026}"), "move", "", LineDo::Tabs).with_icon(assets::SWAP));
+        let move_to = (!moves.tabs.is_empty() || moves.break_out.is_some()).then(|| MenuLine::new(tr!("Move to\u{2026}"), "move", "", LineDo::Tabs).with_icon(assets::SWAP));
         let in_tab = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).map(|tab| self.float.panes(tab).len());
         // The head of a Browser pane has ONE `...`: the page's lines come first, then a rule, then the pane's.
         let mut groups = if self.is_browser_pane(id) { self.page_menu_groups() } else { Vec::new() };
         groups.extend([
             split_lines().into_iter().chain(moves.zoom).chain(move_to).collect::<Vec<_>>(),
-            moves.break_out.into_iter().collect(),
             // Mark as read while the pane rings, as unread while it does not (b4146): the Browser pane has them as every pane has; a page of a new tab has none.
             self.read_line(id, cx).into_iter().collect(),
             std::iter::once(close_line(in_tab == Some(1))).chain(in_tab.filter(|panes| *panes > 1).map(|_| close_others_line())).collect(),
@@ -792,22 +863,30 @@ impl Workspace {
         cx.notify();
     }
 
-    /// "Move to…": the list of the tabs the pane can go to opens in the place of the menu, under a caption that says what it is for.
+    /// Where the pane can go, as the list that "Move to…" has it: the other tabs, then the places that are new (a tab of its own, and a window of its own or, in the window of an agent, the
+    /// window it came from), a line between the two. None where it has nowhere to go.
+    pub(super) fn move_places(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<Vec<MenuLine>> {
+        let moves = self.move_lines(id, cx);
+        let new_ones: Vec<MenuLine> = moves.break_out.into_iter().chain(self.window_line(id, cx)).collect();
+        [moves.tabs, new_ones].into_iter().filter(|group| !group.is_empty()).collect()
+    }
+
+    /// "Move to…": the list of the places the pane can go to opens in the place of the menu, under a caption that says what it is for.
     fn open_move_list(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let tabs = self.move_lines(id, cx).tabs;
-        if tabs.is_empty() {
+        let places = self.move_places(id, cx);
+        if places.is_empty() {
             self.close_pane_menu(window, cx);
             return;
         }
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let says = format!("Move to: {}", tabs.iter().map(MenuLine::said).collect::<Vec<_>>().join(", "));
-        let rows = tabs;
+        let says = format!("Move to: {}", places.iter().flatten().map(MenuLine::said).collect::<Vec<_>>().join(", "));
+        let aligned = places.iter().flatten().any(|line| line.icon.is_some());
         // As tall as the window lets it be and no more, as the menu of the pane is (`open_menu_lines`): the tabs are as many as the window has, and a list that is taller than the window
         // would be cut at its foot, where the tabs that are the last ones to reach are. Its lines scroll in its own box.
         let most = (f32::from(crate::scale::viewport(window).height) - 2.0 * (crate::controls::SM + 1.0)).max(160.0);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(268.0)).max_h(px(most)).scrollable(true);
-            // The caption is a quiet label and not a row: its words are small and faint, start where the words of the lines under it start
+            // The caption is a quiet label and not a row: its words are small and faint, start where the lines under it start
             // (the menu pads every line already) and stand on the bottom of their box, next to the lines they name. The library never makes
             // an element lower than 26 points, which is as low as the caption gets (a row is 30 and the pitch 32).
             menu = menu.item(
@@ -817,8 +896,13 @@ impl Workspace {
                 })
                 .disabled(true),
             );
-            for line in rows {
-                menu = menu.item(line_item(line, id, at, this.clone(), theme, false));
+            for (ix, group) in places.into_iter().enumerate() {
+                if ix > 0 {
+                    menu = menu.separator();
+                }
+                for line in group {
+                    menu = menu.item(line_item(line, id, at, this.clone(), theme, aligned));
+                }
             }
             menu
         });
@@ -1489,14 +1573,13 @@ mod tests {
         }
     }
 
-    /// The only pane of its tab: it cannot be zoomed or broken out, it cannot pop out (its line is there, greyed), moving it ends the tab and
-    /// so does closing it (the line says so).
+    /// The only pane of its tab: it cannot be zoomed or broken out, it cannot pop out (MENDED to the new fact: it has no Float pane line, as `Workspace::move_lines` leaves it out for a pane that can
+    /// never float), moving it ends the tab and so does closing it (the line says so).
     fn lone_pane() -> PaneFacts {
-        let float = MenuLine { enabled: false, why_not: Some("A tab keeps one pane in its split"), ..float_line() };
         let close = super::close_line(true);
         PaneFacts {
             zoom: None,
-            float: Some(float),
+            float: None,
             tabs: lines(&["move-1"]),
             break_out: None,
             head: lines(&["services"]),
@@ -1510,45 +1593,45 @@ mod tests {
     /// The groups of the picture, in its order, for a Terminal: the text, the pane (how it stands among the others, how it is shown, where it goes), the screen (what is looked for in it, what makes it
     /// clean or new), Close. MENDED to the new fact: every group of a menu has one to four lines (`at_most_four`), so what was one group of the pane is three and what was one of the screen is two.
     const SPLITS: [&str; 3] = ["split-right", "split-down", "float"];
+    const SPLITS_ONLY: [&str; 2] = ["split-right", "split-down"];
     const SCREEN_FIND: [&str; 2] = ["find", "open-scrollback"];
     const SCREEN_CLEAN: [&str; 2] = ["clear", "restart"];
 
     #[test]
     fn the_screens_menu_is_the_pictures_list_in_this_windows_words() {
         let seen = Taker::Pane(7);
-        // Something is selected: Copy and Ask agent | Paste, Select all | the pane (it splits, pops out, zooms, goes to another tab) | its screen
-        // (find, read as a file, clear) | Close. The order is Tern's picture, the words are this window's.
+        // Something is selected: Copy and Ask agent | Paste, Select all | the pane (it splits and pops out | it zooms and goes to another place) | its screen
+        // (find, read as a file, clear) | Close. The order is Tern's picture, the words are this window's. MENDED to the new fact: where the pane goes is ONE line, `Move to…`, with Zoom.
         let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(true, seen));
         assert_eq!(
             menu.keys(),
-            [vec!["copy", "ask"], vec!["paste", "select-all"], SPLITS.to_vec(), vec!["zoom"], vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]
+            [vec!["copy", "ask"], vec!["paste", "select-all"], SPLITS.to_vec(), vec!["zoom", "move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]
         );
         // Nothing is: Ask agent is not in the menu at all (it is not a row that is grey and teaches the feature), nor is Copy.
         let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(false, seen));
-        assert_eq!(menu.keys(), [vec!["paste", "select-all"], SPLITS.to_vec(), vec!["zoom"], vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]);
+        assert_eq!(menu.keys(), [vec!["paste", "select-all"], SPLITS.to_vec(), vec!["zoom", "move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]);
         // What only the head has is not in it: no break out, no services, no processes, no manager.
         let all: Vec<&str> = menu.keys().into_iter().flatten().collect();
         for left_out in ["break-out", "services", "processes", "manager-make"] {
             assert!(!all.contains(&left_out), "{left_out}");
         }
-        // A window with one tab has nowhere to move a pane to: no Move to line, and the others stay.
-        let alone = PaneFacts { tabs: Vec::new(), ..terminal_pane(false, seen) };
+        // A window with one tab, and a pane that has no company, has nowhere to move it to: no Move to line, and the others stay (MENDED to the new fact: a tab of its own and a window of its own are places too).
+        let alone = PaneFacts { tabs: Vec::new(), break_out: None, window: None, ..terminal_pane(false, seen) };
         assert_eq!(
             pane_menu_lines(PaneMenuKind::Screen, alone).keys(),
             [vec!["paste", "select-all"], SPLITS.to_vec(), vec!["zoom"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]
         );
         // An agent's thread keeps what applies to it: Paste, the pane's lines and Close; it has no screen to select all of, to find in, to read
         // as a file or to clear.
-        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), [vec!["paste"], SPLITS.to_vec(), vec!["zoom"], vec!["move"], vec!["close"]]);
-        // The only pane of a tab: no zoom (it has all of the tab), Float pane is there, greyed, and Close says that the tab goes with it.
+        assert_eq!(pane_menu_lines(PaneMenuKind::Screen, thread_pane()).keys(), [vec!["paste"], SPLITS.to_vec(), vec!["zoom", "move"], vec!["close"]]);
+        // The only pane of a tab: no zoom (it has all of the tab), no Float pane (MENDED to the new fact: it can never pop out, and a line that cannot apply is left out; `New floating pane`
+        // is the one that starts a float), and Close says that the tab goes with it.
         let lone = pane_menu_lines(PaneMenuKind::Screen, lone_pane());
         assert_eq!(
             lone.keys(),
-            [vec!["paste", "select-all"], SPLITS.to_vec(), vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]
+            [vec!["paste", "select-all"], SPLITS_ONLY.to_vec(), vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["close"]]
         );
         let line_of = |key: &str| lone.groups.iter().flatten().find(|line| line.key == key).cloned().expect("the line is there");
-        let greyed = line_of("float");
-        assert!(!greyed.enabled && greyed.why_not == Some("A tab keeps one pane in its split"));
         assert_eq!(line_of("close").said(), "Close pane (closes tab)");
     }
 
@@ -1629,7 +1712,7 @@ mod tests {
     }
 
     #[test]
-    fn ask_agent_is_a_row_only_while_something_is_selected_and_is_greyed_only_when_nobody_can_take_it() {
+    fn ask_agent_is_a_row_only_while_something_is_selected_and_somebody_can_take_it() {
         let ask = |selected: bool, taker: Taker| -> Option<(String, bool, PaneDo)> {
             let menu = pane_menu_lines(PaneMenuKind::Screen, terminal_pane(selected, taker));
             menu.groups.iter().flatten().find(|line| line.key == "ask").map(|line| match line.what {
@@ -1643,8 +1726,8 @@ mod tests {
         assert_eq!(ask(true, Taker::NewThread), Some(("Ask agent".to_string(), true, PaneDo::Ask)));
         // Several agents and none beside the pane: the row says a list opens.
         assert_eq!(ask(true, Taker::Pick), Some(("Ask agent\u{2026}".to_string(), true, PaneDo::AskWhich)));
-        // Nobody can take the words: the same words, greyed.
-        assert_eq!(ask(true, Taker::Nobody), Some(("Ask agent".to_string(), false, PaneDo::Ask)));
+        // Nobody can take the words: MENDED to the new fact (a line that cannot apply is left out, and a grey one has no tip to say why), there is no row.
+        assert_eq!(ask(true, Taker::Nobody), None);
     }
 
     #[test]
@@ -1658,8 +1741,7 @@ mod tests {
                 vec!["copy", "ask"],
                 vec!["paste", "select-all"],
                 SPLITS.to_vec(),
-                vec!["zoom"],
-                vec!["move", "break-out"],
+                vec!["zoom", "move"],
                 SCREEN_FIND.to_vec(),
                 SCREEN_CLEAN.to_vec(),
                 vec!["services", "processes"],
@@ -1667,26 +1749,26 @@ mod tests {
                 vec!["close"]
             ]
         );
-        // An agent's thread with a session: Paste, the pane's lines, what only its head has, and the session and manager lines grouped together.
+        // An agent's thread with a session: Paste, the pane's lines, then its Thread in three families: how it is shown and where it is carried on | what is taken out of it | what it is.
+        // MENDED to the new fact: the ways to carry it on stand before what is copied, in the group of what is shown while the two are four lines or fewer.
         let menu = pane_menu_lines(PaneMenuKind::Head, thread_pane());
         assert_eq!(
             menu.keys(),
             [
                 vec!["paste"],
                 SPLITS.to_vec(),
-                vec!["zoom"],
-                vec!["move", "break-out"],
-                vec!["form-screen", "processes"],
-                vec!["fork", "manager-make", "manager-adopt"],
+                vec!["zoom", "move"],
+                vec!["form-screen", "processes", "fork"],
                 vec!["copy-session-id"],
+                vec!["manager-make", "manager-adopt"],
                 vec!["close"]
             ]
         );
-        // The only pane of a tab: no break out, and what its head has stands with the break out's place.
+        // The only pane of a tab: what its head has stands after the pane's own lines.
         let menu = pane_menu_lines(PaneMenuKind::Head, lone_pane());
         assert_eq!(
             menu.keys(),
-            [vec!["paste", "select-all"], SPLITS.to_vec(), vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["services"], vec!["close"]]
+            [vec!["paste", "select-all"], SPLITS_ONLY.to_vec(), vec!["move"], SCREEN_FIND.to_vec(), SCREEN_CLEAN.to_vec(), vec!["services"], vec!["close"]]
         );
     }
 
@@ -1709,9 +1791,10 @@ mod tests {
                 once.dedup();
                 assert_eq!(once.len(), menu.len(), "a line is said twice: {menu:?}");
             }
-            // Every line the pane has is in the head's menu once.
-            let own = ["zoom", "float", "break-out"].into_iter().filter(|key| head.contains(&key.to_string()));
-            assert_eq!(own.count(), usize::from(facts.zoom.is_some()) + usize::from(facts.float.is_some()) + usize::from(facts.break_out.is_some()));
+            // Every line the pane has is in the head's menu once (the places it can go to are the list of `Move to…`, and not lines of the menu).
+            let own = ["zoom", "float"].into_iter().filter(|key| head.contains(&key.to_string()));
+            assert_eq!(own.count(), usize::from(facts.zoom.is_some()) + usize::from(facts.float.is_some()));
+            assert!(!head.iter().any(|key| key == "break-out" || key == "move-to-window"), "the places are in the list, not in the menu: {head:?}");
             for line in facts.head.iter().chain(&facts.carry).chain(&facts.managers) {
                 assert_eq!(head.iter().filter(|key| **key == line.key).count(), 1, "{}", line.key);
             }
@@ -1739,19 +1822,73 @@ mod tests {
         assert!(matches!(split.what, LineDo::Head(HeaderMenuDo::SplitRight)), "and the act is the head's own");
     }
 
+    /// Every act that a line of the head can have, once, with a key as its maker gives it: the table that the pictures are walked over. `head_act_icon` has no `_` arm, so an act that is added to
+    /// `HeaderMenuDo` does not build until it has its picture (or says it is a fact); this holds the other half, that every line the head makes has one but the facts.
+    fn every_head_act() -> Vec<(&'static str, HeaderMenuDo)> {
+        use crate::agents::Form;
+        use crate::worktree::run::Action;
+        vec![
+            ("form-screen", HeaderMenuDo::SwitchForm(Form::Terminal)),
+            ("form-chat", HeaderMenuDo::SwitchForm(Form::Chat)),
+            ("set-up", HeaderMenuDo::SetUp),
+            ("track-agent", HeaderMenuDo::Track("p".into())),
+            ("not-agent", HeaderMenuDo::NotAnAgent("p".into())),
+            ("branch", HeaderMenuDo::Info),
+            ("go-to-manager", HeaderMenuDo::GoToManager(3)),
+            ("services", HeaderMenuDo::Services),
+            ("processes", HeaderMenuDo::Processes),
+            ("roster", HeaderMenuDo::Roster),
+            ("split-right", HeaderMenuDo::SplitRight),
+            ("split-down", HeaderMenuDo::SplitDown),
+            ("copy-session-id", HeaderMenuDo::CopySessionId("s".into())),
+            ("plugin-a-b", HeaderMenuDo::Plugin { plugin: "a".into(), action: "b".into() }),
+            ("agent-settings", HeaderMenuDo::OmpSettings),
+            ("find-in-thread", HeaderMenuDo::FindInThread),
+            ("wake-thread", HeaderMenuDo::Wake),
+            ("sleep-thread", HeaderMenuDo::Sleep),
+            ("copy-pane-number", HeaderMenuDo::CopyPaneNumber),
+            ("notices", HeaderMenuDo::Notices),
+            ("copy-thread-markdown", HeaderMenuDo::CopyThreadMarkdown),
+            ("export-thread", HeaderMenuDo::ExportThread),
+            ("export-thread-markdown", HeaderMenuDo::ExportThreadMarkdown),
+            ("mark-thread-unread", HeaderMenuDo::MarkThreadUnread),
+            ("task-run", HeaderMenuDo::RunTask(Action::Run)),
+            ("task-test", HeaderMenuDo::RunTask(Action::Test)),
+            ("task-build", HeaderMenuDo::RunTask(Action::Build)),
+            ("task-stop", HeaderMenuDo::StopTaskRun),
+            ("add-folder", HeaderMenuDo::AddFolder),
+            ("scene-sound", HeaderMenuDo::SceneSound),
+            ("scene-sound-volume", HeaderMenuDo::SceneVolume),
+            ("scene-sound-ambience", HeaderMenuDo::SceneAmbience),
+        ]
+    }
+
+    /// A line of the head as its maker gives it to the menu: its act, and no picture.
+    fn act_line(key: &str, what: HeaderMenuDo) -> MenuLine {
+        MenuLine::new(key, key, "", LineDo::Head(what))
+    }
+
+    /// The lines of the head that `keys` name, from the table of every act.
+    fn acts(keys: &[&str]) -> Vec<MenuLine> {
+        keys.iter().map(|key| every_head_act().into_iter().find(|(have, _)| have == key).map(|(key, what)| act_line(key, what)).unwrap_or_else(|| panic!("{key} is no act"))).collect()
+    }
+
     #[test]
     fn the_lines_that_only_the_head_has_have_a_picture_when_they_are_an_act() {
-        let menu = pane_menu_lines(PaneMenuKind::Head, thread_pane());
-        let icon_of = |key: &str| menu.groups.iter().flatten().find(|line| line.key == key).unwrap_or_else(|| panic!("{key} is a line")).icon;
-        assert_eq!(icon_of("form-screen"), Some(assets::TERMINAL));
-        assert!(icon_of("copy-session-id").is_some(), "the line that copies the session's number has a picture");
-        assert_eq!(icon_of("processes"), Some(assets::LIST));
-        assert_eq!(icon_of("manager-make"), Some(assets::CROWN));
-        // What has no settled picture stays without one, and the menu keeps its place free.
-        assert_eq!(icon_of("fork"), None);
-        assert_eq!(icon_of("manager-adopt"), None);
-        // What is a fact and not an act has none, and a line that came with a picture of its own keeps it.
-        assert_eq!((head_line_icon("branch"), head_line_icon("status"), head_line_icon("subagents")), (None, None, None));
+        // MENDED to the new fact: a line has the picture of what it does (`act_icon`), not of the key it was given, and Sleep, Wake, Fork, the side, the managers' lines, the lines that go to a
+        // helper's manager, set an agent up or track a program, the stop of a dev server and a plugin's line, which had none, have one. A fact (a branch, a status) is the one line without.
+        for (key, what) in every_head_act() {
+            let icon = pictured(act_line(key, what.clone())).icon;
+            assert_eq!(icon.is_none(), what == HeaderMenuDo::Info, "{key}: a line of the head has a picture, and a fact is the one that has none");
+        }
+        let carried = [LineDo::Carry(Carry::Fork), LineDo::Carry(Carry::Door), LineDo::Side, LineDo::Manager(ManagerDo::Brief), LineDo::Manager(ManagerDo::Unmake), LineDo::Manager(ManagerDo::Adopt)];
+        for what in carried {
+            assert!(pictured(MenuLine::new("words", "key", "", what.clone())).icon.is_some(), "{what:?} has a picture");
+        }
+        assert_eq!(act_icon(&LineDo::Carry(Carry::Fork)), Some(assets::GIT_BRANCH), "the Thread's own Fork button has the same branch");
+        // A Thread has Sleep or Wake, never both, so the crescent that marks a tab asleep can be the picture of both.
+        assert_eq!(act_icon(&LineDo::Head(HeaderMenuDo::Sleep)), act_icon(&LineDo::Head(HeaderMenuDo::Wake)));
+        // A line that came with a picture of its own keeps it.
         let own = MenuLine::new("x", "copy-session-id", "", LineDo::Tabs).with_icon(assets::BLANK);
         assert_eq!(pictured(own).icon, Some(assets::BLANK));
     }
@@ -1765,15 +1902,21 @@ mod tests {
         facts.zoom = Some(made("zoom", picture::ZOOM));
         facts.float = Some(made("float", picture::FLOAT));
         facts.new_float = Some(made("float-new", picture::NEW_FLOAT));
-        facts.break_out = Some(made("break-out", picture::BREAK_OUT));
+        facts.break_out = Some(made("break-out", picture::NEW_TAB));
         facts.window = Some(made("move-to-window", picture::TO_WINDOW));
         facts.rename = Some(rename_line());
         facts.close_others = Some(close_others_line());
         facts.read = Some(mark_line(true));
-        facts.head = lines(&[
+        facts.head = acts(&[
             "form-screen", "find-in-thread", "copy-pane-number", "copy-session-id", "copy-thread-markdown", "export-thread", "export-thread-markdown", "notices", "services", "agent-settings", "processes",
-            "task-run", "task-test", "task-build",
+            "task-run", "task-test", "task-build", "task-stop", "set-up", "go-to-manager", "roster", "plugin-a-b", "sleep-thread", "add-folder", "scene-sound", "scene-sound-volume", "scene-sound-ambience",
         ]);
+        facts.carry = vec![MenuLine::new("Fork this session", "fork", "", LineDo::Carry(Carry::Fork)), MenuLine::new("Ask on the side", "side", "", LineDo::Side)];
+        facts.managers = vec![
+            MenuLine::new("Brief this manager", "manager-brief", "", LineDo::Manager(ManagerDo::Brief)),
+            MenuLine::new("Unmark this manager", "manager-unmark", "", LineDo::Manager(ManagerDo::Unmake)),
+            MenuLine::new("Add to manager\u{2026}", "manager-adopt", "", LineDo::Manager(ManagerDo::Adopt)),
+        ];
         facts
     }
 
@@ -1785,7 +1928,7 @@ mod tests {
         terminal.close_others = Some(close_others_line());
         terminal.reset = Some(reset_line());
         terminal.read = Some(mark_line(false));
-        terminal.head = lines(&["copy-pane-number", "notices", "services", "processes", "task-run"]);
+        terminal.head = acts(&["copy-pane-number", "notices", "services", "processes", "task-run", "task-stop", "track-agent", "not-agent", "roster", "set-up", "plugin-a-b"]);
         for (who, facts) in [("Thread", full_thread_menu()), ("Terminal", terminal)] {
             let menu = pane_menu_lines(PaneMenuKind::Head, facts);
             let mut seen: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
@@ -1798,8 +1941,62 @@ mod tests {
             assert!(seen.len() >= 12, "{who}: the menu has its pictures: {seen:?}");
         }
         // The two that ring a pane say it the same way: the Thread's own `Mark as unread` has the dot that the pane's has.
-        assert_eq!(head_line_icon("mark-thread-unread"), mark_line(false).icon);
+        assert_eq!(act_icon(&LineDo::Head(HeaderMenuDo::MarkThreadUnread)), mark_line(false).icon);
         assert_ne!(mark_line(true).icon, mark_line(false).icon, "the bell that is put out and the one that is lit again are two");
+    }
+
+    #[test]
+    fn no_line_of_a_panes_menu_is_bare_but_the_facts_it_tells() {
+        // Every line that a menu of a pane is made of, as the head makes the lines and the menu draws them: the Thread's with all that it can have, and a Terminal's. A line that is not an act
+        // (`HeaderMenuDo::Info`: a branch, a status) is the one without a picture, and the menu keeps its place free.
+        let mut facts = full_thread_menu();
+        facts.head.push(act_line("branch", HeaderMenuDo::Info));
+        let mut terminal = terminal_pane(true, Taker::Pick);
+        terminal.zoom = Some(line("zoom").with_icon(picture::ZOOM));
+        terminal.float = Some(line("float").with_icon(picture::FLOAT));
+        terminal.managers = Vec::new();
+        terminal.head = acts(&["services", "processes", "track-agent", "not-agent"]);
+        for (who, facts) in [("Thread", facts), ("Terminal", terminal)] {
+            for kind in [PaneMenuKind::Screen, PaneMenuKind::Head] {
+                for line in pane_menu_lines(kind, facts.clone()).groups.iter().flatten() {
+                    let fact = matches!(line.what, LineDo::Head(HeaderMenuDo::Info));
+                    assert_eq!(line.icon.is_none(), fact, "{who}: {} has no picture in the menu of {kind:?}", line.key);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_head_menu_has_three_families_and_the_pane_ones_come_first_and_sleep_last_before_close() {
+        // What is done to the pane | what is done to its Thread | Sleep and the notices | Close. The families are told by what a line does, so a line keeps its place whatever its words are.
+        let menu = pane_menu_lines(PaneMenuKind::Head, full_thread_menu());
+        let keys: Vec<&str> = menu.keys().into_iter().flatten().collect();
+        let at = |key: &str| keys.iter().position(|have| *have == key).unwrap_or_else(|| panic!("{key} is a line: {keys:?}"));
+        let pane = ["split-right", "float", "float-new", "zoom", "rename", "copy-pane-number", "move"];
+        let thread = ["form-screen", "fork", "side", "copy-session-id", "export-thread-markdown", "add-folder", "agent-settings", "manager-adopt"];
+        let tail = ["sleep-thread", "notices"];
+        let (last_of_pane, first_of_thread) = (pane.iter().map(|key| at(key)).max().unwrap(), thread.iter().map(|key| at(key)).min().unwrap());
+        assert!(last_of_pane < first_of_thread, "the pane's lines come before its Thread's: {keys:?}");
+        let last_of_thread = thread.iter().map(|key| at(key)).max().unwrap();
+        assert!(tail.iter().all(|key| at(key) > last_of_thread), "Sleep and the notices come after its Thread's: {keys:?}");
+        assert!(tail.iter().all(|key| at(key) < at("close")), "and before Close: {keys:?}");
+        // Fork and the ways to carry the Thread on stand before what is copied and exported, which stand before its mark, its folders and its settings.
+        assert!(at("fork") < at("copy-session-id") && at("export-thread-markdown") < at("add-folder"), "{keys:?}");
+        // The pane's number is one of the pane's names: it stands with Rename, before Move to.
+        assert!(at("rename") < at("copy-pane-number") && at("copy-pane-number") < at("move"), "{keys:?}");
+    }
+
+    #[test]
+    fn where_a_pane_can_go_is_one_line_that_is_there_while_it_has_somewhere_to_go() {
+        let line_of = |facts: PaneFacts| pane_menu_lines(PaneMenuKind::Head, facts).keys().into_iter().flatten().any(|key| key == "move");
+        let nowhere = PaneFacts { tabs: Vec::new(), break_out: None, window: None, ..terminal_pane(false, Taker::Nobody) };
+        assert!(!line_of(nowhere.clone()), "a pane that has no other tab, no company and no agent to take out goes nowhere");
+        assert!(line_of(PaneFacts { tabs: lines(&["move-1"]), ..nowhere.clone() }), "another tab is a place");
+        assert!(line_of(PaneFacts { break_out: Some(line("break-out")), ..nowhere.clone() }), "a tab of its own is a place");
+        assert!(line_of(PaneFacts { window: Some(line("move-to-window")), ..nowhere }), "a window of its own is a place");
+        // And none of the places is a line of the menu: the list that the one line opens holds them.
+        let all: Vec<&str> = pane_menu_lines(PaneMenuKind::Head, full_thread_menu()).keys().into_iter().flatten().collect();
+        assert!(!all.iter().any(|key| ["break-out", "move-to-window", "move-back-to-window"].contains(key)) && !all.iter().any(|key| key.starts_with("move-") && *key != "move"), "{all:?}");
     }
 
     #[test]
@@ -1825,14 +2022,15 @@ mod tests {
 
     #[test]
     fn the_words_of_the_menu_say_what_cannot_be_done_now() {
-        let mut facts = terminal_pane(true, Taker::Nobody);
+        let mut facts = terminal_pane(true, Taker::Pick);
         facts.tabs.clear();
+        facts.break_out = None;
         facts.zoom = Some(MenuLine::new("Zoom pane", "zoom", "\u{21e7}\u{2318}\u{21a9}", LineDo::Pane(PaneDo::Zoom)));
         facts.scrollback = Some(scrollback_line(false));
         let menu = pane_menu_lines(PaneMenuKind::Screen, facts);
         assert_eq!(
             menu.says(),
-            "Copy, Ask agent (not now), Paste, Select all, Split right, Split down, Float pane, Zoom pane, Find, Open scrollback in editor (not now), \
+            "Copy, Ask agent\u{2026}, Paste, Select all, Split right, Split down, Float pane, Zoom pane, Find, Open scrollback in editor (not now), \
              Clear screen, Restart shell, Close pane"
         );
         assert_eq!(pane_menu_lines(PaneMenuKind::Screen, lone_pane()).says().rsplit(", ").next(), Some("Close pane (closes tab)"));

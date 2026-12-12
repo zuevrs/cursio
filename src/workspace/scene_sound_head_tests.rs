@@ -35,6 +35,28 @@ fn a_head_that_has_no_room_for_the_speaker_gives_it_up_first_and_is_then_the_hea
 }
 
 #[test]
+fn the_volume_and_the_ambience_are_lines_of_the_menu_only_while_the_sound_is_on() {
+    use super::sound_rows;
+    use crate::chat_ui::backdrops::SceneSpeaker;
+    use crate::config::SoundVolume;
+    let speaker = |on: bool| SceneSpeaker { on, volume: SoundVolume::Normal, ambience: true };
+    // MENDED to the new fact: the two lines were there while the sound was off, greyed and with no tip to say why; a line that cannot apply is left out.
+    let keys = |on: bool, room: bool| -> Vec<String> {
+        sound_rows(speaker(on), room)
+            .into_iter()
+            .map(|(_, key, _, enabled)| {
+                assert!(enabled, "{key}: a line that is there can be used");
+                key
+            })
+            .collect()
+    };
+    assert!(keys(false, true).is_empty(), "a head that draws the speaker has nothing in the menu while the sound is off");
+    assert_eq!(keys(false, false), ["scene-sound"], "a head with no room for the speaker has its line and nothing to set");
+    assert_eq!(keys(true, true), ["scene-sound-volume", "scene-sound-ambience"]);
+    assert_eq!(keys(true, false), ["scene-sound", "scene-sound-volume", "scene-sound-ambience"]);
+}
+
+#[test]
 fn the_three_lines_of_the_sound_of_a_scene_each_have_a_picture_of_their_own() {
     let line = |key: &str, what: HeaderMenuDo| pictured(MenuLine::new("words", key, "", LineDo::Head(what))).icon;
     let pictures = [

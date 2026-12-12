@@ -24,7 +24,7 @@ pub(super) struct Line {
 
 /// What a click in the menu of a row of a family does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FamilyDo {
+pub(super) enum FamilyDo {
     Open,
     OpenParent,
     /// What the agent of the pane did is taken as looked at (`read_marks.rs`, b3705).
@@ -40,6 +40,26 @@ enum FamilyDo {
     Beside,
     /// The helper's pane is taken out of the Manager's tab into a tab of its own (`break_pane_out`).
     ToTab,
+}
+
+/// The picture of a line of the menu of a row of a family, from what it does. There is no `_` arm, so a line that is added does not build until it has one: no line of the menu is bare. The marks
+/// are the pane's own (the bell, and the bell with its dot), the way to a window and to a tab are the ones that the pane's list of places has, and the end is the one square that stops anything.
+pub(super) fn family_icon(what: FamilyDo) -> &'static str {
+    use crate::wire::WakeMode;
+    match what {
+        FamilyDo::Open => assets::ARROW_RIGHT,
+        FamilyDo::OpenParent => assets::ARROW_LEFT,
+        FamilyDo::MarkRead => assets::BELL,
+        FamilyDo::MarkUnread => assets::BELL_DOT,
+        FamilyDo::End => crate::workspace::menus::picture::STOP,
+        FamilyDo::Wake(WakeMode::End) => assets::CHECK,
+        // The word of a helper that is stuck is the word of a person who is needed (`settings_ui::notify_grid`).
+        FamilyDo::Wake(WakeMode::Stuck) => assets::HAND,
+        FamilyDo::Wake(WakeMode::Off) => assets::BELL_OFF,
+        FamilyDo::MoveToWindow => crate::workspace::menus::picture::TO_WINDOW,
+        FamilyDo::Beside => assets::SPLIT_RIGHT,
+        FamilyDo::ToTab => crate::workspace::menus::picture::NEW_TAB,
+    }
 }
 
 /// The three lines of a helper's menu that say when its Manager is told of it, and the key each is known by to a script.
@@ -427,7 +447,7 @@ impl Workspace {
                 menu = menu.item(
                     crate::controls::menu_item(move |_, _| {
                         let note = (what == FamilyDo::Wake(wake_now)).then(|| SharedString::from("now"));
-                        let look = controls::MenuLook { destructive: what == FamilyDo::End, note, ..controls::MenuLook::default() };
+                        let look = controls::MenuLook { icon: Some(family_icon(what)), destructive: what == FamilyDo::End, note, ..controls::MenuLook::default() };
                         probe::named(controls::menu_line(label.clone(), look, true, theme), move || format!("family-menu-{key}"))
                     })
                     .on_click(move |_, window, cx| {

@@ -121,6 +121,36 @@ pub(super) fn line_look(what: super::session_rows::SessionDo, reach: SessionReac
     look
 }
 
+/// The picture of a line of the menu of a session, from what it does. There is no `_` arm, so a line that is added does not build until it has one: no line of the menu is bare. `pinned` and
+/// `archived` say what the row is now, so that the line that undoes it has the picture of undoing it. A fork is a branch and a hand-off goes on, as in the pane's menu; the lines that copy
+/// each have the picture of what they copy, and no two lines of one menu share one.
+pub(super) fn session_icon(what: super::session_rows::SessionDo, pinned: bool, archived: bool) -> &'static str {
+    use super::session_rows::SessionDo;
+    match what {
+        SessionDo::Chat => assets::CHAT,
+        SessionDo::Resume => assets::TERMINAL,
+        SessionDo::Rename => assets::PENCIL,
+        SessionDo::Pin if pinned => assets::PINNED,
+        SessionDo::Pin => assets::PIN,
+        SessionDo::Archive if archived => assets::UNARCHIVE,
+        SessionDo::Archive => assets::ARCHIVE,
+        SessionDo::CopyId => assets::LINK,
+        SessionDo::CopyCommand => assets::PROMPT,
+        SessionDo::Reveal => assets::FOLDER_OPEN,
+        SessionDo::Carry(what) => crate::workspace::menus::carry_icon(what),
+        SessionDo::Note => assets::SQUARE_PEN,
+        SessionDo::RemoveNote => assets::ERASER,
+        SessionDo::ArchiveOlder => assets::HISTORY,
+        SessionDo::CopyMarkdown => assets::CODE_BLOCK,
+        SessionDo::Move(_) => assets::FOLDER,
+        SessionDo::MoveNew => assets::FOLDER_PLUS,
+        SessionDo::MoveOut => assets::MINUS,
+        SessionDo::CopyBranch => assets::COPY,
+        SessionDo::CopyPull => assets::GLOBE,
+        SessionDo::Delete => assets::TRASH,
+    }
+}
+
 /// What the person's record of a session is left as once the session is gone from its agent: nothing. Each of these changes takes its own mark away, and a session left with no
 /// mark is forgotten (`Marks::apply`).
 pub(super) fn forgetting(key: &str) -> Vec<(String, Edit)> {

@@ -2,7 +2,7 @@
 //!
 //! One icon button of the head's own size, after the sign of Find, turns the sound of the scene on and off; it is drawn only where the Thread wears a scene that has a sound (Koi Pond, Falling Sand) and
 //! the build has a speaker to reach. While the sound is off it comes with the head, as the head's other buttons do; while it is on it stays, lit as a button that is picked, where the eye finds it over any picture, so that a Thread
-//! that is making a sound always shows the way to end it. Two lines of the pane's menu set how loud it is and whether the steady sound plays or only the short cues; a head with no room for the speaker has a third, which does
+//! that is making a sound always shows the way to end it. Two lines of the pane's menu set how loud it is and whether the steady sound plays or only the short cues, while it is on; a head with no room for the speaker has a third, which does
 //! what the button does. What the sound is, and when it plays, is `chat_ui::scene_paint::sound`; the choices are the person's, kept for every Thread (`sound::prefs`).
 
 use super::pane_view::HeaderMenuDo;
@@ -21,6 +21,20 @@ fn volume_word(volume: SoundVolume) -> &'static str {
         SoundVolume::Normal => tr!("Normal"),
         SoundVolume::Loud => tr!("Loud"),
     }
+}
+
+/// The lines of the pane's menu for the sound of the scene: the line that does what the speaker does where the head has no room for it (`room`: the speaker is drawn), and the volume and the
+/// ambience while the sound is on. While it is off they have nothing to set and nothing to say why, so they are left out and not greyed.
+fn sound_rows(speaker: SceneSpeaker, room: bool) -> Vec<(String, String, HeaderMenuDo, bool)> {
+    let mut rows = Vec::new();
+    if !room {
+        rows.push(((if speaker.on { tr!(TURN_OFF) } else { tr!(TURN_ON) }).to_string(), "scene-sound".to_string(), HeaderMenuDo::SceneSound, true));
+    }
+    if speaker.on {
+        rows.push((tr_f!("Scene volume: {word}", word = volume_word(speaker.volume)), "scene-sound-volume".to_string(), HeaderMenuDo::SceneVolume, true));
+        rows.push((tr_f!("Scene ambience: {word}", word = if speaker.ambience { tr!("On") } else { tr!("Off") }), "scene-sound-ambience".to_string(), HeaderMenuDo::SceneAmbience, true));
+    }
+    rows
 }
 
 impl Workspace {
@@ -55,17 +69,9 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// The lines of the pane's menu for the sound of the scene: the volume and the ambience always (they wait, grey, while the sound is off), and the line that does what the speaker does where the head
-    /// has no room for it (`room`: the speaker is drawn).
+    /// The lines of the pane's menu for the sound of the scene (`sound_rows`).
     pub(super) fn scene_sound_rows(&self, id: PaneId, room: bool, cx: &gpui_kit::App) -> Vec<(String, String, HeaderMenuDo, bool)> {
-        let Some(speaker) = self.head_speaker(id, cx) else { return Vec::new() };
-        let mut rows = Vec::new();
-        if !room {
-            rows.push(((if speaker.on { tr!(TURN_OFF) } else { tr!(TURN_ON) }).to_string(), "scene-sound".to_string(), HeaderMenuDo::SceneSound, true));
-        }
-        rows.push((tr_f!("Scene volume: {word}", word = volume_word(speaker.volume)), "scene-sound-volume".to_string(), HeaderMenuDo::SceneVolume, speaker.on));
-        rows.push((tr_f!("Scene ambience: {word}", word = if speaker.ambience { tr!("On") } else { tr!("Off") }), "scene-sound-ambience".to_string(), HeaderMenuDo::SceneAmbience, speaker.on));
-        rows
+        self.head_speaker(id, cx).map(|speaker| sound_rows(speaker, room)).unwrap_or_default()
     }
 
     /// A press on the speaker, or on its line of the menu.

@@ -31,6 +31,18 @@ fn the_key_pops_the_pane_with_the_keyboard_out(cx: &mut TestAppContext) {
     });
 }
 
+#[test]
+fn a_pane_that_can_never_float_is_left_out_of_the_menu_and_a_tab_that_has_three_floats_keeps_its_line() {
+    use super::float::{Hand, MAX_FLOATS, refusal};
+    // The last tiled pane is the split of its tab: no change of the floats makes it a pane that can pop out.
+    let split = Hand::Cannot(refusal(1, 0).expect("the last tiled pane is the split of its tab"));
+    // Three floats are the most a tab keeps: one more is possible when one of them goes, so its line stays, greyed, and says why.
+    let full = Hand::Cannot(refusal(2, MAX_FLOATS).expect("three floats are the most"));
+    assert!(split.is_never());
+    assert!(!full.is_never() && full.why_not().is_some());
+    assert!(!Hand::PopOut.is_never() && !Hand::Return.is_never());
+}
+
 #[gpui_kit::test]
 fn the_palette_offers_pop_out_for_a_tiled_pane_and_return_for_a_float_and_each_does_the_hand(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);

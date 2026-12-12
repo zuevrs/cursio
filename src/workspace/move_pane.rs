@@ -89,8 +89,8 @@ impl Workspace {
         self.tabs.iter().position(|tab| self.float.holds(tab, id))
     }
 
-    /// What the menu of a pane has besides what is done to its screen: zoom, a move to each other tab (the list that "Move to…" opens), a
-    /// break out to a tab of its own.
+    /// What the menu of a pane has besides what is done to its screen: zoom, a move to each other tab and a break out to a tab of its own (the list that "Move to…" opens), and the lines
+    /// that float it.
     pub(super) fn move_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Moves {
         let mut moves = Moves::default();
         let Some(from) = self.tab_of_pane(id) else {
@@ -103,7 +103,9 @@ impl Workspace {
         });
         let hand = self.float_hand(id);
         let (float_key, float_icon) = if hand == float::Hand::Return { ("float-return", menus::picture::FLOAT_BACK) } else { ("float", menus::picture::FLOAT) };
-        moves.float = Some(MenuLine {
+        // A pane that can never pop out (it is the split of its tab, or a Browser) has no line to grey, beside the line that starts a float of its own; one whose tab keeps three floats already has it,
+        // greyed, and the tip says why.
+        moves.float = (!hand.is_never()).then(|| MenuLine {
             enabled: hand.why_not().is_none(),
             why_not: hand.why_not(),
             ..MenuLine::new(hand.words(), float_key, crate::keymap::live::shown("pop-out-pane"), menus::LineDo::Pane(PaneDo::Float)).with_icon(float_icon)
@@ -122,10 +124,10 @@ impl Workspace {
             // The only pane of a tab takes the tab with it: the line says so, in plain faint words at its end, and choosing it is the
             // asking for it.
             let note = if alone { tr!(CLOSES_TAB) } else { "" };
-            moves.tabs.push(MenuLine { note, ..MenuLine::new(name, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))) });
+            moves.tabs.push(MenuLine { note, ..MenuLine::new(name, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))).with_icon(menus::picture::TAB) });
         }
         if !alone {
-            moves.break_out = Some(MenuLine::new(tr!("Break pane out to a tab"), "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)).with_icon(menus::picture::BREAK_OUT));
+            moves.break_out = Some(MenuLine::new(tr!("New tab"), "break-out", "", menus::LineDo::Pane(PaneDo::BreakOut)).with_icon(menus::picture::NEW_TAB));
         }
         moves
     }

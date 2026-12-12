@@ -2042,8 +2042,7 @@ its code runs in the window of the computer it is on, and this window shows anot
 Reset terminal	Сбросить терминал
 Rename pane…	Переименовать панель…
 # The Thread's menu: Add folder goes into additionalDirectories of the next session/new where the agent lists it (src/workspace/add_folder.rs)
-Add folder…	Добавить папку…
-applies to the next Thread	применится к следующему Треду
+Add folder to next Thread…	Добавить папку в следующий Тред…
 {what} will be given to the next {agent} Thread	Следующему Треду {agent} будет передано: {what}
 {n} folder	{n} папка	{n} папки	{n} папок
 Close other panes	Закрыть другие панели
@@ -5342,7 +5341,6 @@ The commands of {name} are listed in the command history.	Команды {name} 
 No {} commands yet.	Команд {} пока нет.
 # src/workspace/handoff.rs
 Fork this session	Ответвить эту сессию
-Fork	Ответвить
 # src/workspace/handoff.rs
 Forked {} into a new tab from turn {}	{} ответвлён в новую вкладку с хода {}
 Forked {} into a new tab from turn {}, with {}	{} ответвлён в новую вкладку с хода {} ({})
@@ -5429,6 +5427,8 @@ Deleted the look {name}.	Оформление {name} удалено.
 No editor was found: Cursor, Zed or VS Code. Install one of them, then try again	Редактор не найден: Cursor, Zed или VS Code. Установите один из них и повторите
 Ask agent…	Спросить агента…
 Move to…	Переместить в…
+New window	Новое окно
+Main window	Основное окно
 Older Cursio server	Старый сервер Cursio
 Show {}	Показать {}
 Move to	Переместить в

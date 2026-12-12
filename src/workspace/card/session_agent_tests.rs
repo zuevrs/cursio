@@ -43,6 +43,65 @@ fn deleting(cx: &mut TestAppContext, view: &Entity<Workspace>, session: &session
 }
 
 #[test]
+fn every_line_of_the_menus_of_the_sessions_list_has_a_picture_of_its_own() {
+    use super::family_rows::{FamilyDo, family_icon};
+    use crate::wire::WakeMode;
+    use crate::workspace::handoff::Carry;
+    use std::collections::HashSet;
+    // `session_icon` and `family_icon` have no `_` arm, so a line that is added does not build until it has a picture; here the pictures of one menu are told apart, in each state of the row
+    // (the line that undoes a pin or an archive has the picture of undoing it).
+    let acts = [
+        SessionDo::Chat,
+        SessionDo::Resume,
+        SessionDo::Rename,
+        SessionDo::Pin,
+        SessionDo::Archive,
+        SessionDo::CopyId,
+        SessionDo::CopyCommand,
+        SessionDo::Reveal,
+        SessionDo::Carry(Carry::Fork),
+        SessionDo::Carry(Carry::Door),
+        SessionDo::Note,
+        SessionDo::RemoveNote,
+        SessionDo::ArchiveOlder,
+        SessionDo::CopyMarkdown,
+        SessionDo::Move(0),
+        SessionDo::MoveNew,
+        SessionDo::MoveOut,
+        SessionDo::CopyBranch,
+        SessionDo::CopyPull,
+        SessionDo::Delete,
+    ];
+    for (pinned, archived) in [(false, false), (true, true)] {
+        let mut seen = HashSet::new();
+        for what in acts {
+            let icon = session_agent::session_icon(what, pinned, archived);
+            assert!(seen.insert(icon), "{what:?} has the picture {icon} that another line of the menu has");
+        }
+    }
+    assert_ne!(session_agent::session_icon(SessionDo::Pin, false, false), session_agent::session_icon(SessionDo::Pin, true, false));
+    assert_ne!(session_agent::session_icon(SessionDo::Archive, false, false), session_agent::session_icon(SessionDo::Archive, false, true));
+    let family = [
+        FamilyDo::Open,
+        FamilyDo::OpenParent,
+        FamilyDo::MarkRead,
+        FamilyDo::MarkUnread,
+        FamilyDo::End,
+        FamilyDo::Wake(WakeMode::End),
+        FamilyDo::Wake(WakeMode::Stuck),
+        FamilyDo::Wake(WakeMode::Off),
+        FamilyDo::MoveToWindow,
+        FamilyDo::Beside,
+        FamilyDo::ToTab,
+    ];
+    let mut seen = HashSet::new();
+    for what in family {
+        let icon = family_icon(what);
+        assert!(seen.insert(icon), "{what:?} has the picture {icon} that another line of the menu has");
+    }
+}
+
+#[test]
 fn a_line_that_changes_only_cursios_record_says_so_and_a_rename_says_it_where_the_agent_lists_no_title() {
     for product in sessions::Product::all() {
         let reach = session_reach::of(product.id());

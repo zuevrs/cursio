@@ -367,10 +367,11 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
     // The one line opens the list in the menu's place, under a caption that says what it is for.
     super::popover_kit::click(cx, handle, "pane-menu-", "pane-menu-move");
     let drawn = super::popover_kit::drawn(cx, handle, "pane-menu-");
-    assert_eq!(drawn, ["pane-menu-move-1", "pane-menu-move-2", "pane-menu-move-title"]);
+    // MENDED to the new fact: the pane has company in its tab, so the list has the new places after the tabs (`New tab`, a tab of its own).
+    assert_eq!(drawn, ["pane-menu-break-out", "pane-menu-move-1", "pane-menu-move-2", "pane-menu-move-title"]);
     cx.update(|cx| {
         let menu = workspace.read(cx).pane_menu.as_ref().expect("the list is open");
-        assert_eq!(menu.says, "Move to: api, api 2");
+        assert_eq!(menu.says, "Move to: api, api 2, New tab");
         assert_eq!(menu.at, (300.0, 200.0), "in the place of the menu");
     });
     // A line of the list moves the pane (it stands beside the one that has the keyboard in that tab) and the menu is put away.

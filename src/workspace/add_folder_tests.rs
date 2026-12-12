@@ -47,7 +47,7 @@ fn note_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId)
 }
 
 #[gpui_kit::test]
-fn the_menu_of_a_thread_of_an_agent_that_takes_folders_has_the_line_and_says_it_is_for_the_next_thread(cx: &mut TestAppContext) {
+fn the_menu_of_a_thread_of_an_agent_that_takes_folders_has_the_line(cx: &mut TestAppContext) {
     let (_guard, handle, workspace, terminal, thread) = a_terminal_and_a_thread(cx);
     show(cx, handle, &workspace, 1);
     said_by(cx, &workspace, thread, "Claude Code");
@@ -55,7 +55,6 @@ fn the_menu_of_a_thread_of_an_agent_that_takes_folders_has_the_line_and_says_it_
     let row = rows(cx, &workspace, thread).into_iter().find(|(_, key, _, _)| key == LINE).expect("the line is in the head menu of a Claude Code Thread");
     assert_eq!((row.2, row.3), (HeaderMenuDo::AddFolder, true));
     let line = line_in_menu(cx, &workspace, thread).expect("and in the menu as it is drawn");
-    assert_eq!(line.note, tr!(super::add_folder::NEXT_THREAD), "it says what it does: the Thread that is open is not given the folder");
     assert_eq!(line.icon, Some(assets::FOLDER_PLUS));
     // Every agent that lists the field has it, and omp, which has the flag on its own start line (mended to the new fact: its card names `--add-dir`); one that has neither has not, and says nothing of it.
     for (who, takes) in [("Codex", true), ("Devin", true), ("Antigravity", true), ("omp", true), ("Gemini CLI", false), ("pi", false)] {

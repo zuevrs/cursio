@@ -2,16 +2,13 @@
 //!
 //! The protocol has one place for it, `additionalDirectories` in the request that begins a session (`session/new`), and an agent that lists it among its session capabilities takes it there and
 //! nowhere else (`vendors::session_reach`; the Thread asks the agent again when it begins, as for every other act). A session that is running cannot be given a folder, so the line says what it
-//! does, `applies to the next Thread`: the folder is kept here, and the next Thread of the same agent that this window begins is told it (`line_for_new_pane`, `agents::with_extra_folders`,
+//! does in its own words, `Add folder to next Thread…`: the folder is kept here, and the next Thread of the same agent that this window begins is told it (`line_for_new_pane`, `agents::with_extra_folders`,
 //! `cursio acp --add-dir`). It is told once: the Thread after that has to be asked again, and a Thread that goes back to an old session (`--resume`, `--fork`) is none that begins.
 //! Nothing is written in the agent's files. The screens' own `/add-dir` and `/directory` stay what they were, a door to the agent's own screen.
 
 use super::*;
 use crate::sessions::Product;
 use crate::vendors::{VendorId, session_reach};
-
-/// What the line says beside its name: a folder is told to an agent as a session begins, so the Thread that is open is not given it.
-pub(super) const NEXT_THREAD: &str = tr_const!("applies to the next Thread");
 
 impl Workspace {
     /// The agent of the Thread in the pane `id`, when that agent takes more folders than the one it works in: it lists `additionalDirectories`, or its own start line has a flag for them (`session_reach`). None for a Terminal, for a

@@ -472,6 +472,8 @@ mod float_frame_tests;
 mod float_lives_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_menu_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod menu_icons_tests;
 mod restart;
 #[cfg(all(test, feature = "offscreen"))]
 mod restart_tests;

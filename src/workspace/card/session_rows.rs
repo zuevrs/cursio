@@ -2394,7 +2394,8 @@ impl Workspace {
                     session_menu_group(what),
                     crate::controls::menu_item(move |_, _| {
                         let key = key.clone();
-                        probe::named(controls::menu_line(label.clone(), session_agent::line_look(what, reach), true, theme), move || {
+                        let look = controls::MenuLook { icon: Some(session_agent::session_icon(what, pinned, archived)), ..session_agent::line_look(what, reach) };
+                        probe::named(controls::menu_line(label.clone(), look, true, theme), move || {
                             format!("session-menu-{key}")
                         })
                     })

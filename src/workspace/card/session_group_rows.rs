@@ -60,6 +60,16 @@ impl GroupDo {
         }
     }
 
+    /// The picture of the line: a step up or down, the pencil that renames, and the minus of what takes the group away (`MoveOut`'s, in the menu of a session).
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Up => assets::CHEVRON_UP,
+            Self::Down => assets::CHEVRON_DOWN,
+            Self::Rename => assets::PENCIL,
+            Self::Ungroup => assets::MINUS,
+        }
+    }
+
     /// What the probes call the line.
     fn key(self) -> &'static str {
         match self {
@@ -256,7 +266,7 @@ impl Workspace {
                 let (this, id) = (this.clone(), id.clone());
                 menu = menu.item(
                     crate::controls::menu_item(move |_, _| {
-                        probe::named(controls::menu_line(tr!(what.word()), controls::MenuLook::default(), true, theme), move || format!("session-group-do-{}", what.key()))
+                        probe::named(controls::menu_line(tr!(what.word()), controls::MenuLook { icon: Some(what.icon()), ..Default::default() }, true, theme), move || format!("session-group-do-{}", what.key()))
                     })
                     .on_click(move |_, window, cx| {
                         this.update(cx, |this, cx| this.group_do(what, &id, window, cx)).ok();

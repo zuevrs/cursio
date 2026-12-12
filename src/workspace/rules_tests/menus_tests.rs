@@ -66,6 +66,10 @@ fn no_in_window_menu_mixes_title_case_with_sentences(cx: &mut TestAppContext) {
                     said.push((name.to_string(), line.label));
                 }
             }
+            // The list that `Move to…` opens: the tabs, and the places that are new.
+            for line in ws.move_places(1, cx).into_iter().flatten() {
+                said.push(("the list of places".to_string(), line.label));
+            }
         }
     })
     .expect("the window is open");
@@ -93,7 +97,7 @@ fn no_in_window_menu_mixes_title_case_with_sentences(cx: &mut TestAppContext) {
     // Lines that are really there: zoom, break out, the move, the ask, a tab's own words (the split of the head is made in `pane_view.rs`,
     // and the test over the literals of that file reads it). Mended to the new fact: `Make this agent a Manager` is in no menu now (the palette makes
     // a Manager), so the managers' group is held by the line that a Manager has, `Brief this manager`.
-    for wanted in ["Zoom pane", "Break pane out to a tab", "Ask agent", "Ask agent\u{2026}", "Close other tabs", "Brief this manager"] {
+    for wanted in ["Zoom pane", "New tab", "Ask agent", "Ask agent\u{2026}", "Close other tabs", "Brief this manager"] {
         assert!(said.iter().any(|(_, label)| label == wanted), "{wanted:?} is in no menu; the menus say: {said:?}");
     }
     for (place, label) in &said {
