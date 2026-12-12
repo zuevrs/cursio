@@ -128,7 +128,7 @@ pub(super) fn whole(value: &Value) -> Option<i32> {
 
 /// The code a command ended with, as any of the agents says it: `exitCode`, `exit_code`, or `returnCode`, OpenCode's
 /// `metadata.exit` (null while it is not over), omp's `details.exitCode`.
-fn exit_of(raw: &Value) -> Option<i32> {
+pub(super) fn exit_of(raw: &Value) -> Option<i32> {
     ["exitCode", "exit_code", "returnCode"]
         .iter()
         .find_map(|key| raw.get(key).and_then(whole))
@@ -137,7 +137,7 @@ fn exit_of(raw: &Value) -> Option<i32> {
 }
 
 /// What a command printed, as the result says it where `content` does not: what the shared words call its two outputs, else what
-/// they call its output for the prompt, else OpenCode's `output`, or its `metadata.output`, or Codex/Claude structured tool outputs, or what Grok Build
+/// they call its output for the prompt (`without_exit_line`), else OpenCode's `output`, or its `metadata.output`, or Codex/Claude structured tool outputs, or what Grok Build
 /// lists of a folder.
 fn output_of(raw: &Value) -> Option<String> {
     let written: Vec<&str> = ["stdout", "stderr"].iter().filter_map(|key| some(text(raw, key))).collect();
@@ -173,7 +173,7 @@ fn output_of(raw: &Value) -> Option<String> {
     if let Some(results) = raw.get("resultCount").and_then(Value::as_u64) {
         return Some(format!("{results} results"));
     }
-    some(text(raw, "output_for_prompt"))
+    some(text(raw, "output_for_prompt").map(|words| without_exit_line(words, exit_of(raw))))
         .or_else(|| some(text(raw, "output")))
         .or_else(|| some(text(raw, "content")))
         // Grok Build's listing of a folder: the name of the variant opens an object of its own, `{"type":"ListDir","Content":{"content":"- /work/project/\n", ...}}` (SEEN on 1.0.89).
@@ -184,6 +184,18 @@ fn output_of(raw: &Value) -> Option<String> {
         .or_else(|| some(raw.get("metadata").and_then(|metadata| text(metadata, "output"))))
         .or_else(|| some(raw.get("metadata").and_then(|metadata| text(metadata, "error"))))
         .map(str::to_string)
+}
+
+/// What a program says of a command's output for its model, without the first line that gives the code the command ended with (`exit: 0`): Grok Build heads its result with that line (SEEN on 1.0.89: `sleep 25`,
+/// which printed nothing, has the words `exit: 0` and no output, and a command that printed lines has `exit: 0` and then the lines). The code is the row's own (`Shown::exit`) and no part of what the command printed, so a command that printed
+/// nothing has nothing to show. Where the result gives no code, or another one than the line says (output that only looks like it), the words are left as they came.
+pub(super) fn without_exit_line(words: &str, code: Option<i32>) -> &str {
+    let Some(code) = code else { return words };
+    let (first, rest) = words.split_once('\n').unwrap_or((words, ""));
+    match first.strip_prefix("exit: ").and_then(|said| said.parse::<i32>().ok()) {
+        Some(said) if said == code => rest,
+        _ => words,
+    }
 }
 
 /// Words that have something in them.
@@ -2229,6 +2241,32 @@ mod tests {
         for odd in [json!("2"), json!(2.5), json!(1e12), json!(true), json!(null)] {
             assert_eq!(shown_of(&[], Some(&json!({"exitCode": odd})), None, "failed").exit, None, "{odd}");
         }
+    }
+
+    #[test]
+    fn the_line_of_the_code_that_heads_a_result_for_the_model_is_no_output_of_the_command() {
+        // The real result of Grok Build 1.0.89 for `sleep 25`, which printed nothing: the words for the model are only the code, and the code is the row's own.
+        let silent = json!({"type": "Bash", "output": [], "output_for_prompt": "exit: 0\n", "exit_code": 0, "command": "sleep 25", "truncated": false, "signal": null, "timed_out": false});
+        let shown = shown_of(&[], Some(&silent), None, "completed");
+        assert_eq!((words(&shown), shown.exit), (Vec::<String>::new(), Some(0)));
+        // What a command printed that came in those words alone is what follows the line of the code, and a code that is not 0 is read as it was.
+        let loud = json!({"output_for_prompt": "exit: 2\nboom\nbang\n", "exit_code": 2});
+        let shown = shown_of(&[], Some(&loud), None, "failed");
+        assert_eq!((words(&shown), shown.exit), (vec!["boom\nbang\n".to_string()], Some(2)));
+        let negative = json!({"output_for_prompt": "exit: -1", "exitCode": -1});
+        assert_eq!(shown_of(&[], Some(&negative), None, "failed"), Shown { content: Vec::new(), exit: Some(-1) });
+        // A first line that gives another code than the result does, one with no code in the result to confirm it, and one that is not exactly that line are output like any other.
+        for (said, code) in [("exit: 3\nboom\n", json!({"exit_code": 0})), ("exit: 0\nboom\n", json!({})), ("exit: 0 \nboom\n", json!({"exit_code": 0})), ("Exit: 0\nboom\n", json!({"exit_code": 0})), ("exit: zero\n", json!({"exit_code": 0})), ("done\nexit: 0\n", json!({"exit_code": 0}))] {
+            let mut raw = json!({"output_for_prompt": said});
+            for (key, value) in code.as_object().unwrap() {
+                raw[key] = value.clone();
+            }
+            assert_eq!(words(&shown_of(&[], Some(&raw), None, "completed")), vec![said.to_string()], "{said:?}");
+        }
+        // Words in `content` are what the row says, whatever the words for the model are.
+        let content = [block("done\n")];
+        let shown = shown_of(&content, Some(&json!({"output_for_prompt": "exit: 0\ndone\n", "exit_code": 0})), None, "completed");
+        assert_eq!(shown, Shown { content: content.to_vec(), exit: Some(0) });
     }
 
     /// What a result in `content` alone says, as the lines that a row shows.

@@ -23,6 +23,8 @@ use std::time::Duration;
 mod reopen;
 // The chat file that Gemini CLI would have kept of a recording's session, which its second start is told the calls from.
 mod gemini_home;
+// What the Thread says of a command that printed nothing, or that its tool stopped at the time limit, in the words that the agent gives its model.
+mod quiet_commands;
 // What the window shows of the calls that an agent never ends, once their turn is over. It reads the Thread through the window's own tree of calls (`ChatLog::tree`), which the build with no window does not have.
 #[cfg(feature = "gui")]
 mod left_at_work;
@@ -485,15 +487,23 @@ fn blank(value: &Value) -> bool {
 }
 
 /// Whether the frame of a call says words that a row shows: text in its content, a result that is a text or has one of the keys that the engine reads
-/// (`dialect::output_of`), or output that streams (`_meta.terminal_output_delta`).
+/// (`dialect::output_of`), or output that streams (`_meta.terminal_output_delta`). The words of what a command is for are no output: Grok says them in the content of the first telling of
+/// a command, where the row has them as its purpose.
 fn prints_words(call: &Value) -> bool {
-    let in_content = call["content"]
-        .as_array()
-        .is_some_and(|blocks| blocks.iter().any(|block| block["type"] == "content" && block["content"]["type"] == "text" && !blank(&block["content"]["text"])));
+    let purpose = call["rawInput"]["description"].as_str().map(str::trim);
+    let in_content = call["content"].as_array().is_some_and(|blocks| {
+        blocks.iter().any(|block| {
+            block["type"] == "content" && block["content"]["type"] == "text" && !blank(&block["content"]["text"]) && block["content"]["text"].as_str().map(str::trim) != purpose
+        })
+    });
     let raw = &call["rawOutput"];
     let in_raw = match raw {
         Value::String(text) => !text.trim().is_empty(),
-        Value::Object(_) => ["output_for_prompt", "output", "content", "error"].iter().any(|key| !blank(&raw[*key])) || !blank(&raw["Content"]["content"]),
+        // The words that a program writes for its model of what a command printed begin with the code that it ended with where it gives one, which is the row's own and no output (`dialect::without_exit_line`).
+        Value::Object(_) => {
+            let for_model = raw["output_for_prompt"].as_str().map(|said| crate::acp::dialect::without_exit_line(said, crate::acp::dialect::exit_of(raw)));
+            for_model.is_some_and(|said| !said.trim().is_empty()) || ["output", "content", "error"].iter().any(|key| !blank(&raw[*key])) || !blank(&raw["Content"]["content"])
+        }
         _ => false,
     };
     let streamed = ["terminal_output_delta", "terminal_output", "mcp_output_delta"].iter().any(|key| {
