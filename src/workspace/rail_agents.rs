@@ -174,7 +174,9 @@ impl Workspace {
                     look,
                     message: status
                         .and_then(|status| tabs::non_empty(status.message.as_deref()).map(str::to_string))
-                        .or_else(|| terminal.ask.as_ref().and_then(|ask| tabs::non_empty(Some(ask.question.as_str())).map(str::to_string))),
+                        .or_else(|| terminal.ask.as_ref().and_then(|ask| tabs::non_empty(Some(ask.question.as_str())).map(str::to_string)))
+                        // A pane that says nothing and waits at a question on its own screen (an agent's first run in a folder it has not met) says that question, as it was read when the screen was looked at.
+                        .or_else(|| (status.is_none() && look == rail::Look::Waiting && pane.seen == Some(Seen::Asking)).then(|| pane.seen_asks.clone()).flatten()),
                     task: terminal
                         .chat()
                         .and_then(|chat| chat.goal.as_ref())
@@ -507,18 +509,27 @@ impl Workspace {
                         .as_deref()
                         .and_then(crate::welcome::Agent::of_program)
                         .is_some_and(|agent| !agent.tells_when_it_asks());
-                (pane.terminal.clone(), silent, blind, terminal.process.clone(), pane.seen_read.map(|at| (at, pane.seen)))
+                (pane.terminal.clone(), silent, blind, terminal.process.clone(), pane.seen_read.map(|at| (at, pane.seen, pane.seen_asks.clone())))
             };
             // A screen that has printed nothing since it was read shows what it showed: the same thing is seen in it, and its text is not made again before `SCREEN_REREAD`.
-            let (seen, read_at) = if !(silent || blind) {
-                (None, None)
-            } else if let Some((at, seen)) = kept.filter(|(at, _)| at.elapsed() < SCREEN_REREAD && !terminal.read(cx).printed_since(*at)) {
-                (seen, Some(at))
+            let (seen, asks, read_at) = if !(silent || blind) {
+                (None, None, None)
+            } else if let Some((at, seen, asks)) = kept.filter(|(at, ..)| at.elapsed() < SCREEN_REREAD && !terminal.read(cx).printed_since(*at)) {
+                (seen, asks, Some(at))
             } else {
-                (agent_sense::seen(&terminal.read(cx).screen_text()), Some(Instant::now()))
+                let terminal = terminal.read(cx);
+                let seen = agent_sense::seen(&terminal.screen_text());
+                // What an agent that says nothing asks is read of the screen that asks, and only of that one (the rare screen, with its marks made for it): one that says how it is has its own words.
+                let asks = if silent && seen == Some(Seen::Asking) { agent_sense::question(&terminal.screen_text_marked()) } else { None };
+                (seen, asks, Some(Instant::now()))
             };
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.seen_read = read_at;
+                // The next page of a first run asks something else, though the pane asks all the while.
+                if pane.seen_asks != asks {
+                    pane.seen_asks = asks;
+                    changed = true;
+                }
                 if pane.seen != seen {
                     // It began to ask: a thing for the user to be told of, as when an
                     // agent says so itself.

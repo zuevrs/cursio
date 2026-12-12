@@ -1102,6 +1102,7 @@ impl Workspace {
                 hidden_since: None,
                 seen: None,
                 seen_read: None,
+                seen_asks: None,
                 mark: Mark::default(),
                 project: None,
                 _subscriptions: subscriptions,

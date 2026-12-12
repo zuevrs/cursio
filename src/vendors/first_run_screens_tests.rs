@@ -184,9 +184,9 @@ fn stand_in(agent: &'static str, screen: &str, kind: Kind, question: &'static st
     Asked { agent, screen: screen.to_string(), marked: screen.to_string(), kind, question, offers }
 }
 
-#[test]
-fn every_question_of_trust_that_an_agent_asks_makes_the_tab_say_that_the_pane_waits_and_holds_back_a_first_prompt() {
-    let mut wrong = Vec::new();
+/// The screens of a first run that the tests below read, as the stand-ins and the recordings have them, with what each is expected to say. A recording that has no frame with the words
+/// of its question adds a line to `wrong`.
+fn first_run_table(wrong: &mut Vec<String>) -> Vec<Asked> {
     let mut table = vec![
         stand_in("Claude Code", CLAUDE, Kind::List, "trust the files in this folder", &["Yes, proceed", "No, exit"]),
         stand_in("Claude Code 2.1", CLAUDE_NEW, Kind::Row, "one you trust", &["No, exit", "Yes, I trust this folder"]),
@@ -206,6 +206,13 @@ fn every_question_of_trust_that_an_agent_asks_makes_the_tab_say_that_the_pane_wa
             None => wrong.push(format!("{agent}: no whole frame of the recording has {words:?}")),
         }
     }
+    table
+}
+
+#[test]
+fn every_question_of_trust_that_an_agent_asks_makes_the_tab_say_that_the_pane_waits_and_holds_back_a_first_prompt() {
+    let mut wrong = Vec::new();
+    let table = first_run_table(&mut wrong);
     for row in &table {
         if agent_sense::seen(&row.screen) != Some(Seen::Asking) {
             wrong.push(format!("{}: the tab does not say that the pane waits (seen {:?})\n{}", row.agent, agent_sense::seen(&row.screen), row.screen));
@@ -227,11 +234,26 @@ fn every_question_of_trust_that_an_agent_asks_makes_the_tab_say_that_the_pane_wa
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The rail says the question of a first run beside its sign that the pane waits (`agent_sense::question`), read of the screen as the reader of a menu sees it: its words on one line, for each of
+/// the stand-ins and the recordings, so that no first run is left with the sign alone where the screen has a question to say.
+#[test]
+fn every_question_of_a_first_run_has_its_own_words_for_the_rail_beside_its_sign_that_the_pane_waits() {
+    let mut wrong = Vec::new();
+    for row in &first_run_table(&mut wrong) {
+        match agent_sense::question(&row.marked) {
+            Some(question) if question.contains(row.question) && !question.contains('\n') => {}
+            other => wrong.push(format!("{}: the rail is given {other:?}, expected one line with {:?}\n{}", row.agent, row.question, row.screen)),
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[test]
 fn a_screen_that_is_ready_for_the_first_prompt_asks_nothing_of_the_person() {
     let ready = "\n Welcome to the agent\n\n > \n";
     assert_eq!(agent_sense::seen(ready), None);
     assert_eq!(menu::find(ready), None);
+    assert_eq!(agent_sense::question(ready), None, "no question is made up for the rail");
 }
 
 /// The pages of Antigravity's first run (its colours, its terms with a box that is ticked or not by the person, and its question of trust) end with the same line of keys. Each makes the tab say

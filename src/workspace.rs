@@ -2001,6 +2001,9 @@ mod saved_at_once_tests;
 mod open_files;
 #[cfg(all(test, feature = "offscreen"))]
 mod open_files_tests;
+// What the rail says of a pane whose agent says nothing and stands at a question on its own screen: the question's own words (`agent_sense::question`, `look_at_silent_agents`).
+#[cfg(all(test, feature = "offscreen"))]
+mod silent_question_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2330,6 +2333,8 @@ struct Pane {
     seen: Option<Seen>,
     /// When that screen was last read: it is read again once it has printed (`look_at_silent_agents`).
     seen_read: Option<Instant>,
+    /// The words that this screen asks with while `seen` says that it asks (`agent_sense::question`): the rail says them beside its sign that the pane waits.
+    seen_asks: Option<String>,
     /// What the user marked the pane with: a colour and a picture to tell
     /// its agent by.
     mark: Mark,

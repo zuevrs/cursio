@@ -243,6 +243,18 @@ pub fn seen(screen: &str) -> Option<Seen> {
     INTERRUPT.iter().any(|phrase| text.contains(phrase)).then_some(Seen::Working)
 }
 
+/// The most characters of a question that the rail is given: it says one line of it and cuts that to the room it has, so more is never read.
+const QUESTION_MOST: usize = 200;
+
+/// The words that the screen of an agent that asks (`seen` says `Asking`) asks with, for the rail to say them beside its sign that the pane waits: the question of the menu that the
+/// screen draws (`menu::find` of the screen with its marks, as `Terminal::screen_text_marked` gives it), made one line. Nothing where the screen draws no menu, or a menu with no question
+/// of its own: the sign says that much alone.
+pub fn question(marked: &str) -> Option<String> {
+    let question = crate::menu::find(marked)?.question?;
+    let line = question.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!line.is_empty()).then(|| crate::graphemes::head(&line, QUESTION_MOST).to_string())
+}
+
 /// How many times in a row a program has to look like an agent for Cursio to
 /// say so, and the most it keeps: a program that stops looking like one is
 /// forgotten after a few looks.
