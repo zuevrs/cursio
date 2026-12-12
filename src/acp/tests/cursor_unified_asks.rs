@@ -48,13 +48,15 @@ fn the_unified_program_is_given_the_tools_of_the_level_and_none_that_asks_the_pe
         let _is = forced(kind);
         let names = listed(&thread());
         assert!(names.contains(&"pane_list".to_string()) && names.contains(&"ask_user_question".to_string()), "{kind:?}: {names:?}");
+        assert!(names.contains(&"request_secret".to_string()), "{kind:?}: {names:?}");
     }
-    // The unified program has its own: the tools of the level are there and the question tool is not. (The door lists the tool that asks for a secret only where it has an asker, so it is not listed
-    // here either, as for OpenCode 2; that is not pinned, for it is a gap to mend and not a wish.)
+    // The unified program has its own: the tools of the level are there and the question tool is not. The tool that asks for a secret is nobody's question tool, so it is listed, alone, as for
+    // every agent that is given the door's asker; and for the older program it is listed beside ours.
     let _is = forced(ProgramKind::Unified);
     let names = listed(&thread());
     assert!(names.contains(&"pane_list".to_string()), "{names:?}");
     assert!(!names.contains(&"ask_user_question".to_string()), "{names:?}");
+    assert_eq!(names.iter().filter(|name| *name == "request_secret").count(), 1, "{names:?}");
 }
 
 #[test]

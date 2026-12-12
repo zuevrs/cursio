@@ -111,6 +111,13 @@ pub trait Asker: Send + Sync + std::fmt::Debug {
     /// after a minute is never the one to end it. None waits for as long as the turn runs, as a call always did.
     fn ask(&self, questions: &[Question], cancel: &Cancel, hold: Option<Duration>) -> Result<Said, String>;
 
+    /// Whether this asker puts questions to the person (`NAME`). The Thread's engine does, except for an agent that asks its own (OpenCode 2 and the unified Cursor Agent put
+    /// their questions as a request that the card shows): its model is told of one question tool, its own, and this one is neither listed nor served for it. The tool that
+    /// asks for a secret is a matter of its own (`takes_secrets`), so such an agent has that one alone.
+    fn takes_questions(&self) -> bool {
+        true
+    }
+
     /// Whether this asker can put a request for secrets to the person (`secret::NAME`) and write what they give to a file of the project: the Thread's engine
     /// can, for a Thread whose door is listened to. The tool is listed only where it can.
     fn takes_secrets(&self) -> bool {

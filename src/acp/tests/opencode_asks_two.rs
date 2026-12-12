@@ -64,6 +64,8 @@ fn an_opencode_of_the_2_line_is_given_none_of_cursios_question_tool_and_one_of_t
         let names = tools_at_the_address(&talk);
         assert!(names.contains(&"pane_list".to_string()), "{version}: the rest of Cursio's tools are there: {names:?}");
         assert_eq!(names.contains(&"ask_user_question".to_string()), gets_cursios, "{version}: {names:?}");
+        // The tool that asks for a secret is nobody's question tool: the 2 line is given it too, alone.
+        assert_eq!(names.iter().filter(|name| *name == "request_secret").count(), 1, "{version}: {names:?}");
     }
 }
 

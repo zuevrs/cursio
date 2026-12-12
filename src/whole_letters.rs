@@ -4,8 +4,13 @@
 //! field does with it (the undo's steps, the scroll, a selection that is taken) stays what it was: the letter is selected first where it is made of several chars, and Backspace and Delete
 //! take what is selected as they always do. Left and Right put the caret where the letter ends, and the field does not move it again. Shift with Left or Right moves the end of a selection by
 //! the field's own step, which stops inside a letter, so the key is sent again in the same turn of the window until the end stands between two letters. Where the letter is one char (every letter of
-//! nearly every text, Russian included), where something is selected, or where an input method is making up a word, nothing here acts and the field's own key does all of it. (A selection that
-//! the mouse drags still goes by one `char`: the library takes the offset of a drag from a place on the screen, where no key of ours stands in the way.)
+//! nearly every text, Russian included), where something is selected, or where an input method is making up a word, nothing here acts and the field's own key does all of it.
+//!
+//! A selection that the mouse drags is made whole when the button is let go. The library takes the offset of a drag from a place on the screen, where no key of ours stands in the way, so a press, a
+//! drag or a Shift-click can end inside a letter that is drawn in several pieces (an accent that has a place of its own, a family of emoji where the font has no picture of the family). The press is
+//! noted when it comes down on the element that holds the field, and when the button is let go, in that element or away from it, what is selected is widened to whole letters (`whole_selection`), once
+//! the field has had the same event: an end inside a letter goes out to the edge of the letter that is away from the rest, and a caret inside one goes to where the letter begins. The pieces are
+//! drawn as they were while the button is down.
 //!
 //! A double click goes by whole words in the same way. The editing library counts the letters of the Latin and the Cyrillic alphabets as the letters of a word and nothing else, so a double
 //! click on a Greek, Hebrew, Arabic or Armenian word took one letter of it. The field's own click runs first and takes what it knows; the same press then widens that to the whole word
@@ -13,9 +18,17 @@
 
 use gpui_kit::base::actions::{SelectLeft, SelectRight};
 use gpui_kit::component::input::{Backspace, Delete, InputState, MoveLeft, MoveRight, TextareaState};
-use gpui_kit::{Action, App, Entity, EntityInputHandler as _, InteractiveElement, MouseButton, MouseDownEvent, Window};
+use gpui_kit::{Action, App, Entity, EntityId, EntityInputHandler as _, Global, InteractiveElement, MouseButton, MouseDownEvent, MouseUpEvent, Window};
+use std::collections::HashSet;
 use std::ops::Range;
 use unicode_segmentation::GraphemeCursor;
+
+/// The fields that a left button went down on and has not been let go of yet, by the id of the field's state. A press and its release are two events of the window, many frames apart, and the
+/// view that draws the field makes its elements again in between, so what the press found cannot stay in a closure of the element.
+#[derive(Default)]
+struct Pressed(HashSet<EntityId>);
+
+impl Global for Pressed {}
 
 /// `whole_letters_of` for a text area and `whole_letters_of_line` for a line of text: the element that holds the field, so that the keys of the field are taken before the field has them
 /// (`capture_action`). A view that draws a field puts this in the chain of the element that holds it.
@@ -74,6 +87,31 @@ macro_rules! whole_letters_for {
                     state.update(cx, |field, cx| field.set_selected_range(word, cx));
                 }
             }
+            /// The left button came down on the element that holds the field: the field's own handler has placed the caret or begun a drag, the press is noted for the release, and a double click is widened.
+            fn pressed(state: &Entity<$state>, event: &MouseDownEvent, cx: &mut App) {
+                cx.default_global::<Pressed>().0.insert(state.entity_id());
+                widen(state, event, cx);
+            }
+            /// The left button was let go, in the element that holds the field or away from it. Where the press was on this element, what the mouse selected is made whole once the field has had the same
+            /// event (its own handler of a button let go runs first, and the auto-scroll of a drag is stopped by then).
+            fn let_go(state: &Entity<$state>, window: &mut Window, cx: &mut App) {
+                if !cx.default_global::<Pressed>().0.remove(&state.entity_id()) {
+                    return;
+                }
+                let state = state.clone();
+                window.defer(cx, move |window, cx| {
+                    if state.update(cx, |field, cx| field.marked_text_range(window, cx)).is_some() {
+                        return;
+                    }
+                    let (text, selected) = {
+                        let field = state.read(cx);
+                        (field.value(), field.selected_range())
+                    };
+                    if let Some(whole) = whole_selection(&text, &selected) {
+                        state.update(cx, |field, cx| field.set_selected_range(whole, cx));
+                    }
+                });
+            }
             /// The key that moves an end of the selection (Shift with Left or Right): the field's own key runs after this one and goes by one `char`, so it may stop inside a letter. Once it has run, and the end
             /// that it moved stands inside a letter, the same key is sent again in this turn of the window, until the end stands between two letters. A key that moved nothing is not sent again, so a field
             /// that holds the end where it is (a folded place, a word being made up) is never asked for ever.
@@ -93,7 +131,8 @@ macro_rules! whole_letters_for {
                     }
                 });
             }
-            let (back, forward, left, right, select_left, select_right, double) = (state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
+            let (back, forward, left, right, select_left, select_right, down) = (state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone(), state.clone());
+            let (up, up_away) = (state.clone(), state.clone());
             element
                 .capture_action(move |_: &Backspace, window, cx| take(&back, true, window, cx))
                 .capture_action(move |_: &Delete, window, cx| take(&forward, false, window, cx))
@@ -102,7 +141,14 @@ macro_rules! whole_letters_for {
                 .capture_action(move |key: &SelectLeft, window, cx| extend(&select_left, key.boxed_clone(), window, cx))
                 .capture_action(move |key: &SelectRight, window, cx| extend(&select_right, key.boxed_clone(), window, cx))
                 // The bubbling phase runs the field's own handler, which is deeper in the element tree, first.
-                .on_mouse_down(MouseButton::Left, move |event, _, cx| widen(&double, event, cx))
+                .on_mouse_down(MouseButton::Left, move |event, _, cx| pressed(&down, event, cx))
+                // A button let go over the element is heard in the capturing phase here, and one let go away from it by the second; either way the work is deferred past the field's own handler.
+                .capture_any_mouse_up(move |event: &MouseUpEvent, window, cx| {
+                    if event.button == MouseButton::Left {
+                        let_go(&up, window, cx);
+                    }
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_, window, cx| let_go(&up_away, window, cx))
         }
     };
 }
@@ -188,9 +234,26 @@ fn word_around(text: &str, taken: &Range<usize>) -> Option<Range<usize>> {
     (word != *taken).then_some(word)
 }
 
+/// What the mouse selected (`selected`, bytes of `text`), made of whole letters: `None` where each end stands between two letters already. An end that stands inside a letter goes out to the edge
+/// of that letter which is away from the rest of the selection, so that a letter is taken whole and none is left in half; a caret (nothing selected) that stands inside a letter goes to where
+/// that letter begins, which is the edge that a place inside a letter is nearest to, since the library takes the offset of a click from the glyph that is closest to it.
+fn whole_selection(text: &str, selected: &Range<usize>) -> Option<Range<usize>> {
+    let whole = if selected.is_empty() {
+        let at = if inside_a_letter(text, selected.start) { edge_before(text, selected.start) } else { selected.start };
+        at..at
+    } else {
+        let start = if inside_a_letter(text, selected.start) { edge_before(text, selected.start) } else { selected.start };
+        let end = if inside_a_letter(text, selected.end) { edge_after(text, selected.end) } else { selected.end };
+        start..end
+    };
+    (whole != *selected).then_some(whole)
+}
+
 #[cfg(test)]
 mod every_field_tests;
 #[cfg(test)]
 mod whole_letter_tests;
 #[cfg(test)]
 mod whole_word_tests;
+#[cfg(test)]
+mod whole_selection_tests;

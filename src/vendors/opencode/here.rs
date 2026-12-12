@@ -57,12 +57,17 @@ impl VendorSpec {
     /// reach. On the 2 line neither the model nor the mode goes on the line (it has no `--model` and no `--agent`), so the screen takes the agent's own picker, and the session that
     /// it goes on with (`--session ID`) holds the model and the agent that were in force.
     pub fn screen_words(&self, picks: &[Setting], level_forced: bool, here: bool) -> Vec<String> {
+        self.screen_words_on(picks, level_forced, here, crate::vendors::cursor::kind::here())
+    }
+
+    /// `screen_words` for a screen on the computer whose `cursor-agent` is the program of `kind` (`vendors::cursor::kind::on`).
+    pub fn screen_words_on(&self, picks: &[Setting], level_forced: bool, here: bool, kind: crate::vendors::cursor::kind::ProgramKind) -> Vec<String> {
         let two = here && self.on_the_two_line();
         let flag = if two { None } else { self.terminal_model_flag };
         let mut words = self.terminal_picks.words_in(flag, picks, level_forced);
         if !two {
-            // The mode comes in the words of the program that is on this computer (Cursor Agent has two: `vendors::cursor::kind`).
-            words.extend(self.mode_words_here(picks));
+            // The mode comes in the words of the program that is on the computer that runs the screen (Cursor Agent has two: `vendors::cursor::kind`).
+            words.extend(self.mode_words_for(kind, picks));
         }
         words
     }

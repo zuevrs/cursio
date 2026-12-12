@@ -494,7 +494,7 @@ impl Workspace {
     /// that the person's own settings force there is left off the line (`fix294_claude_forced_level_respected`); a pane on another computer is given none, as its files are not read here.
     fn terminal_line_for(&self, product: sessions::Product, session: Option<&str>, picks: &[crate::chat::Setting], cwd: Option<&Path>) -> Option<String> {
         let here = if self.machine.is_none() { cwd.map(|cwd| cwd.to_string_lossy().into_owned()) } else { None };
-        product.terminal_with_in(session, picks, here.as_deref())
+        product.terminal_with_on(session, picks, here.as_deref(), self.program_kind_for(product.spec()))
     }
 
     /// What the switch at the top of a pane offers: the agent, as the card names it, and the form it goes to. That is the other form of the
@@ -1144,7 +1144,7 @@ impl Workspace {
     /// the words where the person's end). None for any other agent, a screen that shows a menu, a card or a turn, a pane that is scrolled back, and a
     /// box with no words of the person's in it.
     fn words_in_agents_box(&self, id: PaneId, product: sessions::Product, cx: &gpui_kit::App) -> Option<String> {
-        let frame = product.spec().draft_frame_here()?;
+        let frame = product.spec().draft_frame_for(self.program_kind_for(product.spec()))?;
         let terminal = self.panes.get(&id)?.terminal.read(cx);
         let (screen, cursor) = terminal.screen_and_cursor_at_rest()?;
         crate::vendors::draft_frame::read_at(frame, &screen, usize::from(terminal.dimensions().0), Some(cursor))

@@ -2,7 +2,8 @@
 //! (`params._meta.totalTokens`: 1331 at the first update of a session, 1368 after the first thought, 12040 when the first request is over), and the window of each model with the list of
 //! them in its answer to `session/new` (`models.availableModels[]._meta.totalContextTokens`: 256000). Its own screen says the same two numbers in the corner of its header, `12k / 256k`.
 //! The ring is drawn from them where both are known: the count of the update over the window of the model that the session holds. An agent that says a `usage_update` has said it in
-//! the way that the ring is made for, and the ring reads that and none of this from then on: what such an agent puts in `_meta` besides is not read.
+//! the way that the ring is made for, and the ring reads that and none of this from then on: what such an agent puts in `_meta` besides is not read. A count of nothing is no count (a program
+//! that has just compacted its context knows no size yet and says 0): the ring keeps its last true reading until an update says one.
 //!
 //! The count is how much the context holds now, not how much was used, so nothing of it goes to what the Subscriptions page counts (`thread_usage`).
 
@@ -77,7 +78,8 @@ impl Engine {
         if self.totals.said || matches!(text(update, "sessionUpdate"), Some("usage_update" | "task_done")) {
             return;
         }
-        let Some(used) = params.get("_meta").and_then(|meta| meta.get("totalTokens")).and_then(count_of) else {
+        // A count of nothing is none: a program that has just compacted its context knows no size yet and says 0, and the ring keeps the last true reading until an update says one.
+        let Some(used) = params.get("_meta").and_then(|meta| meta.get("totalTokens")).and_then(count_of).filter(|used| *used > 0) else {
             return;
         };
         let Some(model) = self.settings.iter().find(|setting| setting.id == "model" || setting.category == "model").map(|setting| setting.current.as_str()) else {

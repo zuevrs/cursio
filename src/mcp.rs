@@ -3777,7 +3777,10 @@ impl Server {
                     *locked(&self.last_plugin_tools) = Some(names);
                     list.extend(plugin_tools.iter().map(|(t, name)| Self::listed_plugin_tool(t, name)));
                     if let Some(asker) = &self.asker {
-                        list.push(ask::listed_for(asker.own_question_tool().as_ref()));
+                        // An agent that asks its own questions is not told of this tool, and has the one that asks for a secret alone.
+                        if asker.takes_questions() {
+                            list.push(ask::listed_for(asker.own_question_tool().as_ref()));
+                        }
                         // The tool that asks for a secret is listed where the asker can write what the person gives to the project's file, and nowhere else.
                         if asker.takes_secrets() {
                             list.push(secret::listed());
@@ -3840,6 +3843,7 @@ impl Server {
         let name = params.get("name").and_then(Value::as_str).ok_or("a tool call needs the name of the tool")?;
         if name == ask::NAME
             && let Some(asker) = &self.asker
+            && asker.takes_questions()
         {
             return Ok(Some(ask::call(asker.as_ref(), params.get("arguments").unwrap_or(&Value::Null), cancel, self.hold)));
         }

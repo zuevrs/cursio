@@ -34,7 +34,7 @@ pub enum Fill {
 }
 
 /// A number that a limit holds, and what it counts: the docs say it in words (it is a typed number here, so that it cannot differ from the constant that the host holds). Built for the tests
-/// alone, as the limits are: the host checks a plugin against the constants themselves, and no build of the program reads this.
+/// alone, as the limits are: the host checks a plugin against the constants themselves, and no build of the program reads this. The table of limits of `docs/plugins.md` is read from it (`said`).
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Amount {
@@ -54,6 +54,24 @@ pub enum Amount {
     Steps(f32),
     /// So many points, at the most, on one axis.
     Points(f32),
+}
+
+#[cfg(test)]
+impl Amount {
+    /// The amount as the guide page writes it in a row of its table of limits (`luau_host/guide_tests.rs` builds each row of a place's limits from this): the number, and what it counts where the
+    /// row does not say that already.
+    pub fn said(self) -> String {
+        match self {
+            Amount::Count(count) => count.to_string(),
+            Amount::PerSecond(count) => format!("{count} a second"),
+            Amount::Letters(count) => format!("{count} letters"),
+            Amount::Bytes(count) => format!("{count} bytes"),
+            Amount::MiB(count) => format!("{count} MiB"),
+            Amount::Mpx(count) => format!("{count} megapixels"),
+            Amount::Steps(most) => format!("0 to {most}"),
+            Amount::Points(most) => format!("{most} points"),
+        }
+    }
 }
 
 /// One limit of a place: what is held (a plain noun phrase) and how much. Built for the tests alone, like `Amount`.

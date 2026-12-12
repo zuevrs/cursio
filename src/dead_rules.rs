@@ -88,8 +88,11 @@ fn scan_file(rel: &str, text: &str) -> (usize, Vec<String>) {
 fn check_counts(counts: &BTreeMap<String, usize>, mut errors: Vec<String>) -> Vec<String> {
     let total: usize = counts.values().sum();
     if total > DEAD_CODE_CAP {
+        // The file and its count, so that whoever is over the cap sees where the allows are without searching for them.
+        let each: Vec<String> = counts.iter().map(|(file, count)| format!("{file}: {count}")).collect();
         errors.push(format!(
-            "found {total} `allow(dead_code)` line(s) across src/, allowed at most {DEAD_CODE_CAP} — delete dead items or gate with `#[cfg(test)]` / `#[cfg(feature = \"gui\")]`"
+            "found {total} `allow(dead_code)` line(s) across src/ ({}), allowed at most {DEAD_CODE_CAP} — delete dead items or gate with `#[cfg(test)]` / `#[cfg(feature = \"gui\")]`",
+            each.join(", ")
         ));
     }
     errors
@@ -172,4 +175,8 @@ fn adding_an_allow_dead_code_or_dropping_its_reason_fails_the_guard() {
     counts.insert("src/foo.rs".to_string(), 1);
     let errors = check_counts(&counts, Vec::new());
     assert!(errors.iter().any(|e| e.contains("allowed at most")), "{errors:?}");
+    let message = errors.iter().find(|e| e.contains("allowed at most")).expect("a count over the cap is said");
+    for each in ["src/main.rs: 1", "src/tsp_cards.rs: 1", "src/settings_ui.rs: 3", "src/foo.rs: 1"] {
+        assert!(message.contains(each), "the message names the count of each file ({each}): {message}");
+    }
 }

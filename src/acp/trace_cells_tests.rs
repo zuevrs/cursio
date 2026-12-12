@@ -326,9 +326,40 @@ struct Run {
     lines: Vec<String>,
     /// The asks that the window was given and nobody has answered, the newest last.
     open: Vec<u64>,
+    /// The folder that stands in for the recording's project (`PROJECT`) once a file of it is attached: made at the first, taken away with the test.
+    project: Option<PathBuf>,
 }
 
+/// The folder of the machine that made the recordings. It is not on the machine that replays them, and a file that is not there is told to the agent as gone, so a file that a recording attaches is
+/// written to a scratch folder first, and the folder's name is put back in the lines (`Run::own_words`): what the page shows is the recording's.
+const PROJECT: &str = "/work/project";
+
 impl Run {
+    /// The path of a file that a recording attaches, as the replay gives it to the engine: a file of the recording's project is written to the scratch folder, with a line of words in it as a file
+    /// of a project has, if it is not there; any other path stays as the recording says it.
+    fn attached(&mut self, path: &str) -> String {
+        let Some(rest) = path.strip_prefix(PROJECT).and_then(|rest| rest.strip_prefix('/')) else {
+            return path.to_string();
+        };
+        let root = self.project.get_or_insert_with(|| crate::testkit::scratch::fresh("trace-cell-project"));
+        let file = root.join(rest);
+        if let Some(folder) = file.parent() {
+            std::fs::create_dir_all(folder).unwrap_or_else(|e| panic!("{} cannot make {}: {e}", self.label, folder.display()));
+        }
+        if !file.exists() {
+            std::fs::write(&file, "# Demo\n").unwrap_or_else(|e| panic!("{} cannot write {}: {e}", self.label, file.display()));
+        }
+        file.to_string_lossy().into_owned()
+    }
+
+    /// The lines of the replay with the name of the scratch folder put back for the recording's project, in a path and in the address of a file.
+    fn own_words(self) -> Vec<String> {
+        let Some(root) = self.project else { return self.lines };
+        let (path, address) = (root.to_string_lossy().into_owned(), wire::file_uri(&root));
+        let address_of_project = format!("file://{PROJECT}");
+        self.lines.into_iter().map(|line| line.replace(&address, &address_of_project).replace(&path, PROJECT)).collect()
+    }
+
     /// One event goes to the engine at the moment of the replay's clock, so that no line of a replay depends on how long the machine took.
     fn feed(&mut self, ev: Ev) {
         // `Talk::ev` moves its own clock on by 50 ms before the event: it is set that far back.
@@ -387,10 +418,11 @@ impl Run {
         match value["person"].as_str().unwrap_or_default() {
             "say" => {
                 let text = value["text"].as_str().unwrap_or_default().to_string();
-                let files: Vec<String> = value["files"]
+                let named: Vec<String> = value["files"]
                     .as_array()
                     .map(|files| files.iter().filter_map(Value::as_str).map(|uri| uri.strip_prefix("file://").unwrap_or(uri).to_string()).collect())
                     .unwrap_or_default();
+                let files: Vec<String> = named.iter().map(|path| self.attached(path)).collect();
                 let with = if files.is_empty() { String::new() } else { format!(" files={files:?}") };
                 self.lines.push(format!("Person says text={text:?}{with}"));
                 self.input(chat::Input::Say { text, files });
@@ -446,6 +478,7 @@ fn replay_raw(vendor: VendorId, label: &str, raw: &str, door: bool) -> Replayed 
         seen: Seen::default(),
         lines: Vec::new(),
         open: Vec::new(),
+        project: None,
     };
     // The calls that reach the door are the window's to answer, and nothing calls it here: the end that listens only has to stay up.
     let (tx, _calls) = std::sync::mpsc::channel();
@@ -488,7 +521,7 @@ fn replay_raw(vendor: VendorId, label: &str, raw: &str, door: bool) -> Replayed 
     }
     // The window stays open after the last line of a recording: a turn that the agent began by itself ends when it has been quiet, and the engine is ticked until it has.
     run.wait(Duration::from_secs(15));
-    Replayed { lines: run.lines }
+    Replayed { lines: run.own_words() }
 }
 
 fn rendered(replayed: &Replayed) -> String {

@@ -44,6 +44,28 @@ impl Asker for Fixed {
     }
 }
 
+/// The asker of an agent that asks its own questions (OpenCode 2, the unified Cursor Agent): it takes requests for secrets and no question at all.
+#[derive(Debug)]
+struct SecretsOnly;
+
+impl Asker for SecretsOnly {
+    fn ask(&self, _questions: &[Question], _cancel: &Cancel, _hold: Option<Duration>) -> Result<Said, String> {
+        panic!("a question reached an asker that takes none");
+    }
+
+    fn takes_questions(&self) -> bool {
+        false
+    }
+
+    fn takes_secrets(&self) -> bool {
+        true
+    }
+
+    fn secrets(&self, _request: &Request, _cancel: &Cancel, _hold: Option<Duration>) -> Result<Said, String> {
+        Ok(Said::Skipped)
+    }
+}
+
 fn server_with(asker: Option<Arc<dyn Asker>>) -> Server {
     Server::new(&Options::default(), Box::new(NoRunner)).with_asker(asker)
 }
@@ -88,6 +110,21 @@ fn the_tool_is_listed_only_where_an_asker_takes_secrets_and_after_the_question_t
     assert_eq!(names.last().map(String::as_str), Some("request_secret"), "{names:?}");
     assert_eq!(names[names.len() - 2], "ask_user_question", "{names:?}");
     assert_eq!(names[..names.len() - 2], plain[..], "the tools that were always there come first, in their order");
+}
+
+#[test]
+fn an_asker_that_takes_secrets_and_no_questions_is_listed_the_one_tool_and_is_served_it_alone() {
+    let plain = listed_names(&server_with(None));
+    let server = server_with(Some(Arc::new(SecretsOnly)));
+    let names = listed_names(&server);
+    assert!(!names.iter().any(|name| name == "ask_user_question"), "an agent that asks its own questions is not told of ours: {names:?}");
+    assert_eq!(names.last().map(String::as_str), Some("request_secret"), "{names:?}");
+    assert_eq!(names[..names.len() - 1], plain[..], "what was always listed comes first, and the tool that asks for a secret after it");
+    // The question tool is refused as an unknown tool is, and never reaches the asker (which would panic); the tool that asks for a secret is served.
+    let refused = say(&server, json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "ask_user_question", "arguments": {"questions": []}}}));
+    assert!(is_error(&refused) || refused.get("error").is_some(), "{refused}");
+    let served = call(&server, json!({"names": ["OPENAI_API_KEY"]}));
+    assert!(served.get("error").is_none(), "{served}");
 }
 
 #[test]

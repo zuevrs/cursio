@@ -565,12 +565,18 @@ impl Product {
     /// line carries no level (`TerminalPicks::words_in`): the agent ranks that level above the card's flag, and the screen says what the file says. None (a screen on another
     /// computer, whose files are not read here) and any other case give `terminal_with`'s line exactly.
     pub fn terminal_with_in(self, session: Option<&str>, picks: &[crate::chat::Setting], cwd: Option<&str>) -> Option<String> {
+        self.terminal_with_on(session, picks, cwd, crate::vendors::cursor::kind::here())
+    }
+
+    /// `terminal_with_in` for a screen on the computer whose `cursor-agent` is the program of `kind` (`vendors::cursor::kind::on`): a screen that begins on another computer takes the words of the
+    /// program that is there, and not those of the one on this computer.
+    pub fn terminal_with_on(self, session: Option<&str>, picks: &[crate::chat::Setting], cwd: Option<&str>, kind: crate::vendors::cursor::kind::ProgramKind) -> Option<String> {
         let line = self.terminal(session)?;
         let spec = self.spec();
         let level_forced = cwd.is_some_and(|cwd| crate::vendors::forced_effort::forced_effort_in(spec, cwd).is_some());
-        // The model, the level and the mode of the Thread, in the words of the program that is on this computer (Cursor Agent has two: `vendors::cursor::kind`; OpenCode has two, and the 2 takes neither the
-        // model nor the mode on its line: `vendors::opencode::here`). A screen on another computer is written for the card as it stands.
-        let words = spec.screen_words(picks, level_forced, cwd.is_some());
+        // The model, the level and the mode of the Thread, in the words of the program that is on the computer that runs the screen (Cursor Agent has two: `vendors::cursor::kind`; OpenCode has two, and the 2
+        // takes neither the model nor the mode on its line: `vendors::opencode::here`). OpenCode's own program on another computer is out of reach, so a screen there is written for its card as it stands.
+        let words = spec.screen_words_on(picks, level_forced, cwd.is_some(), kind);
         if words.is_empty() {
             return Some(line);
         }

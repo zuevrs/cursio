@@ -101,6 +101,30 @@ fn the_table_has_the_background_the_chip_the_line_and_the_menu_item_in_that_orde
 }
 
 #[test]
+fn every_limit_of_every_place_says_how_much_with_the_number_in_it_and_the_page_reads_its_rows_from_them() {
+    for place in &TABLE {
+        for limit in (place.limits)() {
+            let said = limit.amount.said();
+            assert!(said.chars().any(|c| c.is_ascii_digit()), "{}: `{}` says no number: {said:?}", place.id, limit.what);
+        }
+    }
+    // Each kind of amount, in the words of a row of the page's table (`luau_host/guide_tests.rs`): the unit is said where the row does not carry it.
+    use super::places::Amount;
+    for (amount, said) in [
+        (Amount::Count(64), "64"),
+        (Amount::PerSecond(10), "10 a second"),
+        (Amount::Letters(120), "120 letters"),
+        (Amount::Bytes(256), "256 bytes"),
+        (Amount::MiB(2), "2 MiB"),
+        (Amount::Mpx(4), "4 megapixels"),
+        (Amount::Steps(8.0), "0 to 8"),
+        (Amount::Points(40.5), "40.5 points"),
+    ] {
+        assert_eq!(amount.said(), said);
+    }
+}
+
+#[test]
 fn the_places_that_a_call_takes_are_exactly_the_rows_that_say_they_are_filled_by_a_call() {
     let t0 = Instant::now();
     let (mut engine, _scratch) = running_demo("guard-rows", t0);

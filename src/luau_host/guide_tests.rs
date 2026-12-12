@@ -7,7 +7,7 @@ use serde_json::json;
 use super::{api, sandbox, ui};
 use crate::plugin_host::places::{self, Fill};
 use crate::plugin_host::{Budgets, PLACE_HOLD, luau_kind};
-use crate::plugin_proto::{LUAU_SINCE, MAX_LAYER_DEPTH, MAX_PICTURE_BYTES, MAX_PLACE_NAME, MAX_PLACE_TIP, MAX_PLACE_WORDS, Tone};
+use crate::plugin_proto::{LUAU_SINCE, MAX_LAYER_DEPTH, Tone};
 use crate::testkit::scratch::Scratch;
 use crate::tsp::panel::{ID_BYTES, PANEL_HOLD, PANEL_NODES, PANEL_TEXT};
 
@@ -51,6 +51,9 @@ fn the_page_says_the_limits_that_hold_the_code() {
     let page = page();
     let limits = api::limits(&Budgets::default());
     assert!(limits.memory.is_multiple_of(1 << 20) && limits.call.subsec_nanos() == 0 && limits.load.subsec_nanos() == 0, "the page says whole mebibytes and seconds: {limits:?}");
+    // The four rows of what a chip may hold are the chip's own table (`PANE_CHIP.limits`), in the page's words for each, so that a number of a place is said once in the code.
+    let chip = (places::PANE_CHIP.limits)();
+    let held = |what: &str| chip.iter().find(|limit| limit.what == what).unwrap_or_else(|| panic!("the table of the chip has no limit `{what}`")).amount.said();
     let rows = [
         format!("| Memory of the code | {} MiB |", limits.memory >> 20),
         format!("| One call into the code | {} seconds |", limits.call.as_secs()),
@@ -58,10 +61,10 @@ fn the_page_says_the_limits_that_hold_the_code() {
         format!("| One `.luau` file | {} MiB |", limits.source_bytes >> 20),
         format!("| `print` | {} lines of {} letters |", limits.log_lines, limits.log_line_chars),
         format!("| A place or a panel set again within {} ms | held, and the newest held one is sent after it |", PLACE_HOLD.as_millis()),
-        format!("| The words of a chip | {MAX_PLACE_WORDS} letters |"),
-        format!("| The tip of a chip | {MAX_PLACE_TIP} letters |"),
-        format!("| The name of an icon or a command | {MAX_PLACE_NAME} letters |"),
-        format!("| A picture | {} MiB |", MAX_PICTURE_BYTES >> 20),
+        format!("| The words of a chip | {} |", held("Words of the chip")),
+        format!("| The tip of a chip | {} |", held("Tip of the chip")),
+        format!("| The name of an icon or a command | {} |", held("Name of an icon or a command")),
+        format!("| A picture | {} |", held("Size of the chip's picture")),
     ];
     for row in rows {
         assert!(page.contains(&row), "docs/plugins.md has no row: {row}");

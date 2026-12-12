@@ -1000,3 +1000,5 @@ mod closed_folder_note;
 mod paste_big_as_text;
 // The files that are open in the window are the first that an `@` names.
 mod at_open_files;
+// A selection that the mouse drags in the field is made of whole letters when the button is let go, wherever it is let go.
+mod composer_drag_whole_letters;

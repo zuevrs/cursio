@@ -171,7 +171,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         resume_words: &["cursor-agent", "--resume"],
         format: None,
         // Cursor's own program has no word that forks on its screen. The unified one has `--fork-session` beside `--resume` (its help), which is `kind::UNIFIED`'s, and the route of a fork asks the
-        // kind that is on the computer (`VendorSpec::fork_here`), so this stays what the older program says.
+        // kind that is on the computer (`VendorSpec::fork_for`), so this stays what the older program says.
         fork: super::session_facts::ForkOnScreen::No,
         native_source: Some(crate::library::NativeSource::Cursor),
         wire: "cursor",
@@ -189,7 +189,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     outer_session_env: &[],
     // No frame, on purpose, for Cursor's own program: Cursor Agent 2026.11.05's mark `→` stands after a margin of two columns, the two rows under its box have no word to know them
     // by, and its cursor is hidden and parked at the left of a row under the box (`real_screens_tests::CURSOR_WHY`, looked at on the captures of 2026-11-05). The unified program's screen is Grok's,
-    // and Grok's frame reads it (`kind::UNIFIED`): a place that reads the box asks the kind that is on the computer (`VendorSpec::draft_frame_here`), so this stays what the older program says.
+    // and Grok's frame reads it (`kind::UNIFIED`): a place that reads the box asks the kind that is on the computer (`VendorSpec::draft_frame_for`), so this stays what the older program says.
     draft_frame: None,
     // Named by Cursor Agent's own `--help` (`-v, --version`). It prints the build as `2026.11.05-86047df`, which the check reads for the row.
     // Cursor's own program prints a build named by its day (`2026.12.02-5c6ebdc`); on a computer that Grok Build's updater has run on the name `cursor-agent` is the unified Grok CLI, one program with `agent` and
@@ -212,7 +212,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         ..super::windows::OnWindows::NATIVE
     },
     // The flag that starts its screen in the Thread's mode is Cursor's own program's (`kind::LEGACY`, `--mode <plan|ask>`); the unified program that `cursor-agent` can be now has another
-    // (`kind::UNIFIED`), and a Terminal pane's line asks for the one that is on the computer (`VendorSpec::mode_words_here`). Its screen keeps what a person sets in a chat's folder: the mode and the
+    // (`kind::UNIFIED`), and a Terminal pane's line asks for the one that is on the computer (`VendorSpec::mode_words_for`). Its screen keeps what a person sets in a chat's folder: the mode and the
     // model of the last message in the chat's store, and the model picked in its menu, with the model's parameters, in its config the moment the pick is made (`session_picks_cursor`; the key the
     // store's row holds is never read). The unified program keeps neither folder: its Thread and its screen share `~/.grok/agent-host/sessions/<id>/`, and the model and the level it thinks at are two small
     // files there (`session_picks_unified`; `sessions::cursor_live::one_store` leaves the bridge between the two stores alone for it).
@@ -994,10 +994,11 @@ impl VendorAcpQuirks for CursorQuirks {
     /// How full the context is after a turn. The unified program says no `usage_update` at all (recorded on 2026-12-04); the answer that ends a turn has `_meta.totalTokens`, and the window is what
     /// `session/new` gave the model that ran the turn (`_meta.modelId` of the answer, or else the model that the Thread chose). `totalTokens` is READ as the context in use after the turn: the
     /// recorded turn of four model calls says 20,912 beside an `inputTokens` of 60,739, so it is no sum over the turn's calls. It was not compared with the figure that the program's own screen
-    /// shows, so it is a reading and not a measure. No cost is said: the answer has none that reads as one.
+    /// shows, so it is a reading and not a measure. No cost is said: the answer has none that reads as one. A count of nothing is no reading: the answer that ends `/compact` says 0 because the program
+    /// knows no size for that turn (the real run read 28292 and then 0), and the ring keeps the last true reading until a later turn says one.
     fn context_reading(&self, answer: &Value, windows: &[(String, u64)], model: Option<&str>) -> Option<Value> {
         let meta = answer.get("_meta")?;
-        let used = meta.get("totalTokens")?.as_u64()?;
+        let used = meta.get("totalTokens")?.as_u64().filter(|used| *used > 0)?;
         let ran = trimmed_word(Some(meta), "modelId").or(model.map(str::trim).filter(|chosen| !chosen.is_empty()))?;
         let size = windows.iter().find(|(id, _)| id.as_str() == ran).map(|(_, size)| *size)?;
         (used <= size).then(|| json!({"sessionUpdate": "usage_update", "used": used, "size": size}))
@@ -1005,11 +1006,12 @@ impl VendorAcpQuirks for CursorQuirks {
 
     /// SEEN on the unified program (the real run of 2026-12-11, `--tools all`): its model has a question tool of its own, which the program puts to the person as a request that this card reads
     /// (`handle_custom_rpc`: a card with its rows and a free line, and the answer reached the agent), and Cursio's own `ask_user_question` was offered beside it, so the model heard of two. Where the program on
-    /// this computer is the unified one (`kind::here`) the Thread is given none of ours (`thread_asker`, the briefing and the note of an agent that asks in words), as for OpenCode 2. Cursor's own older program
-    /// had none in any mode (`lacks_question_tool`) and is given ours as it was. Nothing of the answer to `initialize` tells the two apart that was recorded, so it is the kind that decides; while the kind
-    /// is not known yet (the first Thread on a computer) it is the older program, which is the way that works as it did.
+    /// this computer is the unified one (`kind::asked`) the Thread is given none of ours (`thread_asker`, the briefing and the note of an agent that asks in words), as for OpenCode 2. Cursor's own older program
+    /// had none in any mode (`lacks_question_tool`) and is given ours as it was. Nothing of the answer to `initialize` tells the two apart that was recorded, so it is the kind that decides. A Thread asks
+    /// for the line at its start, on the computer that runs it, where none is kept yet (the first Thread on a computer, or after the program was updated), and does not take the older program for the
+    /// answer of a question that is still on its way; a program that says nothing in time is read as the older one, which is the way that works as it did.
     fn asks_by_itself(&self, _initialize: &Value) -> bool {
-        kind::here().is_unified()
+        kind::asked().is_unified()
     }
 
     /// SEEN on the unified program (the real run of 2026-12-11, `/compact` sent as a prompt after a chain of 121 rows): the turn took 20 seconds and the program sent a `checkpoint` and no word, no status

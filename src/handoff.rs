@@ -1397,7 +1397,10 @@ pub enum Route {
 /// - Cursor Agent: where the program on this computer is the unified one (`vendors::cursor::kind`), `--resume ID --fork-session` in its own screen, which its help lists beside `--resume`; its handshake
 ///   says it does not fork over ACP, so a chat of it forks from a brief. Cursor's own older program has no such word.
 /// - OpenCode: nothing that is known of its own screen; a chat of it forks if it says it can, and the row of a session that is over has no Fork for it.
-pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Option<Route> {
+///
+/// `kind` is the program that `cursor-agent` is on the computer that runs the session: `vendors::cursor::kind::here` for this computer, `vendors::cursor::kind::on` for another, whose own program
+/// is the one that forks its sessions.
+pub fn fork_route_on(product: Product, chat: Option<Capabilities>, id: &str, kind: crate::vendors::cursor::kind::ProgramKind) -> Option<Route> {
     // Only an id that the agent could have written is put in a command (see `Product::resume`).
     product.resume(id)?;
     match chat {
@@ -1405,7 +1408,7 @@ pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Opt
         None => {
             // The words of the card, with the session where `{id}` stands.
             let with_id = |words: &[&str]| -> Vec<String> { words.iter().map(|word| if *word == "{id}" { id.to_string() } else { word.to_string() }).collect() };
-            match product.spec().fork_here() {
+            match product.spec().fork_for(kind) {
                 ForkOnScreen::ResumeFlag(words) => Some(Route::ResumeFlag(with_id(words))),
                 ForkOnScreen::Subcommand(words) => Some(Route::Subcommand(with_id(words))),
                 ForkOnScreen::Acp => Some(Route::AcpFork),
@@ -1413,6 +1416,12 @@ pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Opt
             }
         }
     }
+}
+
+/// `fork_route_on` for the program on this computer, as the tests of the routes ask it.
+#[cfg(test)]
+pub fn fork_route(product: Product, chat: Option<Capabilities>, id: &str) -> Option<Route> {
+    fork_route_on(product, chat, id, crate::vendors::cursor::kind::here())
 }
 
 impl Route {

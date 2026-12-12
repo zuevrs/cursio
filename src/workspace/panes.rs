@@ -828,6 +828,11 @@ impl Workspace {
         let tsp = crate::tsp::wanted(&self.config.tsp_agents, input.as_deref());
         // A line that starts a Thread is put on the clock of starts (`switch_timeline`); a switch that made the pane says it again at its press.
         let thread_agent = input.as_deref().and_then(Self::thread_agent_of);
+        // The program that Cursor Agent is on the computer that runs this window is asked for as a Thread of it starts, so that the words that follow (a fork, the box of what is typed, the flag of a mode) are
+        // those of that program (`cursor_kind`).
+        if thread_agent.as_deref() == Some(crate::vendors::VendorId::Cursor.spec().key) {
+            let _ = self.cursor_kind();
+        }
         let scrollback = scrollback_for(self.config.terminal.scrollback, thread_agent.is_some());
         let pressed = switch_timeline::Pressed::now();
         // The folders that the line gives the Thread besides its own, for its head and the tip of its path (`given_folders.rs`).

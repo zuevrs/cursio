@@ -3,7 +3,8 @@
 //! On 2026-12-04 the updater of Grok Build made `cursor-agent`, `agent` and `grok` one program, the unified Grok CLI. Its `--version` line reads
 //! `grok 2.0.9 (a43f92cc35ed, public 1.0.100) [unified]`; Cursor's own program printed a build named by its day and the start of its commit, `2026.12.02-5c6ebdc`. A person who has not
 //! been updated still has the old one, and so does every computer that is reached over ssh, so a card, which is a table of facts, cannot say which of the two it is looking at: that is a fact
-//! of the computer, read from the program's own line (`ProgramKind::of_line`) and kept for the file that said it (`here`).
+//! of the computer, read from the program's own line (`ProgramKind::of_line`) and kept for the file that said it (`here`). A screen or a Thread that runs on another computer takes the words of the
+//! program that is THERE, which that computer is asked for by ssh (`on`); the engine of a Thread runs where its agent does and asks its own computer's program for the line as it starts (`asked`).
 //!
 //! The cards of Cursor Agent and of Grok both stay as they are, one for each name that a person knows the program by, and on an updated computer both run the same program, so both read
 //! this same line (a test holds the two readings together). What the kinds do NOT share is in `Words`, one place for each thing, and every consumer asks it by the kind: a start line is never
@@ -15,11 +16,13 @@
 
 use super::SPEC;
 use crate::chat::Setting;
+use crate::config::MachineConfig;
 use crate::vendors::draft_frame::DraftFrame;
 use crate::vendors::model_list::{ModelList, Parse};
 use crate::vendors::session_facts::ForkOnScreen;
 use crate::vendors::session_picks::{ModeFlag, SessionPicks};
 use crate::vendors::{VendorId, VendorSpec};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -116,9 +119,16 @@ pub const UNIFIED_WAYS_AT_TERMINAL: &[&str] = &["grok.com"];
 impl VendorSpec {
     /// The words that start this agent's screen in the mode of a Thread: the card's, but where the card is Cursor Agent's and says Cursor's own flag, those of the program that is on this computer
     /// (`here`). A card that says another flag (a test's copy) is left as it says.
+    #[cfg(test)]
     pub fn mode_words_here(&self, picks: &[Setting]) -> Vec<String> {
+        self.mode_words_for(here(), picks)
+    }
+
+    /// `mode_words_here` for the program of `kind`, which is the one on the computer that runs the screen: the one on this computer (`here`) or on another (`on`), whose own program is the one that
+    /// reads the words that begin its screen.
+    pub fn mode_words_for(&self, kind: ProgramKind, picks: &[Setting]) -> Vec<String> {
         if self.id == VendorId::Cursor && self.session_picks.mode == Some(LEGACY.mode) {
-            return SessionPicks { mode: Some(here().words().mode), ..self.session_picks }.mode_words(picks);
+            return SessionPicks { mode: Some(kind.words().mode), ..self.session_picks }.mode_words(picks);
         }
         self.session_picks.mode_words(picks)
     }
@@ -132,18 +142,30 @@ impl VendorSpec {
     }
 
     /// How this agent's own screen forks a session: the card's, but where the card is Cursor Agent's and says Cursor's own (no word for it), that of the program on this computer (`here`).
+    #[cfg(test)]
     pub fn fork_here(&self) -> ForkOnScreen {
+        self.fork_for(here())
+    }
+
+    /// `fork_here` for the program of `kind`, which is the one on the computer that runs the session: the one on this computer (`here`) or on another (`on`), whose own program is the one that forks it.
+    pub fn fork_for(&self, kind: ProgramKind) -> ForkOnScreen {
         if self.id == VendorId::Cursor && self.session.fork == LEGACY.fork {
-            return here().words().fork;
+            return kind.words().fork;
         }
         self.session.fork
     }
 
     /// How this agent's own screen draws the box of what is typed and not sent: the card's, but where the card is Cursor Agent's and has no frame (Cursor's own program draws none), that of the program on
     /// this computer (`here`).
+    #[cfg(test)]
     pub fn draft_frame_here(&self) -> Option<&'static DraftFrame> {
+        self.draft_frame_for(here())
+    }
+
+    /// `draft_frame_here` for the program of `kind`, which is the one on the computer that runs the screen: the one on this computer (`here`) or on another (`on`), whose own program draws the box.
+    pub fn draft_frame_for(&self, kind: ProgramKind) -> Option<&'static DraftFrame> {
         if self.id == VendorId::Cursor && self.draft_frame == LEGACY.draft_frame {
-            return here().words().draft_frame;
+            return kind.words().draft_frame;
         }
         self.draft_frame
     }
@@ -255,6 +277,123 @@ pub fn refresh() {
     }
 }
 
+/// The program that is on this computer, for the engine of a Thread, which runs off the window's thread and may wait for it: what `here` says where a line is kept for the file as it is, and where
+/// none is kept (the first Thread on a computer, or the first after the program was updated, which makes it another file) the program is asked now and what it said is kept. A Thread that began
+/// with `here` was read as Cursor's own for the seconds that the question took, and kept that for as long as it lived. The engine of a Thread on another computer runs there, so it is the program of
+/// that computer that it asks. Nothing in a test: it is what the test forced (`forced`).
+pub fn asked() -> ProgramKind {
+    if cfg!(test) {
+        return here();
+    }
+    if let Ok(memo) = MEMO.lock()
+        && let Some((at, kind)) = *memo
+        && at.elapsed() < MEMO_FOR
+    {
+        return kind;
+    }
+    let Some(program) = program() else {
+        remember(ProgramKind::Unknown);
+        return ProgramKind::Unknown;
+    };
+    let kind = learn(&kept_in(), &program);
+    remember(kind);
+    kind
+}
+
+// ---- the kind that is on another computer ------------------------------------------------------------
+
+/// How long what `on` found of a computer that is reached over ssh is trusted without asking it again: the program there changes only when it is updated, and the question is a connection of its own.
+/// A computer that said nothing that is known (it could not be reached, or has no such program) is asked again after `MEMO_FOR`.
+const THERE_FOR: Duration = Duration::from_secs(600);
+
+/// What `on` found for each computer that is reached over ssh, by the name that the settings give it, and when.
+static THERE: Mutex<BTreeMap<String, (Instant, ProgramKind)>> = Mutex::new(BTreeMap::new());
+
+/// The computers that are being asked now: a computer is asked by one thread at a time, however often `on` is asked while it runs.
+static ASKING_THERE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+thread_local! {
+    /// What a test says the program is on a computer over ssh, by its name, for its own thread (`forced_there`); nothing outside a test ever sets it.
+    static FORCED_THERE: std::cell::RefCell<BTreeMap<String, ProgramKind>> = const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+/// What the answer of `cursor-agent --version`, run on another computer, says the program there is: the first line of it that is one of the two that are known, and `Unknown` for an answer that ended
+/// with an error or has none (a computer that has no such program says it by the shell's own words, which are neither). A login that prints words before the program does is not taken for it.
+fn kind_of_said(done: &crate::remote::Executed) -> ProgramKind {
+    if done.code != 0 {
+        return ProgramKind::Unknown;
+    }
+    done.stdout.lines().map(ProgramKind::of_line).find(|kind| *kind != ProgramKind::Unknown).unwrap_or(ProgramKind::Unknown)
+}
+
+/// Asks the program on a computer that is reached over ssh which it is: its own `--version`, run by the ssh that reaches that computer, with the words of the Computer (`command` names what ssh runs
+/// there, and for this one question that is the agent's program and not Cursio). Never run on the window's thread. A computer that cannot be reached is `Unknown`.
+fn ask_there(machine: &MachineConfig) -> ProgramKind {
+    let program = MachineConfig { command: Some(SPEC.tui_binary.to_string()), ..machine.clone() };
+    let args: Vec<String> = SPEC.version_args.unwrap_or(&["--version"]).iter().map(|word| word.to_string()).collect();
+    match crate::remote::exec(&program, &args, false) {
+        Ok(done) => kind_of_said(&done),
+        Err(_) => ProgramKind::Unknown,
+    }
+}
+
+/// Asks a computer in the background and keeps what it said, one ask at a time for each computer: a window never waits for a connection to be made.
+fn ask_there_in_the_background(machine: MachineConfig) {
+    // A test makes no connection: what `on` says in a test is what the test forced (`forced_there`).
+    if cfg!(test) {
+        return;
+    }
+    let name = machine.name.clone();
+    let Ok(mut asking) = ASKING_THERE.lock() else {
+        return;
+    };
+    if !asking.insert(name.clone()) {
+        return;
+    }
+    drop(asking);
+    let started = std::thread::Builder::new().name("cursor-program-line-there".into()).spawn({
+        let name = name.clone();
+        move || {
+            let kind = ask_there(&machine);
+            if let Ok(mut there) = THERE.lock() {
+                there.insert(name.clone(), (Instant::now(), kind));
+            }
+            if let Ok(mut asking) = ASKING_THERE.lock() {
+                asking.remove(&name);
+            }
+        }
+    });
+    if started.is_err()
+        && let Ok(mut asking) = ASKING_THERE.lock()
+    {
+        asking.remove(&name);
+    }
+}
+
+/// The program that `cursor-agent` names on the computer that runs a pane or a Thread, as far as it is known now and without waiting: this computer's where `machine` is none (`here`), and for a
+/// computer that is reached over ssh (`machine` is its name, `machines` are the Computers of the settings) what that computer's own program said, with the question put in the background so that the
+/// next time has an answer. What a computer has said goes on being said while it is asked again; one that has said nothing is `Unknown`, which is read as Cursor's own, as everywhere. It is never the
+/// program of THIS computer: that one's fork word, box and mode flag are not those that a screen on another computer needs.
+pub fn on(machine: Option<&str>, machines: &[MachineConfig]) -> ProgramKind {
+    let Some(name) = machine else {
+        return here();
+    };
+    if cfg!(test) {
+        return FORCED_THERE.with(|forced| forced.borrow().get(name).copied()).unwrap_or(ProgramKind::Unknown);
+    }
+    let last = THERE.lock().ok().and_then(|there| there.get(name).copied());
+    if let Some((at, kind)) = last {
+        let trusted_for = if kind == ProgramKind::Unknown { MEMO_FOR } else { THERE_FOR };
+        if at.elapsed() < trusted_for {
+            return kind;
+        }
+    }
+    if let Some(spec) = machines.iter().find(|spec| spec.name == name) {
+        ask_there_in_the_background(spec.clone());
+    }
+    last.map_or(ProgramKind::Unknown, |(_, kind)| kind)
+}
+
 // ---- the two names of one program --------------------------------------------------------------
 
 /// What `is_grok_here` found, and when.
@@ -331,6 +470,24 @@ impl Drop for Forced {
     }
 }
 
+/// What a test says the program is on a computer over ssh, on its own thread, until the guard is dropped (`forced_there`).
+#[cfg(test)]
+pub(crate) struct ForcedThere(String);
+
+/// A test says which program is on a computer over ssh, by the name of the computer, for its own thread, so that no connection is made and what is built for it is asked of the kind.
+#[cfg(test)]
+pub(crate) fn forced_there(machine: &str, kind: ProgramKind) -> ForcedThere {
+    FORCED_THERE.with(|forced| forced.borrow_mut().insert(machine.to_string(), kind));
+    ForcedThere(machine.to_string())
+}
+
+#[cfg(test)]
+impl Drop for ForcedThere {
+    fn drop(&mut self) {
+        FORCED_THERE.with(|forced| forced.borrow_mut().remove(&self.0));
+    }
+}
+
 #[cfg(test)]
 #[path = "kind_tests.rs"]
 mod tests;
@@ -342,3 +499,7 @@ mod fold_tests;
 #[cfg(test)]
 #[path = "kind_fork_frame_tests.rs"]
 mod fork_frame_tests;
+
+#[cfg(test)]
+#[path = "kind_there_tests.rs"]
+mod there_tests;

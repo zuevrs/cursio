@@ -82,6 +82,13 @@ fn a_count_beside_an_update_is_a_ring_over_the_window_of_the_model_the_session_h
     // A count that falls (the context was compacted) is the ring as well.
     talk.hears(frame("s1", commands(), json!(3_000.0)));
     assert_eq!(rings(&talk.heard()), [(3_000, 256_000)]);
+    // A count of nothing is none (the program has just compacted and knows no size yet): the ring keeps its last reading, and the next count moves it.
+    talk.hears(frame("s1", commands(), json!(0)));
+    assert!(rings(&talk.heard()).is_empty(), "a count of nothing leaves the ring as it was");
+    talk.hears(frame("s1", commands(), json!(3_000)));
+    assert!(rings(&talk.heard()).is_empty(), "what the ring said is not told again after the nothing");
+    talk.hears(frame("s1", commands(), json!(4_000)));
+    assert_eq!(rings(&talk.heard()), [(4_000, 256_000)]);
 }
 
 #[test]
@@ -105,7 +112,7 @@ fn where_the_window_is_not_known_there_is_no_ring() {
 fn where_no_count_is_said_or_it_is_none_there_is_no_ring_whatever_is_beside_the_update() {
     let mut talk = thread_with(models("m1", &[("m1", Some(256_000))]));
     talk.hears(json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s1", "update": commands()}}));
-    for total in [json!("1368"), json!(-5), json!(null), json!([1368]), json!({"n": 1368}), json!(true), json!(-0.25)] {
+    for total in [json!("1368"), json!(-5), json!(null), json!([1368]), json!({"n": 1368}), json!(true), json!(-0.25), json!(0), json!(0.0)] {
         talk.hears(frame("s1", commands(), total.clone()));
         assert!(rings(&talk.heard()).is_empty(), "{total}");
     }

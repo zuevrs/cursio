@@ -51,6 +51,17 @@ pub(super) struct Source {
 const UP_WITHIN: Duration = Duration::from_secs(90);
 
 impl Workspace {
+    /// The program that `cursor-agent` is on the computer that runs the panes of this window: this one's, or what the computer over ssh said of its own, and the older program while it has said nothing
+    /// (`vendors::cursor::kind::on`). A fork word, the box of what is typed and the flag of the mode of a screen are the words of THAT program, and never those of the one on this computer.
+    pub(super) fn cursor_kind(&self) -> crate::vendors::cursor::kind::ProgramKind {
+        crate::vendors::cursor::kind::on(self.machine.as_deref(), &self.config.machines)
+    }
+
+    /// `cursor_kind` for a card that reads it, which is Cursor Agent's alone: a card of any other agent says the same words on every computer, so no computer is asked for it.
+    pub(super) fn program_kind_for(&self, spec: &crate::vendors::VendorSpec) -> crate::vendors::cursor::kind::ProgramKind {
+        if spec.id == crate::vendors::VendorId::Cursor { self.cursor_kind() } else { crate::vendors::cursor::kind::ProgramKind::Unknown }
+    }
+
     // ---- who can be handed what ----------------------------------------------------------------------------------------------
 
     /// The agents that a session can be handed to: the ones that are installed and can start, but for the one it is with, each in
@@ -75,7 +86,7 @@ impl Workspace {
     fn pane_fork_route(&self, id: PaneId, source: &Source, cx: &gpui_kit::App) -> Option<Route> {
         let session = source.session.as_deref()?;
         let chat = self.panes.get(&id)?.terminal.read(cx).chat().map(|log| Capabilities { fork: log.can_fork });
-        handoff::fork_route(source.product, chat, session)
+        handoff::fork_route_on(source.product, chat, session, self.program_kind_for(source.product.spec()))
     }
 
     /// The lines that a menu of a pane has for carrying its session on: a fork where the agent has a way, or where a brief of the session can be read to begin one (the hand-off
@@ -90,7 +101,7 @@ impl Workspace {
     /// on this computer to be read, and the door of a hand-off in the same case.
     pub(super) fn row_carry_lines(&self, product: Product, id: &str, readable: bool) -> Vec<(String, String, Carry)> {
         let by_brief = readable && self.machine.is_none() && self.can_start_here(product);
-        let fork = (handoff::fork_route(product, None, id).is_some() || by_brief).then_some(tr!("Fork"));
+        let fork = (handoff::fork_route_on(product, None, id, self.program_kind_for(product.spec())).is_some() || by_brief).then_some(tr!("Fork"));
         let door = readable && self.machine.is_none() && !self.hand_off_targets(Some(product)).is_empty();
         carry_rows(fork, door)
     }
@@ -525,7 +536,7 @@ impl Workspace {
     /// The same for a session that is over, from its row in the list.
     pub(super) fn fork_row(&mut self, past: &sessions::Past, window: &mut Window, cx: &mut Context<Self>) {
         let mut source = Source { product: past.product, session: Some(past.id.clone()), cwd: Some(past.cwd.clone()), name: past.title.clone(), pane: None, fork: false };
-        let Some(route) = handoff::fork_route(past.product, None, &past.id) else {
+        let Some(route) = handoff::fork_route_on(past.product, None, &past.id, self.program_kind_for(past.product.spec())) else {
             // The agent has no fork of its own: a new tab of the same agent begins from a brief that is read from the file that holds the session.
             let Some(target) = self.hand_off_targets(None).into_iter().find(|target| target.product == past.product) else {
                 cx.emit(WorkspaceEvent::Tell(tr_f!("{} cannot be started here", past.product.name())));

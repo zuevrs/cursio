@@ -109,6 +109,7 @@ fn an_answer_that_says_no_tokens_or_none_that_fit_a_window_leaves_the_ring_as_it
         ("no `totalTokens`", json!({"stopReason": "end_turn", "_meta": {"modelId": "grok-4.7", "inputTokens": 100}})),
         ("a count that is no number", json!({"stopReason": "end_turn", "_meta": {"totalTokens": "many", "modelId": "grok-4.7"}})),
         ("a negative count", json!({"stopReason": "end_turn", "_meta": {"totalTokens": -5, "modelId": "grok-4.7"}})),
+        ("a count of nothing", answer(0, "grok-4.7")),
         ("more than the window holds", answer(256_001, "grok-4.7")),
         ("a model that the program did not list", answer(1_000, "a-model-nobody-listed")),
     ] {
@@ -125,6 +126,21 @@ fn an_answer_that_says_no_tokens_or_none_that_fit_a_window_leaves_the_ring_as_it
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "the model failed"}}));
     feed(&mut talk, &mut window);
     assert_eq!(ring(&window), Some((256_000, 256_000, Some(100))), "a failed turn");
+}
+
+#[test]
+fn the_answer_that_ends_a_compaction_says_a_count_of_nothing_and_the_ring_keeps_its_last_true_reading() {
+    // The real run of the unified program: the ring read 28292, `/compact` was sent as a prompt, and the answer that ended it said `totalTokens` 0 (the program knows no size for that turn).
+    let (mut talk, mut window) = up("grok-4.7");
+    turn(&mut talk, &mut window, answer(28_292, "grok-4.7"));
+    assert_eq!(ring(&window), Some((28_292, 256_000, Some(11))));
+    let told = turn(&mut talk, &mut window, answer(0, "grok-4.7"));
+    assert_eq!(told_usage(&told), None, "a count of nothing is not told: {told:?}");
+    assert_eq!(ring(&window), Some((28_292, 256_000, Some(11))), "the ring reads what it read last");
+    // The first turn after that which says a count moves it again, and the same count is told once.
+    let told = turn(&mut talk, &mut window, answer(12_800, "grok-4.7"));
+    assert_eq!(told_usage(&told), Some((12_800, 256_000)), "{told:?}");
+    assert_eq!(ring(&window), Some((12_800, 256_000, Some(5))));
 }
 
 #[test]
@@ -195,6 +211,7 @@ fn no_other_card_reads_a_ring_from_an_answer_or_a_window_from_a_session() {
     let card = &crate::vendors::cursor::QUIRKS;
     assert_eq!(card.context_reading(&said, &[], Some("grok-4.7")), None, "no window is known");
     assert_eq!(card.context_reading(&json!({"_meta": {"modelId": "grok-4.7"}}), &windows, None), None, "no tokens");
+    assert_eq!(card.context_reading(&json!({"_meta": {"totalTokens": 0, "modelId": "grok-4.7"}}), &windows, None), None, "a count of nothing");
     assert_eq!(card.context_reading(&json!({"_meta": {"totalTokens": 5}}), &windows, None), None, "no model to place them against");
     assert_eq!(card.context_reading(&json!({"_meta": {"totalTokens": 5, "modelId": "  "}}), &windows, Some(" ")), None, "a model that is a blank");
     assert_eq!(

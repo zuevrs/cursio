@@ -845,7 +845,7 @@ pub struct VendorSpec {
     /// its mark, the rows that are no words (rules, hint lines, a placeholder) and what says the screen is not at its box. The switch to the Thread reads
     /// the words out of the screen with it, and only where the whole frame is there; a diagnostic that asks where an agent's prompt is (`server_prompt`)
     /// finds the box by the same frames. None where nobody has written the frame: nothing is read from that agent's screen. Every card has one but Cursor
-    /// Agent's (the reason is beside its `None`; the unified program that the name can be now is read by Grok's frame, `draft_frame_here`) and dsh's (its screen is a profile that only exists where a person made it, and none was captured). Claude Code, Codex, omp and OpenCode were read on their real screens
+    /// Agent's (the reason is beside its `None`; the unified program that the name can be now is read by Grok's frame, `draft_frame_for`) and dsh's (its screen is a profile that only exists where a person made it, and none was captured). Claude Code, Codex, omp and OpenCode were read on their real screens
     /// of 2026-11-05, Droid, Grok, Gemini CLI, Devin, Antigravity, Hermes Agent and pi on those of 2026-12-04. A card is `ghost` where the screen's text cannot say
     /// which words are the person's (omp completes the word being typed in a dim colour, Hermes Agent shows an example sentence, pi has no mark), so it is read only
     /// with the cursor.
