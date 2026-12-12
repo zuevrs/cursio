@@ -236,6 +236,11 @@ pub(crate) mod vendors {
         pub(crate) use crate::vendors::grok::RUN_GROK;
     }
 }
+pub(crate) mod welcome {
+    pub(crate) mod plan {
+        pub(crate) use crate::welcome::plan::homebrew_in_test;
+    }
+}
 pub(crate) mod win_install {
     pub(crate) use crate::win_install::{UNDER_LOCAL, launcher_text};
 }

@@ -79,7 +79,7 @@ impl Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Grade {
     Ok,
-    /// Something is off, and it does not stop the agent.
+    /// Something is off: the agent may still work (a version that is old), or not (a program that is here and does not start).
     Attention(String),
     /// Something that the agent needs is not there.
     Missing(String),
@@ -306,6 +306,9 @@ impl Place {
 pub struct Found {
     /// Whether its program is on this computer.
     pub here: bool,
+    /// Its program is here and cannot be run, and why, as the first run's asking of it said (`firstrun::Probe::Broken`): `Installed` is then not `Ok`, for a green word over a program that does
+    /// not start was false. None where it ran, or was not asked.
+    pub broken: Option<String>,
     /// The version that its own place says (never what the program prints: it is not run).
     pub version: Option<String>,
     /// Where its program lies and what other copies of it there are; None where the look at the programs' folders found none (the page may know better).
@@ -331,9 +334,13 @@ impl Found {
     pub fn of_row(row: &crate::firstrun::Row) -> Found {
         let (version, signed_in) = match &row.probe {
             crate::firstrun::Probe::Answered { version, signed_in } => (version.clone(), *signed_in),
-            crate::firstrun::Probe::Pending | crate::firstrun::Probe::Silent => (None, None),
+            crate::firstrun::Probe::Pending | crate::firstrun::Probe::Silent | crate::firstrun::Probe::Broken(_) => (None, None),
         };
-        Found { here: row.here, version, signed_in, hooks: Some(row.hooks.clone()), ..Found::default() }
+        let broken = match &row.probe {
+            crate::firstrun::Probe::Broken(why) => Some(why.clone()),
+            _ => None,
+        };
+        Found { here: row.here, broken, version, signed_in, hooks: Some(row.hooks.clone()), ..Found::default() }
     }
 }
 
@@ -365,6 +372,10 @@ fn not_here(kind: Kind) -> Fact {
 
 fn installed(card: &VendorSpec, found: &Found, windows: bool) -> Fact {
     if found.here {
+        // The program is there and does not run: the reason is the line (it is already in the words of the window), and the folder is still told.
+        if let Some(why) = &found.broken {
+            return Fact { place: found.place.clone(), ..Fact::attention(Kind::Installed, why.clone(), "Found") };
+        }
         // Where it was read, and the other copies: a fact for the details and never a fault, so the grade is `Ok` and there is no fix (the owner's A741: Claude Code was on his Mac
         // twice, installed by npm and by its own installer, and the page said `Installed` and one version). The note stays the version, so the doctor's table names no folder.
         let fact = Fact::new(Kind::Installed, Grade::Ok, found.version.clone().unwrap_or_else(|| "Found".to_string()));

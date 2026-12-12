@@ -28,6 +28,8 @@ fn ways() -> Vec<(bool, Probe, Dot)> {
         (true, answered(None), Dot::Found),
         (true, answered(Some(false)), Dot::NeedsSignIn),
         (true, answered(Some(true)), Dot::Ready),
+        // Mended to the new fact: a program that is here and cannot be run was read as found (`Silent`) and showed a green word over it; it is its own dot now, and the model's `Installed` is not fine for it.
+        (true, Probe::Broken("it ended with exit code 127".into()), Dot::Broken),
     ]
 }
 
@@ -39,8 +41,9 @@ fn the_dot_of_every_card_is_what_the_model_says_of_its_installed_and_signed_in_f
             let health = agents_health::judge(agent.spec(), &Found::of_row(&row), false);
             assert_eq!(Dot::of_row(&row), want, "{agent:?}, here {here}, {probe:?}");
             assert_eq!(Dot::of(&health), want, "{agent:?}, here {here}, {probe:?}: the model's own reading");
-            // The two facts that the dot is read from: here is `Installed` being fine, and `Signed out` is only ever said of an agent that is here and said so.
-            assert_eq!(matches!(health.fact(Kind::Installed).grade, Grade::Ok), here, "{agent:?}, {probe:?}: installed");
+            // The two facts that the dot is read from: here is `Installed` being fine unless the program cannot be run, and `Signed out` is only ever said of an agent that is here and said so.
+            let cannot_run = matches!(probe, Probe::Broken(_));
+            assert_eq!(matches!(health.fact(Kind::Installed).grade, Grade::Ok), here && !cannot_run, "{agent:?}, {probe:?}: installed");
             let said_so = matches!(probe, Probe::Answered { signed_in: Some(false), .. });
             assert_eq!(matches!(health.fact(Kind::SignedIn).grade, Grade::Missing(_)), here && said_so, "{agent:?}, here {here}, {probe:?}: signed in");
         }
@@ -62,6 +65,7 @@ fn the_plan_and_the_readiness_are_of_the_agents_whose_facts_say_ready_found_and_
             assert_eq!(readiness.ready, if want == Dot::Ready { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: ready");
             assert_eq!(readiness.found, if want == Dot::Found { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: found");
             assert_eq!(readiness.needs_sign_in, if want == Dot::NeedsSignIn { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: signs in");
+            assert_eq!(readiness.broken, if want == Dot::Broken { vec![agent] } else { Vec::new() }, "{agent:?}, here {here}, {probe:?}: cannot be run");
         }
     }
 }

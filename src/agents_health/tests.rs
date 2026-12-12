@@ -23,6 +23,7 @@ fn fine(card: &VendorSpec) -> Found {
     let pin = adapters::known().into_iter().find(|adapter| adapter.name == card.key).and_then(|adapter| adapter.pin);
     Found {
         here: true,
+        broken: None,
         version: Some("1.2.3".into()),
         place: None,
         signed_in: Some(true),

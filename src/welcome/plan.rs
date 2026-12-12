@@ -1,6 +1,6 @@
 //! What the first screen says of each agent, and what its one button does for the agents that are ready or only found.
 //!
-//! The screen shows a row of marks with one dot each (ready, found, needs to sign in, not installed), one sentence, one switch and
+//! The screen shows a row of marks with one dot each (ready, found, needs to sign in, not installed, or a program that cannot be run), one sentence, one switch and
 //! Continue. A mark says only what Cursio knows: found, signed in, or cannot tell. This is the decision behind it, as plain values: which agents Continue is for, what each of them is given (that
 //! Cursio is told when it works or waits, that it is taught what Cursio can do, that it gets a note at the start of a session), and,
 //! for the tests that hold the plan to the cards, why an agent is given less. Nothing here reads or writes a file. What Continue writes is what the Set up
@@ -28,18 +28,20 @@ pub fn none_found_line() -> String {
 }
 
 /// The dot under an agent's mark: green when its program is here (`Ready`: it said, or its files say, that it is signed in; `Found`: nothing says whether it is, which the mark's
-/// own words say when it is rested on), amber when it has to sign in first, grey when it is not installed. A mark says only what Cursio knows.
+/// own words say when it is rested on), amber when it has to sign in first, grey when it is not installed, red when it is here and cannot be run (`Broken`: the program did not
+/// start, or ended as no program that runs does; its mark says why when it is rested on). A mark says only what Cursio knows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dot {
     Ready,
     Found,
     NeedsSignIn,
     NotInstalled,
+    Broken,
 }
 
 impl Dot {
     /// How the model of how an agent is (`agents_health`) reads as a dot: not installed where its program is not here, needs to sign in where it
-    /// said it is signed out, ready where it said, or its files say, that it is signed in (or that none is needed), found otherwise. Eleven of the thirteen
+    /// said it is signed out, broken where it is here and cannot be run, ready where it said, or its files say, that it is signed in (or that none is needed), found otherwise. Eleven of the thirteen
     /// cards have no command that says whether the agent is signed in, and not finding a sign-in is not finding that one is signed out, so an agent
     /// that is here and has said nothing is FOUND and never ready: the green dot was told of `pi` beside a line that said it was not signed in. The first
     /// screen keeps no set of facts of its own: this is the one place that turns them into its four dots, and the page of Settings, Agents says the same
@@ -47,6 +49,7 @@ impl Dot {
     pub fn of(health: &Health) -> Dot {
         match (&health.fact(Kind::Installed).grade, &health.fact(Kind::SignedIn).grade) {
             (Grade::Missing(_), _) => Dot::NotInstalled,
+            (Grade::Attention(_), _) => Dot::Broken,
             (_, Grade::Missing(_)) => Dot::NeedsSignIn,
             (_, Grade::Ok) => Dot::Ready,
             _ => Dot::Found,
@@ -194,12 +197,13 @@ impl Plan {
 
 }
 
-/// Who is ready, who is only found and who has to sign in, in the order of the marks; an agent that is not here is none of the three.
+/// Who is ready, who is only found, who has to sign in and whose program cannot be run, in the order of the marks; an agent that is not here is none of the four.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Readiness {
     pub ready: Vec<Agent>,
     pub found: Vec<Agent>,
     pub needs_sign_in: Vec<Agent>,
+    pub broken: Vec<Agent>,
 }
 
 pub fn readiness(rows: &[Row]) -> Readiness {
@@ -209,6 +213,7 @@ pub fn readiness(rows: &[Row]) -> Readiness {
             Dot::Ready => readiness.ready.push(row.agent),
             Dot::Found => readiness.found.push(row.agent),
             Dot::NeedsSignIn => readiness.needs_sign_in.push(row.agent),
+            Dot::Broken => readiness.broken.push(row.agent),
             Dot::NotInstalled => {}
         }
     }
@@ -241,13 +246,14 @@ impl Colour {
         }
     }
 
-    /// The colour of the dot of an agent that stands as `dot`: red where setting it up failed, whatever it stood as before.
+    /// The colour of the dot of an agent that stands as `dot`: red where setting it up failed, whatever it stood as before, and where its program cannot be run.
     pub fn of(dot: Dot, failed: bool) -> Colour {
         match (failed, dot) {
             (true, _) => Colour::Red,
             (false, Dot::Ready | Dot::Found) => Colour::Green,
             (false, Dot::NeedsSignIn) => Colour::Amber,
             (false, Dot::NotInstalled) => Colour::Grey,
+            (false, Dot::Broken) => Colour::Red,
         }
     }
 }
@@ -260,17 +266,20 @@ pub struct Entry {
 }
 
 /// The dots that stand on the screen, each colour named once, in the order green, amber, grey, red; a colour that no mark has is not named. Ready and found, which are one colour, are one entry
-/// that says both words where both stand and the one that stands where only one does. `failed` are the agents that Continue could not set up (their dot is red).
+/// that says both words where both stand and the one that stands where only one does, and so are the two reds: setting up that failed (`failed` are the agents that Continue could not set up) and
+/// a program that cannot be run.
 pub fn legend(rows: &[Row], failed: &[Agent]) -> Vec<Entry> {
-    let (mut ready, mut found, mut amber, mut grey, mut red) = (false, false, false, false, false);
+    let (mut ready, mut found, mut amber, mut grey, mut setup_failed, mut cannot_run) = (false, false, false, false, false, false);
     for row in rows {
         let dot = Dot::of_row(row);
-        match Colour::of(dot, failed.contains(&row.agent)) {
+        let set_up_failed = failed.contains(&row.agent);
+        match Colour::of(dot, set_up_failed) {
             Colour::Green if dot == Dot::Ready => ready = true,
             Colour::Green => found = true,
             Colour::Amber => amber = true,
             Colour::Grey => grey = true,
-            Colour::Red => red = true,
+            Colour::Red if dot == Dot::Broken && !set_up_failed => cannot_run = true,
+            Colour::Red => setup_failed = true,
         }
     }
     let green = match (ready, found) {
@@ -279,11 +288,17 @@ pub fn legend(rows: &[Row], failed: &[Agent]) -> Vec<Entry> {
         (false, true) => Some(Stand::Found.word().to_string()),
         (false, false) => None,
     };
+    let red = match (setup_failed, cannot_run) {
+        (true, true) => Some(tr_f!("{ready} or {found}", ready = tr!("Setup failed"), found = Stand::Failed.plain())),
+        (true, false) => Some(tr!("Setup failed").to_string()),
+        (false, true) => Some(Stand::Failed.word().to_string()),
+        (false, false) => None,
+    };
     [
         green.map(|words| Entry { colour: Colour::Green, words }),
         amber.then(|| Entry { colour: Colour::Amber, words: Stand::SignIn.word().to_string() }),
         grey.then(|| Entry { colour: Colour::Grey, words: Stand::NotInstalled.word().to_string() }),
-        red.then(|| Entry { colour: Colour::Red, words: tr!("Setup failed").to_string() }),
+        red.map(|words| Entry { colour: Colour::Red, words }),
     ]
     .into_iter()
     .flatten()
@@ -291,9 +306,10 @@ pub fn legend(rows: &[Row], failed: &[Agent]) -> Vec<Entry> {
 }
 
 impl Readiness {
-    /// Whether no program of an agent is here. Whether the looking is over is the window's to say.
+    /// Whether no program of an agent is here. Whether the looking is over is the window's to say. A program that is here and cannot be run is here: the line that says that none was found
+    /// would be false of it.
     pub fn none_found(&self) -> bool {
-        self.ready.is_empty() && self.found.is_empty() && self.needs_sign_in.is_empty()
+        self.ready.is_empty() && self.found.is_empty() && self.needs_sign_in.is_empty() && self.broken.is_empty()
     }
 
     /// Whether Continue has an agent to write for: one that is ready or only found (`Dot::serves`). The switch and its sentence are there for them.
@@ -306,6 +322,12 @@ impl Readiness {
     /// in the screen said nothing but the dots, and a person with two amber dots had no way on.)
     pub fn sign_in_only(&self) -> Option<&[Agent]> {
         (!self.serves() && !self.needs_sign_in.is_empty()).then_some(self.needs_sign_in.as_slice())
+    }
+
+    /// The agents that are here and cannot be run, when no agent is here that Continue can write for and none has to sign in: the line under the marks says it, and where to go next
+    /// (`broken_line_of`). Where another is ready or found the switch has the place, and the dots say it; where one has to sign in, that line has it (`sign_in_only`).
+    pub fn broken_only(&self) -> Option<&[Agent]> {
+        (!self.serves() && self.needs_sign_in.is_empty() && !self.broken.is_empty()).then_some(self.broken.as_slice())
     }
 }
 
@@ -324,6 +346,16 @@ pub fn sign_in_line_of(agents: &[Agent]) -> String {
         _ => tr_f!("{names} need sign-in", names = names(agents)),
     };
     format!("{first}. {}", tr!("You can sign in from Settings, Agents."))
+}
+
+/// The line of agents that are here and cannot be run, and where to go next: `Claude Code could not be run. Hover a mark to see why.` One agent or several, as a language has them;
+/// the reason of each stands in the tooltip of its mark (`firstrun::Probe::Broken`), and it is the one step: what it says is what is left to mend.
+pub fn broken_line_of(agents: &[Agent]) -> String {
+    let first = match agents {
+        [one] => tr_f!("{name} could not be run", name = one.title()),
+        _ => tr_f!("{names} could not be run", names = names(agents)),
+    };
+    format!("{first}. {}", tr!("Hover a mark to see why."))
 }
 
 /// What is said once, under the rows of the agents that are only found, of why they are not ready: Cursio cannot see whether they are signed in, and the first message of a Thread

@@ -144,6 +144,17 @@ fn capital(words: &str) -> String {
     }
 }
 
+/// Whether a computer has no agent on it: every one that was looked for is absent there. A list with nothing in it says nothing of the computer (the look found nothing to name).
+pub(super) fn has_no_agent(entries: &[welcome::Entry]) -> bool {
+    !entries.is_empty() && entries.iter().all(|entry| entry.standing == welcome::Standing::Absent)
+}
+
+/// What a computer that has no agent on it says: where to get one. Cursio puts none there by itself (nothing is installed on another computer without the person's word, which is the lines
+/// of Settings, Agents typed at a Terminal on it).
+pub(super) fn no_agent_there(name: &str) -> String {
+    tr_f!("No agent found on {name}. To get one, open a Terminal there and install it; Settings, Agents shows how.", name = controls::Host::Computer(name).in_a_sentence())
+}
+
 /// The refusal that is about the name and not about the address: it stands under the name's box, and every other one under the
 /// address's (P3-18 of the third audit: "That address is not valid" stood under the name box, two lines from the address it was about).
 pub(super) const NAME_TAKEN: &str = tr_const!("There is one with that name already");
@@ -2694,7 +2705,13 @@ impl SettingsView {
                     }
                     block = block.child(self.agent_there_row(name, ix, entry, said, busy, cx));
                 }
-                if !absent.is_empty() {
+                // A computer with no agent on it says how to get one, and that Cursio puts none there by itself: the person does it, at a Terminal on that computer. The list of the agents that
+                // are not found is the other computers' line; here it would only name every card.
+                let none = has_no_agent(entries);
+                if none {
+                    block = block.child(div().pt(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(no_agent_there(name))));
+                }
+                if !absent.is_empty() && !none {
                     block = block.child(
                         div()
                             .pt(px(4.0))
@@ -2900,6 +2917,8 @@ fn forward_label(typed: &str) -> Option<String> {
 
 #[cfg(test)]
 mod base_name_tests;
+#[cfg(test)]
+mod no_agent_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

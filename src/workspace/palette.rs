@@ -1679,7 +1679,7 @@ mod tests {
     }
 
     fn has(found: &[&str], unanswered: Option<agents::Why>) -> agents::ShellHas {
-        agents::ShellHas { found: found.iter().map(|name| name.to_string()).collect(), unanswered }
+        agents::ShellHas { found: found.iter().map(|name| name.to_string()).collect(), unanswered, ..agents::ShellHas::default() }
     }
 
     #[test]

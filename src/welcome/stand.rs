@@ -1,6 +1,6 @@
 //! The seven words that say how an agent stands, and the one step each of them asks for.
 //!
-//! The first screen says four of them under an agent's mark (a green dot, none, an amber one or a grey one: `plan::Dot`), and Settings, Agents says
+//! The first screen says five of them under an agent's mark (a green dot, none, an amber one, a grey one or a red one: `plan::Dot`), and Settings, Agents says
 //! all seven (the seventh, `Needs an update`, is the page's alone: it comes from a look at the agent's own version, which the first screen does
 //! not make) in rows that wear the same marks, with a button only where a step is left. They are here, once, so that the two cannot drift
 //! apart: a word that is changed here is changed on both. Nothing here knows of a window; the colours and the layout are each
@@ -95,7 +95,7 @@ impl Stand {
 }
 
 impl Dot {
-    /// The word that goes with a dot of the first screen: the first screen has four of the seven. What Continue writes for an agent does not depend on
+    /// The word that goes with a dot of the first screen: the first screen has five of the seven. What Continue writes for an agent does not depend on
     /// whether it is signed in (`Dot::serves`), but what the mark SAYS does: `Found` is not `Ready`.
     pub fn stand(self) -> Stand {
         match self {
@@ -103,6 +103,7 @@ impl Dot {
             Dot::Found => Stand::Found,
             Dot::NeedsSignIn => Stand::SignIn,
             Dot::NotInstalled => Stand::NotInstalled,
+            Dot::Broken => Stand::Failed,
         }
     }
 }
@@ -164,14 +165,15 @@ mod tests {
         }
     }
 
-    /// The first screen has four dots, and each is one of the words: the page's row for the same agent says the same word
-    /// where the two stand alike.
+    /// The first screen has five dots, and each is one of the words: the page's row for the same agent says the same word
+    /// where the two stand alike (mended to the new fact: a program that cannot be run is a fifth, and the word of a check that failed).
     #[test]
-    fn the_dots_of_the_first_screen_are_four_of_the_words() {
+    fn the_dots_of_the_first_screen_are_five_of_the_words() {
         assert_eq!(Dot::Ready.stand(), Stand::Ready);
         assert_eq!(Dot::Found.stand(), Stand::Found);
         assert_eq!(Dot::NeedsSignIn.stand(), Stand::SignIn);
         assert_eq!(Dot::NotInstalled.stand(), Stand::NotInstalled);
+        assert_eq!(Dot::Broken.stand(), Stand::Failed);
     }
 
     /// One place for the words: no other file of the first screen or of the page of the agents spells one out, so that a change of a

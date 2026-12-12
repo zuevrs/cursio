@@ -109,3 +109,16 @@ fn a_shell_whose_words_are_known_is_still_asked_with_command_v() {
     let zsh = staged(&dir.join("zsh"), format!("#!/bin/sh\nPATH=\"{}:/usr/bin:/bin\"\nfor script; do :; done\neval \"$script\"\n", bin.display()));
     assert_eq!(asked(&zsh), ["agent-one"]);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_shell_that_is_asked_with_which_gives_the_way_of_each_agent_that_it_has() {
+    let scratch = Scratch::new("other-shell-ways");
+    let dir = scratch.create().to_path_buf();
+    let nu = stand_in(&dir, "nu", TABLE_ROW, None);
+    let names: Vec<String> = ["agent-one", "agent-two", "agent-three"].map(String::from).to_vec();
+    let has = ask_shell_once(&nu, &names, FIRST_ASK);
+    let bin = dir.join("bin");
+    assert_eq!(has.ways, HashMap::from([("agent-one".to_string(), bin.join("agent-one")), ("agent-two".to_string(), bin.join("agent-two"))]));
+    assert_eq!(has.found, ["agent-one", "agent-two"].map(String::from).into_iter().collect::<HashSet<_>>());
+}

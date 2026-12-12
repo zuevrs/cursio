@@ -1384,6 +1384,19 @@ pub(crate) fn hooks_usage() -> String {
     format!("usage: cursio hooks [{}]", keys.join("|"))
 }
 
+/// The agents whose programs no folder of the places of programs has and the login shell of this computer does, in the order of their names. `ask` is the shell's own word for the names that are
+/// asked (`agents::ask_login_shell`), and is not asked at all where every program is found without it.
+fn found_by_the_login_shell(ask: &dyn Fn(&[String]) -> std::collections::HashSet<String>) -> Vec<String> {
+    let dirs = crate::agents::search_dirs();
+    let missing: Vec<String> = crate::welcome::Agent::all().iter().map(|agent| agent.word().to_string()).filter(|word| crate::agents::find(word, &dirs).is_none()).collect();
+    if missing.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<String> = ask(&missing).into_iter().collect();
+    found.sort();
+    found
+}
+
 /// `cursio hooks`: how to set the agents up.
 pub fn hooks_command(args: &[String]) -> i32 {
     if let Some(verb @ ("install" | "uninstall" | "status")) = args.first().map(String::as_str) {
@@ -1408,7 +1421,10 @@ pub fn hooks_command(args: &[String]) -> i32 {
             print!("{}", crate::install::usage_look());
             return 0;
         }
-        let running: Vec<&str> = args[1..].iter().map(String::as_str).collect();
+        // What the window names as running there, and what this computer's own login shell has that no folder of the places of programs does: a session that ssh opens has none of the PATH of
+        // a terminal (a version manager or a startup file put it there), and the agent that the person installed under it is on this computer all the same.
+        let by_shell = found_by_the_login_shell(&crate::agents::ask_login_shell);
+        let running: Vec<&str> = args[1..].iter().map(String::as_str).chain(by_shell.iter().map(String::as_str)).collect();
         print!("{}", crate::welcome::look_lines(&crate::welcome::look_with(&running)));
         return 0;
     }
@@ -1521,6 +1537,9 @@ pub fn hooks_command(args: &[String]) -> i32 {
 /// The line that `cursio hooks` says for a word it has nothing for: the cards that have hooks, named by the registry.
 #[cfg(test)]
 mod usage_tests;
+// What `hooks look` says of a computer whose login shell has agents that no folder of the places has.
+#[cfg(test)]
+mod look_by_shell_tests;
 #[cfg(test)]
 mod hostile_tests;
 /// An agent whose hooks run apart from its pane finds its pane by the banner of its screen (Hermes).

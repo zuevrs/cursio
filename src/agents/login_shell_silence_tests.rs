@@ -82,7 +82,7 @@ fn a_shell_that_is_not_done_either_time_is_told_as_silent_and_what_was_known_is_
     assert_eq!(has.over(&known), known, "a silence is no word that the agent was taken away");
     // A shell that ended by itself said it all: what it does not name is gone. One that was ended in the middle of its list adds what it did say.
     assert_eq!(ShellHas::answered(set(&["agent-two"])).over(&known), set(&["agent-two"]));
-    let partial = ShellHas { found: set(&["agent-two"]), unanswered: Some(Why::TimedOut) };
+    let partial = ShellHas { found: set(&["agent-two"]), unanswered: Some(Why::TimedOut), ..ShellHas::default() };
     assert_eq!(partial.over(&known), set(&["agent-one", "agent-two"]));
 }
 

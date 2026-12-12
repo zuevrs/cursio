@@ -3,7 +3,7 @@
 //! A window that was opened from the Dock has a bare PATH, and the pane's shell, where the person ran the install, has the one that their startup files made: an agent that
 //! `npm install -g` put in a folder that only that shell knew was said not to be installed, and the page gave its install line again after the person had run it. These are the
 //! places that the install goes to when npm is told another prefix (`NPM_CONFIG_PREFIX`, or `prefix=` in the person's own `~/.npmrc`: the way the npm manual tells to avoid `sudo`),
-//! and the folders that nvm, fnm and asdf keep for each version of Node, where the programs of one version stay.
+//! and the folders that nvm, fnm, asdf and mise keep for each version of Node, where the programs of one version stay.
 //!
 //! Nothing is run and no PATH is split here: the places are read from variables and one small file of the person's home, which a test hands in. Only folders named from the root
 //! count, as everywhere else (`agents::path_dirs`), and the person's home is the only place that a file is read from: never a project's `.npmrc`.
@@ -45,6 +45,9 @@ pub(super) fn node_tool_dirs(home: &Path, var: &dyn Fn(&str) -> Option<OsString>
     }
     dirs.push(below(home, ".asdf/shims"));
     dirs.extend(versions_in(&below(home, ".asdf/installs/nodejs"), "bin"));
+    // mise too: a person who runs `mise activate` has the folder of the Node it chose on the PATH and no folder of shims, so what `npm install -g` put there is in no shim folder
+    // (`agents::home_dirs` names the shims for the one who uses them).
+    dirs.extend(versions_in(&below(home, ".local/share/mise/installs/node"), "bin"));
     // Only what is named from the root, each once.
     let mut seen: Vec<PathBuf> = Vec::new();
     dirs.retain(|dir| {

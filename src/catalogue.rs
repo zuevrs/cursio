@@ -443,6 +443,9 @@ pub fn output_of_binary_within_up_to(program: &Path, args: &[&str], within: Dura
         .env("TERM", "dumb")
         .env("NO_COLOR", "1")
         .env_remove("CURSIO_PANE");
+    if let Some(path) = path_for_agent_at(program) {
+        command.env("PATH", path);
+    }
     crate::os_process::lead_session(&mut command);
     let mut child = spawn_until(&mut command, deadline).ok()?;
     let pid = child.id() as crate::os_process::Pid;
@@ -1548,6 +1551,20 @@ fn ended(heard: &Heard, child: &mut std::process::Child, pid: crate::os_process:
 /// from the Dock has a bare one).
 pub(crate) fn path_for_agents() -> std::ffi::OsString {
     std::env::join_paths(agents::search_dirs()).unwrap_or_default()
+}
+
+/// The PATH that the program of an agent is asked its version, and whether it is signed in, with: `path_for_agents`, and last the folder that the program stands in, where the Node or Bun that
+/// runs it is when a manager keeps one for each version. An agent that npm or bun installed is a script that asks `env` for its interpreter, and an app opened from the Dock has a PATH with
+/// none: every such question ended with `env: node: No such file or directory`, and the agent was shown with no version and no word of its sign-in. None where the folders cannot be
+/// joined into a PATH (the program then inherits the process's, as it always did).
+pub(crate) fn path_for_agent_at(program: &Path) -> Option<std::ffi::OsString> {
+    let mut dirs = agents::search_dirs();
+    if let Some(own) = program.parent().filter(|own| own.is_absolute())
+        && !dirs.iter().any(|dir| dir == own)
+    {
+        dirs.push(own.to_path_buf());
+    }
+    std::env::join_paths(dirs).ok()
 }
 
 /// The handshake with the time that is allowed (`Launch::within`).

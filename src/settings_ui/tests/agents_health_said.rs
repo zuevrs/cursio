@@ -16,6 +16,7 @@ use catalogue_page::rows::Step;
 fn fine() -> Found {
     Found {
         here: true,
+        broken: None,
         version: Some("2.1.2".into()),
         place: None,
         signed_in: Some(true),

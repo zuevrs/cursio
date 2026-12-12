@@ -2399,6 +2399,12 @@ impl VendorSpec {
         }
     }
 
+    /// When the agent's folder was last written to, as far as the disk says (what an agent keeps there is written as it is used): none where it has no folder. The first look asks the agents that
+    /// were used lately first.
+    pub fn last_used(&self) -> Option<std::time::SystemTime> {
+        std::fs::metadata(self.current_home()).and_then(|folder| folder.modified()).ok()
+    }
+
     /// What the value of this card's variable names (`HomeVariable`). A method and not a field of the card, as `terminal_stop` and `refusal` are, so that the cards that say nothing are not
     /// touched by it: they name the folder itself, and a card whose variable names the home that holds its folder says so in its own file (`droid::HOME_VARIABLE`).
     pub const fn home_variable(&self) -> HomeVariable {

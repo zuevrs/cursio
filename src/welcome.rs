@@ -298,6 +298,8 @@ fn mark_seen_in(folder: &Path) {
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
+mod broken_tests;
+#[cfg(test)]
 mod one_source_tests;
 #[cfg(test)]
 mod refused_hooks_tests;

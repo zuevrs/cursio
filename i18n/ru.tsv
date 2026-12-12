@@ -29,6 +29,9 @@ More: the bar has no room for all its buttons	Ещё: в панели не хв�
 
 # The line under the marks for the one agent that has to sign in, the sentence of an agent that is only found, and the `and` of a list of names (src/welcome/plan.rs, src/firstrun.rs)
 {name} needs sign-in	{name}: нужно войти
+{name} could not be run	{name}: не удалось запустить
+{names} could not be run	{names}: не удалось запустить
+Hover a mark to see why.	Наведите курсор на значок, чтобы увидеть причину.
 Cursio cannot see whether it is signed in. If it is not, its first message will say so.	Cursio не видит, вошёл ли он. Если нет, об этом скажет его первое сообщение.
 Cursio cannot see whether they are signed in. If one is not, its first message will say so.	Cursio не видит, вошли ли они. Если кто-то не вошёл, об этом скажет первое сообщение.
 {first} and {last}	{first} и {last}
@@ -1634,6 +1637,7 @@ Looking for agents there…	Ищем агентов там…
 The agents there did not answer	Агенты там не ответили
 Check that Cursio answers on that computer	Проверьте, что Cursio отвечает на том компьютере
 Not found on {}: {}	Не найдено на {}: {}
+No agent found on {name}. To get one, open a Terminal there and install it; Settings, Agents shows how.	На {name} агентов не найдено. Чтобы получить агента, откройте там Терминал и установите его; в Настройках, на странице «Агенты», показано, как.
 Partly set up ({have} of {all})	Настроен частично ({have} из {all})
 Set up, and Codex does not trust it yet	Настроен, но Codex ему ещё не доверяет
 An older Cursio’s extension is there	Там расширение более старого Cursio
@@ -2401,6 +2405,8 @@ Failed	Сбой
 Not installed	Не установлен
 it did not answer in {}	он не ответил за {}
 it ended with exit code {}	он завершился с кодом выхода {}
+it ended with exit code 127: a program that it needs was not found	он завершился с кодом выхода 127: не найдена программа, которая ему нужна
+it ended with exit code 126: it is not allowed to run	он завершился с кодом выхода 126: ему не разрешено запускаться
 it ended	он завершился
 {how}; it printed: {printed}	{how}; он вывел: {printed}
 # src/catalogue.rs

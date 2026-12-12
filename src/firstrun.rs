@@ -17,8 +17,8 @@ use crate::welcome::{self, Agent, Standing};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 // ---- what is known of an agent -------------------------------------------------------------------------------------
 
@@ -29,8 +29,11 @@ pub enum Probe {
     Pending,
     /// It answered in time: what it said its version is, and whether it is signed in where it can say (`None` where it cannot).
     Answered { version: Option<String>, signed_in: Option<bool> },
-    /// It did not answer in time, or could not be run.
+    /// It did not answer in time.
     Silent,
+    /// Its program is here and cannot be run: it did not start, or it ended in a way that no program that runs does (a code of the shell for a program that cannot be run or is not
+    /// found, which is what a script ends with when the Node that it asks for is not there, or the end that a signal makes). The reason, in words that go after a colon.
+    Broken(String),
 }
 
 /// One agent, as the first run shows it.
@@ -144,19 +147,26 @@ pub fn ask_signed_in(check: &Check, program: &Path, home: Option<&Path>) -> Opti
 const ASKED_AT_MOST: usize = 16 * 1024;
 
 /// Runs `program args` with no input and no terminal, in a group of its own, and gives up on it after `within`: the group is
-/// ended, and what is left behind by it with it. What it said first is kept.
+/// ended, and what is left behind by it with it. What it said first is kept. The probes ask with `run_said`, which says why a program did not start; the tests of the group and of the
+/// time ask with this.
+#[cfg(test)]
 pub fn run_within(program: &Path, args: &[&str], within: Duration) -> Ran {
     run_said(program, args, within).0
 }
 
-/// `run_within`, and with it what the program said on its output, whole as far as `ASKED_AT_MOST` (nothing for a program that did not end in time).
+/// `run_within`, and with it what the program said on its output, whole as far as `ASKED_AT_MOST` (nothing for a program that did not end in time; for one that did not start, why it did not).
 pub fn run_said(program: &Path, args: &[&str], within: Duration) -> (Ran, String) {
     let mut command = crate::os_exec::command(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).env("TERM", "dumb").env("NO_COLOR", "1");
+    // An agent that is a script of Node or Bun asks `env` for it, and an app from the Dock has a PATH with neither (`catalogue::path_for_agent_at`).
+    if let Some(path) = crate::catalogue::path_for_agent_at(program) {
+        command.env("PATH", path);
+    }
     // A program with no terminal of its own cannot disturb ours, and its group can be ended whole.
     crate::os_process::lead_session(&mut command);
-    let Ok(mut child) = command.spawn() else {
-        return (Ran::Failed, String::new());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => return (Ran::Failed, crate::io_words::why_not_run(program.display(), &error)),
     };
     let pid = child.id() as crate::os_process::Pid;
     let reader = crate::gitops::drain(child.stdout.take(), ASKED_AT_MOST);
@@ -225,16 +235,42 @@ fn version_bound(program: &Path, windows: bool) -> Duration {
 }
 
 /// What an agent's program says of itself: its version, and whether it is signed in. A program that does not answer in time is
-/// `Silent`, and is not asked anything else.
+/// `Silent`, and is not asked anything else; one that cannot be run is `Broken` and is not asked either, for what a program that fell over says to a question is no answer to it.
 pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
     // The word that asks for the version is the card's (`version_args`: Grok's reference lists `grok version`); a card that says none is asked with `--version`, as every agent was.
     let words = agent.spec().version_args.unwrap_or(&["--version"]);
-    let version = match run_within(program, words, limit(version_bound(program, cfg!(windows)))) {
-        Ran::Ended { code, first_line } => (code == Some(0) && !first_line.is_empty()).then_some(first_line),
-        Ran::TimedOut | Ran::Failed => return Probe::Silent,
+    let (ran, said) = run_said(program, words, limit(version_bound(program, cfg!(windows))));
+    let (version, runs) = match ran {
+        Ran::TimedOut => return Probe::Silent,
+        Ran::Failed => return Probe::Broken(tr_f!("it could not be run: {}", said)),
+        Ran::Ended { code, .. } if could_not_run(code) => return Probe::Broken(how_it_ended(code)),
+        Ran::Ended { code, first_line } => ((code == Some(0) && !first_line.is_empty()).then_some(first_line), code == Some(0)),
     };
     let signed_in = ask_signed_in(&check_of(agent), program, home);
+    // A program that did not end its version with 0 has not shown that it runs, and its status command that ended with 1 is as likely a program that fell over as one that is signed
+    // out: it says nothing then, which is not that the person is signed out (a file or a variable that says yes, and a status that ended 0, still do).
+    let signed_in = if runs { signed_in } else { signed_in.filter(|signed_in| *signed_in) };
     Probe::Answered { version, signed_in }
+}
+
+/// Whether the way a program ended says that it could not run at all, and not that it ran and said no: the codes of the shell for a program that cannot be run (126) and for one that is not
+/// found (127: a script whose `env` has no Node ends so), a program that a signal ended (no code), and on Windows the status that the system gives a program that crashed or could not be loaded.
+fn could_not_run(code: Option<i32>) -> bool {
+    match code {
+        None | Some(126 | 127) => true,
+        Some(code) => cfg!(windows) && (code as u32) >> 28 == 0xC,
+    }
+}
+
+/// How a program that could not run ended, as a reason: `it ended with exit code 127: a program that it needs was not found`. The two codes of the shell say what to look for (a script of
+/// Node or Bun, whose interpreter is not there, ends with 127), and any other is the number.
+fn how_it_ended(code: Option<i32>) -> String {
+    match code {
+        Some(127) => tr!("it ended with exit code 127: a program that it needs was not found").to_string(),
+        Some(126) => tr!("it ended with exit code 126: it is not allowed to run").to_string(),
+        Some(code) => tr_f!("it ended with exit code {}", crate::acp::exit_words(code)),
+        None => tr!("it ended").to_string(),
+    }
 }
 
 fn env_is_set(name: &str) -> bool {
@@ -268,9 +304,14 @@ pub enum Found {
     Done,
 }
 
+/// What the session has found of each agent, kept for the session (`Asking::real`).
+fn shared() -> &'static Known {
+    static KNOWN: std::sync::OnceLock<Known> = std::sync::OnceLock::new();
+    KNOWN.get_or_init(|| Arc::new(Mutex::new(HashMap::new())))
+}
+
 fn cache() -> &'static Mutex<HashMap<Agent, Probe>> {
-    static KNOWN: std::sync::OnceLock<Mutex<HashMap<Agent, Probe>>> = std::sync::OnceLock::new();
-    KNOWN.get_or_init(|| Mutex::new(HashMap::new()))
+    shared()
 }
 
 /// Forgets what was found of an agent, so that it is asked again: the tests of the probes ask twice.
@@ -282,8 +323,9 @@ pub fn forget(agent: Agent) {
 }
 
 /// Asks the programs that were found what they say of themselves, and the person's own shell for those that were not, all in
-/// the background and each by itself, so that one that hangs holds up nothing but its own answer. `tell` is called from the
-/// threads, as an answer comes; the last thing it is told is `Done`. What the session already knows is told at once.
+/// the background and never on the thread that draws: a few at a time (`MOST_AT_ONCE`), the agents used lately first, so that one that hangs holds up nothing but its own answer and a
+/// Mac with many agents is not made to start them all at once. `tell` is called from the threads, as an answer comes; the last thing it is told is `Done`. What the session already knows is
+/// told at once.
 pub fn probe_in_background(rows: &[Row], tell: impl Fn(Found) + Send + Sync + 'static) {
     probe_in_background_at(rows, crate::procinfo::home(), tell);
 }
@@ -291,9 +333,61 @@ pub fn probe_in_background(rows: &[Row], tell: impl Fn(Found) + Send + Sync + 's
 /// `probe_in_background`, with the home folder that the sign-in files are looked for under given and not taken from the environment: a
 /// test gives a folder of its own, so that what it finds does not depend on whose Mac it runs on (`None`: no home, so no file there).
 fn probe_in_background_at(rows: &[Row], home: Option<PathBuf>, tell: impl Fn(Found) + Send + Sync + 'static) {
-    let tell = std::sync::Arc::new(tell);
-    let known = cache().lock().map(|known| known.clone()).unwrap_or_default();
-    let mut workers: Vec<std::thread::JoinHandle<()>> = Vec::new();
+    probe_in_background_with(rows, home, Asking::real(), tell);
+}
+
+/// The most programs that the first look has started at once. A Mac that starts a dozen programs for the first time is slow to start each of them (the system looks at every start), and a
+/// program that waits for its turn is no hung one: the time that it is given begins when it is started. The others wait for a place, in the order of `used_lately_first`.
+const MOST_AT_ONCE: usize = 4;
+
+/// What asks the person's own shell which of some programs it has, and where.
+type AskShell = Arc<dyn Fn(&[String]) -> agents::ShellHas + Send + Sync>;
+/// What asks a program what it says of itself (`probe`).
+type AskProgram = Arc<dyn Fn(Agent, &Path, Option<&Path>) -> Probe + Send + Sync>;
+/// When an agent was last used, as far as its own folder says.
+type LastUsed = Arc<dyn Fn(Agent) -> Option<SystemTime> + Send + Sync>;
+/// What the session has found of each agent.
+type Known = Arc<Mutex<HashMap<Agent, Probe>>>;
+/// What is told of the look as it goes (`Found`).
+type Tell = Arc<dyn Fn(Found) + Send + Sync>;
+
+/// What the first look asks with, each given by the caller so that a test hands in its own: no shell, program, folder or answer of the computer that runs it is used. The person's own shell, a
+/// program, when an agent was last used, and what the session already knows.
+#[derive(Clone)]
+struct Asking {
+    shell: AskShell,
+    program: AskProgram,
+    used: LastUsed,
+    known: Known,
+}
+
+impl Asking {
+    /// The real ones: the person's login shell, the program itself, the agent's own folder and the answers that the session keeps.
+    fn real() -> Asking {
+        Asking { shell: Arc::new(agents::ask_login_shell_patiently), program: Arc::new(probe), used: Arc::new(last_used), known: shared().clone() }
+    }
+}
+
+/// When an agent was last used, as far as its own folder says (what it keeps there is written as it is used): none where it has no folder, and none in a test, which does not depend on whose
+/// Mac it runs on.
+fn last_used(agent: Agent) -> Option<SystemTime> {
+    if cfg!(test) {
+        return None;
+    }
+    agent.spec().last_used()
+}
+
+/// `asks` in the order that they are asked: the agents used most lately first, then those that nothing is known of, each of the two in the order it came (the cards').
+fn used_lately_first(mut asks: Vec<(Agent, PathBuf)>, used: &dyn Fn(Agent) -> Option<SystemTime>) -> Vec<(Agent, PathBuf)> {
+    asks.sort_by_cached_key(|(agent, _)| std::cmp::Reverse(used(*agent)));
+    asks
+}
+
+/// `probe_in_background_at`, with what it asks with given as well (`Asking`).
+fn probe_in_background_with(rows: &[Row], home: Option<PathBuf>, asking: Asking, tell: impl Fn(Found) + Send + Sync + 'static) {
+    let tell: Tell = Arc::new(tell);
+    let known = asking.known.lock().map(|known| known.clone()).unwrap_or_default();
+    let mut to_ask: Vec<(Agent, PathBuf)> = Vec::new();
     for row in rows {
         let agent = row.agent;
         let Some(program) = row.program.clone() else { continue };
@@ -301,38 +395,105 @@ fn probe_in_background_at(rows: &[Row], home: Option<PathBuf>, tell: impl Fn(Fou
             tell(Found::Probed(agent, probe.clone()));
             continue;
         }
-        let (tell, home) = (tell.clone(), home.clone());
-        workers.push(std::thread::spawn(move || {
-            let probe = probe(agent, &program, home.as_deref());
-            if let Ok(mut known) = cache().lock() {
-                known.insert(agent, probe.clone());
-            }
-            tell(Found::Probed(agent, probe));
-        }));
+        to_ask.push((agent, program));
     }
     let missing: Vec<String> = rows.iter().filter(|row| !row.here).map(|row| row.agent.word().to_string()).collect();
     let by_shell = {
-        let tell = tell.clone();
+        let (tell, home, asking) = (tell.clone(), home.clone(), asking.clone());
         std::thread::spawn(move || {
             // The login shell's own PATH is the person's, not the scripted run's: it would find the agents of the Mac.
             let only_path = std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty());
             if missing.is_empty() || only_path {
                 return;
             }
-            for word in agents::ask_login_shell(&missing) {
-                if let Some(agent) = Agent::of_program(&word) {
-                    tell(Found::ByShell(agent));
-                }
+            let has = (asking.shell)(&missing);
+            // In the order of the names, so that what is told does not depend on the order of a set.
+            let mut found: Vec<&String> = has.found.iter().collect();
+            found.sort();
+            let named: Vec<(Agent, &String)> = found.into_iter().filter_map(|word| Some((Agent::of_program(word)?, word))).collect();
+            for (agent, _) in &named {
+                tell(Found::ByShell(*agent));
             }
+            // A program that the shell gave a way to is asked what it says of itself, as one that the folders had is (a few at a time, the agents used lately first), with the answer kept for the
+            // session; a name alone (an alias, a function) is only found, and its row says no more than that.
+            let mut by_way: Vec<(Agent, PathBuf)> = Vec::new();
+            for (agent, word) in named {
+                let Some(way) = has.ways.get(word) else { continue };
+                if let Some(kept) = asking.known.lock().ok().and_then(|known| known.get(&agent).cloned()).filter(|kept| *kept != Probe::Pending) {
+                    tell(Found::Probed(agent, kept));
+                    continue;
+                }
+                by_way.push((agent, way.clone()));
+            }
+            ask_a_few_at_a_time(used_lately_first(by_way, &*asking.used), home, &asking, &tell);
         })
     };
+    let pool = {
+        let (tell, home, asking) = (tell.clone(), home.clone(), asking.clone());
+        std::thread::spawn(move || ask_a_few_at_a_time(used_lately_first(to_ask, &*asking.used), home, &asking, &tell))
+    };
     std::thread::spawn(move || {
-        for worker in workers {
-            let _ = worker.join();
-        }
+        let _ = pool.join();
         let _ = by_shell.join();
         tell(Found::Done);
     });
+}
+
+/// Asks the programs of `order`, `MOST_AT_ONCE` at a time: each of the workers takes the next one of the list when it is done with its own, so that a program that hangs is a place that is
+/// held for its time and no more. It ends when the last answer is told.
+fn ask_a_few_at_a_time(order: Vec<(Agent, PathBuf)>, home: Option<PathBuf>, asking: &Asking, tell: &Tell) {
+    let places = MOST_AT_ONCE.min(order.len());
+    let list = Arc::new(Mutex::new(std::collections::VecDeque::from(order)));
+    let workers: Vec<std::thread::JoinHandle<()>> = (0..places)
+        .map(|_| {
+            let (list, home, asking, tell) = (list.clone(), home.clone(), asking.clone(), tell.clone());
+            std::thread::spawn(move || {
+                // The lock is let go of before the program is asked.
+                while let Some((agent, program)) = list.lock().ok().and_then(|mut list| list.pop_front()) {
+                    ask_and_tell(&asking, agent, &program, home.as_deref(), &*tell);
+                }
+            })
+        })
+        .collect();
+    for worker in workers {
+        let _ = worker.join();
+    }
+}
+
+/// `ask` of each of `items`, `MOST_AT_ONCE` at a time, and the answers in the order of the items: one that hangs holds its own place for its time and not the ones behind it. The first look tells
+/// each answer as it comes (`ask_a_few_at_a_time`); this is for a caller that wants them all together, the Agents page asking the status commands of the agents that are here.
+pub fn asked_a_few_at_a_time<T: Send, R: Send>(items: Vec<T>, ask: impl Fn(T) -> R + Sync) -> Vec<R> {
+    let places = MOST_AT_ONCE.min(items.len());
+    let waiting = Mutex::new(items.into_iter().enumerate().collect::<std::collections::VecDeque<_>>());
+    let answers: Mutex<Vec<(usize, R)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..places {
+            scope.spawn(|| {
+                // The lock is let go of before the program is asked.
+                while let Some((at, item)) = waiting.lock().ok().and_then(|mut waiting| waiting.pop_front()) {
+                    let answer = ask(item);
+                    if let Ok(mut answers) = answers.lock() {
+                        answers.push((at, answer));
+                    }
+                }
+            });
+        }
+    });
+    let mut answers = answers.into_inner().unwrap_or_default();
+    answers.sort_by_key(|(at, _)| *at);
+    answers.into_iter().map(|(_, answer)| answer).collect()
+}
+
+/// Asks the program of `agent` what it says of itself, keeps the answer for the rest of the session and tells it. A program that could not be run is not kept: the person may mend it (install the
+/// Node that it asks for) and open the screen again, and a session that remembered the failure would show it until Cursio is quit.
+fn ask_and_tell(asking: &Asking, agent: Agent, program: &Path, home: Option<&Path>, tell: &dyn Fn(Found)) {
+    let probe = (asking.program)(agent, program, home);
+    if !matches!(probe, Probe::Broken(_))
+        && let Ok(mut known) = asking.known.lock()
+    {
+        known.insert(agent, probe.clone());
+    }
+    tell(Found::Probed(agent, probe));
 }
 
 // ---- what a button does ----------------------------------------------------------------------------------------
@@ -508,6 +669,13 @@ mod tests {
 
     // The words of a status command that ends 0 either way, and the stand-ins that are asked it.
     mod sign_in_words;
+    mod script_agents;
+    // An agent that only the person's own shell finds, asked by the way the shell gave.
+    mod by_shell;
+    // A program that is here and cannot be run, and the sign-in that nothing can be said of then.
+    mod broken;
+    // A Mac with many agents: a few programs are asked at a time, the agents used lately first.
+    mod many_agents;
 
     #[test]
     fn one_program_that_has_two_names_has_one_row_on_the_first_screen() {
@@ -738,10 +906,10 @@ mod tests {
         // An agent with no way to say it is found, and its version known.
         let pi = stand_in_for(&dir, "pi", "echo 'pi 0.5'", "echo pi 0.5");
         assert_eq!(probe(Agent::Pi, &pi, Some(&home)), Probe::Answered { version: Some("pi 0.5".into()), signed_in: None });
-        // One that hangs is silent, and nothing more is asked of it; one that cannot be run is too.
+        // One that hangs is silent, and nothing more is asked of it; one that cannot be run is broken, and says why (mended to the new fact: it was `Silent` and the row showed it as installed).
         let hangs = stand_in_for(&dir, "hung", "sleep 30", WAITS_WINDOWS);
         assert_eq!(probe_with_limit(Agent::Pi, &hangs, Duration::from_millis(300)), Probe::Silent);
-        assert_eq!(probe(Agent::Pi, &dir.join("not-there"), None), Probe::Silent);
+        assert!(matches!(probe(Agent::Pi, &dir.join("not-there"), None), Probe::Broken(why) if !why.is_empty()));
         let _ = std::fs::remove_dir_all(dir);
         let _ = std::fs::remove_dir_all(home);
     }

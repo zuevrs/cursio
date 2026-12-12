@@ -6,7 +6,7 @@
 //! in any terminal, and the pane is a shell again when the agent ends.
 
 use crate::config::{ChatTools, Config};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
@@ -807,19 +807,40 @@ fn home_dirs(home: &Path, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> V
     dirs
 }
 
+/// The folders of a Mac and of Linux that hold programs and that an app opened from the Dock has none of on its PATH, which launchd gives it (`/usr/bin:/bin:/usr/sbin:/sbin`): Homebrew's
+/// two (Apple Silicon, then Intel) and the system's own.
+#[cfg(unix)]
+const SYSTEM_DIRS: [&str; 4] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+
+/// Where a program may be for a process whose PATH is `path`, whose home folder is `home` and whose variables are what `var` says: its PATH, the places under the home (`home_dirs`), on a Mac or
+/// Linux the folders of the system (`SYSTEM_DIRS`), and last the folders that the person's own shell said programs are in (`shell`: `shell_dirs`), in that order. `search_dirs` is this for the
+/// process that asks; a test hands in the PATH of an app from the Dock.
+fn places_for(path: Option<&std::ffi::OsStr>, home: Option<&Path>, var: &dyn Fn(&str) -> Option<std::ffi::OsString>, shell: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = path.map(path_dirs).unwrap_or_default();
+    if let Some(home) = home {
+        dirs.extend(home_dirs(home, var));
+    }
+    #[cfg(unix)]
+    dirs.extend(SYSTEM_DIRS.iter().map(PathBuf::from));
+    for dir in shell {
+        if !dirs.contains(dir) {
+            dirs.push(dir.clone());
+        }
+    }
+    dirs
+}
+
 fn search_dirs_of_the_process() -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|path| path_dirs(&path))
-        .unwrap_or_default();
+    let path = std::env::var_os("PATH");
     // A scripted run says that only its own PATH counts, so that a test finds (and runs) the stand-ins it made, and never an
     // agent that the Mac under it happens to have.
     if std::env::var_os("CURSIO_PATH_ONLY").is_some_and(|value| !value.is_empty()) {
-        return dirs;
+        return path.map(|path| path_dirs(&path)).unwrap_or_default();
     }
-    if let Some(home) = crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute()) {
-        dirs.extend(home_dirs(&home, &|name| std::env::var_os(name)));
-    }
-    // The folders of a Mac and of Linux. On Windows the folders the cards name under the profile are added (`OnWindows::program_dirs`, from
+    let home = crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute());
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut dirs = places_for(path.as_deref(), home.as_deref(), &|name| std::env::var_os(name), &shell_dirs());
+    // The folders of a Mac and of Linux are in `places_for`. On Windows the folders the cards name under the profile are added (`OnWindows::program_dirs`, from
     // the pages the plan kept and a real PC: Claude Code's `.local\bin`, Cursor Agent's `AppData\Local\cursor-agent`), and nothing is guessed
     // beyond them: the PATH is the rest of what it has.
     #[cfg(windows)]
@@ -839,10 +860,6 @@ fn search_dirs_of_the_process() -> Vec<PathBuf> {
         if npm.is_absolute() && !dirs.contains(&npm) {
             dirs.push(npm);
         }
-    }
-    #[cfg(unix)]
-    for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] {
-        dirs.push(PathBuf::from(dir));
     }
     dirs
 }
@@ -906,12 +923,16 @@ pub(crate) struct NoAnswer {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShellHas {
     pub found: HashSet<String>,
+    /// Where the shell says some of them are, by name: a program has a way from the root, and an alias or a function has none, so a name may be in `found` and not here.
+    pub ways: HashMap<String, PathBuf>,
     pub unanswered: Option<Why>,
 }
 
 impl ShellHas {
+    /// A shell that said it all and gave no way (what the tests make an answer of).
+    #[cfg(test)]
     fn answered(found: HashSet<String>) -> ShellHas {
-        ShellHas { found, unanswered: None }
+        ShellHas { found, ..ShellHas::default() }
     }
 
     /// Whether the shell ended by its own word: what it did not name is missing.
@@ -938,7 +959,44 @@ pub fn ask_login_shell_patiently(binaries: &[String]) -> ShellHas {
     let Some(shell) = crate::os_paths::login_shell_path() else {
         return ShellHas::default();
     };
-    ask_shell_patiently(&shell, binaries, FIRST_ASK, SECOND_ASK)
+    let has = ask_shell_patiently(&shell, binaries, FIRST_ASK, SECOND_ASK);
+    // What the person's own shell found by its way is kept, so that every lookup that follows finds the program by that way (`search_dirs`). Not in a test: its shell is the one of the
+    // computer that runs it, and what it says must not be found by the tests that run beside this one.
+    #[cfg(not(test))]
+    keep_ways(&has.ways);
+    has
+}
+
+/// The folders that the person's own login shell said programs are in, which no folder of `search_dirs` names: what a version manager, a startup file or a package manager of its own puts on the
+/// PATH of a terminal and on no other. Asked for once a session and kept (`keep_ways`), so that a program that only the shell finds is found by its way like any other, and is asked its version and
+/// whether it is signed in, which a name alone could not be.
+static SHELL_DIRS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// `kept` and the folders of `ways` it has not: each folder once, in the order of the programs' names, so that two asks that say the same leave the same list. A way that is not named from the
+/// root is none (`path_dirs` says why).
+fn add_ways(kept: &mut Vec<PathBuf>, ways: &HashMap<String, PathBuf>) {
+    let mut names: Vec<&String> = ways.keys().collect();
+    names.sort();
+    for name in names {
+        if let Some(dir) = ways[name].parent().filter(|dir| dir.is_absolute())
+            && !kept.iter().any(|known| known == dir)
+        {
+            kept.push(dir.to_path_buf());
+        }
+    }
+}
+
+/// Keeps the folders of what the shell found (`SHELL_DIRS`).
+#[cfg(not(test))]
+fn keep_ways(ways: &HashMap<String, PathBuf>) {
+    if let Ok(mut kept) = SHELL_DIRS.lock() {
+        add_ways(&mut kept, ways);
+    }
+}
+
+/// The folders that the shell has said programs are in so far.
+fn shell_dirs() -> Vec<PathBuf> {
+    SHELL_DIRS.lock().map(|kept| kept.clone()).unwrap_or_default()
 }
 
 /// The ask of `ask_shell_once` with `first` to answer, and, when the shell was not done in that time, once more with `second`; what the first said before it was ended is kept with what the second says.
@@ -949,6 +1007,9 @@ pub(crate) fn ask_shell_patiently(shell: &Path, binaries: &[String], first: Dura
     }
     let mut again = ask_shell_once(shell, binaries, second);
     again.found.extend(has.found);
+    for (name, way) in has.ways {
+        again.ways.entry(name).or_insert(way);
+    }
     again
 }
 
@@ -988,8 +1049,9 @@ pub(crate) fn ask_shell_once(shell: &Path, binaries: &[String], wait: Duration) 
     }
     let list = names.join(" ");
     let script = match shell.file_name().and_then(|name| name.to_str()) {
+        // `command -v` says the way of a program (`/Users/me/.bun/bin/omp`) and the word or the definition of an alias or a function, which have none: the way is told only where it starts at the root.
         Some("zsh" | "bash" | "sh" | "ksh" | "dash") => format!(
-            "for c in {list}; do command -v \"$c\" >/dev/null 2>&1 && echo \"cursio-agent:$c\"; done"
+            "for c in {list}; do p=$(command -v \"$c\" 2>/dev/null) && {{ echo \"cursio-agent:$c\"; case \"$p\" in /*) echo \"cursio-way:$c:$p\";; esac; }}; done"
         ),
         Some("fish") => format!(
             "for c in {list}; type -q $c; and echo cursio-agent:$c; end"
@@ -997,24 +1059,33 @@ pub(crate) fn ask_shell_once(shell: &Path, binaries: &[String], wait: Duration) 
         // Any other shell (Nushell, tcsh, elvish, xonsh ...) has none of those words, and is not skipped: it is asked with `which`.
         _ => return ask_with_which(shell, &names, wait),
     };
-    has_of(login_shell_answer(shell, &script, wait), &parse_answer)
+    has_of(login_shell_answer(shell, &script, wait), &|text| (parse_answer(text), parse_ways(text)))
 }
 
-/// What a shell's answer, or its silence, says of the programs: what it said is read in either case, and the silence is told with it.
-fn has_of(said: Result<String, NoAnswer>, read: &dyn Fn(&str) -> HashSet<String>) -> ShellHas {
+/// What a shell's answer, or its silence, says of the programs: what it said is read in either case (the names it found, and the ways it gave to some of them), and the silence is told with it.
+fn has_of(said: Result<String, NoAnswer>, read: &dyn Fn(&str) -> (HashSet<String>, HashMap<String, PathBuf>)) -> ShellHas {
     match said {
-        Ok(text) => ShellHas::answered(read(&text)),
-        Err(none) => ShellHas { found: read(&none.said), unanswered: Some(none.why) },
+        Ok(text) => {
+            let (found, ways) = read(&text);
+            ShellHas { found, ways, unanswered: None }
+        }
+        Err(none) => {
+            let (found, ways) = read(&none.said);
+            ShellHas { found, ways, unanswered: Some(none.why) }
+        }
     }
 }
 
 /// The agents that a shell whose words are not known has. Each is asked as `which NAME`, which nu, tcsh, elvish and xonsh all take (and
 /// `which` of the system is there for any other), the statements one after the other with a semicolon; what the shell prints is read for
-/// the one thing that counts (`ways_to`), whatever the shell makes of it. A shell that has no flag for a login (elvish) fails on `-l -i` and
+/// the one thing that counts (`way_map`), whatever the shell makes of it. A shell that has no flag for a login (elvish) fails on `-l -i` and
 /// prints nothing: then the same question is put with `-c` alone. A shell that was not done in time is not asked a second way: it is told as it was.
 fn ask_with_which(shell: &Path, names: &[&str], wait: Duration) -> ShellHas {
     let script = names.iter().map(|name| format!("which {name}")).collect::<Vec<_>>().join("; ");
-    let read = |text: &str| ways_to(text, names);
+    let read = |text: &str| {
+        let ways = way_map(text, names);
+        (ways.keys().cloned().collect(), ways)
+    };
     let first = has_of(login_shell_answer(shell, &script, wait), &read);
     if !first.found.is_empty() || first.unanswered.is_some() {
         return first;
@@ -1022,17 +1093,35 @@ fn ask_with_which(shell: &Path, names: &[&str], wait: Duration) -> ShellHas {
     has_of(shell_output(shell, &["-c"], &script, wait), &read)
 }
 
-/// Which of `names` a shell's answer to `which` gives a way to: a word that starts at the root, ends in the name, and is a program that is
+/// Which of `names` a shell's answer to `which` gives a way to, and the way: a word that starts at the root, ends in the name, and is a program that is
 /// there (`/opt/homebrew/bin/claude`). A shell may say it as a line, in a table with borders (nu), or in a line of words with the way among
-/// them, and a startup file may say anything; a word that is a folder's, ends in another name or is not a program on this computer is not it.
-fn ways_to(text: &str, names: &[&str]) -> HashSet<String> {
-    text.split(|ch: char| ch.is_whitespace() || matches!(ch, '\u{2502}' | '\u{2503}' | '|' | '"' | '\'' | '(' | ')' | ',' | ';'))
+/// them, and a startup file may say anything; a word that is a folder's, ends in another name or is not a program on this computer is not it. The first way that is said for a name stands.
+fn way_map(text: &str, names: &[&str]) -> HashMap<String, PathBuf> {
+    let mut ways = HashMap::new();
+    for word in text
+        .split(|ch: char| ch.is_whitespace() || matches!(ch, '\u{2502}' | '\u{2503}' | '|' | '"' | '\'' | '(' | ')' | ',' | ';'))
         .filter(|word| word.starts_with('/') && !word.ends_with('/'))
-        .filter_map(|word| {
-            let name = Path::new(word).file_name()?.to_str()?;
-            (names.contains(&name) && crate::os_fs::is_executable(Path::new(word))).then(|| name.to_string())
-        })
-        .collect()
+    {
+        let Some(name) = Path::new(word).file_name().and_then(|name| name.to_str()) else { continue };
+        if names.contains(&name) && crate::os_fs::is_executable(Path::new(word)) {
+            ways.entry(name.to_string()).or_insert_with(|| PathBuf::from(word));
+        }
+    }
+    ways
+}
+
+/// The ways that the lines of a shell's answer carry (`cursio-way:NAME:WAY`, which a POSIX shell prints after the `cursio-agent:NAME` of a program that has a way from the root): only a way
+/// that starts at the root and is a program on this computer, the first for a name. Only the lines that carry the marker count, as for the names (`parse_answer`).
+fn parse_ways(text: &str) -> HashMap<String, PathBuf> {
+    let mut ways = HashMap::new();
+    for line in text.lines() {
+        let Some((name, way)) = line.trim().strip_prefix("cursio-way:").and_then(|rest| rest.split_once(':')) else { continue };
+        let way = Path::new(way.trim());
+        if !name.is_empty() && way.is_absolute() && crate::os_fs::is_executable(way) {
+            ways.entry(name.to_string()).or_insert_with(|| way.to_path_buf());
+        }
+    }
+    ways
 }
 
 /// What a script prints when the user's own login shell runs it, as a
@@ -1265,6 +1354,10 @@ mod chat_cell_tests;
 mod extra_folders_tests;
 #[cfg(test)]
 mod node_dirs_tests;
+#[cfg(test)]
+mod ways_tests;
+#[cfg(test)]
+mod shell_ways_tests;
 #[cfg(test)]
 mod same_agent_tests;
 #[cfg(test)]

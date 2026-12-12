@@ -450,9 +450,12 @@ impl SettingsView {
         self.catalogue.status_busy = true;
         let home = crate::procinfo::home();
         self.catalogue._status = Some(cx.spawn(async move |this, cx| {
+            // A few at a time: an agent whose command hangs holds its own place for its time and not the commands of the agents behind it.
             let said = cx
                 .background_executor()
-                .spawn(async move { asks.into_iter().map(|(id, check, program)| (id, crate::firstrun::ask_signed_in(&check, &program, home.as_deref()))).collect::<Vec<_>>() })
+                .spawn(async move {
+                    crate::firstrun::asked_a_few_at_a_time(asks, |(id, check, program)| (id, crate::firstrun::ask_signed_in(&check, &program, home.as_deref())))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.catalogue.status_busy = false;

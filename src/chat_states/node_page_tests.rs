@@ -5,7 +5,7 @@
 use super::window_tests::{Room, click, room_of, spots};
 use super::{States, Way};
 use crate::chat::Event;
-use crate::welcome::plan::homebrew_in_test;
+use crate::testkit::welcome::plan::homebrew_in_test;
 use gpui_kit::TestAppContext;
 use std::cell::RefCell;
 use std::rc::Rc;

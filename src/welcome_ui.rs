@@ -569,6 +569,8 @@ impl WelcomeView {
             out.push_str(&format!("  line: {}\n", plan::none_found_line()));
         } else if let Some(agents) = readiness.sign_in_only() {
             out.push_str(&format!("  line: {}\n", plan::sign_in_line_of(agents)));
+        } else if let Some(agents) = readiness.broken_only() {
+            out.push_str(&format!("  line: {}\n", plan::broken_line_of(agents)));
         }
         if !self.done.is_empty() {
             let names: Vec<&str> = self.done.iter().map(|agent| agent.title()).collect();
@@ -806,8 +808,14 @@ impl WelcomeView {
         });
         let ink = if away { theme.text_faint } else { theme.text_dim };
         let words = if failed { tr!("could not be set up").to_string() } else { dot.stand().plain() };
-        // A found agent says why it has no more than that: Cursio cannot see whether it is signed in (`plan::found_note`).
-        let hint = (dot == Dot::Found && !failed).then(|| plan::found_note(1));
+        // A found agent says why it has no more than that: Cursio cannot see whether it is signed in (`plan::found_note`), and one that cannot be run says why, in the words that the
+        // asking of it gave (`firstrun::Probe::Broken`).
+        let hint = match (&row.probe, dot) {
+            _ if failed => None,
+            (firstrun::Probe::Broken(why), Dot::Broken) => Some(why.clone()),
+            (_, Dot::Found) => Some(plan::found_note(1)),
+            _ => None,
+        };
         let label = format!("{title}: {words}");
         let mark = div()
             .id(SharedString::from(format!("welcome-mark-tip-{title}")))
@@ -1019,8 +1027,10 @@ impl Render for WelcomeView {
             Some(self.line(no_widow(&plan::none_found_line())).into_any_element())
         } else if readiness.serves() {
             Some(self.switch_row(window, cx))
+        } else if let Some(agents) = readiness.sign_in_only() {
+            Some(self.line(no_widow(&plan::sign_in_line_of(agents))).into_any_element())
         } else {
-            readiness.sign_in_only().map(|agents| self.line(no_widow(&plan::sign_in_line_of(agents))).into_any_element())
+            readiness.broken_only().map(|agents| self.line(no_widow(&plan::broken_line_of(agents))).into_any_element())
         };
         // The room after the last thing of the screen is the settle's while it has something, the body's otherwise (and the page of folders' own). What stands in it is the line that names the dots
         // and, under it, the switch or the one line that says where to go next: both stay where they are while the body scrolls.

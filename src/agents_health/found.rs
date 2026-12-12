@@ -145,6 +145,8 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
     let folder = w.folder_of(card);
     Found {
         here,
+        // The look at the folders runs nothing: a program that cannot be run is found out by asking it (`firstrun::probe`).
+        broken: None,
         version: program.map(PathBuf::as_path).and_then(version_at),
         place: program.and_then(|first| place_of(first, &programs[1..])),
         signed_in: if here { evidence(card, w) } else { None },
