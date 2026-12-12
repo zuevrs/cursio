@@ -1,7 +1,9 @@
-//! What Hermes Agent's card makes of the answer of its search for tools (`tool_search`): the tools that match, written for its model. The frames are the real ones of Hermes Agent 1.0.0
-//! (`captures/hermes-1.0.0-plan.jsonl`, frame 15), the answer cut short where its lines go on the same way. The rest are the texts that only look like it, which must be left as they came.
+//! What Hermes Agent's card makes of the two calls that it makes for its own books: the search for tools (`tool_search`), whose answer is the tools that match, written for its model, and the call that writes its list of
+//! tasks (`todo_list`), which the plan card draws. The frames are the real ones of Hermes Agent 1.0.0 (`captures/hermes-1.0.0-plan.jsonl`: frames 14 and 15 for the search, 20 for the list), the answer cut short where
+//! its lines go on the same way. The rest are the titles and the texts that only look like those, which must be left as they came.
 
-use super::VendorId;
+use super::{CallWords, Reworded, VendorId};
+use crate::activity;
 use serde_json::{Value, json};
 
 fn block(words: &str) -> Value {
@@ -15,6 +17,10 @@ fn update_of(blocks: Vec<Value>) -> Value {
 
 fn said_by(words: &str) -> Option<Value> {
     VendorId::Hermes.spec().acp_quirks.result_without_marks(&update_of(vec![block(words)]))
+}
+
+fn titled(card: VendorId, title: &str, kind: &str) -> Option<Reworded> {
+    card.spec().acp_quirks.reword_call(&CallWords { title, kind, meta: None, input: None, places: None })
 }
 
 /// The answer of the real search (frame 15), cut where the description of the tool went on.
@@ -69,9 +75,48 @@ fn a_search_that_answers_in_the_shape_of_any_other_result_is_read_as_one() {
 }
 
 #[test]
-fn no_other_card_reads_the_answer_of_the_search_as_hermes_does() {
+fn the_call_that_writes_the_list_of_tasks_is_said_as_an_update_of_todos_which_has_no_row() {
+    // Frame 20 of the real wire and its second telling, and the words round them.
+    for title in ["todo_list: planning 3 task(s)", "todo_list: updating 3 task(s)", "todo_list: updating 1 task(s)", "  todo_list:   updating 3 task(s) \n"] {
+        assert_eq!(titled(VendorId::Hermes, title, "other"), Some(Reworded::titled(activity::TODO_UPDATE)), "{title:?}");
+    }
+    // What it is said as is what the Thread leaves out of its rows.
+    assert!(activity::is_todo_update(activity::TODO_UPDATE, "other"));
+}
+
+#[test]
+fn a_title_that_only_looks_like_the_call_of_the_list_is_left_as_it_came() {
+    for title in [
+        "todo_list",
+        "todo_list:",
+        "todo_list: ",
+        "todo_list:   \t",
+        "Todo_list: planning 3 task(s)",
+        "todo_listing: planning 3 task(s)",
+        "my_todo_list: planning 3 task(s)",
+        " x todo_list: planning 3 task(s)",
+        "todo list: planning 3 task(s)",
+        "todo_list : planning 3 task(s)",
+        "todo_list - planning 3 task(s)",
+        "",
+    ] {
+        assert_eq!(titled(VendorId::Hermes, title, "other"), None, "{title:?}");
+    }
+}
+
+#[test]
+fn a_call_of_another_kind_with_the_words_of_the_list_is_left_as_it_came() {
+    for kind in ["execute", "read", "edit", "search", "fetch", "think", "delete", "move", ""] {
+        assert_eq!(titled(VendorId::Hermes, "todo_list: planning 3 task(s)", kind), None, "{kind:?}");
+    }
+}
+
+#[test]
+fn no_other_card_says_the_two_calls_as_hermes_does() {
     let found = update_of(vec![block(FOUND)]);
     for id in VendorId::ALL {
-        assert_eq!(id.spec().acp_quirks.result_without_marks(&found).is_some(), id == VendorId::Hermes, "{}", id.spec().key);
+        let is_hermes = id == VendorId::Hermes;
+        assert_eq!(id.spec().acp_quirks.result_without_marks(&found).is_some(), is_hermes, "{}", id.spec().key);
+        assert_eq!(titled(id, "todo_list: planning 3 task(s)", "other").is_some(), is_hermes, "{}", id.spec().key);
     }
 }

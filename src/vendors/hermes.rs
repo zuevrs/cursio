@@ -289,6 +289,12 @@ impl VendorAcpQuirks for HermesQuirks {
         if let Some(query) = call.title.trim().strip_prefix(TOOL_SEARCH).map(str::trim).filter(|query| !query.is_empty() && !query.contains(char::is_control)) {
             return Some(Reworded::titled(format!("Search tools: {query}")));
         }
+        // The call that writes the list of tasks is titled `todo_list: planning 3 task(s)`, and `todo_list: updating 3 task(s)` for the next (SEEN on 1.0.0, `hermes-1.0.0-plan`: kind `other`, the list in its input,
+        // and the list again in bullets as its result). The plan card draws the list, so the call is said as every agent's call that writes it is (`activity::TODO_UPDATE`) and the Thread gives it no row. A title with no
+        // words after the colon, one of another kind and one that only looks like this are left as they came.
+        if call.kind == "other" && call.title.trim().strip_prefix("todo_list:").is_some_and(|words| !words.trim().is_empty()) {
+            return Some(Reworded::titled(crate::activity::TODO_UPDATE));
+        }
         let (server, tool) = call.title.trim().strip_prefix("mcp__")?.split_once("__")?;
         Reworded::mcp(name_sent_by_the_client(server)?, tool)
     }
