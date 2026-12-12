@@ -620,7 +620,7 @@ pub(super) fn tab_menu_look(what: TabDo) -> controls::MenuLook {
     controls::MenuLook { icon: Some(tab_menu_icon(what)), keys: tab_menu_keys(what).map(Into::into), ..Default::default() }
 }
 
-/// The swatch of the row of colours: the dot, and the box about it (the ring of the chosen one and of the one pointed at stands in the box).
+/// The swatch of the row of colours: the dot, and the box about it (the ring of the chosen one stands in the box, and so does the wash of the one pointed at).
 /// Nine of them and the label fit the 236 points of the menu.
 const SWATCH: f32 = 12.0;
 const SWATCH_BOX: f32 = 18.0;

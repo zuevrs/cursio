@@ -60,7 +60,8 @@ impl Workspace {
                     .cursor_pointer()
                     .border_2()
                     .border_color(if chosen { theme.text } else { gpui_kit::transparent_black() })
-                    .when(!chosen, |this| this.hover(|style| style.border_color(theme.text_faint)))
+                    // The pointed swatch takes the window's one wash, as the rows of colours of a tab's menu and of a project do, and its edge stays the chosen one's alone.
+                    .when(!chosen, |this| controls::fade_fill(this, controls::hover_fill(&theme)))
                     .child(div().size(px(16.0)).shaped(Form::Round).bg(colour))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();

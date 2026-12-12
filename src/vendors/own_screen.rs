@@ -71,7 +71,47 @@ pub const NOTHING_KNOWN: OwnScreen = OwnScreen {
     tasks: Way::Unknown,
 };
 
+/// A thing of an agent that only its own screen sets, so that the page of the agent can say once where it is (`OwnScreen::settings`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScreenSetting {
+    Themes,
+    KeyBindings,
+    StatusLine,
+    Privacy,
+    /// The MCP servers, where the word that manages them is the screen's and a Thread does not run it.
+    Servers,
+}
+
+impl ScreenSetting {
+    /// Every one, in the order that a line names them.
+    pub const ALL: [ScreenSetting; 5] = [ScreenSetting::Themes, ScreenSetting::KeyBindings, ScreenSetting::StatusLine, ScreenSetting::Privacy, ScreenSetting::Servers];
+
+    /// The commands of an agent's screen that set it, as a card spells them in `screen_only` (bare, lower case). Whole names only: a command that merely begins like one is no setting of it.
+    const fn commands(self) -> &'static [&'static str] {
+        match self {
+            ScreenSetting::Themes => &["theme", "themes"],
+            ScreenSetting::KeyBindings => &["keybindings", "keymap"],
+            ScreenSetting::StatusLine => &["statusline", "statusbar"],
+            ScreenSetting::Privacy => &["privacy", "privacy-settings"],
+            // Not a command of its own: it is the `servers` way of the card.
+            ScreenSetting::Servers => &[],
+        }
+    }
+}
+
 impl OwnScreen {
+    /// What only the agent's screen sets, as far as its card knows: a thing whose command the card lists among the words only the screen has (`screen_only`), and the servers where the word that
+    /// manages them is the screen's (`Way::Screen`; where a Thread runs it, or none is known, they are not). In the order of `ScreenSetting::ALL`, each once, and none where the card names none.
+    pub fn settings(&self, screen_only: &[&str]) -> Vec<ScreenSetting> {
+        ScreenSetting::ALL
+            .into_iter()
+            .filter(|setting| match setting {
+                ScreenSetting::Servers => matches!(self.servers, Way::Screen(_)),
+                named => named.commands().iter().any(|word| screen_only.contains(word)),
+            })
+            .collect()
+    }
+
     /// How the screen manages the things of a kind that Customize lists: the servers, the plugins, the rules and the hooks have a word; the other kinds are files that Cursio gives and takes
     /// back itself (`Unknown`: no link).
     pub const fn manages(&self, kind: super::customize::Kind) -> Way {
@@ -99,5 +139,49 @@ impl OwnScreen {
             }
         }
         words
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vendors::VendorId;
+
+    fn screen(servers: Way) -> OwnScreen {
+        OwnScreen { servers, ..NOTHING_KNOWN }
+    }
+
+    #[test]
+    fn a_thing_is_named_by_the_commands_that_a_card_lists_for_the_screen_alone_and_a_line_has_them_in_one_order() {
+        let own = screen(Way::Unknown);
+        assert_eq!(
+            own.settings(&["privacy", "statusline", "keybindings", "themes"]),
+            [ScreenSetting::Themes, ScreenSetting::KeyBindings, ScreenSetting::StatusLine, ScreenSetting::Privacy]
+        );
+        // Two names of one thing say it once.
+        assert_eq!(own.settings(&["keymap", "keybindings"]), [ScreenSetting::KeyBindings]);
+        assert!(own.settings(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_command_that_only_begins_like_a_name_sets_nothing() {
+        assert!(screen(Way::Unknown).settings(&["privacy-policy", "themes-editor", "key", "status"]).is_empty());
+    }
+
+    #[test]
+    fn the_servers_are_the_screens_only_where_the_word_that_manages_them_is_not_run_in_a_thread() {
+        assert_eq!(screen(Way::Screen("/mcp")).settings(&[]), [ScreenSetting::Servers]);
+        assert!(screen(Way::Thread("/mcp")).settings(&[]).is_empty());
+        assert!(screen(Way::Unknown).settings(&[]).is_empty());
+        // They come last, after the things that a command names.
+        assert_eq!(screen(Way::Screen("/mcp")).settings(&["themes"]), [ScreenSetting::Themes, ScreenSetting::Servers]);
+    }
+
+    #[test]
+    fn every_thing_that_a_line_can_name_is_one_that_some_card_has() {
+        for setting in ScreenSetting::ALL {
+            let some_card_has_it = VendorId::ALL.into_iter().any(|id| id.spec().own_screen.settings(id.spec().screen_only).contains(&setting));
+            assert!(some_card_has_it, "{setting:?}: no card spells a command for it, so its names are dead words");
+        }
     }
 }

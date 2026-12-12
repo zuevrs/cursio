@@ -27,6 +27,7 @@ mod agent_page_head;
 mod agent_page_hearing;
 mod agent_page_step_head;
 mod agent_page_never;
+mod agent_page_own_screen;
 mod agent_page_starts;
 mod agent_page_states;
 mod agent_page_signed_in;

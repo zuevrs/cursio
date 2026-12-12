@@ -7,6 +7,18 @@
 use super::*;
 use crate::agent_page::{Data, MOST_SESSIONS};
 use crate::agent_sheet::FileState;
+use crate::vendors::own_screen::ScreenSetting;
+
+/// What a thing that only the agent's own screen sets is called in the line that says where it is.
+fn screen_setting_name(setting: ScreenSetting) -> &'static str {
+    match setting {
+        ScreenSetting::Themes => tr!("themes"),
+        ScreenSetting::KeyBindings => tr!("key bindings"),
+        ScreenSetting::StatusLine => tr!("status line"),
+        ScreenSetting::Privacy => tr!("privacy"),
+        ScreenSetting::Servers => tr!("servers"),
+    }
+}
 
 /// What the fold of the models is called, and what it says under its title.
 const MODELS_TITLE: &str = tr_const!("Models");
@@ -192,7 +204,24 @@ impl SettingsView {
         if let Some((data, true)) = read {
             lines.extend(self.more_models_fold(data, window, cx));
         }
+        // The last line of the page: what the window has no row for, and where it is. An agent that is not here has no screen to open.
+        if read.is_some() {
+            lines.extend(self.more_screen_line(row));
+        }
         lines
+    }
+
+    /// The line that says, once, which things of the agent are set on its own screen and in no row of Settings (its themes, key bindings, status line, privacy, and its servers where only the
+    /// screen has the word that manages them), and that `Show Terminal` opens that screen. The things are the card's (`OwnScreen::settings`): an agent whose card names none has no line.
+    fn more_screen_line(&self, row: &Listed<'_>) -> Option<AnyElement> {
+        let card = row.agent.spec();
+        let set = card.own_screen.settings(card.screen_only);
+        if set.is_empty() {
+            return None;
+        }
+        let things = set.into_iter().map(screen_setting_name).collect::<Vec<_>>().join(", ");
+        let words = tr_f!("Set on {name}\u{2019}s own screen ({show} opens it): {things}", name = row.agent.title(), show = tr!("Show Terminal"), things = things);
+        Some(self.more_note("agent-page-own-screen", words))
     }
 
     /// The row `Usage` of an agent that is here and whose plan nothing here reads: its own screen says what it used (`limits::own_usage`), so the row names the word and has the door that starts the agent where that

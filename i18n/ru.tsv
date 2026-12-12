@@ -9610,6 +9610,13 @@ go to folder directory path type typed browse complete open new tab navigate dir
 Look with {word}	Посмотреть через {word}
 Not read here: its own screen says it ({commands})	Здесь не читается: это показывает его собственный экран ({commands})
 
+# What of an agent is set on its own screen and in no row of Settings (settings_ui/agent_page/more.rs)
+Set on {name}’s own screen ({show} opens it): {things}	Настраивается на собственном экране {name} («{show}» открывает его): {things}
+themes	темы
+key bindings	сочетания клавиш
+privacy	конфиденциальность
+servers	серверы
+
 # Background tasks that are no program (chat_ui/tray_view.rs)
 Unnamed task	Задача без названия
 {n} in the background	{n} в фоне	{n} в фоне	{n} в фоне
