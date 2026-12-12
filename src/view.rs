@@ -262,7 +262,7 @@ pub enum TerminalViewEvent {
     /// `Always open this kind` was chosen on the card of a link to another program (`links::apps::trust` has taken the scheme in, and `links::apps::trusted`
     /// lists it): the window writes the layout file, which keeps the list. It carries no scheme because the list is the one place that says which.
     LinkTrusted,
-    /// A web link was pressed while the setting `Open web links in` says `Cursio`: the window opens the address in a tab of its own Browser
+    /// A web link was pressed while the setting `Web links` says `Cursio`: the window opens the address in a tab of its own Browser
     /// (`Workspace::browser_open_url`), as it opens a file in the viewer for `OpenFile`. Nothing was handed to the system.
     OpenWebLink(String),
     /// A key was pressed while the pane stands back in time (`replay`) and it was Escape: the window brings the pane to Now.
@@ -307,9 +307,9 @@ pub struct TerminalView {
     /// What the card of that paste says of it, read once when the paste is held: how many lines it has, and the first of them under the question. The card is made again at
     /// every frame that is drawn while it stands, and a paste of megabytes is not read through for each of them.
     paste_card: Option<(usize, SharedString)>,
-    /// The setting `Links that open apps` (`app_links`): what a press on a link to another program does.
+    /// The setting `App links` (`app_links`): what a press on a link to another program does.
     pub(crate) app_links: crate::config::AppLinks,
-    /// The setting `Open web links in` (`web_links`): where a press on a web link goes, the browser of the system or a tab of Cursio's own Browser (`open_link`).
+    /// The setting `Web links` (`web_links`): where a press on a web link goes, the browser of the system or a tab of Cursio's own Browser (`open_link`).
     pub(crate) web_links: crate::config::WebLinks,
     /// A link to another program that was pressed while the setting is `Ask first` and waits for the person's answer: the card `app_link_sheet` draws.
     pub(crate) pending_link: Option<app_link::PendingLink>,
@@ -3616,7 +3616,7 @@ impl Render for TerminalView {
             .when_some(self.ask_view(cx), |this, card| this.child(card))
             // Multi-line paste confirmation when bracketed paste is off.
             .when_some(self.paste_confirm_view(cx), |this, card| this.child(card))
-            // A link to another program that waits for an answer (`Links that open apps`, `app_link.rs`).
+            // A link to another program that waits for an answer (`App links`, `app_link.rs`).
             .when_some(self.app_link_sheet(cx), |this, card| this.child(card))
             // Where a link leads is shown before it is followed, as a browser
             // does: what the text says and where it goes can differ.

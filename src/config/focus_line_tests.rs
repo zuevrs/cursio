@@ -82,7 +82,7 @@ fn the_choices_write_their_keys_once_and_are_read_back() {
 #[test]
 fn the_reference_has_a_row_for_each_key_with_its_default_and_its_range() {
     let row = row_of("focus_border");
-    assert!(row.contains("`true`") && row.contains("Highlight the pane in front"), "{row}");
+    assert!(row.contains("`true`") && row.contains("Highlight active pane"), "{row}");
     let row = row_of("focus_border_opacity");
     assert!(row.contains("`1.0`") && row.contains("`0.1`") && row.contains("not a number"), "the row says the default, the least and what is none: {row}");
 }

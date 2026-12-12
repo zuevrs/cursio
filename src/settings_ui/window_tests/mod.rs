@@ -648,7 +648,7 @@ mod pc_keys_row;
 mod focus_mute_row;
 // A Computer whose login ssh could not make without asking has `Set up in a Terminal tab` in its strip, which types its ssh line into a new tab and does not run it.
 mod computers_set_up;
-// The row `Open web links in` of the Terminal page: two words that write the key `web_links`, found by the words a person looks for it by.
+// The row `Web links` of the Terminal page: two words that write the key `web_links`, found by the words a person looks for it by.
 mod web_links_row;
 // The row `Sound volume` of the Notifications page, the fourth of its first card and above the grid (b2025): Quiet, Normal or Loud.
 mod sound_volume_row;
@@ -863,7 +863,7 @@ mod schedule_runs;
 mod queue_send_now_row;
 // What a screen reader is told of the choices of the Settings: the cards of the theme and of the tabs and the rows of an open list say their words and whether each is the chosen one.
 mod spoken_choices;
-// The rows `Highlight the pane in front` and `Opacity of the line` of the Terminal page: the switch and the stepper of tenths pick their keys, the dump says them, and the search finds them.
+// The rows `Highlight active pane` and `Highlight opacity` of the Terminal page: the switch and the stepper of tenths pick their keys, the dump says them, and the search finds them.
 mod focus_line_rows;
 // The row `Animation style` of Appearance, the one place of motion: Snappy, Natural and Off pick `animation_style`, the dump says it, and the search finds the row.
 mod animation_style_row;
@@ -933,7 +933,7 @@ mod animation_caption;
 mod scratch_threads_switch;
 // The switch `Show the status bar in a Thread` behind More on the Agents page (b3559): on until the file says off, a press writes its key, a file that says off opens More, and a search finds it.
 mod show_status_bar_switch;
-// The row `Option-click moves the cursor` of the Terminal page (b3631): on until the file says `alt_click_moves_cursor = false`, a press picks the other end, and a search finds it.
+// The row `Option-click moves cursor` of the Terminal page (b3631): on until the file says `alt_click_moves_cursor = false`, a press picks the other end, and a search finds it.
 mod alt_click_row;
 // The card of the settings as it is drawn in the windows of a person, and the column of the page of an agent in it (his A1085j).
 mod sheet_room_drawn;

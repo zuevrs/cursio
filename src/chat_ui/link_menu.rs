@@ -41,7 +41,7 @@ fn add_line(url: &str, door: &Door) -> Option<Line> {
     })
 }
 
-/// The lines of the menu of an address: `Open link` where a click on it would open it (and it goes where the setting `Open web links in` says, as a click does), `Add to the Thread` where it can go along with
+/// The lines of the menu of an address: `Open link` where a click on it would open it (and it goes where the setting `Web links` says, as a click does), `Add to the Thread` where it can go along with
 /// the next message, and `Copy link` for every one.
 fn lines_of(url: &str, door: &Door) -> Vec<Line> {
     let mut lines = Vec::new();

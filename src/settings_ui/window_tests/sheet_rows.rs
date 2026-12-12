@@ -1,5 +1,5 @@
-//! The three rows of the Terminal page that say how the panes of a tab stand (b3440): `Panes stand on` (cards, or one sheet), `Lines of a sheet` (between panes, or on to the top and bottom of
-//! the window) and `Tone of the lines` (automatic, darker, lighter). One row each under the line round the pane in front, with the words that say what it does; a press on a word picks it
+//! The three rows of the Terminal page that say how the panes of a tab stand (b3440): `Panes stand on` (cards, or one sheet), `Sheet lines` (between panes, or on to the top and bottom of
+//! the window) and `Sheet line tone` (automatic, darker, lighter). One row each under the line round the pane in front, with the words that say what it does; a press on a word picks it
 //! (`Pick::PaneSurface`, `Pick::SheetLines`, `Pick::SheetLineTone`, which write one key each); the two rows under the first are not drawn while the panes are cards (`hung.rs`).
 //! What a window does with the words is `workspace/sheet_look_window_tests.rs`; what a pick writes is `config/pane_sheet_tests.rs`. Nothing is started and nothing is written.
 
@@ -20,16 +20,16 @@ fn the_terminal_page_has_the_three_rows_after_the_line_round_the_pane_in_front_w
             let items = flat_items(view.items(Page::Terminal, window, cx));
             let rows: Vec<&Row> = items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row) } else { None }).collect();
             let titles: Vec<&str> = rows.iter().map(|row| row.title).collect();
-            for title in ["Panes stand on", "Lines of a sheet", "Tone of the lines"] {
+            for title in ["Panes stand on", "Sheet lines", "Sheet line tone"] {
                 assert_eq!(titles.iter().filter(|seen| **seen == title).count(), 1, "one row, titled {title}: {titles:?}");
             }
             let last = titles.iter().position(|title| *title == "Focus follows mouse").expect("the last row of the panes is there");
             assert_eq!(titles.get(last + 1), Some(&"Panes stand on"), "the surface stands after the rows of the panes: {titles:?}");
-            assert_eq!(titles.get(last + 2), Some(&"Lines of a sheet"), "the lines right after it: {titles:?}");
-            assert_eq!(titles.get(last + 3), Some(&"Tone of the lines"), "and their tone after those: {titles:?}");
+            assert_eq!(titles.get(last + 2), Some(&"Sheet lines"), "the lines right after it: {titles:?}");
+            assert_eq!(titles.get(last + 3), Some(&"Sheet line tone"), "and their tone after those: {titles:?}");
             let words_of = |title: &str| rows.iter().find(|row| row.title == title).and_then(|row| row.detail.as_ref()).map(|(words, _)| words.to_string()).unwrap_or_default();
-            // The word `cards` is no longer pinned under `Lines of a sheet`: the sentence does not say that it does nothing while the panes are cards, for the row is not drawn then.
-            let says: [(&str, &[&str]); 3] = [("Panes stand on", &["gap", "one surface", "thin lines"]), ("Lines of a sheet", &["Between panes", "top and bottom"]), ("Tone of the lines", &["Automatic", "Darker", "Lighter"])];
+            // The word `cards` is no longer pinned under `Sheet lines`: the sentence does not say that it does nothing while the panes are cards, for the row is not drawn then.
+            let says: [(&str, &[&str]); 3] = [("Panes stand on", &["gap", "one surface", "thin lines"]), ("Sheet lines", &["Between panes", "top and bottom"]), ("Sheet line tone", &["Automatic", "Darker", "Lighter"])];
             for (title, said) in says {
                 let detail = words_of(title);
                 for word in said {
@@ -83,7 +83,7 @@ fn the_page_reads_back_what_the_file_comes_to_and_leaves_out_the_two_rows_that_d
     drawn(cx, handle);
     assert!(said(cx, &view).contains("pane surface: cards, lines between_panes tone automatic\n"), "the file says nothing: cards\n{}", said(cx, &view));
     let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
-    assert!(titles.contains(&"Panes stand on") && !titles.contains(&"Lines of a sheet") && !titles.contains(&"Tone of the lines"), "the two rows under are not drawn: {titles:?}");
+    assert!(titles.contains(&"Panes stand on") && !titles.contains(&"Sheet lines") && !titles.contains(&"Sheet line tone"), "the two rows under are not drawn: {titles:?}");
     for (file, said_so, rows_stand) in [
         ("pane_surface = \"sheet\"\n", "pane surface: sheet, lines between_panes tone automatic\n", true),
         ("pane_surface = \"sheet\"\nsheet_lines = \"top_and_bottom\"\nsheet_line_tone = \"lighter\"\n", "pane surface: sheet, lines top_and_bottom tone lighter\n", true),
@@ -94,7 +94,7 @@ fn the_page_reads_back_what_the_file_comes_to_and_leaves_out_the_two_rows_that_d
         drawn(cx, handle);
         assert!(said(cx, &view).contains(said_so), "{file:?} comes to {said_so:?}\n{}", said(cx, &view));
         let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
-        assert_eq!(titles.contains(&"Lines of a sheet") && titles.contains(&"Tone of the lines"), rows_stand, "{file:?}: {titles:?}");
+        assert_eq!(titles.contains(&"Sheet lines") && titles.contains(&"Sheet line tone"), rows_stand, "{file:?}: {titles:?}");
     }
     // What a pick writes is read back as the same word by the page.
     for pick in [Pick::PaneSurface(PaneSurface::Sheet), Pick::SheetLines(SheetLines::TopAndBottom), Pick::SheetLineTone(SheetLineTone::Darker)] {

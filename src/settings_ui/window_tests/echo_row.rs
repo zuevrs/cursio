@@ -53,7 +53,7 @@ fn a_search_for_the_echo_finds_its_row_on_the_terminal_page(cx: &mut TestAppCont
         drawn(cx, handle);
         let hits = cx.update(|cx| view.read(cx).results_shown.clone());
         assert!(
-            hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Echo at once on remote panes"),
+            hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Instant remote echo"),
             "searching for {query:?} finds the row on Terminal: {hits:?}"
         );
     }

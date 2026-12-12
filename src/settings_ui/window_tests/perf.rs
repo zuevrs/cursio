@@ -133,10 +133,10 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             (Page::Terminal, "Fold old prompts", Some("terminal")),
             // build71 k3: the row of the Terminal page that says what it protects (the key `auto_secure_input`) has the word in its title.
             (Page::Terminal, "Protect password prompts", Some("terminal")),
-            // b3631, mended to the NEW fact: the row `Option-click moves the cursor` (Terminal, Keyboard) has `prompt` among the words that find it (it moves the cursor of the prompt's line) and not in its
+            // b3631, mended to the NEW fact: the row `Option-click moves cursor` (Terminal, Keyboard) has `prompt` among the words that find it (it moves the cursor of the prompt's line) and not in its
             // title, so it is one more row of this list, after `Protect password prompts`, which has the word in its title.
-            (Page::Terminal, "Option-click moves the cursor", Some("terminal")),
-            (Page::Terminal, "Let shells say where commands are", Some("terminal")),
+            (Page::Terminal, "Option-click moves cursor", Some("terminal")),
+            (Page::Terminal, "Shell integration", Some("terminal")),
             (Page::Terminal, "Tab menu", Some("terminal")),
             // build172, MENDED to the new fact: the Library page is Customize, whose one row has `prompts` among its words (the Commands pill) and
             // not in its title, so it stands after every row that says the word in its title (it was two rows, `Prompts` and `Add to the library`,

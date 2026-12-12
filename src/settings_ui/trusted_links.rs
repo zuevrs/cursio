@@ -1,4 +1,4 @@
-//! The rows of the Terminal page that are about links which open another program (build186, l1): `Links that open apps` is the setting
+//! The rows of the Terminal page that are about links which open another program (build186, l1): `App links` is the setting
 //! (`[terminal] app_links`: ask first, always, never), and `Trusted links` is the list of the kinds that a person answered `Always open this kind`
 //! to on the card that a click asks with (`links::apps`, kept in the layout file as `trusted_link_schemes`): one row for each kind, with a Remove,
 //! or `No trusted links` when there is none.
@@ -9,10 +9,10 @@ use crate::links::apps;
 /// What the row of the setting says under its title, and the words a search for it goes by.
 pub(super) const APP_LINKS: (&str, &str) = (
     tr_const!("Ask first shows a card with the address; web links and files never ask"),
-    "links open apps applications programs scheme url address vscode slack mailto ssh ask first always never confirm card click command terminal pane hyperlink osc 8 safety trusted",
+    "links that open apps applications programs scheme url address vscode slack mailto ssh ask first always never confirm card click command terminal pane hyperlink osc 8 safety trusted",
 );
 
-/// The words a search for the row of the setting `Open web links in` goes by, beside its name.
+/// The words a search for the row of the setting `Web links` goes by, beside its name.
 pub(super) const WEB_LINKS_WORDS: &str =
     "web links open in browser system default safari chrome cursio tab page address url click pane terminal hyperlink";
 

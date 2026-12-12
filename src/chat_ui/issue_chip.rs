@@ -293,7 +293,7 @@ pub(super) fn extensions(theme: Theme, door: &WeakEntity<ChatView>) -> MarkdownE
 /// The plugin of the chips: a link node that has an answer becomes a node of its own, drawn as one object in the line.
 pub(super) struct Chips {
     pub theme: Theme,
-    /// The Thread's view: a press on a chip opens the page where the setting `Open web links in` says (`view_links`).
+    /// The Thread's view: a press on a chip opens the page where the setting `Web links` says (`view_links`).
     pub door: WeakEntity<ChatView>,
 }
 

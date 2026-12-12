@@ -3,20 +3,20 @@
 copy-on-select	Copy on select
 copy-flash	Flash copied text
 tab-title-generated	Prefer generated titles
-paste-confirm	Ask before pasting several lines
-terminal-min-contrast	Make hard-to-read colors readable
-force-palette	Force theme palette for text
-clipboard-osc52	Let programs copy to the clipboard
+paste-confirm	Confirm multi-line paste
+terminal-min-contrast	Fix low contrast
+force-palette	Force theme palette
+clipboard-osc52	Let programs copy
 secure-keyboard-entry	Secure Keyboard Entry
 auto-secure-input	Protect password prompts
 visual-bell	Visual bell
 smooth-scroll	Smooth scrolling
 overscroll	Overscroll
-remote-echo	Echo at once on remote panes
-suggest	Show the rest of a command
+remote-echo	Instant remote echo
+suggest	Command suggestions
 tab-menu	Tab menu
-history-at-once	Save each command at once
-shell-integration	Let shells say where commands are
+history-at-once	Save commands instantly
+shell-integration	Shell integration
 command-blocks	Mark each command
 transient-prompts	Fold old prompts
 lens-json	Format JSON
@@ -26,25 +26,25 @@ cursor-fade	Fade
 cursor-trail	Cursor trail
 cursor-glow	Cursor glow
 font-ligatures	Ligatures
-scrollback-saved	Keep each pane’s history on disk
-pane-tape	Keep a tape of each agent pane
-recent-paths	Show recently used paths
-resize-anchors	Anchor the last line while resizing
-resize-slides	Slide lines while resizing
-match-program-background	Match the program's background
+scrollback-saved	Save pane history
+pane-tape	Record agent panes
+recent-paths	Show recent paths
+resize-anchors	Anchor to bottom
+resize-slides	Slide lines
+match-program-background	Match program background
 match-program-head	Match the head
 extended-palette-dark	Extended dark palette
 extended-palette-light	Extended light palette
 display-p3	Use Display P3
 smooth-resize	Smooth resizing
-alt-click-moves-cursor	Option-click moves the cursor
+alt-click-moves-cursor	Option-click moves cursor
 selection-round	Round selection corners
 selection-reverse	Reversed selection
 autobalance-panes	Keep panes even
-fade-window-inactive	Fade panes when the window is in the back
-focus-border-sheen	Rim light on the line
-pane-buttons-at-rest	Pane buttons at rest
-focus-border	Highlight the pane in front
+fade-window-inactive	Fade inactive window
+focus-border-sheen	Rim light
+pane-buttons-at-rest	Buttons at rest
+focus-border	Highlight active pane
 focus-follows-mouse	Focus follows mouse
 notifications	Banners
 dock-badge	Dock badge

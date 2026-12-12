@@ -297,14 +297,14 @@ fn the_terminal_page_has_no_control_for_the_two_settings_that_it_only_points_to(
 #[allow(clippy::type_complexity)]
 fn the_rows() -> Vec<(Page, &'static str, &'static str, &'static str, &'static str, &'static str, Setting)> {
     vec![
-        (Page::Terminal, "Let programs copy to the clipboard", "vim", "clipboard-osc52", "", "clipboard_osc52", Setting::Text("off".into())),
-        (Page::Terminal, "Let shells say where commands are", "jumping", "shell-integration", "terminal", "shell_integration", Setting::Bool(false)),
+        (Page::Terminal, "Let programs copy", "vim", "clipboard-osc52", "", "clipboard_osc52", Setting::Text("off".into())),
+        (Page::Terminal, "Shell integration", "jumping", "shell-integration", "terminal", "shell_integration", Setting::Bool(false)),
         (Page::Terminal, "Mark each command", "margin", "command-blocks", "terminal", "command_blocks", Setting::Bool(false)),
         (Page::Terminal, "Fold old prompts", "shrinks", "transient-prompts", "terminal", "transient_prompts", Setting::Bool(true)),
-        (Page::Terminal, "Show recently used paths", "vim", "recent-paths", "terminal", "recent_paths", Setting::Bool(false)),
-        (Page::Terminal, "Keep a tape of each agent pane", "replay", "pane-tape", "terminal", "pane_tape", Setting::Bool(false)),
-        (Page::Terminal, "Anchor the last line while resizing", "divider", "resize-anchors", "terminal", "resize_anchors_bottom", Setting::Bool(false)),
-        (Page::Terminal, "Slide lines while resizing", "glide", "resize-slides", "terminal", "resize_slides_rows", Setting::Bool(true)),
+        (Page::Terminal, "Show recent paths", "vim", "recent-paths", "terminal", "recent_paths", Setting::Bool(false)),
+        (Page::Terminal, "Record agent panes", "replay", "pane-tape", "terminal", "pane_tape", Setting::Bool(false)),
+        (Page::Terminal, "Anchor to bottom", "divider", "resize-anchors", "terminal", "resize_anchors_bottom", Setting::Bool(false)),
+        (Page::Terminal, "Slide lines", "glide", "resize-slides", "terminal", "resize_slides_rows", Setting::Bool(true)),
         (Page::Notifications, "Exit code", "exit", "notify-commands", "terminal", "notify_commands", Setting::Bool(true)),
     ]
 }

@@ -17,14 +17,14 @@ fn the_terminal_page_has_a_row_for_smooth_resizing_that_is_off_and_a_press_turns
     for name in ["smooth-resize", "settings-row-smooth-resizing"] {
         assert!(boxes.has(name), "{name} is on the Terminal page; what is: {:?}", boxes.0.keys().filter(|name| name.contains("smooth")).collect::<Vec<_>>());
     }
-    // It is the first of the card `Resizing`, above the three that were always there, and the card of the panes has `Terminal anchoring` right after `Pane buttons at rest` now.
+    // It is the first of the card `Resizing`, above the three that were always there, and the card of the panes has `Terminal anchoring` right after `Buttons at rest` now.
     let row = |title: &str| format!("settings-row-{}", crate::probe::slug(title, || title.to_string()));
-    let (smooth, anchor, rewrap) = (boxes.at(&row("Smooth resizing")), boxes.at(&row("Anchor the last line while resizing")), boxes.at(&row("Re-wrap while resizing")));
+    let (smooth, anchor, rewrap) = (boxes.at(&row("Smooth resizing")), boxes.at(&row("Anchor to bottom")), boxes.at(&row("Re-wrap while resizing")));
     assert!(smooth.bottom() <= anchor.y + 1.0 && anchor.y < rewrap.y, "the order of the card: {smooth:?} {anchor:?} {rewrap:?}");
     let titles: Vec<&str> = cx.update(|cx| view.read(cx).searchable_plan(Page::Terminal).into_iter().map(|(title, ..)| title).collect());
     let at = |title: &str| titles.iter().position(|one| *one == title).unwrap_or_else(|| panic!("{title}: {titles:?}"));
-    assert_eq!(at("Anchor the last line while resizing"), at("Smooth resizing") + 1, "the search lists the row where the page draws it: {titles:?}");
-    assert_eq!(at("Terminal anchoring"), at("Pane buttons at rest") + 1, "nothing of the panes' card is left between them: {titles:?}");
+    assert_eq!(at("Anchor to bottom"), at("Smooth resizing") + 1, "the search lists the row where the page draws it: {titles:?}");
+    assert_eq!(at("Terminal anchoring"), at("Buttons at rest") + 1, "nothing of the panes' card is left between them: {titles:?}");
     click(cx, handle, "smooth-resize");
     assert_eq!(*picked.borrow(), [Pick::SmoothResize(true)], "a press on the switch of a row that is off turns it on, and writes nothing else");
     // One window at a time: the lock of the first is let go before the second is opened.

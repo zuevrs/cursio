@@ -48,7 +48,7 @@ fn a_block_command_in_a_pane_whose_shell_marks_nothing_says_what_turns_the_marks
     let (_guard, handle, workspace) = window(cx, pane());
     for command in COMMANDS {
         let said = ask(cx, handle, &workspace, command);
-        let words = "No commands are marked in this pane; Settings, Terminal, Let shells say where commands are, turns the marks on for new panes";
+        let words = "No commands are marked in this pane; Settings, Terminal, Shell integration, turns the marks on for new panes";
         assert_eq!(said, Some((words.to_string(), false)), "{command:?} says it as a note and not as a trouble");
     }
 }

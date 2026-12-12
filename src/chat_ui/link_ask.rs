@@ -1,5 +1,5 @@
 //! The question that a press on a link in the Thread's words asks first (b3266; Cursor's `Open external link?`): a web address of another computer is not opened by a press at once. A card
-//! over the Thread says where it leads, whole, and `Open Link` opens it where the setting `Open web links in` says (`open_link`); `Cancel`, Escape and a press beside the card let it go.
+//! over the Thread says where it leads, whole, and `Open Link` opens it where the setting `Web links` says (`open_link`); `Cancel`, Escape and a press beside the card let it go.
 //! The card takes the keyboard while it is up (Return is `Open Link`, Escape is `Cancel`) and gives it back to the field when it goes. What the menu of a link does (`Open link`), and what a chip or a
 //! card of a tool opens, are the person's own choice of that address, and ask nothing.
 
@@ -37,7 +37,7 @@ fn is_own_work(url: &str) -> bool {
 }
 
 /// Whether a press on `url` asks first: a web address of another computer, except an issue or a pull request of the project's own remote (`is_own_work`), which is opened where the setting
-/// `Open web links in` says, as the chip of the same link does. Everything that is no web address (a `mailto:`, a `file:` link) goes on as it did.
+/// `Web links` says, as the chip of the same link does. Everything that is no web address (a `mailto:`, a `file:` link) goes on as it did.
 pub(super) fn asks_first(url: &str) -> bool {
     crate::links::allowed(url) && crate::links::apps::is_web(url) && !is_this_computer(url) && !is_own_work(url)
 }

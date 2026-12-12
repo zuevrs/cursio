@@ -1,5 +1,5 @@
 //! The press on `Open nodejs.org` of the card or the band of a Thread whose Node.js is missing (`Way::OpenNodePage`) opens the page of Node.js where a link of the Thread opens: in Cursio's own
-//! Browser when the setting `Open web links in` says `Cursio`, and in the browser of the system otherwise. The Thread is told by hand, and the window's way of listening is a list of the addresses
+//! Browser when the setting `Web links` says `Cursio`, and in the browser of the system otherwise. The Thread is told by hand, and the window's way of listening is a list of the addresses
 //! that it was asked to open. What the two cards draw and when is `chat_states::node_page_tests`.
 
 use super::*;

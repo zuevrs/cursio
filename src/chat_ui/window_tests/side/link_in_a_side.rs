@@ -1,4 +1,4 @@
-//! A link in the answer of a side goes where the setting `Open web links in` says (b2674), through the Thread that the side is beside: the rows of a side are drawn by a view of their own
+//! A link in the answer of a side goes where the setting `Web links` says (b2674), through the Thread that the side is beside: the rows of a side are drawn by a view of their own
 //! that nothing in the window listens to, so a press on a link there asks the Thread's view, which holds the setting and is the one the window hears. No agent runs: the Thread and
 //! the side are told by hand.
 

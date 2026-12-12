@@ -1,4 +1,4 @@
-//! Settings, Terminal, `Resizing`: the three rows about a pane whose size is dragged. `Anchor the last line while resizing` and `Slide lines while resizing` are switches
+//! Settings, Terminal, `Resizing`: the three rows about a pane whose size is dragged. `Anchor to bottom` and `Slide lines` are switches
 //! (`terminal.resize_anchors_bottom`, `resize_slides_rows`), `Re-wrap while resizing` is a choice of two words, Off and Cross-fade (`terminal.resize_rewrap`). A press picks that
 //! key and writes nothing else, what the file then says is the look that a pane is given (`ResizeLook::of`), the readout says it, the card stands after `Scrollback lines`, and the
 //! search finds each row by what a person who sees the screen jump while a divider is dragged would type.
@@ -63,15 +63,15 @@ fn the_four_rows_make_a_card_that_stands_after_scrollback_lines(cx: &mut TestApp
     // that the card follows the card of `Scrollback lines` is deleted (a pin of look: that row stands in the first card of the page now and the card is behind `More`).
     let first = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Smooth resizing")).expect("the page has the first row of the card");
     let titles: Vec<&str> = items[first..].iter().map_while(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
-    assert_eq!(titles, ["Smooth resizing", "Anchor the last line while resizing", "Slide lines while resizing", "Re-wrap while resizing"]);
+    assert_eq!(titles, ["Smooth resizing", "Anchor to bottom", "Slide lines", "Re-wrap while resizing"]);
 }
 
 #[gpui_kit::test]
 fn the_search_finds_each_row_by_what_a_person_would_type(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for (title, queries) in [
-        ("Anchor the last line while resizing", ["anchor the last line", "divider", "lower edge", "resize-anchors-bottom"].as_slice()),
-        ("Slide lines while resizing", ["slide lines", "glide", "resize-slides-rows"].as_slice()),
+        ("Anchor to bottom", ["anchor the last line", "divider", "lower edge", "resize-anchors-bottom"].as_slice()),
+        ("Slide lines", ["slide lines", "glide", "resize-slides-rows"].as_slice()),
         ("Re-wrap while resizing", ["re-wrap", "reflow", "cross-fade", "resize-rewrap"].as_slice()),
     ] {
         for query in queries {

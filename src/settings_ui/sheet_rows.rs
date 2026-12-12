@@ -50,8 +50,8 @@ impl SettingsView {
         vec![
             Item::Heading(tr!("Pane surface")),
             self.row(tr!("Panes stand on"), tr!(SURFACE.0), SURFACE.1, surface),
-            self.row(tr!("Lines of a sheet"), tr!(LINES.0), LINES.1, lines),
-            self.row(tr!("Tone of the lines"), tr!(TONE.0), TONE.1, tone),
+            self.row(tr!("Sheet lines"), tr!(LINES.0), LINES.1, lines),
+            self.row(tr!("Sheet line tone"), tr!(TONE.0), TONE.1, tone),
         ]
     }
 

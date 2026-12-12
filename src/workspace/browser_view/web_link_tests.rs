@@ -1,4 +1,4 @@
-//! A web link that a ⌘-click opens in a pane, with the setting `Open web links in` at `Cursio` (`[terminal] web_links`): the pane's view tells the window
+//! A web link that a ⌘-click opens in a pane, with the setting `Web links` at `Cursio` (`[terminal] web_links`): the pane's view tells the window
 //! (`TerminalViewEvent::OpenWebLink`), and the window opens the page in a tab of the Browser kind (the one it has for it, when it has one), takes the person there and asks for
 //! the address. A change of the setting reaches the panes that are open and the ones that are made after it. The windows are GPUI's test platform with stand-in panes (a closed
 //! session, nothing is spawned), and the browser is a view that is being reached and never is: nothing here looks for the person's browser or starts one.

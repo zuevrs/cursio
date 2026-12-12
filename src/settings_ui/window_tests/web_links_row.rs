@@ -1,4 +1,4 @@
-//! The row `Open web links in` of the Terminal page: where a click on a web link in a pane opens it, the browser of the system (as a link always went) or a tab of Cursio's own
+//! The row `Web links` of the Terminal page: where a click on a web link in a pane opens it, the browser of the system (as a link always went) or a tab of Cursio's own
 //! Browser. Two words that write the key `web_links` and nothing else, in the card of the links that open other programs and before that row.
 
 use super::*;
@@ -46,6 +46,6 @@ fn the_row_is_found_by_the_words_that_a_person_looks_for_it_by(cx: &mut TestAppC
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     for words in ["web links", "open web links", "browser", "url", "default browser"] {
         let titles = search_titles(cx, handle, &view, words);
-        assert!(titles.contains(&(Page::Terminal, "Open web links in")), "a search for {words:?} finds the row on the Terminal page: {titles:?}");
+        assert!(titles.contains(&(Page::Terminal, "Web links")), "a search for {words:?} finds the row on the Terminal page: {titles:?}");
     }
 }

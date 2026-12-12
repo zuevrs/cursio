@@ -70,28 +70,28 @@ fn look_is_glass(config: &Config) -> bool {
 }
 
 /// What the palette says when it will not turn a switch that hangs on a setting that stands the other way: the setting, as the page names it.
-pub(super) const PALETTE_IS_FORCED: Needs = Needs { on: palette_is_not_forced, words: tr_const!("Force theme palette for text is on") };
+pub(super) const PALETTE_IS_FORCED: Needs = Needs { on: palette_is_not_forced, words: tr_const!("Force theme palette is on") };
 pub(super) const SCROLLING_IS_NOT_SMOOTH: Needs = Needs { on: scrolling_is_smooth, words: tr_const!("Smooth scrolling is off") };
 pub(super) const CURSOR_DOES_NOT_BLINK: Needs = Needs { on: cursor_blinks, words: tr_const!("Blink is off") };
-pub(super) const PANE_KEEPS_ITS_COLORS: Needs = Needs { on: pane_follows_its_program, words: tr_const!("Match the program's background is off") };
+pub(super) const PANE_KEEPS_ITS_COLORS: Needs = Needs { on: pane_follows_its_program, words: tr_const!("Match program background is off") };
 pub(super) const HEAD_IS_NOT_ON_HOVER: Needs = Needs { on: head_waits_for_the_pointer, words: tr_const!("Pane head is not set to On hover") };
-pub(super) const LINE_IS_OFF: Needs = Needs { on: line_is_drawn, words: tr_const!("Highlight the pane in front is off") };
+pub(super) const LINE_IS_OFF: Needs = Needs { on: line_is_drawn, words: tr_const!("Highlight active pane is off") };
 
 /// Every row that hangs on another setting, in the order its page draws it.
 pub(super) const HUNG: &[Hung] = &[
-    Hung { page: Page::Terminal, title: tr_const!("Make hard-to-read colors readable"), stands: palette_is_not_forced },
+    Hung { page: Page::Terminal, title: tr_const!("Fix low contrast"), stands: palette_is_not_forced },
     Hung { page: Page::Terminal, title: tr_const!("Overscroll"), stands: scrolling_is_smooth },
     Hung { page: Page::Terminal, title: tr_const!("Fade"), stands: cursor_blinks },
     Hung { page: Page::Terminal, title: tr_const!("Match the head"), stands: pane_follows_its_program },
-    Hung { page: Page::Terminal, title: tr_const!("Pane buttons at rest"), stands: head_waits_for_the_pointer },
-    Hung { page: Page::Terminal, title: tr_const!("Amount of the fade"), stands: something_fades },
-    Hung { page: Page::Terminal, title: tr_const!("Line round the pane in front"), stands: line_is_drawn },
-    Hung { page: Page::Terminal, title: tr_const!("Thickness of the line"), stands: line_is_drawn },
-    Hung { page: Page::Terminal, title: tr_const!("Opacity of the line"), stands: line_is_drawn },
-    Hung { page: Page::Terminal, title: tr_const!("Movement of the line"), stands: line_is_drawn },
-    Hung { page: Page::Terminal, title: tr_const!("Rim light on the line"), stands: line_is_drawn },
-    Hung { page: Page::Terminal, title: tr_const!("Lines of a sheet"), stands: panes_stand_on_a_sheet },
-    Hung { page: Page::Terminal, title: tr_const!("Tone of the lines"), stands: panes_stand_on_a_sheet },
+    Hung { page: Page::Terminal, title: tr_const!("Buttons at rest"), stands: head_waits_for_the_pointer },
+    Hung { page: Page::Terminal, title: tr_const!("Fade amount"), stands: something_fades },
+    Hung { page: Page::Terminal, title: tr_const!("Highlight color"), stands: line_is_drawn },
+    Hung { page: Page::Terminal, title: tr_const!("Highlight thickness"), stands: line_is_drawn },
+    Hung { page: Page::Terminal, title: tr_const!("Highlight opacity"), stands: line_is_drawn },
+    Hung { page: Page::Terminal, title: tr_const!("Highlight movement"), stands: line_is_drawn },
+    Hung { page: Page::Terminal, title: tr_const!("Rim light"), stands: line_is_drawn },
+    Hung { page: Page::Terminal, title: tr_const!("Sheet lines"), stands: panes_stand_on_a_sheet },
+    Hung { page: Page::Terminal, title: tr_const!("Sheet line tone"), stands: panes_stand_on_a_sheet },
     Hung { page: Page::Appearance, title: tr_const!("Glass amount"), stands: look_is_glass },
     Hung { page: Page::Appearance, title: tr_const!("Pane glass"), stands: look_is_glass },
 ];
@@ -136,9 +136,10 @@ mod tests {
 
     #[test]
     fn at_the_start_five_rows_of_the_terminal_page_are_left_out_and_with_their_settings_right_none_is() {
+        // Mended to the NEW fact: the two rows of a sheet are called `Sheet lines` and `Sheet line tone` now (names of three words at most, `calm.rs`).
         assert_eq!(
             titles_left_out(&Config::default()),
-            ["Overscroll", "Fade", "Match the head", "Lines of a sheet", "Tone of the lines"],
+            ["Overscroll", "Fade", "Match the head", "Sheet lines", "Sheet line tone"],
             "the rows whose master is off at the start; the fold of the Terminal page counts the others (`settings_kit_rules::LATER_CARDS`)"
         );
         assert!(titles_left_out(&every_row_drawn()).is_empty(), "{:?}", titles_left_out(&every_row_drawn()));
@@ -149,7 +150,7 @@ mod tests {
         let config = every_row_left_out();
         assert_eq!(titles_left_out(&config).len(), HUNG.len(), "{:?}", titles_left_out(&config));
         // The masters are drawn whatever they are set to, and so is a row of the same title on another page.
-        for title in ["Copy on select", "Scroll speed", "Smooth scrolling", "Blink", "Force theme palette for text", "Panes stand on", "Highlight the pane in front", "Pane head", "Interface style"] {
+        for title in ["Copy on select", "Scroll speed", "Smooth scrolling", "Blink", "Force theme palette", "Panes stand on", "Highlight active pane", "Pane head", "Interface style"] {
             for page in [Page::Terminal, Page::Appearance] {
                 assert!(drawn(&config, page, title), "{title} is the master of a row and hangs on nothing");
             }

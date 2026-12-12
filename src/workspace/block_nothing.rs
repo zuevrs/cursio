@@ -16,7 +16,7 @@ pub(super) fn words(command: Command, marked: bool, thread: bool) -> &'static st
         };
     }
     if !marked {
-        return tr!("No commands are marked in this pane; Settings, Terminal, Let shells say where commands are, turns the marks on for new panes");
+        return tr!("No commands are marked in this pane; Settings, Terminal, Shell integration, turns the marks on for new panes");
     }
     match command {
         Command::PreviousPrompt => tr!("No earlier prompt in this pane; Go to the next prompt goes the other way"),

@@ -915,7 +915,7 @@ pub enum Command {
     /// How thick the line round the pane in front is (`focus_border_strength`, b5130): a list of the three words of the row `Strength of the line` of Settings, the one in use ticked
     /// (`workspace/setting_lists.rs`). It has no key of its own.
     ChangeActivePaneHighlightStrength,
-    /// How much of its colour the line round the pane in front keeps (`focus_border_opacity`, b5130: the row `Opacity of the line` of Settings): a list of the ten tenths, the one nearest to what the file
+    /// How much of its colour the line round the pane in front keeps (`focus_border_opacity`, b5130: the row `Highlight opacity` of Settings): a list of the ten tenths, the one nearest to what the file
     /// says ticked. It has no key of its own.
     ChangeActivePaneHighlightOpacity,
     /// What a selection of the terminal is filled with (`terminal.selection_bg`, b5132: the field `Fill` of the row `Selection colours` of Settings), typed as `#rrggbb`, and the look's own where nothing

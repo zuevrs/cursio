@@ -1,4 +1,4 @@
-//! The sheet that asks before a link opens another program (`links::apps`, the setting `app_links`, `Links that open apps`): a card at the foot of
+//! The sheet that asks before a link opens another program (`links::apps`, the setting `app_links`, `App links`): a card at the foot of
 //! the pane that names the kind of link and the address, and has three answers, `Open`, `Always open this kind` and `Cancel`. It is drawn in the
 //! pane that the link is in, as the card of a paste that asks first is (`paste_confirm_view`), and Return and Escape answer it while it is up.
 //!

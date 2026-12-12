@@ -7376,7 +7376,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # app_links = "ask"
 # Where a click on a web link in a pane (http:// and https://) opens it: "system" hands it to the browser of the system, as it always has; "cursio" opens it in a
 # tab of Cursio's own Browser (the one tab the window has for it), where a link in a pane on another Computer reaches that Computer's own localhost.
-# Settings, Terminal, Open web links in.
+# Settings, Terminal, Web links.
 # web_links = "system"
 # What a tab and the head of a pane are called while a program in it sets a title of its own (a shell's prompt, ssh, vim and the agents do):
 # "shell" shows that title, as it always has; "generated" shows the running program and the folder it is in instead. A name you typed for a
@@ -7570,7 +7570,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # at once. On, the program in it is told the size once the size has stood still for a moment, not every size on the
 # way, so that a prompt or a full-screen program draws itself once and not at each step.
 # smooth_resize = false
-# Option-click moves the cursor (Alt-click on a PC). At a shell prompt, a click with the key held takes the cursor of the
+# Option-click moves cursor (Alt-click on a PC). At a shell prompt, a click with the key held takes the cursor of the
 # line you are typing to the place you clicked, by pressing the arrow keys for you. Not in a program that has its own
 # screen or takes the mouse, and never past the end of the text.
 # alt_click_moves_cursor = true

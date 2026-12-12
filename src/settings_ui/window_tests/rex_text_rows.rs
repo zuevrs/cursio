@@ -130,7 +130,7 @@ fn the_forced_palette_is_a_switch_that_is_off_and_while_it_is_on_the_contrast_ro
     let (picked, _listening) = listen(cx, &view);
     assert!(into_view(cx, handle, &view, "force-palette").has("force-palette"), "the switch is on the Terminal page");
     let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
-    assert!(titles.contains(&"Make hard-to-read colors readable"), "the contrast's own row is there while the palette is not forced: {titles:?}");
+    assert!(titles.contains(&"Fix low contrast"), "the contrast's own row is there while the palette is not forced: {titles:?}");
     click(cx, handle, "force-palette");
     assert_eq!(picked.borrow().last(), Some(&Pick::ForcePalette(true)));
 
@@ -139,7 +139,7 @@ fn the_forced_palette_is_a_switch_that_is_off_and_while_it_is_on_the_contrast_ro
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\nforce_palette = true\n"));
     let (picked, _listening) = listen(cx, &view);
     let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
-    assert!(!titles.contains(&"Make hard-to-read colors readable"), "the floor of contrast is included, so the row is not drawn: {titles:?}");
+    assert!(!titles.contains(&"Fix low contrast"), "the floor of contrast is included, so the row is not drawn: {titles:?}");
     // The way back is still on the page: a person who turns the palette off finds the contrast row as they left it.
     into_view(cx, handle, &view, "force-palette");
     click(cx, handle, "force-palette");

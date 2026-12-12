@@ -726,7 +726,7 @@ mod turn_time_title;
 mod resume_by_message;
 // `Move to background` on the row of a command that is at work, where the agent's steer moves it (b1699).
 mod command_background;
-// A link of a Thread goes where the setting `Open web links in` says: the system's browser, or Cursio's own Browser through the window (b2674).
+// A link of a Thread goes where the setting `Web links` says: the system's browser, or Cursio's own Browser through the window (b2674).
 mod web_links_setting;
 // The three switches of the Thread's find bar at every width of the pane, the keys that turn them, the field's empty button and the words of a pattern that does not parse (b2692, b2675).
 mod find_switches;

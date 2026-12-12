@@ -1,4 +1,4 @@
-//! Settings, Terminal, the rows of the line round the pane in front: the switch `Highlight the pane in front` and the arrows of `Opacity of the line`. A press on the switch picks the other state, an
+//! Settings, Terminal, the rows of the line round the pane in front: the switch `Highlight active pane` and the arrows of `Highlight opacity`. A press on the switch picks the other state, an
 //! arrow picks the tenth it goes to (from the tenth that the file's number is nearest to) and none at the end of the range, the readout says the percent that the window draws with, the rows
 //! of what the line is made of are not drawn while it is off (`hung.rs`), and the search finds both rows.
 
@@ -28,7 +28,7 @@ fn the_switch_picks_the_other_state_and_an_arrow_picks_the_tenth_it_goes_to(cx: 
         touch(cx, handle, &view, "focus-border");
         assert_eq!(*picked.borrow(), [Pick::FocusBorder(true)], "the line is off, so the switch turns it on");
         let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
-        assert!(titles.contains(&"Highlight the pane in front") && !titles.contains(&"Opacity of the line"), "and the row of the opacity is not drawn while it is off: {titles:?}");
+        assert!(titles.contains(&"Highlight active pane") && !titles.contains(&"Highlight opacity"), "and the row of the opacity is not drawn while it is off: {titles:?}");
     }
     {
         let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config { focus_border_opacity: 0.73, ..Config::default() });
@@ -67,10 +67,10 @@ fn the_readout_says_the_percent_the_window_draws_with_and_the_dump_says_whether_
 fn the_search_finds_both_new_rows_by_what_a_person_who_wants_the_line_off_or_fainter_would_type(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     for (query, title) in [
-        ("highlight active pane edges", "Highlight the pane in front"),
-        ("focus border off", "Highlight the pane in front"),
-        ("highlight opacity", "Opacity of the line"),
-        ("transparency", "Opacity of the line"),
+        ("highlight active pane edges", "Highlight active pane"),
+        ("focus border off", "Highlight active pane"),
+        ("highlight opacity", "Highlight opacity"),
+        ("transparency", "Highlight opacity"),
     ] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {

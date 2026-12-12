@@ -1,4 +1,4 @@
-//! The row `Option-click moves the cursor` on the Terminal page (`alt_click_moves_cursor`, b3631): a switch that is on until the file or a press says off, a press that writes the key and nothing
+//! The row `Option-click moves cursor` on the Terminal page (`alt_click_moves_cursor`, b3631): a switch that is on until the file or a press says off, a press that writes the key and nothing
 //! else, and a search that finds the row by the words a person has for it.
 
 use super::cursor_rows::into_view;
@@ -37,7 +37,7 @@ fn a_search_for_what_the_row_does_finds_it_on_the_terminal_page(cx: &mut TestApp
         drawn(cx, handle);
         let hits = cx.update(|cx| view.read(cx).results_shown.clone());
         assert!(
-            hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Option-click moves the cursor"),
+            hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Option-click moves cursor"),
             "searching for {query:?} finds the row on Terminal: {hits:?}"
         );
     }

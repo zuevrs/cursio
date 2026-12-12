@@ -616,7 +616,7 @@ impl Workspace {
     }
 
     /// Does what a line for a link or a path says, the menu being put away: shows the file in the system's file manager, or opens the page in the Browser of the window (the door that
-    /// a web link goes in when the setting `Open web links in` says Cursio: `TerminalViewEvent::OpenWebLink`).
+    /// a web link goes in when the setting `Web links` says Cursio: `TerminalViewEvent::OpenWebLink`).
     fn link_do(&mut self, what: LinkDo, window: &mut Window, cx: &mut Context<Self>) {
         match what {
             LinkDo::Show(path) => files::open(&path, files::Open::Show),

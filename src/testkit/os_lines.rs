@@ -4,7 +4,7 @@
 /// The lines that go through `system_words`, as a Mac says them and as Windows does.
 pub(crate) const SETTINGS_LINES: [(&str, &str); 18] = [
     ("Option as Meta", "Alt as Meta"),
-    ("Option-click moves the cursor", "Alt-click moves the cursor"),
+    ("Option-click moves cursor", "Alt-click moves cursor"),
     ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
     (
         "Left click: quick entry bar or menu. Right click: menu. Option: show or hide the window",

@@ -1749,7 +1749,7 @@ pub struct ChatView {
     thought_rows: Thoughts,
     /// How the work of a turn is set in the rows (the choice `Calls in a Thread` of the settings: `view_calls`).
     calls: Calls,
-    /// Where a web link of the Thread goes (the setting `Open web links in`): the Thread reads it when it is made, and the window gives it when the setting moves (`view_links`).
+    /// Where a web link of the Thread goes (the setting `Web links`): the Thread reads it when it is made, and the window gives it when the setting moves (`view_links`).
     web_links: crate::config::WebLinks,
     /// Which key sends and what it does while the agent works (the rows `Send a message with` and `While the agent works` of the settings: `send_ways`).
     send_choice: send_ways::Choice,
@@ -2226,7 +2226,7 @@ impl ChatView {
                     Way::OpenAgents => ChatEvent::PickAgent { id: agent_list::ADD_AGENT.to_string(), alt: false },
                     // The pane is closed as its own x closes it, asking first where something is at work in it (`Workspace::request_close_pane`).
                     Way::CloseTab => ChatEvent::CloseThread,
-                    // The page of Node.js opens where a link of the Thread does, in the browser that the setting `Open web links in` names, and the window is told nothing.
+                    // The page of Node.js opens where a link of the Thread does, in the browser that the setting `Web links` names, and the window is told nothing.
                     Way::OpenNodePage => return this.open_link(crate::welcome::plan::NODE_GET_IT, cx),
                 };
                 cx.emit(event);

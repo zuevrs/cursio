@@ -80,7 +80,7 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
     match (windows, words) {
         (true, "Option as Meta") => "Alt as Meta",
         // The click that moves the cursor of the line at a prompt is made with the key that a Mac calls Option and a PC Alt (`alt_click_moves_cursor`, b3631).
-        (true, "Option-click moves the cursor") => "Alt-click moves the cursor",
+        (true, "Option-click moves cursor") => "Alt-click moves cursor",
         (true, "tmux and vim over ssh copy to this Mac, only while you are in their pane") => "tmux and vim over ssh copy to this computer, only while you are in their pane",
         // The click on the icon of the menu bar is a Mac's (the row says that it is not here), and so is the key that shows the window then: the line says what a click does.
         (true, "Left click: quick entry bar or menu. Right click: menu. Option: show or hide the window") => "Left click: quick entry bar or menu. Right click: menu",

@@ -1,4 +1,4 @@
-//! A link of a Thread goes where the setting `Open web links in` says (b2674, S12): `System` hands it to the browser of the system, as every link always went, and `Cursio` asks the
+//! A link of a Thread goes where the setting `Web links` says (b2674, S12): `System` hands it to the browser of the system, as every link always went, and `Cursio` asks the
 //! window to open it in Cursio's own Browser (`ChatEvent::OpenBrowser`, as a localhost pill does), so the one choice holds for what a Thread says as it holds for a pane's output.
 //! The words of an answer, the line `Open link` of a link's menu, the link of a page that was fetched and the places of a search of the web all ask it. No agent runs: the Thread
 //! is told by hand, and the window's way of listening is a list of the addresses that it was asked to open.
@@ -30,7 +30,7 @@ fn heard_by_the_window(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Rc<R
     kept
 }
 
-/// The setting `Open web links in`, as the window gives it to a Thread.
+/// The setting `Web links`, as the window gives it to a Thread.
 fn set(cx: &mut TestAppContext, view: &Entity<ChatView>, links: WebLinks) {
     cx.update(|cx| view.update(cx, |view, _| view.set_web_links(links)));
 }

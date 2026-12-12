@@ -5,7 +5,7 @@ use crate::links::apps::{self, Door};
 use crate::links::screen::{self, Found};
 
 impl TerminalView {
-    /// The links of the screen that is drawn now, the one nearest its foot first: the addresses and the links a program marked that a click would open (the setting `Links that open apps`
+    /// The links of the screen that is drawn now, the one nearest its foot first: the addresses and the links a program marked that a click would open (the setting `App links`
     /// leaves out the kinds it refuses, as it leaves them as text on the screen), and the paths of files that are there. Those paths are this Mac's, so a pane of another computer, or one
     /// whose program is the way to another computer, lists none (`links::file_at` asks the same); its addresses are listed all the same.
     pub(crate) fn screen_links(&self, cx: &App) -> Vec<Found> {

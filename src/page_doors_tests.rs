@@ -23,7 +23,7 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
         }
         views += drawn;
         let handlers: Vec<usize> = lines.iter().enumerate().filter(|(_, line)| line.contains(".on_link_click(")).map(|(at, _)| at).collect();
-        // Mended to the new fact (b2674): a link of the Thread asks the setting `Open web links in` before it is opened, and `view_links::follow` is the Thread's one door that does: it
+        // Mended to the new fact (b2674): a link of the Thread asks the setting `Web links` before it is opened, and `view_links::follow` is the Thread's one door that does: it
         // hands what is not for Cursio's own Browser (a web address, and the setting says Cursio) to `links::clicked`. A handler that calls it is as shut as one that calls `clicked`
         // itself; the assertion after the loop reads that the door still ends in `clicked`.
         // Mended to the new fact (b3266): a press on a link of the words of the Thread first asks `Open external link?` (`link_ask::press`) and the answer `Open Link` goes through the same door
@@ -67,7 +67,7 @@ const OPEN_DOORS: [(&str, usize, &str); 19] = [
     // Mended in r206 to the new fact: `build172` brought the one row of the empty Customize list (the `Documentation` button), 15.
     // Mended in b2674 to the new fact: the two rows of `src/chat_ui/rich.rs` (the page of a fetch, whose address `tools::page` takes only as http or https, and a place that a search of
     // the web found, which `tools::web_hits` keeps only as an address that `chat_tools::is_web_address` takes) are gone with their calls. A press on them, as on every link, chip and
-    // picture address of the Thread, is `view_links::follow`: it asks the setting `Open web links in` and gives what is not for Cursio's own Browser to `links::clicked`, the door that
+    // picture address of the Thread, is `view_links::follow`: it asks the setting `Web links` and gives what is not for Cursio's own Browser to `links::clicked`, the door that
     // lets through a web or mail address and a file that is there and nothing else (`every_view_of_markdown_is_told_what_a_click_on_its_links_does` reads that the door is there).
     // Mended to the new fact where the two batches met (b2608 over b2674): the page of macOS permissions adds its row and the two calls of `rich.rs` are gone, so 17.
     ("src/guide.rs", 2, "the guide: the repository's page and a file of the program's own"),

@@ -1,4 +1,4 @@
-//! Where a web link of the Thread goes (the setting `Open web links in`, `[terminal] web_links`, b2674): the browser of the system, as a link always went, or Cursio's own Browser, which
+//! Where a web link of the Thread goes (the setting `Web links`, `[terminal] web_links`, b2674): the browser of the system, as a link always went, or Cursio's own Browser, which
 //! only the window can open, so the Thread asks it (`ChatEvent::OpenBrowser`, as a localhost pill does: the page stands beside the Thread). A pane's output asks the same question
 //! of the same setting (`TerminalView::open_link`, `links::goes_to_cursio`), so the choice holds for what a Thread says as it holds for what a program prints.
 

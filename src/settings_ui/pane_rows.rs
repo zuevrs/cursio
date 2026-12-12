@@ -14,7 +14,7 @@ pub(super) const AUTOBALANCE: (&str, &str) = (
 /// The row of the fade of the panes that do not have the keyboard.
 pub(super) const FADE: (&str, &str) = (
     tr_const!("Draws the panes that do not have the keyboard less clear: Surface is the frame and head, Content is what is in the pane"),
-    "fade inactive panes dim dimmed dull surface content both frame head background text screen terminal thread unfocused focus front back less clear",
+    "fade inactive panes dim dimmed dull surface content both frame head background text screen terminal thread unfocused focus front back less clear not",
 );
 
 /// The row of how much the fade takes away.
@@ -26,7 +26,7 @@ pub(super) const FADE_AMOUNT: (&str, &str) = (
 /// The row of the fade of every pane while the window is not in front.
 pub(super) const FADE_WINDOW: (&str, &str) = (
     tr_const!("Draws every pane less clear while another window or app is in front"),
-    "fade window inactive background unfocused behind other app away all panes dim",
+    "fade window inactive background unfocused behind other app away all panes dim back",
 );
 
 /// The row `Put-away windows` (`put_away_at`, b4149): which corner of the panes the strip of the floating windows that are put away stands in, what it says under its title and the words a search for it goes by.
@@ -47,7 +47,7 @@ pub(super) const BORDER_OPACITY_WORDS: &str = "focus border highlight opacity tr
 /// palette, which were a second row before `pack_settings_same_thing_twice_1129`), how thick it is, and how it moves.
 pub(super) const BORDER_COLOUR: (&str, &str) = (
     tr_const!("The color of the line round the pane that has the keyboard: the theme's own, its accent or its text color, or a color of the terminal's palette"),
-    "focus border highlight active pane edge outline line colour color accent text default theme keyboard front palette red green yellow blue magenta cyan hue",
+    "focus border highlight active pane edge outline line colour color accent text default theme keyboard front palette red green yellow blue magenta cyan hue round",
 );
 pub(super) const BORDER_STRENGTH: (&str, &str) = (
     tr_const!("How thick that line is: one, two or three points"),
@@ -61,7 +61,7 @@ pub(super) const BORDER_ANIMATION: (&str, &str) = (
     "focus border highlight active pane edge outline line animate animation motion fade glide slide move none reduce motion system settings accessibility",
 );
 
-/// What the row `Movement of the line` says under its title, as the system that the window runs on says it: the last words are the system's own switch for less motion, which a
+/// What the row `Highlight movement` says under its title, as the system that the window runs on says it: the last words are the system's own switch for less motion, which a
 /// Mac keeps in System Settings under Reduce motion and Windows does not call that. The row and the search's copy of it read it from here.
 pub(super) fn border_animation_about() -> &'static str {
     border_animation_about_as(super::mac_only::windows_here())
@@ -76,12 +76,12 @@ pub(super) fn border_animation_about_as(windows: bool) -> &'static str {
     }
 }
 
-/// What the row `Rim light on the line` says under its title (`focus_border_sheen`, b3448), one sentence with no full stop as the rows beside it have, and what the search matches it
+/// What the row `Rim light` says under its title (`focus_border_sheen`, b3448), one sentence with no full stop as the rows beside it have, and what the search matches it
 /// against: the page's row and the search's table share them.
 pub(super) const BORDER_SHEEN_ABOUT: &str = tr_const!("The line is lighter at the bottom right, as light lies on a rim");
 pub(super) const BORDER_SHEEN_WORDS: &str = "focus border highlight active pane edge outline line sheen rim light gradient shine glow bright lighter corner";
 
-/// What the row `Pane buttons at rest` says under its title (`pane_buttons_at_rest`, b3452), one sentence with no full stop as the rows beside it have, and what the search matches it
+/// What the row `Buttons at rest` says under its title (`pane_buttons_at_rest`, b3452), one sentence with no full stop as the rows beside it have, and what the search matches it
 /// against: the page's row and the search's table share them. What it says is what ON does, since off is how the window always was.
 pub(super) const PANE_BUTTONS_REST_ABOUT: &str = tr_const!("On keeps them in sight, faint, until the pointer comes");
 pub(super) const PANE_BUTTONS_REST_WORDS: &str = "pane head header buttons tools rest faint dim visible always show hover clear split zoom close menu icons opacity";
@@ -170,20 +170,20 @@ impl SettingsView {
         vec![
             Item::Heading(tr!("Panes")),
             self.row(tr!("Keep panes even"), tr!(AUTOBALANCE.0), AUTOBALANCE.1, autobalance),
-            self.row(tr!("Pane buttons at rest"), tr!(PANE_BUTTONS_REST_ABOUT), PANE_BUTTONS_REST_WORDS, rest),
+            self.row(tr!("Buttons at rest"), tr!(PANE_BUTTONS_REST_ABOUT), PANE_BUTTONS_REST_WORDS, rest),
             self.row(tr!("Terminal anchoring"), tr!(GRID_ANCHOR.0), GRID_ANCHOR.1, anchor),
-            self.row(tr!("Fade panes that are not in front"), tr!(FADE.0), FADE.1, fade),
-            self.row(tr!("Amount of the fade"), tr!(FADE_AMOUNT.0), FADE_AMOUNT.1, amount),
-            self.row(tr!("Fade panes when the window is in the back"), tr!(FADE_WINDOW.0), FADE_WINDOW.1, window),
+            self.row(tr!("Fade inactive panes"), tr!(FADE.0), FADE.1, fade),
+            self.row(tr!("Fade amount"), tr!(FADE_AMOUNT.0), FADE_AMOUNT.1, amount),
+            self.row(tr!("Fade inactive window"), tr!(FADE_WINDOW.0), FADE_WINDOW.1, window),
             // Where the strip of the floating windows that are put away stands (`put_away_at`, b4149): the last row of the card, so that nothing above it moves.
             self.row(tr!("Put-away windows"), tr!(PUT_AWAY.0), PUT_AWAY.1, put_away),
             Item::Heading(tr!("Pane in front")),
-            self.row(tr!("Highlight the pane in front"), tr!(BORDER_ON_ABOUT), BORDER_ON_WORDS, line_switch),
-            self.row(tr!("Line round the pane in front"), tr!(BORDER_COLOUR.0), BORDER_COLOUR.1, colour),
-            self.row(tr!("Thickness of the line"), tr!(BORDER_STRENGTH.0), BORDER_STRENGTH.1, strength),
-            self.row(tr!("Opacity of the line"), tr!(BORDER_OPACITY_ABOUT), BORDER_OPACITY_WORDS, opacity),
-            self.row(tr!("Movement of the line"), border_animation_about(), BORDER_ANIMATION.1, animation),
-            self.row(tr!("Rim light on the line"), tr!(BORDER_SHEEN_ABOUT), BORDER_SHEEN_WORDS, sheen),
+            self.row(tr!("Highlight active pane"), tr!(BORDER_ON_ABOUT), BORDER_ON_WORDS, line_switch),
+            self.row(tr!("Highlight color"), tr!(BORDER_COLOUR.0), BORDER_COLOUR.1, colour),
+            self.row(tr!("Highlight thickness"), tr!(BORDER_STRENGTH.0), BORDER_STRENGTH.1, strength),
+            self.row(tr!("Highlight opacity"), tr!(BORDER_OPACITY_ABOUT), BORDER_OPACITY_WORDS, opacity),
+            self.row(tr!("Highlight movement"), border_animation_about(), BORDER_ANIMATION.1, animation),
+            self.row(tr!("Rim light"), tr!(BORDER_SHEEN_ABOUT), BORDER_SHEEN_WORDS, sheen),
             self.row(tr!("Focus follows mouse"), tr!(FOCUS_MOUSE.0), FOCUS_MOUSE.1, follows),
         ]
     }

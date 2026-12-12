@@ -1,4 +1,4 @@
-//! The row `Open web links in` of the Terminal page without a window: what each of its two choices writes into `[terminal]`, read back from a file of someone's own and from
+//! The row `Web links` of the Terminal page without a window: what each of its two choices writes into `[terminal]`, read back from a file of someone's own and from
 //! the template, with what a person wrote beside it left as it was, and the key of the links that open other programs untouched. (The row as it is drawn is
 //! `window_tests/web_links_row.rs`.)
 

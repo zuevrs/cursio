@@ -247,7 +247,7 @@ pub fn clicked(url: &str, cx: &gpui_kit::App) {
     }
 }
 
-/// Whether a web link goes to Cursio's own Browser and not to the system's: the setting `Open web links in` says `Cursio`, and the address is a web address (`apps::is_web`).
+/// Whether a web link goes to Cursio's own Browser and not to the system's: the setting `Web links` says `Cursio`, and the address is a web address (`apps::is_web`).
 /// What a pane's output (`TerminalView::open_link`) and what a Thread says (`ChatView::open_link`) both ask, so that the one setting is one answer.
 pub fn goes_to_cursio(setting: crate::config::WebLinks, uri: &str) -> bool {
     setting == crate::config::WebLinks::Cursio && apps::is_web(uri)
@@ -558,7 +558,7 @@ mod tests {
     }
 
     // MENDED to the new fact (build186, l1): a marked link to another program is FOUND now (`x-evil://go`), and the pane answers it by the setting
-    // `Links that open apps` (`apps::door`: it asks first); what stays no link is a file that is not there and the schemes that are never opened.
+    // `App links` (`apps::door`: it asks first); what stays no link is a file that is not there and the schemes that are never opened.
     #[test]
     fn a_marked_link_to_a_file_that_is_gone_or_a_scheme_never_opened_is_not_clickable_and_one_to_a_program_is_found() {
         let mut term = terminal(60, 3);

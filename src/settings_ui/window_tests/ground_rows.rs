@@ -52,7 +52,7 @@ fn a_search_for_the_programs_colour_finds_the_row_on_the_terminal_page(cx: &mut 
         drawn(cx, handle);
         let hits = cx.update(|cx| view.read(cx).results_shown.clone());
         assert!(
-            hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Match the program's background"),
+            hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == "Match program background"),
             "searching for {query:?} finds the row on Terminal: {hits:?}"
         );
     }
@@ -124,7 +124,7 @@ fn the_head_s_row_is_left_out_while_the_band_s_switch_is_off_and_says_what_it_is
     assert!(MATCH_HEAD.0.chars().count() <= 72 && !MATCH_HEAD.0.ends_with('.'), "one short line without a full stop: {:?}", MATCH_HEAD.0);
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
-    assert!(titles.contains(&"Match the program's background") && !titles.contains(&"Match the head"), "with the band's switch off the head's row is not drawn: {titles:?}");
+    assert!(titles.contains(&"Match program background") && !titles.contains(&"Match the head"), "with the band's switch off the head's row is not drawn: {titles:?}");
     drop(_guard);
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\nmatch_program_background = true\n").unwrap());
     assert_eq!(super::hung_rows::row_detail(cx, handle, &view, Page::Terminal, "Match the head").as_deref(), Some(MATCH_HEAD.0), "with it on the row says what it is for");

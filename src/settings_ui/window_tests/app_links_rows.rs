@@ -1,4 +1,4 @@
-//! The rows of the Terminal page that are about links which open another program (build186, l1): the setting `Links that open apps` (three words that
+//! The rows of the Terminal page that are about links which open another program (build186, l1): the setting `App links` (three words that
 //! write the key `app_links` and nothing else), and the list `Trusted links` (a row and a Remove for each kind that was answered `Always open this
 //! kind`, `No trusted links` when there is none, and a window told when a kind goes so that the layout file is written).
 
@@ -84,9 +84,9 @@ fn a_search_for_a_link_that_opens_an_app_finds_both_rows_on_the_terminal_page(cx
     apps::reset();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for (query, title) in [
-        ("links that open apps", "Links that open apps"),
-        ("vscode", "Links that open apps"),
-        ("slack", "Links that open apps"),
+        ("links that open apps", "App links"),
+        ("vscode", "App links"),
+        ("slack", "App links"),
         ("always open this kind", "Trusted links"),
         ("trusted links", "Trusted links"),
         ("stop trusting", "Trusted links"),

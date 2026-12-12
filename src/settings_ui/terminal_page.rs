@@ -58,7 +58,7 @@ pub(super) const STROKE_WEIGHT: (&str, &str) = (
 /// What the row of the tape of agent panes says under its title, and the words a search for it goes by.
 pub(super) const PANE_TAPE: (&str, &str) = (
     tr_const!("Keeps the last hour of what an agent\u{2019}s pane printed, up to 64 MB each, so the screen of ten minutes ago can be read back; off deletes the tapes"),
-    "tape record replay agent panes output hour read at minutes ago screen past what happened history private only you can read",
+    "tape record replay agent panes output hour read at minutes ago screen past what happened history private only you can read keep",
 );
 
 /// What the row of the recently used paths says under its title, and the words a search for it goes by.
@@ -132,7 +132,7 @@ pub(super) fn scroll_speed_words() -> (&'static str, &'static str) {
 /// `perf_window_tests` pins what a search for `prompt` gives.
 pub(super) const REMOTE_ECHO: (&str, &str) = (
     tr_const!("Shows what you type at once when a computer is slow to answer"),
-    "echo at once remote computer ssh slow link latency lag typing dim underlined predictive local echo mosh pane letters",
+    "echo at once remote computer ssh slow link latency lag typing dim underlined predictive local echo mosh pane letters panes",
 );
 /// What the rows of the pane's ground say under their titles, and the words a search for them goes by (the page and its search read the same).
 pub(super) const MATCH_BACKGROUND: (&str, &str) = (
@@ -1210,21 +1210,21 @@ impl SettingsView {
             ),
             self.row(tr!("Flash copied text"), tr!(COPY_FLASH.0), COPY_FLASH.1, copy_flash),
             self.row(
-                tr!("Ask before pasting several lines"),
+                tr!("Confirm multi-line paste"),
                 tr!("Confirms multi-line pastes when bracketed paste is off"),
-                "paste confirm multiline multiple lines warning bracketed paste shell safety",
+                "paste confirm multiline multiple lines warning bracketed paste shell safety ask before pasting several",
                 paste_confirm,
             ),
             self.row(
-                tr!("Let programs copy to the clipboard"),
+                tr!("Let programs copy"),
                 tr!(crate::os_words::system_words(tr_const!("tmux and vim over ssh copy to this Mac, only while you are in their pane"))),
                 "clipboard osc 52 paste copy program programs tmux vim ssh remote write off allow escape sequence",
                 programs_copy,
             ),
-            self.row(tr!("Open web links in"), tr!("Where a click on a web link in a pane opens it"), super::trusted_links::WEB_LINKS_WORDS, web_links),
+            self.row(tr!("Web links"), tr!("Where a click on a web link in a pane opens it"), super::trusted_links::WEB_LINKS_WORDS, web_links),
             // What a program's link may do on this Mac stands with what a program may copy to it: a card of its own over one row is not a card
             // (`terminal_calm.rs`), so the row is the last of this one and the kinds that were said Always for (`trusted_links.rs`) follow it.
-            self.row(tr!("Links that open apps"), super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
+            self.row(tr!("App links"), super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
             Item::Block {
                 label: tr!("Trusted links"),
                 #[cfg(test)]
@@ -1248,16 +1248,16 @@ impl SettingsView {
                 || secure_auto,
             ),
             // The click is a Mac's Option and a PC's Alt like the key above it, and stands after the two rows that must follow Option as Meta (`secure_input_rows`).
-            self.row(tr!(crate::os_words::system_words(tr_const!("Option-click moves the cursor"))), tr!(ALT_CLICK.0), ALT_CLICK.1, alt_click),
+            self.row(tr!(crate::os_words::system_words(tr_const!("Option-click moves cursor"))), tr!(ALT_CLICK.0), ALT_CLICK.1, alt_click),
             Item::Heading(tr!("Display")),
             self.row(tr!("Prefer generated titles"), tr!(TAB_TITLE.0), TAB_TITLE.1, generated),
             self.row(
-                tr!("Make hard-to-read colors readable"),
+                tr!("Fix low contrast"),
                 tr!("Lifts text that blends into its background"),
-                "contrast readable illegible dim dark colour color floor minimum contrast",
+                "contrast readable illegible dim dark colour color floor minimum contrast make hard read colors",
                 min_contrast,
             ),
-            self.row(tr!("Force theme palette for text"), tr!(FORCE_PALETTE.0), FORCE_PALETTE.1, force_palette),
+            self.row(tr!("Force theme palette"), tr!(FORCE_PALETTE.0), FORCE_PALETTE.1, force_palette),
             self.row(tr!("Horizontal padding"), tr!(PADDING_X.0), PADDING_X.1, room_x_stepper),
             self.row(tr!("Vertical padding"), tr!(PADDING_Y.0), PADDING_Y.1, room_y_control),
             Item::Heading(tr!("Scrolling")),
@@ -1273,16 +1273,16 @@ impl SettingsView {
             ),
             Item::Heading(tr!("Resizing")),
             self.row(tr!("Smooth resizing"), tr!(pane_rows::SMOOTH_RESIZE.0), pane_rows::SMOOTH_RESIZE.1, smooth_resize),
-            self.row(tr!("Anchor the last line while resizing"), tr!(RESIZE_ANCHOR.0), RESIZE_ANCHOR.1, anchored),
-            self.row(tr!("Slide lines while resizing"), tr!(RESIZE_SLIDE.0), RESIZE_SLIDE.1, slides),
+            self.row(tr!("Anchor to bottom"), tr!(RESIZE_ANCHOR.0), RESIZE_ANCHOR.1, anchored),
+            self.row(tr!("Slide lines"), tr!(RESIZE_SLIDE.0), RESIZE_SLIDE.1, slides),
             self.row(tr!("Re-wrap while resizing"), tr!(RESIZE_REWRAP.0), RESIZE_REWRAP.1, rewrap),
             Item::Heading(tr!("Commands")),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
             self.command_line_item(cx),
             self.row(
-                tr!("Show the rest of a command"),
+                tr!("Command suggestions"),
                 crate::keymap::typeahead_keys::about(),
-                "suggest autosuggest complete history inline grey gray continue warp fish",
+                "suggest autosuggest complete history inline grey gray continue warp fish show rest of a command",
                 suggest,
             ),
             self.row(
@@ -1292,15 +1292,15 @@ impl SettingsView {
                 tab_menu,
             ),
             self.row(
-                tr!("Save each command at once"),
+                tr!("Save commands instantly"),
                 tr!("zsh, in new panes"),
-                "history zsh inc_append_history write save file",
+                "history zsh inc_append_history write save file at once immediately each command",
                 at_once,
             ),
             self.row(
-                tr!("Let shells say where commands are"),
+                tr!("Shell integration"),
                 tr!("Marks and jumping between prompts need it; applies to new panes"),
-                "shell integration prompts commands start end zsh bash fish startup file osc 133 cmd up down jump between prompts running shell keeps",
+                "shell integration prompts commands start end zsh bash fish startup file osc 133 cmd up down jump between prompts running shell keeps let shells say where",
                 shell_says,
             ),
             self.row(
@@ -1315,7 +1315,7 @@ impl SettingsView {
                 "transient prompts fold collapse compact old prompt one line multi line starship powerlevel10k pure history header",
                 folded,
             ),
-            self.row(tr!("Echo at once on remote panes"), tr!(REMOTE_ECHO.0), REMOTE_ECHO.1, echo),
+            self.row(tr!("Instant remote echo"), tr!(REMOTE_ECHO.0), REMOTE_ECHO.1, echo),
             Item::Heading(tr!("Output lenses")),
             Item::About(tr!(LENSES_ABOUT)),
             self.row(tr!("Format JSON"), "", LENS_JSON, lens_json),
@@ -1341,14 +1341,14 @@ impl SettingsView {
         .chain([
             Item::Heading(tr!("History on disk")),
             self.row(
-                tr!("Keep each pane\u{2019}s history on disk"),
+                tr!("Save pane history"),
                 tr!("Restores the last 5,000 lines after a restart; off deletes them"),
-                "scrollback history save disk persist restore restart crash lines private colours colors folder only you can read",
+                "scrollback history save disk persist restore restart crash lines private colours colors folder only you can read keep each",
                 kept,
             ),
-            self.row(tr!("Keep a tape of each agent pane"), tr!(PANE_TAPE.0), PANE_TAPE.1, taped),
+            self.row(tr!("Record agent panes"), tr!(PANE_TAPE.0), PANE_TAPE.1, taped),
             // The record that the paths come from is the one that the commands of this page keep; the switch is about what is listed of it.
-            self.row(tr!("Show recently used paths"), tr!(RECENT_PATHS.0), RECENT_PATHS.1, recents),
+            self.row(tr!("Show recent paths"), tr!(RECENT_PATHS.0), RECENT_PATHS.1, recents),
             // Agents are carried on where agents are set: this page is about what a pane keeps, and says where the rest is.
             self.pointer(
                 tr!("Resume agents"),
@@ -1482,7 +1482,7 @@ impl SettingsView {
         );
         vec![
             Item::Heading(tr!("Pane colors")),
-            self.row(tr!("Match the program's background"), tr!(MATCH_BACKGROUND.0), MATCH_BACKGROUND.1, matched),
+            self.row(tr!("Match program background"), tr!(MATCH_BACKGROUND.0), MATCH_BACKGROUND.1, matched),
             self.row(tr!("Match the head"), tr!(MATCH_HEAD.0), MATCH_HEAD.1, head),
             self.row(tr!("Padding color"), tr!(PADDING_COLOUR.0), PADDING_COLOUR.1, padding),
             self.row(tr!("Use Display P3"), tr!(DISPLAY_P3.0), DISPLAY_P3.1, p3),

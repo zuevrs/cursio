@@ -104,7 +104,7 @@ pub(super) fn values_of(command: Command, config: &Config) -> Option<Vec<Value>>
                     .collect(),
             )
         }
-        // How much of its colour that line keeps (`focus_border_opacity`, b5130): the ten tenths that the arrows of the row `Opacity of the line` of Settings step through, the whole colour first and the
+        // How much of its colour that line keeps (`focus_border_opacity`, b5130): the ten tenths that the arrows of the row `Highlight opacity` of Settings step through, the whole colour first and the
         // one nearest to what the file says ticked (the file may say any number of the range).
         Command::ChangeActivePaneHighlightOpacity => {
             let nearest = (line_opacity_of(config.focus_border_opacity) * 10.0).round() as u32;

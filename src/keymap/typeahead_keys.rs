@@ -19,7 +19,7 @@ pub fn keys() -> [(&'static str, &'static str); 2] {
     [(ALL_KEY, tr!("Accept all")), (word_key(), tr!("Accept a word"))]
 }
 
-/// What the line under the setting `Show the rest of a command` says of the keys, and what its search is listed with.
+/// What the line under the setting `Command suggestions` says of the keys, and what its search is listed with.
 pub fn about() -> &'static str {
     kept(tr_f!("{all} takes it, {word} one word", all = ALL_KEY, word = word_key()))
 }

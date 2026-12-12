@@ -67,7 +67,7 @@ mod keyboard_search;
 // What a link left by an earlier Cursio window is to a Set up and to the row of the agent: made again when its library is gone, left when another Cursio has its copy there (his A979a).
 #[cfg(unix)]
 mod earlier_links;
-// The row `Open web links in` without a window: what each choice writes into `[terminal]`, and what is left as it was.
+// The row `Web links` without a window: what each choice writes into `[terminal]`, and what is left as it was.
 mod web_links;
 // The Diagnostics page: its place before About, its name, its picture and its lead, and how it inks what it says (b2609).
 mod diagnostics;
