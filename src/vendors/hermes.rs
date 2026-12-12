@@ -508,10 +508,16 @@ const RESULT_MARK: &str = "- **result:** ";
 const DESCRIBE: &str = "tool_describe";
 const DESCRIBED: &str = "- **tools:**";
 
+/// The tool that searches the tools there are by words, and the bullet that its answer opens with (`- **queries:**`, then the queries, the count of tools, and the tools that match each query with their
+/// descriptions: 20 to 50 lines that are the model's to read).
+const SEARCH: &str = "tool_search";
+const SEARCHED: &str = "- **queries:**";
+
 /// What a text that the adapter wrote as the result of a call says for a person, where it is written in exactly the shape that the real wire showed: a first line that is one word and ` result`, a line break,
 /// and then the mark of a result and what the tool returned, to the end of the text (`[]`; nothing, where the mark has no words after it). The answer of `tool_describe` has a first line of its own name and
-/// the bullet `- **tools:**` after it, and is nothing for a person: the empty string. `None` for a text that has no first line of that shape, has no such second line (a result without its first line, the mark in
-/// the middle of words, a first line and nothing else, a tool's name at the start of words that go on), and so for every text that is not the adapter's.
+/// the bullet `- **tools:**` after it, and that of `tool_search` the bullet `- **queries:**`: both are nothing for a person, the empty string. `None` for a text that has no first line of that shape, has no such
+/// second line (a result without its first line, the mark in the middle of words, a first line and nothing else, a tool's name at the start of words that go on), and so for every text that is not the adapter's.
+/// A search that answers in the shape of any other result (the mark and its words) is read as one.
 fn result_of(words: &str) -> Option<&str> {
     let (first, body) = words.split_once('\n')?;
     let name = first.strip_suffix(" result")?;
@@ -520,6 +526,9 @@ fn result_of(words: &str) -> Option<&str> {
     }
     if name == DESCRIBE {
         return body.starts_with(DESCRIBED).then_some("");
+    }
+    if name == SEARCH && body.starts_with(SEARCHED) {
+        return Some("");
     }
     body.strip_prefix(RESULT_MARK)
 }

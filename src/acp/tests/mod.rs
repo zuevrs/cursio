@@ -1426,3 +1426,5 @@ mod title_sender_mark;
 mod chaos;
 // A command of Droid says what it printed and its code, not the line that ends its words for the model (`droid_command_marks`).
 mod droid_command_marks;
+// The row of a Hermes Agent search for tools has its words and none of the answer, which is the model's to read (`hermes_bookkeeping_rows`).
+mod hermes_bookkeeping_rows;

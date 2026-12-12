@@ -480,6 +480,9 @@ mod hermes_result_tests;
 // What Hermes Agent's card makes of the title of a shell call (the command alone, with the agent's name for the tool and its count of the other commands cut where the frame bears that out) and of its search for tools.
 #[cfg(test)]
 mod hermes_rows_tests;
+// What Hermes Agent's card makes of the answer of its search for tools, which is the model's to read: the real words and the texts that only look like them.
+#[cfg(test)]
+mod hermes_bookkeeping_tests;
 // What dsh's card says of its calls `wait_agent` and `list_agents`, and of the `{"timedOut":false}` that a wait gives back: the real frames and the shapes that look like them.
 #[cfg(test)]
 mod dsh_helper_rows_tests;
