@@ -12,7 +12,8 @@ const LOOKS: [Look; 5] = [Look::Working, Look::Waiting, Look::Done, Look::Error,
 fn the_state_word_reads_on_the_card_at_4_5_to_1_in_its_own_ink() {
     for appearance in [Appearance::Dark, Appearance::Light] {
         let theme = Theme::new(appearance);
-        let card = design::fill(&theme, Tone::Floating);
+        // MENDED to the new fact: the card is a part of the plate, which on a light look is the soft glass of words (`design::soft_glass`), a grey that the words are held on, and not paper.
+        let card = design::soft_glass::soft_glass_for_words(&theme).fill;
         // The words that say a state are read at 4.5 to 1 (`look_rules`): `warn` for what waits, `ok` for what is done, `danger` for what failed, and the colour of work.
         for look in [Look::Working, Look::Waiting, Look::Done, Look::Error] {
             let word = word_tone(look, &theme);

@@ -1081,12 +1081,14 @@ impl Render for Pill {
     }
 }
 
-/// The plate under the column and the card: one surface of the floating tone that stands against the edge of the screen. It casts what a floating box
-/// casts, as a box that runs on past the edge (the window ends there), and it is drawn as a path, because no glass can be cut to its shape (`rail::plate`).
+/// The plate under the column and the card: one surface of the floating tone that stands against the edge of the screen. On a light look its tone is the soft glass of a
+/// surface of words (`design::soft_glass`: a solid grey the look's words still read on, and the hairline of the tab it rests as). It casts what a
+/// floating box casts, as a box that runs on past the edge (the window ends there), and it is drawn as a path, because no glass can be cut to its shape (`rail::plate`).
 fn plate_layer(theme: &Theme, parts: rail::plate::Parts, side: Side) -> gpui_kit::Div {
     let body = parts.body();
     let line = rail::plate::outline(body, side, parts.bell);
-    let (fill, ring) = (design::fill(theme, Tone::Floating), design::edge(theme, Tone::Floating));
+    let glass = design::soft_glass::soft_glass_for_words(theme);
+    let (fill, ring) = (glass.fill, glass.ring(theme));
     let beyond = 40.0;
     let (x, w) = match side {
         Side::Left => (body.x - beyond, body.w + beyond),
@@ -1461,9 +1463,9 @@ fn frame(theme: &Theme) -> gpui_kit::Div {
 
 /// The bubble of a tip is a tray of the anatomy of the cards, which is smaller than a card and has the corner of a block that stands on a surface
 /// (`Form::Card`): the floating tone with what it casts, which stays inside its window's margin, and the ring that every card has, said after
-/// the tone so that it does not replace the shadow.
+/// the tone so that it does not replace the shadow. The tone is the one of the plate it comes from (`plate_layer`).
 fn tray(theme: &Theme) -> gpui_kit::Div {
-    div().shaped(crate::design::Form::Card).tone(theme, Tone::Floating).edge(theme, Tone::Floating)
+    div().shaped(crate::design::Form::Card).floating_over_apps(theme)
 }
 
 /// The note on a card that says why Cursio does not know how the agent is, and
@@ -1627,7 +1629,7 @@ fn card_beak(side: Side, theme: Theme) -> gpui_kit::Div {
         .w(px(6.0))
         .h(px(16.0))
         .shaped(crate::design::Form::Round)
-        .bg(design::fill(&theme, Tone::Floating));
+        .bg(design::soft_glass::soft_glass_for_words(&theme).fill);
     match side {
         Side::Left => beak.left(px(PAD as f32 - 3.0)),
         Side::Right => beak.right(px(PAD as f32 - 3.0)),
@@ -2374,7 +2376,7 @@ impl CardView {
             .children(over_row.map(|tools| {
                 // The tone of the card, and a short fade at the start of the piece, as the buttons of a session row have: the end of
                 // the words goes into the tone and is not cut off by the first button.
-                let card = design::fill(&theme, Tone::Floating);
+                let card = design::soft_glass::soft_glass_for_words(&theme).fill;
                 let veil = gpui_kit::linear_gradient(
                     90.0,
                     gpui_kit::linear_color_stop(design::fade(card, 0.0), 0.0),

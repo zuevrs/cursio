@@ -801,7 +801,7 @@ impl QuickEntryView {
             .max_h(px(quick_entry::LIST_MOST as f32))
             .overflow_y_scroll()
             .track_scroll(&self.list_scroll)
-            .elevated(&theme, design::CARD)
+            .elevated_over_apps(&theme, design::CARD)
             .p_0()
             .pb(px(design::HALF))
             .children(rows);
@@ -878,7 +878,7 @@ impl Render for QuickEntryView {
             .flex_col()
             .flex_none()
             .overflow_hidden()
-            .elevated(&theme, design::CARD)
+            .elevated_over_apps(&theme, design::CARD)
             .p_0()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .children(self.asking(&target, cx))

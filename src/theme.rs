@@ -788,6 +788,27 @@ impl Theme {
         theme
     }
 
+    /// Whether every word of this look reads on `surface` where it lies over a desktop: the main words, the quiet ones and the faintest, and the three that say a state (`danger`,
+    /// `warn`, `ok`, which are made to be read at 4.5 to 1 wherever they stand), with `surface` laid over a typical desktop (`TYPICAL_DESKTOP`) and over the worst one (black behind a
+    /// light look, white behind a dark one), at the floors the Glass holds them to (`glassy_held`): the main and the quiet words `DIM_LEAST` on the typical desktop, the faintest and the
+    /// words of a state `FAINT_LEAST`, the main words `DIM_LEAST` on the worst and the others `QUIET_WORST_LEAST`. It is what a surface that takes a grey of its own has to ask before it
+    /// does, since the words were made for the greys that the look has: the plate of the rail is such a surface (`design::soft_glass::soft_glass_for_words`).
+    pub fn words_read_on(&self, surface: Hsla) -> bool {
+        let worst = if self.appearance == Appearance::Dark { white() } else { black() };
+        let reads = |word: Hsla, desktop: Hsla, least: f32| {
+            let ground = over(surface, desktop);
+            contrast(over(word, ground), ground) >= least
+        };
+        let typical = typical_desktop();
+        reads(self.text, typical, DIM_LEAST)
+            && reads(self.text, worst, DIM_LEAST)
+            && reads(self.text_dim, typical, DIM_LEAST)
+            && reads(self.text_dim, worst, QUIET_WORST_LEAST)
+            && reads(self.text_faint, typical, FAINT_LEAST)
+            && reads(self.text_faint, worst, QUIET_WORST_LEAST)
+            && [self.danger, self.warn, self.ok].into_iter().all(|word| reads(word, typical, FAINT_LEAST) && reads(word, worst, QUIET_WORST_LEAST))
+    }
+
     /// The middle of the picked tab's pill as the screen has it over `desktop` (a bare one: `held_desktop` is asked here): the pill's fill half way down, over the bar as the pill's own shadow has darkened it.
     /// It is thin on the glass, and the quiet words of a sidebar's row stand on it, so it is one of the surfaces they are held to.
     pub fn picked_pill_over(&self, desktop: Hsla) -> Hsla {

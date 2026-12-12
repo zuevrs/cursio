@@ -34,10 +34,13 @@ fn the_bubble_of_a_tip_is_a_tray_of_the_anatomy_with_what_its_tone_casts_and_the
         let theme = Theme::new(appearance);
         let style = told(tray(&theme));
         // Mended by `halo_and_line`: the `cast` of the rail is gone, and the bubble casts what its tone casts (the tight shadow, seen out to 11 points, inside the margin of 10).
+        // MENDED to the new fact: the bubble stands over other programs' windows, so on a light look its fill is the soft glass of words and its ring that glass's hairline (`design::soft_glass`);
+        // on a dark look they are the floating tone and its ring, as they were.
+        let glass = design::soft_glass::soft_glass_for_words(&theme);
         let mut wanted = design::shadow(&theme, Tone::Floating);
-        wanted.push(design::edge_ring(design::edge(&theme, Tone::Floating)));
+        wanted.push(design::edge_ring(glass.ring(&theme)));
         assert_eq!(style.box_shadow, Some(wanted), "{appearance:?}: the bubble casts what its tone casts, and the ring is the last of it");
-        assert_eq!(style.background, Some(Fill::from(design::fill(&theme, Tone::Floating))), "{appearance:?}");
+        assert_eq!(style.background, Some(Fill::from(glass.fill)), "{appearance:?}");
         let corner = &style.corner_radii;
         let want = Some(AbsoluteLength::from(px(design::Form::Control.corner().points())));
         assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [want; 4], "{appearance:?}: the corner of a tray");

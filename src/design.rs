@@ -571,6 +571,25 @@ pub trait Surface: Styled + Sized {
         self.shaped(step.form).bg(fill(theme, Tone::Floating)).px(px(step.pad.across)).py(px(step.pad.down)).shadow(shadows)
     }
 
+    /// `tone(theme, Tone::Floating)` and then `edge(theme, Tone::Floating)` for a box that stands over the windows of other programs (the bubble of a tip): the soft glass of a surface of
+    /// words and its hairline, and on a dark look exactly those two.
+    fn floating_over_apps(self, theme: &Theme) -> Self {
+        let glass = soft_glass::soft_glass_for_words(theme);
+        let shadow = shadow(theme, Tone::Floating);
+        let this = self.bg(glass.fill);
+        let this = if shadow.is_empty() { this } else { this.shadow(shadow) };
+        this.edged(glass.ring(theme))
+    }
+
+    /// `elevated` for a frame that is a window of its own over the windows of other programs (the card of the quick entry): on a light look its fill is the soft glass of a surface of
+    /// words (`soft_glass::soft_glass_for_words`) and its ring the hairline of that glass, and on a dark look it is `elevated` itself, to the colour.
+    fn elevated_over_apps(self, theme: &Theme, step: Elevation) -> Self {
+        let glass = soft_glass::soft_glass_for_words(theme);
+        let mut shadows = step.shadow.of(theme);
+        shadows.push(edge_ring(glass.line.unwrap_or_else(|| step.edge(theme, crate::access::increase_contrast()))));
+        self.shaped(step.form).bg(glass.fill).px(px(step.pad.across)).py(px(step.pad.down)).shadow(shadows)
+    }
+
     /// The pill that marks the one picked among its neighbours on the bar or in the sidebar, painted as `picked_look` says: a fill
     /// lit from above and the shadow that lifts it off the bar, thin on a dark scheme so that it takes what is behind it. On a dark
     /// scheme a neighbour under the pointer is already lighter than the pane's own tone, so the pill goes further and stays the
@@ -1770,3 +1789,5 @@ mod continuous_tests;
 mod sheet_tests;
 #[cfg(test)]
 mod soft_glass_tests;
+#[cfg(test)]
+mod soft_glass_words_tests;
