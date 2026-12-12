@@ -149,7 +149,8 @@ impl Workspace {
             }
         }
         let total = diff::Count { added, removed, binary: false };
-        let files = tr_n!(pile.entries.len(), "{n} file", "{n} files");
+        // Files, not cards: a file that is staged in part and changed again in part has two cards and is one file here, as it is in the Changes list.
+        let files = tr_n!(pile.files(), "{n} file", "{n} files");
         div()
             .flex_none()
             .h(px(HEAD))

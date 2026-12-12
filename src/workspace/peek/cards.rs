@@ -536,19 +536,38 @@ impl Workspace {
             // Nothing is listed: the Changes list is empty, or is not read, or says a sentence in its place. What is looked at stays as it is.
             return;
         }
+        // A note that is being written, or the find that is open, holds the card that the person is in where it is (`pile_settle`).
+        let held = self.files.card.peek.as_ref().is_some_and(|peek| peek.writing.is_some() || peek.find.is_open());
         let Some(pile) = self.files.card.pile.as_mut() else { return };
         let old_keys = pile.keys();
         let current = pile.entries[pile.at].key();
-        let chosen = pile.asked.and_then(|ix| pile.entries.get(ix)).map(Entry::key);
-        let place = pile.place();
+        let mut chosen = pile.asked.and_then(|ix| pile.entries.get(ix)).map(Entry::key);
+        let mut place = pile.place();
+        // The card that the person is in has no card of its own in the list now. Where its file is in the list by another part (what was left to stage is staged: the Staged card is the file now), the person
+        // goes on in that card, and the file does not stand twice; where the file is not in it (it was committed), the card stays, as it always did.
+        let mut heir: Option<Key> = None;
         if !fresh.iter().any(|entry| entry.key() == current) {
-            fresh.insert(pile.at.min(fresh.len()), pile.entries[pile.at].bare());
+            let keys: Vec<Key> = fresh.iter().map(Entry::key).collect();
+            match pile::heir_of(&current, &keys).filter(|_| !held) {
+                Some(ix) => heir = Some(keys[ix].clone()),
+                None => fresh.insert(pile.at.min(fresh.len()), pile.entries[pile.at].bare()),
+            }
         }
         let new_keys: Vec<Key> = fresh.iter().map(Entry::key).collect();
         let plan = pile::splice_plan(&old_keys, &new_keys);
         let old = std::mem::take(&mut pile.entries);
         pile.entries = pile::carry_over(old, fresh);
-        pile.at = pile.position(&current).unwrap_or(0);
+        let stands = heir.clone().unwrap_or_else(|| current.clone());
+        pile.at = pile.position(&stands).unwrap_or(0);
+        if heir.is_some() {
+            // What the person chose and where the list was scrolled to were the card that went: they are the heir's now.
+            if chosen.as_ref() == Some(&current) {
+                chosen = heir.clone();
+            }
+            if let Some(place) = place.as_mut().filter(|place| place.key == current) {
+                place.key = stands.clone();
+            }
+        }
         pile.asked = chosen.and_then(|key| pile.position(&key));
         if let Some((range, count)) = plan {
             pile.list.splice(range, count);
@@ -557,6 +576,19 @@ impl Workspace {
             if let Some(place) = place {
                 pile.go_to_place(&place);
             }
+            cx.notify();
+        }
+        if heir.is_some() {
+            // The read that stood in the place of the current card was the card that went: the card that takes its place is read, or its read is taken out of its entry, as in `pile_make_current`.
+            let Some(pile) = self.files.card.pile.as_mut() else { return };
+            let at = pile.at;
+            self.files.card.peek = pile.entries.get_mut(at).and_then(|entry| entry.peek.take());
+            if self.files.card.peek.is_none() && at < pile.entries.len() {
+                let (src, root) = (pile.entries[at].src.clone(), pile.root.clone());
+                let peek = self.peek_start(&src, &root, cx);
+                self.files.card.peek = Some(peek);
+            }
+            self.pile_remeasure(at);
             cx.notify();
         }
     }

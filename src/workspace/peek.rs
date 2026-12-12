@@ -1691,6 +1691,8 @@ fn marker_track(ticks: &[Tick], theme: Theme) -> gpui_kit::Div {
 #[cfg(test)]
 mod pile_tests;
 #[cfg(test)]
+mod pile_files_tests;
+#[cfg(test)]
 mod hostile_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod more_tests;

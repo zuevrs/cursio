@@ -197,6 +197,12 @@ impl Pile {
         self.entries.iter().map(Entry::key).collect()
     }
 
+    /// How many files the list has: a file that stands in it by two cards (the part that is staged and the part that is not) is one, as it is in the Changes list.
+    pub(in crate::workspace) fn files(&self) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        self.entries.iter().filter(|entry| seen.insert(entry.path.as_str())).count()
+    }
+
     pub(in crate::workspace) fn position(&self, key: &Key) -> Option<usize> {
         self.entries.iter().position(|entry| entry.key() == *key)
     }
@@ -266,6 +272,12 @@ pub(in crate::workspace) fn splice_plan(old: &[Key], new: &[Key]) -> Option<(Ran
     let old_range = before..old.len() - after;
     let new_count = new.len() - before - after;
     (!old_range.is_empty() || new_count > 0).then_some((old_range, new_count))
+}
+
+/// Where the person goes on when the card that they are in has no card of its own in the list that was made again, and the file is in it by another part: what was left to stage is staged
+/// now, so the Staged card is the file and the card of what was left is empty. The place in `fresh` of the card that takes its place, or none where the file is not in the list at all.
+pub(in crate::workspace) fn heir_of(current: &Key, fresh: &[Key]) -> Option<usize> {
+    fresh.iter().position(|key| key.path == current.path)
 }
 
 /// The cards of a list that changed, taken from the old ones where the same file is still there (its read change, its fold) and made new where it is not.
