@@ -9857,3 +9857,10 @@ Templates	Шаблоны
 Add a plugin	Добавить плагин
 Write one	Написать новый
 Agent plugins	Плагины агентов
+After a restart	После перезапуска
+As it was started	Как был запущен
+Without extra power	Без лишних прав
+Session only	Только сессия
+Comes back with every flag, including ones that give it more power.	Возвращается со всеми флагами, в том числе дающими больше прав.
+Comes back without flags that give it more power. Its model and folder stay.	Возвращается без флагов, дающих больше прав. Модель и папка остаются.
+Comes back to its session. Only flags that limit it stay.	Возвращается в свою сессию. Остаются только флаги, которые его ограничивают.

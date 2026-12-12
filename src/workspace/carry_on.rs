@@ -931,7 +931,9 @@ impl Workspace {
         let session = terminal
             .session()
             .map(str::to_string)
-            .filter(|s| crate::sessions::valid_session_id(s));
+            .filter(|s| crate::sessions::valid_session_id(s))
+            // An agent that reports no session but was started by hand with one in its line (`opencode --session ID`) is told by that line, and never found by a guess.
+            .or_else(|| product.and_then(|product| self.session_typed_by_hand(id, product, terminal)));
         let command = terminal
             .record_line()
             .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string())

@@ -1976,6 +1976,8 @@ mod scene_sound_head;
 mod restore_line;
 #[cfg(all(test, feature = "offscreen", unix))]
 mod restore_line_window_tests;
+#[cfg(all(test, feature = "offscreen", unix))]
+mod restore_session_tests;
 // A fork of an agent that has no fork of its own begins from a brief of the session (`handoff.rs`, `fork_by_brief`).
 #[cfg(all(test, feature = "offscreen"))]
 mod fork_by_brief_window_tests;

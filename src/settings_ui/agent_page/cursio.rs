@@ -12,6 +12,7 @@ use crate::agent_page::cursio as model;
 use crate::agent_page::hearing::Hearing;
 use crate::config::{ChatTools, StartWord};
 use crate::config_edit::Pick;
+use crate::vendors::restart_words::Rule;
 
 /// The head of the frame: a row of the table with the hole `{name}`, kept in a constant so that its English can be filled in by hand (`diagnostics_page::kept_told`).
 const CURSIO_IN: &str = tr_const!("Cursio in {name}");
@@ -67,6 +68,7 @@ impl SettingsView {
         lines.extend(self.cursio_helper_row(row));
         lines.extend(self.cursio_menu_row(row, cx));
         lines.extend(self.cursio_small_jobs_row(row, cx));
+        lines.extend(self.cursio_restart_row(data.vendor, cx));
         lines.extend(self.agent_accounts(row.entry, &row.state, window, cx).map(|accounts| div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(accounts).into_any_element()));
         lines.extend(self.cursio_sign_in_row(row, cx));
         lines.extend(self.cursio_account_note(data.vendor));
@@ -290,6 +292,28 @@ impl SettingsView {
         let says = (!tools.says.is_empty()).then(|| SharedString::from(tools.says.join(" ")));
         let row = Row { detail_name: Some("agent-page-tools-says"), ..self.more_row(tr!("Its tools from Cursio"), says.and_then(|says| self.more_hint(says)), select) };
         self.more_line("agent-page-tools", row)
+    }
+
+    /// `After a restart`: how the agent that ran in a pane comes back after Cursio is started again (`[agent_start.NAME] resume`, `Pick::AgentResume`): with every flag it was started with, with
+    /// the flags that do not widen it, or with its session alone. The line under the row says what the rule that stands does. None for an agent that has no words for the rules to decide
+    /// about (`agent_page::cursio::restart`).
+    fn cursio_restart_row(&self, vendor: VendorId, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        let restart = model::restart(vendor, &self.config)?;
+        let labels: Vec<SharedString> = restart.entries.iter().map(|entry| SharedString::from(entry.shown.clone())).collect();
+        let rules: Vec<Rule> = restart.entries.iter().map(|entry| entry.rule).collect();
+        let (lit, this) = (restart.lit, cx.entity());
+        let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
+            if at == lit {
+                return;
+            }
+            if let Some(rule) = rules.get(at).copied() {
+                this.update(cx, |this, cx| this.pick(Pick::AgentResume(vendor.spec().key, rule), cx));
+            }
+        };
+        let select = controls::select("agent-page-restart", labels, Some(lit), theme, on_pick).within(self.scroll.bounds()).stop(self.stop("agent-page-restart", cx));
+        let row = Row { detail_name: Some("agent-page-restart-says"), ..self.more_row(tr!("After a restart"), self.more_hint(restart.says), select) };
+        Some(self.more_line("agent-page-restart", row))
     }
 
     /// What a helper that a Thread of this agent starts may do at most, by the line the agent starts with (the person's words for it included): none where the card says nothing of its

@@ -555,6 +555,8 @@ pub mod profile_forms;
 pub mod restart_words;
 #[cfg(test)]
 mod restart_words_tests;
+// The session that a line names for itself: `opencode --session ID`, `codex resume ID`.
+pub mod restart_session;
 use std::path::{Path, PathBuf};
 
 /// Every first-class coding-agent vendor Cursio knows, in the order shown on the Settings Agents page.

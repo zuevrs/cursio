@@ -9,6 +9,7 @@ use crate::config::project::{Key, View};
 use crate::config::{ChatTools, Config};
 use crate::vendors::VendorId;
 use crate::vendors::power::{self, Level};
+use crate::vendors::restart_words::Rule;
 
 /// The levels the chip offers after its first entry, from none to the most, in the words of the Tools page.
 pub const LEVELS: [ChatTools; 4] = [ChatTools::None, ChatTools::Read, ChatTools::Panes, ChatTools::All];
@@ -90,4 +91,51 @@ pub fn helper_words(level: Level) -> Option<(&'static str, &'static str)> {
         Level::Edits => Some((tr!("edit files"), tr!("change files without asking"))),
         Level::Full => Some((tr!("do anything"), tr!("do anything without asking"))),
     }
+}
+
+/// One entry of the row `After a restart`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RestartEntry {
+    /// The rule that a pick of it says for the agent.
+    pub rule: Rule,
+    pub shown: String,
+}
+
+/// The row `After a restart` of one agent: the three rules, the one that stands, and the line under the row that says what it does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Restart {
+    pub entries: Vec<RestartEntry>,
+    /// The entry that stands: the agent's own rule, else the usual one.
+    pub lit: usize,
+    pub says: String,
+}
+
+/// The words of a rule, as the choice of the row shows it.
+pub fn rule_words(rule: Rule) -> &'static str {
+    match rule {
+        Rule::Same => tr!("As it was started"),
+        Rule::Safe => tr!("Without extra power"),
+        Rule::Plain => tr!("Session only"),
+    }
+}
+
+/// What a rule does, in the line under the row.
+fn rule_says(rule: Rule) -> &'static str {
+    match rule {
+        Rule::Same => tr!("Comes back with every flag, including ones that give it more power."),
+        Rule::Safe => tr!("Comes back without flags that give it more power. Its model and folder stay."),
+        Rule::Plain => tr!("Comes back to its session. Only flags that limit it stay."),
+    }
+}
+
+/// The row for `card` where the config says `config`: how the agent that ran in a pane comes back after a restart (`[agent_start.NAME] resume`). None for a card that has no words for the
+/// rules to decide about (`VendorSpec::restart_words`): all three would give it the same line.
+pub fn restart(card: VendorId, config: &Config) -> Option<Restart> {
+    if card.spec().restart_words.is_empty() {
+        return None;
+    }
+    let rule = config.resume_rule_of(card);
+    let entries = Rule::ALL.iter().map(|rule| RestartEntry { rule: *rule, shown: rule_words(*rule).to_string() }).collect();
+    let lit = Rule::ALL.iter().position(|one| *one == rule).unwrap_or(0);
+    Some(Restart { entries, lit, says: rule_says(rule).to_string() })
 }

@@ -310,6 +310,8 @@ fn earlier(vendor: VendorId, source: &Source) -> Earlier {
 pub mod cursio;
 #[cfg(test)]
 mod cursio_tests;
+#[cfg(test)]
+mod restart_tests;
 pub mod hearing;
 #[cfg(test)]
 mod hearing_tests;
