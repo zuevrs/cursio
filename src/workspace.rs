@@ -1997,6 +1997,10 @@ mod needs_order;
 // A Thread that was opened a moment ago is saved by its start line before its program says a word, and a restart begins it again as a Thread (`saved_agent_for`).
 #[cfg(all(test, feature = "offscreen"))]
 mod saved_at_once_tests;
+// The files that are open in the window, told to each Thread for its `@` list to name them first.
+mod open_files;
+#[cfg(all(test, feature = "offscreen"))]
+mod open_files_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

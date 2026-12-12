@@ -1167,12 +1167,14 @@ impl Workspace {
             column = column.child(probe::named(div().flex_none().child(self.ship_notice(words, None, true, cx)), || "ship-write-failed".to_string()));
         }
         column = column.child(buttons);
-        if let Some((_, Err(error))) = &ship.author {
-            let (words, command) = ship::explain(error);
-            column = column.child(self.ship_notice(&words, command.as_deref(), true, cx));
-        }
+        // Before any commit was tried the missing name and email is a calm line with the button that sets them; red is for a commit that was tried and stopped for it, and then that
+        // one card says it and the failed commit is not told a second time.
         let author = ship.author.as_ref().map(|(_, who)| who);
-        if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Commit && !ship::problem_repeats_the_author_card(author, problem)) {
+        let repeated = ship.problem.as_ref().is_some_and(|problem| problem.at == Where::Commit && ship::problem_repeats_the_author_card(author, problem));
+        if let Some((_, Err(error))) = &ship.author {
+            column = column.child(self.ship_who(error, super::ship_who::card_is_red(error, ship.problem.as_ref()), window, cx));
+        }
+        if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Commit && !repeated) {
             column = column.child(self.ship_problem(problem, cx));
         }
         column.into_any_element()
@@ -1201,7 +1203,7 @@ impl Workspace {
     }
 
     /// A sentence, and under it the command to run, with a button that copies it.
-    fn ship_notice(&self, words: &str, command: Option<&str>, bad: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn ship_notice(&self, words: &str, command: Option<&str>, bad: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
         let mut notice = notice(theme, bad).child(SharedString::from(words.to_string()));

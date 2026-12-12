@@ -503,6 +503,8 @@ impl Workspace {
     pub(super) fn follow_files(&mut self, cx: &mut Context<Self>) {
         // The width and the page of the panel are the Tab in front's: before anything is laid out by them (`panel_memory`).
         self.follow_panel_memory();
+        // The Threads are told which files are open, for the list of an `@` (`open_files.rs`).
+        self.follow_open_files(cx);
         self.follow_files_tree(cx);
         self.follow_page(cx);
         self.follow_live(cx);

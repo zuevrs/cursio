@@ -72,10 +72,10 @@ fn a_press_takes_the_row_that_was_pressed_wherever_the_list_has_put_it_and_nothi
     view.update(cx, |view, _| view.offering.as_mut().expect("a list").rows.rotate_right(1));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.offer_press(at, &pressed, window, cx))).unwrap();
     cx.run_until_parked();
+    // Mended to the new fact: a chosen file is its chip in the words and no card over the field any more, so the row that was taken is read from the words.
     cx.update(|cx| {
-        let attached = view.read(cx).attached();
-        assert_eq!(attached.len(), 1, "{attached:?}");
-        assert!(attached[0].ends_with("README.md"), "the file that was pressed, and not the one that stands at its place now: {attached:?}");
+        assert_eq!(view.read(cx).draft(cx), "see @README.md ", "the file that was pressed, and not the one that stands at its place now");
+        assert!(view.read(cx).attached().is_empty(), "{:?}", view.read(cx).attached());
     });
 }
 

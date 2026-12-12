@@ -17,14 +17,21 @@ const NEAR_DEPTH: usize = 3;
 /// The most files that the first look keeps.
 const NEAR_FILES: usize = 20_000;
 
-/// The files that an `@` of a Thread's field can name (`MENTIONED` at most, and none of `NEVER_MENTIONED`), by their paths from the root, in the order of the names.
+/// The files that an `@` of a Thread's field can name (`MENTIONED` at most, and none of `NEVER_MENTIONED`), by their paths from the root, in the order of the names. It has no clock: the 3 seconds of the
+/// walk of the other lists would cut the big projects that this one is made to read whole, so it ends at its cap and nowhere else, and a project that reaches the cap is noted as a large one.
 pub(crate) fn index_for_mentions(root: &Path) -> Vec<String> {
     crate::disk::walk_files(root, MENTIONED, NEVER_MENTIONED, None, None)
 }
 
-/// The files of the first levels of a project, listed as `index_for_mentions` lists them: read in a moment, so that a first `@` has something to name while the whole walk goes on.
+/// The files of the first levels of a project, listed as `index_for_mentions` lists them: read in a moment, so that a first `@` has something to name while the whole walk goes on. It says nothing of a
+/// project that it could not hold whole (`disk::first_files`): the whole walk that follows is the one that says whether the project is large.
 pub(crate) fn index_near(root: &Path) -> Vec<String> {
-    crate::disk::walk_files(root, NEAR_FILES, NEVER_MENTIONED, Some(NEAR_DEPTH), None)
+    near_files(root, NEAR_FILES)
+}
+
+/// `index_near` with the most files that it keeps given, which a test makes small.
+fn near_files(root: &Path, most: usize) -> Vec<String> {
+    crate::disk::first_files(root, most, NEVER_MENTIONED, Some(NEAR_DEPTH))
 }
 
 #[cfg(test)]
@@ -44,5 +51,20 @@ mod tests {
         assert_eq!(index_near(&root), ["a.txt", "x/b.txt", "x/y/c.txt"], "the first three levels, and no package folder");
         assert_eq!(index_for_mentions(&root), ["a.txt", "x/b.txt", "x/y/c.txt", "x/y/z/d.txt", "x/y/z/w/e.txt"], "the whole walk has every level and no package folder");
         assert_eq!(index_up_to(&root, 100).len(), 7, "the other lists of the app are not told to leave the package folder out");
+    }
+
+    #[test]
+    fn the_first_look_that_stops_at_its_most_does_not_say_the_project_is_large_and_the_whole_walk_that_stops_at_its_own_does() {
+        let root = scratch::fresh("walk-near-large");
+        for number in 0..6 {
+            std::fs::write(root.join(format!("f{number}.txt")), b"x\n").unwrap();
+        }
+        let _ = crate::disk::with_large(std::mem::take);
+        assert_eq!(near_files(&root, 3).len(), 3, "the first look ends at its most");
+        assert!(crate::disk::with_large(std::mem::take).is_empty(), "and says nothing of the project: the whole walk that follows is the one that says whether it is large");
+        assert_eq!(crate::disk::walk_files(&root, 3, NEVER_MENTIONED, None, None).len(), 3, "the whole walk ends at its own most");
+        assert_eq!(crate::disk::with_large(std::mem::take), vec![root.clone()], "and notes the project as a large one, as it always did");
+        assert_eq!(index_for_mentions(&root).len(), 6, "a project under the most of the whole walk is read to its end, with no clock");
+        assert!(crate::disk::with_large(std::mem::take).is_empty());
     }
 }

@@ -249,6 +249,12 @@ mod pace_tests;
 /// Where a push goes when the project pulls from one remote and pushes to another (`branch.NAME.pushRemote`, `remote.pushDefault`), on real repositories.
 #[cfg(test)]
 mod push_remote_tests;
+/// A diff that is longer than a read of git's words is given comes as its first part, and is known for it.
+#[cfg(test)]
+mod cut_diff_tests;
+/// Telling git who the person is, in a home of the test's own.
+#[cfg(test)]
+mod author_tests;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
 mod top;
 #[allow(unused_imports)]
@@ -2073,6 +2079,21 @@ pub fn author(root: &Path) -> Result<String, Error> {
     let said = ran.out();
     let said = said.trim();
     Ok(said.rfind('>').map_or(said, |end| &said[..=end]).to_string())
+}
+
+/// Tells git who the person is, for every project of this computer (`git config --global user.name` and `user.email`): what a first commit needs and a new person has not set.
+/// The two are written one after the other; where the second fails the first stays, and `author` says what is still missing. What is given goes to git as a value and never as
+/// an option: a name or an email that is empty, begins with a dash, or has a control letter in it (a line break would write a second line into the file) is refused.
+pub fn set_author(root: &Path, name: &str, email: &str) -> Result<(), Error> {
+    let (name, email) = (name.trim(), email.trim());
+    let fit = |word: &str| !word.is_empty() && !word.starts_with('-') && !word.chars().any(char::is_control);
+    if !fit(name) || !fit(email) {
+        return Err(Error::Failed { code: None, output: "That name or email cannot be written to git's config.".to_string() });
+    }
+    for (key, value) in [("user.name", name), ("user.email", email)] {
+        git_ok(root, &["config", "--global", key, value], QUICK, false, None)?;
+    }
+    Ok(())
 }
 
 /// The commit that HEAD is at.

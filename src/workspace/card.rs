@@ -83,6 +83,8 @@ pub(in crate::workspace) mod ship_depth;
 pub(in crate::workspace) mod ship_tags;
 // The history of a file in that foot.
 pub(in crate::workspace) mod ship_history;
+// Who a commit is by: the calm line in the commit box where git does not know, and the two lines that set a name and an email.
+pub(in crate::workspace) mod ship_who;
 pub(super) mod turn_group;
 mod review_ask;
 // The turns of a Thread one at a time (the picker of the Changes side): what was kept, and what one turn changed.

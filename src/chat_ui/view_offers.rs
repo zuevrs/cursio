@@ -238,7 +238,8 @@ impl ChatView {
     /// ⌘V with a picture on the clipboard (a screenshot) and no words: the picture goes along with the next message, as a
     /// file that is written for it, as a dropped picture does. Whether the key was the picture's; with words on the
     /// clipboard it is the field's, unless they are long: a paste of more than `paste_chip::MOST_CHARS` characters is a chip over the field
-    /// (`paste_chip`), except where ⇧⌘V asked for the words as they are. Only where the files are the agent's too.
+    /// (`paste_chip`), except where ⇧⌘V asked for the words as they are, and even then a paste that is too big for the field (a megabyte, or ten thousand lines) is a chip the first time
+    /// (`paste_big_as_file`). Only where the files are the agent's too.
     ///
     /// Files that were copied in the Finder (and folders) paste as their paths, where the person would otherwise get their names alone, except the pictures
     /// among them, which go along with the message as a dropped one does (`paste_files`): where the agent takes none, or the picture is too large, `attach` says
@@ -272,6 +273,10 @@ impl ChatView {
             return true;
         }
         if !as_text && self.paste_chip(item.as_ref(), window, cx) {
+            return true;
+        }
+        // Words that are too big for the field are a file even where ⇧⌘V asked for words, once; the same key again forces them (`paste_big_as_file`).
+        if as_text && self.paste_big_as_file(item.as_ref(), window, cx) {
             return true;
         }
         // A picture over the most that goes with a message is weighed before anything is made of it: it is not copied, hashed and written to the disk to be refused after.
@@ -1011,8 +1016,9 @@ impl ChatView {
         }
     }
 
-    /// The chosen offer is put in place of the word that was being written. A file goes along with the message; so does what a
-    /// mention names, as a pill, once it is read; and a skill of another agent, as its file.
+    /// The chosen offer is put in place of the word that was being written. A file is its chip in the words and nothing else: no card of it
+    /// stands over the field, so it is one thing and not two, and taking the chip out leaves nothing of it behind (the agent opens the file by the
+    /// words). What a mention names goes along with the message as a pill, once it is read; so does a skill of another agent, as its file.
     pub(super) fn offer_accept(&mut self, at: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(Offering { word, rows, doors, at: chosen }) = self.offering.take() else {
             return;
@@ -1042,11 +1048,6 @@ impl ChatView {
         }
         window.focus(&self.focus, cx);
         match &offer {
-            Offer::File(path) => {
-                if let Some(root) = self.indexed_for.clone() {
-                    self.attach(&[root.join(path)], cx);
-                }
-            }
             Offer::Folder(path) => self.read_context(context::Want::Folder(path.clone()), cx),
             Offer::Context(chat_offer::Context::Diff) => self.read_context(context::Want::Diff { branch: false }, cx),
             Offer::Context(chat_offer::Context::BranchDiff) => {
@@ -1058,7 +1059,7 @@ impl ChatView {
             Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
             Offer::Git(git) => self.read_context(context::Want::Git(git.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
-            Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) | Offer::Agent(_) => {}
+            Offer::File(_) | Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) | Offer::Agent(_) => {}
             Offer::Settings(_) => self.open_settings(window, cx),
             Offer::Thread(earlier) => self.read_thread(earlier, cx),
         }

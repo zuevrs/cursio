@@ -178,6 +178,11 @@ fn names(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
 #[path = "ship_low_window_tests.rs"]
 mod ship_low_window_tests;
 
+/// The line that says git does not know who the person is, and the two lines that set a name and an email.
+#[cfg(unix)]
+#[path = "ship_who_window_tests.rs"]
+mod ship_who_window_tests;
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_that_can_be_asked_has_the_write_button_in_the_well_of_the_commit_box(cx: &mut TestAppContext) {

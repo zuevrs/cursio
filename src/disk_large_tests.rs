@@ -43,6 +43,16 @@ fn a_walk_that_reached_the_most_files_it_lists_is_noted_as_large_too() {
 }
 
 #[test]
+fn a_first_look_that_stops_at_its_most_does_not_note_the_project_as_large_and_the_whole_walk_that_stops_at_its_own_does() {
+    let dir = folder_of_files("disk-large-first", 12);
+    assert_eq!(first_files(&dir, 5, &[], None).len(), 5, "the first look ends at its most, as any walk does");
+    assert!(take_large().is_empty(), "and says nothing of the project: the whole walk that follows it is the one that says whether it is large");
+    assert_eq!(walk_files(&dir, 5, &[], None, None).len(), 5);
+    assert_eq!(take_large(), vec![dir.clone()], "the whole walk that stops at its most notes the project, as it always did");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_names_of_a_folder_are_read_to_the_end_when_there_is_time_and_stop_at_a_look_of_the_clock_when_there_is_none() {
     // A folder with more names than are read between two looks at the clock, and more than a listing keeps.
     let total = CLOCK_EVERY + MOST / 2 + 100;

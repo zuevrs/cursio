@@ -1,7 +1,8 @@
 //! The chips inside the words of the field (b3282): a file, a folder or any other mention that is CHOSEN from the list of an `@` stands in the words as one piece (an inline token of the
 //! library's field), drawn as a chip with the picture of what it is and its name. The words it stands for are the words that were written before there were chips, so the text of the
-//! field, what is sent and what is saved are the same; the caret and the selection take the chip whole, one Backspace after it takes it out, the x of the chip takes it out too, and the
-//! card of the file that goes along with the message is its own and stays. Words that are typed whole by hand stay words. What a chip is, is `tests/prompt_chips_model.rs`.
+//! field, what is sent and what is saved are the same; the caret and the selection take the chip whole, one Backspace after it takes it out, the x of the chip takes it out too, and a file
+//! that is chosen is that chip alone: no card of it stands over the field (it used to, and stayed when the chip was taken out). Words that are typed whole by hand stay words. What a chip is, is
+//! `tests/prompt_chips_model.rs`.
 
 use super::edit_and_revert::click_named;
 use super::format_keys::{field_with, press, select, undo};
@@ -67,7 +68,8 @@ fn a_file_that_is_chosen_is_one_chip_in_the_words_and_the_words_are_what_they_we
     choose(cx, handle, &view, "README.md");
     assert_eq!(words_of(cx, &view), "see @README.md ", "the words are what they were before there were chips");
     assert_eq!(chips(cx, &view), [("file:README.md".to_string(), 4..15, "README.md".to_string())], "and the mention is one piece of them");
-    cx.update(|cx| assert_eq!(view.read(cx).attached().len(), 1, "the file goes along with the message, as it did"));
+    // Mended to the new fact: a chosen file used to add a card over the field as well (the file was there twice, and the card stayed when the chip was taken out); now the chip is the one thing.
+    cx.update(|cx| assert!(view.read(cx).attached().is_empty(), "no card of the file stands over the field: the chip in the words is all of it"));
     cx.update_window(handle, |_, window, cx| {
         let drawn = frames_of(window, cx);
         assert!(drawn.contains_key("chat-chip-4"), "the chip is drawn at the place of the words: {:?}", drawn.keys().filter(|name| name.starts_with("chat-chip")).collect::<Vec<_>>());
@@ -93,7 +95,7 @@ fn a_folder_is_a_chip_too_and_a_word_that_only_begins_a_mention_is_not(cx: &mut 
 }
 
 #[gpui_kit::test]
-fn one_backspace_after_a_chip_takes_the_whole_chip_out_and_the_card_of_the_file_stays(cx: &mut TestAppContext) {
+fn one_backspace_after_a_chip_takes_the_whole_chip_out_and_leaves_nothing_of_the_file_behind(cx: &mut TestAppContext) {
     let (_guard, handle, view) = at_window(cx, "chip-backspace");
     type_all(cx, handle, &view, "see @REA");
     choose(cx, handle, &view, "README.md");
@@ -101,7 +103,8 @@ fn one_backspace_after_a_chip_takes_the_whole_chip_out_and_the_card_of_the_file_
     press(cx, handle, "backspace");
     assert_eq!(words_of(cx, &view), "see ", "one key takes the mention out of the words");
     assert!(chips(cx, &view).is_empty());
-    cx.update(|cx| assert_eq!(view.read(cx).attached().len(), 1, "the card of the file is its own"));
+    // Mended to the new fact: the card that used to be left behind by the chip is not made any more.
+    cx.update(|cx| assert!(view.read(cx).attached().is_empty(), "no card of the file is left behind"));
 }
 
 #[gpui_kit::test]
@@ -109,7 +112,7 @@ fn the_x_of_a_chip_takes_it_out_and_the_keyboard_stays_in_the_field(cx: &mut Tes
     let (_guard, handle, view) = at_window(cx, "chip-x");
     type_all(cx, handle, &view, "see @REA");
     choose(cx, handle, &view, "README.md");
-    // The field eases in with the card of the file that went along: for the first part of a second of the motion clock the box that clips its words is a few points tall, and a
+    // The field eases in as the chip is written: for the first part of a second of the motion clock the box that clips its words is a few points tall, and a
     // press is heard only where that box already is, so a press at the middle of the x (which is drawn, though not yet clipped in) goes to nothing. A hand is slower than that: the
     // clock is run out first, as every test that reads a box right after something eases in does.
     crate::widgets::advance_clock(std::time::Duration::from_millis(800));

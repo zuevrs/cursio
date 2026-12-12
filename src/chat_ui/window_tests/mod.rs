@@ -996,3 +996,7 @@ mod code_lines_picked;
 mod helper_quiet;
 // The note of a folder that macOS keeps from the app has one button that opens the pane of Files & Folders, in a Thread on this Mac and in a window of either language, and no other note has it.
 mod closed_folder_note;
+// ⇧⌘V over a megabyte or ten thousand lines keeps the words as a file the first time and puts them in the field the second.
+mod paste_big_as_text;
+// The files that are open in the window are the first that an `@` names.
+mod at_open_files;

@@ -22,6 +22,29 @@ pub(super) fn is_long(words: &str) -> bool {
     words.chars().nth(MOST_CHARS).is_some()
 }
 
+/// What ⇧⌘V puts in the field as it is: up to this many bytes and this many lines, which is what the field's text area takes without a slowing
+/// that a person feels (a text of 20 MB in one line costs it a quarter of a second a frame). Over either, the words are kept as a file under a
+/// chip, as ⌘V keeps long words, and a line says so (`ChatView::paste_big_as_file`).
+const MOST_BYTES_AS_TEXT: usize = 1 << 20;
+const MOST_LINES_AS_TEXT: usize = 10_000;
+
+/// Whether words are too many for the field to take as they are: more than a megabyte, or more than ten thousand lines (a last line that has no
+/// end counts, as it does for an editor). It looks no further than the limit.
+pub(super) fn too_big_for_the_field(words: &str) -> bool {
+    if words.len() > MOST_BYTES_AS_TEXT {
+        return true;
+    }
+    let ends = words.bytes().filter(|&byte| byte == b'\n').take(MOST_LINES_AS_TEXT + 1).count();
+    let open_last_line = !words.is_empty() && !words.ends_with('\n');
+    ends + usize::from(open_last_line) > MOST_LINES_AS_TEXT
+}
+
+/// What the line says when words that ⇧⌘V was asked to paste were kept as a file: why, and the key that forces the words, which is the same key
+/// again (the keys are said as the menus say them, and on a PC as the chord that `field_keys` binds there).
+pub(super) fn big_words() -> String {
+    tr_f!("Too large for the field: kept as a file. {} again pastes it as text", crate::keymap::live::chord_or("\u{21e7}\u{2318}V", "ctrl-shift-v"))
+}
+
 /// What the chip of the `number`th pasted text of a message is called, counting from 1: `Pasted text`, `Pasted text 2`, `Pasted text 3`;
 /// pictures say `Pasted image 2` the same way.
 pub(super) fn name_of(number: usize) -> String {
@@ -91,7 +114,7 @@ pub(super) fn tip(words: &str) -> Option<String> {
 }
 
 /// What the last line of the chip's tooltip says in the field: what a press does, and the key that pastes the same words as text, for the
-/// paste with that key is never folded. The keys are said as the menus say them (`⇧⌘V`, and on a PC `Ctrl+Shift+V`, the chord that `field_keys` binds there).
+/// paste with that key is not folded (unless the words are too big for the field, `too_big_for_the_field`). The keys are said as the menus say them (`⇧⌘V`, and on a PC `Ctrl+Shift+V`, the chord that `field_keys` binds there).
 pub(super) fn hint() -> String {
     tr_f!("Show in field \u{b7} {} pastes as text", crate::keymap::live::chord_or("\u{21e7}\u{2318}V", "ctrl-shift-v"))
 }
@@ -179,8 +202,9 @@ pub(super) fn taken_as_text() -> bool {
 }
 
 impl ChatView {
-    /// ⇧⌘V: the paste that is never a chip, which is the key that Cursor has for a paste of the words as they are. It says so and pastes as
-    /// ⌘V does, and the words go into the field, or into the box that edits a message, whatever their number. The paste is asked for as an
+    /// ⇧⌘V: the paste that is not a chip, which is the key that Cursor has for a paste of the words as they are. It says so and pastes as
+    /// ⌘V does, and the words go into the field, or into the box that edits a message, whatever their number, except where they are too big for
+    /// the field, which keeps them as a file the first time (`paste_big_as_file`). The paste is asked for as an
     /// action and runs after this one (the window hands an action over once the key is done), so the flag stands until it is there.
     pub(super) fn paste_as_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         AS_TEXT.with(|flag| flag.set(true));
@@ -199,6 +223,39 @@ impl ChatView {
         }
         let Some(words) = item.and_then(ClipboardItem::text).filter(|words| is_long(words)) else { return false };
         self.chip_of_long_words(words, cx).is_none()
+    }
+
+    /// ⇧⌘V with words on the clipboard that are too big for the field (`too_big_for_the_field`) while the field has the keyboard: they are kept as a file under a chip, as ⌘V keeps long
+    /// words, and a line says so with the key that forces the words, which is ⇧⌘V again. That second press finds the words kept already (`chip_of`): the chip goes and the words go into
+    /// the field as the key asked, which is slow and is the person's to choose. Whether the key was the chip's; a Thread on another computer cannot be given a file of this one, so its
+    /// words are the field's, whatever their number.
+    pub(super) fn paste_big_as_file(&mut self, item: Option<&ClipboardItem>, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.local || !self.focus.is_focused(window) {
+            return false;
+        }
+        let Some(words) = item.and_then(ClipboardItem::text).filter(|words| too_big_for_the_field(words)) else { return false };
+        if let Some(at) = self.chip_of(&words) {
+            self.detach(at, cx);
+            return false;
+        }
+        let before = self.files.len();
+        self.chip_of_long_words(words, cx);
+        // Where no chip came (the words are larger than any file that goes along, or could not be kept) the line that says why is there already, and this one would be untrue.
+        if self.files.len() > before {
+            let said = big_words();
+            self.terminal.update(cx, |terminal, cx| terminal.note(&said, cx));
+        }
+        true
+    }
+
+    /// Which chip of the field stands for exactly these words, if one does: a pasted text of the same size and the same bytes.
+    fn chip_of(&self, words: &str) -> Option<usize> {
+        let dir = context_dir();
+        self.files.iter().position(|file| {
+            file.size == words.len() as u64
+                && context::kind_of_file(&file.path, &dir) == Some(Kind::Paste)
+                && std::fs::read(&file.path).is_ok_and(|kept| kept == words.as_bytes())
+        })
     }
 
     /// Words that reach the field some other way than by its paste key (the page of a new tab starts the Thread with what was pasted on it): where they are long they are the paste that
@@ -312,3 +369,5 @@ impl ChatView {
 mod tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod big_tests;

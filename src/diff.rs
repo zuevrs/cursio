@@ -517,6 +517,18 @@ impl Hunk {
         (of(Side::Added), of(Side::Removed))
     }
 
+    /// Whether the hunk has fewer lines than its head says it has (`@@ -10,6 +12,8 @@`: six lines of the file as it was and eight of the file as it is), which is
+    /// what a text that ended inside it looks like. A head that does not say (a merge's) is taken as whole.
+    fn has_fewer_lines(&self) -> bool {
+        let Some((was, now)) = lengths(&self.head) else { return false };
+        let (mut old, mut new) = (0, 0);
+        for line in &self.lines {
+            old += usize::from(matches!(line.side, Side::Context | Side::Removed));
+            new += usize::from(matches!(line.side, Side::Context | Side::Added));
+        }
+        old < was || new < now
+    }
+
     /// The hunk as an agent is told of it: where, and what changed, as a block
     /// of a diff. Not more of it than an agent is given in one go: not more than `MOST_SENT` lines, and of each not more than
     /// `MOST_SENT_LINE` characters.
@@ -543,6 +555,22 @@ impl Diff {
             let (more_added, more_removed) = hunk.counts();
             (added + more_added, removed + more_removed)
         })
+    }
+
+    /// Whether this is the first part of a change and not all of it: the text it was read from ended inside the last hunk, which then has fewer lines than its
+    /// head says (git's own head, or the one `all_added` writes for a file of which only the first lines are kept). A text that was read to its end has them
+    /// all, so the readers of git (each stops at a most of bytes) and of a new file need no word of their own to say that they stopped.
+    pub fn is_cut(&self) -> bool {
+        self.hunks.last().is_some_and(Hunk::has_fewer_lines)
+    }
+
+    /// For a change that is cut: how many of its changed lines are shown, and how many there are in all by `all`, the count that the list of changes has of the file. None
+    /// for a change that is whole, and where the list has no count of the file, or none that is more than what is shown (then there is no whole number to say beside it).
+    pub fn cut_at(&self, all: Option<&Count>) -> Option<(usize, usize)> {
+        let all = all.filter(|count| !count.binary)?;
+        let (added, removed) = self.counts();
+        let (shown, whole) = (added + removed, all.added + all.removed);
+        (self.is_cut() && whole > shown).then_some((shown, whole))
     }
 }
 
@@ -578,6 +606,19 @@ fn starts(head: &str) -> Option<(usize, usize)> {
     let new = rest.strip_prefix('+')?.split(' ').next()?;
     let number = |text: &str| text.split(',').next().and_then(|first| first.parse::<usize>().ok());
     Some((number(old)?, number(new)?))
+}
+
+/// How many lines a hunk has, in the file that was and in the file that is, from the line git puts over it: `@@ -10,6 +12,8 @@ fn foo()` is 6 and 8, and a side
+/// that has no count (`@@ -10 +12 @@`) is one line.
+fn lengths(head: &str) -> Option<(usize, usize)> {
+    let rest = head.strip_prefix("@@ -")?;
+    let (old, rest) = rest.split_once(' ')?;
+    let new = rest.strip_prefix('+')?.split(' ').next()?;
+    let length = |text: &str| match text.split_once(',') {
+        Some((_, count)) => count.parse::<usize>().ok(),
+        None => Some(1),
+    };
+    Some((length(old)?, length(new)?))
 }
 
 /// What git wrote for one file (`git diff`), as hunks. What comes before the
@@ -702,6 +743,9 @@ mod sent_tests;
 mod review_read_tests;
 #[cfg(test)]
 mod review_count_tests;
+// A change that was read in part is known by its last hunk.
+#[cfg(test)]
+mod cut_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

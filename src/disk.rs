@@ -607,10 +607,25 @@ fn index_within(root: &Path, cap: usize, time: Duration) -> Vec<String> {
 }
 
 /// `index_up_to`, with the names of folders that are not gone into besides `NEVER`, no deeper than `depth` levels below the root when that is given, and for no longer than `time` when that is given (the
-/// walks that an `@` asks for, `chat_offer::walk`, pass none: they end at their cap, so a big project is read to its end).
+/// walks that an `@` asks for, `chat_offer::walk`, pass none: they end at their cap, so a big project is read to its end). A walk that ends at its cap or its clock notes the project as a large one (`with_large`).
 pub(crate) fn walk_files(root: &Path, cap: usize, not_into: &'static [&'static str], depth: Option<usize>, time: Option<Duration>) -> Vec<String> {
+    let (found, cut) = walk_until(root, cap, not_into, depth, time);
+    if cut {
+        note_large(root);
+    }
+    found
+}
+
+/// The first look at a project, which the whole walk follows (`chat_offer::walk::index_near`): it ends at its cap as any walk does, but it does not note the project as a large one. It is not
+/// the list that stays: where the project is large, the walk that follows says so, and a project that this look could not hold whole is not told as partly listed while the whole is being read.
+pub(crate) fn first_files(root: &Path, cap: usize, not_into: &'static [&'static str], depth: Option<usize>) -> Vec<String> {
+    walk_until(root, cap, not_into, depth, None).0
+}
+
+/// The files of a walk, and whether it ended before the end of the project: at its `cap` or at the look of the clock that found `time` gone.
+fn walk_until(root: &Path, cap: usize, not_into: &'static [&'static str], depth: Option<usize>, time: Option<Duration>) -> (Vec<String>, bool) {
     if cap == 0 {
-        return Vec::new();
+        return (Vec::new(), false);
     }
     let began = Instant::now();
     let walk = ignore::WalkBuilder::new(root)
@@ -629,9 +644,10 @@ pub(crate) fn walk_files(root: &Path, cap: usize, not_into: &'static [&'static s
         })
         .build();
     let mut found = Vec::new();
+    let mut cut = false;
     for (looked, entry) in walk.flatten().enumerate() {
         if looked % CLOCK_EVERY == 0 && time.is_some_and(|time| began.elapsed() >= time) {
-            note_large(root);
+            cut = true;
             break;
         }
         if !entry.file_type().is_some_and(|kind| kind.is_file()) {
@@ -640,13 +656,13 @@ pub(crate) fn walk_files(root: &Path, cap: usize, not_into: &'static [&'static s
         if let Ok(path) = entry.path().strip_prefix(root) {
             found.push(crate::os_fs::git_name(path));
             if found.len() >= cap {
-                note_large(root);
+                cut = true;
                 break;
             }
         }
     }
     found.sort_unstable();
-    found
+    (found, cut)
 }
 
 // ---- what has changed -----------------------------------------------------------

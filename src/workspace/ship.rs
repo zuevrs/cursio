@@ -769,7 +769,7 @@ pub(super) fn explain(error: &gitops::Error) -> (String, Option<String>) {
     }
     let (words, command): (String, Option<&str>) = match error {
         Error::NoIdentity => (
-            tr!("Git does not know who you are, so it cannot sign a commit.").into(),
+            tr!("Git does not know who you are, so Cursio cannot record who made the commit.").into(),
             Some("git config --global user.name \"Your Name\" && git config --global user.email you@example.com"),
         ),
         Error::NoRemote => (tr!("This project has no remote to push to.").into(), Some("git remote add origin URL")),
@@ -1166,6 +1166,8 @@ pub(super) struct Ship {
     pub last_message: Option<String>,
     pub author: Option<(PathBuf, Result<String, gitops::Error>)>,
     pub authoring: Option<Task<()>>,
+    /// The two lines that a name and an email are typed in, open under the sentence that says git does not know who the person is (`card/ship_who.rs`).
+    pub who: Option<super::card::ship_who::Who>,
     // What is asked a second time.
     pub discarding: confirm::Confirm<(Group, String)>,
     /// Puts the question of Discard away when it has waited long enough, and has the window drawn without it.

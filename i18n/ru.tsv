@@ -5084,6 +5084,11 @@ No tag yet	Тегов пока нет
 Delete the tag {name}? The commit stays, and so does any copy of the tag on a remote.	Удалить тег {name}? Коммит останется, как и любая копия тега в удалённом репозитории.
 Delete it	Удалить его
 Name a new tag at this commit	Назовите новый тег на этом коммите
+# src/workspace/card/ship_who.rs
+Set name and email	Указать имя и почту
+Your name	Ваше имя
+Your email	Ваша почта
+Enter your name	Введите ваше имя
 # src/workspace/card/ship_view.rs
 Writing…	Пишем…
 Git is not installed on {computer}	Git не установлен на {computer}
@@ -5915,7 +5920,7 @@ There is no commit to push yet	Коммитов для отправки пока
 Nothing new to push: it is up to date	Отправлять нечего: всё актуально
 detached HEAD	отсоединённый HEAD
 no commits yet	коммитов пока нет
-Git does not know who you are, so it cannot sign a commit.	Git не знает, кто вы, поэтому не может подписать коммит.
+Git does not know who you are, so Cursio cannot record who made the commit.	Git не знает, кто вы, поэтому Cursio не может записать, кто сделал коммит.
 This project has no remote to push to.	У этого проекта нет удалённого репозитория, куда можно отправить.
 The remote did not accept who git is.	Удалённый репозиторий не принял учётные данные git.
 gh is not signed in.	gh не выполнил вход.
@@ -7129,6 +7134,7 @@ omp could not read the tree of this session: {why}	omp не смог прочи�
 The sessions of this agent are kept in a folder that could not be found	Папка, где этот агент хранит сессии, не найдена
 # src/chat_ui/paste_chip.rs
 Show in field · {} pastes as text	Показать в поле · {} вставляет как текст
+Too large for the field: kept as a file. {} again pastes it as text	Слишком велик для поля: сохранён как файл. {} ещё раз вставит как текст
 {lead}: it could not be kept for the message: {}	{lead}: не удалось сохранить для сообщения: {}
 {lead}: {most} files are the most that go along with a message	{lead}: к сообщению прилагается файлов не больше {most}
 {lead} is not there to show: {}	{lead}: файла нет, показать нечего ({})
@@ -9307,6 +9313,7 @@ told to {who}	передано {who}
 Findings on lines that are not shown now	Замечания к строкам, которых сейчас не видно
 Fold this file	Свернуть этот файл
 Show this file	Показать этот файл
+The first {} of {} changed lines are shown	Показаны первые {} из {} изменённых строк
 Fix this in {path} at line {line}: {text}	Исправь это в {path}, строка {line}: {text}
 {n} finding stands on a line of the review	{n} замечание стоит на строке проверки	{n} замечания стоят на строках проверки	{n} замечаний стоят на строках проверки
 This change cannot be read now.	Сейчас это изменение прочитать нельзя.

@@ -1852,6 +1852,8 @@ pub struct ChatView {
     /// The chips that were taken off the field, the last one last, each with the place it stood in and the paths of the chips that were left, while nothing else about the draft has
     /// changed (no letter, no other chip put on, no message sent): Undo puts them back one at a time, the last first (`put_back_chip`). Never more than the row can hold.
     detached: Vec<(usize, Attached, Vec<String>)>,
+    /// The files that are open in the window, as the window last said (`set_open_files`): the `@` list names them first.
+    open_files: Vec<PathBuf>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -2490,6 +2492,7 @@ impl ChatView {
             table_big: None,
             link_ask: None,
             detached: Vec::new(),
+            open_files: Vec::new(),
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {

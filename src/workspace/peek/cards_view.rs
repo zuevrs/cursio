@@ -13,6 +13,13 @@ use gpui_kit::list;
 const BETWEEN: f32 = 10.0;
 /// How wide the place of the fold's arrow is in a card's head.
 const FOLD: f32 = 22.0;
+/// How much more of the head the words of a change that was read in part take than the two counts that they stand in for (`path_room` leaves room for the counts).
+const CUT_ROOM: f32 = 170.0;
+
+/// What the head of a change that was read in part says in place of its counts: how many of the changed lines are shown, of how many there are in the file.
+fn cut_words(shown: usize, all: usize) -> String {
+    tr_f!("The first {} of {} changed lines are shown", diff::thousands(shown), diff::thousands(all))
+}
 
 impl Workspace {
     /// The review in the room that the Changes tab gives it, `room` as (width, tall) (`card::diff_columns`: at the right of the list, under it, or in all of the tab): its bar (how many files, what
@@ -208,7 +215,12 @@ impl Workspace {
             Some(_) => None,
             None => entry.count,
         };
-        let room = path_room(width, counts.as_ref(), Parts::default());
+        // A change that was read in part says so in its head, in one line, in place of the counts of what is shown: those would be one number here and another, for the same file, in the list of changes.
+        let cut = match peek.map(|peek| &peek.state) {
+            Some(Looked::Shown(shown)) => shown.cut_at(entry.count.as_ref()),
+            _ => None,
+        };
+        let room = path_room(width - if cut.is_some() { CUT_ROOM } else { 0.0 }, counts.as_ref(), Parts::default());
         // A file that was renamed is told "old to new": the name it had, quietly, an arrow, and the path it has; the tip says both whole.
         let renamed = entry.from.as_deref().filter(|old| *old != entry.path).map(|old| (old, fit_rename(old, &entry.path, room)));
         let ((folders, name), whole_path) = match &renamed {
@@ -302,7 +314,12 @@ impl Workspace {
                         .font_family(mono.clone()),
                     ),
             )
-            .children(counts.and_then(|count| counts_text(Some(&count), theme)).map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))));
+            .children(match cut {
+                Some((shown, all)) => {
+                    Some(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(SECOND)).text_color(theme.text_dim).child(cut_words(shown, all)))
+                }
+                None => counts.and_then(|count| counts_text(Some(&count), theme)).map(|counts| counts.font_family(mono.clone()).text_size(px(SECOND))),
+            });
         let named = if stays { "peek-path".to_string() } else { format!("peek-card-{ix}") };
         probe::named(head, move || named).into_any_element()
     }
