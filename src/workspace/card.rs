@@ -1938,10 +1938,14 @@ impl Workspace {
                             .map(|told| told.used.into_iter().map(|row| (row.id.clone(), row.digest())).collect::<Vec<_>>())
                             // An older Cursio there says what it cannot tell in the foot of the sessions.
                             .unwrap_or_default(),
-                        None => asked
-                            .into_iter()
-                            .filter_map(|past| sessions::digest(&past).map(|digest| (past.id, digest)))
-                            .collect::<Vec<_>>(),
+                        None => {
+                            let read = asked
+                                .into_iter()
+                                .filter_map(|past| sessions::digest(&past).map(|digest| (past.id, digest)))
+                                .collect::<Vec<_>>();
+                            sessions::keep_digests();
+                            read
+                        }
                     }
                 })
                 .await;

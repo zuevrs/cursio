@@ -81,6 +81,9 @@ mod counted_tests;
 // The heads of the files that a list read are kept between lists, and a file that changed is read again.
 #[cfg(test)]
 mod head_index_lists_tests;
+// What a run of the program read of a session's file is there for the next run, and a file that changed is read again.
+#[cfg(test)]
+mod digest_kept_tests;
 // The first rows of a project's list from the newest files only.
 #[cfg(test)]
 mod first_rows_tests;
@@ -1217,6 +1220,7 @@ pub fn used_in(homes: &Homes, roots: &[PathBuf], most: usize, within: Option<Dur
             });
         }
     }
+    keep_digests();
     told.extend(crate::thread_usage::used_told_for(roots, &disk_ids, within, now));
     told
 }
@@ -1247,14 +1251,27 @@ pub fn tokens_said(count: u64) -> String {
 
 /// What reading a session's file gave: what it used, and the last thing the
 /// agent said (its first sentence).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Digest {
+    #[serde(default)]
     pub usage: Option<Usage>,
     /// What each model used, which add up to `usage`; the turns that did not say their model are one part with none.
+    #[serde(default)]
     pub models: Vec<ByModel>,
+    #[serde(default)]
     pub recap: Option<String>,
     /// Recorded dollar cost of the session in nanodollars when present in the session file (`message.usage.cost.total`).
+    #[serde(default)]
     pub cost_nanos: u64,
+}
+
+/// What a digest was made by, in the name that a file of a session is kept under (`head_index`): a change in what a digest adds up or in how a line is read makes it a higher number, so
+/// that what an older build kept of a file is never believed.
+const KEPT_AS: u32 = 1;
+
+/// The name under which what was read of a file of `product` is kept between runs of the program.
+fn kept_kind(product: Product) -> String {
+    format!("digest{KEPT_AS} {}", product.wire())
 }
 
 /// The longest a file is that is read through for its digest: past that it is
@@ -1364,15 +1381,34 @@ fn digest_of(product: Product, path: &Path) -> Option<Digest> {
     } else {
         None
     };
-    let entry = digest_file_from(product, path, mtime, len, previous.as_ref())?;
-    let digest = entry.digest.clone();
-    if let Ok(mut known) = digests().lock() {
+    // A file that an earlier run of the program read, and that is as it was then, is not read again: a few hundred files are looked at for the first rows of the Sessions card and the
+    // Subscriptions page after each start, and each was a read of the whole file (`head_index`).
+    let mut read_now = None;
+    let digest = head_index::cached(&kept_kind(product), path, || {
+        let entry = digest_file_from(product, path, mtime, len, previous.as_ref())?;
+        let digest = entry.digest.clone();
+        read_now = Some(entry);
+        Some(digest)
+    })?;
+    // What was read now goes on from where it ended when the file grows. What was kept has no running fold: it is held as a file that is read from its first byte when it changes, as
+    // one that was never seen is.
+    let entry = read_now.or_else(|| {
+        Fold::of(product).map(|fold| KnownUsage { product, mtime, len, offset: 0, head_len: 0, head_hash: 0, fold, digest: digest.clone() })
+    });
+    if let Some(entry) = entry
+        && let Ok(mut known) = digests().lock()
+    {
         if known.len() >= MOST_KNOWN && !known.contains_key(path) {
             known.clear();
         }
         known.insert(path.to_path_buf(), entry);
     }
     Some(digest)
+}
+
+/// Writes down what the files that were read since said, so that the next run of the program has it (`head_index`): the reader of a list of digests calls it when it is done.
+pub(crate) fn keep_digests() {
+    head_index::flush();
 }
 
 impl Digest {

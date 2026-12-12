@@ -61,6 +61,7 @@ fn read_here(roots: &[PathBuf]) -> (sessions::Spend, sessions::Spend) {
             rows.push(sessions::Used { product: past.product, root: root.clone(), at: past.at, usage, models, cost_nanos: digest.cost_nanos });
         }
     }
+    sessions::keep_digests();
     rows.extend(crate::thread_usage::used_for(roots, &disk_ids, now));
     spends(&rows, now)
 }

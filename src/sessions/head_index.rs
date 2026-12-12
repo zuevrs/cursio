@@ -10,6 +10,9 @@
 //! what the caller wants is a miss. The file of answers is replaced whole (`atomic_file`), a file that is not whole or says another `PARSER` is no answers, and what no list asked for in
 //! `KEPT_DAYS` is let go of. Only the answers of the readers that name themselves are kept: a reader that begins to say more, or says it otherwise, bumps `PARSER`.
 //!
+//! What a whole file added up to (`sessions::digest`, what a session used and its last words) is kept the same way under a kind of its own, so that the files of a month are not read
+//! again after each start.
+//!
 //! A test builds no index of its own into the lists: `global` is none under `cfg(test)`, and a test that tries a list with one sets it for its thread (`with_index`).
 
 use serde::de::DeserializeOwned;
