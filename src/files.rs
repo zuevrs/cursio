@@ -204,11 +204,12 @@ impl Tree {
         at.to_path_buf()
     }
 
-    /// The folder that a folder holds alone: its listing is known, whole, and has one folder in it and nothing else.
+    /// The folder that a folder holds alone: its listing is known, whole, and has one folder in it and nothing else. A link to a folder is never one: it is a line of its own, with
+    /// the arrow and its target, and a chain that went through it would hide where it leads (and open it by itself, to wherever that is).
     fn sole_folder(&self, dir: &Path) -> Option<&Entry> {
         let listing = self.listings.get(dir)?;
         match listing.entries.as_slice() {
-            [only] if only.dir && listing.more == 0 => Some(only),
+            [only] if only.dir && !only.link && listing.more == 0 => Some(only),
             _ => None,
         }
     }
@@ -222,7 +223,7 @@ impl Tree {
         }
         for _ in 0..CHAIN_MOST {
             let Some(next) = self.sole_folder(&shown.path) else { break };
-            shown = Entry { path: next.path.clone(), name: format!("{}/{}", shown.name, next.name), dir: true, link: next.link, ignored: next.ignored };
+            shown = Entry { path: next.path.clone(), name: format!("{}/{}", shown.name, next.name), dir: true, link: next.link, target: next.target.clone(), ignored: next.ignored };
         }
         shown
     }
@@ -540,6 +541,7 @@ impl Tree {
                     dir: false,
                     // Git's list says nothing of what a path is on the disk: only the tree of the files marks a link.
                     link: false,
+                    target: None,
                     // A file that git says has changed is not one that the ignore files leave out.
                     ignored: false,
                 },
@@ -1187,8 +1189,8 @@ mod tests {
             entries: names
                 .iter()
                 .map(|name| match name.strip_suffix('/') {
-                    Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true, link: false, ignored: false },
-                    None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false, ignored: false },
+                    Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true, link: false, target: None, ignored: false },
+                    None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false, target: None, ignored: false },
                 })
                 .collect(),
             more: 0,
@@ -1253,8 +1255,8 @@ mod tests {
         let items = names
             .iter()
             .map(|name| match name.strip_suffix('/') {
-                Some(folder) => crate::far::Item { name: folder.into(), dir: true, link: false },
-                None => crate::far::Item { name: name.to_string(), dir: false, link: false },
+                Some(folder) => crate::far::Item { name: folder.into(), dir: true, link: false, target: None },
+                None => crate::far::Item { name: name.to_string(), dir: false, link: false, target: None },
             })
             .collect();
         crate::far::Told { items, ..crate::far::Told::default() }.listing(at)

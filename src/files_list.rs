@@ -38,12 +38,14 @@ const STAND_IN: char = '\0';
 
 /// How git says a file stands, how much of a folder has changed, and whether the row is a
 /// link, as they were when the rows were made.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Look {
     pub mark: Option<Mark>,
     pub below: usize,
-    /// The row is a link (`disk::Entry::link`): a link to a folder is not a folder here, and its row says what it is.
+    /// The row is a link (`disk::Entry::link`): a link to a folder opens as a folder does, and its row says what it is.
     pub link: bool,
+    /// Where a link points, as the row says it after the name (`disk::Entry::target`), on one line.
+    pub target: Option<SharedString>,
     /// The row is a folder that is open and has not been read yet (the note that it is being read stands under it): its picture is a ring until what is in it has come.
     pub waiting: bool,
     /// The row is something that the ignore files of the project leave out (`disk::Entry::ignored`): it is drawn at `IGNORED_OPACITY` of its ink.
@@ -197,7 +199,7 @@ pub fn signature(tree: &Files, rows: &[Row], here: Option<&Path>, listed: bool) 
     (listed, here).hash(&mut hasher);
     for row in rows {
         match row {
-            Row::Item { entry, depth, open } => (0u8, &entry.path, &entry.name, entry.dir, entry.link, entry.ignored, depth, open).hash(&mut hasher),
+            Row::Item { entry, depth, open } => (0u8, &entry.path, &entry.name, entry.dir, entry.link, &entry.target, entry.ignored, depth, open).hash(&mut hasher),
             Row::More { count, depth } => (1u8, count, depth).hash(&mut hasher),
             Row::Waiting { depth } => (2u8, depth).hash(&mut hasher),
             Row::Shut { depth, why } => (3u8, depth, why).hash(&mut hasher),
@@ -278,7 +280,7 @@ pub(crate) fn shut_words(why: std::io::ErrorKind) -> String {
     }
 }
 
-/// What git says of each file and folder of the rows, and which of them are links.
+/// What git says of each file and folder of the rows, and which of them are links and where those lead.
 pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
     let mut looks = HashMap::new();
     for (at, row) in rows.iter().enumerate() {
@@ -288,6 +290,8 @@ pub fn looks(tree: &Files, rows: &[Row]) -> HashMap<SharedString, Look> {
                 mark: tree.mark_of(&entry.path),
                 below: if entry.dir { tree.changed_under(&entry.path) } else { 0 },
                 link: entry.link,
+                // A link's own text can hold a break or a tab like any name (it is whatever was written in it), and a row is one line.
+                target: entry.target.as_deref().map(|target| SharedString::from(crate::graphemes::on_one_line(target).into_owned())),
                 waiting,
                 ignored: entry.ignored,
             };
@@ -821,8 +825,10 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     // A file that is picked to be sent with others: lit as the pick is, with a tick where the arrow of a folder would be.
     let chosen = !dir && shown.chosen.contains(&path);
     let line = line.when(chosen && !picked, |line| line.bg(design::selected(&theme, Tone::Raised)));
-    let look = shown.looks.borrow().get(&id).copied().unwrap_or_default();
+    let look = shown.looks.borrow().get(&id).cloned().unwrap_or_default();
     let (mark, below, link) = (look.mark, look.below, look.link);
+    // A link says where it leads: the arrow and its target, which take what the name leaves of the row and are cut at their end (the whole of it is the tip).
+    let leads_to = look.target.as_ref().map(|target| format!("\u{2192} {target}"));
     let relative = path.strip_prefix(&shown.root).unwrap_or(&path).to_string_lossy().into_owned();
     let tint = mark.map(|mark| match mark {
         Mark::Modified => theme.warn,
@@ -897,7 +903,7 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
                 .text_size(px(NAME_SIZE))
                 .when_some(cut_tip, |this, whole| this.tooltip(widgets::tip_of(whole, None, theme)))
                 .when(listed, |this| this.flex_none().max_w(px(LISTED_NAME_MOST)))
-                .when(!listed, |this| this.flex_1())
+                .when(!listed && leads_to.is_none(), |this| this.flex_1())
                 .text_color(match tint {
                     // A changed file is told by its letter (and, in the Changes view, by its place in the list); its name is no longer orange or green as well: three colours in a narrow list
                     // were noise. The names of folders and of files are one ink (design65, his A949j: the icon tells which is which), and only a name that begins with a dot is quieter.
@@ -918,8 +924,21 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
                     .child(SharedString::from(folders)),
             )
         })
+        .when_some(leads_to, |this, words| {
+            this.child(
+                div()
+                    .id(("link-target", ix))
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(11.0))
+                    .text_color(theme.text_faint)
+                    .when(!shown.menu_open, |el| el.tooltip(widgets::tip_of(words.clone(), None, theme)))
+                    .child(SharedString::from(words)),
+            )
+        })
         .when(link, |this| {
-            // What the disk says of the row: it is a link, and a link is not followed (one to a folder stands here as a file and is not opened). One quiet glyph in the ink of a quiet name, before git's letter.
+            // What the disk says of the row: it is a link (one to a folder opens as a folder, and its target stands after its name). One quiet glyph in the ink of a quiet name, before git's letter.
             this.child(probe::named(
                 div()
                     .id(("link", ix))
@@ -1008,7 +1027,7 @@ mod tests {
 
     fn item(path: &str, depth: usize, dir: bool, open: bool) -> Row {
         let name = path.rsplit('/').next().unwrap().to_string();
-        Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false, ignored: false }, depth, open }
+        Row::Item { entry: Entry { path: PathBuf::from(path), name, dir, link: false, target: None, ignored: false }, depth, open }
     }
 
     fn ids(items: &[TreeItem]) -> Vec<String> {

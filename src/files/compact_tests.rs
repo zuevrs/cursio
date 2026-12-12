@@ -122,8 +122,8 @@ fn told(names: &[&str], at: &Path) -> Listing {
     let entries = names
         .iter()
         .map(|name| match name.strip_suffix('/') {
-            Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true, link: false, ignored: false },
-            None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false, ignored: false },
+            Some(folder) => Entry { path: at.join(folder), name: folder.to_string(), dir: true, link: false, target: None, ignored: false },
+            None => Entry { path: at.join(name), name: name.to_string(), dir: false, link: false, target: None, ignored: false },
         })
         .collect();
     Listing { entries, more: 0, shut: None }
@@ -156,4 +156,20 @@ fn a_folder_with_more_in_it_than_is_listed_is_not_taken_for_a_folder_that_holds_
     assert!(tree.fill(&root.join("a"), cut));
     assert!(tree.take_opened().is_empty());
     assert_eq!(names(&tree.rows()), ["a/-", "  b/", "  +3", "z.txt"]);
+}
+
+#[test]
+fn a_link_to_a_folder_that_a_folder_holds_alone_is_a_line_of_its_own_and_opens_when_asked_one_level_at_a_time() {
+    let root = PathBuf::from("/cursio/far/away/app");
+    let mut tree = Tree::far(root.clone());
+    assert!(tree.fill(&root, told(&["a/", "z.txt"], &root)));
+    tree.toggle(&root.join("a"));
+    let link = Entry { path: root.join("a/to-ui"), name: "to-ui".into(), dir: true, link: true, target: Some("../../ui".into()), ignored: false };
+    assert!(tree.fill(&root.join("a"), Listing { entries: vec![link], more: 0, shut: None }));
+    assert!(tree.take_opened().is_empty(), "a link is not opened by itself, as the one folder that a folder holds is");
+    assert_eq!(names(&tree.rows()), ["a/-", "  to-ui/", "z.txt"], "the link has a line of its own under `a`, where its target is shown, and the two are not one line");
+    // It opens when it is asked to, one level, as a folder does.
+    tree.toggle(&root.join("a/to-ui"));
+    assert!(tree.fill(&root.join("a/to-ui"), told(&["x.rs"], &root.join("a/to-ui"))));
+    assert_eq!(names(&tree.rows()), ["a/-", "  to-ui/-", "    x.rs", "z.txt"]);
 }

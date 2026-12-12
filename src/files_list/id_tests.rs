@@ -42,7 +42,7 @@ fn a_name_with_a_break_or_a_tab_is_a_label_of_one_line_and_its_id_keeps_the_name
     use crate::files::Entry;
     let name = "two\nlines\tof it.md";
     let path = Path::new("/p").join(name);
-    let rows = [Row::Item { entry: Entry { name: name.into(), path: path.clone(), dir: false, link: false, ignored: false }, depth: 0, open: false }];
+    let rows = [Row::Item { entry: Entry { name: name.into(), path: path.clone(), dir: false, link: false, target: None, ignored: false }, depth: 0, open: false }];
     let items = items(&rows, Path::new("/p"));
     let label = items[0].label.to_string();
     assert!(!label.chars().any(|ch| ch.is_control() || ch == '\u{fffd}'), "{label:?}");
@@ -55,7 +55,7 @@ fn a_name_with_a_break_or_a_tab_is_a_label_of_one_line_and_its_id_keeps_the_name
 #[test]
 fn the_rows_that_stand_in_for_what_a_folder_has_are_told_apart_for_folders_that_are_not_text() {
     use crate::files::Entry;
-    let entry = |path: PathBuf| Row::Item { entry: Entry { name: "a\u{FFFD}b".into(), path, dir: true, link: false, ignored: false }, depth: 0, open: false };
+    let entry = |path: PathBuf| Row::Item { entry: Entry { name: "a\u{FFFD}b".into(), path, dir: true, link: false, target: None, ignored: false }, depth: 0, open: false };
     let rows = [entry(not_text(0)), entry(not_text(1))];
     let items = items(&rows, Path::new("/"));
     let mut ids: Vec<String> = items.iter().flat_map(|item| std::iter::once(item.id.to_string()).chain(item.children.iter().map(|child| child.id.to_string()))).collect();

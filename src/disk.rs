@@ -71,9 +71,14 @@ const NEVER: &[&str] = &[".git", ".DS_Store"];
 pub struct Entry {
     pub path: PathBuf,
     pub name: String,
+    /// A folder, or a link to a folder that is opened as one (`link_in`): its own listing is read when it is opened, one level at a time.
     pub dir: bool,
-    /// A link: a symbolic link, or on Windows a junction. It is not followed, so a link to a folder is no `dir` here and the row has to say that it is a link.
+    /// A link: a symbolic link, or on Windows a junction. A link to a folder is a `dir` too, unless it leads back to a folder that its row is in (or to one above that): it would only go
+    /// round, so it stays a row that does not open, and the row has to say that it is a link.
     pub link: bool,
+    /// Where a link points, as the link says it (`std::fs::read_link`: what was written, a path from the link's own folder or a whole one), for the row to show. None for what is no
+    /// link and for a link that cannot be read.
+    pub target: Option<String>,
     /// What the ignore files of the project leave out (`target`, `node_modules`, a log): it is listed only where the listing was asked to show such things, and then it is told apart so
     /// that a row can be drawn quieter. A folder is listed itself and read only when it is opened.
     pub ignored: bool,
@@ -125,6 +130,8 @@ fn list_in_time(dir: &Path, show_ignored: bool, looked_at: usize, time: Duration
     let mut entries: Vec<Entry> = Vec::new();
     let (mut seen, mut past) = (0usize, 0usize);
     let began = Instant::now();
+    // The folders that a link of this one may not lead to (`folders_above`): worked out for the first link that leads to a folder, and not at all in a folder that has none.
+    let mut above: Option<Vec<PathBuf>> = None;
     for found in found.flatten() {
         if seen > 0 && seen % CLOCK_EVERY == 0 && began.elapsed() >= time {
             note_large(dir);
@@ -141,7 +148,8 @@ fn list_in_time(dir: &Path, show_ignored: bool, looked_at: usize, time: Duration
         if NEVER.contains(&name.as_str()) {
             continue;
         }
-        // A link is not followed: one to a folder is listed as a file, and as a link (a junction is one too: the system tells it by what it is, and not by what it leads to).
+        // A link is told by what the system says it is (a junction is one too), and not by what it leads to. The ignore files are asked as git asks them, which sees a link to a folder as a
+        // file, so that the line `build/` does not leave out a link that is named `build`; what the row shows is a folder, where the link leads to one that it may open.
         let kind = found.file_type().ok();
         let is_dir = kind.is_some_and(|kind| kind.is_dir());
         // What the lines name is not listed unless asked for. What is in a folder that is left out is listed as it always was, and is marked as what it is.
@@ -151,13 +159,47 @@ fn list_in_time(dir: &Path, show_ignored: bool, looked_at: usize, time: Duration
             continue;
         }
         let ignored = named || rules.inherited;
-        entries.push(Entry { path: found.path(), name, dir: is_dir, link: kind.is_some_and(|kind| kind.is_symlink()), ignored });
+        let link = kind.is_some_and(|kind| kind.is_symlink());
+        let (opens, target) = if link { link_in(&found.path(), dir, &rules.base, &mut above) } else { (is_dir, None) };
+        entries.push(Entry { path: found.path(), name, dir: opens, link, target, ignored });
     }
     // By name as a dictionary has the names, `ё` beside `е` (`fold::order_key`); what stands alike keeps the order the folder gave.
     entries.sort_by_cached_key(|a| (!a.dir, crate::fold::order_key(&a.name)));
     let more = entries.len().saturating_sub(MOST) + past;
     entries.truncate(MOST);
     Listing { entries, more, shut: None }
+}
+
+/// How many folders above a listed folder are looked at for a link that leads back (`folders_above`): a path is not deeper than this in practice, and the number keeps a hostile one from costing more.
+const MOST_ABOVE: usize = 64;
+
+/// What a link in the listing of `dir` is: whether it opens as a folder, and where it points as it says it. A link opens when it leads to a folder and that folder is none of those
+/// that the listing is in (`above`): a link to one of them would show the same folder again under itself, and opened one level at a time it would never come to an end. One that leads
+/// to a file, to nothing, or back, is a row that does not open. `base` is `dir` as it really is. `above` is worked out when the first link that leads to a folder asks for it.
+fn link_in(path: &Path, dir: &Path, base: &Path, above: &mut Option<Vec<PathBuf>>) -> (bool, Option<String>) {
+    // What was written in the link is what a person knows it by: it is not turned into the real path, and a Windows junction's long spelling is the short one.
+    let target = std::fs::read_link(path).ok().map(|to| crate::os_fs::plain(&to).to_string_lossy().into_owned());
+    let leads_to_folder = std::fs::metadata(path).is_ok_and(|meta| meta.is_dir());
+    if !leads_to_folder {
+        return (false, target);
+    }
+    let Ok(end) = crate::os_fs::canonical(path) else { return (false, target) };
+    let way = above.get_or_insert_with(|| folders_above(dir, base));
+    (!way.contains(&end), target)
+}
+
+/// The folders that a link in the listing of `dir` may not lead to: `dir` itself and every folder above it as the disk has them (`base` is `dir` as it really is), and every folder above it
+/// as its path says it, each as the disk has it: a path that came through a link is over its folder another way as well, and a link that leads back to that goes round just the same.
+fn folders_above(dir: &Path, base: &Path) -> Vec<PathBuf> {
+    let mut way: Vec<PathBuf> = base.ancestors().map(Path::to_path_buf).collect();
+    for above in dir.ancestors().take(MOST_ABOVE) {
+        if let Ok(real) = crate::os_fs::canonical(above)
+            && !way.contains(&real)
+        {
+            way.push(real);
+        }
+    }
+    way
 }
 
 /// What the ignore files of a folder, and of every folder above it, leave out
