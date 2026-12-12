@@ -1,4 +1,4 @@
-//! The backticks of a command are the command's, and only the ones that an adapter put round it are not. `Copy Command` and `Open in Terminal Pane` took every backtick off both ends of the
+//! The backticks of a command are the command's, and only the ones that an adapter put round it are not. `Copy command` and `Open in Terminal pane` took every backtick off both ends of the
 //! words of a call, so a command that ends in a substitution (`ls `pwd``) went to the clipboard and into the shell as `ls `pwd`, with a backtick left open. Pure: the call is told to a log and
 //! the lines of its menu are read, no window and no agent.
 

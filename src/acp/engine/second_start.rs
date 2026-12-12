@@ -40,7 +40,7 @@ impl Engine {
         self.restarting = None;
         let who = self.named_in_notes();
         let span = crate::elapsed::span(waited.as_secs());
-        let text = tr_f!("{who} did not open again within {span} after the Stop. A message that waits for it goes when it opens, and Stop gives it up", who = who, span = span);
+        let text = tr_f!("{who} did not open again within {span} after the Stop. Your message goes when it opens; Stop gives up the wait", who = who, span = span);
         self.window(out, chat::Event::Note { text, bad: true });
     }
 }

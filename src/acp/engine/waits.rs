@@ -171,8 +171,8 @@ impl Engine {
             return;
         }
         let words = match (comes_back, may_run) {
-            (true, false) => tr_f!("{who} did not answer the Stop, so Cursio let it go. A message brings it back.", who = who),
-            (true, true) => tr_f!("{who} did not answer the Stop, so Cursio let it go. The command may still run. A message brings it back.", who = who),
+            (true, false) => tr_f!("{who} did not answer the Stop, so Cursio let it go. Send a message to bring it back.", who = who),
+            (true, true) => tr_f!("{who} did not answer the Stop, so Cursio let it go. The command may still run. Send a message to bring it back.", who = who),
             (false, false) => tr_f!("{who} did not answer the Stop, so Cursio ended it.", who = who),
             (false, true) => tr_f!("{who} did not answer the Stop, so Cursio ended it. The command may still run.", who = who),
         };

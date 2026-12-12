@@ -96,9 +96,9 @@ fn a_layout_whose_folders_project_worktree_and_agent_are_gone_comes_back_as_its_
         let leaves = ws.tabs[1].root.leaves();
         let terminal = ws.panes[&leaves[0]].terminal.read(cx);
         assert_eq!(terminal.initial_command(), None);
-        // The note is wrapped where the screen ends, so its first words are looked for and not the whole of it.
+        // The note is wrapped where the screen ends, so its first sentence is looked for and not the whole of it.
         let note = super::carry_on::missing_command_note("quasar-agent-nowhere", "quasar-agent-nowhere");
-        let first_words = note.split(" \u{2014} ").next().unwrap();
+        let first_words = note.split(". ").next().unwrap();
         assert!(terminal.screen_text().contains(first_words), "the screen says: {}", terminal.screen_text());
         // The pane beside it has nothing to say: it is a shell.
         assert_eq!(ws.panes[&leaves[1]].terminal.read(cx).initial_command(), None);

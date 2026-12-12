@@ -54,6 +54,13 @@ const INBOX_REST: Duration = Duration::from_millis(1);
 /// How many events are applied between two looks at the clock: one look costs less than any one of them.
 const INBOX_CHUNK: usize = 32;
 
+/// What a pane says when the session that its agent was started to go back to is not there: what happened and the one thing to do, and the cause on a line of its own below
+/// (`carry_on::missing_session_note` says the same where the agent is not started at all).
+pub(crate) fn session_gone_note(label: &str, session: &str) -> String {
+    let line = tr_f!("{label} could not resume that session. To pick another, {hint}.", label = label, hint = open_sessions_hint());
+    format!("{line}\n{}", tr_f!("The session {session} is gone.", session = session))
+}
+
 pub enum TerminalEvent {
     /// The title or the foreground program changed.
     Title,
@@ -1709,14 +1716,14 @@ impl Terminal {
         cx.notify();
     }
 
-    /// Feeds one quiet selectable line into the terminal screen and keeps it across initial scrollback replay.
+    /// Feeds one quiet selectable note into the terminal screen and keeps it across initial scrollback replay. A note of two lines (what happened, then the cause) has each on a line of its own.
     pub fn note_quiet_line(&mut self, note: &str, cx: &mut Context<Self>) {
         let note = note.trim();
         if note.is_empty() {
             return;
         }
         self.quiet_note = Some(note.to_string());
-        let formatted = format!("\x1b[0m\r\n\x1b[2;3m{note}\x1b[0m\r\n");
+        let formatted = format!("\x1b[0m\r\n\x1b[2;3m{}\x1b[0m\r\n", note.replace('\n', "\r\n"));
         self.sink.feed(formatted.as_bytes());
         cx.notify();
     }
@@ -2164,14 +2171,7 @@ impl Terminal {
                     // A Thread that did not come up has its card and what the agent said (`thread_ended`, below): that its session is gone is a guess, and a screen's.
                     && self.chat_command.is_none()
                 {
-                    let hint = open_sessions_hint();
-                    let note = tr_f!(
-                        "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session.",
-                        agent_label = agent_label,
-                        session = session,
-                        hint = hint
-                    );
-                    self.note_quiet_line(&note, cx);
+                    self.note_quiet_line(&session_gone_note(&agent_label, &session), cx);
                 }
                 self.resuming_until = None;
                 // The program that was bringing a Thread back is gone and the shell is in front: the pane is no Thread to be saved as one.
@@ -2306,14 +2306,7 @@ impl Terminal {
             }
             // A Thread that did not come up has its card and what the agent said (`thread_ended`, below): that its session is gone is a guess, and a screen's.
             if self.chat_command.is_none() {
-                let hint = open_sessions_hint();
-                let note = tr_f!(
-                    "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session.",
-                    agent_label = agent_label,
-                    session = session,
-                    hint = hint
-                );
-                self.note_quiet_line(&note, cx);
+                self.note_quiet_line(&session_gone_note(&agent_label, &session), cx);
             }
         }
         // A shell that says its command is over has said that the program behind the conversation is gone, also where the pane's

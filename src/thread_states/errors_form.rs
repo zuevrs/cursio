@@ -586,6 +586,8 @@ pub(crate) const ROWS: &[Row] = &[
             "model+do_not_have_access",
             "model+not_available_on_your_plan",
             "no_endpoints_found",
+            // Gemini CLI's plain sentence for a model that its API does not know, with no body of JSON round it (`models/x is not found for API version v1beta, or is not supported for generateContent.`).
+            "not_found_for_api_version",
             // The engine's own sentence of a model that a start asked for and the agent does not list (`model `x` is not offered by A (offered: ...)`): the same words of a mode or of an
             // effort have no `model` in them.
             "model+is_not_offered_by",

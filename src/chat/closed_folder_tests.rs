@@ -13,7 +13,7 @@ fn the_note_made_for_a_folder_is_known_again_by_its_words_and_no_other_note_is()
     }
     for other in [
         // The other refusal of a folder, which a pane of System Settings does not mend, and the note of a folder that is gone.
-        "Cursio may not read ~/closed, so the agent cannot work there. Allow the folder to be read, then start a new Thread.",
+        "Cursio is not allowed to read ~/closed, so the agent cannot work there. Allow access to the folder, then start a new Thread.",
         "The folder of this Thread is gone. Start a new Thread in the project to go on.\n~/Documents/app is not there any more.",
         // Words that begin or end as the note does and are not all of it.
         "macOS keeps ~/Documents/app from Cursio",

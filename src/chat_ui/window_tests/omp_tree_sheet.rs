@@ -8,8 +8,8 @@ use crate::chat::TreeTurn;
 use std::time::Duration;
 
 /// What the window says when it does not go back, as words that a person reads: the tests hold them.
-const UNEVEN: &str = "The Thread and omp do not agree on how many turns there have been, so nothing was changed.";
-const OTHER_WORDS: &str = "The Thread says something else at that turn than omp does, so nothing was changed.";
+const UNEVEN: &str = "The Thread and omp disagree on the number of turns, so nothing was changed.";
+const OTHER_WORDS: &str = "The Thread and omp have different text at that turn, so nothing was changed.";
 const NO_ANSWER: &str = "omp did not answer. The session may be too long for this window to read.";
 const OTHERS_LOST: &str = "The other branches could not be read.";
 

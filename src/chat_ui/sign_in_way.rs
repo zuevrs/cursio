@@ -67,7 +67,7 @@ impl ChatView {
         ];
         if escape {
             let view = cx.weak_entity();
-            parts.push(named(div().min_w_0().truncate().child(tr!("The browser asks for a code?")), || "chat-signing-in-code".to_string()).into_any_element());
+            parts.push(named(div().min_w_0().truncate().child(tr!("Does the browser ask for a code?")), || "chat-signing-in-code".to_string()).into_any_element());
             // The size of the pill that it stands in, and of the words in it (`edge`).
             let button = widgets::button("chat-sign-in-at-terminal", tr!("Sign in at the terminal"), widgets::Kind::Quiet, theme)
                 .flex_none()

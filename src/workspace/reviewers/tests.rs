@@ -1,4 +1,4 @@
-//! Which agents `Review with…` lists: the ones the first screen counts as ready, the Thread's own last.
+//! Which agents `Ask an agent to review…` lists: the ones the first screen counts as ready, the Thread's own last.
 
 use super::*;
 
@@ -63,5 +63,5 @@ fn each_agent_carries_the_line_that_holds_it_to_reading_and_one_with_no_way_is_a
     // An agent whose card names no way that only reads: its row is there but cannot be chosen, the tip says why, and there is no line that could start it.
     let without = by(&none_entry.id);
     assert_eq!(without.line, None);
-    assert_eq!(without.refused, Some(format!("{} has no way that only reads, so it is not asked to review", none_entry.name)));
+    assert_eq!(without.refused, Some(format!("{} has no read-only mode, so it is not asked to review", none_entry.name)));
 }

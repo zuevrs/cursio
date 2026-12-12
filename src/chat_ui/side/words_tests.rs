@@ -10,7 +10,7 @@ const ID: &str = "01a19dcf-67d4-73f2-8379-f6fc06616d7e";
 const COPY: &str = "omp could not copy this Thread. Try again after its next message.";
 const FIND: &str = "omp could not find the session of this Thread. Try again after its next message.";
 const OPEN: &str = "omp could not open a session for this side. Try again after its next message.";
-const NO_WAY: &str = "omp cannot be asked on the side: it has no way to only read.";
+const NO_WAY: &str = "omp cannot be asked on the side: it has no read-only mode.";
 
 /// (what the agent's program or the engine wrote, the sentence that a person is told for it)
 fn rows() -> Vec<(String, &'static str)> {

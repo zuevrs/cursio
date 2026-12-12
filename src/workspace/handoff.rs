@@ -364,7 +364,7 @@ impl Workspace {
             let notice = self
                 .source_of_pane(id, cx)
                 .map(|s| working_notice(s.product))
-                .unwrap_or_else(|| tr!("This agent is still at work — wait for the turn to end or stop it first").to_string());
+                .unwrap_or_else(|| tr!("This agent is still at work: wait for the turn to end, or stop it first").to_string());
             self.say_why(id, notice, true, cx);
             return;
         }

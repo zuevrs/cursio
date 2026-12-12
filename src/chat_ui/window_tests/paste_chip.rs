@@ -396,10 +396,10 @@ fn the_same_text_twice_is_the_one_chip_and_a_ninth_text_is_refused_with_a_line(c
         for n in 0..9 {
             paste(window, cx, &view, &words(&format!("text{n}"), 30));
         }
-        assert_eq!(view.read(cx).files.len(), MOST_FILES, "{MOST_FILES} files are the most that go along with a message");
+        assert_eq!(view.read(cx).files.len(), MOST_FILES, "a message can carry up to {MOST_FILES} files");
         assert_eq!(view.read(cx).draft(cx), "", "and the one that does not fit is not in the field either");
         let said = notes(&terminal, cx);
-        assert!(said.iter().any(|line| line == "The pasted text: 8 files are the most that go along with a message"), "{said:?}");
+        assert!(said.iter().any(|line| line == "The pasted text: a message can carry up to 8 files"), "{said:?}");
     })
     .unwrap();
 }

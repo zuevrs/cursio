@@ -2340,7 +2340,7 @@ pub(super) struct StripFacts {
     pub(super) can_edit: bool,
     /// His message is the one that the turn which runs answers (`chat_msgs::turn_runs`): its corner has an arc, which Stop takes the place of under the pointer (b3262).
     pub(super) running: bool,
-    /// What the eye of `Review with…` says while a review of this turn goes (`Reviewing with Codex`): the eye carries the mark that tells work and these words as its tip. None where
+    /// What the eye of `Ask an agent to review…` says while a review of this turn goes (`Reviewing with Codex`): the eye carries the mark that tells work and these words as its tip. None where
     /// no review of the turn goes.
     pub(super) reviewing: Option<String>,
 }
@@ -2363,7 +2363,7 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
         // What the user said is stamped with the time it was sent; what the agent said, with the time its turn ended.
         let idle = !chat_msgs::Now::of(log).busy;
         let end_of_turn = turn_end(&log.items, log.history, idle, ix);
-        // `Review with…` is the window's to add (what it offers is the agents that are ready): under the last answer of a turn that is over and changed a file or
+        // `Ask an agent to review…` is the window's to add (what it offers is the agents that are ready): under the last answer of a turn that is over and changed a file or
         // said code, where the window gave this Thread a way to list them.
         if end_of_turn.is_some_and(|end| this.review_is_offered(log, end)) {
             actions.push(Action::Review);
@@ -2462,7 +2462,7 @@ pub(super) fn action_icon(action: Action, copied: bool) -> &'static str {
     }
 }
 
-/// What the button of an action does when it is pressed, for the message at `ix`; `at` is where the press was (the list of `Review with…` opens there).
+/// What the button of an action does when it is pressed, for the message at `ix`; `at` is where the press was (the list of `Ask an agent to review…` opens there).
 pub(super) fn do_action(view: &WeakEntity<ChatView>, action: Action, ix: usize, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut App) {
     view.update(cx, |this, cx| match action {
         Action::Copy => this.copy_message(ix, cx),
@@ -2578,7 +2578,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .map(|(n, action)| {
             let (name, label, about) = (action.name(), action.label(), action.about());
             let on = view.clone();
-            // While a review of the turn goes, the eye carries the mark that tells work in the place of its picture, and says what goes on where it said `Review with…`.
+            // While a review of the turn goes, the eye carries the mark that tells work in the place of its picture, and says what goes on where it said `Ask an agent to review…`.
             let going = if action == Action::Review { reviewing.clone() } else { None };
             let icon = if going.is_some() { assets::BLANK } else { action_icon(action, copied) };
             let button = round_button(("msg-action", ix * 8 + n), icon, theme, STRIP).stop(format!("msg-{name}-{ix}"));

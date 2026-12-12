@@ -344,7 +344,7 @@ mod soft_breaks;
 mod assign_card;
 // The card that opens over the shut row of a search, a fetch or a search of the web when the pointer rests on it: what the call found, as a short list (b3270).
 mod results_card;
-// The menu of a call's row, where the right button is let go on it: `Open in Terminal Pane` and `Copy Command` of a command (b3271), `Copy output` and `Hide input` of a call of a tool of a server (b3272).
+// The menu of a call's row, where the right button is let go on it: `Open in Terminal pane` and `Copy command` of a command (b3271), `Copy output` and `Hide input` of a call of a tool of a server (b3272).
 mod row_menu;
 // What Return and Command and Return do while the agent works (queue, or steer into the turn), and what the send button's tip says of them (`t1`, `build138_thread_send_models`).
 mod send_ways;

@@ -25,7 +25,7 @@ pub(super) const LARGE_TOKENS: u64 = 100_000;
 
 /// What the card asks, and its two buttons.
 pub(super) const TITLE: &str = tr_const!("Compact this Thread?");
-pub(super) const COMPACT: &str = tr_const!("Compact");
+pub(super) const COMPACT: &str = tr_const!("Compact now");
 const LEAVE: &str = tr_const!("Not now");
 
 /// What the Thread keeps of the offer: where the window says whether it offers, and the end of the turn after which it was answered (the quiet that `Compact` or `Not now` answered).

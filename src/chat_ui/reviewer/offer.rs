@@ -1,4 +1,4 @@
-//! What the list of `Review with…` is made of, and whether a turn has anything to review. Plain data: the window builds the candidates from what it knows (which
+//! What the list of `Ask an agent to review…` is made of, and whether a turn has anything to review. Plain data: the window builds the candidates from what it knows (which
 //! agents are ready, which one the Thread is with) and this puts them in the order of the menu.
 
 use crate::chat::Item;

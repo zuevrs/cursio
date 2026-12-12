@@ -1,5 +1,5 @@
 //! The tray of the agent's to-dos, pinned at the top of the Thread under the message that sticks for its turn. It is the ONE place where the list is said: its head reads
-//! the task that is at work with how far the list has come (`Change it  2/5`), or, with nothing at work, `3 of 5 To-dos Completed`; a press opens it, and it opens IN PLACE, the
+//! the task that is at work with how far the list has come (`Change it  2/5`), or, with nothing at work, `3 of 5 to-dos completed`; a press opens it, and it opens IN PLACE, the
 //! Thread under it going down by the room of its rows as they come out and back up as they go (`motion::Disclosures::way`, `ChatView::todos_room`), so that it never lies over a
 //! line of the answer and never cuts a row in half. It is Cursor's tray in its numbers (the head is 32 high, a row is a line of 13 on 16 with a mark in a box of 16, the rows are
 //! 6 apart, eight of them show and `+ N more` says the rest; the done ones are struck through and quiet), shut until it is pressed.
@@ -128,8 +128,8 @@ pub(in crate::chat_ui) fn head_words(phases: &[Phase]) -> (String, Option<String
     let doing = phases.iter().flat_map(|phase| &phase.tasks).find(|todo| todo.status == TodoStatus::InProgress);
     match doing {
         Some(todo) => (todo.content.clone(), Some(format!("{}/{}", counts.done, counts.total))),
-        None if counts.done > 0 => (tr_f!("{} of {} To-dos Completed", counts.done, counts.total), None),
-        None => (tr_f!("{} To-dos", counts.total), None),
+        None if counts.done > 0 => (tr_n!(counts.total, "{done} of {n} to-do completed", "{done} of {n} to-dos completed", done = counts.done), None),
+        None => (tr_n!(counts.total, "{n} to-do", "{n} to-dos"), None),
     }
 }
 

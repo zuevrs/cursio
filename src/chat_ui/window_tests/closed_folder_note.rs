@@ -59,7 +59,7 @@ fn the_same_words_as_a_quiet_note_have_no_button(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn the_note_of_a_folder_that_the_mode_of_its_files_refuses_has_no_button(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
-    let other = "Cursio may not read ~/Documents/app, so the agent cannot work there. Allow the folder to be read, then start a new Thread.";
+    let other = "Cursio is not allowed to read ~/Documents/app, so the agent cannot work there. Allow access to the folder, then start a new Thread.";
     let (_guard, handle, _terminal, view) = chat_window(cx, true, with_note(other.to_string(), true));
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     assert!(!boxes.contains_key(BUTTON) && !boxes.contains_key(WORDS), "no pane of System Settings mends this refusal: {:?}", notes_named(&boxes));

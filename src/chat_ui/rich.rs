@@ -959,7 +959,7 @@ fn binary_line(words: String, look: &Look) -> AnyElement {
     named(printed_ink(&[Detail::Output(words)], 1, theme, quiet_on(theme, ground), ground, None), move || format!("chat-binary-{ix}")).into_any_element()
 }
 
-/// The three dots at the top right of the box of a command: they open the menu that the right button opens on its row (`row_menu`: `Copy Command` and `Open in Terminal Pane`, which Cursor keeps behind
+/// The three dots at the top right of the box of a command: they open the menu that the right button opens on its row (`row_menu`: `Copy command` and `Open in Terminal pane`, which Cursor keeps behind
 /// the same dots), where the row has one. None where it has none, so that the dots are never drawn for nothing.
 fn menu_button(look: &Look, cx: &App) -> Option<AnyElement> {
     let press = row_menu::of(look.tool, (look.ix, look.root), look.view)?;
@@ -1254,18 +1254,18 @@ fn hunk_cards(
                 tools::HunkState::Pending => None,
                 tools::HunkState::Accepted => {
                     let ground = mix(bar_fill, theme.ok, 0.16);
-                    Some((tr!("Accepted"), legible_on(theme.ok, ground, theme), ground))
+                    Some((tr!("Kept"), legible_on(theme.ok, ground, theme), ground))
                 }
                 tools::HunkState::Rejected => {
                     let ground = mix(bar_fill, theme.warn, 0.16);
-                    Some((tr!("Reverted"), legible_on(theme.warn, ground, theme), ground))
+                    Some((tr!("Undone"), legible_on(theme.warn, ground, theme), ground))
                 }
             };
             let accept_active = state == tools::HunkState::Accepted;
             let reject_active = state == tools::HunkState::Rejected;
             let accept_btn = named(
                 Button::new(SharedString::from(format!("hunk-accept-{id_prefix}-{h}")))
-                    .label(if accept_active { tr!("Accepted") } else { tr!("Accept") })
+                    .label(if accept_active { tr!("Kept") } else { tr!("Keep") })
                     .ghost()
                     .compact()
                     .with_size(Size::XSmall)
@@ -1283,7 +1283,7 @@ fn hunk_cards(
             );
             let reject_btn = named(
                 Button::new(SharedString::from(format!("hunk-reject-{id_prefix}-{h}")))
-                    .label(if reject_active { tr!("Reverted") } else { tr!("Reject") })
+                    .label(if reject_active { tr!("Undone") } else { tr!("Undo") })
                     .ghost()
                     .compact()
                     .with_size(Size::XSmall)

@@ -240,7 +240,7 @@ pub fn room(held: usize) -> bool {
 
 /// What is said when it may not.
 pub fn full_words() -> String {
-    format!("{MOST_PICKS} elements are the most that go along with a message")
+    format!("a message can carry up to {MOST_PICKS} elements")
 }
 
 // ---- making words safe -------------------------------------------------------------------------------------------------------

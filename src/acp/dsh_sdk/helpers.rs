@@ -60,7 +60,7 @@ pub(super) struct Helpers {
 
 /// The words that say that the list holds the helpers of the program's own process.
 fn limit_words() -> String {
-    tr!("dsh lists the subagents that run inside its own process. A subagent that runs somewhere else is not listed, and its end is not told.").to_string()
+    tr!("dsh lists only the subagents that run inside its own process. The end of any other is not reported.").to_string()
 }
 
 fn first_line(words: &str) -> Option<String> {

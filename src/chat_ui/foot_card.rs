@@ -422,7 +422,7 @@ mod tests {
         vec![
             ("leaving", letters("Switching to Codex ends what Claude Code left running"), 0, 0, words(&["Keep Claude Code", "Switch anyway"])),
             ("budget", letters("Budget used"), 0, 0, words(&["Add $5"])),
-            ("compact", letters("Compact this Thread?"), 0, 0, words(&["Not now", "Compact"])),
+            ("compact", letters("Compact this Thread?"), 0, 0, words(&["Not now", "Compact now"])),
             ("lost", letters("Question gone, answer kept"), 0, 0, words(&["Dismiss", "Restore answer"])),
             ("notice", letters("Branch changed"), 0, letters("main -> other-work"), words(&["Checkout main"])),
             ("asking", letters("3 changed files in the way"), 0, 0, words(&["Stash", "Commit", "Discard", "Cancel"])),

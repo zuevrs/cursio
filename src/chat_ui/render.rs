@@ -158,19 +158,27 @@ const PLUS_LIST_LEAST: f32 = 200.0;
 
 /// The rows of the list that the `+` opens (the owner's A959, P3: Cursor's `+` is a menu): to attach files, to mention a file and to see the commands. The last is a row of the
 /// words at their start only where the field has none (`/` is a command only as the first word, `chat_offer::word_at`), and is dimmed where it has some.
-fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+fn plus_list(view: WeakEntity<ChatView>, theme: Theme) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, window, cx| {
         let nothing_written = view.read_with(cx, |this, cx| this.composer.read(cx).value().trim().is_empty()).unwrap_or(false);
-        let row = |words: &'static str, name: &'static str, run: fn(&mut ChatView, &mut Window, &mut Context<ChatView>)| {
+        // `why` is what a row that is dim says when it is pointed at.
+        let row = |words: &'static str, name: &'static str, why: Option<&'static str>, run: fn(&mut ChatView, &mut Window, &mut Context<ChatView>)| {
             let view = view.clone();
-            crate::controls::menu_item(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words), move || name.to_string())).on_click(move |_, window, cx| {
+            crate::controls::menu_item(move |_, _| {
+                let mut words = div().id(name).w_full().text_size(px(MENU_WORDS)).child(words);
+                if let Some(why) = why {
+                    words = words.tooltip(widgets::tip(why, None, None, theme));
+                }
+                named(words, move || name.to_string())
+            })
+            .on_click(move |_, window, cx| {
                 view.update(cx, |this, cx| run(this, window, cx)).ok();
             })
         };
         let menu = menu
-            .item(row(tr!("Attach files"), "chat-attach-files", |this, _, cx| this.pick_files(cx)))
-            .item(row(tr!("Mention a file"), "chat-attach-mention", ChatView::mention_a_file))
-            .item(row(tr!("Commands"), "chat-attach-commands", ChatView::show_commands).disabled(!nothing_written));
+            .item(row(tr!("Attach files"), "chat-attach-files", None, |this, _, cx| this.pick_files(cx)))
+            .item(row(tr!("Mention a file"), "chat-attach-mention", None, ChatView::mention_a_file))
+            .item(row(tr!("Commands"), "chat-attach-commands", (!nothing_written).then(|| tr!("Only in an empty field")), ChatView::show_commands).disabled(!nothing_written));
         // Where the capture of a window is on, the window behind Cursio and the others are offered under them (b2604, d).
         #[cfg(not(all(windows, not(test))))]
         let menu = attach_window::rows(menu, &view, window, cx);
@@ -190,7 +198,7 @@ fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut
 fn plus_button(theme: Theme, ink: gpui_kit::Hsla, view: WeakEntity<ChatView>, cx: &mut App) -> widgets::ListButton {
     let none = gpui_kit::transparent_black();
     let look = ButtonCustomVariant::new(cx).color(none).foreground(ink).hover(none).active(attach_fills(&theme).pressed);
-    widgets::list_button("chat-attach-list", plus_base().custom(look), Anchor::BottomLeft, plus_list(view), widgets::tip(tr!("Attach files"), None, None, theme))
+    widgets::list_button("chat-attach-list", plus_base().custom(look), Anchor::BottomLeft, plus_list(view, theme), widgets::tip(tr!("Attach files"), None, None, theme))
 }
 
 /// The disc of the `+` that is seen: `field::PLUS_CIRCLE` across, in the middle of the button's box, in the fill that the `+` has at rest and the one it has when it is pointed at

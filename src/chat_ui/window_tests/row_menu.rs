@@ -1,4 +1,4 @@
-//! The menu of a call's row, where the right button is let go on it (b3271, b3272): a command has `Open in Terminal Pane`, `Copy Command` and, where it printed words, `Copy output`, a call of a tool of a server has `Copy output` and
+//! The menu of a call's row, where the right button is let go on it (b3271, b3272): a command has `Open in Terminal pane`, `Copy command` and, where it printed words, `Copy output`, a call of a tool of a server has `Copy output` and
 //! `Hide input` or `Show input`, a row of another kind has no menu of its own. What the lines are for each call is in the tests of `row_menu`. No agent runs: the Thread is told by hand.
 
 use super::message_time::{at, boxes, middle, pass, size_to, tell, user};

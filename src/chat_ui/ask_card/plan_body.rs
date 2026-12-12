@@ -211,7 +211,7 @@ pub(crate) fn source_key() -> &'static str {
 /// The word in the head of the card that goes from the plan as it is set to the Markdown it was written in, and back (b3657): `Markdown` while the plan is set and `Preview` while the lines are the source,
 /// the two modes of Cursor's plan editor. A quiet word beside the count, a button with the key in its tip. `chat-ask-plan-mode-N` (a name that is no part of the family `chat-ask-N-*`).
 pub(super) fn mode(id: u64, theme: Theme, source: bool, on: On) -> AnyElement {
-    let (word, tip) = if source { (tr!("Preview"), tr!("Show the plan as it is set")) } else { (tr!("Markdown"), tr!("Show the plan as it was written")) };
+    let (word, tip) = if source { (tr!("Preview"), tr!("Show the formatted plan")) } else { (tr!("Markdown"), tr!("Show the plan as it was written")) };
     let button = div()
         .id(("ask-plan-mode", id as usize))
         .flex_none()

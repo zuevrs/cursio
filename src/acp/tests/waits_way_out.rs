@@ -209,7 +209,7 @@ fn a_stop_that_the_agent_ignores_ends_the_turn_in_three_seconds_and_lets_the_age
     let told = talk.heard();
     assert_eq!(stopped_footers(&told), 1, "{told:?}");
     let said = notes(&told);
-    assert!(said.iter().any(|(text, bad)| text.contains("did not answer the Stop") && text.contains("A message brings it back") && !bad), "{said:?}");
+    assert!(said.iter().any(|(text, bad)| text.contains("did not answer the Stop") && text.contains("Send a message to bring it back") && !bad), "{said:?}");
     assert!(told.iter().any(|event| matches!(event, chat::Event::Asleep { on: true })), "{told:?}");
     assert_eq!(talk.sleeps, 1);
     assert_eq!(talk.exit, None, "the Thread is not ended");

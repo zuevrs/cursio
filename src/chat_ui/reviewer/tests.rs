@@ -1,4 +1,4 @@
-//! What the list of `Review with…` is made of, and which turns offer it.
+//! What the list of `Ask an agent to review…` is made of, and which turns offer it.
 
 use super::offer::{Candidate, has_something, in_order, says_code};
 use crate::chat::{Detail, Item, Tool, ToolState};

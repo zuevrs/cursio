@@ -1,4 +1,4 @@
-//! A diff that names a share or a device of Windows (the fourth pass of the hostile-agent audit): the path of a hunk is what an agent wrote, and the press on `Accept`, `Reject` or `Undo` asked the disk about it (is it
+//! A diff that names a share or a device of Windows (the fourth pass of the hostile-agent audit): the path of a hunk is what an agent wrote, and the press on `Keep` or `Undo` asked the disk about it (is it
 //! a link, where does it lead) before the words of it were held against the folder. For a share that is the network, with the name of the person, to be told after that the path is outside the folder.
 
 use super::*;

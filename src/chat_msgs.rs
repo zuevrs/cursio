@@ -53,7 +53,7 @@ impl Action {
             Action::Revert => tr!("Go back to here"),
             Action::Fork => tr!("Fork from here"),
             Action::SendNow => tr!("Send now"),
-            Action::Review => tr!("Review with\u{2026}"),
+            Action::Review => tr!("Ask an agent to review\u{2026}"),
             Action::AddToThread => tr!("Add to the Thread"),
         }
     }

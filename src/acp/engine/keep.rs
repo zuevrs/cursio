@@ -760,7 +760,7 @@ pub(super) fn undo_state(error: &checkpoint::Error) -> chat::Quiet {
     use checkpoint::Error;
     let (reason, what_to_do, details) = match error {
         Error::NoGit => (
-            tr!("Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.").to_string(),
+            tr!("Undo needs git, and git is not installed on this computer.").to_string(),
             tr!("Install git, then open a new Thread.").to_string(),
             String::new(),
         ),
@@ -1185,7 +1185,7 @@ mod tests {
         // Thread has its capital (fix6_thread_capital).
         assert_eq!(
             words(0),
-            ("Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.", "Install git, then open a new Thread.", "")
+            ("Undo needs git, and git is not installed on this computer.", "Install git, then open a new Thread.", "")
         );
         assert_eq!(
             words(1),

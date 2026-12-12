@@ -963,7 +963,7 @@ pub fn anew_because(who: &str, why: crate::switch_timeline::Why) -> Option<Strin
         Cause::Found | Cause::NothingAsked => None,
         Cause::NoAnswerInTime => Some(anew_words(who, true)),
         Cause::AgentSaidNone => Some(tr_f!("{who} named no earlier messages for this screen, so this Thread starts a new one.", who = who)),
-        Cause::Rival => Some(tr_f!("{who} has another screen open in this folder, so it cannot tell which earlier messages were this screen's, and this Thread starts a new one.", who = who)),
+        Cause::Rival => Some(tr_f!("{who} has another screen open in this folder and cannot tell which earlier messages were this one's, so this Thread starts a new one.", who = who)),
         Cause::FileMissing | Cause::Other => Some(anew_line(who)),
     }
 }

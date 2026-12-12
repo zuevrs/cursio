@@ -7,7 +7,7 @@ use std::time::Duration;
 
 /// What the window says when omp does not answer: the test holds the words.
 const NO_ANSWER: &str = "omp has not answered. If a sign-in is still waiting for its browser, omp answers when it ends.";
-const WHAT_IT_DOES: &str = "Pick a provider: its page opens in your browser, and a code that omp asks for comes as a question in the Thread.";
+const WHAT_IT_DOES: &str = "Pick a provider. Its page opens in your browser. If omp asks for a code, it comes as a question in the Thread.";
 
 /// The Thread of `who`, ready, in the folder `/w`.
 fn login_thread(cx: &mut TestAppContext, who: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {

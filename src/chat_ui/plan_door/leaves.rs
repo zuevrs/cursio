@@ -309,7 +309,7 @@ pub(super) fn with_menu(
                         .text_size(px(11.5))
                         .line_height(relative(1.4))
                         .text_color(theme.text_dim)
-                        .child(tr!("The plan and the to-dos go along. It sits in the new field; nothing is sent.")),
+                        .child(tr!("The plan and the to-dos go into the new Thread's field. Nothing is sent.")),
                     move || format!("chat-plan-with-foot-{key}"),
                 )
             })

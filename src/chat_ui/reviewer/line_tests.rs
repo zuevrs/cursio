@@ -53,7 +53,7 @@ fn an_agent_whose_card_names_no_way_that_only_reads_is_not_offered_and_no_line_i
         .expect("an agent that has a Thread entry and no way that only reads");
     assert!(card.side.is_none());
     assert_eq!(review_line(&entry.start_line(), &entry.name, card), Err(no_way_words(&entry.name)));
-    assert_eq!(no_way_words("pi"), "pi has no way that only reads, so it is not asked to review");
+    assert_eq!(no_way_words("pi"), "pi has no read-only mode, so it is not asked to review");
     // Every agent that has a Thread entry is one or the other: a line that only reads, or a refusal in words; never a line with more.
     for agent in Agent::all() {
         let Some(entry) =

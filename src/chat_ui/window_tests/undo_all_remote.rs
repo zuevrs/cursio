@@ -107,7 +107,7 @@ fn undo_all_in_a_thread_on_another_computer_does_not_put_back_a_folder_of_this_o
 }
 
 /// The `Reject` of one hunk is the same press as Undo All for that hunk: a hunk is marked as put back where its file was written, and the window of another computer writes none. So a hunk
-/// that is rejected from there is not marked `Reverted` while its file is as the agent left it, and the person is told that nothing was put back, in the words of Undo All. The same
+/// that is rejected from there is not marked `Undone` while its file is as the agent left it, and the person is told that nothing was put back, in the words of Undo All. The same
 /// press with the files here puts the hunk back and marks it.
 #[gpui_kit::test]
 fn rejecting_one_hunk_in_a_thread_on_another_computer_marks_nothing_as_put_back_and_says_that_nothing_was(cx: &mut TestAppContext) {

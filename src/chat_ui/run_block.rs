@@ -54,7 +54,7 @@ pub fn typed_lines(code: &str) -> Option<String> {
     Some(typed)
 }
 
-/// What `Open in Terminal Pane` types into the new shell for a command that the agent ran: the command line as it is, with no Return after it, so that the person reads it and runs it or leaves it. None where it is more than
+/// What `Open in Terminal pane` types into the new shell for a command that the agent ran: the command line as it is, with no Return after it, so that the person reads it and runs it or leaves it. None where it is more than
 /// one line (a Return between lines would run the first as it was typed) and wherever `typed_lines` would refuse it: nothing to run, too long, a key or a mark that hides what it says.
 pub fn typed_command(command: &str) -> Option<String> {
     let typed = typed_lines(command)?;

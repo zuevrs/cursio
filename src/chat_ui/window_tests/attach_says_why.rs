@@ -62,5 +62,5 @@ fn a_file_that_the_message_has_no_room_for_is_counted_and_one_that_is_there_alre
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.attach(&files[8..], cx))).unwrap();
     assert_eq!(cx.update(|cx| view.read(cx).attached().len()), 8);
     let told = notes(cx, &terminal);
-    assert_eq!(told, ["1 file was not attached: 8 files are the most that go along with a message"], "the file with no room is counted: {told:?}");
+    assert_eq!(told, ["1 file was not attached: a message can carry up to 8 files"], "the file with no room is counted: {told:?}");
 }

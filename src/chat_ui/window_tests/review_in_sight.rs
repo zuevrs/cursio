@@ -1,7 +1,7 @@
 //! A review that is asked is seen to begin. When the Thread follows its end and the card of the review would stand below the rows that are in sight, the head of the card is in sight (the list
 //! follows its end, `scroller.rs`, and nothing here scrolls); a reader who is a few points from the end is taken to it as a press on a row takes him (`near_end.rs`); a Thread that the person
 //! had scrolled up is not moved. The eye under the answer of the turn that is reviewed shows the same mark as the card while the review goes, and says `Reviewing with Codex` where it said
-//! `Review with...`. No agent runs: the reviewer is a stand-in pane.
+//! `Ask an agent to review…`. No agent runs: the reviewer is a stand-in pane.
 
 use super::composer_and_bar::frames_of;
 use super::follow_and_line::{Boxes, hear};

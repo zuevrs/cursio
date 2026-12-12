@@ -400,7 +400,7 @@ fn shell_words(line: &str) -> Option<Vec<(String, bool)>> {
 
 /// `text` without the backticks that an adapter put round a command: `` `ls -la` `` is `ls -la`, and a command in a fence of three is the command. Only as many backticks go as stand at
 /// BOTH ends together, so a command that ends in a substitution (`` ls `pwd` ``) or begins with one keeps the backtick that is part of it; `trim_matches` took every backtick off both
-/// ends and left `ls `pwd` with a dangling one to Copy Command and Open in Terminal Pane. A text of nothing but backticks says nothing.
+/// ends and left `ls `pwd` with a dangling one to Copy command and Open in Terminal pane. A text of nothing but backticks says nothing.
 pub fn without_wrapping_ticks(text: &str) -> &str {
     let inner = text.trim_start_matches('`');
     if inner.is_empty() {

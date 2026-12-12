@@ -93,12 +93,12 @@ pub(super) const NO_ID: &str = tr_const!("not said yet");
 pub(super) const SESSION_LOOKING: &str = tr_const!("Looking for the file of this session\u{2026}");
 pub(super) const SESSION_MISSING: &str = tr_const!("The file of this session was not found on this computer. omp writes it with the first message.");
 pub(super) const SESSION_ELSEWHERE: &str = tr_const!("This session is on another computer: its file is there.");
-pub(super) const HOTKEYS_NOTE: &str = tr_const!("omp's keys are the keys of omp's own composer, and this Thread does not use them, so it does not list them.");
+pub(super) const HOTKEYS_NOTE: &str = tr_const!("omp's keys belong to its own composer, which this Thread does not use, so none are listed.");
 
 /// The line under the head of `/usage`: what the table cannot give and where omp says it.
 pub(super) fn usage_note(way: ScreenWay) -> String {
     tr_f!(
-        "The limits of the providers and when they reset are not read here. Ask omp for them with the last button, or look in omp's own screen ({}, then /usage).",
+        "Limits and reset times are not shown here. Ask omp with the last button, or open its own screen ({}, then /usage).",
         its_screen(way)
     )
 }
@@ -106,7 +106,7 @@ pub(super) fn usage_note(way: ScreenWay) -> String {
 /// The line under the head of `/jobs`.
 pub(super) fn jobs_note(way: ScreenWay) -> String {
     tr_f!(
-        "Only what omp has told this Thread about is listed. Ask omp for its own list with the last button, or look in omp's own screen ({}, then /jobs).",
+        "Only what omp has told this Thread about is listed. For the full list, use the last button or omp's own screen ({}, then /jobs).",
         its_screen(way)
     )
 }

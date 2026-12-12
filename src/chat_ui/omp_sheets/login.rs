@@ -12,7 +12,7 @@ pub(super) const EMPTY: &str = tr_const!("omp has no provider to sign in to");
 pub(super) const NO_MATCH: &str = tr_const!("No matching providers");
 
 /// The line under the head while nothing else is to be said: what a pick does.
-pub(super) const WHAT_IT_DOES: &str = tr_const!("Pick a provider: its page opens in your browser, and a code that omp asks for comes as a question in the Thread.");
+pub(super) const WHAT_IT_DOES: &str = tr_const!("Pick a provider. Its page opens in your browser. If omp asks for a code, it comes as a question in the Thread.");
 /// The line while the providers are on their way.
 pub(super) const READING: &str = tr_const!("Asking omp which providers it can sign in to\u{2026}");
 /// What the window says when omp does not answer: omp takes no other command while a sign-in waits for its browser, so a list that is asked for then comes
@@ -79,7 +79,7 @@ fn row(provider: &LoginProvider) -> Item {
         badges.push(Badge::new(tr!("signed in"), Mood::Good, tr!("omp has a login for this provider already")));
     }
     if !provider.available {
-        badges.push(Badge::new(tr!("not available"), Mood::Plain, tr!("omp lists this provider as not available to sign in to; a pick asks it all the same and says what it answers")));
+        badges.push(Badge::new(tr!("not available"), Mood::Plain, tr!("omp lists this provider as unavailable. Picking it asks omp anyway and shows its answer.")));
     }
     Item {
         id: provider.id.clone(),

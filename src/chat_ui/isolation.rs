@@ -234,7 +234,7 @@ pub(super) fn making_fits(room: Option<chat_states::starters::Room>) -> bool {
 }
 
 /// The words of the line under the field while a Cancel waits for git: git is let finish what it began, so that no half of a worktree is left.
-pub const STOPPING_GIT: &str = tr_const!("Stopping: git is let finish first\u{2026}");
+pub const STOPPING_GIT: &str = tr_const!("Stopping once git is done\u{2026}");
 /// The words of that line while a Cancel ends the project's setup.
 pub const STOPPING_SETUP: &str = tr_const!("Stopping the setup\u{2026}");
 

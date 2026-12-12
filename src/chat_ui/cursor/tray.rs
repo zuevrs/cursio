@@ -137,7 +137,7 @@ pub(in crate::chat_ui) struct Row {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::chat_ui) struct Tray {
     pub title: String,
-    /// `22% Full`, where the agent says how big its window is.
+    /// `22% full`, where the agent says how big its window is.
     pub full: Option<String>,
     /// `64.5k / 300k tokens`, or the tokens alone where the window is not said, or nothing where neither is.
     pub of: String,
@@ -180,7 +180,7 @@ pub(in crate::chat_ui) fn tray_of(usage: &chat::Usage, turn: Option<&Request>) -
     }
     Tray {
         title: tr!("Context usage").to_string(),
-        full: usage.percent().map(|percent| tr_f!("{percent}% Full", percent = percent)),
+        full: usage.percent().map(|percent| tr_f!("{percent}% full", percent = percent)),
         of: match (known, usage.used) {
             (true, _) => tr_f!("{used} / {size} tokens", used = chat::compact(usage.used), size = chat::compact(usage.size)),
             (false, 0) => String::new(),
@@ -308,7 +308,7 @@ pub(in crate::chat_ui) fn body(tray: Tray, tone: RingTone, live: LiveTheme, lit:
         let on = lit.get();
         let ink = ring_ink(tone, theme);
         let title = named(div().text_size(px(12.0)).font_weight(FontWeight::MEDIUM).text_color(dim(theme)).child(SharedString::from(tray.title.clone())), || "chat-usage-title".to_string());
-        // `22% Full` at the left and the tokens at the right; where the window is not said the tokens are the line, at the left, in the ink of what is said first.
+        // `22% full` at the left and the tokens at the right; where the window is not said the tokens are the line, at the left, in the ink of what is said first.
         let said = div().w_full().flex().items_center().justify_between().gap(px(12.0));
         let said = match (&tray.full, tray.of.is_empty()) {
             (Some(full), _) => said
@@ -350,7 +350,12 @@ fn foot_action(words: &'static str, probe: &'static str, ready: bool, live: Live
     move |_, _| {
         let theme = live.get();
         let ink = if ready { theme.text } else { dim(theme) };
-        named(div().w_full().text_size(px(12.5)).text_color(ink).child(words), move || probe.to_string())
+        let mut row = div().id(probe).w_full().text_size(px(12.5)).text_color(ink).child(words);
+        // A row that is dim and does nothing says why.
+        if !ready {
+            row = row.tooltip(widgets::tip(tr!("Waits until the agent is done"), None, None, theme));
+        }
+        named(div().w_full().child(row), move || probe.to_string())
     }
 }
 

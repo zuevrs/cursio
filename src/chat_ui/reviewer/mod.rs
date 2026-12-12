@@ -1,7 +1,7 @@
 //! A REVIEW of a turn by ANOTHER agent, one button after the turn: the diff and the person's request go to a side Thread of another agent, and its verdict comes back
 //! as a card. It is no race: ONE reviewer, asked by the person, once for a turn, and never started by itself.
 //!
-//! The button `Review with…` stands in the strip under the last answer of a turn that is over and changed a file or said code (`offer::has_something`); it opens
+//! The button `Ask an agent to review…` stands in the strip under the last answer of a turn that is over and changed a file or said code (`offer::has_something`); it opens
 //! the list of the agents that are ready, as the first screen counts them (`welcome::plan::readiness`), with the Thread's own agent last and marked `same agent`
 //! (`menu`). What is then done is the Side Thread's own work (`chat_ui::side`): the reviewer is a fresh session of the chosen agent, held to the way that its card
 //! says only reads (`vendors::side`), with every question it asks answered no; what it is given is the one brief of `brief`, and what comes back is ONE card under

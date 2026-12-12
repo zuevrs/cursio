@@ -268,12 +268,14 @@ pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &Wea
         )
     });
     let implement_key = key.clone();
-    let implement_button = named(
-        quiet(("plan-implement", ix), tr!("Implement in a new Thread"), dim(theme)).disabled(door == Door::Copy).on_click(move |_: &ClickEvent, _, cx| {
-            implement.update(cx, |this, cx| this.implement_plan(ix, cx)).ok();
-        }),
-        move || format!("chat-plan-implement-{implement_key}"),
-    );
+    let mut implement_open = quiet(("plan-implement", ix), tr!("Implement in a new Thread"), dim(theme)).disabled(door == Door::Copy).on_click(move |_: &ClickEvent, _, cx| {
+        implement.update(cx, |this, cx| this.implement_plan(ix, cx)).ok();
+    });
+    // While the agent works the button is dim and does nothing: the tip says why.
+    if door == Door::Copy {
+        implement_open.interactivity().tooltip(widgets::tip(tr!("Waits until the agent is done"), None, None, theme));
+    }
+    let implement_button = named(implement_open, move || format!("chat-plan-implement-{implement_key}"));
     // The arrow beside it: the same plan to another agent. It is dim with the button, and stands in the same place as the button's own row, so that the two wrap together.
     let more_key = key.clone();
     let arrow = agents.map(|list| {

@@ -220,7 +220,7 @@ pub fn readiness(rows: &[Row]) -> Readiness {
     readiness
 }
 
-/// The agents that are here and not known to be signed out, in the order of the rows: those that are ready and those that are only found (`Dot::serves`). What `Review with…` lists
+/// The agents that are here and not known to be signed out, in the order of the rows: those that are ready and those that are only found (`Dot::serves`). What `Ask an agent to review…` lists
 /// and what Continue can write for start from these: neither needs the agent to have said that it is signed in.
 pub fn served(rows: &[Row]) -> Vec<Agent> {
     rows.iter().filter(|row| Dot::of_row(row).serves()).map(|row| row.agent).collect()

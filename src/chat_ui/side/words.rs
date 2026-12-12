@@ -41,7 +41,7 @@ impl Known {
         match self {
             Known::Copy => tr_f!("{who} could not copy this Thread. Try again after its next message.", who = who),
             Known::Find => tr_f!("{who} could not find the session of this Thread. Try again after its next message.", who = who),
-            Known::NoWay => tr_f!("{who} cannot be asked on the side: it has no way to only read.", who = who),
+            Known::NoWay => tr_f!("{who} cannot be asked on the side: it has no read-only mode.", who = who),
             Known::Open => tr_f!("{who} could not open a session for this side. Try again after its next message.", who = who),
         }
     }

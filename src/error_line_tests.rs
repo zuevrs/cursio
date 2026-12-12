@@ -2,7 +2,7 @@
 //! agent may write, as `src/error_words_tests.rs` has one for each place that tells of a failure of the disk. The places that take the line (the
 //! engine's footer and the message of a pane, omp's own mode) are `acp::tests::failure_line`.
 
-use crate::error_line::{MOST, SAYS_NOTHING, plain};
+use crate::error_line::{MOST, SAYS_NOTHING, plain, without_table_tail};
 use crate::testkit::hostile;
 use crate::wire::{AgentState, is_turning, is_unseen, tidy_said};
 
@@ -131,4 +131,18 @@ fn the_status_of_a_pane_that_failed_is_kept_without_an_escape_sequence_whole_as_
     }
     assert_eq!(tidy_said(Some(AgentState::Error), "\u{1b}[31mRequest failed\u{1b}[0m"), Some("Request failed".to_string()));
     assert_eq!(tidy_said(Some(AgentState::Error), "\u{1b}[31m\u{1b}[0m"), None, "a failure that says only a colour says no message");
+}
+
+#[test]
+fn a_table_that_an_agent_ran_into_the_end_of_its_sentence_is_taken_off_and_a_sentence_with_a_label_or_two_is_left_whole() {
+    // Grok says what it asked for as a table under its sentence, and the lines of it became one line with the sentence.
+    let said = "Internal error (API error (status 404 Not Found): invalid_request_error: The model x does not exist or you do not have access to it.\nModel: x\nAuth: ApiKey\nVersion: 1.0.106\nAvailable: x)";
+    let line = "Internal error (API error (status 404 Not Found): invalid_request_error: The model x does not exist or you do not have access to it.)";
+    assert_eq!(plain(said), line);
+    assert_eq!(plain(line), line, "a second pass");
+    assert_eq!(without_table_tail("It broke. Code: 12 Kind: bad Where: here"), "It broke.");
+    // Two pairs are a sentence with its facts, and a text that is nothing but pairs has no sentence to keep.
+    for kept in ["Failed. Path: /a Mode: rw", "Model: x Auth: ApiKey Version: 1.0", "Request failed: Reason: the file is gone", "{\"error\":{\"code\":404,\"message\":\"gone\"}}"] {
+        assert_eq!(plain(kept), kept, "{kept:?}");
+    }
 }

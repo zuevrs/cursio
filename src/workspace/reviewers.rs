@@ -1,4 +1,4 @@
-//! The agents that `Review with…` lists for a Thread: the ones the first screen serves, those that are here and not known to be signed out (`welcome::plan::served`,
+//! The agents that `Ask an agent to review…` lists for a Thread: the ones the first screen serves, those that are here and not known to be signed out (`welcome::plan::served`,
 //! the plan's own list, which this does not rule on again), each as the catalogue's entry that speaks to a Thread, the Thread's own agent last and said to be the same.
 //! What a choice does is the Thread's (`chat_ui::reviewer`); this is the part that only the window knows.
 
@@ -29,7 +29,7 @@ pub(super) fn choices_of(entries: &[catalogue::Entry], ready: &[Agent], who: &st
 }
 
 impl Workspace {
-    /// The agents that can be asked to review a turn of the Thread in `id`, as the list shows them. Read when a person presses `Review with…`, never while a frame is
+    /// The agents that can be asked to review a turn of the Thread in `id`, as the list shows them. Read when a person presses `Ask an agent to review…`, never while a frame is
     /// drawn: it looks at the disk for each agent's program.
     pub(super) fn review_choices_for(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<Candidate> {
         let who = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();

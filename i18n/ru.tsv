@@ -175,10 +175,10 @@ This omp has no side questions. They came with omp 18.13.	В этом omp нет
 {setting} did not change to {value}: {why}	Не удалось сменить {setting} на {value}: {why}
 
 # The words of the commands of the window's own that were written without `tr!` beside them (src/chat_ui/slash.rs, b2590)
-Plan mode on.	Режим Plan включён.
-Plan mode off.	Режим Plan выключен.
-Fast mode on.	Режим Fast включён.
-Fast mode off.	Режим Fast выключен.
+Plan mode on.	Режим плана включён.
+Plan mode off.	Режим плана выключен.
+Fast mode on.	Быстрый режим включён.
+Fast mode off.	Быстрый режим выключен.
 Say /fast on or /fast off.	Напишите /fast on или /fast off.
 The agent is at work: stop it first	Агент работает: сначала остановите его
 
@@ -247,7 +247,7 @@ answer what it asks (whether to trust the folder, then how to sign in: Google, a
 answer what it asks (how to sign in: Google OAuth, or a Google Cloud project), paste the code from the browser if it asks	ответьте на его вопросы (как войти: через Google OAuth или через проект Google Cloud), вставьте код из браузера, если он спросит
 choose "Paste a token manually" if the browser shows a code, paste it there	выберите «Paste a token manually», если браузер показывает код, и вставьте его там
 Signing in to {who}…	Вход в {who}…
-The browser asks for a code?	Браузер просит код?
+Does the browser ask for a code?	Браузер просит код?
 Sign in at the terminal	Войти в терминале
 the agent	агент
 # The line over a change that is nothing but whitespace (src/workspace/peek.rs, ONLY_WHITESPACE): asked for through `tr_const!` and `tr!` from the start
@@ -294,7 +294,7 @@ To keep more, raise {key} in the settings file.	Чтобы сохранять б
 No agent is installed yet.	Ни один агент ещё не установлен.
 # The Thread's own words that src/chat_ui/tests/language_thread_words.rs reads, one row for each kind of text the Thread asks for: the key of a const, a sentence with holes, a counted noun
 This Thread could not be drawn	Этот Тред не удалось отобразить
-and {} more in Review	и ещё {} в Review
+and {} more in Review	и ещё {} в Ревью
 {calls}, {at_work} at work	{calls}, в работе: {at_work}
 {count} file changed	{count} файл изменён	{count} файла изменено	{count} файлов изменено
 {count}{more} row	{count}{more} строка	{count}{more} строки	{count}{more} строк
@@ -595,6 +595,7 @@ Interface size	Размер интерфейса
 Scales the whole window; panes keep their own text size	Масштабирует всё окно; панели сохраняют свой размер текста
 Comfortable	Свободно
 Compact	Компактно
+Compact now	Сжать
 Compact layout	Компактный вид
 Tighter list rows and pane head	Плотнее строки списков и заголовок панели
 The lights, the buttons and the tabs stay in their row at the top	Светофор, кнопки и вкладки остаются в своей строке сверху
@@ -2928,14 +2929,14 @@ The folder of this Thread is gone. Start a new Thread in the project to go on.	�
 {shown} is not answering.	{shown} не отвечает.
 the folder of this Thread is gone ({shown}): start a new Thread in the project to go on	папки этого Треда больше нет ({shown}): начните новый Тред в проекте, чтобы продолжить
 macOS keeps {shown} from Cursio, so the agent cannot work there. Open System Settings, Privacy & Security, Files & Folders, switch Cursio on, then start a new Thread.	macOS не даёт Cursio доступ к {shown}, поэтому агент не может там работать. Откройте Системные настройки, Конфиденциальность и безопасность, Файлы и папки, включите Cursio и начните новый Тред.
-Cursio may not read {shown}, so the agent cannot work there. Allow the folder to be read, then start a new Thread.	Cursio не может читать {shown}, поэтому агент не может там работать. Разрешите чтение папки и начните новый Тред.
+Cursio is not allowed to read {shown}, so the agent cannot work there. Allow access to the folder, then start a new Thread.	Cursio не может читать {shown}, поэтому агент не может там работать. Разрешите доступ к папке и начните новый Тред.
 # src/acp/engine/keep.rs
 This turn cannot be undone	Этот ход нельзя отменить
 Undo off	Отмена выключена
 Undo is off for this turn: the folder was slow to read.	Отмена выключена для этого хода: папка читалась слишком медленно.
 Undo is off for this turn because the files could not be kept: {why}	Отмена выключена для этого хода, потому что файлы не удалось сохранить: {why}
 Nothing is needed: the next turn tries again.	Ничего делать не нужно: следующий ход попробует снова.
-Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.	Cursio сохраняет файлы такими, какими они были до каждого хода, с помощью git, а git не установлен на этом компьютере.
+Undo needs git, and git is not installed on this computer.	Для отмены нужен git, а он не установлен на этом компьютере.
 Install git, then open a new Thread.	Установите git, затем откройте новый Тред.
 This folder is a bare git repository, which has no files to keep.	Эта папка — «голый» git-репозиторий (bare), в нём нет файлов для сохранения.
 Open the Thread in a folder that has the files.	Откройте Тред в папке, где есть файлы.
@@ -3640,7 +3641,7 @@ omp could not list its accounts: {why}	omp не смог показать сво
 Signed out {label} from {name}.	Вы вышли из {name}: {label}.
 Signed out of {name}.	Вы вышли из {name}.
 {name} is still signed in through {source}.	{name} всё ещё подключён через {source}.
-{name} could not confirm revoking the login, so it may still stand there: {why}	{name} не смог подтвердить, что вход отозван, поэтому он может всё ещё действовать там: {why}
+{name} did not confirm the sign-out, so the login may still be active: {why}	{name} не подтвердил выход, поэтому вход может быть ещё активен: {why}
 Signing out of {name} failed: {why}	Не удалось выйти из {name}: {why}
 # The budget of a Task (b1721): the row of the Subscriptions page and the card over the field of a Thread whose Task has used it (src/task_budget.rs, chat_ui/budget_guard.rs)
 Task budget	Бюджет задачи
@@ -4480,7 +4481,7 @@ Start from a template	Начать с шаблона
 Run now	Запустить сейчас
 No runs yet	Запусков пока нет
 Delete {name}? It is taken out of the settings file.	Удалить {name}? Она будет убрана из файла настроек.
-Keep	Не удалять
+Keep	Оставить
 An automation	Автоматизация без имени
 Not read	Не прочитано
 
@@ -4758,7 +4759,7 @@ plugins	плагины
 {agent} could not find the earlier messages, so its screen starts a new one.	{agent} не нашёл прежние сообщения, поэтому его экран начинает новый.
 This Thread has no messages yet, so {agent} starts empty.	В этом Треде пока нет сообщений, поэтому {agent} начинает с пустого экрана.
 {who} named no earlier messages for this screen, so this Thread starts a new one.	{who} не назвал прежних сообщений этого экрана, поэтому этот Тред начинает новый.
-{who} has another screen open in this folder, so it cannot tell which earlier messages were this screen's, and this Thread starts a new one.	У {who} открыт ещё один экран в этой папке, поэтому не удалось понять, какие сообщения были на этом экране, и этот Тред начинает новый.
+{who} has another screen open in this folder and cannot tell which earlier messages were this one's, so this Thread starts a new one.	У {who} открыт ещё один экран в этой папке, и он не может понять, какие сообщения были на этом экране, поэтому этот Тред начинает новый.
 {agent} has another screen open in this folder, so it cannot tell which earlier messages were this Thread's, and its screen starts a new one.	У {agent} открыт ещё один экран в этой папке, поэтому не удалось понять, какие сообщения были в этом Треде, и его экран начинает новый.
 End {n} session and quit? Do it again to confirm	Завершить {n} сессию и выйти? Повторите, чтобы подтвердить	Завершить {n} сессии и выйти? Повторите, чтобы подтвердить	Завершить {n} сессий и выйти? Повторите, чтобы подтвердить
 {shown} file staged	{shown} файл подготовлен к коммиту	{shown} файла подготовлено к коммиту	{shown} файлов подготовлено к коммиту
@@ -5237,9 +5238,12 @@ Press to mark it as not viewed	Нажмите, чтобы снять отмет�
 Viewed	Уже просмотрено
 Press to mark it as viewed again	Нажмите, чтобы снова отметить просмотренным
 # src/workspace/carry_on.rs
-{label} was running here before the restart (no session ID was reported) — {hint} to pick a session.	{label} работал здесь до перезапуска (идентификатор сессии не сообщён) — {hint}, чтобы выбрать сессию.
-{label} could not be resumed (`{binary}` was not found on PATH) — install `{binary}` or {hint}.	{label} не удалось возобновить (`{binary}` не найден в PATH) — установите `{binary}` или {hint}.
-{label} could not resume session {session} (the session is gone) — {hint} to pick another session.	{label} не смог возобновить сессию {session} (сессии больше нет) — {hint}, чтобы выбрать другую сессию.
+{label} was running here before the restart. To pick a session, {hint}.	{label} работал здесь до перезапуска. Чтобы выбрать сессию, {hint}.
+No session ID was reported.	Идентификатор сессии не сообщён.
+{label} could not be resumed. Install `{binary}`, or {hint}.	{label} не удалось возобновить. Установите `{binary}` или {hint}.
+`{binary}` was not found on PATH.	`{binary}` не найден в PATH.
+{label} could not resume that session. To pick another, {hint}.	Не удалось возобновить эту сессию в {label}. Чтобы выбрать другую, {hint}.
+The session {session} is gone.	Сессии {session} больше нет.
 Came back without {flag}. Keep it in Settings.	Вернулся без {flag}. Оставить его можно в Настройках.
 Came back without {flags}. Keep them in Settings.	Вернулся без {flags}. Оставить их можно в Настройках.
 Came back without {flags} and others. Keep them in Settings.	Вернулся без {flags} и других. Оставить их можно в Настройках.
@@ -5383,7 +5387,6 @@ Fork	Ответвить
 # src/workspace/handoff.rs
 Forked {} into a new tab from turn {}	{} ответвлён в новую вкладку с хода {}
 Forked {} into a new tab from turn {}, with {}	{} ответвлён в новую вкладку с хода {} ({})
-This agent is still at work — wait for the turn to end or stop it first	Этот агент ещё работает — дождитесь конца хода или сначала остановите его
 {who_name} cannot be started again here	{who_name} здесь нельзя запустить заново
 Forked {} into a new tab, in a Thread: from the end of the session	{} ответвлён в новую вкладку, в Треде: с конца сессии
 Forked {} into a new tab, in Terminal: from the end of the session	{} ответвлён в новую вкладку, в Терминале: с конца сессии
@@ -6351,7 +6354,7 @@ and {shown} more file changed outside the edits above	и ещё {shown} файл
 Go back to here	Вернуться сюда
 Fork from here	Ответвить отсюда
 Send now	Отправить сейчас
-Review with…	Проверить с помощью…
+Ask an agent to review…	Попросить агента сделать ревью…
 Branch a new Thread seeded up to this turn	Ответвить новый Тред, заполненный до этого хода
 Ask the agent to stop, and say this first. The others stay queued	Попросить агента остановиться и сначала сказать это. Остальные остаются в очереди
 Another agent reads this turn, and only reads	Другой агент читает этот ход, и только читает
@@ -6410,7 +6413,7 @@ There is no message yet to go back to.	Пока нет сообщения, к к
 {who} has no fast mode to switch.	У {who} нет быстрого режима, который можно переключить.
 {who} has no plan mode to switch.	У {who} нет режима плана, который можно переключить.
 {who} has no model to switch.	У {who} нет модели, которую можно сменить.
-{who}'s /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set. Its /variants picks the level: type /variants for the way to it.	/thinking у {who} показывает или скрывает размышления на его собственном экране; у Треда нет уровня размышлений, который можно задать. Уровень выбирает его /variants: введите /variants, чтобы узнать путь к нему.
+{who}'s /thinking only shows or hides thinking on its own screen. To pick a level, type /variants.	/thinking у {who} только показывает или скрывает размышления на его собственном экране. Чтобы выбрать уровень, введите /variants.
 {who} has no thinking level to set.	У {who} нет уровня размышлений, который можно задать.
 {who} has no mode to change.	У {who} нет режима, который можно изменить.
 This folder has no git repository to stage in.	В этой папке нет репозитория git, где можно добавлять в индекс.
@@ -6478,10 +6481,10 @@ Resolving the folder failed: {}	Не удалось определить пап�
 Reading {raw} failed: {}	Не удалось прочитать {raw}: {}
 {path_display} changed after this turn, so it was left as it is. Look at it in the Changes panel.	{path_display} изменился после этого хода, поэтому остался как есть. Посмотрите его на панели «Изменения».
 The change in {path_display} fits more than one place in it, so it was left as it is. Look at it in the Changes panel.	Изменение в {path_display} подходит к нескольким местам в нём, поэтому файл остался как есть. Посмотрите его на панели «Изменения».
-Conflict in {path_display}: a line of this change is too long to be kept whole, so the file is left as it is	Конфликт в {path_display}: строка этого изменения слишком длинная, чтобы сохранить её целиком, поэтому файл оставлен как есть
+{path_display} was left as it is: a line of this change is too long to be kept whole.	{path_display} остался как есть: строка этого изменения слишком длинная, чтобы сохранить её целиком.
 No file path associated with hunk	С фрагментом не связан путь к файлу
 Reading {raw_path} failed: {}	Не удалось прочитать {raw_path}: {}
-{path} was made in this turn: taking out its lines would leave an empty file, so it is left as it is	{path} создан в этом ходу: если убрать его строки, останется пустой файл, поэтому он оставлен как есть
+{path} was made in this turn and is left as it is: taking out its lines would leave it empty.	{path} создан в этом ходу и оставлен как есть: если убрать его строки, он станет пустым.
 Writing {raw_path} failed: {}	Не удалось записать {raw_path}: {}
 # src/chat_ui.rs
 not sent: reconnecting	не отправлено: переподключение
@@ -6581,8 +6584,8 @@ Always run {covers} this session	Всегда выполнять {covers} в э�
 # src/chat_ui/ask_card/plan_body.rs
 show all	показать все
 show less	показать меньше
-Show the plan as it is set	Показать план в его текущем виде
-Show the plan as it was written	Показать план как он был написан
+Show the formatted plan	Показать оформленный план
+Show the plan as it was written	Показать план, как он был написан
 {n} step	{n} шаг	{n} шага	{n} шагов
 # src/chat_ui/ask_card/plan_ready.rs
 Plan ready	План готов
@@ -6593,6 +6596,8 @@ More ways to implement	Другие способы реализации
 Copy plan	Копировать план
 Implement here	Реализовать здесь
 Implement in a new Thread	Реализовать в новом Треде
+Waits until the agent is done	Ждёт, пока агент закончит
+Only in an empty field	Только в пустом поле
 Implement, {rest}	Реализовать, {rest}
 # src/chat_ui/ask_card/record.rs
 Question {n}	Вопрос {n}
@@ -6634,7 +6639,7 @@ Branch {branch}	Ветка {branch}
 Worktree on {branch}	Рабочее дерево на {branch}
 # src/chat_ui/branch_notice.rs
 Branch changed	Ветка изменилась
-Checkout {}	Перейти на {}
+Check out {}	Перейти на {}
 {n} changed file in the way	{n} изменённый файл мешает	{n} изменённых файла мешают	{n} изменённых файлов мешают
 Discard {n} changed file?	Отбросить {n} изменённый файл?	Отбросить {n} изменённых файла?	Отбросить {n} изменённых файлов?
 Discard	Отбросить
@@ -6662,7 +6667,7 @@ Reading what {who} did on its screen	Читаем, что {who} сделал н�
 Connecting to the agent	Подключаемся к агенту
 Connecting to {name}	Подключаемся к {name}
 The Mac is busy (load {})	Mac занят (нагрузка {})
-{launcher} may still be downloading it.	{launcher} ещё может скачивать его.
+{launcher} may still be downloading it.	Возможно, {launcher} ещё скачивает его.
 It has not answered yet.{download}{busy} Its Terminal may show why.	Он ещё не ответил.{download}{busy} Его Терминал может показать причину.
 It has not answered yet.{download}{busy}	Он ещё не ответил.{download}{busy}
 Your shell is slow to start.	Ваша оболочка медленно запускается.
@@ -6680,10 +6685,10 @@ Add to your message	Добавить к сообщению
 {command} exited with {code}	Команда {command} завершилась с кодом {code}
 {command} failed	Команда {command} не удалась
 {ended} · not sent until you press Send	{ended} · не отправлено, пока вы не нажмёте «Отправить»
-Ask anything	Спросите
-Ask anything, @ for files	Спросите, @ — файлы
-Ask anything, / for commands	Спросите, / — команды
-Ask anything, @ for files, / for commands	Спросите, @ — файлы, / — команды
+Ask anything	Спросите что угодно
+Ask anything, @ for files	Спросите что угодно, @ — файлы
+Ask anything, / for commands	Спросите что угодно, / — команды
+Ask anything, @ for files, / for commands	Спросите что угодно, @ — файлы, / — команды
 Steer without interrupting	Направить, не прерывая
 Follow up	Уточнение
 Send follow-up	Отправить уточнение
@@ -6772,7 +6777,7 @@ Remote	Удалённый
 {groups} (read only)	{groups} (только чтение)
 Used	Использовано
 {} tokens	токенов: {}
-Cost so far	Стоимость на сейчас
+Cost so far	Стоимость на данный момент
 Compact context (/compact)	Сжать контекст (/compact)
 Compact context (/compress)	Сжать контекст (/compress)
 Context breakdown (/context)	Состав контекста (/context)
@@ -6864,7 +6869,7 @@ project edits	правки проекта
 Always allowed in this session	Всегда разрешено в этой сессии
 Allowing {}	Разрешено: {}
 {} accepted into the plan	Принято в план: {}
-Spec drift: {} outside the plan	Выход за рамки плана: {}
+Outside the plan: {}	Вне плана: {}
 Accept into plan	Принять в план
 Treat these files as part of the plan	Считать эти файлы частью плана
 Open in Changes	Открыть в панели «Изменения»
@@ -6911,7 +6916,7 @@ Open link	Открыть ссылку
 Planning next moves	Планирует следующие шаги
 no word for {took}	нет вестей уже {took}
 the connection stalled for {took}	связь зависла на {took}
-Waiting for your answer? Press Stop, then reply	Ждёт ответа? Нажмите «Стоп» и ответьте
+Waiting for your answer? Press Stop, then reply	Ждёт ответа? Нажмите «Остановить» и ответьте
 Not stopped yet	Ещё не остановлено
 Stopping the agent and {n} subagent	Останавливаем агента и {n} субагента	Останавливаем агента и {n} субагентов	Останавливаем агента и {n} субагентов
 Stopping the agent	Останавливаем агента
@@ -7050,9 +7055,9 @@ not said yet	пока не сообщено
 Looking for the file of this session…	Ищем файл этой сессии…
 The file of this session was not found on this computer. omp writes it with the first message.	Файл этой сессии не найден на этом компьютере. omp создаёт его вместе с первым сообщением.
 This session is on another computer: its file is there.	Эта сессия на другом компьютере: её файл там.
-omp's keys are the keys of omp's own composer, and this Thread does not use them, so it does not list them.	Клавиши omp — это клавиши его собственного поля ввода; этот Тред ими не пользуется, поэтому не перечисляет их.
-The limits of the providers and when they reset are not read here. Ask omp for them with the last button, or look in omp's own screen ({}, then /usage).	Лимиты провайдеров и время их сброса здесь не читаются. Спросите их у omp последней кнопкой или загляните на собственный экран omp ({}, затем /usage).
-Only what omp has told this Thread about is listed. Ask omp for its own list with the last button, or look in omp's own screen ({}, then /jobs).	Перечислено только то, о чём omp сообщил этому Треду. Попросите у omp его собственный список последней кнопкой или загляните на собственный экран omp ({}, затем /jobs).
+omp's keys belong to its own composer, which this Thread does not use, so none are listed.	Клавиши omp относятся к его собственному полю ввода, которым этот Тред не пользуется, поэтому их нет в списке.
+Limits and reset times are not shown here. Ask omp with the last button, or open its own screen ({}, then /usage).	Лимиты и время сброса здесь не показываются. Спросите omp последней кнопкой или откройте его собственный экран ({}, затем /usage).
+Only what omp has told this Thread about is listed. For the full list, use the last button or omp's own screen ({}, then /jobs).	Показано только то, о чём omp сообщил этому Треду. Полный список: последняя кнопка или собственный экран omp ({}, затем /jobs).
 Ask omp	Спросить omp
 Context breakdown	Состав контекста
 lines	строк
@@ -7090,7 +7095,7 @@ Where they are	Где они
 # src/chat_ui/omp_sheets/login.rs
 omp has no provider to sign in to	У omp нет провайдера, в который можно войти
 No matching providers	Нет подходящих провайдеров
-Pick a provider: its page opens in your browser, and a code that omp asks for comes as a question in the Thread.	Выберите провайдера: его страница откроется в браузере, а код, который запросит omp, придёт вопросом в Треде.
+Pick a provider. Its page opens in your browser. If omp asks for a code, it comes as a question in the Thread.	Выберите провайдера. Его страница откроется в браузере. Если omp запросит код, он придёт вопросом в Треде.
 Asking omp which providers it can sign in to…	Спрашиваем omp, к каким провайдерам он может подключиться…
 That provider is no longer in the list. Open the window again.	Этого провайдера больше нет в списке. Откройте окно снова.
 Pick a provider	Выберите провайдера
@@ -7099,7 +7104,7 @@ providers	провайдеров
 omp has a login for this provider already	У omp уже есть вход для этого провайдера
 signed in	вход выполнен
 not available	недоступно
-omp lists this provider as not available to sign in to; a pick asks it all the same and says what it answers	omp указывает, что войти у этого провайдера нельзя; выбор всё равно спросит его и покажет ответ
+omp lists this provider as unavailable. Picking it asks omp anyway and shows its answer.	omp указывает, что этот провайдер недоступен. Выбор всё равно спросит omp и покажет ответ.
 # src/chat_ui/omp_sheets/login_host.rs
 Sign in on the computer where omp runs: use /login in omp's own screen there.	Войдите на компьютере, где работает omp: используйте /login на собственном экране omp там.
 omp is not ready yet. Open the sign-in again in a moment.	omp ещё не готов. Откройте вход снова через мгновение.
@@ -7167,8 +7172,8 @@ Reading the other branches…	Читаем другие ветки…
 The other branches could not be read.	Не удалось прочитать другие ветки.
 omp did not answer. The session may be too long for this window to read.	omp не ответил. Возможно, сессия слишком длинна, чтобы это окно её прочитало.
 That turn is no longer in the list. Open the window again.	Этого хода больше нет в списке. Откройте окно снова.
-The Thread and omp do not agree on how many turns there have been, so nothing was changed.	Тред и omp расходятся в числе прошедших ходов, поэтому ничего не изменено.
-The Thread says something else at that turn than omp does, so nothing was changed.	На этом ходу Тред говорит не то же, что omp, поэтому ничего не изменено.
+The Thread and omp disagree on the number of turns, so nothing was changed.	Тред и omp расходятся в числе ходов, поэтому ничего не изменено.
+The Thread and omp have different text at that turn, so nothing was changed.	На этом ходу у Треда и omp разный текст, поэтому ничего не изменено.
 Rewind	Перемотка
 Session tree	Дерево сессии
 Go back to an earlier turn	Вернуться к более раннему ходу
@@ -7193,7 +7198,7 @@ The sessions of this agent are kept in a folder that could not be found	Папк
 Show in field · {} pastes as text	Показать в поле · {} вставляет как текст
 Too large for the field: kept as a file. {} again pastes it as text	Слишком велик для поля: сохранён как файл. {} ещё раз вставит как текст
 {lead}: it could not be kept for the message: {}	{lead}: не удалось сохранить для сообщения: {}
-{lead}: {most} files are the most that go along with a message	{lead}: к сообщению прилагается файлов не больше {most}
+{lead}: a message can carry up to {most} files	{lead}: к сообщению можно приложить не больше {most} файлов
 {lead} is not there to show: {}	{lead}: файла нет, показать нечего ({})
 # src/chat_ui/picture_menu.rs
 it is not a file	это не файл
@@ -7238,7 +7243,7 @@ The plan was not saved: {why}	План не сохранён: {why}
 plans/plan.md	plans/plan.md
 same agent	тот же агент
 Implement with	Реализовать с помощью
-The plan and the to-dos go along. It sits in the new field; nothing is sent.	План и список дел идут вместе. Он лежит в новом поле; ничего не отправляется.
+The plan and the to-dos go into the new Thread's field. Nothing is sent.	План и список дел попадут в поле нового Треда. Ничего не отправляется.
 Save the plan as Markdown in {folder}	Сохранить план как Markdown в {folder}
 # src/chat_ui/render.rs
 Mention a file	Упомянуть файл
@@ -7266,10 +7271,10 @@ the cards of the reviews kept for a Thread are of an older build and were left o
 the cards of the reviews kept for a Thread are of another session and were left out	карточки проверок, сохранённых для Треда, из другой сессии и пропущены
 the cards of the reviews kept for a Thread are too old and were left out	карточки проверок, сохранённых для Треда, слишком старые и пропущены
 # src/chat_ui/reviewer/line.rs
-{who} has no way that only reads, so it is not asked to review	у {who} нет режима «только чтение», поэтому его не просят проверять
-{who} cannot be started so that it only reads, so it is not asked to review	{who} нельзя запустить в режиме «только чтение», поэтому его не просят проверять
+{who} has no read-only mode, so it is not asked to review	у {who} нет режима «только чтение», поэтому его не просят проверять
+{who} cannot start in read-only mode, so it is not asked to review	{who} нельзя запустить в режиме «только чтение», поэтому его не просят проверять
 # src/chat_ui/reviewer/menu.rs
-Review with	Проверить с помощью
+Ask an agent to review	Попросить агента сделать ревью
 Reviewed already	Уже проверено
 Review under way	Проверка идёт
 No agent is ready to review; Settings, Agents shows which are installed and signed in	Нет агента, готового проверять; в настройках, на странице «Агенты», видно, какие установлены и вошли в аккаунт
@@ -7298,9 +7303,6 @@ Read attempted	Попытка чтения
 Edit attempted	Попытка правки
 L{from}	стр. {from}
 L{from}–{to}	стр. {from}–{to}
-Accepted	Принято
-Reverted	Откачено
-Accept	Принять
 Show all {}	Показать все: {}
 Show {} of {}	Показать {} из {}
 Open {}	Открыть {}
@@ -7324,15 +7326,15 @@ Go to the plan in the Thread	Перейти к плану в Треде
 blocked: {b}	заблокировано: {b}
 blocked	заблокировано
 {n} blocked	заблокировано: {n}
-{} of {} To-dos Completed	Выполнено дел: {} из {}
-{} To-dos	Дел: {}
+{done} of {n} to-do completed	Выполнено дел: {done} из {n}	Выполнено дел: {done} из {n}	Выполнено дел: {done} из {n}
+{n} to-do	Дел: {n}	Дел: {n}	Дел: {n}
 + {} earlier	+ ещё {} выше
 # src/chat_ui/rich/plan_window.rs
 {n} done	готово: {n}
 {n} more	ещё {n}
 # src/chat_ui/row_menu.rs
-Open in Terminal Pane	Открыть в панели Терминала
-Copy Command	Копировать команду
+Open in Terminal pane	Открыть в панели Терминала
+Copy command	Копировать команду
 Copy output	Копировать вывод
 Hide input	Скрыть ввод
 Show input	Показать ввод
@@ -7370,7 +7372,7 @@ New line	Новая строка
 Run this command in the terminal and show me what it prints:	Выполни эту команду в терминале и покажи, что она выведет:
 The agent is at work: wait or stop it first	Агент работает: дождитесь или остановите его
 # src/chat_ui/side/card.rs
-The Thread is still writing: this side may not have its newest words.	Тред ещё пишет: в этом побочном вопросе могут быть не самые новые слова.
+The Thread is still writing: this side may not have its newest words.	Тред ещё пишет: в побочном вопросе может не быть самого свежего текста.
 Your question goes as soon as the side is open.	Ваш вопрос уйдёт, как только откроется побочный вопрос.
 Opening the side…	Открываем побочный вопрос…
 # src/chat_ui/side/offer.rs
@@ -7393,7 +7395,7 @@ No answer yet	Ответа пока нет
 # src/chat_ui/side/words.rs
 {who} could not copy this Thread. Try again after its next message.	{who} не смог скопировать этот Тред. Повторите после его следующего сообщения.
 {who} could not find the session of this Thread. Try again after its next message.	{who} не смог найти сессию этого Треда. Повторите после его следующего сообщения.
-{who} cannot be asked on the side: it has no way to only read.	{who} нельзя задать побочный вопрос: у него нет режима «только чтение».
+{who} cannot be asked on the side: it has no read-only mode.	{who} нельзя задать побочный вопрос: у него нет режима «только чтение».
 {who} could not open a session for this side. Try again after its next message.	{who} не смог открыть сессию для этого побочного вопроса. Повторите после его следующего сообщения.
 # src/chat_ui/slash.rs
 There is no answer to copy yet.	Скопировать пока нечего: ответа ещё нет.
@@ -7497,7 +7499,7 @@ The level stays at {}. {}.	Уровень остаётся на {}. {}.
 Nothing was put back: the files of this Thread are on another computer	Ничего не возвращено: файлы этого Треда на другом компьютере
 # src/chat_ui/view_offers.rs
 there is no terminal beside this Thread	рядом с этим Тредом нет терминала
-{most} files are the most that go along with a message	к сообщению прилагается файлов не больше {most}
+a message can carry up to {most} files	к сообщению можно приложить не больше {most} файлов
 Manage skills…	Управление навыками…
 Fix `{cmd}` (exit {code})	Исправить `{cmd}` (код выхода {code})
 Fix `{cmd}`	Исправить `{cmd}`
@@ -7600,7 +7602,7 @@ The model's provider has no balance left	У провайдера модели з
 You are not signed in	Вы не вошли в аккаунт
 Signing in failed	Не удалось войти
 {agent} now runs Grok Build, so it needs your Grok sign-in	{agent} теперь работает на Grok Build, поэтому ему нужен вход в Grok
-Sign in to dsh in Settings, Agents. A Thread opens dsh’s own screen only with a profile named tui, which dsh does not have.	Войдите в dsh в Настройках, на странице «Агенты». Тред открывает собственный экран dsh только с профилем tui, которого у dsh нет.
+Sign in to dsh in Settings, Agents. dsh has no profile named tui, so a Thread cannot open its own screen.	Войдите в dsh в Настройках, на странице «Агенты». У dsh нет профиля tui, поэтому Тред не может открыть его собственный экран.
 Cursio cannot open dsh’s own screen on another computer, and knows no other way to sign in to dsh.	Cursio не может открыть собственный экран dsh на другом компьютере и не знает другого способа войти в dsh.
 The connection was lost	Связь потеряна
 The service is busy	Сервис занят
@@ -8183,7 +8185,6 @@ it is more than {limit} pixels wide or high	она шире или выше {lim
 open Sessions in the search ({keys}) or in the Sessions panel	откройте Сессии в поиске ({keys}) или в панели Сессий
 open Sessions in the search or in the Sessions panel	откройте Сессии в поиске или в панели Сессий
 Resuming	Возобновление
-{agent_label} could not resume session {session} (the session is gone) — {hint} to pick another session.	Не удалось возобновить сессию {session} в {agent_label} (сессии больше нет): {hint}, чтобы выбрать другую.
 Command finished: exit {code}	Команда завершилась: код {code}
 Command finished	Команда завершилась
 # src/theme/schemes.rs
@@ -9068,7 +9069,7 @@ Downloading what the Thread needs, once.	Скачиваем то, что нуж�
 {why}. Your question: {question}	{why}. Ваш вопрос: {question}
 The files were not put back: {why}	Файлы не возвращены: {why}
 {shown} more file was not attached	Ещё {shown} файл не приложен	Ещё {shown} файла не приложено	Ещё {shown} файлов не приложено
-{shown} file was not attached: {most} files are the most that go along with a message	{shown} файл не приложен: к сообщению прилагается файлов не больше {most}	{shown} файла не приложено: к сообщению прилагается файлов не больше {most}	{shown} файлов не приложено: к сообщению прилагается файлов не больше {most}
+{shown} file was not attached: a message can carry up to {most} files	{shown} файл не приложен: к сообщению можно приложить не больше {most} файлов	{shown} файла не приложено: к сообщению можно приложить не больше {most} файлов	{shown} файлов не приложено: к сообщению можно приложить не больше {most} файлов
 It has no effort setting.	У него нет настройки уровня рассуждения.
 Which levels there are depends on the model.	Какие есть уровни, зависит от модели.
 It offered no effort setting last time.	В прошлый раз настройки уровня рассуждения не было.
@@ -9080,7 +9081,7 @@ that computer is not in the config	этого компьютера больше 
 declared, not enforced	объявлено, но не применяется
 # b1898: texts that the window said in English in a Russian window and no row covered (workspace/isolation.rs, chat_ui/isolation.rs, carry_summary.rs, ask_card.rs, bar.rs, browser_view.rs, schedules_view.rs, update_window.rs)
 Making the worktree	Создаётся рабочее дерево
-Stopping: git is let finish first…	Остановка: сначала git заканчивает…
+Stopping once git is done…	Остановка, когда git закончит…
 Stopping the setup…	Остановка настройки…
 Earlier session	Предыдущая сессия
 Allow this action?	Разрешить это действие?
@@ -9092,7 +9093,7 @@ Open a page first, then click Area to pick a part of it	Сначала откр�
 Drag over the page to pick the part to add to the prompt	Проведите мышью по странице, чтобы выбрать часть для промпта
 Cutting out the part of the page…	Вырезается часть страницы…
 Inspecting element…	Исследуется элемент…
-No agent open — copied to clipboard (paste with {chord})	Нет открытого агента — скопировано в буфер обмена (вставка: {chord})
+No agent open: copied to clipboard (paste with {chord})	Нет открытого агента: скопировано в буфер обмена (вставка: {chord})
 {n} automation in the config was refused: Open in Settings says why.	{n} автоматизация в конфиге отклонена: «Открыть в настройках» объяснит почему.	{n} автоматизации в конфиге отклонены: «Открыть в настройках» объяснит почему.	{n} автоматизаций в конфиге отклонено: «Открыть в настройках» объяснит почему.
 the download did not come, so try again in a minute	загрузка не пришла, повторите через минуту
 {stub} is not beside the builds, so run the setup again	{stub} лежит не рядом со сборками, поэтому запустите установку ещё раз
@@ -9340,14 +9341,14 @@ Try /fireworks, /fireworks auto off or /fireworks auto on.	Попробуйте 
 Fireworks no longer go off by themselves. /fireworks still starts a show.	Фейерверк больше не запускается сам. Команда /fireworks по-прежнему его запускает.
 Fireworks go off by themselves when the agent says "merged" or a pull request is merged.	Фейерверк запускается сам, когда агент говорит «merged» или пулл-реквест влит.
 Context usage	Использование контекста
-{percent}% Full	{percent}% заполнено
+{percent}% full	{percent}% заполнено
 {percent}% context used	Контекст использован на {percent}%
 {used} / {size} tokens	{used} / {size} токенов
 {cost} so far	{cost} на данный момент
 Left in the window	Осталось в окне
-Read from the cache	Прочитано из кеша
-Written to the cache	Записано в кеш
-Not cached	Не из кеша
+Read from the cache	Прочитано из кэша
+Written to the cache	Записано в кэш
+Not cached	Без кэша
 Last turn	Последний ход
 Compacting…	Сжатие…
 Reading {names} sessions…	Читаем сессии: {names}…
@@ -9411,7 +9412,7 @@ Fold this file	Свернуть этот файл
 Show this file	Показать этот файл
 The first {} of {} changed lines are shown	Показаны первые {} из {} изменённых строк
 Fix this in {path} at line {line}: {text}	Исправь это в {path}, строка {line}: {text}
-{n} finding stands on a line of the review	{n} замечание стоит на строке проверки	{n} замечания стоят на строках проверки	{n} замечаний стоят на строках проверки
+{n} finding is marked on its line in Review	{n} замечание отмечено на своей строке в Ревью	{n} замечания отмечены на своих строках в Ревью	{n} замечаний отмечено на своих строках в Ревью
 This change cannot be read now.	Сейчас это изменение прочитать нельзя.
 # src/given_folders.rs
 Also works in {folders}	Также работает в {folders}
@@ -9452,7 +9453,7 @@ dsh is asking the model again (attempt {attempt}): {why}	dsh снова обра
 dsh is asking the model again (attempt {attempt})	dsh снова обращается к модели (попытка {attempt})
 dsh is asking the model again: {why}	dsh снова обращается к модели: {why}
 dsh is asking the model again	dsh снова обращается к модели
-dsh lists the subagents that run inside its own process. A subagent that runs somewhere else is not listed, and its end is not told.	dsh показывает субагентов, которые работают внутри его собственного процесса. Субагент, который работает где-то ещё, не показывается, и о его завершении не сообщается.
+dsh lists only the subagents that run inside its own process. The end of any other is not reported.	dsh показывает только субагентов, которые работают внутри его собственного процесса. О завершении остальных не сообщается.
 the subagent failed	субагент завершился с ошибкой
 # src/acp/dsh_sdk/signals.rs (`words`): what woke the agent of dsh over its SDK, said as a note
 Subagent {name} finished	Субагент {name} закончил работу
@@ -9475,7 +9476,7 @@ dsh is on {preset}. Its presets: {names}	У dsh сейчас набор разр
 Presets of dsh: {names}	Наборы разрешений dsh: {names}
 # src/acp/engine/second_start.rs: the second start of dsh over its SDK after a Stop
 {who} starts again after the Stop; what you type waits until it is open	{who} запускается заново после остановки; то, что вы напечатаете, дождётся его запуска
-{who} did not open again within {span} after the Stop. A message that waits for it goes when it opens, and Stop gives it up	{who} не запустился заново за {span} после остановки. Сообщение, которое его ждёт, уйдёт, когда он запустится, а «Остановить» отменяет его
+{who} did not open again within {span} after the Stop. Your message goes when it opens; Stop gives up the wait	{who} не запустился заново за {span} после остановки. Ваше сообщение уйдёт, когда он запустится; «Остановить» прекратит ожидание
 # src/chat_ui/subagent_list.rs (`words`): the line over the words of a subagent whose card keeps them only up to a bound
 # src/chat_ui/subagent_list.rs (`words`): the line over the words of a subagent whose card keeps them only up to a bound, and the two asks of its side view
 {shown} character of what this subagent said is left out.	{shown} символ из сказанного этим субагентом не показан.	{shown} символа из сказанного этим субагентом не показаны.	{shown} символов из сказанного этим субагентом не показаны.
@@ -9720,8 +9721,8 @@ Still waiting for the agent · {took}	Всё ещё ждём агента · {to
 Still waiting for {who} · {took}	Всё ещё ждём {who} · {took}
 Reconnecting… {took}	Переподключение… {took}
 {name} did not start: you stopped it	{name} не запустился: вы остановили запуск
-{who} did not answer the Stop, so Cursio let it go. A message brings it back.	{who} не ответил на остановку, поэтому Cursio отпустил его. Сообщение вернёт его.
-{who} did not answer the Stop, so Cursio let it go. The command may still run. A message brings it back.	{who} не ответил на остановку, поэтому Cursio отпустил его. Команда может ещё выполняться. Сообщение вернёт его.
+{who} did not answer the Stop, so Cursio let it go. Send a message to bring it back.	{who} не ответил на остановку, поэтому Cursio отпустил его. Отправьте сообщение, чтобы вернуть его.
+{who} did not answer the Stop, so Cursio let it go. The command may still run. Send a message to bring it back.	{who} не ответил на остановку, поэтому Cursio отпустил его. Команда может ещё выполняться. Отправьте сообщение, чтобы вернуть его.
 {who} did not answer the Stop, so Cursio ended it.	{who} не ответил на остановку, поэтому Cursio завершил его.
 {who} did not answer the Stop, so Cursio ended it. The command may still run.	{who} не ответил на остановку, поэтому Cursio завершил его. Команда может ещё выполняться.
 {n} line of the saved Thread could not be read and was left out	{n} строку сохранённого Треда не удалось прочитать, она пропущена	{n} строки сохранённого Треда не удалось прочитать, они пропущены	{n} строк сохранённого Треда не удалось прочитать, они пропущены

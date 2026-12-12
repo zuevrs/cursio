@@ -968,7 +968,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                                 .text_size(px(THREAD_ROW))
                                 .font_weight(FontWeight::MEDIUM)
                                 .text_color(theme.text)
-                                .child(SharedString::from(tr_f!("Spec drift: {} outside the plan", files_words(strays.pending.len())))),
+                                .child(SharedString::from(tr_f!("Outside the plan: {}", files_words(strays.pending.len())))),
                         )
                         .child(
                             div()

@@ -29,8 +29,8 @@ pub(super) const NO_ANSWER: &str = tr_const!("omp did not answer. The session ma
 
 /// Why a pick that cannot be done was not.
 pub(super) const GONE: &str = tr_const!("That turn is no longer in the list. Open the window again.");
-pub(super) const UNEVEN: &str = tr_const!("The Thread and omp do not agree on how many turns there have been, so nothing was changed.");
-pub(super) const OTHER_WORDS: &str = tr_const!("The Thread says something else at that turn than omp does, so nothing was changed.");
+pub(super) const UNEVEN: &str = tr_const!("The Thread and omp disagree on the number of turns, so nothing was changed.");
+pub(super) const OTHER_WORDS: &str = tr_const!("The Thread and omp have different text at that turn, so nothing was changed.");
 
 /// How many letters of a turn its row shows: a row is one line. The search reads all of what was kept of it.
 const LABEL_CHARS: usize = 200;

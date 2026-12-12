@@ -154,7 +154,7 @@ fn one(card: &Verdict, open: bool, going: Option<Going>, stand: usize, main: &st
         State::Reading => Some(tr!("Reading what this turn changed").to_string()),
         State::Failed(why) => Some(why.clone()),
         // The findings that name a file and a line stand on that line in the review of the changes; the answer below is what the reviewer said, whole.
-        State::Said(_) if stand > 0 => Some(tr_n!(stand, "{n} finding stands on a line of the review", "{n} findings stand on lines of the review")),
+        State::Said(_) if stand > 0 => Some(tr_n!(stand, "{n} finding is marked on its line in Review", "{n} findings are marked on their lines in Review")),
         State::Said(_) => None,
     };
     let line = line.map(|words| {

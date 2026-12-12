@@ -1,4 +1,4 @@
-//! The list of `Review with…`, in the shape of the library's menu as the list of agents of a Thread is (`agent_list`): a quiet heading, then a row for each agent
+//! The list of `Ask an agent to review…`, in the shape of the library's menu as the list of agents of a Thread is (`agent_list`): a quiet heading, then a row for each agent
 //! that is ready, its mark and its name at the left, and at the right, quiet, `same agent` on the Thread's own. An agent that cannot be offered is a row that cannot
 //! be chosen, and the pointer resting on it says why (the tip).
 //!
@@ -17,7 +17,7 @@ const WIDTH: f32 = 264.0;
 /// front of every row (as the list of agents has it).
 const INNER: f32 = WIDTH - 24.0 - 18.0;
 /// What the heading says.
-pub(super) const HEADING: &str = tr_const!("Review with");
+pub(super) const HEADING: &str = tr_const!("Ask an agent to review");
 /// What the heading says of a turn that was reviewed.
 pub(super) const ALREADY: &str = tr_const!("Reviewed already");
 /// What the heading says of a turn whose review is still reading.

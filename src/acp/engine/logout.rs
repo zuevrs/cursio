@@ -66,7 +66,7 @@ impl Engine {
                 if let Some(why) = text(update, "signOutError").and_then(|why| crate::wire::tidy(why, WORDS_CHARS)) {
                     unconfirmed = true;
                     said.push(' ');
-                    said.push_str(&tr_f!("{name} could not confirm revoking the login, so it may still stand there: {why}", name = name, why = why));
+                    said.push_str(&tr_f!("{name} did not confirm the sign-out, so the login may still be active: {why}", name = name, why = why));
                 }
                 if let Some(source) = text(update, "remaining").and_then(|source| crate::wire::tidy(source, WORDS_CHARS)) {
                     said.push(' ');

@@ -127,7 +127,7 @@ pub(super) fn unreadable_note(shown: &str, error: &std::io::Error, macos: bool) 
         // The words stand in `chat::closed_folder`, where the window knows the note by them and gives it the button that opens the pane.
         chat::closed_folder::kept_by_macos(shown)
     } else {
-        tr_f!("Cursio may not read {shown}, so the agent cannot work there. Allow the folder to be read, then start a new Thread.", shown = shown)
+        tr_f!("Cursio is not allowed to read {shown}, so the agent cannot work there. Allow access to the folder, then start a new Thread.", shown = shown)
     })
 }
 

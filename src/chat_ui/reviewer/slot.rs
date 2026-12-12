@@ -13,7 +13,7 @@ use crate::chat_ui::side::Phase;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-/// Where the window gets the agents that are ready, when a person presses `Review with…`: the first screen's own list (`welcome::plan::readiness`), each with
+/// Where the window gets the agents that are ready, when a person presses `Ask an agent to review…`: the first screen's own list (`welcome::plan::readiness`), each with
 /// whether it is the Thread's own and, where it cannot be offered, why. Not given to a Thread that the window gave no way (a Computer's, or a Manager's).
 pub(crate) type Source = Rc<dyn Fn(&App) -> Vec<Candidate>>;
 
@@ -40,14 +40,14 @@ impl ChatView {
         self.reviewer.source = Some(source);
     }
 
-    /// Whether the strip under the answer at `ix`, which ends the turn that ends at `end` (`cards::turn_end`), has `Review with…`: this Thread was given a way
+    /// Whether the strip under the answer at `ix`, which ends the turn that ends at `end` (`cards::turn_end`), has `Ask an agent to review…`: this Thread was given a way
     /// to list the agents, it is on this computer, and the turn changed a file or said code. Nothing here reads the disk or the agents: it is asked for every row of
     /// every frame, and the list is made only when the button is pressed.
     pub(in crate::chat_ui) fn review_is_offered(&self, log: &crate::chat::ChatLog, end: usize) -> bool {
         self.reviewer.source.is_some() && self.local && has_something(&log.items, end, &crate::chat_ui::govern::folder_of(&log.cwd))
     }
 
-    /// Opens the list of `Review with…` at `at`, for the turn whose last answer is the row `ix`.
+    /// Opens the list of `Ask an agent to review…` at `at`, for the turn whose last answer is the row `ix`.
     pub(in crate::chat_ui) fn open_review_menu(&mut self, ix: usize, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.reviewer.source.clone() else { return };
         // What has been asked of this turn already is read when the list opens, and the list says it: one review at a time for a turn, and `Reviewed already` once one has answered.

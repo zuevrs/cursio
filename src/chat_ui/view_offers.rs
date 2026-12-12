@@ -1016,7 +1016,7 @@ impl ChatView {
             return true;
         }
         if !self.room_for(&text) {
-            let most = if snapshot.kind == context::Kind::Annotation { crate::browser::annotate::full_words() } else { tr_f!("{most} files are the most that go along with a message", most = MOST_FILES) };
+            let most = if snapshot.kind == context::Kind::Annotation { crate::browser::annotate::full_words() } else { tr_f!("a message can carry up to {most} files", most = MOST_FILES) };
             self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: {most}"), cx));
             return false;
         }
@@ -1385,8 +1385,8 @@ impl ChatView {
         if no_room > 0 {
             said_after.push(tr_n!(
                 no_room,
-                "{shown} file was not attached: {most} files are the most that go along with a message",
-                "{shown} files were not attached: {most} files are the most that go along with a message",
+                "{shown} file was not attached: a message can carry up to {most} files",
+                "{shown} files were not attached: a message can carry up to {most} files",
                 shown = crate::diff::thousands(no_room),
                 most = MOST_FILES
             ));

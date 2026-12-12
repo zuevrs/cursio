@@ -43,7 +43,7 @@ fn a_new_process_that_does_not_open_is_told_once_when_it_is_past_what_a_first_st
     let late = tell_that_it_is_still_waiting(&mut wired, 25);
     assert_eq!(late.len(), 1, "one note when it is past: {late:?}");
     assert!(late[0].contains("dsh did not open again within 2m after the Stop"), "{}", late[0]);
-    assert!(late[0].contains("A message that waits for it goes when it opens, and Stop gives it up"), "what the person can do: {}", late[0]);
+    assert!(late[0].contains("Your message goes when it opens; Stop gives up the wait"), "what the person can do: {}", late[0]);
     assert!(!wired.talk.engine.is_restarting(), "said once, and counted no longer");
     assert!(tell_that_it_is_still_waiting(&mut wired, 30).is_empty(), "and not said again");
 }

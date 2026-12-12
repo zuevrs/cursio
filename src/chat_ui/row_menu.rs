@@ -1,5 +1,5 @@
-//! The menu of a call's row in the Thread, where the right button is let go on the row (b3271, b3272; Cursor keeps these in the options of a command's row and of a tool's call): a command has `Open in Terminal Pane`,
-//! `Copy Command` and, where it printed words, `Copy output`; a call of a tool of a server has `Copy output` and `Hide input` or `Show input`. A row of another kind has no menu of its own, and the press goes on to what it did
+//! The menu of a call's row in the Thread, where the right button is let go on the row (b3271, b3272; Cursor keeps these in the options of a command's row and of a tool's call): a command has `Open in Terminal pane`,
+//! `Copy command` and, where it printed words, `Copy output`; a call of a tool of a server has `Copy output` and `Hide input` or `Show input`. A row of another kind has no menu of its own, and the press goes on to what it did
 //! before (the menu of the pane). What the lines are is `entries`, which reads the call and nothing else; the menu is made when the button is let go, from the call as the Thread holds it then, so a row that is drawn each
 //! frame pays for a closure and no more.
 
@@ -95,10 +95,10 @@ pub(super) fn of(tool: &Tool, at: (usize, usize), view: &WeakEntity<ChatView>) -
 fn line_of(entry: Entry, (ix, root): (usize, usize), door: &WeakEntity<ChatView>) -> Line {
     let door = door.clone();
     match entry {
-        Entry::OpenInTerminal(typed) => Line::new(tr!("Open in Terminal Pane"), "terminal", move |_, cx| {
+        Entry::OpenInTerminal(typed) => Line::new(tr!("Open in Terminal pane"), "terminal", move |_, cx| {
             door.update(cx, |_, cx| cx.emit(ChatEvent::RunInTerminal(typed.clone()))).ok();
         }),
-        Entry::CopyCommand(command) => Line::new(tr!("Copy Command"), "command", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(command.clone()))),
+        Entry::CopyCommand(command) => Line::new(tr!("Copy command"), "command", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(command.clone()))),
         Entry::CopyOutput(text) => Line::new(tr!("Copy output"), "output", move |_, cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(text.clone()))),
         Entry::HideInput => Line::new(tr!("Hide input"), "hide", move |_, cx| {
             door.update(cx, |this, cx| this.toggle(&input_key(ix), root, cx)).ok();

@@ -72,7 +72,7 @@ impl ChatView {
             let item = log.items.get(ix)?;
             let now = chat_msgs::Now::of(log);
             let mut actions = chat_msgs::actions(item, chat_msgs::in_flight(log, ix), now);
-            // The same `Review with…` that the strip under the answer has (`cards::strip_facts`).
+            // The same `Ask an agent to review…` that the strip under the answer has (`cards::strip_facts`).
             if cards::turn_end(&log.items, log.history, !now.busy, ix).is_some_and(|end| self.review_is_offered(log, end)) {
                 actions.push(Action::Review);
             }

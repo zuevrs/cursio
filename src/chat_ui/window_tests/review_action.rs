@@ -1,4 +1,4 @@
-//! `Review with…` under the last answer of a turn: the button stands where a turn changed a file or said
+//! `Ask an agent to review…` under the last answer of a turn: the button stands where a turn changed a file or said
 //! code and the window gave the Thread a way to list the agents, and it opens the list with the Thread's own agent last.
 
 use super::composer_and_bar::frames_of;

@@ -168,7 +168,7 @@ fn a_message_that_holds_all_the_files_it_takes_says_so_and_a_picture_does_not_ta
         // No room: it is not added, and the Thread says how many files are the most (as it does for a mention), and the window is told.
         assert!(!view.update(cx, |view, cx| view.add_element(&element, window, cx)));
         assert_eq!(view.read(cx).files.len(), MOST_FILES);
-        assert_eq!(notes(&terminal, cx), ["The element: 8 files are the most that go along with a message"]);
+        assert_eq!(notes(&terminal, cx), ["The element: a message can carry up to 8 files"]);
         // One place left: the element has it, and its picture does not (it needs two), so the words say where the picture is.
         view.update(cx, |view, cx| view.detach(MOST_FILES - 1, cx));
         assert!(view.update(cx, |view, cx| view.add_element(&element, window, cx)));

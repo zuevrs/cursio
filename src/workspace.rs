@@ -207,7 +207,7 @@ mod kept_rows;
 mod quick_look;
 mod screen_link_list;
 mod view_menu;
-// The agents that `Review with…` lists for a Thread.
+// The agents that `Ask an agent to review…` lists for a Thread.
 mod reviewers;
 #[cfg(all(test, feature = "offscreen"))]
 mod kids_beside_omp_tests;

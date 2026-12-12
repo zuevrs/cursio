@@ -823,7 +823,7 @@ pub fn no_screen_words(who: &str, local: bool) -> Option<String> {
         return None;
     }
     Some(if local {
-        tr!("Sign in to dsh in Settings, Agents. A Thread opens dsh\u{2019}s own screen only with a profile named tui, which dsh does not have.").to_string()
+        tr!("Sign in to dsh in Settings, Agents. dsh has no profile named tui, so a Thread cannot open its own screen.").to_string()
     } else {
         tr!("Cursio cannot open dsh\u{2019}s own screen on another computer, and knows no other way to sign in to dsh.").to_string()
     })

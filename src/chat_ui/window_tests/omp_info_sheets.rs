@@ -208,7 +208,7 @@ fn typed_hotkeys_says_that_omps_keys_are_omps_own_and_where_they_are_and_only_cl
     let said = report(cx, handle, &view);
     assert!(said.starts_with("picker omp-hotkeys: Keys of omp | ready"), "{said}");
     assert!(said.contains("buttons [Close]"), "nothing to ask omp: {said}");
-    assert!(said.contains("note \"omp's keys are the keys of omp's own composer, and this Thread does not use them"), "{said}");
+    assert!(said.contains("note \"omp's keys belong to its own composer, which this Thread does not use"), "{said}");
     // Mended to the NEW fact of build137 (t4), and said here on purpose: this Thread was not told how the window names the way to omp's own screen, so
     // it names the button, as every Thread did; where the window says the button is hidden (the calm head), the same line names the key or the palette's
     // line instead (`the_three_windows_say_where_omps_screen_is_by_the_way_the_window_names_it_now`, below).

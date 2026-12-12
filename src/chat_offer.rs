@@ -1203,7 +1203,7 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         // OpenCode's screen has a `/thinking` that shows or hides the thinking: the Thread has no level of it to set, and the words must not say that there is no such command. The level that
         // a person who types it wants is its `/variants`, a name on its card's list that the Thread says where it is (b4770).
         Builtin::Thinking if talk.terminal() == Some(Product::OpenCode) => {
-            tr_f!("{who}'s /thinking shows or hides the thinking in its own screen; a Thread has no thinking level to set. Its /variants picks the level: type /variants for the way to it.", who = who)
+            tr_f!("{who}'s /thinking only shows or hides thinking on its own screen. To pick a level, type /variants.", who = who)
         }
         Builtin::Thinking => tr_f!("{who} has no thinking level to set.", who = who),
         Builtin::Mode => tr_f!("{who} has no mode to change.", who = who),

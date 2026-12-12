@@ -30,14 +30,14 @@ fn files_that_have_no_room_are_counted_in_one_line_and_the_ones_that_fit_go_alon
         assert_eq!(view.read(cx).files.len(), MOST_FILES, "the most that a message holds go along");
         assert_eq!(
             said(&terminal, cx),
-            [format!("3 files were not attached: {MOST_FILES} files are the most that go along with a message")],
+            [format!("3 files were not attached: a message can carry up to {MOST_FILES} files")],
             "the three that had no room are told in one line, and not left out without a word"
         );
         // One more that has no room is told in the singular, and a file that is attached already is not told of: it is not left out.
         view.update(cx, |view, cx| view.attach(&dropped[..=MOST_FILES], cx));
         let lines = said(&terminal, cx);
         assert_eq!(lines.len(), 2, "{lines:?}");
-        assert_eq!(lines[1], format!("1 file was not attached: {MOST_FILES} files are the most that go along with a message"), "the file that stood already is not counted");
+        assert_eq!(lines[1], format!("1 file was not attached: a message can carry up to {MOST_FILES} files"), "the file that stood already is not counted");
     })
     .unwrap();
 }

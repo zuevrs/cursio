@@ -329,7 +329,7 @@ pub(crate) fn thread_spoken(log: &crate::chat::ChatLog) -> bool {
 /// What a pane that was not started says in the place of its agent (`unstarted_of`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Unstarted {
-    /// One quiet selectable line in the shell: a screen, or an agent that never said which session it was in.
+    /// One quiet selectable note in the shell, a line or two (what happened, then the cause): a screen, or an agent that never said which session it was in.
     Line(String),
     /// A Thread that could not be brought back stands as the Thread of an agent that could not be opened, with its card and the ways out of it
     /// (`Terminal::fail_to_open`): who it is with, the line it was started with (what `Try again` begins from) and why it was not brought back.
@@ -371,25 +371,21 @@ pub(crate) fn pointer_waits_in_kept_rows(session: &str) -> bool {
     crate::chat_kept::load(session).is_some_and(|kept| kept.pointer.is_some())
 }
 
+/// The three notes of a pane that was not started say what happened and the one thing to do, and the cause on a line of its own below.
 pub(crate) fn guess_only_note(label: &str) -> String {
     let hint = crate::terminal::open_sessions_hint();
-    tr_f!(
-        "{label} was running here before the restart (no session ID was reported) \u{2014} {hint} to pick a session.", label = label, hint = hint
-    )
+    let line = tr_f!("{label} was running here before the restart. To pick a session, {hint}.", label = label, hint = hint);
+    format!("{line}\n{}", tr!("No session ID was reported."))
 }
 
 pub(crate) fn missing_command_note(label: &str, binary: &str) -> String {
     let hint = crate::terminal::open_sessions_hint();
-    tr_f!(
-        "{label} could not be resumed (`{binary}` was not found on PATH) \u{2014} install `{binary}` or {hint}.", label = label, binary = binary, hint = hint
-    )
+    let line = tr_f!("{label} could not be resumed. Install `{binary}`, or {hint}.", label = label, binary = binary, hint = hint);
+    format!("{line}\n{}", tr_f!("`{binary}` was not found on PATH.", binary = binary))
 }
 
 pub(crate) fn missing_session_note(label: &str, session: &str) -> String {
-    let hint = crate::terminal::open_sessions_hint();
-    tr_f!(
-        "{label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session.", label = label, session = session, hint = hint
-    )
+    crate::terminal::session_gone_note(label, session)
 }
 
 /// The note of a switch of agent that a pane's Thread begins with, which the agent's own session does not hold (`ChatLog::seam`): the one in the Thread's

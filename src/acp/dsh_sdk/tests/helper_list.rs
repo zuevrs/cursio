@@ -32,7 +32,7 @@ fn ends(rig: &mut Rig, parent: &str, child: &str, how: Value) {
 }
 
 fn limit() -> String {
-    "dsh lists the subagents that run inside its own process. A subagent that runs somewhere else is not listed, and its end is not told.".to_string()
+    "dsh lists only the subagents that run inside its own process. The end of any other is not reported.".to_string()
 }
 
 #[test]

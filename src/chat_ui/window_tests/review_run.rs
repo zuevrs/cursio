@@ -62,7 +62,7 @@ pub(super) fn thread(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, 
                     id: "pi".into(),
                     name: "pi".into(),
                     same: false,
-                    refused: Some("pi has no way that only reads, so it is not asked to review".into()),
+                    refused: Some("pi has no read-only mode, so it is not asked to review".into()),
                     line: None,
                 },
                 Candidate { id: "claude-code".into(), name: "Claude Code".into(), same: true, refused: None, line: Some("claude line".into()) },
@@ -85,7 +85,7 @@ pub(super) fn resized(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &E
     .unwrap();
 }
 
-/// What a person does: presses `Review with…` under the answer, and then the agent's row.
+/// What a person does: presses `Ask an agent to review…` under the answer, and then the agent's row.
 pub(super) fn review_with(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, agent: &str) {
     resized(cx, handle, view);
     press_named(cx, handle, "msg-review-2");

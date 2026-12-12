@@ -41,7 +41,7 @@ impl Notice {
 
     /// The label of the button that takes the folder back: the branch the Thread is on.
     pub(super) fn button(&self) -> String {
-        tr_f!("Checkout {}", chat_options::short(&self.from, MOST_IN_BUTTON))
+        tr_f!("Check out {}", chat_options::short(&self.from, MOST_IN_BUTTON))
     }
 }
 

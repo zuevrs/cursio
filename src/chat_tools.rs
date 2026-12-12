@@ -1423,7 +1423,7 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
     // A line that was cut short when the change was told (`Detail::is_cut_short`) is not the line of the file: put in, it would leave the head of the line and an ellipsis in the person's
     // file, and looked for, it is never found, which the words below would call a file that changed. The change is refused as what it is.
     if hunk.lines.iter().any(Detail::is_cut_short) {
-        return Err(tr_f!("Conflict in {path_display}: a line of this change is too long to be kept whole, so the file is left as it is", path_display = path_display));
+        return Err(tr_f!("{path_display} was left as it is: a line of this change is too long to be kept whole.", path_display = path_display));
     }
     // A byte order mark is no part of the first line: the lines of a hunk are the agent's own text and never have it, and the file keeps it.
     let (mark, content) = content.strip_prefix('\u{feff}').map_or(("", content), |rest| ("\u{feff}", rest));
@@ -1645,7 +1645,7 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
         // (`ToolHunk::made`) is taken away by the undo of the whole turn (`revert_turn_hunks_marking`) and is left alone here, as the words say. One that is not known to be made may have been
         // there before, with something in it that the diffs do not hold (an overwrite says no old text, as a new file does): the words say that, and not that it was made (`made_file_tests`).
         return Err(if hunk.made {
-            tr_f!("{path} was made in this turn: taking out its lines would leave an empty file, so it is left as it is", path = raw_path)
+            tr_f!("{path} was made in this turn and is left as it is: taking out its lines would leave it empty.", path = raw_path)
         } else {
             left_words(raw_path)
         });
