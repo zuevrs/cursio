@@ -634,6 +634,8 @@ impl Engine {
                     self.hurry = Hurry::default();
                     self.dropped_note(dropped, out);
                 } else {
+                    // The agent never answered the first Stop and is let go of: nothing is at work after that, and the rail is told so as it is for a turn that was cancelled.
+                    self.tell(Told { state: Some(AgentState::Done), message: Some("Cancelled".to_string()), ..Told::default() }, out);
                     self.leave(130, out);
                 }
             }
