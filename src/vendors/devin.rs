@@ -547,6 +547,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     // ask. Nothing in it asks for a way to read its results, but the title of the read names no file, so the card says the read from the file that the call named (`DevinQuirks`, b5377):
     // `acp/tests/devin_read_turn.rs` gives the engine those frames as the program sent them (the record cut each at 300 characters, so the `rawInput` of the call is not in the test) and pins that one row
     // begins and ends and nobody is asked. How a COMMAND's result is worded was not in that turn.
+    // SEEN again on 3000.14.30821 (`devin-2026-12-11-history` and `-reopen`, 2026-12-11): the live read ends with a text content `2 lines`, the count that the agent gives of the file it read; the same call told
+    // again by `session/load` ends with no content at all (the file in `locations` and nothing else). The count is in no frame of the loaded wire, and the file may have changed since, so the loaded row says
+    // nothing where the live one says `2 lines`, and no count is made up for it (the hold of `capture_rows::reopen` lists this call in `REOPEN_KNOWN`).
     acp_quirks: &ACP_QUIRKS,
     // Its sessions are the ones it says it has when it is asked (`ASKED` above; its `initialize` advertises `session/list`, SEEN on 3000.14.30821, and no `session/list` was sent to it): the Sessions panel lists them and a row goes back to one by `session.resume_words`.
     asked_sessions: Some(&ASKED),

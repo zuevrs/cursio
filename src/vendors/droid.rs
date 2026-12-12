@@ -214,6 +214,12 @@ impl VendorAcpQuirks for DroidQuirks {
     fn command_result(&self, words: &str) -> Option<CommandResult> {
         command_words(words)
     }
+
+    /// SEEN on 1.25.0 in the recordings of 2026-12-10 (`droid-2026-12-10-history`, not run again on 2026-12-12): the first frame of a read has only the path of the file as its words, and a session that is loaded
+    /// tells that frame as ended: the row said the path as what the read printed, where the live row had the lines. The path is not output (`droid_reads`).
+    fn result_without_marks(&self, update: &Value) -> Option<Value> {
+        super::droid_reads::without_its_path(update)
+    }
 }
 
 /// The start of the line that ends the result of a command in Droid, and the words that stand for a command that printed nothing.

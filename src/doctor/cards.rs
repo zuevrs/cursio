@@ -135,7 +135,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `background_command` says that a result that begins `Background process started (PID: N)` is a command that goes on after its call, and the Thread keeps it as a task of the session.
     // Mended to the new fact: `helper_frame` says that the answer `Running in background` of a `Task` call is a helper at work and that the end of the call is its end, and `holds_helpers_by_turn` that a helper whose report never came is closed by the turns.
     // Mended to the new fact: `command_result` says that the line `[Process exited with code N]` that ends the result of a command is the command's code and no output, so its row says what was printed and a command that failed says so.
-    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands", "reword_call", "prompt_in_turn_flag", "starts_own_turns", "helper_frame", "holds_helpers_by_turn", "background_command", "command_result"]),
+    // Mended to the new fact: `result_without_marks` says that the path which is the only words of a read that a loaded session tells as ended is no output of the read (`droid_reads`).
+    (VendorId::Droid, &["stop_leaves_commands_note", "stop_leaves_commands", "stop_ends_commands", "reword_call", "prompt_in_turn_flag", "starts_own_turns", "helper_frame", "holds_helpers_by_turn", "background_command", "command_result", "result_without_marks"]),
     // Mended to the new fact: `jobs_kept` is what a Stop in a later turn knows of a job that an earlier turn began (`stop_left_jobs` reads it).
     // Mended to the new fact (r259): `is_spelling_of_another` says that a model whose description begins `Same route as` is another spelling of a row
     // the list has (the window draws it in the quietest ink; nothing is hidden).

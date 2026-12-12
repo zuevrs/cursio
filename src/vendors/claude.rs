@@ -255,6 +255,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     // `backgroundSubagents`: the adapter ends a turn at its result while a helper that runs in the background goes on, as Claude Code's own screen does, and not at the model's follow-up
     // after the helper's end, which kept the Thread at work for a minute with the answer already given (seen with 0.113.0: 58 s held, 5.6 s with the name). The helper's rows and the follow-up
     // then come after the answer, which the card's `starts_own_turns` follows.
+    // SEEN with a session that was loaded again (`claude-2026-12-10-history-reopen`, 2026-12-10): the adapter tells a write as one `tool_call` whose diff block has `oldText` null and the whole text as `newText`,
+    // with no `_meta` and so no `diffPatch`: the row has the lines of the file but not the line that the live row has from the patch. Whether its replay of an EDIT holds the lines round the change is not known:
+    // none was recorded, and the one live edit that came without a patch (`claude-2026-12-11-edit-d6e9`) had only the snippet that the agent changed, which has no line and no context. Nothing is made up
+    // for a replayed change: it says what it was told (`capture_rows::reopen` lists the write in `REOPEN_KNOWN`).
     air: &["sessionFailure", "recommendedValue", "asyncTasks", "diffPatch", "backgroundSubagents"],
     // Its adapter answers `session/new` with the models and says in `initialize` that it can delete and close a session; the recorded wire lists no session after a `new`
     // (`claude-0.99.0-handshake.jsonl`). No command of the program prints its models.

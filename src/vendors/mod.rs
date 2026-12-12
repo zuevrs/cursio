@@ -27,6 +27,8 @@ pub mod hermes;
 mod hermes_command;
 mod hermes_tail;
 mod hermes_written;
+// The path that Droid says as the only words of a read that a loaded session tells as ended (`VendorAcpQuirks::result_without_marks`).
+mod droid_reads;
 pub mod devin;
 mod devin_exit;
 mod devin_tail;
