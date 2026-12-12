@@ -306,7 +306,7 @@ impl Workspace {
         let home = if local { crate::procinfo::home() } else { self.projects.far_home.clone() };
         // The projects that were taken out of the list (`removed`, Settings, Projects) are not among the folders it offers.
         let recent: Vec<PathBuf> = if local {
-            projects::listed(&self.seen_notes, self.projects.recents.list(), &[]).into_iter().filter(|root| !self.config.project_removed(root)).collect()
+            projects::listed_with(&self.seen_notes, self.projects.recents.list(), &[], |root| !self.config.project_removed(root))
         } else {
             self.projects.recents.list().to_vec()
         };

@@ -739,16 +739,33 @@ impl Recents {
 /// waited for a blink (`disk_seen::Seen`), a question for each folder that holds some of them. A root whose disk has not answered is what it was said to be the last time, and left out if it never was. A share of
 /// Windows is not asked about (`os_fs::is_far`: to ask is to go to the network, with the name of the person), and stays listed as it was remembered. What the disk said is kept in the `notes` of the window
 /// that asks.
+///
+/// One folder is one line however it was written (through a link, as `/private/var` or `/var`, in another case where the disk reads two as one): the line that was worked in last, the first of `recent`, is the one
+/// that stays. A folder of a linked Worktree is a place of its project, so it is listed as the project and never as one of its own. Two folders that only share a name are two lines.
 pub fn listed(notes: &crate::disk_seen::Notes, recent: &[PathBuf], scanned: &[PathBuf]) -> Vec<PathBuf> {
+    listed_with(notes, recent, scanned, |_| true)
+}
+
+/// `listed`, leaving out the roots that `keep` says no to (the projects that a person took out of the list). It is asked before a root claims its folder, so that a spelling that was taken out does not hide the
+/// one that was not, and a project that was taken out is not listed in the place of its Worktree either.
+pub fn listed_with(notes: &crate::disk_seen::Notes, recent: &[PathBuf], scanned: &[PathBuf], keep: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
     let roots: Vec<&PathBuf> = recent.iter().chain(scanned.iter().filter(|root| !recent.iter().any(|known| crate::os_fs::same_place(known, root)))).collect();
     let seen = crate::disk_seen::Seen::by_folder(notes, roots.iter().map(|root| (*root).clone()).collect());
-    let mut all: Vec<PathBuf> = Vec::new();
-    for root in roots {
-        if (crate::os_fs::is_far(root) || seen.is_dir(root)) && !all.iter().any(|known| crate::os_fs::same_place(known, root)) {
-            all.push(root.clone());
+    let there: Vec<PathBuf> = roots.into_iter().filter(|root| crate::os_fs::is_far(root) || seen.is_dir(root)).cloned().collect();
+    let told = one_place::of(&there);
+    // Each line with the folder it really is, as the disk said it (a root that it did not answer for is the folder it is written as).
+    let mut all: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for root in there {
+        let (line, real) = match told.get(&root) {
+            Some(one_place::Place { project: Some(project), .. }) => (project.clone(), project.clone()),
+            Some(place) => (root.clone(), place.real.clone()),
+            None => (root.clone(), root),
+        };
+        if keep(&line) && !all.iter().any(|(known, known_real)| crate::os_fs::same_place(known, &line) || *known_real == real) {
+            all.push((line, real));
         }
     }
-    all
+    all.into_iter().map(|(line, _)| line).collect()
 }
 
 /// How long the start of a window waits, in all, for the folders that its layout names to say whether they are there (`dirs_within`).
@@ -1497,3 +1514,9 @@ mod copy_names_stuck_tests;
 // What the list of copy names follows of the disk for the roots of the copies: once for the list, and not once for each folder that is held against them.
 #[cfg(test)]
 mod copy_names_roots_tests;
+
+// What the disk says of where the roots of the list of projects really are, so that `listed` has one line for one folder.
+mod one_place;
+
+#[cfg(test)]
+mod one_line_tests;
