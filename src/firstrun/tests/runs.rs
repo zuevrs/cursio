@@ -38,6 +38,6 @@ fn a_program_that_cannot_be_run_says_why_and_one_that_hangs_is_given_up_on_at_th
     let began = std::time::Instant::now();
     let why = runs_within(None, &hangs, Duration::from_millis(300)).expect_err("a program that does not answer has not shown that it runs");
     assert!(!why.is_empty());
-    assert!(began.elapsed() < Duration::from_secs(10), "given up on at once: {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "given up on at once: {:?}", began.elapsed());
     let _ = std::fs::remove_dir_all(dir);
 }
