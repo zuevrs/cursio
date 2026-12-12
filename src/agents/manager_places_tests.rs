@@ -67,14 +67,16 @@ fn a_folder_that_a_variable_moved_comes_before_the_usual_one_and_one_that_is_not
 fn macports_and_the_profiles_that_nix_shares_come_after_both_homebrews_and_before_the_systems_own_folders() {
     let home = Scratch::new("manager-places-system");
     let dirs = places_of(home.path(), &[]);
-    let at = |folder: &str| dirs.iter().position(|dir| dir == Path::new(folder)).unwrap_or_else(|| panic!("{folder} is looked in: {dirs:?}"));
+    // The PATH of an app from the Dock already names `/usr/bin` and `/bin`, at its very start: the system's own folders of the table come last, so it is their last place that counts.
+    let first = |folder: &str| dirs.iter().position(|dir| dir == Path::new(folder)).unwrap_or_else(|| panic!("{folder} is looked in: {dirs:?}"));
+    let last = |folder: &str| dirs.iter().rposition(|dir| dir == Path::new(folder)).unwrap_or_else(|| panic!("{folder} is looked in: {dirs:?}"));
     for (way, folder) in [
         ("MacPorts", "/opt/local/bin"),
         ("the default profile of the multi-user install of nix", "/nix/var/nix/profiles/default/bin"),
         ("the packages of the system with nix-darwin or NixOS", "/run/current-system/sw/bin"),
     ] {
-        assert!(at("/opt/homebrew/bin") < at(folder) && at("/usr/local/bin") < at(folder), "{way}: after Homebrew, as the PATH of a terminal has it");
-        assert!(at(folder) < at("/usr/bin") && at(folder) < at("/bin"), "{way}: before the system's own folders");
+        assert!(first("/opt/homebrew/bin") < first(folder) && first("/usr/local/bin") < first(folder), "{way}: after Homebrew, as the PATH of a terminal has it");
+        assert!(first(folder) < last("/usr/bin") && first(folder) < last("/bin"), "{way}: before the system's own folders");
     }
 }
 
