@@ -1006,3 +1006,5 @@ mod at_open_files;
 mod composer_drag_whole_letters;
 // After a message is sent, a turn of the hand moves the rows by what it turned, an answer that grows below moves no row of a reader who went up, and the card that sticks moves none.
 mod send_and_wheel;
+// The empty field under a permission that waits says which keys answer it, until the keyboard has been used in the card; Return in the field still answers nothing.
+mod permit_field_words;

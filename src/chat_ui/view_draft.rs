@@ -106,6 +106,10 @@ impl ChatView {
                     // Return writes a line here, so it is the key that sends that implements.
                     crate::config::SendWith::CommandReturn => tr_f!("Tell it what to change, or press {} to implement", send_ways::command_return_words()),
                 }
+            } else if let Some(words) = self.permit_field_words(window, cx) {
+                // A permission that waits is answered by Tab and then Return, which nothing else says until the keyboard has been used in its card: the empty field says it
+                // (`permit_words`). Return in the field stays dead, so that a stray key never runs a command.
+                words
             } else {
                 // What the agent says that the person writes next stands in the empty field in the grey of its words (`suggest.rs`), where it has any to say.
                 match self.suggestion_now(cx) {

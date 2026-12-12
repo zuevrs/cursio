@@ -21,6 +21,7 @@ use gpui_kit::{KeyDownEvent, Keystroke};
 use std::rc::Rc;
 
 mod lost_answer;
+mod permit_words;
 
 /// How long a card whose answer went waits for the agent to take it before it can be pressed again (an agent that does not take what it was
 /// sent would otherwise leave a card that nothing can be done with).

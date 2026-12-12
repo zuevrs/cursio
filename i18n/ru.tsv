@@ -6572,6 +6572,10 @@ Subagent	Субагент
 Not sent: too long	Не отправлено: слишком длинное
 Not sent: signing in	Не отправлено: идёт вход
 Not sent: reconnecting	Не отправлено: переподключение
+# src/chat_ui/ask_dock/permit_words.rs
+Tab, then Return to run	Tab, затем Return, чтобы запустить
+Tab, then Return to allow	Tab, затем Return, чтобы разрешить
+Tab, then Return	Tab, затем Return
 # src/chat_ui/ask_dock/lost_answer.rs
 Restore answer	Вернуть ответ
 Question gone, answer kept	Вопроса нет, ответ сохранён
