@@ -2423,13 +2423,13 @@ impl Shell {
                     Err(error) => {
                         eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
                         self.inbox_problem =
-                            Some(tr_f!("Answering agents: {} is not available: {error}", key.describe(), error = error));
+                            Some(tr_f!("Answer the waiting agent: {} is not available: {error}", key.describe(), error = error));
                     }
                 },
                 Err(error) => {
                     eprintln!("cursio: [rail] key: {error}");
                     self.inbox_problem =
-                        Some(tr_f!("Answering agents: the shortcut in the settings is not valid: {error}", error = error));
+                        Some(tr_f!("Answer the waiting agent: the shortcut in the settings is not valid: {error}", error = error));
                 }
             }
         }

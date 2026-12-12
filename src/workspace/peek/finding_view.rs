@@ -136,7 +136,7 @@ impl Workspace {
         div().flex_none().w_full().flex().flex_col().pb(px(4.0)).children(head.iter().map(|one| self.finding_row(one, cx))).into_any_element()
     }
 
-    /// One finding as a card under the line it is about: who found it and where, what it says, and its buttons. `Fix with Agent` tells the agent of the Thread, `Dismiss` puts the finding away
+    /// One finding as a card under the line it is about: who found it and where, what it says, and its buttons. `Fix with agent` tells the agent of the Thread, `Dismiss` puts the finding away
     /// and the thumbs say whether it helped. The card is neutral like a note's: that the agent was told shows as a dot and words in the head.
     pub(in crate::workspace) fn finding_row(&self, placed: &Placed, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
@@ -159,7 +159,7 @@ impl Workspace {
         let body = div().w_full().min_w_0().text_size(px(12.5)).text_color(theme.text).child(StyledText::new(SharedString::from(words)).with_highlights(runs));
         let fix = {
             let placed = placed.clone();
-            small_button(("peek-finding-fix", n), tr!("Fix with Agent"), !*sent, theme)
+            small_button(("peek-finding-fix", n), tr!("Fix with agent"), !*sent, theme)
                 .tooltip(widgets::tip(tr!("Send this to the agent as your message"), None, None, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.finding_fix(&placed, cx)))
         };

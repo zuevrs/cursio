@@ -8147,8 +8147,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # which it is ("2 of 3 waiting: Claude Code in api"). What asks you comes first, then
 # what finished and you have not looked at, then what failed; the same key again goes
 # on to the next, and round to the first. Modifiers and a key joined by dashes, as for
-# the window, for example "ctrl-alt-n". Empty (the default) is no key: "Go to the Next
-# Agent That Waits for You" in the palette and in the menu bar does the same.
+# the window, for example "ctrl-alt-n". Empty (the default) is no key: "Go to the
+# waiting agent on any computer" in the palette and in the menu bar menu does the same.
 # next_waiting = ""
 
 # What a plain click on the menu bar icon does. "bar" opens the quick-entry bar, a line to type a

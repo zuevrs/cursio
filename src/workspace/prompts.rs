@@ -1,5 +1,5 @@
 //! The prompts of the library in the window: "Insert Prompt..." lists them and types the one that is picked where the
-//! keyboard is, and "Save Selection as Prompt..." keeps what is selected as one.
+//! keyboard is, and "Save selection as prompt..." keeps what is selected as one.
 //!
 //! Both ask for lines of text in the palette (`Palette::asking`), one question at a time, and the window keeps nothing
 //! of its own between one question and the next: what the answers so far are travels in the question (`Flow`).
@@ -30,7 +30,7 @@ impl Workspace {
         let listing = Library::current().prompts();
         let nothing = match listing.problems.first() {
             Some(problem) => tr_f!("The prompts of the library could not be read: {problem}", problem = problem),
-            None => tr!("No prompts yet. Select text and run Save Selection as Prompt, or add one in Settings.")
+            None => tr!("No prompts yet. Select text and run Save selection as prompt, or add one in Settings.")
                 .to_string(),
         };
         let entries = listing.items.iter().map(|prompt| Entry::prompt(&prompt.name, &prompt.description, &prompt.asks())).collect();

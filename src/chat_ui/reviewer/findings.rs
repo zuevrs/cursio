@@ -2,7 +2,7 @@
 //! its whole answer, so that each can stand on the line it is about in the review of the changes. The reader is tolerant: a line that it cannot make a file and a line of is left where it
 //! was, in the answer, which the card under the turn still shows whole, and a finding about a file that the review does not have goes on being shown there only.
 //!
-//! It also says which file of a review a path names (`file_of`), which line of a change a finding stands on (`stand_on`), what `Fix with Agent` says to the agent of the Thread
+//! It also says which file of a review a path names (`file_of`), which line of a change a finding stands on (`stand_on`), what `Fix with agent` says to the agent of the Thread
 //! (`fix_message`) and how one finding is told from another when a person has put it away or rated it (`Finding::key`).
 //!
 //! Nothing here touches a window or a disk.
@@ -57,7 +57,7 @@ impl Finding {
     }
 }
 
-/// What a finding says when a person presses `Fix with Agent`: where, and what. It goes to the Thread as the person's own message, so it reads as one.
+/// What a finding says when a person presses `Fix with agent`: where, and what. It goes to the Thread as the person's own message, so it reads as one.
 pub fn fix_message(finding: &Finding) -> String {
     tr_f!("Fix this in {path} at line {line}: {text}", path = finding.path, line = finding.line, text = finding.text)
 }

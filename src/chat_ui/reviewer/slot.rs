@@ -210,7 +210,7 @@ pub(crate) struct Standing {
     pub turn: TurnKey,
     /// What the reviewer is called.
     pub who: String,
-    /// What the Thread's own agent is called: the one that `Fix with Agent` tells.
+    /// What the Thread's own agent is called: the one that `Fix with agent` tells.
     pub to: String,
     pub finding: Finding,
     pub rate: Option<Rate>,
