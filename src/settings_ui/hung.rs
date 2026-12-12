@@ -111,7 +111,7 @@ pub(super) fn left_in(config: &Config, page: Page, items: Vec<Item>) -> Vec<Item
 /// The settings that make every row of the table drawn: the masters that stand the wrong way at the start are put right, and the rest are as they come (the tests of the pages ask for it).
 #[cfg(test)]
 pub(super) fn every_row_drawn() -> Config {
-    Config::parse("pane_surface = \"sheet\"\n[terminal]\nsmooth_scroll = true\ncursor_blink = \"on\"\nmatch_program_background = true\n").expect("a valid file")
+    Config::parse("pane_surface = \"sheet\"\ninterface_style = \"glass\"\n[terminal]\nsmooth_scroll = true\ncursor_blink = \"on\"\nmatch_program_background = true\n").expect("a valid file")
 }
 
 /// The settings that leave out every row of the table at once: each master of a row stands the other way.
@@ -136,10 +136,12 @@ mod tests {
 
     #[test]
     fn at_the_start_five_rows_of_the_terminal_page_are_left_out_and_with_their_settings_right_none_is() {
-        // Mended to the NEW fact: the two rows of a sheet are called `Sheet lines` and `Sheet line tone` now (names of three words at most, `calm.rs`).
+        // Mended to the NEW fact: the two rows of a sheet are called `Sheet lines` and `Sheet line tone` now (names of three words at most, `calm.rs`). Mended again: the two rows of the glass on the
+        // Appearance page (`Glass amount`, `Pane glass`) hang on the style of the interface, which is Classic in a file that says nothing, so they are left out at the start as well, and
+        // `every_row_drawn` sets the style to Glass.
         assert_eq!(
             titles_left_out(&Config::default()),
-            ["Overscroll", "Fade", "Match the head", "Sheet lines", "Sheet line tone"],
+            ["Overscroll", "Fade", "Match the head", "Sheet lines", "Sheet line tone", "Glass amount", "Pane glass"],
             "the rows whose master is off at the start; the fold of the Terminal page counts the others (`settings_kit_rules::LATER_CARDS`)"
         );
         assert!(titles_left_out(&every_row_drawn()).is_empty(), "{:?}", titles_left_out(&every_row_drawn()));

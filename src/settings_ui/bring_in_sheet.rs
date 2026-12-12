@@ -135,7 +135,12 @@ impl SettingsView {
             sheet.stage = Stage::Refused;
         } else {
             sheet.candidates = self.bring_in_candidates();
-            sheet.offers = bring_in::list(&places, &sheet.candidates).into_iter().map(|missing| Offer { ticked: missing.writes(), missing }).collect();
+            // An agent that has all of it already is not offered: it is told neither to be written to nor to be left alone, and when every agent is like that the sheet says so.
+            sheet.offers = bring_in::list(&places, &sheet.candidates)
+                .into_iter()
+                .filter(|missing| missing.writes() || missing.left.is_some())
+                .map(|missing| Offer { ticked: missing.writes(), missing })
+                .collect();
         }
         self.bring_in.sheet = Some(sheet);
         window.focus(&focus, cx);

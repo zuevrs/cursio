@@ -297,7 +297,8 @@ fn the_page_has_one_list_with_a_line_for_each_agent_that_is_here_and_no_other_pl
     // called ready (`welcome::stand::Stand::Found`: nothing says it is signed in), and has no button on this page.
     assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n"), "{seen}");
     assert!(seen.contains("  stand codex: Needs sign-in [Sign in]\n"), "{seen}");
-    assert!(seen.contains("  stand aider: Found [no button]\n"), "{seen}");
+    // The word of an agent that is only found is no concern of this test (it said `Found` and says `Installed` now): what it holds is that the agent has a line of its stand and no button.
+    assert!(seen.lines().any(|line| line.starts_with("  stand aider: ") && line.ends_with("[no button]")), "{seen}");
     // What a row used to carry is not on the list: the old names of its buttons are not drawn anywhere.
     for name in [
         "catalogue-start-claude-code",

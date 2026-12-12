@@ -121,23 +121,16 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
         "prompt",
         prompt_hits,
         vec![
-            // k3 of build83_keys_layer, mended to the new fact: the Keyboard page lists every command, so the two commands that go to a prompt
-            // have the word in their names, the page of the best hit comes first (`best_page_first`), and the best first within it.
-            // fix180 t5 (b509), mended to the NEW fact: the command `Add to prompt` (Cmd-L over a change or a file that is looked at) is one more
-            // row of the Keyboard page and has the word in its name, and it ranks above the two commands that move between prompts.
-            (Page::Shortcuts, "Add to prompt", None),
-            (Page::Shortcuts, "Go to the next prompt", None),
-            (Page::Shortcuts, "Go to the previous prompt", None),
-            (Page::Shortcuts, "Quick entry", None),
-            // Mended to the new fact (the calm Terminal page): the rows of the page that a person sets once stand behind its `More`, so a hit on one of them names the fold `terminal`.
-            (Page::Terminal, "Fold old prompts", Some("terminal")),
+            // Mended to the new fact (the calm Terminal page): the rows of the page that a person sets once stand behind its `More`, in the named folds of it (`terminal-commands`, `terminal-keys`), so a hit on
+            // one of them names its fold.
+            (Page::Terminal, "Fold old prompts", Some("terminal-commands")),
             // build71 k3: the row of the Terminal page that says what it protects (the key `auto_secure_input`) has the word in its title.
-            (Page::Terminal, "Protect password prompts", Some("terminal")),
+            (Page::Terminal, "Protect password prompts", Some("terminal-keys")),
             // b3631, mended to the NEW fact: the row `Option-click moves cursor` (Terminal, Keyboard) has `prompt` among the words that find it (it moves the cursor of the prompt's line) and not in its
             // title, so it is one more row of this list, after `Protect password prompts`, which has the word in its title.
-            (Page::Terminal, "Option-click moves cursor", Some("terminal")),
-            (Page::Terminal, "Shell integration", Some("terminal")),
-            (Page::Terminal, "Tab menu", Some("terminal")),
+            (Page::Terminal, "Option-click moves cursor", Some("terminal-keys")),
+            (Page::Terminal, "Shell integration", Some("terminal-commands")),
+            (Page::Terminal, "Tab menu", Some("terminal-commands")),
             // build172, MENDED to the new fact: the Library page is Customize, whose one row has `prompts` among its words (the Commands pill) and
             // not in its title, so it stands after every row that says the word in its title (it was two rows, `Prompts` and `Add to the library`,
             // and stood after the Shortcuts).
@@ -154,6 +147,13 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             // b2751, MENDED to the new fact: the block `Custom instructions` (Agents) has `system prompt` among its words and not in its title, so
             // the word finds it too, after the Tools row that is found the same way. It is on the page for every agent itself now and no more under its fold More, so it has no group.
             (Page::Agents, "Custom instructions", None),
+            // Mended to the new fact (`page_after_the_rest`): the Keyboard page lists every command, so a word that many of them share would list them before any setting, and its rows stand after the
+            // other pages' unless what was typed is the page's own name or the whole title of a command. The two commands that go to a prompt have the word in their names, and the command `Add to prompt`
+            // (Cmd-L over a change or a file that is looked at) ranks above the two that move between prompts.
+            (Page::Shortcuts, "Add to prompt", None),
+            (Page::Shortcuts, "Go to the next prompt", None),
+            (Page::Shortcuts, "Go to the previous prompt", None),
+            (Page::Shortcuts, "Quick entry", None),
         ]
     );
 
@@ -161,11 +161,12 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
     drift(&mut off, "schedule", schedule_hits, vec![(Page::Schedules, "New automation", None), (Page::Schedules, "Start from a template", None)]);
 
     let ligature_hits = search_results_of(cx, handle, &view, "ligatures");
-    // Mended to the new fact (the calm Terminal page): `Ligatures` is one of the rows behind the `More` of the page, so a hit on it names the fold `terminal`.
-    drift(&mut off, "ligatures", ligature_hits, vec![(Page::Terminal, "Ligatures", Some("terminal"))]);
+    // Mended to the new fact (the calm Terminal page): `Ligatures` is one of the rows behind the `More` of the page, in its fold of the font, so a hit on it names the fold `terminal-font`.
+    drift(&mut off, "ligatures", ligature_hits, vec![(Page::Terminal, "Ligatures", Some("terminal-font"))]);
 
     let history_hits = search_results_of(cx, handle, &view, "histfile");
-    drift(&mut off, "histfile", history_hits, vec![(Page::Terminal, "History file", Some("terminal"))]);
+    // The row of the history file is in the fold of the history of the page, `terminal-history`.
+    drift(&mut off, "histfile", history_hits, vec![(Page::Terminal, "History file", Some("terminal-history"))]);
     assert!(off.is_empty(), "a search gave other rows than these:\n{}", off.join("\n"));
 }
 

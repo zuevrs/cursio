@@ -65,8 +65,24 @@ fn the_page_has_a_row_in_the_list_between_plugins_and_about_and_says_it_is_looki
     assert_eq!(
         looking.iter().map(|(title, _)| *title).collect::<Vec<_>>(),
         // Mended to the NEW fact (the calm Diagnostics page): the card is the session server, the logs, the settings file, the report and the look again; the rest stands behind `More`
-        // (what is on this computer, the plugin check, the level of the log, the server log and the four live cards).
-        ["Session server", "Logs", "Settings file", "Issue report", "Agents and plugins", "On this computer", "Plugin check", "Log level", "Server log", live[0], live[1], live[2], live[3]]
+        // (what is on this computer, the plugin check, the level of the log, the two resets that come after it, the server log and the four live cards).
+        [
+            "Session server",
+            "Logs",
+            "Settings file",
+            "Issue report",
+            "Agents and plugins",
+            "On this computer",
+            "Plugin check",
+            "Log level",
+            "Reset window sizes",
+            "Forget saved answers",
+            "Server log",
+            live[0],
+            live[1],
+            live[2],
+            live[3]
+        ]
     );
     assert!(looking[0].1.starts_with("Looking at this computer"), "{looking:?}");
 }
@@ -83,11 +99,30 @@ fn once_the_look_is_in_each_agent_that_is_here_has_a_row_with_its_version_and_it
     let table = rows(cx, &view);
     let titles: Vec<&str> = table.iter().map(|(title, _)| *title).collect();
     // Mended to the NEW fact (the calm Diagnostics page): the card is the server, the logs, the settings file, the report and the look again; behind `More` stand what is on this computer, the folder of the server,
-    // the plugin check, the agents that are here, the level of the log, the server log and the four live cards.
+    // the plugin check, the agents that are here, the level of the log, the two resets that come after it, the server log and the four live cards.
     let live = LiveView::ALL.map(LiveView::title);
     assert_eq!(
         titles,
-        ["Session server", "Logs", "Settings file", "Issue report", "Agents and plugins", "On this computer", "Server folder", "Plugin check", "Claude Code", "Codex", "Log level", "Server log", live[0], live[1], live[2], live[3]]
+        [
+            "Session server",
+            "Logs",
+            "Settings file",
+            "Issue report",
+            "Agents and plugins",
+            "On this computer",
+            "Server folder",
+            "Plugin check",
+            "Claude Code",
+            "Codex",
+            "Log level",
+            "Reset window sizes",
+            "Forget saved answers",
+            "Server log",
+            live[0],
+            live[1],
+            live[2],
+            live[3]
+        ]
     );
     let said_of = |title: &str| table.iter().find(|(row, _)| *row == title).map(|(_, said)| said.clone()).unwrap_or_default();
     // MENDED to the new fact (the cards of Droid, Hermes Agent, Antigravity and Devin): Cursio knows thirteen agents, so the card says 2 of the 13 and the dump 2 here and 11 away. MENDED to the calm page: the line

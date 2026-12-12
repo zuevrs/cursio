@@ -155,8 +155,10 @@ fn an_agent_that_is_known_to_be_signed_out_or_is_not_here_is_not_offered(cx: &mu
     open_sheet(cx, &room);
     let seen = said_of(cx, &room);
     assert!(seen.contains(&format!("{}: ticked; ", key(VendorId::Claude))), "{seen}");
+    // Mended to the new fact: the dump of the window says an agent's key in other lines too (`catalogue codex: not found`), so what is looked for is the sheet's own line for an agent: its key at the
+    // head of a line that is indented by four spaces.
     for agent in [VendorId::Gemini, VendorId::Codex] {
-        assert!(!seen.contains(&format!("{}:", key(agent))), "{} is not offered: {seen}", key(agent));
+        assert!(!seen.contains(&format!("\n    {}: ", key(agent))), "{} is not offered: {seen}", key(agent));
     }
 }
 

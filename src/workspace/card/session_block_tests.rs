@@ -82,6 +82,8 @@ fn a_list_of_sessions_that_is_slow_to_read_says_so_after_fifteen_seconds_and_try
     use crate::controls::SLOW_AFTER;
     use crate::testkit::steps::wait;
     let (_guard, handle, view) = panel(cx, 380.0, many("slow", 3));
+    // What the panel began to ask when it opened is answered before the disk stops answering.
+    cx.run_until_parked();
     // The disk does not answer: what the panel asks of it never returns, and the panel has no list to show meanwhile.
     let _stalled = crate::read_later::stood::hold();
     let asked = crate::read_later::stood::asked();
@@ -93,6 +95,8 @@ fn a_list_of_sessions_that_is_slow_to_read_says_so_after_fifteen_seconds_and_try
         })
     });
     settle(cx, handle);
+    // The read is a task of the window: it asks the disk when the executor has its turn.
+    cx.run_until_parked();
     assert_eq!(crate::read_later::stood::asked(), asked + 1, "the sessions were asked for once");
     assert!(drawn(cx, handle, "state-sessions-loading").iter().any(|name| name == "state-sessions-loading"), "the panel says that it reads");
     assert!(drawn(cx, handle, "state-sessions-loading-hint").is_empty() && drawn(cx, handle, "sessions-try-again").is_empty(), "and has no more to say at first");

@@ -4,11 +4,11 @@
 
 use super::hermes_failed_days::CLOSING as HERMES_CLOSING;
 use super::twelve_failures_kit::{
-    ANY, Agent, IN_DETAILS, IN_MESSAGE, Matrix, Wire, a_call_fails_and_the_agent_goes_on, a_tool_fails_and_the_agent_goes_on, no_answer,
+    ANY, Agent, IN_DETAILS, IN_MESSAGE, Matrix, Tells, Wire, a_call_fails_and_the_agent_goes_on, a_tool_fails_and_the_agent_goes_on, no_answer,
 };
 use super::*;
 use crate::acp::omp_rpc::{RpcStdoutFrame, format_prompt_error, parse_stdout_frame, prompt_error_data, translate_event_to_acp};
-use crate::thread_states::errors_form::status_in;
+use crate::thread_states::errors_form::{Cause, status_in};
 use crate::vendors::VendorId;
 
 // ---- omp
@@ -56,7 +56,17 @@ fn omp_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_o
         "tests/real_signed_out.rs",
         "a_signed_out_omp_opens_ready_and_its_first_message_ends_as_not_signed_in_with_the_action_that_signs_in",
     );
-    matrix.provider_cells(OMP, ANY, &[OMP_ERROR, IN_MESSAGE, IN_DETAILS]);
+    // Mended to the new fact: omp's card reads the status that the provider answered with (`OmpQuirks::failure_cause`, held by `failures_told`), and a 402 is a limit of the plan there, so a balance that
+    // is used up reads as that in omp's prompt error where the provider's words carry the 402; the same words in a message or in details carry no status, and are read by the words.
+    matrix.provider_cells_told(
+        OMP,
+        ANY,
+        &[OMP_ERROR, IN_MESSAGE, IN_DETAILS],
+        &[
+            ("the balance of the provider is used up (in omp's prompt error)", Tells::ByItsStatus, &[OMP_ERROR]),
+            ("the balance of the provider is used up (in the words alone)", Tells::Cause(Cause::NoBalance), &[IN_MESSAGE, IN_DETAILS]),
+        ],
+    );
     matrix.pinned(
         4,
         "a rate limit with a wait that omp keeps",

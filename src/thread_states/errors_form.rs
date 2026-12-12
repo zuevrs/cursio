@@ -829,7 +829,18 @@ pub(crate) const ROWS: &[Row] = &[
         cause: Cause::Busy,
         status: &[(500, 599)],
         kinds: &["overloaded_error", "api_error", "server_error", "internal_server_error", "service_unavailable", "bad_gateway", "overloaded"],
-        words: &["overloaded", "service_unavailable", "bad_gateway", "internal_server_error", "upstream_server_error", "server_error", "temporarily_unavailable", "unavailable"],
+        words: &[
+            "overloaded",
+            "service_unavailable",
+            "bad_gateway",
+            "internal_server_error",
+            "upstream_server_error",
+            "server_error",
+            "temporarily_unavailable",
+            "unavailable",
+            // What OpenAI says of a 500: an agent that puts its own words before it (`turn failed: llm-x: 500 The server...`) leaves the number where no form of a status reads it.
+            "server_had_an_error_while_processing_your_request",
+        ],
         ..NONE
     },
     Row {

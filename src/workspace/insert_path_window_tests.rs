@@ -252,6 +252,8 @@ fn a_folder_that_keeps_not_answering_says_so_after_fifteen_seconds_and_try_again
     use crate::controls::{RETRY, SLOW_AFTER, TAKING_LONGER};
     use crate::testkit::steps::wait;
     use std::time::Duration;
+    // The clock moves only by the waits of the test: the real time that the frames take must not count towards the fifteen seconds.
+    let _clock = crate::widgets::step_clock_in_test();
     let tree = tree("insert-path-slow");
     let (_guard, handle, workspace) = fresh(cx);
     open_the_list(cx, handle, &workspace);

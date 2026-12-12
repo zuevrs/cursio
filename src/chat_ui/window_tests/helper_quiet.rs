@@ -8,7 +8,8 @@ use crate::chat_ui::subagent_card::{Phase, QUIET_AFTER, Read, read_card};
 use std::time::Duration;
 
 fn told(extra: Vec<Event>) -> Vec<Event> {
-    let mut told = vec![Event::User { text: "split the work".into(), queued: false, files: Vec::new() }];
+    // The turn is at work: a window keeps the clocks of the calls only while it is (`ChatView::sync`), and a helper that was never seen at work has no silence to count.
+    let mut told = vec![Event::User { text: "split the work".into(), queued: false, files: Vec::new() }, Event::Started];
     told.extend(extra);
     told
 }

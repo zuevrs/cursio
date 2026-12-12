@@ -40,6 +40,8 @@ fn comes_back(cx: &mut TestAppContext, state: State, kept: Session) -> Scene {
     window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.builtin_agents = Some(false);
+        // The programs of the agents are there whatever this computer has installed: a Thread is begun again by what its record says, and a program that is not found is not begun at all.
+        ws.found = Product::all().iter().map(|product| product.binary().to_string()).collect();
         ws.session = kept;
         ws.persist = true;
         ws.restore(&state, window, cx);

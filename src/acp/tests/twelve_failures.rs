@@ -577,8 +577,9 @@ fn starts_signed_out(vendor: VendorId, play: impl FnOnce(&mut Talk)) -> Came {
     run.wait_out();
     run.take();
     let log = run.log();
+    // The ways to sign in are the offers of the card; its `Shape::ways` only says what each one does at the terminal, and is empty for every agent but four.
     let card = run.all.iter().rev().find_map(|event| match event {
-        chat::Event::Ask { what: chat::AskKind::Question, title, shape, .. } if shape.sign_in => Some((title.clone(), shape.ways.clone())),
+        chat::Event::Ask { what: chat::AskKind::Question, title, offers, shape, .. } if shape.sign_in => Some((title.clone(), offers.clone())),
         _ => None,
     });
     let ends = dones(&run.all);

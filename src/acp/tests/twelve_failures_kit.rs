@@ -14,7 +14,7 @@ use super::*;
 use crate::chat::{Item, ToolState};
 use crate::testkit::small::log_of;
 use crate::thread_states::ended::{Why, ended_details_in, ended_from_log, start_buttons, stopped_line};
-use crate::thread_states::errors_form::{Cause, cause_of, parts_of};
+use crate::thread_states::errors_form::{Cause, cause_of, parts_of, status_in};
 use crate::thread_states::{DeadEnd, DeadEndButton, Plain, clean_error_words, plain_error, program_version_line, says_too_old_program, words};
 use crate::vendors::VendorId;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -237,9 +237,20 @@ pub(super) enum Tells {
     Plan,
     /// A limit of rate: it lifts by itself.
     Rate,
+    /// A balance that is used up, for an agent whose card reads the status that its provider answered with: a limit of the plan where the provider's words say a 402, and the balance where they say none.
+    ByItsStatus,
 }
 
 impl Tells {
+    /// What is told of the failure that a provider said `words` of: the way that depends on the words is settled by them, and the others are what they are.
+    fn of(self, words: &str) -> Tells {
+        match self {
+            Tells::ByItsStatus if status_in(words) == Some(402) => Tells::Plan,
+            Tells::ByItsStatus => Tells::Cause(Cause::NoBalance),
+            other => other,
+        }
+    }
+
     /// Whether a turn that fails so may be sent again by itself: only the service's own failures.
     fn may_retry(self) -> bool {
         matches!(self, Tells::Cause(Cause::Busy | Cause::Lost | Cause::TimedOut | Cause::NoAddress))
@@ -253,6 +264,7 @@ impl Tells {
         let want = match self {
             Tells::Cause(cause) => cause,
             Tells::Plan | Tells::Rate => Cause::Limit,
+            Tells::ByItsStatus => unreachable!("`of` settles it by the words before a cell is checked"),
         };
         if cause != want {
             return Err(format!("read as {cause:?}, not {want:?}: {said:?}"));
@@ -261,6 +273,7 @@ impl Tells {
             Tells::Plan => plain.line.starts_with(words::PLAN_LIMIT),
             Tells::Rate => plain.line.starts_with(words::RATE_LIMIT),
             Tells::Cause(cause) => plain.line == cause.line(&parts),
+            Tells::ByItsStatus => unreachable!("`of` settles it by the words before a cell is checked"),
         };
         if !line_is_right {
             return Err(format!("the line is {:?}: {said:?}", plain.line));
@@ -330,6 +343,7 @@ impl Matrix {
             }
             let mut told = String::new();
             for (topic, said) in &rows {
+                let tells = tells.of(said);
                 for wire in wires {
                     let (error, own) = ((wire.error)(said), (wire.answer)(said));
                     // An agent that says the words of the failure in its answer has said something before it fails; one that does not is also failed after it said something of its work, as a sign-in that
@@ -355,9 +369,17 @@ impl Matrix {
     /// The cells of the twelve that are what a provider says (2 to 7): the words of `providers` for what a model's provider says and `NETWORK` for what the network says, each put in every one of `wires`,
     /// where this agent puts the words of a turn that failed.
     pub(super) fn provider_cells(&mut self, agent: Agent, providers: &[&str], wires: &[Wire]) {
+        self.provider_cells_told(agent, providers, wires, &[("the balance of the provider is used up", Tells::Cause(Cause::NoBalance), wires)]);
+    }
+
+    /// `provider_cells`, for an agent that tells the balance of a provider that is used up in more than one way, by the wire that carries it: each way is the cell's name, what the Thread must tell, and the wires
+    /// that it holds for (an agent whose card reads the status that the provider answered with tells it as that card does, and the same words in a place with no status are read by the words).
+    pub(super) fn provider_cells_told(&mut self, agent: Agent, providers: &[&str], wires: &[Wire], balance: &[(&'static str, Tells, &[Wire])]) {
         self.provider_says(2, "the sign-in runs out in a turn", agent, "signed_out", Tells::Cause(Cause::SignedOut), providers, wires);
         self.provider_says(3, "a quota or a plan's limit", agent, "plan_limit", Tells::Plan, providers, wires);
-        self.provider_says(3, "the balance of the provider is used up", agent, "no_balance", Tells::Cause(Cause::NoBalance), providers, wires);
+        for &(failure, tells, held_in) in balance {
+            self.provider_says(3, failure, agent, "no_balance", tells, providers, held_in);
+        }
         self.provider_says(4, "a rate limit, when the agent gives up", agent, "rate_limit", Tells::Rate, providers, wires);
         self.provider_says(5, "the model that was chosen is gone", agent, "no_model", Tells::Cause(Cause::NoModel), providers, wires);
         self.provider_says(6, "the provider answers 5xx", agent, "busy", Tells::Cause(Cause::Busy), providers, wires);

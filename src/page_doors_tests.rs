@@ -17,11 +17,18 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
         }
         // Mended to the new fact (b3389, rule 8): the file page keeps the state of its view (`TextViewState::markdown`) so that the list of headings beside it can ask the view to show a line, and
         // draws it with `TextView::new(&state)`; that is a view of Markdown as much as `TextView::markdown(` is, and its handler of a click on a link is read the same way.
-        let drawn = lines.iter().filter(|line| line.contains("TextView::markdown(") || line.contains("TextView::new(")).count();
-        if drawn == 0 {
+        // Mended to the new fact: the find that lights the words of an answer (`chat_ui/find_lights.rs`) draws its view from a state of its own, `set(TextView::new(&state))`, and the closure `set`
+        // of the one place that builds a `LitView` (`code_blocks.rs`) is what puts a handler on it, the very closure that `TextView::markdown(` is given when nothing is lit. That line is no
+        // view of its own and has no handler to read; of the file that builds a `LitView` (`lit`) the lint asks that its handler of a click on a link is shut.
+        let drawn = lines
+            .iter()
+            .filter(|line| (line.contains("TextView::markdown(") || line.contains("TextView::new(")) && !line.contains("set(TextView::new("))
+            .count();
+        let lit = lines.iter().filter(|line| line.contains("LitView {") && line.contains("set:")).count();
+        if drawn == 0 && lit == 0 {
             continue;
         }
-        views += drawn;
+        views += drawn + lit;
         let handlers: Vec<usize> = lines.iter().enumerate().filter(|(_, line)| line.contains(".on_link_click(")).map(|(at, _)| at).collect();
         // Mended to the new fact (b2674): a link of the Thread asks the setting `Web links` before it is opened, and `view_links::follow` is the Thread's one door that does: it
         // hands what is not for Cursio's own Browser (a web address, and the setting says Cursio) to `links::clicked`. A handler that calls it is as shut as one that calls `clicked`
@@ -35,8 +42,11 @@ fn every_view_of_markdown_is_told_what_a_click_on_its_links_does() {
                 reach.contains("links::clicked(") || reach.contains("view_links::follow(") || reach.contains("link_ask::press(")
             })
             .count();
-        if handlers.len() < drawn || shut < handlers.len() {
-            lacking.push(format!("{rel}: {drawn} views of Markdown, {} handlers of a click, {shut} of them by `links::clicked`", handlers.len()));
+        if handlers.len() < drawn || shut < handlers.len() || (lit > 0 && shut == 0) {
+            lacking.push(format!(
+                "{rel}: {drawn} views of Markdown and {lit} lit ones, {} handlers of a click, {shut} of them by `links::clicked`",
+                handlers.len()
+            ));
         }
     }
     // The count is what keeps this from passing on a file that it no longer reads: the Thread's two, the Thought's, the file page, the

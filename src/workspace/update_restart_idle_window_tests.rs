@@ -74,47 +74,54 @@ fn the_agents_hold_back_a_turn_and_a_question_and_nothing_else() {
     assert!(others.agents_only().idle(), "a program that an agent left running and the person's keys are no agent at work");
 }
 
+// Mended to the new fact: the card gives way to a pane that asks (`update_card_now`: it comes back when the question is answered), so an agent that waits for an answer has no card to offer
+// a button from, and the card offers `Restart when idle` while an agent is at work.
 #[gpui_kit::test]
-fn the_card_offers_restart_when_idle_only_while_an_agent_is_at_work_or_waits_for_an_answer(cx: &mut TestAppContext) {
+fn the_card_offers_restart_when_idle_only_while_an_agent_is_at_work_and_gives_way_to_a_pane_that_asks(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, "card-offer", "install_updates = false\n", Some(READY), true);
     let all = boxes(cx, handle);
     assert!(drawn(&all, "update-card-update"), "the card of a build that is ready is up: {:?}", all.keys().collect::<Vec<_>>());
     assert!(!drawn(&all, "update-card-idle"), "no agent is at work, so Restart to update is the same thing and there is nothing to wait for");
-    for (at, state) in [AgentState::Working, AgentState::Waiting].into_iter().enumerate() {
-        agent(cx, &view, Some(state));
-        let all = boxes(cx, handle);
-        assert!(drawn(&all, "update-card-idle"), "state {at}: {:?}", all.keys().collect::<Vec<_>>());
-        assert!(drawn(&all, "update-card-later") && drawn(&all, "update-card-update"), "state {at}: the two buttons that stay");
-    }
+    agent(cx, &view, Some(AgentState::Working));
+    let all = boxes(cx, handle);
+    assert!(drawn(&all, "update-card-idle"), "{:?}", all.keys().collect::<Vec<_>>());
+    assert!(drawn(&all, "update-card-later") && drawn(&all, "update-card-update"), "the two buttons that stay");
+    agent(cx, &view, Some(AgentState::Waiting));
+    let all = boxes(cx, handle);
+    assert!(!drawn(&all, "update-card-update") && !drawn(&all, "update-card-idle"), "the card gives way to a pane that asks: {:?}", all.keys().collect::<Vec<_>>());
     agent(cx, &view, None);
-    assert!(!drawn(&boxes(cx, handle), "update-card-idle"), "the agent has stopped");
+    let all = boxes(cx, handle);
+    assert!(drawn(&all, "update-card-update") && !drawn(&all, "update-card-idle"), "the question is answered and the agent has stopped: the card is back, with nothing to wait for");
 }
 
+// Mended to the new fact: the card is not drawn while a pane asks, so the wait is begun while the agent is at work, and the question that comes after holds the build back as a turn does.
 #[gpui_kit::test]
-fn restart_when_idle_waits_while_an_agent_works_and_starts_the_new_build_once_none_does_whoever_is_at_the_keys(cx: &mut TestAppContext) {
-    for (at, state) in [AgentState::Working, AgentState::Waiting].into_iter().enumerate() {
-        let (_guard, handle, view) = open(cx, &format!("card-wait-{at}"), "install_updates = false\n", Some(READY), true);
-        agent(cx, &view, Some(state));
-        assert!(drawn(&boxes(cx, handle), "update-card-idle"), "state {at}");
-        click(cx, handle, "", "update-card-idle");
-        assert_eq!(phase(cx, &view), Some(READY), "state {at}: an agent is at work or asks: nothing is started");
-        assert!(armed(cx, &view), "state {at}: the window looks again for the end of it");
-        let all = boxes(cx, handle);
-        assert!(drawn(&all, "update-card-cancel"), "state {at}: the card can be told to stop waiting: {:?}", all.keys().collect::<Vec<_>>());
-        assert!(!drawn(&all, "update-card-later") && !drawn(&all, "update-card-idle"), "state {at}: the first button is Cancel while it waits, and the wait is not asked twice");
-        assert!(drawn(&all, "update-card-update"), "state {at}: Restart to update stays, as the person's word to go now");
-        tick(cx);
-        assert_eq!(phase(cx, &view), Some(READY), "state {at}: still at work after a look");
-        // The person is at the keys when the agent stops: what the palette's wait also waits out (a few minutes without a key) does not hold back this one.
-        touch();
-        agent(cx, &view, None);
-        tick(cx);
-        settle(cx, handle);
-        // The folders of the test hold no build: the step stops and says why. Nothing is started, no pane is ended, and the wait is over.
-        assert!(matches!(phase(cx, &view), Some(Phase::Failed(_))), "state {at}: no agent at work: the new build was made current ({:?})", phase(cx, &view));
-        assert!(cx.update(|cx| view.read(cx).panes.contains_key(&1)), "state {at}: the panes are not ended");
-        assert!(!armed(cx, &view), "state {at}: a step that stopped is the person's to press again, so nothing looks any more");
-    }
+fn restart_when_idle_waits_while_an_agent_works_or_asks_and_starts_the_new_build_once_none_does_whoever_is_at_the_keys(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, "card-wait", "install_updates = false\n", Some(READY), true);
+    agent(cx, &view, Some(AgentState::Working));
+    assert!(drawn(&boxes(cx, handle), "update-card-idle"));
+    click(cx, handle, "", "update-card-idle");
+    assert_eq!(phase(cx, &view), Some(READY), "an agent is at work: nothing is started");
+    assert!(armed(cx, &view), "the window looks again for the end of it");
+    let all = boxes(cx, handle);
+    assert!(drawn(&all, "update-card-cancel"), "the card can be told to stop waiting: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(!drawn(&all, "update-card-later") && !drawn(&all, "update-card-idle"), "the first button is Cancel while it waits, and the wait is not asked twice");
+    assert!(drawn(&all, "update-card-update"), "Restart to update stays, as the person's word to go now");
+    tick(cx);
+    assert_eq!(phase(cx, &view), Some(READY), "still at work after a look");
+    agent(cx, &view, Some(AgentState::Waiting));
+    tick(cx);
+    assert_eq!(phase(cx, &view), Some(READY), "an agent that asks the person holds the build back too");
+    assert!(armed(cx, &view), "and the window looks again for the end of that");
+    // The person is at the keys when the agent stops: what the palette's wait also waits out (a few minutes without a key) does not hold back this one.
+    touch();
+    agent(cx, &view, None);
+    tick(cx);
+    settle(cx, handle);
+    // The folders of the test hold no build: the step stops and says why. Nothing is started, no pane is ended, and the wait is over.
+    assert!(matches!(phase(cx, &view), Some(Phase::Failed(_))), "no agent at work: the new build was made current ({:?})", phase(cx, &view));
+    assert!(cx.update(|cx| view.read(cx).panes.contains_key(&1)), "the panes are not ended");
+    assert!(!armed(cx, &view), "a step that stopped is the person's to press again, so nothing looks any more");
 }
 
 #[gpui_kit::test]
