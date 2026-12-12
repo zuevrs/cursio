@@ -21,7 +21,7 @@ use crate::agent_page::{after_a_colon, Data, Hears, Known, Source};
 use crate::agent_sheet::FileState;
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 // The rows Model, Effort and Mode of the frame `How it starts`: what a Thread of the agent is started with, and where a pick of each is written.
 #[path = "agent_page/starts.rs"]
@@ -505,7 +505,7 @@ impl SettingsView {
                 .gap(px(controls::XS))
                 .shaped(Form::Control)
                 .cursor_pointer()
-                .eased_hover_press_tone(&theme, Tone::Raised)
+                .lit_shaped(&theme, Lit::Chip)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.agent_page_pick_everyone(window, cx)))
                 .text_size(px(calm::NAME_SIZE))
                 .text_color(theme.text_dim)

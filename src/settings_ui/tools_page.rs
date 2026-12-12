@@ -11,7 +11,7 @@ use super::*;
 use crate::mcp::Options;
 use crate::vendors::VendorId;
 use mcp_setup::Standing;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// The page's one sentence: it says what to do with the two lists, since the page has no heading over either.
 pub(super) const WHAT_IT_IS: &str = tr_const!("Tools let an agent use Cursio itself.");
@@ -532,13 +532,12 @@ impl SettingsView {
                 .flex_none()
                 .px(px(controls::MD))
                 .py(px(controls::SM))
-                .shaped(crate::design::Form::Control)
                 .flex()
                 .items_start()
                 .gap(px(controls::MD))
                 .cursor_pointer()
                 .when(on, |row| row.selected_tone(&theme, Tone::Raised))
-                .eased_hover_tone(&theme, Tone::Card)
+                .lit(&theme, Lit::Row)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(Pick::Tools(set), cx)))
                 .child(ring)
                 .child(

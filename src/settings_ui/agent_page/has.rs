@@ -11,7 +11,7 @@
 use super::*;
 use crate::agent_page::{Data, Hold};
 use crate::vendors::customize::Kind as Thing;
-use crate::design::{Form, Shaped};
+use crate::design::Lit;
 
 /// How many names a line says before it says how many more there are. The line is one line, and its width cuts it where even these do not fit; the whole list is on the tip of the line.
 const MOST_NAMES: usize = 6;
@@ -135,22 +135,25 @@ impl SettingsView {
         self.more_has_door("agent-page-has-nothing".to_string(), row, Some(tip))
     }
 
-    /// A row of what it has that is a press to Customize: the whole row is the press, which the tone under the pointer says.
+    /// A row of what it has that is a press to Customize: the whole row is the press, and it is lit as one thing (`Lit::Row`), its arrow or count at the end under the fill too.
     fn more_has_door(&self, name: String, row: Row, tip: Option<String>) -> AnyElement {
         let theme = self.theme;
         let id = SharedString::from(name.clone());
-        named(
-            div()
-                .id(id)
-                .w_full()
-                .flex_none()
-                .shaped(Form::Control)
-                .eased_hover_press_tone(&theme, Tone::Card)
-                .when_some(tip, |line, tip| line.tooltip(widgets::tip_of(tip, Some(tr!("Opens in Customize")), theme)))
-                .child(self.row_line(row, false)),
-            move || name,
-        )
-        .into_any_element()
+        let room = Lit::Row.room();
+        div()
+            .w_full()
+            .flex_none()
+            .px(px(room))
+            .child(named(
+                div()
+                    .id(id)
+                    .w_full()
+                    .lit(&theme, Lit::Row)
+                    .when_some(tip, |line, tip| line.tooltip(widgets::tip_of(tip, Some(tr!("Opens in Customize")), theme)))
+                    .child(self.row_line(Row { room, ..row }, false)),
+                move || name,
+            ))
+            .into_any_element()
     }
 
     /// The lines of both frames for a script and a test: for each kind that Cursio reads its count, and its names or what it says to do (`has KIND`); for a kind that the card says the agent has

@@ -19,7 +19,7 @@
 //! for a frame of its own.
 
 use crate::assets;
-use crate::design::{self, Corner, Form, Shaped as _, Surface as _, Tone};
+use crate::design::{self, Corner, Form, Lit, Shaped as _, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::widgets::{self, MenuDismiss};
 use crate::workspace::glyph;
@@ -1208,7 +1208,7 @@ fn pill_plate(id: ElementId, theme: &Theme) -> Stateful<Div> {
         .left_0()
         .right_0()
         .rounded_by(segment_corners().1)
-        .eased_hover_press_tone(theme, Tone::Well)
+        .lit_shaped(theme, Lit::Tab)
 }
 
 /// One word of a row of choices that a page draws with `words_track`: what it says, the name that a script calls it by, and what resting on it tells (the one line of `widgets::tip`).
@@ -1269,7 +1269,7 @@ pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: boo
         .shaped_in(Form::Control, Form::Panel.corner().points(), SEGMENT_INSET)
         .cursor_pointer()
         .when(active, |choice| choice.tone(theme, Tone::Panel).bg(design::chosen(theme)).children(top_edge(theme, Form::Control.corner())))
-        .when(!active, |choice| choice.eased_hover_press_tone(theme, Tone::Well))
+        .when(!active, |choice| choice.lit_shaped(theme, Lit::Row))
         .child(div().overflow_hidden().shaped(Form::Chip).child(picture))
         .child(
             div()
@@ -2224,11 +2224,10 @@ impl RenderOnce for Select {
                 .items_center()
                 .justify_between()
                 .gap(px(SM))
-                .shaped(Form::Chip)
                 .cursor_pointer()
                 .text_size(px(12.5))
                 .text_color(theme.text)
-                .eased_hover_press_tone(&theme, Tone::Floating)
+                .lit(&theme, Lit::Menu)
                 .when(ix == cursor, |row| row.selected_tone(&theme, Tone::Floating))
                 // The row the pointer is on is the row the keys are on, so that one row is lit and Return takes the one that is.
                 .on_hover({
@@ -2325,7 +2324,8 @@ mod segment_glide;
 // The fill of what is pointed at, eased in and out over the pointer's coming and going (`Surface::eased_hover_tone`).
 mod hover_fade;
 pub use hover_fade::{
-    LitNow, cover_plate, cover_veil, fade_fill, fade_fill_inked, fade_fill_over, fade_fill_with_press, fade_hover, fade_hover_telling, fade_hover_with, fade_hover_with_press,
+    LitNow, cover_plate, cover_veil, fade_fill, fade_fill_inked, fade_fill_over, fade_fill_with_press, fade_hover, fade_hover_telling, fade_hover_with, fade_hover_with_press, lit,
+    lit_shaped, own_press,
 };
 // The line between two groups of a menu of the library, and the row that says where it stands so that the line can be drawn (`PopupCorner`).
 mod menu_rules;
@@ -2381,6 +2381,9 @@ mod dropdown_tests;
 #[cfg(test)]
 #[path = "controls/hover_fade_tests.rs"]
 pub(crate) mod hover_fade_tests;
+#[cfg(test)]
+#[path = "controls/lit_tests.rs"]
+mod lit_tests;
 // `stop_here` asked while the first frame of a window is drawn, when no frame stands to be asked (b3765).
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "controls/stop_first_frame_window_tests.rs"]

@@ -383,6 +383,106 @@ pub fn pressed_over(theme: &Theme, fill: Hsla) -> Hsla {
     over(press(theme), fill)
 }
 
+// ---- what is under the pointer: one language ------------------------------------------------------------------------------
+
+/// The eight kinds of thing that light under the pointer, and nothing else: a place that lights says which of them it is (`Surface::lit`) and takes the rest from `Lit::look`, so how the
+/// window lights a kind is ONE row of the table below and a change of it is one change.
+///
+/// The language is four sentences. The unit that is lit is the ROW, the whole of it, a trailing control included: its fill lies under everything the row holds, and a control in the row
+/// lights a tile of its own only while the pointer is ON that control (a control in a lit row stops the press, so a press on it is not the row's). The fill is the text's ink, see-through, at
+/// `HOVER_STEP` (`wash`), so it reads over any ground (a card, the Glass, a row that is picked) and is the same step in Cursor's and in Rex Beta's (6.7 to 8 per cent); a press puts `press` in
+/// its place. It comes and goes on `springs::FADE` where motion is wanted and is the plain hover where it is not (`widgets::moves`), and what is lit never changes its size or its place.
+/// A row inside a card or a popover leaves `room` between its fill and the edge of what holds it, and keeps its words where they were by taking that room off its own padding.
+///
+/// A fill that has to be ONE whole colour (a piece that lies over a row and must be the colour the row is at every step, `LitNow`) is the wash taken over what is under it (`hover`); that
+/// is the same colour, which a test holds, and not a second language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Lit {
+    /// A row of a list on a page or a card (Settings, the sessions, the side list, a tray): the whole row, its trailing control inside.
+    Row,
+    /// A row of what floats: a menu, a popover, the list of a select, the rows of the palette. The menu's own padding is its room.
+    Menu,
+    /// A button that is only a picture, about 24 points.
+    IconButton,
+    /// A button that has a box before the pointer comes (`Kind::Secondary`, `Kind::Primary`): its box goes one step further.
+    Button,
+    /// A chip or a pill: a small thing of words or of a mark and words.
+    Chip,
+    /// A tab of the bar or of a pane's head.
+    Tab,
+    /// A block that is itself a press (a tile of the start page, a card of the Board).
+    Card,
+    /// Words that are a press and have no box.
+    Link,
+}
+
+/// What fills a thing of a kind while the pointer is on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LitFill {
+    /// The text's ink at `HOVER_STEP`, see-through (`wash`).
+    Wash,
+    /// A step on from the fill the thing already has at rest (`Fills::hover`): a button has a box before the pointer comes.
+    Step,
+    /// No fill: the ink alone steps up (words with no box).
+    No,
+}
+
+/// One row of the table of the window's hover: what a kind of thing is while the pointer is on it. Nothing here is a size or a colour of a place; a place takes the row of its kind.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LitLook {
+    /// What fills it.
+    pub fill: LitFill,
+    /// Whether a press has a fill of its own (`press`, the step after the hover) in place of the hover's.
+    pub press: bool,
+    /// Whether what is drawn on it steps from the quiet ink to the text's own under the pointer (`controls::ink`).
+    pub ink: bool,
+    /// Whether the fill comes and goes on `springs::FADE` where motion is wanted; if not it is at once (an ink has no fill to ease).
+    pub eased: bool,
+    /// The room, in points, between the fill and the edge of what holds the thing.
+    pub room: f32,
+    /// The form of the lit shape, which is the corner of the fill.
+    pub form: Form,
+}
+
+impl Lit {
+    /// Every kind, in the order of the table.
+    pub const ALL: [Lit; 8] = [Lit::Row, Lit::Menu, Lit::IconButton, Lit::Button, Lit::Chip, Lit::Tab, Lit::Card, Lit::Link];
+
+    /// The table: the one place where it is written what each kind is under the pointer.
+    pub const fn look(self) -> LitLook {
+        match self {
+            // The row is concentric with the card that holds it: its corner is the card's (14) less its room (4).
+            Lit::Row => LitLook { fill: LitFill::Wash, press: true, ink: false, eased: true, room: XS, form: Form::Control },
+            // 10 is the corner of a row that stands 6 points in from a popup's edge (`Form::within`).
+            Lit::Menu => LitLook { fill: LitFill::Wash, press: true, ink: false, eased: true, room: 0.0, form: Form::Control },
+            Lit::IconButton => LitLook { fill: LitFill::Wash, press: true, ink: true, eased: true, room: 0.0, form: Form::Chip },
+            Lit::Button => LitLook { fill: LitFill::Step, press: true, ink: false, eased: true, room: 0.0, form: Form::Control },
+            Lit::Chip => LitLook { fill: LitFill::Wash, press: true, ink: true, eased: true, room: 0.0, form: Form::Chip },
+            Lit::Tab => LitLook { fill: LitFill::Wash, press: true, ink: false, eased: true, room: 0.0, form: Form::Press },
+            Lit::Card => LitLook { fill: LitFill::Wash, press: false, ink: false, eased: true, room: 0.0, form: Form::Card },
+            Lit::Link => LitLook { fill: LitFill::No, press: false, ink: true, eased: false, room: 0.0, form: Form::Chip },
+        }
+    }
+
+    /// The room between the fill of this kind and the edge of what holds it.
+    pub const fn room(self) -> f32 {
+        self.look().room
+    }
+
+    /// What fills this kind while the pointer is on it, where that is a wash (`LitFill::Wash`): the one `wash` of the window. A kind that steps from a fill of its own is given that fill
+    /// (`Fills`), and a kind with no fill has none.
+    pub fn hover_fill(self, theme: &Theme) -> Option<Hsla> {
+        matches!(self.look().fill, LitFill::Wash).then(|| wash(theme))
+    }
+
+    /// What fills this kind while the button is down on it where the kind has a press of its own and its hover is a wash: `press`, the step after it. A kind that steps from a fill of its
+    /// own takes its press from that fill (`Fills::pressed`).
+    pub fn press_fill(self, theme: &Theme) -> Option<Hsla> {
+        let look = self.look();
+        (look.press && matches!(look.fill, LitFill::Wash)).then(|| press(theme))
+    }
+}
+
 /// A shadow of black: the one colour that is see-through, being a shadow. `down` points below the thing, `blur` is how soft.
 fn cast(down: f32, blur: f32, alpha: f32) -> BoxShadow {
     BoxShadow {
@@ -554,6 +654,23 @@ pub trait Surface: Styled + Sized {
         Self: StatefulInteractiveElement + ParentElement,
     {
         crate::controls::fade_hover(self, theme, tone, true)
+    }
+
+    /// Lights under the pointer as its kind says (`Lit`): the one way a place says it, and the one entry of the window's hover (`controls::lit`). The corner is the kind's. Say it before the
+    /// children are added, as `eased_hover_tone` says.
+    fn lit(self, theme: &Theme, kind: Lit) -> Self
+    where
+        Self: StatefulInteractiveElement + ParentElement,
+    {
+        crate::controls::lit(self, theme, kind)
+    }
+
+    /// `lit` for a thing that has its corner already and keeps it (the header of a fold, whose corner is the card's; a thing whose corner is its height's): said after the corner.
+    fn lit_shaped(self, theme: &Theme, kind: Lit) -> Self
+    where
+        Self: StatefulInteractiveElement + ParentElement,
+    {
+        crate::controls::lit_shaped(self, theme, kind)
     }
 
     /// Filled with the tone of what is picked: call it when it is.

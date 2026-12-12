@@ -24,12 +24,12 @@ use std::rc::Rc;
 use std::time::Instant;
 
 use gpui_kit::{
-    AnyElement, Corners, DispatchPhase, ElementId, HitboxBehavior, Hsla, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
+    AnyElement, Corners, DispatchPhase, ElementId, HitboxBehavior, Hsla, InteractiveElement, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
     StatefulInteractiveElement, Styled, canvas, fill, linear_color_stop, linear_gradient, px,
 };
 
 use crate::design::springs::{self, Glide};
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, LitFill, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::widgets;
 
@@ -225,6 +225,69 @@ where
     E: Styled + ParentElement + StatefulInteractiveElement,
 {
     faded(el, theme, tone, press, Some(handle.clone()))
+}
+
+/// `el` lit as its KIND says (`design::Lit`, the table of the window's hover): the one way a place says what is under its pointer. The corner of the fill is the kind's (`LitLook::form`), given
+/// here and not asked of the place, so that one kind has one corner. Say it before the children are added, as `fade_hover` says. A control that stands in a lit row and has a press of its own
+/// stops the row's press with `own_press`.
+pub fn lit<E>(el: E, theme: &Theme, kind: Lit) -> E
+where
+    E: Styled + ParentElement + StatefulInteractiveElement,
+{
+    lit_shaped(crate::design::Shaped::shaped(el, kind.look().form), theme, kind)
+}
+
+/// `lit` for a thing that has the corner it needs already, which the kind's form cannot say: the header of a fold that is the whole card when it is shut (the card's own corner) or only the top of
+/// it when it is open, a thing whose corner is its height's. What fills it is the kind's, as `lit` has it: a kind whose hover is a wash is laid the wash of the window (`design::wash`) on
+/// the spring, and where the kind has a press of its own the press (`design::press`) is the element's own style, drawn at once over the fill (which is not laid while the button is down); a kind
+/// that steps from a fill of its own takes the steps of the quiet button (`design::quiet`); a kind with no fill has the ink alone step up to the text's, at once. The wash is the text's ink and
+/// see-through, so it reads over any ground and over a row that is picked (the two add) where a solid tone step replaced the one with the other. The fill is laid by a first child that takes the
+/// corners the thing has, so the corner is said before this.
+pub fn lit_shaped<E>(el: E, theme: &Theme, kind: Lit) -> E
+where
+    E: Styled + ParentElement + StatefulInteractiveElement,
+{
+    let look = kind.look();
+    // The ink of words steps up to the text's at once (an ink has no fill to ease); where the plain hover is what is drawn it says the fill and the ink together, as one hover style replaces another.
+    let ink = look.ink.then_some(theme.text);
+    let (lit, pressed) = match look.fill {
+        LitFill::Wash => (Some(design::wash(theme)), design::press(theme)),
+        LitFill::Step => {
+            let fills = design::quiet(theme);
+            (Some(fills.hover), fills.pressed)
+        }
+        LitFill::No => (None, design::press(theme)),
+    };
+    let Some(lit) = lit else {
+        return el.hover(move |style| match ink {
+            Some(ink) => style.text_color(ink),
+            None => style,
+        });
+    };
+    let el = match ink {
+        Some(ink) => el.hover(move |style| style.text_color(ink)),
+        None => el,
+    };
+    let plain = move |el: E| {
+        el.hover(move |style| match ink {
+            Some(ink) => style.bg(lit).text_color(ink),
+            None => style.bg(lit),
+        })
+    };
+    if look.press {
+        fade_hover_with_press(el, lit, plain).active(move |style| style.bg(pressed))
+    } else {
+        fade_hover_with(el, lit, plain)
+    }
+}
+
+/// A control that stands in a lit row and does its own work (a button at the end of the row): a press on it is its own and neither lights the row's press fill nor reaches the row's click,
+/// which the library's button does not stop itself. Wrap the control in a box and say this of the box.
+pub fn own_press<E>(el: E) -> E
+where
+    E: InteractiveElement,
+{
+    el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
 }
 
 /// `fade_hover` for a thing whose lit fill is a colour of its own and not the tone's (a changed line, whose fill is the git colour at a share): `el` is laid `lit` over what it is when the pointer

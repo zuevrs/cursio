@@ -13,6 +13,7 @@
 //! column, the scroll) are the shell's and not a page's: a page is its rows (`handoff_pages.md` of the pack says how one is moved onto this).
 
 use super::*;
+use crate::design::Lit;
 
 /// How long the chevron of a fold takes to turn between down and up: the time of the chevron of the lists that fold in the window's own lists.
 const FOLD_TURN: std::time::Duration = std::time::Duration::from_millis(180);
@@ -606,7 +607,7 @@ impl SettingsView {
             .when(open, |line| line.shaped_top(Form::Panel))
             .when(!open, |line| line.shaped(Form::Panel))
             .cursor_pointer()
-            .eased_hover_press_tone(&theme, Tone::Card)
+            .lit_shaped(&theme, Lit::Row)
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
             .when(open, |line| line.child(div().absolute().bottom_0().left(px(RULE_INSET)).right(px(RULE_INSET)).h(px(1.0)).bg(design::line(&theme, Tone::Card))))
             .child(
@@ -696,7 +697,7 @@ impl SettingsView {
             .when(!wrap && !tall, |line| line.h(px(row_height(told))))
             .when(wrap || tall, |line| line.min_h(px(row_height(told))).py(px(controls::XS)))
             .when(wrap, |line| line.flex_wrap().gap_y(px(controls::XS)))
-            .px(px(controls::MD))
+            .px(px(controls::MD - row.room))
             .flex()
             .items_center()
             .gap(px(controls::MD))

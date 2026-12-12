@@ -9,7 +9,7 @@ use crate::assets;
 use crate::config::{self, Config, MachineConfig, RailPeeks, RailShow, RailSide, ThemeChoice};
 use crate::config_edit::{Pick, Shortcut};
 use crate::controls;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::hotkey;
 use crate::mcp_setup;
@@ -816,6 +816,9 @@ struct Row {
     tipped: bool,
     /// Whether the row is drawn in the calm shape (`calm.rs`): 36 high, 44 with a hint, the hint on one line and cut where it is long.
     calm: bool,
+    /// The room that a line which is lit as a whole leaves round its fill (`design::Lit::room`): the row's own side padding is that much less, so that its words stay where the card's padding
+    /// puts them. 0 for a row that is not lit as a whole.
+    room: f32,
 }
 
 /// The row, with the box of the words under its title named `name` (`Row::detail_name`): for the test that says how many lines those words are (his A1013d: a row is not a wall of text).
@@ -1942,7 +1945,7 @@ impl SettingsView {
                 .when(open, |line| line.shaped_top(Form::Panel))
                 .when(!open, |line| line.shaped(Form::Panel))
                 .cursor_pointer()
-                .eased_hover_press_tone(&theme, Tone::Card)
+                .lit_shaped(&theme, Lit::Row)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_advanced(id, window, cx)))
                 .child(
                     div()
@@ -3550,6 +3553,7 @@ impl SettingsView {
             searched: true,
             tipped,
             calm: false,
+            room: 0.0,
         })
     }
 
@@ -5748,7 +5752,7 @@ impl SettingsView {
                         .cursor_pointer()
                         .text_size(px(13.0))
                         .text_color(theme.text_dim)
-                        .eased_hover_press_tone(&theme, on)
+                        .lit_shaped(&theme, Lit::Row)
                         .on_click(toggle_fold())
                         // The chevron stands where the icon of a page does, so the word is under the names of the pages.
                         .child(div().size(px(controls::ICON)).flex_none().flex().items_center().justify_center().child(glyph(
@@ -5796,7 +5800,7 @@ impl SettingsView {
                         .text_size(px(13.0))
                         .text_color(ink)
                         .when(active, |row| row.bg(controls::picked_page_fill(&theme, on)))
-                        .when(!active, |row| row.eased_hover_press_tone(&theme, on))
+                        .when(!active, |row| row.lit_shaped(&theme, Lit::Row))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             this.go(page, window, cx);
                             window.focus(&this.focus, cx);

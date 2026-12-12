@@ -1,10 +1,11 @@
 //! The list of the agents at the top of the Agents page. One line for each agent of the first screen: its mark with the ring of how it stands, its name, ONE word of how it stands and, only
-//! where it is not ready, ONE button (Sign in, Install, Update, Set up, Check). A press on the line opens the page of that agent (`agent_page_pick`). The agents that are not installed are
+//! where it is not ready, ONE button (Sign in, Install, Update, Set up, Check). A press on the line opens the page of that agent (`agent_page_pick`); the line is lit as one thing, its button included. The agents that are not installed are
 //! folded behind one line while some agent is here, so the list is what the person has; a person who has none sees every one of them, and one who looks for an agent opens the line.
 //!
 //! The door to Customize (the skills, the servers and the rules that the agents have) is the last line of the card, since it is what holds for every agent in the list above it.
 
 use super::*;
+use crate::design::Lit;
 use crate::vendors::tested_versions::Standing;
 
 /// The one word of an agent that is ready and runs a newer version than anything here was recorded or run on (`VendorSpec::tested_versions`): it is no fault, and it is said so that a person who meets
@@ -76,7 +77,9 @@ impl SettingsView {
         Some(named(button, move || name).into_any_element())
     }
 
-    /// One line of the list: the part that opens the agent's page (its mark, its name and the word of how it stands) and, where there is a step to take, its button at the right.
+    /// One line of the list. The whole line is ONE thing under the pointer (`Lit::Row`): its fill lies under the button at its end too, and a press on the line opens the agent's page. It holds
+    /// the part that says what the agent is (its mark, its name and the word of how it stands) and, where there is a step to take, the one button, which takes its own press and lights a
+    /// tile of its own only while the pointer is on it.
     fn agent_list_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let agent = row.agent;
@@ -87,51 +90,51 @@ impl SettingsView {
         let word = self.agent_page_word(row, stand, working);
         let tone = if working.is_none() && stand == Stand::Ready { theme.text_dim } else { rows::tone_of(stand, working.is_some(), &theme) };
         let action = step.and_then(|step| self.agent_list_action(row, step, cx));
-        let opens = named(
+        // The line stands `room` in from the edge of the card, and its own padding is that much less, so the mark and the button stay where the card's padding put them.
+        let room = Lit::Row.room();
+        let about = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(controls::MD))
+            .pr(px(controls::MD))
+            .child(crate::welcome_ui::agent_tile(theme, agent.title(), LIST_MARK, Some(stand)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .text_size(px(calm::NAME_SIZE))
+                    .line_height(px(calm::NAME_LINE))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text)
+                    .child(SharedString::from(agent.title())),
+            )
+            .child(named(
+                div().flex_none().text_size(px(calm::HINT_SIZE)).line_height(px(calm::HINT_LINE)).text_color(tone).child(word),
+                move || format!("agent-list-word-{key}"),
+            ));
+        let line = named(
             div()
                 .id(SharedString::from(format!("agent-page-row-{key}")))
-                .flex_1()
-                .min_w_0()
+                .w_full()
                 .h_full()
                 .flex()
                 .items_center()
-                .gap(px(controls::MD))
-                .px(px(controls::MD))
-                .shaped(Form::Control)
+                .gap(px(controls::SM))
+                .px(px(controls::MD - room))
                 .cursor_pointer()
-                .eased_hover_press_tone(&theme, Tone::Card)
+                .lit(&theme, Lit::Row)
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.agent_page_pick(agent, window, cx)))
-                .child(crate::welcome_ui::agent_tile(theme, agent.title(), LIST_MARK, Some(stand)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .text_size(px(calm::NAME_SIZE))
-                        .line_height(px(calm::NAME_LINE))
-                        .font_weight(gpui_kit::FontWeight::MEDIUM)
-                        .text_color(theme.text)
-                        .child(SharedString::from(agent.title())),
-                )
-                .child(named(
-                    div().flex_none().text_size(px(calm::HINT_SIZE)).line_height(px(calm::HINT_LINE)).text_color(tone).child(word),
-                    move || format!("agent-list-word-{key}"),
-                )),
+                .child(about)
+                .children(action.map(|button| controls::own_press(div().flex_none().child(button)))),
             move || format!("agent-page-row-{key}"),
         );
-        div()
-            .w_full()
-            .flex_none()
-            .h(px(calm::row_height(false)))
-            .flex()
-            .items_center()
-            .gap(px(controls::SM))
-            .pr(px(controls::MD))
-            .child(opens)
-            .children(action.map(|button| div().flex_none().child(button)))
-            .into_any_element()
+        div().w_full().flex_none().h(px(calm::row_height(false))).px(px(room)).child(line).into_any_element()
     }
 
     /// The card of the list: a line for each agent that is here (and, where none is, for each one that can be had), the line that folds the others away and opens them, and the door to Customize.
