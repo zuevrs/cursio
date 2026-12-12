@@ -959,12 +959,17 @@ impl Pick {
             Pick::AddProjectRoot(folder) => vec![Change::AddRoot(folder.clone())],
             Pick::ForgetProjectRoot(folder) => vec![Change::RemoveRoot(folder.clone())],
             // On is as a chat, and off is in its own screen: an agent that is a chat unless it is told otherwise
-            // (omp) is told so, and is no longer told when it is on again.
-            Pick::AcpAgent(name, true) => vec![Change::AddAcp(name.clone()), Change::RemoveOwnScreen(name.clone())],
-            Pick::AcpAgent(name, false) if crate::agents::starts_as_chat_unless_told(name) => {
-                vec![Change::RemoveAcp(name.clone()), Change::AddOwnScreen(name.clone())]
+            // (omp) is told so, and is no longer told when it is on again. An agent that has a card is told in its own table as well
+            // (`open_in_change`), which is the word that every door that opens it reads (`agents::opens_in`).
+            Pick::AcpAgent(name, thread) => {
+                let mut changes = match (*thread, crate::agents::starts_as_chat_unless_told(name)) {
+                    (true, _) => vec![Change::AddAcp(name.clone()), Change::RemoveOwnScreen(name.clone())],
+                    (false, true) => vec![Change::RemoveAcp(name.clone()), Change::AddOwnScreen(name.clone())],
+                    (false, false) => vec![Change::RemoveAcp(name.clone())],
+                };
+                changes.extend(open_in_change(name, *thread));
+                changes
             }
-            Pick::AcpAgent(name, false) => vec![Change::RemoveAcp(name.clone())],
             Pick::Notifications(on) => one("notifications", "enabled", Setting::Bool(*on)),
             Pick::RailShow(show) => one(
                 "rail",
@@ -1848,6 +1853,17 @@ fn set_for_agent(doc: &mut DocumentMut, agent: &str, key: &str, value: Value) ->
         }
     }
     Ok(())
+}
+
+/// What a choice of how an agent opens (`Pick::AcpAgent`) writes in the agent's own table, for an agent that has a card: the Terminal is written as `open_in = "terminal"`, and the Thread, which is what an
+/// agent opens as where nothing is said, takes the word out and leaves no line of its own. An agent that no card knows has no table, and its choice is the older lists' alone.
+fn open_in_change(name: &str, thread: bool) -> Option<Change> {
+    let agent = crate::vendors::by_name(name)?.spec().key;
+    Some(if thread {
+        Change::ResetForAgent { agent, key: config::OpenIn::KEY }
+    } else {
+        Change::SetForAgent { agent, key: config::OpenIn::KEY, value: Setting::Text(config::OpenIn::Terminal.word().to_string()) }
+    })
 }
 
 /// Takes `key` out of `[agent_start.AGENT]`, and the tables that it leaves empty. What is not there is already as the agent chooses it: nothing to do.

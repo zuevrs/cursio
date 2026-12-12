@@ -759,7 +759,7 @@ impl SettingsView {
     /// The row of an agent as the person is told it: its state, whether it can be set up and how far that has gone, and how it opens.
     pub(super) fn line_for(&self, entry: &Entry, state: &State, busy: bool, places: &Places) -> Line {
         let both = agents::both_ways().contains(&entry.name.as_str());
-        let thread = agents::starts_as_chat(&self.config, &entry.name);
+        let thread = agents::opens_in(&self.config, &entry.name) == agents::Form::Chat;
         line_of(entry, state, busy, thread, both, &|agent| places.look(agent))
     }
 
@@ -775,7 +775,8 @@ impl SettingsView {
     }
 
     /// The row's choice of how the agent opens, a Thread or the Terminal: Enter starts the first and Alt-Enter the other. It writes the
-    /// key that the old switch of how they start wrote, `acp_agents`.
+    /// keys that the old switch of how they start wrote (`acp_agents`, `own_screen_agents`) and, for an agent that has a card, the word that every door reads
+    /// (`[agent_start.KEY] open_in`, `config_edit::open_in_change`): a tile of the new tab, the palette and a session open the agent as it says.
     pub(super) fn opens_choice(&self, id: &str, name: &str, thread: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let options: [(&'static str, bool); 2] = [(tr!("Thread"), true), (tr!("Terminal"), false)];

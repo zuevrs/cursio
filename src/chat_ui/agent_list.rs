@@ -140,6 +140,18 @@ pub(crate) struct AgentList {
     /// The page stands in a pane that shares its tab with other panes (the new pane of a split): choosing on it makes no tab, so it calls itself `New pane` and not `New tab`. Only the page's title
     /// reads it (`StartPage`); the list of the head's menu does not.
     pub split: bool,
+    /// How each agent's tile opens it, by the id of its row (`Opens`): an agent that has no entry opens as a Thread and offers no other form. Only the page's tiles read it (`start_page::tiles`).
+    pub opens: std::collections::BTreeMap<String, Opens>,
+}
+
+/// How an agent opens from its tile of the page: where a press on the tile opens it, and whether the tile has the other form to offer as its quiet second action. The choice is the person's
+/// (`agents::opens_in`, the row `Opens as` of the agent's page in Settings); the tile only shows it and a press asks the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Opens {
+    /// A press on the tile opens the agent's own screen in a Terminal and not its Thread.
+    pub terminal: bool,
+    /// The agent has a screen that can be started here, so the tile offers the form it does not open in: the Terminal for a Thread, the Thread for a Terminal.
+    pub other: bool,
 }
 
 /// What a choice of a row does: which agent, and whether ⌥ was held for the click.

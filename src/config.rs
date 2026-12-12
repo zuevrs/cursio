@@ -5759,8 +5759,8 @@ pub struct Config {
     /// through `browser::native::model::resolve`.
     pub browser_view: Option<BrowserView>,
     /// What a new Thread of each agent starts with, by the agent's key (`[agent_start.claude]`: `model`, `effort`, `mode`, and `tools`, the level of Cursio's tools that the agent is
-    /// given in place of the general one). A word that is left out is the agent's own choice. The page of one agent writes it (`settings_ui/agent_page.rs`); the template does not show it
-    /// (`config/agent_start.rs`).
+    /// given in place of the general one), and `open_in`, `thread` or `terminal`: where the agent opens when a door names no form. A word that is left out is the agent's own choice. The page of
+    /// one agent writes it (`settings_ui/agent_page.rs`); the template does not show it (`config/agent_start.rs`).
     pub agent_start: std::collections::BTreeMap<String, AgentStart>,
     /// Which way an agent that has two is reached by, by the agent's key (`[agent_route]`: `dsh = "sdk"`): `acp`, the way every agent was reached, or `sdk`, the agent's own wire, which a bridge in this
     /// program turns into ACP (`acp/dsh_sdk.rs`). Left out, an agent is reached by ACP, and one whose card has no second way is not listed. Read it through `agent_route_of` (`config/agent_start.rs`).
@@ -12151,11 +12151,14 @@ pub use profile::{MOST_PROFILES, MOST_PROFILE_NAME, MOST_PROFILE_WHEN, MOST_PROF
 mod profile_tests;
 // What a new Thread of each agent starts with, `[agent_start.NAME]` (the page of one agent).
 mod agent_start;
-pub use agent_start::{AgentStart, StartWord, route_for_line, route_word};
+pub use agent_start::{AgentStart, OpenIn, StartWord, route_for_line, route_word};
 #[allow(unused_imports)]
 pub use agent_start::card_of_line;
 #[cfg(test)]
 mod agent_start_tests;
+// Where each agent opens when a door names no form, `[agent_start.NAME] open_in`.
+#[cfg(test)]
+mod agent_start_open_in_tests;
 // Which way an agent that has two is reached by, `[agent_route]`: the file, the environment's word before it, and ACP when neither says.
 #[cfg(test)]
 mod agent_route_tests;

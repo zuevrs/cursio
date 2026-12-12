@@ -879,9 +879,12 @@ impl Workspace {
     /// What the palette lists: the agents that can be started, then what the
     /// window can do, then the tabs, to go to one by name.
     pub(super) fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
-        let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found, self.machine.is_none())
-            .iter()
-            .map(Entry::agent)
+        // A row opens the agent in the form that its person chose for it (`agents::opens_in`): the one that a tile of the new tab and a session mean as well. The other form is ⌥↵. The window
+        // of a Computer keeps its rows as they were: what an agent there is made of is not known from here.
+        let here = self.machine.is_none();
+        let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found, here)
+            .into_iter()
+            .map(|agent| Entry::agent(&if here { agents::opening_in(&self.config, agent) } else { agent }))
             .collect();
         // The agent in this pane, when it has both forms: the other one is a choice away (while one is opening, the one it came from).
         if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused)
@@ -1418,10 +1421,10 @@ impl Workspace {
                 let cwd = self.current_directory(cx);
                 self.open_tab(cwd, Some(format!("{}\r", setup.command())), window, cx);
             }
-            // As the card's row of it (`session_route`): in a tab of its own, as the Thread where the agent has one and with ⌥ in the agent's own screen;
+            // As the card's row of it (`session_route`): in a tab of its own, as the Thread where the agent has one (the Terminal where its person chose that) and with ⌥ in the other form;
             // ⌘ puts it beside this pane.
             Choice::Session(past) => {
-                let as_chat = !other && past.product.resume_as_chat(&past.id).is_some();
+                let as_chat = self.session_goes_as_thread(&past, other);
                 self.resume_found(&past, as_chat, alternate, window, cx)
             }
             // The Thread that a message is in, as the row of a session goes back to it: with ⌥ the agent's own screen, with ⌘ beside this pane.

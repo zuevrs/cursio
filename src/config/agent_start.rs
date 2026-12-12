@@ -12,6 +12,9 @@
 //! is the one that holds in place of the general one (the Tools page, or the file's `chat_tools`); the rule of a project still LOWERS it, never raises it, and
 //! the master switch (`remote_control`) turns every level off.
 //!
+//! `open_in` is no word of the line either: it is where the agent opens when the door that opens it names no form, a Thread or its own screen in a Terminal (`OpenIn`). The page of the agent writes it
+//! with the older switch of how an agent opens (`Pick::AcpAgent`), and `agents::opens_in` reads it, so that a tile, the palette and a session all mean the same by it.
+//!
 //! The file is read like the other tables of the config: a value of the wrong kind is left out with its line and column (`Config::parse_keeping_the_good_keys`), a
 //! table whose name is no agent's card is dropped by `settle`, and nothing of an agent's own file is read or written here.
 //!
@@ -38,6 +41,34 @@ pub struct AgentStart {
     /// The road that a Thread of this agent takes, for the one agent that has two (`[agent_start.pi] route = "acp"`: `acp` is the adapter, `rpc` is pi's own protocol driven by Cursio,
     /// `vendors::pi::Route`). Left out: the card's own (`pi::DEFAULT_ROUTE`, which is `rpc`). It is no word of the start line, so the table's other words never carry it.
     pub route: Option<String>,
+    /// Where this agent opens when the door that opens it names no form (`thread` or `terminal`, `OpenIn`): a tile, a row of the palette, a session. Left out: a Thread. It is no word of
+    /// the start line either; read it through `Config::open_in_of`, or through `agents::opens_in`, which also hears the older lists.
+    pub open_in: Option<String>,
+}
+
+/// Where an agent opens when nothing names the form: its Thread, which Cursio draws, or its own screen in a Terminal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OpenIn {
+    Thread,
+    Terminal,
+}
+
+impl OpenIn {
+    /// The key it has in the agent's table.
+    pub const KEY: &'static str = "open_in";
+
+    /// The word the file has for it.
+    pub const fn word(self) -> &'static str {
+        match self {
+            OpenIn::Thread => "thread",
+            OpenIn::Terminal => "terminal",
+        }
+    }
+
+    /// The choice a word of the file names (in any case, with blanks around it), none for any other word.
+    pub fn of_word(word: &str) -> Option<OpenIn> {
+        [OpenIn::Thread, OpenIn::Terminal].into_iter().find(|choice| word.trim().eq_ignore_ascii_case(choice.word()))
+    }
 }
 
 /// The four words of the table, as the window names them when it writes one.
@@ -64,7 +95,7 @@ impl StartWord {
 impl AgentStart {
     /// Whether the table says nothing at all.
     pub fn is_empty(&self) -> bool {
-        self.model.is_none() && self.effort.is_none() && self.mode.is_none() && self.tools.is_none() && self.route.is_none()
+        self.model.is_none() && self.effort.is_none() && self.mode.is_none() && self.tools.is_none() && self.route.is_none() && self.open_in.is_none()
     }
 
     /// Whether the table has a word for the line of a start (the tools level is not one).
@@ -94,6 +125,8 @@ pub(super) fn settle(table: &mut BTreeMap<String, AgentStart>) {
         start.mode = profile::word(start.mode.take(), profile::MOST_PROFILE_WORD);
         // The road is pi's alone, and only a word that names one is kept (written as the card writes it): any other is not heard, and the Thread takes the card's own road.
         start.route = start.route.take().filter(|_| card == VendorId::Pi).and_then(|word| vendors::pi::Route::of_word(&word)).map(|route| route.key().to_string());
+        // Only a word that names a choice is kept (written as the file writes it): any other is not heard, and the agent opens as a Thread.
+        start.open_in = start.open_in.take().and_then(|word| OpenIn::of_word(&word)).map(|choice| choice.word().to_string());
         if !start.is_empty() {
             kept.entry(card.spec().key.to_string()).or_insert(start);
         }
@@ -105,6 +138,12 @@ impl Config {
     /// What the person said a new Thread of this agent starts with, none where the table says nothing for it.
     pub fn agent_start_of(&self, card: VendorId) -> Option<&AgentStart> {
         self.agent_start.get(card.spec().key)
+    }
+
+    /// Where the person said this agent opens (`[agent_start.KEY] open_in`), none where nothing was said or the word is no choice's. The doors read it through `agents::opens_in`, which also
+    /// hears the older lists (`own_screen_agents`, `acp_agents`) and knows what is meant where nothing is said at all.
+    pub fn open_in_of(&self, card: VendorId) -> Option<OpenIn> {
+        self.agent_start_of(card)?.open_in.as_deref().and_then(OpenIn::of_word)
     }
 
     /// The road that the person said a Thread of pi takes (`[agent_start.pi] route`), as the word that `vendors::pi::Route` knows it by; none where nothing was said.

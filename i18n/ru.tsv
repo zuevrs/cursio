@@ -4058,6 +4058,7 @@ Not heard yet	Пока не отзывался
 Alt-Enter starts the other	Alt-Enter запускает другим способом
 Enter in the palette starts the agent this way	Enter в палитре запускает агента так
 Opens as	Открывается как
+Where its tile, the palette and its sessions open it; a tile can open the other way once.	Так его открывают плитка, палитра и сессии; плитка может открыть и по-другому, один раз.
 Cursio could not move the {} adapter to {pin}	Cursio не смог перевести адаптер {} на {pin}
 
 # Settings: src/settings_ui/browser_card.rs
@@ -6030,6 +6031,7 @@ Keep in the list	Оставлять в списке
 Put the tab list away	Убрать список вкладок
 # src/workspace/start_tab.rs
 That agent cannot be started now	Этого агента сейчас нельзя запустить
+{agent} opened in its Terminal: {computer} has no Node.js for its Thread.	{agent} открыт в Терминале: на {computer} нет Node.js для его Треда.
 # src/workspace/switch_cover.rs
 Opening {} in Terminal…	Открываем {} в Терминале…
 Opening the Thread…	Открываем Тред…

@@ -118,16 +118,16 @@ fn the_rows_that_moved_from_the_old_card_are_here_and_do_what_they_did(cx: &mut 
     pick_open(cx, handle, &view, "claude");
     let boxes = scrolled_to(cx, handle, &view, "settings-small-job-claude-same");
     assert!(boxes.has("settings-small-job-claude-same") && !boxes.has("agent-page-default"), "{:?}", names(&boxes));
-    // An agent that opens both ways has the choice of how, under the names that the old card gave it. Claude Code opens as the Terminal here, so the press that changes
-    // something is the one on the Thread, and it is the pick that the old card made; a press on the way that is chosen already changes nothing, as it did there.
-    let boxes = scrolled_to(cx, handle, &view, "opens-claude-code-terminal");
-    assert!(boxes.has("opens-claude-code-thread"), "{:?}", names(&boxes));
-    assert!(said(cx, &view).contains("agent claude-code: ready; opens as the terminal"), "{}", said(cx, &view));
+    // An agent that opens both ways has the choice of how, under the names that the old card gave it. MENDED to the new fact (`open_in`): Claude Code opens as a Thread here, as an agent does where
+    // nothing says otherwise, so the press that changes something is the one on the Terminal; a press on the way that is chosen already changes nothing, as it did there. The pick is the old card's.
+    let boxes = scrolled_to(cx, handle, &view, "opens-claude-code-thread");
+    assert!(boxes.has("opens-claude-code-terminal"), "{:?}", names(&boxes));
+    assert!(said(cx, &view).contains("agent claude-code: ready; opens as a thread"), "{}", said(cx, &view));
     let before = picked.borrow().len();
-    click(cx, handle, "opens-claude-code-terminal");
-    assert_eq!(picked.borrow().len(), before, "the way that is chosen is not picked again: {:?}", picked.borrow());
     click(cx, handle, "opens-claude-code-thread");
-    assert_eq!(picked.borrow().last(), Some(&Pick::AcpAgent("Claude Code".to_string(), true)));
+    assert_eq!(picked.borrow().len(), before, "the way that is chosen is not picked again: {:?}", picked.borrow());
+    click(cx, handle, "opens-claude-code-terminal");
+    assert_eq!(picked.borrow().last(), Some(&Pick::AcpAgent("Claude Code".to_string(), false)));
 }
 
 #[gpui_kit::test]

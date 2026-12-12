@@ -1131,6 +1131,7 @@ impl Workspace {
                 given_name: None,
                 omp_sheet: None,
                 page: false,
+                cold_page: false,
                 picture_told: false,
                 browser: None,
                 offer_closed: None,

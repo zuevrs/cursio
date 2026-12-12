@@ -1355,6 +1355,9 @@ pub enum ChatEvent {
     OpenFileAt(PathBuf, usize),
     /// The pill that says `Reconnecting` has gone on long (`wait_ladder`) and was pressed: the window tries the link now and not after the pause (`Workspace::reconnect_now`).
     ReconnectNow,
+    /// The quiet second action of a tile of the page was pressed (`start_page`): the agent `id` opens in `form` this once, whatever its person chose for it. The window makes it
+    /// (`Workspace::page_pick_in`); nothing is written to the config.
+    PagePickIn { id: String, form: crate::agents::Form },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

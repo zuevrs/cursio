@@ -62,6 +62,8 @@ pub(super) struct StartKept {
     merged: catalogue::Merged,
     /// How each entry of `merged` stood, in its order.
     states: Vec<catalogue::State>,
+    /// The agents whose own screen can be started here, each with its line (`Workspace::screen_lines`): what a tile offers as its second action.
+    screens: Vec<(String, String)>,
 }
 
 impl StartKept {
@@ -318,7 +320,7 @@ pub(super) fn agent_rows_arranged(
         rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, open: 0 });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
-    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false, shell_lit: false, browser: false, split: false }
+    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false, shell_lit: false, browser: false, split: false, opens: Default::default() }
 }
 
 impl Workspace {
@@ -592,13 +594,22 @@ impl Workspace {
         if !self.is_switchable_thread(id, cx) || self.session.is_manager(id) {
             return None;
         }
-        let log = self.panes.get(&id)?.terminal.read(cx).chat()?;
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        let log = terminal.chat()?;
         if said_under_a_page(log) {
             return None;
         }
         let named = self.settings_of_pane(id, cx).default_chat_agent;
+        // A cold page (`Pane::cold_page`) lights the agent that a new tab takes there, as the page of the window with no tab does; it holds no Thread of that agent.
+        let cold = self.panes.get(&id).is_some_and(|held| held.cold_page);
+        let cwd = terminal.cwd.clone().or_else(|| log.folder());
+        let last = if cold { self.memory_key_of(cwd.as_deref()).and_then(|root| self.projects.agents.of(&root).map(str::to_string)) } else { None };
         // A Thread that has no agent is the host of the page of a split of a Terminal: its Terminal is the lit tile, and no agent is.
-        let lit = if log.agentless { Lit::Shell } else { Lit::Thread(&log.who) };
+        let lit = match (cold, log.agentless) {
+            (true, _) => Lit::NewTab { last: last.as_deref() },
+            (false, true) => Lit::Shell,
+            (false, false) => Lit::Thread(&log.who),
+        };
         let mut list = self.start_rows(named.as_deref(), lit);
         list.split = self.is_split_pane(id);
         Some(list)
@@ -640,7 +651,7 @@ impl Workspace {
             let merged = catalogue::merged(&self.config);
             let dirs = agents::search_dirs();
             let states = merged.entries.iter().map(|entry| catalogue::standing(entry, &dirs, &self.found)).collect();
-            *kept = StartKept { at: Some(Instant::now()), merged, states };
+            *kept = StartKept { at: Some(Instant::now()), merged, states, screens: self.screen_lines() };
         }
         let kept = &*kept;
         let state_of = |entry: &catalogue::Entry| {
@@ -672,6 +683,14 @@ impl Workspace {
         list.shell_lit = matches!(lit, Lit::Shell);
         // The Browser is the other tile that is no agent's, and stands before the Terminal.
         list.browser = true;
+        // How a tile opens its agent: in the form its person chose, with the other form offered where the agent has a screen to start here (`opens_in`).
+        for row in &list.rows {
+            let screen = kept.screens.iter().any(|(name, _)| agents::same_agent(name, &row.name));
+            let terminal = screen && agents::opens_in(&self.config, &row.name) == agents::Form::Terminal;
+            if screen {
+                list.opens.insert(row.id.clone(), agent_list::Opens { terminal, other: true });
+            }
+        }
         list
     }
 
@@ -742,7 +761,7 @@ impl Workspace {
 
     /// Notes that `agent` is the one used last in the project of `dir` (or in `dir` itself where it is in none, `memory_key_of`): a new Thread there
     /// takes it, and so does a Thread in a folder with no memory of its own, in this window or the next (`LastAgents::latest`).
-    fn note_agent_used(&mut self, dir: Option<&Path>, agent: &str, cx: &mut Context<Self>) {
+    pub(super) fn note_agent_used(&mut self, dir: Option<&Path>, agent: &str, cx: &mut Context<Self>) {
         if let Some(root) = self.memory_key_of(dir)
             && self.projects.agents.note(&root, agent)
         {
@@ -764,6 +783,44 @@ impl Workspace {
     /// as a hand-off always did where `alt` says so.
     pub(super) fn pick_agent(&mut self, pane: PaneId, agent: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.pick_agent_with(pane, agent, None, false, alt, window, cx);
+    }
+
+    /// A tile of the new tab's page was chosen for the pane: `pick_agent`, but the form the agent opens in is the person's (`agents::opens_in`) or the one the door names (`form`: the
+    /// tile's second action says it). In the Terminal the pane becomes the agent's own screen, in the same place and folder (`replace_with_program`), and the agent is noted as the one
+    /// used last there; it needs no Thread under it, and none is made. A Manager, an agent that cannot be started here and an agent with no screen to start here go the way of a Thread, which is
+    /// where their refusals are said.
+    pub(super) fn pick_agent_as(&mut self, pane: PaneId, agent: &str, form: Option<Form>, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some((entry, line, cwd)) = self.screen_start_for(pane, agent, form, cx) {
+            // A folder that is gone is said, and nothing else is done: the page stays for another choice.
+            if !self.folder_is_there(cwd.as_deref(), cx) {
+                return;
+            }
+            self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+            self.replace_with_program(pane, cwd, Some(format!("{line}\r")), window, cx);
+            return;
+        }
+        self.pick_agent_with(pane, agent, None, false, alt, window, cx);
+    }
+
+    /// What a pane that is a page opens as its agent's own screen, for the tile `agent`: the entry, the line that starts the screen and the folder. None where the tile is no agent's,
+    /// the pane is a Manager's or holds something that was said, the agent cannot be started here, the form is the Thread's, or there is no screen to start (`screen_line_for`).
+    fn screen_start_for(&self, pane: PaneId, agent: &str, form: Option<Form>, cx: &gpui_kit::App) -> Option<(catalogue::Entry, String, Option<PathBuf>)> {
+        if matches!(agent, agent_list::ADD_AGENT | agent_list::TERMINAL | agent_list::BROWSER) || self.session.is_manager(pane) {
+            return None;
+        }
+        let terminal = self.panes.get(&pane)?.terminal.read(cx);
+        let log = terminal.chat()?;
+        if said_something(log) || is_at_work(log) {
+            return None;
+        }
+        let cwd = terminal.cwd.clone().or_else(|| log.folder());
+        let merged = catalogue::merged(&self.config);
+        let entry = merged.entries.iter().find(|entry| entry.id == agent && entry.kind == EntryKind::Acp)?.clone();
+        if !catalogue::standing(&entry, &agents::search_dirs(), &self.found).can_start() {
+            return None;
+        }
+        let line = self.screen_line_for(&entry.name, form)?;
+        Some((entry, line, cwd))
     }
 
     /// `pick_agent` for a row of the first menu's tab of another agent (`chat_ui::agent_tabs`, `from_tabs`): `model` is the value the row gave, which goes along only where the
@@ -904,6 +961,12 @@ impl Workspace {
     /// which is not installed, made the shell the card `omp is not installed`. A shell is a shell whatever is typed into it; an agent that is run in it
     /// is met by the head's switch as in any other shell.
     fn replace_with_shell(&mut self, id: PaneId, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        self.replace_with_program(id, cwd, None, window, cx)
+    }
+
+    /// `replace_with_shell` with a line typed into the new shell: the agent's own screen (`pick_agent_as`). A line that starts an agent is the one thing that a shell is told, and the server
+    /// notices it as it does for any pane that an agent is started in.
+    fn replace_with_program(&mut self, id: PaneId, cwd: Option<PathBuf>, input: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         let ix = self.tabs.iter().position(|tab| self.float.holds(tab, id))?;
         let given_name = self.panes.get(&id).and_then(|pane| pane.given_name.clone());
         let (mark, project, dims) = {
@@ -922,7 +985,7 @@ impl Workspace {
             // Kept for the Thread's session; no pane is given the number of the one that is let go of (the shell has a number of its own), so it holds nothing.
             chat.read(cx).draft_forget_pane_number(cx);
         }
-        let new = self.spawn_pane(cwd, None, window, cx);
+        let new = self.spawn_pane(cwd, input, window, cx);
         if let Some(created) = self.panes.get_mut(&new) {
             created.mark = mark;
             created.given_name = given_name;

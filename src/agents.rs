@@ -260,6 +260,11 @@ impl Agent {
         self.needs().into_iter().chain(self.twin.as_deref().and_then(needs_of)).collect()
     }
 
+    /// The line that starts the agent in `form`, where it has that form: its own command, or its twin's.
+    pub fn line_in(&self, form: Form) -> Option<&str> {
+        [Some(self.command.as_str()), self.twin.as_deref()].into_iter().flatten().find(|command| form_of(command) == form)
+    }
+
     /// The same agent, started in its other form; none when it has only one.
     pub fn other_form(&self) -> Option<Agent> {
         let twin = self.twin.clone()?;
@@ -539,6 +544,37 @@ pub fn starts_as_chat(config: &Config, name: &str) -> bool {
         _ => name,
     };
     said(&config.acp_agents, word_of) || (starts_as_chat_unless_told(name) && !said(&config.own_screen_agents, word_of))
+}
+
+/// Where an agent opens when the door that opens it names no form: a tile of the new tab's page, a row of the palette, a session. It is ONE answer for every such door. The person's word comes first
+/// (`[agent_start.KEY] open_in`, which the switch of how the agent opens writes together with the older lists), then what those lists say (`acp_agents` the Thread, `own_screen_agents` the Terminal), and
+/// where nothing was said it is the Thread, which is what Cursio draws. A door that names a form (`New Terminal`, `Open in Terminal`, `cursio agent start --terminal`) keeps its own and does not ask. Whether the
+/// agent HAS the form is not asked here: `Agent::line_in` and `Product::has_screen` say.
+pub fn opens_in(config: &Config, name: &str) -> Form {
+    use crate::config::OpenIn;
+    let said = |list: &[String], name: &str| list.iter().any(|asked| same_agent(asked, name));
+    let own_word = |name: &str| crate::vendors::by_name(name).and_then(|card| config.open_in_of(card));
+    // Where Cursor Agent and Grok Build are one program on this Mac (`starts_as_chat`), what a person said of the name that is not offered any more is what they said of the one that is: only where they said nothing of this name.
+    let word_of = match twin_of(name) {
+        Some(twin) if own_word(name).is_none() && !said(&config.acp_agents, name) && !said(&config.own_screen_agents, name) => twin,
+        _ => name,
+    };
+    match own_word(word_of) {
+        Some(OpenIn::Terminal) => Form::Terminal,
+        Some(OpenIn::Thread) => Form::Chat,
+        None if said(&config.acp_agents, word_of) => Form::Chat,
+        None if said(&config.own_screen_agents, word_of) => Form::Terminal,
+        None => Form::Chat,
+    }
+}
+
+/// `agent` in the form that its person chose for it to open in (`opens_in`): as the table has it where that is the form it is asked in, else its other form where it has one. The table asks the Terminal
+/// first for most agents (`starts_as_chat`, `candidates`), and a row of the palette is the person's choice and not the table's. An agent that has one form only is as it is.
+pub fn opening_in(config: &Config, agent: Agent) -> Agent {
+    if agent.listed || form_of(&agent.command) == opens_in(config, &agent.name) {
+        return agent;
+    }
+    agent.other_form().unwrap_or(agent)
 }
 
 /// What an agent was called before its card was renamed, by the name it has now (`(now, was)`). A name that a person kept in their settings (`acp_agents`, `own_screen_agents`) is still
@@ -1327,6 +1363,9 @@ mod dsh_remote_tests;
 mod build_name_tests;
 #[cfg(test)]
 mod way_to_tests;
+// Where an agent opens when a door names no form, and the row of the palette in that form.
+#[cfg(test)]
+mod opens_in_tests;
 #[cfg(test)]
 mod this_program_tests;
 #[cfg(test)]

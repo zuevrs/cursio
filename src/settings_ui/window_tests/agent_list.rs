@@ -290,7 +290,8 @@ fn the_page_has_one_list_with_a_line_for_each_agent_that_is_here_and_no_other_pl
     assert!(!boxes.0.keys().any(|name| name.starts_with("agent-page-row-aider")), "{:?}", boxes.0.keys().collect::<Vec<_>>());
     let seen = said(cx, &view);
     assert!(seen.contains("agent claude-code: ready; opens as a thread; set up off\n"), "{seen}");
-    assert!(seen.contains("agent codex: needs sign-in; opens as the terminal; set up off\n"), "{seen}");
+    // MENDED to the new fact (`open_in`): an agent opens as a Thread where nothing says otherwise, so Codex, which no list names, is a Thread as Claude Code is.
+    assert!(seen.contains("agent codex: needs sign-in; opens as a thread; set up off\n"), "{seen}");
     assert!(seen.contains("agent aider: found; opens as one way; set up nothing to set up\n"), "{seen}");
     // The word of each is one of the five, and the one button it has at rest goes with it: a step that is left, a sign-in, none. An agent that is only found is not
     // called ready (`welcome::stand::Stand::Found`: nothing says it is signed in), and has no button on this page.
@@ -380,7 +381,8 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents(), &home);
     let (picked, _listening) = listen(cx, &view);
     let seen = said(cx, &view);
-    assert!(seen.contains("agent claude-code: ready; opens as the terminal; set up off\n") && seen.contains("agent omp: ready;") && seen.contains("; set up off\n"), "{seen}");
+    // MENDED to the new fact (`open_in`): a Thread is what Claude Code opens as where nothing says otherwise.
+    assert!(seen.contains("agent claude-code: ready; opens as a thread; set up off\n") && seen.contains("agent omp: ready;") && seen.contains("; set up off\n"), "{seen}");
     assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n") && seen.contains("  stand omp: Needs one step [Set up]\n"), "{seen}");
 
     // The button of Claude Code puts the skill and the hooks in, and turns on the note that a session is told at its start.
@@ -389,7 +391,7 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
     cx.run_until_parked();
     assert_eq!(*picked.borrow(), [Pick::TellAgents(true)]);
     let boxes = drawn(cx, handle);
-    assert!(said(cx, &view).contains("agent claude-code: ready; opens as the terminal; set up on\n"), "{}", said(cx, &view));
+    assert!(said(cx, &view).contains("agent claude-code: ready; opens as a thread; set up on\n"), "{}", said(cx, &view));
     assert!(said(cx, &view).contains("  stand claude-code: Ready [no button]\n"), "{}", said(cx, &view));
     assert!(!boxes.has("agent-page-hooks-set-up") && boxes.has("agent-page-hooks-take-out"), "a page that is done has no Set up, and has the way out: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(home.join(".claude/skills/cursio/SKILL.md").exists());
@@ -444,7 +446,8 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
     press_into(cx, handle, &view, "agent-page-hooks-take-out-sure");
     cx.run_until_parked();
     let boxes = drawn(cx, handle);
-    assert!(said(cx, &view).contains("agent claude-code: ready; opens as the terminal; set up off\n"), "{}", said(cx, &view));
+    // MENDED to the new fact (`open_in`): nothing was said of how Claude Code opens, so it opens as a thread.
+    assert!(said(cx, &view).contains("agent claude-code: ready; opens as a thread; set up off\n"), "{}", said(cx, &view));
     assert!(!boxes.has("agent-page-hooks-take-out") && boxes.has("agent-page-hooks-set-up"), "taken out: the page has its Set up again");
     assert!(!home.join(".claude/skills/cursio").exists());
     let cleaned = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
@@ -466,7 +469,7 @@ fn a_part_set_up_agent_says_what_is_missing_and_a_press_on_its_set_up_finishes_i
     let agents = || entries_named(&["Claude Code"]).into_iter().map(|entry| (entry, State::Ready)).collect::<Vec<_>>();
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents(), &home);
     let seen = said(cx, &view);
-    assert!(seen.contains("agent claude-code: ready; opens as the terminal; set up partly, missing status\n"), "{seen}");
+    assert!(seen.contains("agent claude-code: ready; opens as a thread; set up partly, missing status\n"), "{seen}");
     // the calm Agents page (build6_settings_agents): a part way set up agent needs one step, and its button finishes it.
     assert!(seen.contains("  stand claude-code: Needs one step [Set up]\n"), "{seen}");
     open_panel(cx, handle, &view, "claude-code");
@@ -481,30 +484,33 @@ fn a_part_set_up_agent_says_what_is_missing_and_a_press_on_its_set_up_finishes_i
 
 #[gpui_kit::test]
 fn the_choice_of_how_an_agent_opens_picks_the_same_thing_the_switch_of_how_they_start_picked(cx: &mut TestAppContext) {
+    // MENDED to the new fact (`open_in`): a Thread is what an agent opens as where nothing is said, so the press that does nothing is Thread and the first change is the Terminal; the choice
+    // writes the keys of the old switch and, for an agent that has a card, the word that every door reads (`[agent_start.KEY] open_in`).
     let home = home_of("opens");
     let agents = || entries_named(&["Claude Code", "pi"]).into_iter().map(|entry| (entry, State::Ready)).collect::<Vec<_>>();
     let (_guard, handle, view) = the_list(cx, &Config::default(), agents(), &home);
     let (picked, _listening) = listen(cx, &view);
     // the page of an agent: the choice is in its frame `Cursio in`.
     open_panel(cx, handle, &view, "claude-code");
-    // It opens as the terminal to begin with: a press on the one it is does nothing, and a press on Thread asks for a thread.
-    press_into(cx, handle, &view, "opens-claude-code-terminal");
-    assert!(picked.borrow().is_empty(), "{:?}", picked.borrow());
+    // It opens as a thread to begin with: a press on the one it is does nothing, and a press on Terminal asks for the Terminal.
     press_into(cx, handle, &view, "opens-claude-code-thread");
-    assert_eq!(*picked.borrow(), [Pick::AcpAgent("Claude Code".to_string(), true)]);
-    // What it writes is the key `acp_agents`, as the switch did, and the file then has the agent in it.
+    assert!(picked.borrow().is_empty(), "{:?}", picked.borrow());
+    press_into(cx, handle, &view, "opens-claude-code-terminal");
+    assert_eq!(*picked.borrow(), [Pick::AcpAgent("Claude Code".to_string(), false)]);
     let changes = picked.borrow()[0].changes();
-    assert_eq!(changes, [Change::AddAcp("Claude Code".to_string()), Change::RemoveOwnScreen("Claude Code".to_string())]);
+    let word = Change::SetForAgent { agent: "claude", key: "open_in", value: crate::config_edit::Setting::Text("terminal".to_string()) };
+    assert_eq!(changes, [Change::RemoveAcp("Claude Code".to_string()), word]);
     let written = Config::parse(&crate::config_edit::apply("", &changes).unwrap()).unwrap();
-    assert_eq!(written.acp_agents, ["Claude Code"]);
-    // With the file saying so, the choice shows a thread and the way back is Terminal.
+    assert_eq!(written.open_in_of(crate::vendors::VendorId::Claude), Some(crate::config::OpenIn::Terminal));
+    // With the file saying so, the choice shows the Terminal and the way back is Thread.
     open_again(cx, handle, &view, &written);
     put_in(cx, handle, &view, agents(), &home);
     open_panel(cx, handle, &view, "claude-code");
-    assert!(said(cx, &view).contains("agent claude-code: ready; opens as a thread;"), "{}", said(cx, &view));
-    press_into(cx, handle, &view, "opens-claude-code-terminal");
-    assert_eq!(picked.borrow().last(), Some(&Pick::AcpAgent("Claude Code".to_string(), false)));
-    assert_eq!(picked.borrow().last().unwrap().changes(), [Change::RemoveAcp("Claude Code".to_string())]);
+    assert!(said(cx, &view).contains("agent claude-code: ready; opens as the terminal;"), "{}", said(cx, &view));
+    press_into(cx, handle, &view, "opens-claude-code-thread");
+    assert_eq!(picked.borrow().last(), Some(&Pick::AcpAgent("Claude Code".to_string(), true)));
+    let back = Change::ResetForAgent { agent: "claude", key: "open_in" };
+    assert_eq!(picked.borrow().last().unwrap().changes(), [Change::AddAcp("Claude Code".to_string()), Change::RemoveOwnScreen("Claude Code".to_string()), back]);
     let _ = std::fs::remove_dir_all(&home);
 }
 

@@ -499,6 +499,11 @@ impl Workspace {
             return None;
         }
         let entry = self.agent_for_a_new_thread_in(Some(&folder), cx)?;
+        // An agent that opens in its own screen by its person's choice has no adapter held before a press: the page of a new tab is cold for it (`Workspace::open_page_tab_in`), and a
+        // New Thread of it, which does start the adapter, is the rarer door.
+        if self.opens_in_terminal(&entry.name) {
+            return None;
+        }
         let line = entry.start_line();
         let tools = self.tools_for_line(Some(&folder), &line);
         let product = crate::accounts::product_for_command(&agent_words(&thread_line(&line, tools)?), "")?;

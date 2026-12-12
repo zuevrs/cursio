@@ -616,6 +616,143 @@ fn option_opens_the_choice_in_a_new_tab_and_leaves_the_page_as_it_is(cx: &mut Te
     assert!(is_page(cx, &ws, page), "and the page is still there");
 }
 
+// ---- where a tile opens its agent, a Thread or the Terminal ------------------------------------------------------------------------------
+
+/// Alpha has a screen of its own to start (the table of the palette: its program, and the Thread's line beside it), so a tile of it has a second form to offer. The look at the agents that the
+/// tiles keep for a second is made again.
+fn alpha_has_a_screen(cx: &mut TestAppContext, ws: &Entity<Workspace>) {
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            let program = crate::testkit::PROGRAM_HERE;
+            ws.candidates = vec![Agent { name: "Alpha".to_string(), command: program.to_string(), listed: true, twin: Some(format!("\"$CURSIO_BIN\" acp --name \"Alpha\" -- {program}")) }];
+            ws.start_kept.borrow_mut().age(Duration::from_secs(2));
+        })
+    });
+}
+
+/// Alpha opens in its own screen by its person's choice: an agent that no card names has the older list only to say it.
+fn alpha_opens_in_its_screen(cx: &mut TestAppContext, ws: &Entity<Workspace>) {
+    alpha_has_a_screen(cx, ws);
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.own_screen_agents = vec!["Alpha".to_string()]));
+}
+
+/// The pane `now` is the agent's own screen: a shell that was told its program, with no Thread in it and no page.
+fn is_the_screen(cx: &mut TestAppContext, ws: &Entity<Workspace>, now: PaneId) {
+    cx.update(|cx| {
+        let held = &ws.read(cx).panes[&now];
+        assert!(held.terminal.read(cx).chat().is_none(), "the agent's own screen is no Thread");
+        assert!(!held.page && !held.cold_page, "and no page");
+    });
+    let line = line_of(cx, ws, now);
+    assert!(line.contains(crate::testkit::PROGRAM_HERE) && !line.contains("acp"), "its own program is what the shell is told: {line}");
+}
+
+#[gpui_kit::test]
+fn a_new_tab_whose_agent_opens_in_its_screen_has_no_thread_under_its_page_and_the_tile_makes_the_screen(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-screen");
+    let (_guard, handle, ws) = opened(cx, &home);
+    alpha_opens_in_its_screen(cx, &ws);
+    let page = new_tab(cx, handle, &ws);
+    assert!(!line_of(cx, &ws, page).contains("acp"), "no Thread of Alpha was started under the page: {}", line_of(cx, &ws, page));
+    assert!(is_page(cx, &ws, page) && cx.update(|cx| ws.read(cx).panes[&page].cold_page), "the page is cold");
+    let said = page_of(cx, &ws, page).expect("a page");
+    assert!(said.contains("alpha lit ring terminal"), "Alpha is the lit tile and opens in its screen: {said}");
+    let before = (tabs(cx, &ws), panes(cx, &ws));
+    click(cx, handle, "chat-start-", "chat-start-tile-alpha");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), before, "the same tab and the same one pane");
+    assert!(!cx.update(|cx| ws.read(cx).panes.contains_key(&page)), "the pane that held the page is gone");
+    is_the_screen(cx, &ws, now);
+    assert_eq!(cx.update(|cx| ws.read(cx).projects.agents.latest().map(str::to_string)), Some("alpha".to_string()), "the window remembers it as the agent used last");
+}
+
+#[gpui_kit::test]
+fn the_tile_of_another_agent_on_a_cold_page_starts_that_agents_thread_in_the_same_pane(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-screen-other");
+    let (_guard, handle, ws) = opened(cx, &home);
+    alpha_opens_in_its_screen(cx, &ws);
+    let page = new_tab(cx, handle, &ws);
+    let before = (tabs(cx, &ws), panes(cx, &ws));
+    click(cx, handle, "chat-start-", "chat-start-tile-beta");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), before);
+    assert_ne!(now, page);
+    assert!(line_of(cx, &ws, now).contains("--name \"Beta\""), "Beta's Thread starts where the page was");
+    assert!(!is_page(cx, &ws, now) && page_of(cx, &ws, now).is_none());
+}
+
+#[gpui_kit::test]
+fn words_typed_on_a_page_whose_agent_opens_in_its_screen_begin_a_thread_and_are_not_lost(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-screen-words");
+    let home = TestHome::new("page-screen-words");
+    let (_guard, handle, ws) = opened(cx, &home);
+    alpha_opens_in_its_screen(cx, &ws);
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.type_text("fix the cache", window, cx))).unwrap();
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_ne!(now, page, "the Thread stands where the page stood");
+    assert!(line_of(cx, &ws, now).contains("--name \"Alpha\""), "Alpha's Thread: the words need a Thread's field");
+    assert_eq!(field_of(cx, &ws, now), "fix the cache", "and are in it");
+}
+
+#[gpui_kit::test]
+fn the_second_action_of_a_tile_opens_the_other_form_this_once_and_changes_nothing_that_was_chosen(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-other-form");
+    let (_guard, handle, ws) = opened(cx, &home);
+    alpha_has_a_screen(cx, &ws);
+    let page = new_tab(cx, handle, &ws);
+    assert!(line_of(cx, &ws, page).contains("--name \"Alpha\""), "a Thread is what Alpha opens as, so one is up under the page");
+    assert!(!page_of(cx, &ws, page).expect("a page").contains("alpha lit ring terminal"), "no tile says that it opens in a screen");
+    let config = cx.update(|cx| (ws.read(cx).config.own_screen_agents.clone(), ws.read(cx).config.acp_agents.clone()));
+    click(cx, handle, "chat-start-", "chat-start-other-alpha");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_ne!(now, page, "the Thread that was warm is gone and the screen stands where it stood");
+    is_the_screen(cx, &ws, now);
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!((ws.config.own_screen_agents.clone(), ws.config.acp_agents.clone()), config, "nothing was written for it");
+        assert_eq!(crate::agents::opens_in(&ws.config, "Alpha"), crate::agents::Form::Chat, "Alpha still opens as a Thread");
+    });
+}
+
+#[gpui_kit::test]
+fn the_second_action_of_a_tile_that_opens_the_screen_is_the_thread_and_there_is_none_for_an_agent_with_one_form(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-other-thread");
+    let (_guard, handle, ws) = opened(cx, &home);
+    alpha_opens_in_its_screen(cx, &ws);
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    let boxes = spots(cx, handle, "chat-start-");
+    assert!(boxes.contains_key("chat-start-other-alpha"), "Alpha has the other form to offer: {:?}", boxes.keys().collect::<Vec<_>>());
+    assert!(!boxes.contains_key("chat-start-other-beta") && !boxes.contains_key("chat-start-other-terminal"), "Beta has no screen, and the Terminal tile no other form");
+    click(cx, handle, "chat-start-", "chat-start-other-alpha");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_ne!(now, page);
+    assert!(line_of(cx, &ws, now).contains("--name \"Alpha\""), "Alpha's Thread starts in the pane that held the cold page");
+    assert!(!is_page(cx, &ws, now));
+}
+
+#[gpui_kit::test]
+fn option_on_a_tile_that_opens_in_its_screen_makes_a_new_tab_of_the_screen_and_leaves_the_page(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-screen-alt");
+    let (_guard, handle, ws) = opened(cx, &home);
+    alpha_opens_in_its_screen(cx, &ws);
+    let page = new_tab(cx, handle, &ws);
+    let before = tabs(cx, &ws);
+    click_with_alt(cx, handle, "chat-start-", "chat-start-tile-alpha");
+    assert_eq!(tabs(cx, &ws), before + 1, "a tab was made for it");
+    let made = front(cx, &ws);
+    assert_ne!(made, page);
+    is_the_screen(cx, &ws, made);
+    assert!(is_page(cx, &ws, page), "the page stays where it was");
+}
+
 // ---- the keys ---------------------------------------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]

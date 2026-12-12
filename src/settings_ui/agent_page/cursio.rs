@@ -306,10 +306,25 @@ impl SettingsView {
         Some(self.more_line("agent-page-helper", row))
     }
 
-    /// Opens as: a Thread or the Terminal, for an agent that can be both. The row of the old card, drawn by its own function.
+    /// Opens as: a Thread or the Terminal, for an agent that can be both, with one quiet line under it of where the choice is used. The row of the old card, drawn by its own function.
     fn cursio_opens_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let thread = row.line.opens?;
-        Some(div().flex_none().px(px(controls::MD)).py(px(controls::SM)).child(self.opens_choice(&row.entry.id, &row.entry.name, thread, cx)).into_any_element())
+        let hint = named(
+            div().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(tr!("Where its tile, the palette and its sessions open it; a tile can open the other way once.")),
+            || "agent-page-opens-says".to_string(),
+        );
+        Some(
+            div()
+                .flex_none()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .px(px(controls::MD))
+                .py(px(controls::SM))
+                .child(self.opens_choice(&row.entry.id, &row.entry.name, thread, cx))
+                .child(hint)
+                .into_any_element(),
+        )
     }
 
     /// `Thinking summaries`, on the page of Claude Code alone: whether a new Thread asks Claude for a summary of each thought, so that its Thought rows have text (`thinking_summaries`, `acp::thinking_summaries`).

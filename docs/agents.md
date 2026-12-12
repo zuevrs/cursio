@@ -15,21 +15,21 @@ These are the agents that Cursio has a card for, and what each card says.
 
 | Agent | Program | Opens as | Hooks go in | Sessions come from | Signs in with |
 | --- | --- | --- | --- | --- | --- |
-| Claude Code | `claude` | Terminal | `settings.json` in `~/.claude` | its files in `~/.claude/projects` | `claude auth login` |
-| Codex | `codex` | Terminal | `hooks.json` in `~/.codex`, and the trust in `config.toml` | its files in `~/.codex/sessions` | `codex login` |
+| Claude Code | `claude` | Thread | `settings.json` in `~/.claude` | its files in `~/.claude/projects` | `claude auth login` |
+| Codex | `codex` | Thread | `hooks.json` in `~/.codex`, and the trust in `config.toml` | its files in `~/.codex/sessions` | `codex login` |
 | omp | `omp` | Thread | none: it says how it is by itself | its files in `~/.omp/agent/sessions` | `omp` |
-| pi | `pi` | Terminal | `cursio.ts` in `~/.pi/agent/extensions` | its files in `~/.pi/agent/sessions` | `pi` |
-| Cursor Agent | `cursor-agent` | Terminal | `hooks.json` in `~/.cursor` | the agent, asked | `cursor-agent login` |
-| OpenCode | `opencode` | Terminal | `cursio.js` in `~/.config/opencode/plugins`; OpenCode 2 gets a folder named `cursio` there instead, with `index.js` and `tui.js` in it | the agent, asked | `opencode auth login` |
-| Gemini CLI | `gemini` | Terminal | `settings.json` in `~/.gemini` | the agent, asked | `gemini` |
-| Grok Build | `grok` | Terminal | `hooks/cursio.json` in `~/.grok` | the agent, asked | `grok login` |
+| pi | `pi` | Thread | `cursio.ts` in `~/.pi/agent/extensions` | its files in `~/.pi/agent/sessions` | `pi` |
+| Cursor Agent | `cursor-agent` | Thread | `hooks.json` in `~/.cursor` | the agent, asked | `cursor-agent login` |
+| OpenCode | `opencode` | Thread | `cursio.js` in `~/.config/opencode/plugins`; OpenCode 2 gets a folder named `cursio` there instead, with `index.js` and `tui.js` in it | the agent, asked | `opencode auth login` |
+| Gemini CLI | `gemini` | Thread | `settings.json` in `~/.gemini` | the agent, asked | `gemini` |
+| Grok Build | `grok` | Thread | `hooks/cursio.json` in `~/.grok` | the agent, asked | `grok login` |
 | dsh | `dsh` | Thread | a plugin in its patch file `cordis.patch.yml` | the agent, asked | `dsh` |
-| Droid | `droid` | Terminal | `hooks.json` in `~/.factory` | the agent, asked | `droid` |
-| Hermes Agent | `hermes` | Terminal | `config.yaml` in `~/.hermes` | the agent, asked | `hermes acp --setup` |
-| Antigravity | `agy` | Terminal | `hooks.json` in `~/.gemini/config` | the agent, asked | `agy` |
-| Devin | `devin` | Terminal | `config.json` in `~/.config/devin` | the agent, asked | `devin auth login` |
+| Droid | `droid` | Thread | `hooks.json` in `~/.factory` | the agent, asked | `droid` |
+| Hermes Agent | `hermes` | Thread | `config.yaml` in `~/.hermes` | the agent, asked | `hermes acp --setup` |
+| Antigravity | `agy` | Thread | `hooks.json` in `~/.gemini/config` | the agent, asked | `agy` |
+| Devin | `devin` | Thread | `config.json` in `~/.config/devin` | the agent, asked | `devin auth login` |
 
-*Opens as* is what the palette starts: omp and dsh open as a Thread, and the others open as a Terminal until you pick *Thread* in the *Opens as* choice on the agent's row in Settings, Agents (the sections below say more). The hooks column names the file that `cursio hooks install` writes. Cursio reads the session files of Claude Code, Codex, omp and pi. The others keep their sessions where only they can read them, so Cursio asks each one for the list of its own (`session/list` of the protocol below), in the background, when the Earlier list of the Sessions panel is shown.
+*Opens as* is where the new tab's page, the palette, the list of sessions and the one search open the agent: every agent opens as a Thread until you pick *Terminal* in the *Opens as* choice on the agent's page in Settings, Agents (the sections below say more). The choice holds on another computer too, judged by what that computer has: where a Thread needs Node.js and the computer has none, the agent opens in its Terminal and a line says so. The hooks column names the file that `cursio hooks install` writes. Cursio reads the session files of Claude Code, Codex, omp and pi. The others keep their sessions where only they can read them, so Cursio asks each one for the list of its own (`session/list` of the protocol below), in the background, when the Earlier list of the Sessions panel is shown.
 
 Cursio never signs in for you. The last column is the agent's own program, and Settings runs the same line. For Gemini CLI, Grok Build, Antigravity and Devin the page that the sign-in opens ends in a code that you paste in a terminal, so a Thread's *Sign in* runs that line in a terminal of the pane; for the others the Thread asks the agent to sign in, and the page opens in your browser.
 
@@ -69,7 +69,7 @@ You get an agent as a Thread in a pane instead of a terminal screen, with its ta
 cursio acp --help
 ```
 
-`acp_agents` in the config lists the agents that the palette starts as a Thread (the template has `["Cursor Agent", "Gemini CLI"]`, and Settings, Agents turns them on). The others start in their own screen. ⌥Return in the palette starts the other form, and an agent in a pane can be switched to it. Gemini CLI's own README says that free individual access and Google AI Pro and Ultra moved to Antigravity CLI on 18 June 2026, while Cursio still offers Gemini CLI's Google sign-in and Google's pages do not agree, so check what your account gets.
+`open_in` of `[agent_start.NAME]` says where an agent opens when the door that opens it names no form: `"thread"` (not set) or `"terminal"`. Settings, Agents has it as `Opens as` on the agent's page. A tile of the new tab's page also has a small button for the other form, this once, and ⌥Return in the palette starts the other form. An agent in a pane can be switched to it. `acp_agents` and `own_screen_agents` are the older lists (the template had `["Cursor Agent", "Gemini CLI"]`) and are read where `open_in` says nothing. Gemini CLI's own README says that free individual access and Google AI Pro and Ultra moved to Antigravity CLI on 18 June 2026, while Cursio still offers Gemini CLI's Google sign-in and Google's pages do not agree, so check what your account gets.
 
 `cursio acp -- AGENT...` is the same by hand. It starts that agent, so it is not shown with a real one here. `--approve ask|read|all` says what the agent may do without asking, and `--prompt TEXT --once` sends one prompt and ends.
 

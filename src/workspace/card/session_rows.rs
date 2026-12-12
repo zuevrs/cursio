@@ -723,6 +723,16 @@ fn session_route(seen: &Seen, screen: impl Fn(sessions::Product) -> bool) -> Go 
     }
 }
 
+/// `go`, where the person chose the Terminal for the agent of the session (`choice`) and `screen` says that the session can go back to the agent's own screen (`own_screen`): then the click goes
+/// there, as a tile of the new tab's page opens the agent. A session that has no way back to a screen, and an agent that opens as a Thread, go as `go` says.
+fn route_chosen(seen: &Seen, go: Go, choice: agents::Form, screen: Option<sessions::Product>) -> Go {
+    match (choice, screen, seen) {
+        (agents::Form::Terminal, Some(_), Seen::File(past)) => Go::Past(past.clone()),
+        (agents::Form::Terminal, Some(product), Seen::Said(told)) => Go::Past(told.past(product)),
+        _ => go,
+    }
+}
+
 // ---- what is drawn -----------------------------------------------------------------------------------------------------
 
 /// The menu of a session, open where it was asked for.
@@ -2098,10 +2108,18 @@ impl Workspace {
     }
 
     /// What a single click on an earlier session row does, for this window: the agent's own screen only where the agent has one here (a dsh
-    /// that has no `tui` profile has none, and a computer far away is not looked into: its row opens the Thread).
+    /// that has no `tui` profile has none, and a computer far away is not looked into: its row opens the Thread), and where the person chose the Terminal for the agent
+    /// (`agents::opens_in`, the row `Opens as` of its page in Settings) and the session can go back to its screen, that is where the click goes (`route_chosen`).
     pub(super) fn session_default_go(&self, seen: &Seen) -> Go {
         let local = self.machine.is_none();
-        session_route(seen, |product| product.has_screen(local))
+        let go = session_route(seen, |product| product.has_screen(local));
+        let (product, id) = match seen {
+            Seen::File(past) => (Some(past.product), past.id.as_str()),
+            Seen::Said(told) => (sessions::Product::named(&told.agent), told.id.as_str()),
+        };
+        // The window of a Computer keeps what a click did: the choice is for the agents of this Mac.
+        let choice = product.filter(|_| local).map_or(agents::Form::Chat, |product| agents::opens_in(&self.config, product.name()));
+        route_chosen(seen, go, choice, self.own_screen_of(product, id))
     }
 
     /// The agent of a session, when going back to it in the agent's own screen can be done from this window (`own_screen`).
@@ -3074,6 +3092,10 @@ mod session_head_tests;
 #[cfg(test)]
 #[path = "session_dsh_tests.rs"]
 mod session_dsh_tests;
+
+#[cfg(test)]
+#[path = "session_open_in_tests.rs"]
+mod session_open_in_tests;
 
 // The groups of the menu of a session: the lines that put it away stand last and alone, and a group has one to four lines.
 #[cfg(test)]

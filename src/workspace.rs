@@ -13,6 +13,10 @@ mod agent_switch;
 mod agent_walk;
 // The new tab's page, the window's side: the tab that shows it, what a tile does and the page of the window with no tab (`design32_new_tab_start_page`).
 mod start_tab;
+// Where an agent opens at a door that names no form, Thread or Terminal, by the person's choice for that agent (`agents::opens_in`).
+mod opens_in;
+// The start of an agent in the window of a Computer, by the form its person chose and the programs that Computer has (`agents::opens_in`).
+mod computer_start;
 // The lists under the two chips of a new tab (the folder, and where it runs): recent folders, This Mac and the Computers (`build321_new_tab_pickers_work`).
 mod page_pickers;
 mod profile_tab;
@@ -2381,6 +2385,9 @@ struct Pane {
     /// Whether the pane's Thread is the new tab's page (`start_page`, `Workspace::show_page`): nothing has been chosen on it yet, so its tab is called `New tab`, its
     /// mark is neutral and its head says no agent. Where the person chooses, this is false again and the pane is the Thread (or the Terminal) of the choice.
     page: bool,
+    /// The page is cold: the agent that a new tab would take opens in its own screen where its person said so (`opens_in`), so no Thread of it was started under the page, and what holds
+    /// the page is a Thread with no agent (`start_tab::open_page_tab_in`). Its lit tile is that agent all the same (`Lit::NewTab`), and a choice of it makes the screen. False once the page is answered.
+    cold_page: bool,
     /// Whether the pane has been told that a picture is not pasted into the program it runs (`paste_picture`): said once for the pane (b907).
     picture_told: bool,
     /// Where the keyboard is when the pane is the Browser (`browser_view::pane`): the pane is a tab of the Browser kind, which shows the window's one browser, and the shell

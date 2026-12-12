@@ -45,6 +45,8 @@ pub(crate) const TILE_PREFIX: &str = "chat-start-tile-";
 pub(crate) const KEY_PROBE: &str = "chat-start-key";
 /// The name of the word that an agent that is not ready says (`chat-start-word-opencode`). An agent that is ready says nothing at its corner.
 const WORD_PREFIX: &str = "chat-start-word-";
+/// The name of the quiet second action of a cell, with the id of its tile after it (`chat-start-other-claude-code`): a script presses it by this.
+pub(crate) const OTHER_PREFIX: &str = "chat-start-other-";
 /// What the page calls itself, and what its tab, its head and the palette call it until a cell is chosen.
 pub(crate) const NEW_TAB: &str = tr_const!("New tab");
 /// What a page calls itself, and what its head and the palette's row of its pane call it, where its pane shares the tab with others (`AgentList::split`): a choice on it makes no tab.
@@ -277,6 +279,10 @@ pub(crate) struct Tile {
     pub shell: bool,
     /// The Browser's tile, which has the globe and no agent behind it either: what it makes is the other kind of tab that is no agent's (`Workspace::open_browser_tab`).
     pub browser: bool,
+    /// A press on the tile opens the agent's own screen in a Terminal and not its Thread: its person said so (`AgentList::opens`).
+    pub opens_screen: bool,
+    /// The tile offers the form that it does not open in as its quiet second action (`other_element`): the agent has a screen that can be started here. Never on a tile that waits for something.
+    pub offers_other: bool,
 }
 
 /// What a quiet word of a row of the list of agents means, said as the first row of the tile's tip: the one thing that the person could do about the dim tile.
@@ -307,7 +313,7 @@ impl Tile {
         let waits = !row.word.is_empty();
         let says = if waits { reason_of(&row.word).map(str::to_string).into_iter().chain(row.tip_lines()).collect() } else { Vec::new() };
         let note = if waits { row.note.clone() } else { String::new() };
-        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: waits, status: row.word.clone(), says, note, keys: None, shell: false, browser: false }
+        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: waits, status: row.word.clone(), says, note, keys: None, shell: false, browser: false, opens_screen: false, offers_other: false }
     }
 
     /// The tile `Browser`: a globe, the name, and one sentence in its tip. It has no key of its own (the palette's `New Browser tab` is its other way in) and is never lit: it is no
@@ -324,6 +330,8 @@ impl Tile {
             keys: None,
             shell: false,
             browser: true,
+            opens_screen: false,
+            offers_other: false,
         }
     }
 
@@ -345,6 +353,8 @@ impl Tile {
             keys,
             shell: true,
             browser: false,
+            opens_screen: false,
+            offers_other: false,
         }
     }
 
@@ -362,7 +372,15 @@ impl Tile {
 /// agent is here: with nothing to choose from there is no page to draw tiles on, and the row over the field and the list say what there is to do.
 pub(crate) fn tiles(list: &AgentList) -> Vec<Tile> {
     // An agent in use that no card of the catalogue is stands first in the list with no id (a program of the person's own): there is nothing to switch back to.
-    let agents: Vec<Tile> = list.rows.iter().filter(|row| !row.id.is_empty()).map(Tile::of_agent).collect();
+    let agents: Vec<Tile> = list
+        .rows
+        .iter()
+        .filter(|row| !row.id.is_empty())
+        .map(|row| {
+            let opens = list.opens.get(&row.id).copied().unwrap_or_default();
+            Tile { opens_screen: opens.terminal, offers_other: opens.other && row.word.is_empty(), ..Tile::of_agent(row) }
+        })
+        .collect();
     if agents.is_empty() {
         return Vec::new();
     }
@@ -403,6 +421,8 @@ pub(crate) enum PageEvent {
     /// A tile was chosen: pressed, or had the ring at Return, or was named by a digit, or a letter was typed (or pasted) and the ring was on it, in which case `text` holds the
     /// letters, for the Thread that the tab becomes to have them in its field. `alt` asks for the choice to open in a new tab and leave this page as it is.
     Chose { id: String, alt: bool, text: String },
+    /// The quiet second action of a tile was pressed (`other_element`): the agent opens in `form` this once, the one that its tile does not open in.
+    ChoseIn { id: String, form: crate::agents::Form },
     /// The chip with the folder was pressed, or Return or Space came to it: the host opens the list of recent folders under it. `at` is the foot of the chip, in the window, where the
     /// list hangs from; the host keeps the list inside the pane (`Workspace::open_picker`).
     Folder { at: gpui_kit::Point<gpui_kit::Pixels> },
@@ -524,7 +544,16 @@ impl StartPage {
             .tiles
             .iter()
             .enumerate()
-            .map(|(ix, tile)| format!("{}{}{}{}", tile.id, if tile.lit { " lit" } else { "" }, if ring == Some(ix) { " ring" } else { "" }, if tile.dim { " dim" } else { "" }))
+            .map(|(ix, tile)| {
+                format!(
+                    "{}{}{}{}{}",
+                    tile.id,
+                    if tile.lit { " lit" } else { "" },
+                    if ring == Some(ix) { " ring" } else { "" },
+                    if tile.dim { " dim" } else { "" },
+                    if tile.opens_screen { " terminal" } else { "" }
+                )
+            })
             .collect();
         Some(format!("{} | {}", current.form.word(), words.join(" | ")))
     }
@@ -581,6 +610,18 @@ impl StartPage {
         self.ring = None;
         cx.emit(PageEvent::Chose { id, alt, text });
         cx.notify();
+    }
+
+    /// The second action of a tile: the agent opens in `form`, whatever its tile opens in.
+    fn chose_in(&mut self, id: String, form: crate::agents::Form, cx: &mut Context<Self>) {
+        self.ring = None;
+        cx.emit(PageEvent::ChoseIn { id, form });
+        cx.notify();
+    }
+
+    /// Whether the tile `id` opens its agent in the agent's own screen (`Tile::opens_screen`): the host decides what a choice of it is by this.
+    pub(crate) fn opens_screen(&self, id: &str, cx: &App) -> bool {
+        self.current(cx).is_some_and(|current| current.tiles.iter().any(|tile| tile.id == id && tile.opens_screen))
     }
 
     /// The words on the clipboard start the conversation, as typed ones do, and the key that pasted them is taken. Where the clipboard has no words, or only space, nothing
@@ -830,6 +871,24 @@ fn corner_element(tile: &Tile, fill: gpui_kit::Hsla, theme: Theme) -> Option<Any
     }
 }
 
+/// The quiet second action of a cell: the form that the agent does not open in, as a small button at the cell's top right that shows while the cell is pointed at
+/// (`IconButton::shown_with`) and says in its tip what it does, `Open in Terminal` where the cell opens a Thread and `Open as Thread` where it opens the Terminal. A press opens the
+/// agent that way this once (`PageEvent::ChoseIn`) and keeps what the person chose for the agent as it was; the press does not reach the cell under it.
+fn other_element(ix: usize, tile: &Tile, group: &str, theme: Theme, me: &WeakEntity<StartPage>) -> AnyElement {
+    let (to, icon, words) = if tile.opens_screen {
+        (crate::agents::Form::Chat, assets::CHAT, tr!("Open as Thread"))
+    } else {
+        (crate::agents::Form::Terminal, assets::TERMINAL, tr!("Open in Terminal"))
+    };
+    let (me, id) = (me.clone(), tile.id.clone());
+    let name = format!("{OTHER_PREFIX}{}", tile.id);
+    let button = crate::controls::small_button(("chat-start-other", ix), icon, theme).shown_with(group.to_string()).tip(words, None).on_click(move |_, _, cx| {
+        cx.stop_propagation();
+        me.update(cx, |page, cx| page.chose_in(id.clone(), to, cx)).ok();
+    });
+    named(div().flex_none().size(px(crate::controls::ICON_BUTTON_SMALL)).child(button), move || name).into_any_element()
+}
+
 /// One cell: its mark at the top left, what the agent waits for at the top right (nothing, where it is ready) and its name at the bottom left. At rest it has the fill of a card and its hairline, so that it is a cell on the
 /// pane; the chosen one (`StartPage::chosen_drawn`: the lit one, or the one that the ring was moved to) has the quiet fill of a chosen choice, the pointer's wash is for the others, and the ring of the
 /// keyboard is for the one that a key has moved it to. Each is a stop of the Tab key. One that waits says in its tip why; one that is ready has no tip, but for the name that its cell cuts.
@@ -864,9 +923,20 @@ fn tile_element(ix: usize, tile: &Tile, cell_w: f32, setting: Setting, marks: Ma
     let note = (!tile.note.is_empty()).then(|| SharedString::from(tile.note.clone()));
     let name = div().w_full().min_w_0().truncate().text_size(px(BODY)).line_height(px(BODY_H)).font_weight(FontWeight::MEDIUM).text_color(ink).child(SharedString::from(tile.name.clone()));
     // What the agent waits for is dimmed with its mark and its name, but the word that says it is not: it is what there is to read on a cell that cannot be started yet.
-    let top = div().w_full().h(px(MARK)).flex().items_center().justify_between().child(mark.when(tile.dim, |this| this.opacity(DIM))).children(corner_element(tile, fill, theme));
+    let group = format!("chat-start-cell-{}", tile.id);
+    let other = tile.offers_other.then(|| other_element(ix, tile, &group, theme, &me));
+    let top = div()
+        .w_full()
+        .h(px(MARK))
+        .flex()
+        .items_center()
+        .justify_between()
+        .child(mark.when(tile.dim, |this| this.opacity(DIM)))
+        .children(corner_element(tile, fill, theme))
+        .children(other);
     let element = div()
         .id(("chat-start-tile", ix))
+        .group(group)
         .flex_shrink_1()
         .min_w_0()
         .w(px(cell_w))
@@ -1056,6 +1126,7 @@ impl ChatView {
         let page = cx.new(|_| StartPage::new(theme, focus, sources, AROUND));
         let heard = cx.subscribe_in(&page, window, |this, _, event: &PageEvent, window, cx| match event {
             PageEvent::Chose { id, alt, text } => this.page_chose(id.clone(), *alt, text.clone(), window, cx),
+            PageEvent::ChoseIn { id, form } => this.page_chose_in(id.clone(), *form, window, cx),
             // The chip is the window's to answer, as the same chip in the row over the field is (`newroom`): the list opens under the chip, in this pane.
             PageEvent::Folder { at } => cx.emit(ChatEvent::FolderMenu(*at)),
         });
@@ -1131,18 +1202,43 @@ impl ChatView {
     /// The agent that this Thread is with already is no change: the page goes, and the keyboard is in the field. Any other choice, and ⌥ for the same one, is the window's.
     fn page_chose(&mut self, id: String, alt: bool, text: String, window: &mut Window, cx: &mut Context<Self>) {
         let lit = self.page.as_ref().and_then(|state| state.page.read(cx).lit_id(cx));
-        if !text.is_empty() {
+        // Whether the tile opens its agent in the agent's own screen (its person's choice), and whether the Thread under the page is a Thread of an agent: a cold page has none (`Pane::cold_page`).
+        let screen = self.page.as_ref().is_some_and(|state| state.page.read(cx).opens_screen(&id, cx));
+        let warm = self.terminal.read(cx).chat().is_some_and(|log| !log.agentless);
+        let typed = !text.is_empty();
+        if typed {
             self.begin_with_words(text, window, cx);
         }
-        // The Terminal is never "the agent that this Thread is with": where it is the lit tile, its choice is the window's (a plain shell in the pane). Nor is the Browser.
-        if !alt && lit.as_deref() == Some(id.as_str()) && id != agent_list::TERMINAL && id != agent_list::BROWSER {
+        // The Terminal is never "the agent that this Thread is with": where it is the lit tile, its choice is the window's (a plain shell in the pane). Nor is the Browser. Nor is an agent
+        // that opens in its own screen where nothing was typed: the Thread under the page is not what its tile makes, and the window replaces it.
+        if !alt && lit.as_deref() == Some(id.as_str()) && id != agent_list::TERMINAL && id != agent_list::BROWSER && warm && (typed || !screen) {
             self.page = None;
             window.focus(&self.focus, cx);
             cx.emit(ChatEvent::PageDone);
             cx.notify();
             return;
         }
+        // Words that were typed begin a conversation, and that needs a Thread's field: the agent opens as a Thread for them, whatever its tile says.
+        if typed && screen && !alt {
+            cx.emit(ChatEvent::PagePickIn { id, form: crate::agents::Form::Chat });
+            return;
+        }
         cx.emit(ChatEvent::PagePick { id, alt });
+    }
+
+    /// The second action of a tile was pressed: the agent opens in `form` this once. Where the Thread under the page is the agent's own and the form is the Thread, the page goes, as a press on
+    /// the lit tile makes it go; any other is the window's (`Workspace::page_pick_in`).
+    fn page_chose_in(&mut self, id: String, form: crate::agents::Form, window: &mut Window, cx: &mut Context<Self>) {
+        let lit = self.page.as_ref().and_then(|state| state.page.read(cx).lit_id(cx));
+        let warm = self.terminal.read(cx).chat().is_some_and(|log| !log.agentless);
+        if form == crate::agents::Form::Chat && warm && lit.as_deref() == Some(id.as_str()) {
+            self.page = None;
+            window.focus(&self.focus, cx);
+            cx.emit(ChatEvent::PageDone);
+            cx.notify();
+            return;
+        }
+        cx.emit(ChatEvent::PagePickIn { id, form });
     }
 }
 

@@ -115,6 +115,7 @@ mod field_corner;
 mod field_working;
 mod roster_row;
 mod agent_open_count;
+mod start_tile_forms;
 mod strip_ticks;
 mod strip_card;
 mod forced_level_plan;

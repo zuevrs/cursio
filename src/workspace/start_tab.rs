@@ -8,6 +8,10 @@
 //! that stands unanswered costs exactly what that Thread cost, and a choice of the lit tile (or Return) only takes the page away. A choice of another tile replaces the Thread in
 //! the same pane (`pick_agent`), which ends the process that was warm: two agents are never running for one page. A page that has no Thread behind it (no agent can be started, a
 //! Manager, a Computer's Thread) is not shown at all, and the tab is what it was before.
+//!
+//! WHERE A TILE OPENS (`opens_in.rs`): the agent opens in the form its person chose for it, a Thread unless they said the Terminal. Where the agent that a new tab takes opens in
+//! its own screen, the page is cold: nothing is started under it (`Pane::cold_page`), and a press on a tile makes the screen in that pane (`pick_agent_as`), or in a new tab with ⌥.
+//! The tile's second action opens the other form, once, and writes nothing.
 
 use super::agent_switch::{agent_for_new_thread, as_asked, has_spare_agent, same_agent};
 use super::*;
@@ -28,9 +32,33 @@ impl Workspace {
     /// Where no agent can be started, in a window of another computer and wherever the Thread cannot be switched from here, there is no page and the tab is the Thread (or its
     /// agentless card) that it always was.
     pub(super) fn open_page_tab_in(&mut self, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        // An agent that opens in its own screen by its person's choice has no Thread started under the page: nothing is run for a tab that may be answered with another tile, and the
+        // tile that is lit is that agent all the same (`Pane::cold_page`).
+        if self.new_tab_opens_in_screen(cwd.as_deref(), cx) {
+            let pane = self.open_agentless_tab(cwd, window, cx);
+            if let Some(held) = self.panes.get_mut(&pane) {
+                held.cold_page = true;
+            }
+            if self.show_page(pane, window, cx) {
+                return Some(pane);
+            }
+            if let Some(held) = self.panes.get_mut(&pane) {
+                held.cold_page = false;
+            }
+            return Some(pane);
+        }
         let pane = self.open_thread_tab_in(cwd, true, window, cx)?;
         self.show_page(pane, window, cx);
         Some(pane)
+    }
+
+    /// Whether the agent that a new tab takes in `cwd` opens in its own screen (`opens_in_terminal`), so that the page of that tab is cold. Not where the settings name a profile for a new
+    /// Thread (its start is a Thread's, with its own words) and not in the window of a Computer.
+    fn new_tab_opens_in_screen(&self, cwd: Option<&Path>, cx: &gpui_kit::App) -> bool {
+        if self.machine.is_some() || self.config.default_profile.as_deref().is_some_and(|named| !named.trim().is_empty()) {
+            return false;
+        }
+        self.agent_for_a_new_thread_in(cwd, cx).is_some_and(|entry| self.opens_in_terminal(&entry.name))
     }
 
     /// What the plus does where a new tab is a Thread, for a scripted run (`startpage`), whose new tab is a Terminal unless the config says otherwise.
@@ -177,6 +205,7 @@ impl Workspace {
     pub(super) fn page_done(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         if let Some(held) = self.panes.get_mut(&pane) {
             held.page = false;
+            held.cold_page = false;
         }
         self.touch(cx);
         cx.notify();
@@ -187,7 +216,7 @@ impl Workspace {
     /// is made for it in the folder of this one and the page stays as it is.
     pub(super) fn page_pick(&mut self, pane: PaneId, id: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !alt {
-            self.pick_agent(pane, id, false, window, cx);
+            self.pick_agent_as(pane, id, None, false, window, cx);
             return;
         }
         let cwd = self.panes.get(&pane).and_then(|held| held.terminal.read(cx).cwd.clone());
@@ -197,11 +226,23 @@ impl Workspace {
         }
     }
 
+    /// The second action of tile `id` was pressed on the page of `pane`: the agent opens in `form` this once, whatever its person chose for it (`pick_agent_as`). Nothing is written to the config.
+    pub(super) fn page_pick_in(&mut self, pane: PaneId, id: &str, form: Form, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_agent_as(pane, id, Some(form), false, window, cx);
+    }
+
     /// A new tab with what tile `id` says: the Thread of that agent, started in the folder `cwd` and noted as the agent last used there, or the Terminal. The pane that was
     /// made is the answer; none (and nothing is opened) where the tile names an agent that is not here any more or one that cannot be started. `there` is what the Computer that
     /// this window is of says it has (`Told::found`): the agent is started THERE, so it is that, and no folder or program of this Mac's, that it is judged by; none for a window of
     /// this Mac, and for a Computer that did not say.
     fn open_choice(&mut self, id: &str, cwd: Option<PathBuf>, there: Option<&HashSet<String>>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        self.open_choice_in(id, None, cwd, there, window, cx)
+    }
+
+    /// `open_choice` in the form `form` names (the second action of a tile), or, where none is named, in the one the agent's person chose (`agents::opens_in`): the agent's own screen
+    /// in a new tab where that is the Terminal and the screen can be started here, else the Thread. The agent is noted as the one used last in the folder either way. In the window of a
+    /// Computer (`there`) the same choice is judged by what that Computer has (`computer_start`): an agent whose Thread needs an adapter that the Computer has not opens in its own screen.
+    fn open_choice_in(&mut self, id: &str, form: Option<Form>, cwd: Option<PathBuf>, there: Option<&HashSet<String>>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         if id == agent_list::BROWSER {
             // A tab of the Browser kind (`browser_view::pane`): the window has one browser, so where a pane of it stands already a tab that is made for the tile is a second view of
             // the same page, which is what the tile asks for.
@@ -221,6 +262,26 @@ impl Workspace {
         };
         if !can_start {
             return None;
+        }
+        if there.is_none()
+            && let Some(line) = self.screen_line_for(&entry.name, form)
+        {
+            self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+            self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
+            return self.tabs.get(self.active).map(|tab| tab.focused);
+        }
+        // The window of a Computer: the same choice, judged by the programs that Computer has (`computer_start`).
+        if let Some(there) = there
+            && let computer_start::There::Screen { line, instead } = self.start_on_computer(&entry, form, there)
+        {
+            self.note_agent_used(cwd.as_deref(), &entry.id, cx);
+            self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
+            let pane = self.tabs.get(self.active).map(|tab| tab.focused);
+            if instead {
+                let computer = self.machine.clone().unwrap_or_default();
+                self.say_plain_here(tr_f!("{agent} opened in its Terminal: {computer} has no Node.js for its Thread.", agent = &entry.name, computer = &computer), cx);
+            }
+            return pane;
         }
         let line = entry.start_line_with_starts(&self.config);
         self.start_thread_tab(cwd, &entry, line, window, cx)
@@ -245,6 +306,7 @@ impl Workspace {
         let page = cx.new(|_| StartPage::new(theme, focus, sources, 0.0));
         let heard = cx.subscribe_in(&page, window, |this, _, event: &PageEvent, window, cx| match event {
             PageEvent::Chose { id, alt, text } => this.empty_chose(id, *alt, text, window, cx),
+            PageEvent::ChoseIn { id, form } => this.empty_chose_in(id, *form, window, cx),
             // The chip's list opens under it (`page_pickers`). The window with no tab has no pane, and a folder chosen there makes its first tab in that folder.
             PageEvent::Folder { at } => this.open_picker(None, super::page_pickers::Picker::Folder, *at, window, cx),
         });
@@ -261,6 +323,13 @@ impl Workspace {
     /// cannot be made says so in the window's own line.
     fn empty_chose(&mut self, id: &str, _alt: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.start_choice(id, super::start_directory(), text, window, cx);
+    }
+
+    /// The second action of a tile was pressed on the page of the window with no tab: the tab is made in the start folder, in the form that was named.
+    fn empty_chose_in(&mut self, id: &str, form: Form, window: &mut Window, cx: &mut Context<Self>) {
+        if self.open_choice_in(id, Some(form), super::start_directory(), None, window, cx).is_none() {
+            self.say_here(tr!("That agent cannot be started now").to_string(), true, cx);
+        }
     }
 
     /// The tab that tile `id` names is made in `cwd`, and what was typed is in the field of its Thread: the way of the window with no tab, and of a Computer's window that the shell brings
@@ -298,7 +367,9 @@ impl Workspace {
 
     /// `start_choice`, with what the Computer of the window says it has (`open_choice`).
     fn start_choice_judged(&mut self, id: &str, cwd: Option<PathBuf>, text: &str, there: Option<&HashSet<String>>, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pane) = self.open_choice(id, cwd, there, window, cx) else {
+        // Words that were typed on the page begin a conversation, and that needs a Thread's field: the agent opens as a Thread for them, whatever its person chose.
+        let form = (!text.is_empty()).then_some(Form::Chat);
+        let Some(pane) = self.open_choice_in(id, form, cwd, there, window, cx) else {
             self.say_here(tr!("That agent cannot be started now").to_string(), true, cx);
             return;
         };

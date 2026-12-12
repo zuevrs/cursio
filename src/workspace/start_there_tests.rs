@@ -102,7 +102,7 @@ fn the_page_of_a_window_with_no_tab_has_no_chip_for_a_computer_and_a_cell_chosen
 }
 
 /// A far end in this process for the Computer `name`, which says that these are the programs that are on it.
-fn computer_that_has(name: &str, programs: &[String]) -> Arc<Far> {
+pub(super) fn computer_that_has(name: &str, programs: &[String]) -> Arc<Far> {
     let found: std::collections::HashSet<String> = programs.iter().cloned().collect();
     let place: Arc<dyn Fn() -> crate::asked::Place + std::marker::Send + Sync> = Arc::new(move || crate::asked::Place { candidates: Vec::new(), found: found.clone(), exe: PathBuf::new() });
     Far::over(
@@ -121,7 +121,7 @@ fn computer_that_has(name: &str, programs: &[String]) -> Arc<Far> {
 }
 
 /// What the line of the front pane of the window says (its own line: where a start says why it was not made).
-fn said_in_front(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<(String, bool)> {
+pub(super) fn said_in_front(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<(String, bool)> {
     cx.update(|cx| {
         let ws = ws.read(cx);
         let front = ws.tabs.get(ws.active)?.focused;

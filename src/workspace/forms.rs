@@ -179,6 +179,11 @@ impl Workspace {
                 }
                 // The tile of the agent that the tab is with was chosen: the page goes, and the tab is that agent's Thread.
                 ChatEvent::PageDone => this.page_done(id, cx),
+                // The second action of a tile: the agent opens in the other form, this once.
+                ChatEvent::PagePickIn { id: agent, form } => {
+                    this.note_focus(id, cx);
+                    this.page_pick_in(id, agent, *form, window, cx);
+                }
                 // The chip over the field that says where the branch stands: the Branch view, in the panel or as a popover from the chip.
                 ChatEvent::Branch(from) => this.branch_open(id, *from, window, cx),
                 // The button of the line over the field (`git_bar`): the step of git that the folder of this Thread waits for, by the panel's own door.
