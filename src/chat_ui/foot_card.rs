@@ -395,10 +395,40 @@ impl FootCard {
         let strip = named(div().w_full().min_w_0().pb(px(GAP)).child(card), move || format!("{name}-strip"));
         // It docks as the card of a question does (`design::motion::TRAY_IN`: a short rise and a fade, once, where motion is wanted and never in a test), so that the list that gives it its room
         // does not step alone when it comes.
-        deferred(super::motion::tray_in(super::motion::tray_moves(), strip, (name, 0usize), super::motion::lowered))
-            .with_priority(crate::layers::Layer::Window.level())
-            .into_any_element()
+        let docked = super::motion::tray_in(super::motion::tray_moves(), strip, (name, 0usize), super::motion::lowered);
+        // Laid after the tree, the card stands over a plain card that lies on it (the card of a failed turn); but a card laid after the tree stands over a sheet as well, and takes the presses
+        // meant for it. While a sheet covers the Thread the card stays in its place in the tree instead, and the sheet, which comes after it there, is over it.
+        if a_sheet_covers_the_cards() {
+            docked.into_any_element()
+        } else {
+            deferred(docked).with_priority(crate::layers::Layer::Window.level()).into_any_element()
+        }
     }
+}
+
+/// Who has a sheet over the Thread: the Thread itself (the table, a helper's panel, the question about a link, the settings of an agent), the window (a picture, the question about
+/// a task) or the shell (the settings and the other sheets over the whole window).
+#[derive(Clone, Copy)]
+pub(crate) enum SheetOf {
+    Thread,
+    Window,
+    Shell,
+}
+
+thread_local! {
+    /// Which of them have one, for the frame that is being drawn: a bit for each (`SheetOf`).
+    static SHEETS_OVER: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+}
+
+/// Says whether `by` has a sheet over the Thread now. Each says it every time it is drawn, before the cards of the foot are made: a frame draws the shell, then the window under it, then
+/// the Threads in that, one after the other.
+pub(crate) fn sheet_over_cards(by: SheetOf, up: bool) {
+    let bit = 1u8 << by as u8;
+    SHEETS_OVER.with(|bits| bits.set(if up { bits.get() | bit } else { bits.get() & !bit }));
+}
+
+fn a_sheet_covers_the_cards() -> bool {
+    SHEETS_OVER.with(|bits| bits.get() != 0)
 }
 
 impl ChatView {
@@ -513,5 +543,26 @@ mod tests {
                 assert_eq!(shape(width, talk, 0, 0, &ways, true), none, "at {width} with {talk} letters");
             }
         }
+    }
+
+    /// The cards stand in their place in the tree, under a sheet, while any one of the three that can have a sheet over the Thread has one, and are laid after the tree otherwise; and one of
+    /// them putting its sheet away does not take another's with it.
+    #[test]
+    fn the_cards_stand_under_a_sheet_while_any_of_the_three_has_one_over_the_thread() {
+        for by in [SheetOf::Thread, SheetOf::Window, SheetOf::Shell] {
+            sheet_over_cards(by, false);
+        }
+        assert!(!a_sheet_covers_the_cards(), "none has a sheet over the Thread: the cards are laid after the tree");
+        sheet_over_cards(SheetOf::Window, true);
+        assert!(a_sheet_covers_the_cards(), "a picture is over the panes");
+        sheet_over_cards(SheetOf::Shell, true);
+        sheet_over_cards(SheetOf::Window, false);
+        assert!(a_sheet_covers_the_cards(), "the picture is put away, and the shell's sheet is over the window still");
+        sheet_over_cards(SheetOf::Shell, false);
+        assert!(!a_sheet_covers_the_cards(), "nothing is over the Thread any more");
+        sheet_over_cards(SheetOf::Thread, true);
+        assert!(a_sheet_covers_the_cards(), "the Thread's own sheet");
+        sheet_over_cards(SheetOf::Thread, false);
+        assert!(!a_sheet_covers_the_cards());
     }
 }

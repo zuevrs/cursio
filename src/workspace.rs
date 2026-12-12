@@ -318,6 +318,9 @@ mod beside_card_tests;
 // The card of a row is painted over the cards docked over a Thread's field and not under them (b4648).
 #[cfg(all(test, feature = "offscreen"))]
 mod beside_over_dock_tests;
+// The sheet of a picture is painted over the cards docked over a Thread's field, and not under them.
+#[cfg(all(test, feature = "offscreen"))]
+mod viewer_over_dock_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod close_leaks_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -3992,6 +3995,9 @@ impl Render for Workspace {
         self.look_at_the_panes(focused, window, cx);
         // From here the frame is built and nothing of what the roster reads is changed by it: the panes are asked for the roster once (`roster_frame.rs`), and the scope ends with this draw.
         let _roster = self.roster.open();
+        // The cards that a Thread docks over its field are laid after the tree, over everything plain; while a picture or the question about a task is over the panes they stand in their place,
+        // under it (`chat_ui::sheet_over_cards`).
+        crate::chat_ui::sheet_over_cards(crate::chat_ui::SheetOf::Window, self.viewer.is_some() || self.picture_gallery.is_some() || self.task.is_some());
 
         let mut root = div()
             .size_full()

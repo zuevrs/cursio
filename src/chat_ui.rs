@@ -389,6 +389,8 @@ mod thread_card;
 // The one card between the last row and the field, the family of the field's own (`thread_card::Seat::Field`): the switch of agent, the budget, the restart, the offer to compact, a lost answer,
 // the branch, the plan's limit, the line of the cache, the programs left running, the banner of an edit and the strip of the dictation are drawn from it.
 mod foot_card;
+// What a window and the shell say to it: that a sheet is over the Thread, so that the cards stand under it.
+pub(crate) use foot_card::{SheetOf, sheet_over_cards};
 // What the agent says that the person writes next (AIR `promptSuggestions`): grey in the empty field, with a `Tab` that takes it.
 mod suggest;
 // The capsule of a question that the agent asks and does not wait for (`Event::Later`): `? 2 questions` at the end of the working line, which opens the card.

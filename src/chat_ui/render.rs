@@ -319,6 +319,12 @@ impl ChatView {
         }
     }
 
+    /// Whether a sheet is over the Thread: the settings of an agent and the lists of its picker, the table that `Expand` opens, a helper's panel and the question about a link. They are the
+    /// last layers of `draw`; a sheet that is added there is added here too, or the cards of the foot stand over it. (`a_sheet_is_up` of the empty room knows the first two only.)
+    fn a_sheet_covers_the_cards(&self) -> bool {
+        self.omp_sheet.is_some() || self.picker_sheet.is_some() || self.table_big.is_some() || self.subs.open.is_some() || self.link_ask.is_some()
+    }
+
     /// The frame of the Thread. `Render::render` (`undrawable.rs`) asks for it inside the guard that catches a panic of the drawing: a Thread that cannot be
     /// drawn is a card with Reload, and the window goes on (`build156_when_things_go_away`, D4).
     pub(super) fn draw(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -327,6 +333,9 @@ impl ChatView {
         // The detector of a flash reads the numbers of the list of the Thread that drew last (scripts and tests only).
         #[cfg(feature = "offscreen")]
         super::flash_frames::this_list(&self.list);
+        // The cards between the last row and the field are laid after the tree, over everything plain, and so over a sheet that is only a child of it: while a sheet is over the Thread they stand
+        // in their place instead, and the sheet, which comes after them, is over them and takes the presses (`foot_card::sheet_over_cards`).
+        super::foot_card::sheet_over_cards(super::foot_card::SheetOf::Thread, self.a_sheet_covers_the_cards());
         let theme = self.theme;
         // Where the files that the words of the Thread name are looked for, for the chips of them (`file_chip`): the folder of an agent that works on this computer.
         file_chip::keep_root(cx.entity_id(), if self.local { self.agent_root(cx) } else { None });
@@ -1728,6 +1737,7 @@ impl ChatView {
                 .children(format)
                 .children(self.msg_menu_layer(window, cx))
                 .children(self.small_menu_layer(window, cx))
+                // The sheets over the Thread, and the two cards at its side that are none: a sheet that is added here is added to `a_sheet_covers_the_cards` as well, or the cards of the foot stand over it.
                 .children(self.omp_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.picker_sheet.as_ref().map(|open| open.sheet.clone()))
                 .children(self.side_card((margin, margin), cx))

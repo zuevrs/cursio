@@ -1016,3 +1016,5 @@ mod selection_held;
 mod helper_beat;
 // The scene of a recording in which the content of the Thread jumped: an answer with a table and a paragraph after it, said a few words at a time, the way back up, the pointer over the table. The rows stand in the same places wherever the pointer is.
 mod table_scene;
+// A sheet over the Thread is painted over the cards of its foot (the notice of the cache, the offer to compact), and a press on a way of such a card lands on the sheet.
+mod sheet_over_foot;

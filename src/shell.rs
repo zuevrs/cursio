@@ -5022,6 +5022,8 @@ impl Render for Shell {
         // would show dimmed and cut in half. The window under is told when this changes, and every sheet notifies the shell as it opens
         // and closes.
         let covered = self.customize.is_some() || self.welcome.is_some() || self.import.is_some() || self.theme_editor.is_some() || self.scene_card.is_some() || self.ask.is_some() || self.remark_is_writing();
+        // The cards that a Thread docks over its field are laid after the tree, over everything plain, a sheet of the shell too: while one is over the window they stand in their place, under it.
+        crate::chat_ui::sheet_over_cards(crate::chat_ui::SheetOf::Shell, covered);
         if let Slot::Ready { workspace, .. } = &self.list[self.active].slot
             && workspace.read(cx).update_covered() != covered
         {
