@@ -5,7 +5,7 @@
 //! The panels at the left and the right, and the lists of both, take these and write no stroke and no alpha of their own.
 
 use super::*;
-use crate::design::{self, Tone};
+use crate::design::{self, Lit, Tone};
 use gpui_kit::{AnyView, App, FontWeight};
 use crate::design::{Form, Shaped};
 
@@ -63,10 +63,10 @@ pub(super) fn change_row_height() -> f32 {
     crate::scale::row_height(crate::scale::Row::Change)
 }
 
-/// A row of a list that is clicked: as tall as `height`, the corners of a control, a tone when it is pointed at (which comes up and goes down with the pointer,
-/// `controls::fade_hover`) and a deeper one while it is pressed. Nothing is drawn round it, and it has no fill at rest.
+/// A row of a list that is clicked: as tall as `height`, the corners of a control, the see-through wash of a row when it is pointed at (which comes up and goes down with the pointer,
+/// `Lit::Row`) and a deeper one while it is pressed. Nothing is drawn round it, and it has no fill at rest.
 pub(super) fn list_row(id: impl Into<ElementId>, height: f32, theme: Theme) -> Stateful<gpui_kit::Div> {
-    row_frame(id, height).eased_hover_press_tone(&theme, Tone::Raised)
+    row_frame(id, height).lit_shaped(&theme, Lit::Row)
 }
 
 /// The row of `list_row` for a row that lays a piece of its own tone over its end while it is pointed at (`covering_slot`): its tone comes up and goes down with the pointer as

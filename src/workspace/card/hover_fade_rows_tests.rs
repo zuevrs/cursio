@@ -32,7 +32,7 @@ fn eases(cx: &mut TestAppContext, ends_on: impl Fn(&Theme) -> Hsla, make: impl F
 
 #[gpui_kit::test]
 fn a_row_of_the_lists_of_sessions_and_changes_is_eased(cx: &mut TestAppContext) {
-    eases(cx, |theme| design::hover(theme, Tone::Raised), |theme| calm::list_row(("fade-list-row", 0usize), calm::session_row_height(), theme).into_any_element());
+    eases(cx, design::wash, |theme| calm::list_row(("fade-list-row", 0usize), calm::session_row_height(), theme).into_any_element());
 }
 
 /// The row of an earlier session as the list of sessions builds it: its words, and at its end the slot whose buttons lie over the end of the title as one piece (`calm::covering_slot`).
