@@ -66,6 +66,12 @@
 //!                     is not found yet (the program opens it before it writes into it). When the time is out it says `cursio: gave up waiting for the file PATH`
 //!                     on stderr, adds a line to the census of `CURSIO_SCRIPT_WAITS_LOG` and goes on, as `waitctl` and `wait_for` do (`CURSIO_SCRIPT_STRICT` ends
 //!                     the run there). PATH is one word: a path with a space in it cannot be waited for
+//! windows /tmp/w.txt   one line for each window that is open: `main X Y W H`, `settings X Y W H` and `agent PANE X Y W H` (the window of an agent that was moved out, with the pane it holds), in the
+//!                     order they were opened; with no file the lines go to stdout. A script that moves a Thread out and back over and over counts what a cycle leaves open
+//! waitwindow agent 0 [MS]   wait until that many windows of the kind (`agent` or `settings`) are open, and no longer than MS (10000 when left out): `waitwindow agent 1` after `Move to window`,
+//!                     `waitwindow agent 0` after the way back. It looks every 50 ms and draws a frame between the looks; when the time is out it says `cursio: gave up waiting for ...` on stderr,
+//!                     adds a line to the census of `CURSIO_SCRIPT_WAITS_LOG` and goes on, as `waitctl` and `waitfile` do (`CURSIO_SCRIPT_STRICT` ends the run there)
+//! closewindow agent   the red button of the newest window of an agent: the agent goes back to the window it came from, as a tab at the place its tab stood, with the words in its field, and the window goes
 //! controls /tmp/c.txt [fresh] [agent|main]   the controls that the last frame of the window drew, each with where; `agent` or `main` as the last word is only what the window of an
 //!                     agent that was moved out, or the first window, drew (the two draw names alike). A control that is gone (the rows of a list that was
 //!                     put away, a card that was closed, the Thread that a Terminal took the place of) is not in the file once a frame without it has been
@@ -1543,6 +1549,72 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         }
                     }
                 },
+                // `windows FILE`: one line for each window that is open (`windows_step.rs`), so that a script can count what a cycle of `Move to window` leaves behind.
+                "windows" => {
+                    let first_window = FIRST_WINDOW.with(std::cell::Cell::get);
+                    let (settings, agents) = cx.update(|cx| (crate::shell::settings_window::open_handle(cx), crate::workspace::agent_window::open_ones(cx)));
+                    let mut rows = Vec::new();
+                    if let Some(handle) = first_window {
+                        rows.push(windows_step::Row { kind: "main", pane: None, bounds: windows_step::bounds_of(&handle, cx) });
+                    }
+                    if let Some(handle) = settings {
+                        rows.push(windows_step::Row { kind: "settings", pane: None, bounds: windows_step::bounds_of(&handle, cx) });
+                    }
+                    for (handle, pane) in agents {
+                        rows.push(windows_step::Row { kind: "agent", pane: Some(pane), bounds: windows_step::bounds_of(&handle, cx) });
+                    }
+                    let text = windows_step::describe(&rows);
+                    let to = rest.trim();
+                    if to.is_empty() {
+                        print!("{text}");
+                    } else if let Err(error) = std::fs::write(to, text) {
+                        eprintln!("cursio: cannot write {to}: {}", crate::io_words::why_at(std::path::Path::new(to), &error));
+                    }
+                }
+                // `waitwindow KIND N [MS]`: until N windows of the kind are open, looking every 50 ms and drawing a frame between the looks (`windows_step.rs`). The give-up is one line on
+                // stderr and a line of the census, and the script goes on, as it does after a `waitfile` that gave up.
+                "waitwindow" => match windows_step::parse_wait(rest) {
+                    Ok((kind, wanted, limit)) => {
+                        let began = std::time::Instant::now();
+                        loop {
+                            draw_now(&window, cx);
+                            let open = windows_step::count(kind, cx);
+                            match waitfile::verdict(open == wanted, began.elapsed(), limit) {
+                                Waited::Found => break,
+                                Waited::Out => {
+                                    eprintln!("{}", windows_step::gave_up(kind, wanted, open, limit));
+                                    strict::note_give_up(&path, &Wait { kind: "window".to_string(), limit, text: format!("{} {wanted}", kind.word()) }, began.elapsed());
+                                    if strict::is_strict() {
+                                        strict::end_the_run(&path, &format!("window gave up after {} ms: {} {wanted}", limit.as_millis(), kind.word()));
+                                    }
+                                    break;
+                                }
+                                Waited::Keep => cx.background_executor().timer(waitfile::LOOK_EVERY).await,
+                            }
+                        }
+                        settle(&window, cx).await;
+                    }
+                    Err(why) => {
+                        eprintln!("cursio: waitwindow: {why}");
+                        if strict::is_strict() {
+                            strict::end_the_run(&path, &format!("a waitwindow that cannot be read: {why}"));
+                        }
+                    }
+                },
+                // `closewindow agent`: the red button of the newest window of an agent (`agent_window::give_back_newest`): the agent goes back to the window it came from and the window goes.
+                "closewindow" => {
+                    match rest.trim() {
+                        "agent" | "" => {
+                            if !cx.update(|cx| crate::workspace::agent_window::give_back_newest(cx)) {
+                                eprintln!("cursio: closewindow: no window of an agent is open");
+                            }
+                        }
+                        other => eprintln!("cursio: closewindow: the window to close is `agent`, not {other:?}"),
+                    }
+                    if let Some(first_window) = FIRST_WINDOW.with(std::cell::Cell::get) {
+                        settle(&first_window, cx).await;
+                    }
+                }
                 #[cfg(feature = "offscreen")]
                 "controls" => {
                     let (path, fresh) = controls_request(rest);
@@ -4600,6 +4672,7 @@ mod controls_scope_tests;
 #[cfg(feature = "offscreen")]
 mod waitctl;
 mod waitfile;
+mod windows_step;
 #[cfg(test)]
 mod idle_sleep_tests;
 #[cfg(feature = "offscreen")]

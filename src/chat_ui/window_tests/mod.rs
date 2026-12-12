@@ -1008,3 +1008,7 @@ mod composer_drag_whole_letters;
 mod send_and_wheel;
 // The empty field under a permission that waits says which keys answer it, until the keyboard has been used in the card; Return in the field still answers nothing.
 mod permit_field_words;
+// The words of an answer in the window against the words that Copy and Find read: each shape of Markdown, and answers made of them at random.
+mod words_of_shapes;
+// A selection of words held against what goes on round it: the newest answer that is written, a double press in a long line, Copy while an answer comes into view, Escape and Stop.
+mod selection_held;

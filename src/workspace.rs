@@ -2017,6 +2017,12 @@ mod open_files_tests;
 // What the rail says of a pane whose agent says nothing and stands at a question on its own screen: the question's own words (`agent_sense::question`, `look_at_silent_agents`).
 #[cfg(all(test, feature = "offscreen"))]
 mod silent_question_window_tests;
+// The window set walked by seed: agents taken out, given back, closed, signed in and typed in, and four rules read from the windows after every step.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_walk_tests;
+// What a script is given to drive the windows of agents: the open ones by pane, and the red button of the newest.
+#[cfg(all(test, feature = "offscreen"))]
+mod agent_window_script_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

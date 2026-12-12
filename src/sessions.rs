@@ -2300,6 +2300,11 @@ pub fn title_of(text: &str) -> Option<String> {
         rest = crate::acp::after_the_note(rest)?;
         line = first_line(rest)?;
     }
+    // A prompt that another agent sent has its mark in front of its words (`control::tagged`), and a helper's session begins with one: it is titled by what it asked and not by who asked it,
+    // as a saved Thread is (`chat::thread_file`). Only the mark that Cursio makes is taken off, and only at the front: a person's words that look like one are words.
+    if let Some(sender) = crate::control::untagged(rest.trim_start()) {
+        line = first_line(sender.words)?;
+    }
     let machine_made = line.starts_with('<')
         || line.starts_with("Caveat:")
         || line.starts_with("[Request interrupted")
@@ -2325,7 +2330,10 @@ fn first_line(text: &str) -> Option<&str> {
 /// person's standing instructions is turned away (`acp::begins_with_the_note`): an agent that names a session by what it was first told has
 /// no word of the person's in it. None where there are no words in it.
 pub(crate) fn name_of(name: &str) -> Option<String> {
-    let words = words_of(&crate::escapes::without_escapes(name));
+    let name = crate::escapes::without_escapes(name);
+    // An agent that names a session by its first words names the session of a helper by the mark that another agent put in front of them (`control::tagged`): the name is what was asked.
+    let name: &str = crate::control::untagged(name.trim_start()).map_or(&*name, |sender| sender.words);
+    let words = words_of(name);
     if words.is_empty() || crate::acp::begins_with_the_note(&words) {
         return None;
     }
@@ -2378,6 +2386,9 @@ mod worker_sessions_tests;
 mod real_place_tests;
 #[cfg(all(test, feature = "gui"))]
 mod real_place_running_tests;
+// What a helper's session is called by, where its first prompt came from another agent with the mark of its sender in front.
+#[cfg(test)]
+mod sender_title_tests;
 
 #[cfg(test)]
 mod tests {

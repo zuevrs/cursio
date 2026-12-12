@@ -61,6 +61,43 @@ pub(crate) fn newest_handle(cx: &App) -> Option<AnyWindowHandle> {
     cx.windows().into_iter().filter(|window| open.contains(&window.window_id())).max_by_key(|window| open.iter().position(|id| *id == window.window_id()))
 }
 
+/// How many windows the list of the windows of agents holds, whether they are open or not yet let go of: a window leaves the list when its view is released, so a count that stays above the
+/// number of windows that are open is a view that something still holds (a test that gives an agent back many times reads it).
+#[cfg(all(test, feature = "offscreen"))]
+pub(crate) fn registered(cx: &App) -> usize {
+    cx.try_global::<AgentWindows>().map_or(0, |open| open.0.len())
+}
+
+/// The windows of agents that are open, the oldest first, each with the pane it holds: what a script's `windows` step names (`harness/windows_step.rs`).
+pub(crate) fn open_ones(cx: &App) -> Vec<(AnyWindowHandle, PaneId)> {
+    let Some(open) = cx.try_global::<AgentWindows>() else { return Vec::new() };
+    let windows = cx.windows();
+    open.0
+        .iter()
+        .filter_map(|id| windows.iter().find(|window| window.window_id() == *id).copied())
+        .filter_map(|handle| {
+            let root = handle.downcast::<gpui_kit::base::Root>()?.read(cx).ok()?;
+            let view = root.view().clone().downcast::<AgentWindow>().ok()?;
+            Some((handle, view.read(cx).pane))
+        })
+        .collect()
+}
+
+/// What the red button of the newest window of an agent does, for a script (`closewindow agent`): the agent goes back to the window it came from, as a tab at the place its tab stood
+/// and with the words in its field, and the window goes. Whether there was such a window.
+pub(crate) fn give_back_newest(cx: &mut App) -> bool {
+    let Some(handle) = newest_handle(cx) else { return false };
+    handle
+        .update(cx, |root, window, cx| {
+            // The window's root is the library's `Root`, which holds the view of the agent (`theme::open_window`).
+            let Some(this) = root.downcast::<gpui_kit::base::Root>().ok().and_then(|root| root.read(cx).view().clone().downcast::<AgentWindow>().ok()) else { return false };
+            this.update(cx, |this, cx| this.give_back(window, cx));
+            window.remove_window();
+            true
+        })
+        .unwrap_or(false)
+}
+
 /// Where an agent that was taken out of a window is now, and where its tab stood: what the layout file saves it by, and what brings it back.
 pub(in crate::workspace) struct Seat {
     /// The agent's pane.

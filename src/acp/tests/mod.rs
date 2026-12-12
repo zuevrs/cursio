@@ -1405,3 +1405,5 @@ mod ends_only;
 // A call that ended with nothing under it and says what it printed in a telling after its end is told to end once more, with the words (Codex and Droid, when a session is told again).
 mod ended_then_told;
 mod unspoken_flag;
+// A helper's first prompt has the note of the briefing before the mark of the agent that sent it: the session is titled by the words after both.
+mod title_sender_mark;

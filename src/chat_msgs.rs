@@ -368,13 +368,13 @@ fn hard_break(line: &str) -> Option<&str> {
     ((line.len() - bare.len()) % 2 == 1 && !bare.is_empty()).then(|| &line[..line.len() - 1])
 }
 
-/// The tags that open and shut a fold on a line of their own: they draw nothing, the summary and what is under it are what is shown.
+/// The tags that open and shut a fold, or a block that a README centres, on a line of their own: they draw nothing, the summary and what is under it are what is shown.
 fn is_fold_tag(line: &str) -> bool {
     if !line.starts_with('<') || !line.ends_with('>') {
         return false;
     }
     let name = line[1..line.len() - 1].trim_start_matches('/').split_whitespace().next().unwrap_or("").to_ascii_lowercase();
-    matches!(name.as_str(), "details" | "summary") && !line[1..line.len() - 1].contains('<')
+    matches!(name.as_str(), "details" | "summary" | "div" | "center" | "p") && !line[1..line.len() - 1].contains('<')
 }
 
 /// The line without the comments of HTML in it (`<!-- a note -->`, which the window does not draw), and whether a comment goes on past its end (`open` is that, before the line and after it). A `<!--` that has a
@@ -698,9 +698,11 @@ fn entity_at(chars: &[char]) -> Option<(char, usize)> {
     Some((decoded, semi + 1))
 }
 
-/// The tags that only give a look to the words between them: the window draws the words and leaves the tags off (`H<sub>2</sub>O`, `<kbd>Enter</kbd>`, a fold's `<summary>`), and a link's words are what is shown.
+/// The tags that only give a look to the words between them: the window draws the words and leaves the tags off (`H<sub>2</sub>O`, `<kbd>Enter</kbd>`, a fold's `<summary>`, the `<div>` and `<p>` that a README
+/// puts round a line, `<h1 align="center">`), and a link's words are what is shown.
 const LOOK_TAGS: &[&str] = &[
-    "a", "abbr", "b", "bdi", "bdo", "cite", "code", "del", "details", "dfn", "em", "i", "ins", "kbd", "mark", "q", "s", "samp", "small", "span", "strike", "strong", "sub", "summary", "sup", "tt", "u", "var",
+    "a", "abbr", "b", "bdi", "bdo", "center", "cite", "code", "del", "details", "dfn", "div", "em", "font", "h1", "h2", "h3", "h4", "h5", "h6", "i", "ins", "kbd", "mark", "p", "q", "s", "samp", "small", "span",
+    "strike", "strong", "sub", "summary", "sup", "tt", "u", "var",
 ];
 
 /// A tag of `LOOK_TAGS` that a text has at its start: how many characters it takes, whether it shuts, and its name in small letters.
@@ -1137,6 +1139,8 @@ mod request_line_tests;
 mod shapes_tests;
 #[cfg(test)]
 mod seen_tests;
+#[cfg(test)]
+mod block_tags_tests;
 
 #[cfg(test)]
 mod tests {
