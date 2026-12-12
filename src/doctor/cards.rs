@@ -59,6 +59,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "own_program",
             // Mended to the new fact: `helper_asks` says which asks in words (stop, steer) the panel of one of its helpers offers; the card is the one place that says so.
             "helper_asks",
+            // Mended to the new fact: `result_without_marks` takes the tags that Claude Code wraps the message of a failed call in out of the words of the row.
+            "result_without_marks",
         ],
     ),
     (VendorId::Codex, &["steer_turn_request", "stop_leaves_commands_note", "native_program", "waits_for_person", "question_tool_in_one_mode", "failure_cause", "wants_plan_document", "stop_leaves_commands", "stop_ends_commands", "failure_in_answer", "own_program", "learn_vendor_commands", "typed_as_words", "helper_asks", "review_of", "says_terminal_output_delta", "helper_over_by", "task_end_ends_its_call"]),

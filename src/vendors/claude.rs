@@ -610,7 +610,32 @@ fn is_a_command_moved_to_the_background(result: &str) -> bool {
     body.starts_with(MOVED_TO_THE_BACKGROUND)
 }
 
+/// The tags that Claude Code puts round the message of a call that failed or was refused (`<tool_use_error>String to replace not found in file.</tool_use_error>`, SEEN with the real
+/// adapter on 2026-12-11: an `Edit` whose text was not in the file). They are for the model that reads the result, and the adapter passes them on inside the fence of the result.
+const ERROR_TAGS: [&str; 2] = ["<tool_use_error>", "</tool_use_error>"];
+
 impl VendorAcpQuirks for ClaudeQuirks {
+    /// The message of a failed call without the tags that Claude Code wraps it in (`ERROR_TAGS`): the row of the call says the message, as it says what a command printed. Only the text of
+    /// a failed update that has a tag in it is changed, and only by taking the tags out; every other update is left as the agent said it.
+    fn result_without_marks(&self, update: &Value) -> Option<Value> {
+        if text(update, "status") != Some("failed") {
+            return None;
+        }
+        let words_at = |block: &Value| if block.get("content").is_some() { "/content/text" } else { "/text" };
+        let marked = |block: &Value| block.pointer(words_at(block)).and_then(Value::as_str).is_some_and(|words| ERROR_TAGS.iter().any(|tag| words.contains(tag)));
+        if !update.get("content")?.as_array()?.iter().any(marked) {
+            return None;
+        }
+        let mut said = update.clone();
+        for block in said.get_mut("content")?.as_array_mut()? {
+            let at = words_at(&*block);
+            let Some(words) = block.pointer_mut(at) else { continue };
+            let Some(plain) = words.as_str().map(|words| ERROR_TAGS.iter().fold(words.to_string(), |plain, tag| plain.replace(tag, ""))) else { continue };
+            *words = Value::String(plain);
+        }
+        Some(said)
+    }
+
     /// Measured with the real adapter on 2026-11-10: `initialize` answers 0.53 s after the adapter is started.
     fn warm_initialize(&self) -> Option<std::time::Duration> {
         Some(std::time::Duration::from_millis(530))

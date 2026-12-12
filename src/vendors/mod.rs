@@ -489,6 +489,9 @@ mod droid_helpers_tests;
 // What Gemini CLI's card makes of the error of a tool of a server that its adapter wraps in the call and the response (`result_without_marks`): the real frame and the wrappers that do not parse.
 #[cfg(test)]
 mod gemini_result_tests;
+// What Claude Code's card makes of the message of a call that failed, which its adapter passes on in the tags that the model reads it by (`result_without_marks`).
+#[cfg(test)]
+mod claude_result_tests;
 // The boxes of Droid, Grok, Gemini CLI, Devin, Antigravity, Hermes Agent and pi: what each must never read, and every cut of their real screens.
 #[cfg(test)]
 mod draft_frame_newer_tests;
