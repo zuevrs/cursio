@@ -94,7 +94,7 @@ impl SettingsView {
             .gap(px(controls::MD))
             .child(self.worktree_command_line(Which::Made, window, cx))
             .child(self.worktree_command_line(Which::Removed, window, cx));
-        Item::Card { label: COMMANDS_TITLE, words: COMMANDS_WORDS, body: body.into_any_element() }
+        Item::Card { label: COMMANDS_TITLE, #[cfg(test)] words: COMMANDS_WORDS, body: body.into_any_element() }
     }
 
     /// The field of the command that `which` says.

@@ -168,7 +168,7 @@ impl SettingsView {
         let (active, wears) = (self.active_mode(cx), self.wears_now());
         let sections = MODES.map(|mode| self.mode_section(mode, mode == active, wears, cx));
         let body = div().flex_none().flex().flex_col().children(sections);
-        Item::Block { label: tr!("Color schemes"), words: super::theme_carousel::WORDS, body: body.into_any_element() }
+        Item::Block { label: tr!("Color schemes"), #[cfg(test)] words: super::theme_carousel::WORDS, body: body.into_any_element() }
     }
 
     /// One mode: its heading with `+ New` at the right, and under it the card of its strip. The second mode has the room of a label over it.
@@ -206,8 +206,8 @@ impl SettingsView {
         MODES
             .into_iter()
             .map(|mode| {
-                let (_, _, title, about, words) = palette_of(mode);
-                Item::Within { title, detail: about.to_string(), words }
+                let (_, _, title, _about, _words) = palette_of(mode);
+                Item::Within { title, #[cfg(test)] detail: _about.to_string(), #[cfg(test)] words: _words }
             })
             .collect()
     }

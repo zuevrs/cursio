@@ -314,6 +314,7 @@ impl SettingsView {
         match self.key_pointed(row.id, item, cx) {
             // A command that the table writes no row for is on the page for a person who goes to it, but no search lists it: a hundred and thirty rows more would be a hundred and thirty
             // more answers to every word, and the palette's `Change keybinding...` comes to the row by its id.
+            #[cfg(test)]
             Item::Row(made) if row.command.is_some() => Item::Row(super::Row { searched: false, ..made }),
             other => other,
         }
@@ -530,7 +531,7 @@ impl SettingsView {
     /// The box `Filter`, first under `Commands`: it narrows the commands below it (`narrowed`) and is as wide as the page, as a box that finds is.
     pub(super) fn keys_filter_item(&self, window: &Window, cx: &mut Context<Self>) -> Item {
         let field = self.text_box("keys-filter", &self.keys_filter, false, window, cx).w_full();
-        Item::Block { label: tr!(FILTER_TITLE), words: FILTER_WORDS, body: field.into_any_element() }
+        Item::Block { label: tr!(FILTER_TITLE), #[cfg(test)] words: FILTER_WORDS, body: field.into_any_element() }
     }
 
     /// Types into the filter, in place of what was there. Only the window tests type into it: no script step names this field, so it is not built into the app (a method nobody calls
@@ -978,7 +979,7 @@ impl SettingsView {
     /// The presets: the keys of another terminal, looked at before they are applied. They stand before the groups of commands, under the card of
     /// the keys that work from anywhere and over `In the window` (`shortcut_items`), because they choose all the keys of the groups at once.
     pub(super) fn key_preset_item(&self, cx: &mut Context<Self>) -> Item {
-        Item::Block { label: tr!(PRESET_TITLE), words: PRESET_WORDS, body: self.key_preset_block(cx).into_any_element() }
+        Item::Block { label: tr!(PRESET_TITLE), #[cfg(test)] words: PRESET_WORDS, body: self.key_preset_block(cx).into_any_element() }
     }
 
     /// What is said over the choices: whose keys these are now.
@@ -1275,19 +1276,19 @@ impl SettingsView {
         if !modes.is_empty() {
             items.push(Item::Heading(tr!(KEY_MODES_TITLE)));
             items.push(Item::About(tr!(KEY_MODES_ABOUT)));
-            items.push(Item::Block { label: tr!(KEY_MODES_TITLE), words: KEY_MODES_WORDS, body: self.key_modes_card(&modes).into_any_element() });
+            items.push(Item::Block { label: tr!(KEY_MODES_TITLE), #[cfg(test)] words: KEY_MODES_WORDS, body: self.key_modes_card(&modes).into_any_element() });
         }
         let scripts = crate::keymap::scripts::Scripts::of(&self.config.keys);
         if !scripts.is_empty() {
             items.push(Item::Heading(tr!(KEY_RUNS_TITLE)));
             items.push(Item::About(tr!(KEY_RUNS_ABOUT)));
-            items.push(Item::Block { label: tr!(KEY_RUNS_TITLE), words: KEY_RUNS_WORDS, body: self.key_runs_card(&scripts).into_any_element() });
+            items.push(Item::Block { label: tr!(KEY_RUNS_TITLE), #[cfg(test)] words: KEY_RUNS_WORDS, body: self.key_runs_card(&scripts).into_any_element() });
         }
         let commands = crate::keymap::run_commands::Entries::of(&self.config.keys);
         if !commands.is_empty() {
             items.push(Item::Heading(tr!(KEY_COMMANDS_TITLE)));
             items.push(Item::About(tr!(KEY_COMMANDS_ABOUT)));
-            items.push(Item::Block { label: tr!(KEY_COMMANDS_TITLE), words: KEY_COMMANDS_WORDS, body: self.key_commands_card(&commands).into_any_element() });
+            items.push(Item::Block { label: tr!(KEY_COMMANDS_TITLE), #[cfg(test)] words: KEY_COMMANDS_WORDS, body: self.key_commands_card(&commands).into_any_element() });
         }
         items
     }

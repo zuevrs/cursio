@@ -2028,16 +2028,18 @@ impl SettingsView {
     }
 
     pub(super) fn computers_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
+        #[cfg(test)]
         let words = page_words::COMPUTERS_WORDS;
         let mut items = vec![
-            Item::Block { label: tr!("Your computers"), words, body: self.machine_list(window, cx).into_any_element() },
-            Item::Block { label: tr!("Add a computer"), words, body: self.machine_form(window, cx).into_any_element() },
+            Item::Block { label: tr!("Your computers"), #[cfg(test)] words, body: self.machine_list(window, cx).into_any_element() },
+            Item::Block { label: tr!("Add a computer"), #[cfg(test)] words, body: self.machine_form(window, cx).into_any_element() },
         ];
         // Behind `More`, what is set once and not looked at again, last so that nothing above it moves: what this Mac is called in the list of tabs and in the list above
         // (`this_mac_name_row.rs`), whether the list is only the computers that answer (his A1046c, once there is a computer in it), and the agent that ssh asks for keys, which stands whether or not
         // there is a computer (Rex Beta's page has its SSH group always): a person who has none yet is the one who wants to know that ssh can reach their keys before the first is added.
         let mut more = vec![Item::Block {
             label: page_words::name_this_computer(),
+            #[cfg(test)]
             words: super::this_mac_name_row::THIS_MAC_NAME_WORDS,
             body: self.this_mac_name_block(window, cx).into_any_element(),
         }];
@@ -2045,12 +2047,12 @@ impl SettingsView {
             let only_online = self.switch("computers-only-online", self.config.computers_only_online, Pick::ComputersOnlyOnline, cx);
             more.push(self.calm_row(calm::Row::new(tr!("Only online")).hint(only_online_about()).words(ONLY_ONLINE_WORDS), only_online));
         }
-        more.push(Item::Block { label: tr!("SSH agent"), words: super::ssh_agent_block::SSH_AGENT_WORDS, body: self.ssh_agent_block(window, cx).into_any_element() });
+        more.push(Item::Block { label: tr!("SSH agent"), #[cfg(test)] words: super::ssh_agent_block::SSH_AGENT_WORDS, body: self.ssh_agent_block(window, cx).into_any_element() });
         let things = more.len();
         // The one line about where the list is kept and when Cursio connects (`build134_rex_small_words`) stands at the foot of the fold, once there is a list for it to speak of; it has no label, so a search does not list it.
         if !self.config.machines.is_empty() {
             let line = div().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(tr!(page_words::COMPUTERS_FOOTER));
-            more.push(Item::Block { label: "", words: "", body: line.into_any_element() });
+            more.push(Item::Block { label: "", #[cfg(test)] words: "", body: line.into_any_element() });
         }
         items.push(self.calm_more_of(calm::MoreFold { id: MORE_ID }, things, more, cx));
         // One quiet line, last, where nothing above it moves for it: git has been several times slower than its work needs (`git_pace`), which on Windows is most often an antivirus that scans what

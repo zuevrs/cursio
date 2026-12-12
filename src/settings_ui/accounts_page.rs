@@ -254,11 +254,11 @@ impl SettingsView {
             items.push(card);
             if let Some(at) = accounts.iter().position(|agent| agent.product.name() == name) {
                 let agent = accounts.remove(at);
-                items.push(Item::Card { label: agent.product.name(), words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() });
+                items.push(Item::Card { label: agent.product.name(), #[cfg(test)] words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() });
             }
         }
         for agent in accounts {
-            items.push(Item::Card { label: agent.product.name(), words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() });
+            items.push(Item::Card { label: agent.product.name(), #[cfg(test)] words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() });
         }
         match &self.accounts_page.read {
             None => items.push(Item::About(tr!(READING))),

@@ -552,7 +552,7 @@ impl SettingsView {
         let Some(at) = self.agent_page_at(&lines) else {
             if lines.is_empty() {
                 // No agent of the first screen is in the catalogue at all (a catalogue that could not be read): the page says so, and the rest stands as it does with agents.
-                items.push(Item::Block { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: self.agent_page_none() });
+                items.push(Item::Block { label: AGENT_LIST, #[cfg(test)] words: AGENT_LIST_WORDS, body: self.agent_page_none() });
             } else {
                 items.push(self.agent_list(&lines, cx));
             }
@@ -569,7 +569,7 @@ impl SettingsView {
         let working = self.row_working(row.entry, &row.line);
         let step = self.row_step(row.entry, &row.line, stand, working.is_some());
         // The head is the first thing of the page and goes up with it, as the head of every page does. It has no label: a search does not list it.
-        items.push(Item::Block { label: "", words: "", body: self.agent_page_head(row, stand, working, step, cx) });
+        items.push(Item::Block { label: "", #[cfg(test)] words: "", body: self.agent_page_head(row, stand, working, step, cx) });
         // What a search for an agent, for how it stands or for what can be done with it finds is a line of no height at the top of the page.
         items.push(self.agent_page_list_mark());
         // What is behind the fold of the page: the groups of what is rarely changed, the same on every agent (`more`).
@@ -603,23 +603,23 @@ impl SettingsView {
 
     /// A frame with nothing in it, as a block with no height: listed by its label and its words as the frame is, so that a search finds it at once, the table of the search says the same before the
     /// page has read the agent's files and after it, and an agent that has no row of a kind is not given an empty card.
-    fn agent_page_no_lines(&self, (label, words): (&'static str, &'static str)) -> Item {
+    fn agent_page_no_lines(&self, (label, _words): (&'static str, &'static str)) -> Item {
         // `Within`, not an empty `Block`: a block takes the room that a section has over it whatever its height, and each frame with nothing in it was a band of blank page under the head.
         // Only while a search has just gone to the frame is it a block of no height, so that the light has a place to stand: a hit that lit nothing left the person with no sign of where it went.
         let title = tr!(label);
         if self.agent_page_gone_to(title) {
-            Item::Block { label: title, words, body: div().into_any_element() }
+            Item::Block { label: title, #[cfg(test)] words: _words, body: div().into_any_element() }
         } else {
-            Item::Within { title, detail: String::new(), words }
+            Item::Within { title, #[cfg(test)] detail: String::new(), #[cfg(test)] words: _words }
         }
     }
 
     /// The same for the line that stands for the row of agents and the head over the page (`AGENT_LIST`), which a search for an agent or for how one stands finds the page by.
     fn agent_page_list_mark(&self) -> Item {
         if self.agent_page_gone_to(AGENT_LIST) {
-            Item::Block { label: AGENT_LIST, words: AGENT_LIST_WORDS, body: div().into_any_element() }
+            Item::Block { label: AGENT_LIST, #[cfg(test)] words: AGENT_LIST_WORDS, body: div().into_any_element() }
         } else {
-            Item::Within { title: AGENT_LIST, detail: String::new(), words: AGENT_LIST_WORDS }
+            Item::Within { title: AGENT_LIST, #[cfg(test)] detail: String::new(), #[cfg(test)] words: AGENT_LIST_WORDS }
         }
     }
 
@@ -634,7 +634,7 @@ impl SettingsView {
     }
 
     /// The same under a heading that is not the label that Search finds the frame by: the name of the agent stands in it (`Cursio in Claude Code`).
-    fn agent_page_frame_as(&self, heading: String, label: &'static str, words: &'static str, name: &'static str, lines: Vec<AnyElement>) -> Item {
+    fn agent_page_frame_as(&self, heading: String, label: &'static str, _words: &'static str, name: &'static str, lines: Vec<AnyElement>) -> Item {
         let theme = self.theme;
         let body = div()
             .w_full()
@@ -645,7 +645,7 @@ impl SettingsView {
             .gap(px(controls::SM))
             .child(rhythm::group_label(heading, "", &theme))
             .child(named(controls::settings_card(&theme).children(lines), move || format!("agent-page-frame-{name}")));
-        Item::Block { label, words, body: body.into_any_element() }
+        Item::Block { label, #[cfg(test)] words: _words, body: body.into_any_element() }
     }
 
     /// The frame of how it starts: the rows of what a Thread of the agent is started with (Model, Effort, Mode) and the sentence of where a pick goes; for omp, the door to its own sheet. None for an
@@ -693,7 +693,7 @@ impl SettingsView {
             .gap(px(controls::MD))
             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).children(lines))
             .children(button.map(|button| div().flex_none().child(button)));
-        Some(Item::Block { label: tr!(FRAME_SIGN_IN.0), words: FRAME_SIGN_IN.1, body: body.into_any_element() })
+        Some(Item::Block { label: tr!(FRAME_SIGN_IN.0), #[cfg(test)] words: FRAME_SIGN_IN.1, body: body.into_any_element() })
     }
 
     /// What the door `Sign in` says first of whether the agent is signed in, and nothing where the head already says it. What the agent's own status command said stands first, `Signed in` or
@@ -751,7 +751,7 @@ impl SettingsView {
                 .chain(same.map(|words| line(SharedString::from(words), "agent-page-bad-newest").into_any_element()))
                 .collect();
             let body = div().w_full().max_w(px(COLUMN_MOST)).flex_none().px(px(controls::MD)).flex().flex_col().gap(px(2.0)).children(lines);
-            items.push(Item::Block { label: tr!("Version"), words: "version known bad broken", body: body.into_any_element() });
+            items.push(Item::Block { label: tr!("Version"), #[cfg(test)] words: "version known bad broken", body: body.into_any_element() });
         }
         // What the Updates page says of this agent: the words of the update that the window follows, or else that a newer version is out and the two versions.
         let (says, hint) = match (&said, &newer) {
@@ -849,7 +849,7 @@ impl SettingsView {
                 ),
                 || "agent-page-frame-get".to_string(),
             ));
-        Item::Block { label: tr!("Get the agent"), words: "get install npm curl download", body: body.into_any_element() }
+        Item::Block { label: tr!("Get the agent"), #[cfg(test)] words: "get install npm curl download", body: body.into_any_element() }
     }
 
     // ---- the foot -------------------------------------------------------------------------------
@@ -875,7 +875,7 @@ impl SettingsView {
     /// of them and is on the page for every agent (`everyone_items`).
     fn agent_page_foot(&self, row: &Listed<'_>, window: &Window, cx: &mut Context<Self>) -> Item {
         let card = controls::settings_card(&self.theme).max_w(px(COLUMN_MOST)).children(self.more_program_rows(row, None, window, cx));
-        Item::Card { label: tr!(FRAME_PROGRAM.0), words: FRAME_PROGRAM.1, body: card.into_any_element() }
+        Item::Card { label: tr!(FRAME_PROGRAM.0), #[cfg(test)] words: FRAME_PROGRAM.1, body: card.into_any_element() }
     }
 
     // ---- what a script and a test read ------------------------------------------------------------

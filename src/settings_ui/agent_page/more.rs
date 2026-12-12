@@ -22,6 +22,7 @@ impl SettingsView {
             _ => Row {
                 title,
                 detail: None,
+                #[cfg(test)]
                 words: "",
                 control: div().into_any_element(),
                 fit: RowFit::Line,
@@ -30,6 +31,7 @@ impl SettingsView {
                 pointed: None,
                 detail_name: None,
                 words_least: None,
+                #[cfg(test)]
                 searched: true,
                 tipped: false,
                 calm: false,
@@ -100,14 +102,14 @@ impl SettingsView {
     /// A group of the fold: its name as the small label that every group of the settings has, and its rows under it, one under the other; a script knows it as `agent-page-frame-KEY`. A group
     /// that has no row is not drawn: it is listed by its name and its words and takes no room (`Item::Within`), so that a search finds the frame by the table that the page for every agent gives
     /// it and goes to the page of the agent that has it.
-    pub(super) fn more_group(&self, key: &'static str, (label, words): (&'static str, &'static str), lines: Vec<AnyElement>) -> Item {
+    pub(super) fn more_group(&self, key: &'static str, (label, _words): (&'static str, &'static str), lines: Vec<AnyElement>) -> Item {
         let label = tr!(label);
         if lines.is_empty() {
-            return Item::Within { title: label, detail: String::new(), words };
+            return Item::Within { title: label, #[cfg(test)] detail: String::new(), #[cfg(test)] words: _words };
         }
         let name = format!("agent-page-frame-{key}");
         let body = div().w_full().flex().flex_col().child(rhythm::group_label(label, "", &self.theme)).child(div().w_full().flex().flex_col().children(lines));
-        Item::Block { label, words, body: named(body, move || name).into_any_element() }
+        Item::Block { label, #[cfg(test)] words: _words, body: named(body, move || name).into_any_element() }
     }
 
     /// The groups of the fold of an agent whose files were read, in the order that is the same on every agent. `has_model` says that the agent has a Model row (omp has not), so that the typed
@@ -124,7 +126,7 @@ impl SettingsView {
 
     /// The groups of the fold before the agent's files were read: nothing is drawn, and a search is told the frames as it is when they are.
     pub(super) fn agent_more_unread() -> Vec<Item> {
-        [FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_FILES, FRAME_PROGRAM].into_iter().map(|(label, words)| Item::Within { title: tr!(label), detail: String::new(), words }).collect()
+        [FRAME_TOOLS, FRAME_HAS, FRAME_ALLOWED, FRAME_FILES, FRAME_PROGRAM].into_iter().map(|(label, _words)| Item::Within { title: tr!(label), #[cfg(test)] detail: String::new(), #[cfg(test)] words: _words }).collect()
     }
 
     /// The group `Files`: the agent's own settings file, with the button that opens it, the keys of it that a press changes (`key_rows`: Cursor Agent's and pi's own), and the sessions that the project

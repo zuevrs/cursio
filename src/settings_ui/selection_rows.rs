@@ -69,6 +69,7 @@ impl SettingsView {
             self.row(tr!("Reversed selection"), tr!(SELECTION_REVERSE_ABOUT), SELECTION_REVERSE_WORDS, reverse),
             Item::Block {
                 label: tr!("Selection colors"),
+                #[cfg(test)]
                 words: SELECTION_COLOURS_WORDS,
                 body: self.selection_block(window, cx).into_any_element(),
             },

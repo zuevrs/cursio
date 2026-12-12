@@ -389,7 +389,7 @@ impl SettingsView {
     /// them, or, when there is none, the line that says so over four to start from.
     pub(super) fn schedule_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let schedules = &self.config.schedules;
-        let top = Item::Block { label: tr!("New automation"), words: SCHEDULE_WORDS, body: self.schedule_top(window, cx).into_any_element() };
+        let top = Item::Block { label: tr!("New automation"), #[cfg(test)] words: SCHEDULE_WORDS, body: self.schedule_top(window, cx).into_any_element() };
         if schedules.list.is_empty() && schedules.problems.is_empty() {
             // With the form open it is the page: the templates are under it again once it is put away (a row opens the form, so
             // there is nothing left to pick from).
@@ -397,9 +397,9 @@ impl SettingsView {
                 return vec![top];
             }
             let body = self.schedule_templates(cx).into_any_element();
-            return vec![top, Item::Block { label: tr!("Start from a template"), words: TEMPLATE_WORDS, body }];
+            return vec![top, Item::Block { label: tr!("Start from a template"), #[cfg(test)] words: TEMPLATE_WORDS, body }];
         }
-        vec![top, Item::Block { label: tr!("Your automations"), words: SCHEDULE_WORDS, body: self.schedule_list(cx).into_any_element() }]
+        vec![top, Item::Block { label: tr!("Your automations"), #[cfg(test)] words: SCHEDULE_WORDS, body: self.schedule_list(cx).into_any_element() }]
     }
 
     /// What a page with no automation offers to start from: the four templates as a list, a name and, quietly, when it runs. What a

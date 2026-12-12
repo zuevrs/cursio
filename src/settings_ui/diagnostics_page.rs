@@ -627,7 +627,7 @@ impl SettingsView {
                 let control = self.diagnostics_control(planned.control, cx);
                 self.calm_told(planned.title, detail, planned.words, control)
             }
-            Part::Live(view) => Item::Card { label: view.title(), words: view.words(), body: self.live_card(view, window, cx).into_any_element() },
+            Part::Live(view) => Item::Card { label: view.title(), #[cfg(test)] words: view.words(), body: self.live_card(view, window, cx).into_any_element() },
             Part::ServerLog => self.server_log_item(cx),
         }
     }

@@ -557,23 +557,6 @@ pub(super) const FIRST_CARD: &str = tr_const!("Theme and tabs");
 pub(super) const INTERFACE_SIZE_ABOUT: &str = tr_const!("Scales the whole window; panes keep their own text size");
 
 impl SettingsView {
-    /// The line with the mark of a note under a card, as the Thread's line about its cache is drawn (`chat_ui/cache_hint.rs`): the circled `i` in the faint ink and one sentence in the card's quiet one,
-    /// which wraps under the mark where the window is narrow. It has no name for the scripts: it is not a control, and a name this small would be a control under the size of a press.
-    pub(super) fn note_line(&self, words: &'static str) -> Div {
-        use crate::controls::card_kit::{NOTE, NOTE_LINE};
-        let theme = self.theme;
-        div()
-            .w_full()
-            .flex_none()
-            .mt(px(controls::SM))
-            .px(px(controls::MD))
-            .flex()
-            .items_start()
-            .gap(px(controls::SM))
-            .child(div().flex_none().h(px(NOTE_LINE)).flex().items_center().child(glyph(assets::INFORMATION_CIRCLE, controls::ICON_SMALL, theme.text_faint)))
-            .child(div().flex_1().min_w_0().text_size(px(NOTE)).line_height(px(NOTE_LINE)).text_color(theme.text_dim).child(words))
-    }
-
     pub(super) fn appearance_items(&self, window: &Window, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         // The two styles are two cards, a live miniature of the window in each, with one line under them (`style_cards.rs`).
@@ -830,7 +813,7 @@ impl SettingsView {
             // icons while Auto is the theme.
             Item::Heading(tr!("Icons")),
             // One small picture of a tab's marks between the heading and the rows that choose them: it follows them as they change (b3327).
-            Item::Block { label: "", words: "", body: self.tab_icons_preview() },
+            Item::Block { label: "", #[cfg(test)] words: "", body: self.tab_icons_preview() },
             self.row(tr!("Agent icons"), tr!(AGENT_ICONS_ABOUT), AGENT_ICONS_WORDS, agent_icons),
             self.row(super::rail_page::COLOUR_ROW.0, super::rail_page::COLOUR_ROW.1, super::rail_page::COLOUR_ROW.2, tab_icon_colour),
             self.row(super::rail_page::SHELL_ROW.0, super::rail_page::SHELL_ROW.1, super::rail_page::SHELL_ROW.2, shell_icons),
@@ -1240,6 +1223,7 @@ impl SettingsView {
             self.row(tr!("Links that open apps"), super::trusted_links::APP_LINKS.0, super::trusted_links::APP_LINKS.1, app_links),
             Item::Block {
                 label: tr!("Trusted links"),
+                #[cfg(test)]
                 words: super::trusted_links::TRUSTED_LINKS_WORDS,
                 body: self.trusted_links_block(cx).into_any_element(),
             },
@@ -1373,6 +1357,7 @@ impl SettingsView {
             // Where the shell keeps its commands is a thing a pane keeps on disk too: the field stands at the end of that card (`calm_folded_page` folds the page, so it has no fold of its own any more).
             Item::Block {
                 label: tr!("History file"),
+                #[cfg(test)]
                 words: "history file histfile path commands where zsh bash fish",
                 body: self.history_file_block(window, cx).into_any_element(),
             },
@@ -1380,6 +1365,7 @@ impl SettingsView {
             Item::Heading(tr!("New Terminal pane")),
             Item::Block {
                 label: tr!("Terminal command"),
+                #[cfg(test)]
                 words: super::terminal_command_row::TERMINAL_COMMAND_WORDS,
                 body: self.terminal_command_block(window, cx).into_any_element(),
             },
@@ -1468,7 +1454,7 @@ impl SettingsView {
             words_named(self.row(tr!("Trail style"), tr!(TRAIL_STYLE.0), TRAIL_STYLE.1, style), "settings-words-cursor-trail-style"),
             words_named(self.row(tr!("Cursor glow"), tr!(CURSOR_GLOW.0), CURSOR_GLOW.1, glow), "settings-words-cursor-glow"),
             // The sample takes the card's last place and not the place under the look: a card has eight rows at the most, and the Block ends it.
-            Item::Block { label: tr!("Cursor preview"), words: "cursor preview sample trail style shape try press click terminal pane", body: self.trail_preview(cx) },
+            Item::Block { label: tr!("Cursor preview"), #[cfg(test)] words: "cursor preview sample trail style shape try press click terminal pane", body: self.trail_preview(cx) },
         ]
     }
 
@@ -1766,10 +1752,11 @@ impl SettingsView {
             self.row(tr!("Bold and italic"), tr!(BOLD_ITALIC.0), BOLD_ITALIC.1, bold_italic),
             Item::Block {
                 label: tr!("Fallback fonts"),
+                #[cfg(test)]
                 words: "font fallback symbols nerd powerline icons emoji missing glyph tofu terminal",
                 body: self.fallback_block(window, cx).into_any_element(),
             },
-            Item::Block { label: tr!("Font preview"), words: "font preview sample terminal", body: self.font_preview().into_any_element() },
+            Item::Block { label: tr!("Font preview"), #[cfg(test)] words: "font preview sample terminal", body: self.font_preview().into_any_element() },
             Item::Heading(tr!("Code, diffs and previews")),
             self.row(tr!("Code font"), tr!(CODE_FONT.0), CODE_FONT.1, code_font),
             self.row(tr!("Code size"), tr!(CODE_SIZE.0), CODE_SIZE.1, code_stepper),

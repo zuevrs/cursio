@@ -373,9 +373,10 @@ impl SettingsView {
     pub(super) fn tool_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![
             Item::About(tr!(WHAT_IT_IS)),
-            Item::Card { label: tr!(LEVELS_LABEL), words: LEVELS_WORDS, body: self.tools_levels(cx).into_any_element() },
+            Item::Card { label: tr!(LEVELS_LABEL), #[cfg(test)] words: LEVELS_WORDS, body: self.tools_levels(cx).into_any_element() },
             Item::Card {
                 label: page_words::AGENTS_WITH_THE_TOOLS,
+                #[cfg(test)]
                 words: agents_words(),
                 body: self.tools_list(cx).into_any_element(),
             },

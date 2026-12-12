@@ -392,6 +392,7 @@ impl SettingsView {
         if !self.plugins.known {
             items.push(Item::Block {
                 label: tr!("Plugins"),
+                #[cfg(test)]
                 words: "plugins plugin small programs commands chips tabs extensions older server app quit end sessions",
                 body: self.lead(self.plugins_lead_line()).into_any_element(),
             });
@@ -408,6 +409,7 @@ impl SettingsView {
         {
             items.push(Item::Block {
                 label: tr!("Turn on a plugin"),
+                #[cfg(test)]
                 words: "plugins turn on enable trust approve code runs account",
                 body: self.plugin_confirmation(&plugin, cx).into_any_element(),
             });
@@ -417,6 +419,7 @@ impl SettingsView {
         {
             items.push(Item::Block {
                 label: tr!("Remove a plugin"),
+                #[cfg(test)]
                 words: "plugins remove delete uninstall take away folder approval settings data",
                 body: self.plugin_removal(&plugin, cx).into_any_element(),
             });
@@ -424,6 +427,7 @@ impl SettingsView {
         if self.plugins.list.is_empty() {
             items.push(Item::Block {
                 label: tr!("No plugins yet"),
+                #[cfg(test)]
                 words: "plugins none empty folder config cursio plugins new",
                 body: self.plugins_empty().into_any_element(),
             });
@@ -433,6 +437,7 @@ impl SettingsView {
         items.push(self.plugins_new_row(cx));
         items.push(Item::Block {
             label: tr!("Get plugins"),
+            #[cfg(test)]
             words: "plugins get install url github repository folder catalog catalogue",
             body: self.plugins_get_block(window, cx).into_any_element(),
         });

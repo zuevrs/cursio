@@ -35,7 +35,7 @@ pub(super) fn section(title: &'static str, theme: &Theme) -> Item {
         .text_color(theme.text_dim)
         .child(title)
         .into_any_element();
-    Item::Block { label: "", words: "", body }
+    Item::Block { label: "", #[cfg(test)] words: "", body }
 }
 
 impl SettingsView {

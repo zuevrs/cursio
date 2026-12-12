@@ -95,7 +95,7 @@ impl SettingsView {
     /// The heading, the line under it and the card of the grid, for the Notifications page.
     pub(super) fn notify_grid_items(&self, told: &config::NotificationConfig, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![Item::Heading(tr!(GRID_TITLE)), Item::About(tr!(GRID_ABOUT))];
-        items.push(Item::Card { label: tr!(GRID_TITLE), words: GRID_WORDS, body: self.notify_grid(told, cx).into_any_element() });
+        items.push(Item::Card { label: tr!(GRID_TITLE), #[cfg(test)] words: GRID_WORDS, body: self.notify_grid(told, cx).into_any_element() });
         items
     }
 

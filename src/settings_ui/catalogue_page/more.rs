@@ -312,6 +312,7 @@ impl SettingsView {
         // The words of the two asks of the Changes view that are put on the agent's line (`[prompts]`), in the person's own words, the same kind of text as the instructions above the fold.
         inside.push(Item::Block {
             label: tr!(crate::settings_ui::ask_words::ASK_WORDS),
+            #[cfg(test)]
             words: crate::settings_ui::ask_words::ASK_WORDS_WORDS,
             body: self.ask_words_block(window, cx).into_any_element(),
         });
@@ -388,14 +389,14 @@ impl SettingsView {
         // says the agents on another computer are set up there, and the way out of every agent at once, which stands last: it undoes what the rows above and the page's Set up did, and the question it asks is its own
         // sheet (`leave.rs`).
         inside.push(calm::part_title(tr!(YOURS_PART), &theme));
-        inside.push(Item::Block { label: tr!(ADD_AGENT), words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
-        inside.push(Item::Block { label: tr!(PROGRAMS), words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });
-        inside.push(Item::Block { label: tr!(PALETTE_AGENTS), words: PALETTE_AGENTS_WORDS, body: self.palette_agents(window, cx).into_any_element() });
-        inside.push(Item::Block { label: tr!(profiles_card::PROFILES), words: profiles_card::PROFILES_WORDS, body: self.profiles_card(window, cx).into_any_element() });
-        inside.push(Item::Block { label: tr!(find::FIND_AGENT), words: find::FIND_AGENT_WORDS, body: self.find_card(window, cx).into_any_element() });
+        inside.push(Item::Block { label: tr!(ADD_AGENT), #[cfg(test)] words: ADD_AGENT_WORDS, body: self.catalogue_form(window, cx).into_any_element() });
+        inside.push(Item::Block { label: tr!(PROGRAMS), #[cfg(test)] words: PROGRAMS_WORDS, body: self.programs(window, cx).into_any_element() });
+        inside.push(Item::Block { label: tr!(PALETTE_AGENTS), #[cfg(test)] words: PALETTE_AGENTS_WORDS, body: self.palette_agents(window, cx).into_any_element() });
+        inside.push(Item::Block { label: tr!(profiles_card::PROFILES), #[cfg(test)] words: profiles_card::PROFILES_WORDS, body: self.profiles_card(window, cx).into_any_element() });
+        inside.push(Item::Block { label: tr!(find::FIND_AGENT), #[cfg(test)] words: find::FIND_AGENT_WORDS, body: self.find_card(window, cx).into_any_element() });
         // Where the config names another computer, the agents on it are set up there: said once for all of them.
         if !self.config.machines.is_empty() {
-            inside.push(Item::Block { label: "", words: "", body: self.agent_page_computers_line(cx) });
+            inside.push(Item::Block { label: "", #[cfg(test)] words: "", body: self.agent_page_computers_line(cx) });
         }
         inside.push(self.leave_agents_row(cx));
         self.calm_more(calm::MoreFold { id: ADVANCED_AGENTS }, inside, cx)

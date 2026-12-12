@@ -476,12 +476,13 @@ impl SettingsView {
         if self.customize.adding {
             items.push(Item::Block {
                 label: tr!("Add to the library"),
+                #[cfg(test)]
                 words: "library add new form prompt skill server mcp folder command address",
                 body: self.customize_form(window, cx).into_any_element(),
             });
         }
         let narrow = window.viewport_size().width < px(NARROW);
-        items.push(Item::Card { label: tr!("Customize"), words: WORDS, body: self.customize_body(narrow, window, cx).into_any_element() });
+        items.push(Item::Card { label: tr!("Customize"), #[cfg(test)] words: WORDS, body: self.customize_body(narrow, window, cx).into_any_element() });
         items
     }
 

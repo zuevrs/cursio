@@ -77,7 +77,7 @@ impl SettingsView {
             _ => div().into_any_element(),
         };
         let lines = open.then(|| self.server_log_lines(cx));
-        Item::Card { label: tr!(SERVER_LOG_TITLE), words: SERVER_LOG_WORDS, body: controls::settings_card(&theme).child(head).children(lines).into_any_element() }
+        Item::Card { label: tr!(SERVER_LOG_TITLE), #[cfg(test)] words: SERVER_LOG_WORDS, body: controls::settings_card(&theme).child(head).children(lines).into_any_element() }
     }
 
     /// What the open card shows under its row: the last lines, or the words for why there are none, and under them `Read again` and `Copy`.

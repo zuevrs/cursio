@@ -198,10 +198,10 @@ impl SettingsView {
         let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
         let mut cards: Vec<(&'static str, Item)> = Vec::new();
         for (name, said) in told {
-            cards.push((name, Item::Card { label: name, words: PLAN_WORDS, body: self.plan_card(name, said).into_any_element() }));
+            cards.push((name, Item::Card { label: name, #[cfg(test)] words: PLAN_WORDS, body: self.plan_card(name, said).into_any_element() }));
         }
         for name in unasked_agents(&said_names) {
-            cards.push((name, Item::Card { label: name, words: PLAN_WORDS, body: self.unasked_card(name).into_any_element() }));
+            cards.push((name, Item::Card { label: name, #[cfg(test)] words: PLAN_WORDS, body: self.unasked_card(name).into_any_element() }));
         }
         cards
     }
@@ -214,7 +214,7 @@ impl SettingsView {
         }
         items.extend(self.others_row(cx));
         items.extend(self.plan_settings(cx));
-        items.push(Item::Card { label: tr!(USED_LABEL), words: USED_WORDS, body: self.used_card(cx).into_any_element() });
+        items.push(Item::Card { label: tr!(USED_LABEL), #[cfg(test)] words: USED_WORDS, body: self.used_card(cx).into_any_element() });
         items
     }
 

@@ -740,16 +740,15 @@ impl Page {
     }
 }
 
-/// One thing on a page, which a search looks through.
-// dead-allow: the words of a block or card are read only by searchable in tests
-#[allow(dead_code)]
+/// One thing on a page, which a search looks through. What finds a block, a card or a row beyond its title (`words`, the detail of a `Within`, whether a row is listed) is read by the tests that
+/// list a page (`searchable`) and by no shipped build, which searches the table of its page (`*_searchable`) that those tests hold to the page, so it is built for the tests alone.
 enum Item {
     /// A word over what follows, inside a page.
     Heading(&'static str),
     /// A setting: what it is, what it does, and the control that changes it.
     Row(Row),
     /// Something that is more than a row: a list that grows, a form. `label` is what a search lists it as.
-    Block { label: &'static str, words: &'static str, body: AnyElement },
+    Block { label: &'static str, #[cfg(test)] words: &'static str, body: AnyElement },
     /// A line about what is wrong.
     Trouble(SharedString),
     /// What the heading before it is about, in a quiet line under the heading. (Not looked through by a search.)
@@ -763,16 +762,13 @@ enum Item {
     Pointer(Row),
     /// A block that is a card itself (the three of the Library): it stands as a group of rows does, 16 from the card over it, and
     /// is not wrapped in a second box. `label` is what a search lists it as.
-    Card { label: &'static str, words: &'static str, body: AnyElement },
+    Card { label: &'static str, #[cfg(test)] words: &'static str, body: AnyElement },
     /// The banner at the top of a page (`banner.rs`, b3525): a title, the words under it and what mends it at its end, 8 under what is over it. It is a thing of the page as a whole and
     /// is not looked through by a search.
     Banner(banner::Banner),
-    /// A quiet line with the mark of a note under a card, about two controls of the page that act on each other (`SettingsView::note_line`). Nothing to press, and not looked through by a
-    /// search: the controls it is about are found where they are.
-    Note(&'static str),
     /// A setting that a block of the same page draws inside itself (b5001: the switch of the extended palette for each mode, in the card of that mode's strip, under the looks): the page lays out
     /// nothing for it, and a search and the doors of the palette list it by its title as they list a row. A search that goes to it takes the page to that block, which lights the row where it draws it.
-    Within { title: &'static str, detail: String, words: &'static str },
+    Within { title: &'static str, #[cfg(test)] detail: String, #[cfg(test)] words: &'static str },
 }
 
 /// What a press does that is not the press on a control itself: the row of a switch hears the press on its words as a press on the switch.
@@ -782,12 +778,11 @@ type Flip = Rc<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
 /// only for the row that is pointed at (`keyboard_page.rs`).
 type Pointed = Rc<dyn Fn(bool, &mut Window, &mut gpui_kit::App)>;
 
-// dead-allow: the words of a row are read only by searchable in tests
-#[allow(dead_code)]
 struct Row {
     title: &'static str,
     detail: Option<(SharedString, Hsla)>,
-    /// More words that find it, which it does not say (a row that declares none is found by its label and what it says).
+    /// More words that find it, which it does not say (a row that declares none is found by its label and what it says). Read by the tests that list a page alone (`searchable`).
+    #[cfg(test)]
     words: &'static str,
     control: AnyElement,
     /// How the control stands against the words, and so how tall the row is.
@@ -806,6 +801,7 @@ struct Row {
     words_least: Option<f32>,
     /// Whether a search lists the row. A row says no where a page has so many rows that a search which listed them all would bury what every word finds now: the commands of the Keyboard page
     /// that the table writes no row for (`keymap/commands.rs`) are on the page for a person who goes to one, and the palette's `Change keybinding...` takes them to it.
+    #[cfg(test)]
     searched: bool,
     /// Whether the words of the row are said when its title is rested on and not drawn under it: what a setting does is read once, and a page that says it under every title is a wall of
     /// text. The words are still what a search lists the row by. A row whose words are a state (`Update downloaded`, a warning in a warm ink) is not one of these.
@@ -874,8 +870,6 @@ impl IntoElement for Switched {
 
 /// Settings that are seldom wanted: they sit behind one line of their own so that the page stays short, and the line opens
 /// them. A search looks through them as if nothing were hidden, and going to one of what it found opens the group it is in.
-// dead-allow: the id of a group is read only by searchable in tests
-#[allow(dead_code)]
 struct Advanced {
     /// What the group is known by to the scripts (`settings-advanced-{id}`) and in `SettingsView::expanded_advanced`.
     id: &'static str,
@@ -902,7 +896,7 @@ fn searchable(items: &[Item], group: Option<&'static str>, into: &mut Vec<(&'sta
             Item::Block { .. } | Item::Card { .. } => {}
             Item::Within { title, detail, words } => into.push((*title, detail.clone(), *words, group)),
             Item::Advanced(inner) => searchable(&inner.items, Some(inner.id), into),
-            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) | Item::Banner(_) | Item::Note(_) => {}
+            Item::Heading(_) | Item::Trouble(_) | Item::About(_) | Item::Break | Item::Pointer(_) | Item::Banner(_) => {}
         }
     }
 }
@@ -3507,7 +3501,7 @@ impl SettingsView {
         &self,
         title: &'static str,
         detail: Option<(SharedString, Hsla)>,
-        words: &'static str,
+        _words: &'static str,
         control: impl IntoElement + 'static,
     ) -> Item {
         // A switch is told by its type: its row is pressed anywhere to flip it, as the row of a checkbox is.
@@ -3516,7 +3510,8 @@ impl SettingsView {
         Item::Row(Row {
             title,
             detail,
-            words,
+            #[cfg(test)]
+            words: _words,
             control: control.into_any_element(),
             fit: RowFit::Line,
             flip,
@@ -3524,6 +3519,7 @@ impl SettingsView {
             pointed: None,
             detail_name: None,
             words_least: None,
+            #[cfg(test)]
             searched: true,
             tipped,
             calm: false,
@@ -3896,11 +3892,6 @@ impl SettingsView {
                             .child(line)
                             .into_any_element(),
                     );
-                    last = Laid::Card;
-                }
-                // A note stands under the card it is about, and what follows it is a heading or a card, which has its own room over it.
-                Item::Note(words) => {
-                    laid.push(self.note_line(words).into_any_element());
                     last = Laid::Card;
                 }
                 // The banner has its 8 of room over it itself (`banner.rs`); what follows it is a heading or a card, which has its own over it.

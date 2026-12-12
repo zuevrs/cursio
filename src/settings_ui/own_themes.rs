@@ -51,7 +51,7 @@ fn label_of(scheme: &Scheme) -> String {
 impl SettingsView {
     /// The block at the end of the Appearance page: after the rows of the look and before the import.
     pub(super) fn own_themes_item(&self, window: &Window, cx: &mut Context<Self>) -> Item {
-        Item::Block { label: tr!("Your schemes"), words: WORDS, body: self.own_themes_block(window, cx).into_any_element() }
+        Item::Block { label: tr!("Your schemes"), #[cfg(test)] words: WORDS, body: self.own_themes_block(window, cx).into_any_element() }
     }
 
     /// Its title and sentence, the field that narrows (there while there is a look to narrow), and under it the card of rows, or the card that says there is none or that none is left.

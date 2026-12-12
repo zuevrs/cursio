@@ -412,7 +412,7 @@ pub(super) fn part_title(title: &'static str, theme: &Theme) -> Item {
             .child(title),
         move || format!("settings-part-{slug}"),
     );
-    Item::Block { label: "", words: "", body: body.into_any_element() }
+    Item::Block { label: "", #[cfg(test)] words: "", body: body.into_any_element() }
 }
 
 /// A row that a helper made before the calm rows existed, drawn in the calm shape: the hint is cut to the limit (a status that a program words is not held to it by the page that says
@@ -473,7 +473,7 @@ impl SettingsView {
     /// A list of things (computers, automations, plugins, the steps of a set-up) as ONE card of calm lines with a rule between them, where what a line opens stands under it inside the card.
     /// The card is one thing of the page, so a list that grows is no row-count offender and a search lists it by its `label`; the lines are the shell's own (`calm_line`: 36 high, 44 with a hint).
     /// A line that a search went to by its own title (the page tells the search of it as `Item::Within`, which only takes the page to this card) is lit where it stands; the card is lit for its `label`.
-    pub(super) fn calm_list(&self, label: &'static str, words: &'static str, lines: Vec<ListLine>) -> Item {
+    pub(super) fn calm_list(&self, label: &'static str, _words: &'static str, lines: Vec<ListLine>) -> Item {
         let theme = self.theme;
         let mut card = controls::settings_card(&theme);
         for (at, line) in lines.into_iter().enumerate() {
@@ -487,7 +487,7 @@ impl SettingsView {
             let piece = div().w_full().flex_none().relative().when(at > 0, |piece| piece.child(rule(&theme))).child(drawn_line);
             card = card.child(piece).children(line.under);
         }
-        Item::Card { label, words, body: card.into_any_element() }
+        Item::Card { label, #[cfg(test)] words: _words, body: card.into_any_element() }
     }
 
     /// The fold `More` at the foot of a page: the rows behind it, with their number on its line.

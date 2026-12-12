@@ -18,7 +18,7 @@ impl SettingsView {
         let listed = self.yours_listed();
         if listed.is_empty() {
             let line = div().w_full().px(px(controls::MD)).py(px(controls::SM)).text_size(px(13.0)).text_color(self.theme.text_dim).child(tr!(NO_PROJECT));
-            return Item::Block { label: tr!(YOURS_TITLE), words: YOURS_WORDS, body: named(line, || "projects-none".to_string()).into_any_element() };
+            return Item::Block { label: tr!(YOURS_TITLE), #[cfg(test)] words: YOURS_WORDS, body: named(line, || "projects-none".to_string()).into_any_element() };
         }
         let open = self.yours.open.then(|| self.yours_chosen()).flatten();
         let lines = listed.iter().enumerate().map(|(ix, root)| self.project_line(ix, root, open.as_deref() == Some(root.as_path()), window, cx)).collect();
@@ -136,7 +136,7 @@ impl SettingsView {
     /// The projects that were taken out of the list, with the way back, for the foot of the page; nothing while none is.
     pub(super) fn projects_taken_out(&self, cx: &mut Context<Self>) -> Option<Item> {
         let body = self.taken_out_block(cx)?;
-        Some(Item::Block { label: "", words: "", body: body.into_any_element() })
+        Some(Item::Block { label: "", #[cfg(test)] words: "", body: body.into_any_element() })
     }
 }
 

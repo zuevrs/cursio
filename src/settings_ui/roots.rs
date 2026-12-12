@@ -66,7 +66,7 @@ pub(super) fn set_test_home(home: Option<PathBuf>) {
 /// A card that a fold is to hold: a fold draws rows and blocks, so the card's body stands as a block of the same name.
 fn as_block(item: Item) -> Item {
     match item {
-        Item::Card { label, words, body } => Item::Block { label, words, body },
+        Item::Card { label, #[cfg(test)] words, body } => Item::Block { label, #[cfg(test)] words, body },
         other => other,
     }
 }
@@ -117,6 +117,7 @@ impl SettingsView {
             self.projects_list(window, cx),
             Item::Card {
                 label: tr!("Project folders"),
+                #[cfg(test)]
                 words: ROOT_WORDS,
                 body: div()
                     .flex_none()
@@ -142,6 +143,7 @@ impl SettingsView {
         more.push(as_block(self.worktree_commands_card(window, cx)));
         more.push(Item::Block {
             label: tr!(branch_prefix_row::BRANCH_TITLE),
+            #[cfg(test)]
             words: branch_prefix_row::BRANCH_WORDS,
             body: self.branch_prefix_block(window, cx).into_any_element(),
         });

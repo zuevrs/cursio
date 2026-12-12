@@ -315,8 +315,8 @@ impl SettingsView {
         let mut items = vec![self.calm_list(tr!(THIS_PC), PC_WORDS, lines)];
         // The four steps are drawn inside that card, so the search is told of them as of rows it can go to.
         items.extend(steps.iter().map(|step| {
-            let (title, about, words) = step_words(step.which);
-            Item::Within { title, detail: about.to_string(), words }
+            let (title, _about, _words) = step_words(step.which);
+            Item::Within { title, #[cfg(test)] detail: _about.to_string(), #[cfg(test)] words: _words }
         }));
         items
     }

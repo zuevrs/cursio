@@ -629,6 +629,7 @@ impl SettingsView {
         if let Some(preview) = &self.library.preview {
             items.push(Item::Block {
                 label: tr!("A change to look at"),
+                #[cfg(test)]
                 words: "library preview dry run apply cancel files change look",
                 body: self
                     .library_card(tr!("Look before it is done"), &preview.title, &preview.lines, Some(preview.changes), preview.sentence.as_deref(), cx)
@@ -638,6 +639,7 @@ impl SettingsView {
             let bad = self.library.said.iter().any(|(_, bad)| *bad);
             items.push(Item::Block {
                 label: tr!("What was done"),
+                #[cfg(test)]
                 words: "library done said result",
                 body: self.library_card(if bad { tr!("It could not be done") } else { tr!("Done") }, "", &self.library.said, None, None, cx).into_any_element(),
             });
