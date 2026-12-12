@@ -135,8 +135,8 @@ fn whatever_the_events_a_wait_or_a_failure_never_has_the_field_in_the_middle() {
                         };
                         let read = Start::of(Some(&room), &facts);
                         tried += 1;
-                        assert!(!(read.field_in_middle && read.hides_the_list), "{:?} {facts:?}: {read:?}", room.items);
-                        assert!(!read.hides_the_list || read.covers, "{:?} {facts:?}: {read:?}", room.items);
+                        assert!(!(read.field_in_middle && read.hides_the_list), "events {code} of {len}, {facts:?}: {read:?}");
+                        assert!(!read.hides_the_list || read.covers, "events {code} of {len}, {facts:?}: {read:?}");
                         assert_eq!(read.phase == StartPhase::Failed, matches!(read.state, State::Failed { .. }), "{read:?}");
                     }
                 }
