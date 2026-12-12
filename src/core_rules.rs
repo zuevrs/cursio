@@ -36,14 +36,15 @@ mod test_edges_tests;
 /// Some modules stand here that only the window asks for, because they are plain text and files with no window in them: the chores of an agent's page and of the
 /// library (`agent_sheet`, `customize`, `library_*`, `omp_config`, `suggest`, `schedule_*`), the prices (`pricing`), the tools of a chat (`chat_tools`), the finder of a
 /// file (`file_find`), the names of a tab (`tab_names`), the words of a refusal (`refusal_words`), the words of the Thread's states (`thread_states`), the offers of the field (`chat_offer`), the keys of the system-wide
-/// hotkey (`hotkey`), the installer layout on Windows (`win_install`), the readout of how the window starts (`start_log`: a clock and a file, which `watch` writes a step to) and the
-/// question that a stuck folder is asked on a thread of its own (`stuck_disk`: a thread and a channel). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
+/// hotkey (`hotkey`), the installer layout on Windows (`win_install`), the readout of how the window starts (`start_log`: a clock and a file, which `watch` writes a step to) the
+/// question that a stuck folder is asked on a thread of its own (`stuck_disk`: a thread and a channel) and what the disk says of the paths that a list
+/// is made of (`disk_seen`: a lock and a map; its file stands in the folder of `recent_paths`). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
 const CORE: &[&str] = &[
     "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
     "answer_files", "appearance", "ask", "asked", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
     "chat", "chat_kept", "chat_offer", "chat_options", "chat_restart", "chat_tools", "checkpoint", "chrome_buttons",
     "cli_hooks", "closed_pipe", "cmdblocks", "code_fence", "codex_bridge", "codex_hooks", "command_link", "complete", "completions",
-    "config", "config_edit", "control", "crash_file", "cursor_store", "customize", "deeplink", "diff", "disk", "doctor",
+    "config", "config_edit", "control", "crash_file", "cursor_store", "customize", "deeplink", "diff", "disk", "disk_seen", "doctor",
     "dotenv", "elapsed", "elicit", "error_line", "escapes", "facts", "far", "far_path", "fence", "file_find",
     "firstrun", "flavour", "fold", "font_cells", "font_face", "fuzzy", "git_pace", "gitops", "graphemes", "handoff",
     "helper_worktree", "hint", "history", "hooks", "host", "hotkey", "i18n", "import", "install", "io_words",
