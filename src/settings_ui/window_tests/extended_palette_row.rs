@@ -71,7 +71,7 @@ fn a_search_for_the_256_colours_finds_both_rows_on_the_appearance_page_and_goes_
         .expect("the window is open");
         drawn(cx, handle);
         let hits = cx.update(|cx| view.read(cx).results_shown.clone());
-        for title in ["Extended palette in dark themes", "Extended palette in light themes"] {
+        for title in ["Extended dark palette", "Extended light palette"] {
             assert!(hits.iter().any(|(page, found, _)| *page == Page::Appearance && *found == title), "searching for {query:?} finds {title:?} on Appearance: {hits:?}");
             assert!(!hits.iter().any(|(page, found, _)| *page == Page::Terminal && *found == title), "and no longer on Terminal, where the row is not: {hits:?}");
         }

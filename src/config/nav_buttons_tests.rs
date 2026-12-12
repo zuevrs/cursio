@@ -72,7 +72,7 @@ fn the_template_names_it_at_its_default_among_the_keys_at_the_top() {
 #[test]
 fn the_reference_has_a_row_that_says_its_default_and_where_it_is_in_settings() {
     let row = REFERENCE.lines().find(|line| line.starts_with("| `nav_buttons` |")).expect("the table has a row for nav_buttons");
-    for word in ["`false`", "`Show back and forward buttons`", "held"] {
+    for word in ["`false`", "`Back and forward`", "`Show back and forward buttons`", "held"] {
         assert!(row.contains(word), "the row of nav_buttons in REFERENCE.md does not say {word}");
     }
 }

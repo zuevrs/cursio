@@ -309,21 +309,21 @@ pub(super) fn tab_list_sentence(place: config::TabsPlace, hide: config::TabsHide
         config::TabsHide::Auto => on_hover_words(place).to_string(),
     }
 }
-/// What the row `Resize the window with the tab list` says under its title (his A1046a), and what the search matches it against: the page's row and the search's table share them. The line says what the switch
+/// What the row `Window follows list` says under its title (his A1046a), and what the search matches it against: the page's row and the search's table share them. The line says what the switch
 /// does in the page's one sentence: no full stop, no more than 72 letters.
 pub(super) fn window_follows_list_about() -> &'static str {
     tr!("The window is narrower by the width of the list while the list is away")
 }
 pub(super) const WINDOW_FOLLOWS_LIST_WORDS: &str =
     "resize the window with the tab list window width follows list narrower wider put away bring back hide show sidebar side column panes keep width size screen full screen maximised grow shrink";
-/// What the row `Switch tabs with the wheel` says under its title (b1850, B3), and what the search matches it against: the page's row and the search's table share them. The line says what
+/// What the row `Wheel switches tabs` says under its title (b1850, B3), and what the search matches it against: the page's row and the search's table share them. The line says what
 /// the switch does in the page's one sentence: no full stop, no more than 72 letters.
 pub(super) fn tabs_wheel_about() -> &'static str {
     tr!("A turn of the wheel over the list goes to the next tab")
 }
 pub(super) const TABS_WHEEL_WORDS: &str =
     "switch tabs with the wheel scroll mouse trackpad notch walk next previous tab list sidebar side column up down turn change";
-/// What the row `Show back and forward buttons` says under its title (`nav_buttons`, b4145), and what the search matches it against: the page's row and the search's table share them. The line says
+/// What the row `Back and forward` says under its title (`nav_buttons`, b4145), and what the search matches it against: the page's row and the search's table share them. The line says
 /// what the two halves do, in the page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the chevrons by.
 pub(super) const NAV_BUTTONS_ABOUT: &str = tr_const!("Two chevrons that go back and forward through the places you were at");
 pub(super) const NAV_BUTTONS_WORDS: &str =
@@ -525,10 +525,14 @@ pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background empty thread
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Color tints the icon of a file by its type and puts one before each name in Changes");
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
-/// What the row `Show activity in tabs` says under its title, and what the search matches it against (b3179, Rex Beta's `Show activity in tabs`): the page's row and the search's table share them. The line says
+/// What the row `Activity in tabs` says under its title, and what the search matches it against (b3179, Rex Beta's `Show activity in tabs`): the page's row and the search's table share them. The line says
 /// what the switch takes away, in the page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the dot on a tab by.
 pub(super) const TAB_STATUS_ABOUT: &str = tr_const!("The dot and the turning dots on a tab that say how its agent is");
 pub(super) const TAB_STATUS_WORDS: &str = "show activity in tabs tab status dot dots working turning loader spinner mark marks hide asks failed finished agent state strip list sidebar";
+/// What the row `Import settings` says under its title: where the settings come from. The page's row and the search's table share it; the dialog it opens is `Import from another terminal`.
+pub(super) const IMPORT_SETTINGS_ABOUT: &str = tr_const!("Brings font, colors and more from Ghostty, iTerm2, WezTerm and others");
+pub(super) const IMPORT_SETTINGS_WORDS: &str =
+    "import settings from another terminal migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app colours colors theme scrollback option key config is copied first";
 /// What the row `Tab icon tint` says under its title, and what the search matches it against (b3324, Rex Beta's tint source): the page's row and the search's table share them. The line says what the choice is about, in the
 /// page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the colour of a tab's picture by.
 pub(super) const TAB_ICON_TINT_ABOUT: &str = tr_const!("Which color the pictures on the tab icons are drawn in");
@@ -829,7 +833,7 @@ impl SettingsView {
             self.row(tr!(super::rail_page::IDLE_ROW.0), tr!(super::rail_page::IDLE_ROW.1), super::rail_page::IDLE_ROW.2, activity_idle),
             self.row(tr!(super::rail_page::EACH_ROW.0), tr!(super::rail_page::EACH_ROW.1), super::rail_page::EACH_ROW.2, activity_each),
             // The dot on a tab that says how its agent stands is the first of the rows about how a tab shows itself (his A1163d: it stood in the card of the icons, a card about pictures).
-            self.row(tr!("Show activity in tabs"), tr!(TAB_STATUS_ABOUT), TAB_STATUS_WORDS, tab_status),
+            self.row(tr!("Activity in tabs"), tr!(TAB_STATUS_ABOUT), TAB_STATUS_WORDS, tab_status),
             self.row(tr!(super::rail_page::FILL_ROW.0), tr!(super::rail_page::FILL_ROW.1), super::rail_page::FILL_ROW.2, tabs_fill),
             self.row(numbers.0, numbers.1, numbers.2, tab_numbers),
             self.row(tr!(super::rail_page::BOUNCE_ROW.0), tr!(super::rail_page::BOUNCE_ROW.1), super::rail_page::BOUNCE_ROW.2, tab_bounce),
@@ -846,11 +850,11 @@ impl SettingsView {
             // sentence says what the last gesture the window heard came to, once there was one (fix434, `swipe_readout`). Its words keep the names of both old rows, so a search for `swipe` or for `hide` finds it.
             self.tab_list_row(tab_list),
             // Whether the window's width follows the list's (`window_follows_list`, his A1046a): right after the row of the list, whose words it is about. Off unless the person turns it on.
-            self.row(tr!("Resize the window with the tab list"), window_follows_list_about(), WINDOW_FOLLOWS_LIST_WORDS, window_follows_list),
+            self.row(tr!("Window follows list"), window_follows_list_about(), WINDOW_FOLLOWS_LIST_WORDS, window_follows_list),
             // Whether a scroll over the list walks the tabs (`tabs_wheel`, b1850 B3): with the rows about the list. Off unless the person turns it on.
-            self.row(tr!("Switch tabs with the wheel"), tabs_wheel_about(), TABS_WHEEL_WORDS, tabs_wheel),
+            self.row(tr!("Wheel switches tabs"), tabs_wheel_about(), TABS_WHEEL_WORDS, tabs_wheel),
             // Whether the capsule of Back and Forward is drawn (`nav_buttons`, b4145): right after the wheel's row, for both are about walking from tab to tab. Off unless the person turns it on.
-            self.row(tr!("Show back and forward buttons"), tr!(NAV_BUTTONS_ABOUT), NAV_BUTTONS_WORDS, nav_buttons),
+            self.row(tr!("Back and forward"), tr!(NAV_BUTTONS_ABOUT), NAV_BUTTONS_WORDS, nav_buttons),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
             self.row(tr!("Model under Threads"), tr!(MODEL_ROWS_ABOUT), MODEL_ROWS_WORDS, model_rows),
             // How the projects stand in that list: right after the row about what its rows say, for both are about the list (`project_order`).
@@ -900,9 +904,9 @@ impl SettingsView {
             Item::Heading(tr!("Import")),
             self.theme_import_item(cx),
             self.row(
-                tr!("Import from another terminal"),
-                "",
-                "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
+                tr!("Import settings"),
+                tr!(IMPORT_SETTINGS_ABOUT),
+                IMPORT_SETTINGS_WORDS,
                 named(
                     widgets::button("import-terminal", tr!("Import\u{2026}"), Kind::Secondary, self.theme)
                         .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Import))),

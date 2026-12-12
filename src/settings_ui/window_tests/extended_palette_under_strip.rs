@@ -1,5 +1,5 @@
-//! The two switches of the extended palette stand under the strip they belong to (b5001, his A1119, «as Rex draws them»): `Extended palette in light themes` in the card of the Light strip and
-//! `... in dark themes` in the card of the Dark strip, on the Appearance page, and the Terminal page has neither. They are rows of those cards: inside the card, under the strip, at any width the app has;
+//! The two switches of the extended palette stand under the strip they belong to (b5001, his A1119, «as Rex draws them»): `Extended light palette` in the card of the Light strip and
+//! `Extended dark palette` in the card of the Dark strip, on the Appearance page, and the Terminal page has neither. They are rows of those cards: inside the card, under the strip, at any width the app has;
 //! a search that finds one takes the page to the block and lights the row where the card draws it.
 
 use super::welcome_settings::narrow;
@@ -8,8 +8,8 @@ use std::time::Duration;
 
 /// The title, the probe of the row, the switch and the side of each: Light first, as the strips are.
 const BOTH: [(&str, &str, &str, &str); 2] = [
-    ("Extended palette in light themes", "settings-row-extended-palette-in-light-themes", "extended-palette-light", "light"),
-    ("Extended palette in dark themes", "settings-row-extended-palette-in-dark-themes", "extended-palette-dark", "dark"),
+    ("Extended light palette", "settings-row-extended-palette-in-light-themes", "extended-palette-light", "light"),
+    ("Extended dark palette", "settings-row-extended-palette-in-dark-themes", "extended-palette-dark", "dark"),
 ];
 
 #[gpui_kit::test]

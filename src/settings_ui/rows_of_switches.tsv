@@ -33,8 +33,8 @@ resize-anchors	Anchor the last line while resizing
 resize-slides	Slide lines while resizing
 match-program-background	Match the program's background
 match-program-head	Match the head
-extended-palette-dark	Extended palette in dark themes
-extended-palette-light	Extended palette in light themes
+extended-palette-dark	Extended dark palette
+extended-palette-light	Extended light palette
 display-p3	Use Display P3
 smooth-resize	Smooth resizing
 alt-click-moves-cursor	Option-click moves the cursor

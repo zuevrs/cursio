@@ -4726,17 +4726,17 @@ impl SettingsView {
                     terminal_page::tab_list_keywords(),
                     None,
                 ),
-                // The row `Resize the window with the tab list` stands right after `Tab list` (his A1046a; the page's order, `terminal_page.rs`).
+                // The row `Window follows list` stands right after `Tab list` (his A1046a; the page's order, `terminal_page.rs`).
                 (
-                    tr!("Resize the window with the tab list"),
+                    tr!("Window follows list"),
                     terminal_page::window_follows_list_about().to_string(),
                     terminal_page::WINDOW_FOLLOWS_LIST_WORDS,
                     None,
                 ),
-                // The row `Switch tabs with the wheel` stands right after `Resize the window with the tab list` (b1850, B3; the page's order, `terminal_page.rs`).
-                (tr!("Switch tabs with the wheel"), terminal_page::tabs_wheel_about().to_string(), terminal_page::TABS_WHEEL_WORDS, None),
-                // The row `Show back and forward buttons` stands right after `Switch tabs with the wheel` (b4145; the page's order, `terminal_page.rs`).
-                (tr!("Show back and forward buttons"), tr!(terminal_page::NAV_BUTTONS_ABOUT).to_string(), terminal_page::NAV_BUTTONS_WORDS, None),
+                // The row `Wheel switches tabs` stands right after `Window follows list` (b1850, B3; the page's order, `terminal_page.rs`).
+                (tr!("Wheel switches tabs"), terminal_page::tabs_wheel_about().to_string(), terminal_page::TABS_WHEEL_WORDS, None),
+                // The row `Back and forward` stands right after `Wheel switches tabs` (b4145; the page's order, `terminal_page.rs`).
+                (tr!("Back and forward"), tr!(terminal_page::NAV_BUTTONS_ABOUT).to_string(), terminal_page::NAV_BUTTONS_WORDS, None),
                 (tr!("Model under Threads"), tr!(terminal_page::MODEL_ROWS_ABOUT).to_string(), terminal_page::MODEL_ROWS_WORDS, None),
                 // The row `Project order` stands right after `Model under Threads` (the page's order, `terminal_page.rs`).
                 (tr!("Project order"), tr!(terminal_page::PROJECT_ORDER_ABOUT).to_string(), terminal_page::PROJECT_ORDER_WORDS, None),
@@ -4768,19 +4768,14 @@ impl SettingsView {
                 // The block of the looks, one strip for each mode (`theme_pair.rs`): after the last row of the look's own and before the list of the person's own looks (the page's order, `terminal_page.rs`).
                 (tr!("Color schemes"), String::new(), theme_carousel::WORDS, None),
                 // The two switches of the extended palette stand inside the block, each in the card of its mode, Light first as the strips do (`theme_pair.rs`, b5001).
-                (tr!("Extended palette in light themes"), tr!(terminal_page::EXTENDED_PALETTE_LIGHT.0).to_string(), terminal_page::EXTENDED_PALETTE_LIGHT.1, None),
-                (tr!("Extended palette in dark themes"), tr!(terminal_page::EXTENDED_PALETTE_DARK.0).to_string(), terminal_page::EXTENDED_PALETTE_DARK.1, None),
+                (tr!("Extended light palette"), tr!(terminal_page::EXTENDED_PALETTE_LIGHT.0).to_string(), terminal_page::EXTENDED_PALETTE_LIGHT.1, None),
+                (tr!("Extended dark palette"), tr!(terminal_page::EXTENDED_PALETTE_DARK.0).to_string(), terminal_page::EXTENDED_PALETTE_DARK.1, None),
                 // The list of the looks a person made or brought: after the rows of the window's look and before the import (the page's order, `terminal_page.rs`). It is a block of the page, which
                 // keeps its sentence inside the block and gives the search no line of its own, as the import below does not.
                 (tr!("Your schemes"), String::new(), own_themes::WORDS, None),
-                // Before `Import from another terminal`, in the card `Import` (the page's order, `terminal_page.rs`).
+                // Before `Import settings`, in the card `Import` (the page's order, `terminal_page.rs`).
                 (tr!("Import theme"), tr!(theme_import::ABOUT).to_string(), theme_import::WORDS, None),
-                (
-                    tr!("Import from another terminal"),
-                    String::new(),
-                    "import migrate move bring ghostty wezterm iterm iterm2 alacritty terminal.app settings colours colors theme another terminal scrollback option key config is copied first",
-                    None,
-                ),
+                (tr!("Import settings"), tr!(terminal_page::IMPORT_SETTINGS_ABOUT).to_string(), terminal_page::IMPORT_SETTINGS_WORDS, None),
                 ];
                 // The row `Text smoothing` is a Mac's, after `Text contrast` (the page's order, `terminal_page.rs`).
                 if cfg!(target_os = "macos") {
@@ -4793,7 +4788,7 @@ impl SettingsView {
                     rail_page::IDLE_ROW,
                     rail_page::EACH_ROW,
                     // The dot of a tab is the third of the rows, the first about how a tab shows itself (the page's order, `terminal_page.rs`; b3179).
-                    (tr!("Show activity in tabs"), tr!(terminal_page::TAB_STATUS_ABOUT), terminal_page::TAB_STATUS_WORDS),
+                    (tr!("Activity in tabs"), tr!(terminal_page::TAB_STATUS_ABOUT), terminal_page::TAB_STATUS_WORDS),
                     rail_page::FILL_ROW,
                     rail_page::numbers_row(),
                     rail_page::BOUNCE_ROW,

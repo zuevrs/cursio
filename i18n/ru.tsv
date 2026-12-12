@@ -213,7 +213,7 @@ Away until {command} in the palette; its pin holds it out	Скрыто до «{c
 # (src/settings_ui/computers.rs, src/workspace/sidebar_computers.rs).
 Hidden	Скрыто
 Reveal the tabs	Показать вкладки
-Resize the window with the tab list	Менять размер окна вместе со списком вкладок
+Window follows list	Окно следует за списком
 The window is narrower by the width of the list while the list is away	Пока список убран, окно уже на его ширину
 Only online	Только онлайн
 The tab list leaves out the computers that are not connected	В списке вкладок нет компьютеров, которые не подключены
@@ -612,6 +612,7 @@ Drawn	Нарисованные
 Themed	В цвет темы
 Ink	Цвет текста
 Show activity in tabs	Показывать активность во вкладках
+Activity in tabs	Активность во вкладках
 The dot and the turning dots on a tab that say how its agent is	Точка и вращающиеся точки на вкладке показывают, как дела у её агента
 # The two titles of the palette's command for the funnel of the tab list (b2515), which its key in the table of keys asks for too
 Tab list: agents only	Список вкладок: только агенты
@@ -633,7 +634,7 @@ Top	Сверху
 Bottom	Снизу
 Left	Слева
 Right	Справа
-Switch tabs with the wheel	Переключать вкладки колесом
+Wheel switches tabs	Колесо переключает вкладки
 A turn of the wheel over the list goes to the next tab	Поворот колеса над списком переключает на следующую вкладку
 The edge the list stands at; Files and Changes go to the other	Край, у которого стоит список; «Файлы» и «Изменения» уходят к другому
 Model under Threads	Модель под Тредами
@@ -681,6 +682,8 @@ Your schemes	Ваши схемы
 Import	Импорт
 Import theme	Импортировать тему
 Import from another terminal	Импорт из другого терминала
+Import settings	Импорт настроек
+Brings font, colors and more from Ghostty, iTerm2, WezTerm and others	Переносит шрифт, цвета и многое другое из Ghostty, iTerm2, WezTerm и других терминалов
 Import…	Импорт…
 Text smoothing	Сглаживание текста
 Thinner	Тоньше
@@ -1044,9 +1047,9 @@ The head wears it too; off keeps the head's own color	Заголовок тож�
 Match the program's background is off	«Брать фон программы» выключено
 Padding color	Цвет отступов
 Edge cells' colors run on into it; Extend always leaves none out	Цвета крайних ячеек переходят в него; «Продлевать всегда» не пропускает ни одного
-Extended palette in dark themes	Расширенная палитра в тёмных темах
+Extended dark palette	Расширенная тёмная палитра
 Colors 16 to 255 come from the look in dark themes, not from xterm	Цвета с 16 по 255 берутся из оформления в тёмных темах, а не из xterm
-Extended palette in light themes	Расширенная палитра в светлых темах
+Extended light palette	Расширенная светлая палитра
 Colors 16 to 255 come from the look in light themes, not from xterm	Цвета с 16 по 255 берутся из оформления в светлых темах, а не из xterm
 Use Display P3	Использовать Display P3
 Vivid wide-gamut colors; off matches them as sRGB	Яркие цвета широкого охвата; если выключено, они подгоняются под sRGB
@@ -3776,7 +3779,7 @@ Dark Mode	Тёмный режим
 Active	Активен
 Built-in	Встроенные
 + New	+ Новая
-A Ghostty or iTerm theme file, from any folder; its background says whether it stands under Light Mode or Dark Mode	Файл темы Ghostty или iTerm из любой папки; по цвету фона видно, в светлом он режиме или в тёмном
+A Ghostty or iTerm theme file; it goes under Light or Dark by its background	Файл темы Ghostty или iTerm; по цвету фона он попадает в светлый или тёмный режим
 Check for updates	Проверить обновления
 Updates	Обновления
 The newest release, without pre-releases	Самый новый релиз, без предварительных
@@ -3890,6 +3893,7 @@ put away windows floating minimized minimised hidden strip capsules chips taskba
 Show back and forward buttons	Показывать кнопки «Назад» и «Вперёд»
 Hide back and forward buttons	Скрывать кнопки «Назад» и «Вперёд»
 show hide back forward buttons capsule arrows chevrons history navigate places previous next tabs bar list sidebar appearance settings	показать скрыть назад вперёд кнопки капсула стрелки шевроны история переход места предыдущий следующий вкладки панель список боковая внешний вид настройки
+Back and forward	Назад и вперёд
 Two chevrons that go back and forward through the places you were at	Две стрелки: назад и вперёд по местам, где вы были
 Hold to list the places	Удержите, чтобы увидеть список мест
 
@@ -4371,14 +4375,14 @@ First ready	Первый готовый
 
 # Settings: src/settings_ui/rail_page.rs
 Peeks	Выезжающие плашки
-Idle processes in activity	Простаивающие процессы в активности
-Also a tab with a program running, and one whose program ended until you see it; what you have seen is forgotten when the window closes	Также вкладка с запущенной программой и вкладка, программа которой закончилась, пока вы её не увидите; то, что вы увидели, забывается при закрытии окна
-Each process in a tab	Каждый процесс во вкладке
+Programs in Activity	Программы в «Активности»
+Also a tab with a program running, or one whose program ended until you see it	Также вкладка с запущенной программой или вкладка, программа которой закончилась, пока вы её не увидите
+Line per pane	Строка на панель
 A tab with several busy panes has a line for each of them under its name	У вкладки с несколькими занятыми панелями под названием есть строка для каждой из них
 Tab numbers	Номера вкладок
 Hold {} for a moment and the first nine tabs show their numbers	Задержите {} на мгновение, и первые девять вкладок покажут свои номера
 Tab icon bounce	Подпрыгивание значка вкладки
-A tab that is not in front hops again and again when its agent finishes or asks, until you look at it	Вкладка, которая не впереди, снова и снова подпрыгивает, когда её агент заканчивает или спрашивает, пока вы на неё не посмотрите
+A tab not in front keeps hopping when its agent finishes or asks, until you look	Вкладка, которая не впереди, подпрыгивает, когда её агент заканчивает или спрашивает, пока вы не посмотрите
 Tab icon color	Цвет значка вкладки
 Plain icons have no color to take away	У простых значков нет цвета, который можно убрать
 Shell icons	Значки оболочек

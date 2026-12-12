@@ -129,10 +129,10 @@ type PaletteSwitch = (&'static str, fn(bool) -> Pick, &'static str, &'static str
 fn palette_of(mode: Appearance) -> PaletteSwitch {
     if mode == Appearance::Dark {
         let (about, words) = super::terminal_page::EXTENDED_PALETTE_DARK;
-        ("extended-palette-dark", Pick::ExtendedPaletteDark as fn(bool) -> Pick, tr!("Extended palette in dark themes"), tr!(about), words)
+        ("extended-palette-dark", Pick::ExtendedPaletteDark as fn(bool) -> Pick, tr!("Extended dark palette"), tr!(about), words)
     } else {
         let (about, words) = super::terminal_page::EXTENDED_PALETTE_LIGHT;
-        ("extended-palette-light", Pick::ExtendedPaletteLight as fn(bool) -> Pick, tr!("Extended palette in light themes"), tr!(about), words)
+        ("extended-palette-light", Pick::ExtendedPaletteLight as fn(bool) -> Pick, tr!("Extended light palette"), tr!(about), words)
     }
 }
 

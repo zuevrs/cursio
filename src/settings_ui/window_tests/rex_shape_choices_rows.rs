@@ -1,4 +1,4 @@
-//! The Settings side of three of his A1046 choices (`pack_rex_shape_choices_1121`): the third word `Hidden` of the row `Tab list` (A1046b), the switch `Resize the window with the tab list` (A1046a, key
+//! The Settings side of three of his A1046 choices (`pack_rex_shape_choices_1121`): the third word `Hidden` of the row `Tab list` (A1046b), the switch `Window follows list` (A1046a, key
 //! `window_follows_list`, off until the file says it is on) and the switch `Only online` of the Computers page (A1046c, key `computers_only_online`, off until the file says it is on, drawn once there is a
 //! computer in the list). What the window does with each is pinned beside the window (`workspace/tabs_hidden_tests.rs`, `workspace/sidebar_width_tests.rs`, `workspace/sidebar_only_online_tests.rs`); here the
 //! page draws them where they belong and a press picks the key.

@@ -844,7 +844,7 @@ mod keys_undo;
 mod worktree_caps;
 // The switch and the number of the clean-up of a Task that nobody has used (b1554), and the four rows of the clean-up where `This project` is chosen.
 mod idle_rows;
-// The row `Show activity in tabs` of the card `Tab behaviour` on the Appearance page (of the card `Icons` until his A1163d): a switch, on until the file says otherwise.
+// The row `Activity in tabs` of the card `Tab behaviour` on the Appearance page (of the card `Icons` until his A1163d): a switch, on until the file says otherwise.
 mod tab_status_row;
 // The row `Tab icon tint` of the card `Icons`: Off, Accent or Terminal.
 mod tab_icon_tint_row;
@@ -949,7 +949,7 @@ mod spell_check_row;
 mod computers_git_slow;
 // The row `Put-away windows` of the Terminal page (b4149): the corner of the strip of the floating windows that are put away, four words in a list under a chip, one key written, and a search that finds it.
 mod put_away_row;
-// The row `Show back and forward buttons` of the Appearance page (b4145): off until the file says on, a press picks the other end and writes only its key, and a search finds it.
+// The row `Back and forward` of the Appearance page (b4145): off until the file says on, a press picks the other end and writes only its key, and a search finds it.
 mod nav_buttons_row;
 // A number pulled sideways (b4157): a step for each six points, Shift and Option, the ends of the range, a press that does not move, Escape, and a stepper with no walk.
 mod number_drag;

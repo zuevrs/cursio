@@ -1,7 +1,7 @@
 //! The capsule of Back and Forward in the top bar and in the head of the list of tabs (b4145; Rex Beta draws a capsule of two halves, a chevron that points left and a chevron that
 //! points right, behind a switch that is off at rest). Its halves walk the places of the window as the keys `⌥⌘[` and `⌥⌘]` do (`nav_history.rs`: a place is a tab, the pane that had the
 //! keyboard in it and the file over it): a press is one step, the same step. There is ONE switch for both stands of the capsule, `nav_buttons`, off until the file or Settings says
-//! otherwise, so a window at rest shows none; the palette has the same switch as `Show back and forward buttons`.
+//! otherwise, so a window at rest shows none; the palette has the same switch as `Show back and forward buttons` (the row of Settings is `Back and forward`).
 //!
 //! The capsule stands in the bar's row where no list is beside it (the tabs along the top, a list that is put away or hides itself) and in the head of the list where one is (`side_column`):
 //! never in both. A half is dim while there is no place that way, and takes no press then.

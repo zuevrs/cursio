@@ -42,7 +42,7 @@ fn the_three_tabs_stand_in_a_row_along_the_top_and_in_a_column_at_an_edge(cx: &m
 
 #[gpui_kit::test]
 fn the_sign_of_work_the_word_and_the_x_are_drawn_as_the_switches_say(cx: &mut TestAppContext) {
-    // `Show activity in tabs`: the sign of work stands at the corner of the agent's card while it is on, and no tab has it when it is off.
+    // `Activity in tabs`: the sign of work stands at the corner of the agent's card while it is on, and no tab has it when it is off.
     assert_eq!(signs(&page(cx, Page::Appearance, &along_the_top(|config| config.tab_status = true))), 1);
     assert_eq!(signs(&page(cx, Page::Appearance, &along_the_top(|config| config.tab_status = false))), 0);
     // `Words on tabs`: the word after the title of the strip's tab at work, whatever the mark does; a row of the list has none.

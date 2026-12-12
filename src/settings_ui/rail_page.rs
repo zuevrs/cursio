@@ -62,12 +62,12 @@ pub(super) const PEEKS_ROW: (&str, &str, &str) = (
     "peeks peek plate pop out finished finishes asks asked question needs you briefly glance tile name rail rest sliver dot",
 );
 pub(super) const IDLE_ROW: (&str, &str, &str) = (
-    tr_const!("Idle processes in activity"),
-    tr_const!("Also a tab with a program running, and one whose program ended until you see it; what you have seen is forgotten when the window closes"),
+    tr_const!("Programs in Activity"),
+    tr_const!("Also a tab with a program running, or one whose program ended until you see it"),
     "activity idle processes eye only what the agents do vertical tabs list program running ended finished quiet seen shell cargo make npm build server",
 );
 pub(super) const EACH_ROW: (&str, &str, &str) = (
-    tr_const!("Each process in a tab"),
+    tr_const!("Line per pane"),
     tr_const!("A tab with several busy panes has a line for each of them under its name"),
     "each process tab panes busy line under the name vertical tabs list activity eye agent program running one row for each pane several",
 );
@@ -87,7 +87,7 @@ pub(super) fn numbers_row() -> (&'static str, &'static str, &'static str) {
 }
 pub(super) const BOUNCE_ROW: (&str, &str, &str) = (
     tr_const!("Tab icon bounce"),
-    tr_const!("A tab that is not in front hops again and again when its agent finishes or asks, until you look at it"),
+    tr_const!("A tab not in front keeps hopping when its agent finishes or asks, until you look"),
     "tab icon bounce hop jump move agent finished done asks waiting turn ends not in front again repeat three seconds motion calm attention",
 );
 /// The row of the words on tabs (`tab_words`, b3317 and b3318): a capsule after a tab's name says how its agent stands, and a tab that is not in front says what its agent asks, in place of its

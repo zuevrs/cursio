@@ -10,7 +10,8 @@ use crate::settings_ui::rows;
 fn the_rows_of_the_extended_palette_have_no_door_that_would_stand_before_the_command() {
     // MENDED to the new fact (b5001): the two rows stand on the Appearance page, in the card of each mode (Light first, as the strips are), so the table lists them in that order.
     let titles: Vec<&str> = rows::doors().iter().map(|door| door.title).filter(|title| title.to_lowercase().contains("extended palette")).collect();
-    assert_eq!(titles, ["Extended palette in light themes", "Extended palette in dark themes"], "the two rows are in the table of doors");
+    // MENDED to the new names (the calm Appearance page: a name is three words at most); the probe names of the two rows stay what they were (`probe_names.tsv`).
+    assert_eq!(titles, ["Extended light palette", "Extended dark palette"], "the two rows are in the table of doors");
     assert!(rows::doors().iter().filter(|door| door.title.to_lowercase().contains("extended palette")).all(|door| door.page == crate::settings_ui::Page::Appearance), "and the table puts them on the page that draws them");
     let listed: Vec<&str> = rows::listed().iter().map(|door| door.title).collect();
     for title in titles {

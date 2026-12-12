@@ -25,7 +25,7 @@ fn rows_of_the_tab_behaviour(cx: &mut TestAppContext, handle: AnyWindowHandle, v
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = flat_items(view.items(Page::Appearance, window, cx));
-            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Idle processes in activity")).expect("the page has the first row of the tab behaviour");
+            let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == "Programs in Activity")).expect("the page has the first row of the tab behaviour");
             items[at..]
                 .iter()
                 .map_while(|item| if let Item::Row(row) = item { Some((row.title, row.detail.as_ref().map(|(words, _)| words.to_string()))) } else { None })
@@ -90,17 +90,18 @@ fn the_six_switches_of_the_tabs_stand_in_one_card_after_the_icons_and_the_idle_o
     let rows = rows_of_the_tab_behaviour(cx, handle, &view);
     let titles: Vec<&str> = rows.iter().map(|(title, _)| *title).collect();
     // Mended to the new fact (his A1163d, row 6): `Show activity in tabs` stood in the card of the icons and is the third row here, the first about how a tab shows itself.
+    // Mended again to the new names (the calm Appearance page: a name is three words at most): `Programs in Activity`, `Line per pane` and `Activity in tabs` are the rows that had the long ones.
     assert_eq!(
         titles,
-        ["Idle processes in activity", "Each process in a tab", "Show activity in tabs", "Fill the strip", "Tab numbers", "Tab icon bounce", "Words on tabs"],
+        ["Programs in Activity", "Line per pane", "Activity in tabs", "Fill the strip", "Tab numbers", "Tab icon bounce", "Words on tabs"],
         "the rows of the card, in order"
     );
     let all = appearance_rows(cx, handle, &view);
     let all_titles: Vec<&str> = all.iter().map(|(title, _)| *title).collect();
-    let first = all_titles.iter().position(|title| *title == "Idle processes in activity").expect("the page has the row");
+    let first = all_titles.iter().position(|title| *title == "Programs in Activity").expect("the page has the row");
     assert_eq!(all_titles[first - 1], "Tab icon count", "the card follows the card of the icons, the strip of sample tabs over which it changes");
     assert_eq!(all_titles[first + 7], "Tab details", "and the rows of the tab list follow the card");
-    assert!(!all_titles[..first].contains(&"Show activity in tabs"), "and the card of the icons no longer holds the dot of a tab");
+    assert!(!all_titles[..first].contains(&"Activity in tabs"), "and the card of the icons no longer holds the dot of a tab");
     let (_, detail) = rows.first().cloned().expect("a row under the heading");
     let detail = detail.expect("the row says what it does");
     assert!(detail.contains("program running") && detail.contains("ended") && detail.contains("see it"), "{detail}");
@@ -120,10 +121,10 @@ fn a_search_for_the_words_of_the_switch_finds_its_row_on_the_appearance_page(cx:
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["idle processes", "program ended", "vertical tabs"] {
         let rows = found(cx, handle, &view, typed);
-        assert!(rows.contains(&"appearance/Idle processes in activity".to_string()), "{typed:?} finds the row: {rows:?}");
+        assert!(rows.contains(&"appearance/Programs in Activity".to_string()), "{typed:?} finds the row: {rows:?}");
     }
     let rows = found(cx, handle, &view, "idle processes");
-    assert_eq!(rows.first().map(String::as_str), Some("appearance/Idle processes in activity"), "{rows:?}");
+    assert_eq!(rows.first().map(String::as_str), Some("appearance/Programs in Activity"), "{rows:?}");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.open_result(0, window, cx))).unwrap();
     assert!(said(cx, &view).contains("page: appearance\n"), "{}", said(cx, &view));
 }
@@ -158,7 +159,7 @@ fn a_search_for_the_words_of_each_process_finds_its_row(cx: &mut TestAppContext)
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["each process", "busy panes", "line for each pane"] {
         let rows = found(cx, handle, &view, typed);
-        assert!(rows.contains(&"appearance/Each process in a tab".to_string()), "{typed:?} finds the row: {rows:?}");
+        assert!(rows.contains(&"appearance/Line per pane".to_string()), "{typed:?} finds the row: {rows:?}");
     }
 }
 

@@ -72,7 +72,7 @@ fn the_template_names_it_at_its_default_among_the_keys_at_the_top() {
 #[test]
 fn the_reference_has_a_row_that_says_its_default_and_where_it_is_in_settings() {
     let row = REFERENCE.lines().find(|line| line.starts_with("| `tabs_wheel` |")).expect("the table has a row for tabs_wheel");
-    for word in ["`false`", "`Switch tabs with the wheel`"] {
+    for word in ["`false`", "`Wheel switches tabs`"] {
         assert!(row.contains(word), "the row of tabs_wheel in REFERENCE.md does not say {word}");
     }
 }

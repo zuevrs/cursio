@@ -1,4 +1,4 @@
-//! `tab_status` (b3179; Rex Beta's `Show activity in tabs`): whether a tab draws the mark of how its agent stands, the dot and the loader at the corner of its card. On unless the file says `false`
+//! `tab_status` (b3179; Rex Beta's `Show activity in tabs`, `Activity in tabs` in Settings): whether a tab draws the mark of how its agent stands, the dot and the loader at the corner of its card. On unless the file says `false`
 //! (a tab has always drawn it); a word or a number is a mistake of the file; one key at the top of the file when the setting writes it; the template and the reference say it with the same default.
 
 use super::*;

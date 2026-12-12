@@ -1,4 +1,4 @@
-//! The row `Show activity in tabs` of the Appearance page (b3179, key `tab_status`): a switch that is on until the file says otherwise, a press picks its key and writes nothing else, the readout says what the
+//! The row `Activity in tabs` of the Appearance page (b3179, key `tab_status`): a switch that is on until the file says otherwise, a press picks its key and writes nothing else, the readout says what the
 //! file has, the sentence under the title says what it takes away, and the search finds the row.
 
 use super::cursor_rows::into_view;

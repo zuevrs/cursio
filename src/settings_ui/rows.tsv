@@ -24,18 +24,18 @@ appearance	appearance-more	Shell icons
 appearance	appearance-more	File icons
 appearance	appearance-more	Tab icon tint
 appearance	appearance-more	Tab icon count
-appearance	appearance-more	Idle processes in activity
-appearance	appearance-more	Each process in a tab
-appearance	appearance-more	Show activity in tabs
+appearance	appearance-more	Programs in Activity
+appearance	appearance-more	Line per pane
+appearance	appearance-more	Activity in tabs
 appearance	appearance-more	Fill the strip
 appearance	appearance-more	Tab numbers
 appearance	appearance-more	Tab icon bounce
 appearance	appearance-more	Words on tabs
 appearance	appearance-more	Tab details
 appearance	appearance-more	Tab list
-appearance	appearance-more	Resize the window with the tab list
-appearance	appearance-more	Switch tabs with the wheel
-appearance	appearance-more	Show back and forward buttons
+appearance	appearance-more	Window follows list
+appearance	appearance-more	Wheel switches tabs
+appearance	appearance-more	Back and forward
 appearance	appearance-more	Model under Threads
 appearance	appearance-more	Project order
 appearance	-	Interface style	glass, flat, look, transparency, vibrancy
@@ -46,10 +46,10 @@ appearance	appearance-more	Thread background
 appearance	appearance-more	Pane glass	transparent, blur, translucent, vibrancy, panes
 appearance	appearance-more	Text contrast	readable, accessibility, contrast, dim text, bold text
 appearance	appearance-more	Color schemes	palette, ansi, terminal colors, solarized, dracula, theme
-appearance	appearance-more	Extended palette in light themes
-appearance	appearance-more	Extended palette in dark themes
+appearance	appearance-more	Extended light palette
+appearance	appearance-more	Extended dark palette
 appearance	appearance-more	Import theme
-appearance	appearance-more	Import from another terminal
+appearance	appearance-more	Import settings
 appearance	appearance-more	Button order
 appearance	appearance-more	Sidebar text size
 appearance	appearance-more	Diff colors

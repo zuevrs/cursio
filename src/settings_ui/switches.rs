@@ -371,7 +371,7 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     // One switch for each family of looks (b3499), on the Appearance page since b5001: each stands in the card of its mode's strip (`theme_pair.rs`). The palette's own `Enable extended palette` turns the one of the look in use, so both leave their command to it. Each is named in the words
-    // of its row's title ("Extended palette in dark themes"): that is what makes `rows::covered_by_a_switch` take the row's door away, and a door left standing is the first line for
+    // of its row's title ("Extended dark palette", as `rows_of_switches.tsv` binds them): that is what makes `rows::covered_by_a_switch` take the row's door away, and a door left standing is the first line for
     // "extended palette" in the palette, before the command, and a press on it only opens Settings (found by `schemes_swipe_walk_gui`).
     Switch {
         id: "extended-palette-dark",

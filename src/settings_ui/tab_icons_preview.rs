@@ -1,6 +1,6 @@
 //! The strip over the rows of the tab switches (b4156; Rex Beta begins its page of tabs with a small strip that draws the tab icons and follows the switches under it). It began as one stack of
 //! three cards (b3327) and is three sample tabs now, an agent at work, a Terminal and a Browser, so that every switch of the group has something to move: the icons (`Agent icons`, `Tab icon colour`,
-//! `Shell icons`, `Tab icon tint`, `Tab icon count`), the mark of how a tab stands (`Show activity in tabs`), the word after the title (`Words on tabs`), the strip that shares its room (`Fill the strip`)
+//! `Shell icons`, `Tab icon tint`, `Tab icon count`), the mark of how a tab stands (`Activity in tabs`), the word after the title (`Words on tabs`), the strip that shares its room (`Fill the strip`)
 //! and where the tabs stand (chips in a row along the top or the foot, rows in a column at an edge).
 //!
 //! The tab bar draws a chip inside the window's own list of tabs, which a settings window has none of, so the chip is put together here from the places the bar takes its pieces from: the heights are
@@ -109,7 +109,7 @@ fn drawn(look: Look, sample: &Sample) -> usize {
     sample.cards.len().min(look.cards)
 }
 
-/// The mark at the corner of the card in front, as a tab draws it: the sign of work for the agent at work where `Show activity in tabs` is on and the grid of notifications keeps that mark.
+/// The mark at the corner of the card in front, as a tab draws it: the sign of work for the agent at work where `Activity in tabs` is on and the grid of notifications keeps that mark.
 fn mark_of(look: Look, sample: &Sample) -> Option<Status> {
     sample.working.then_some(Status::Working).filter(|_| look.status).and_then(|status| crate::notify::marks::keep(Some(status)))
 }
@@ -321,7 +321,7 @@ mod tests {
         let with = |status, words, place| Look { status, words, place, ..base };
         let strip = TabsPlace::Top;
         assert_eq!(mark_of(with(true, true, strip), agent), Some(Status::Working));
-        assert_eq!(mark_of(with(false, true, strip), agent), None, "`Show activity in tabs` off: no mark on any tab");
+        assert_eq!(mark_of(with(false, true, strip), agent), None, "`Activity in tabs` off: no mark on any tab");
         assert!(says_word(with(false, true, strip), agent), "the word is the bar's whatever `tab_status` says of the mark");
         assert!(!says_word(with(true, false, strip), agent), "`Words on tabs` off: no word");
         assert!(!says_word(with(true, true, TabsPlace::Left), agent), "a row of the list has no word after its title");

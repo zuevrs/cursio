@@ -274,7 +274,7 @@ A Thread can go on with another agent from the list of agents, in the same pane.
 
 *Change theme...* in the palette lists the looks, `theme = "auto"` follows the system, and ⇧⌘L switches between light and dark. *Change light theme...* and *Change dark theme...* pick the look for each side of `auto` without putting the window in it. The window has two styles, Classic and Glass. Settings, Appearance shows each as a small picture, and `interface_style` says which. `ui_scale` sets how big the interface is (85 to 140 per cent), and the switch *Compact layout* in Settings, Appearance makes the rows of the lists and the heads of the panes lower (`density` and `pane_style`).
 
-Settings, Terminal, *Import from another terminal* (or `cursio import`) brings along the font, the colours and a few settings from Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app. [REFERENCE.md](REFERENCE.md#import-from-another-terminal) says what comes along and how to undo it.
+Settings, Appearance, *Import settings* (or `cursio import`) brings along the font, the colours and a few settings from Ghostty, WezTerm, iTerm2, Alacritty or Terminal.app. [REFERENCE.md](REFERENCE.md#import-from-another-terminal) says what comes along and how to undo it.
 
 ## From anywhere
 

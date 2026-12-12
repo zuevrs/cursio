@@ -5690,7 +5690,7 @@ pub struct Config {
     /// Whether the icon of a tab that is not in front hops while its agent asks or has ended its turn and nobody has looked (`build117`, t7; `workspace/tab_bounce.rs`): a rise
     /// of 3 points over 0.7 s, again every 3 s until the tab is looked at or answered (b3326), never where motion is not wanted. Off unless the file says on.
     pub tab_bounce: bool,
-    /// Whether a tab draws the mark of how its agent stands, the dot at the corner of its card and the turning dots of a tab at work (`tab_status`, b3179, Rex Beta's `Show activity in tabs`;
+    /// Whether a tab draws the mark of how its agent stands, the dot at the corner of its card and the turning dots of a tab at work (`tab_status`, b3179, Rex Beta's `Show activity in tabs`, `Activity in tabs` in Settings;
     /// `notify::marks::keep_on_tab`). On unless the file says `false`, as a tab has always drawn it. The head of a pane and the rail are no tabs and keep their marks.
     pub tab_status: bool,
     /// Whether the tabs of the strip along the top say in words how their agents stand (his A1065, b3317 and b3318; `workspace/tab_words.rs`, `tab_announce.rs`): a capsule after the title with the word of the
@@ -7041,7 +7041,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # and not looked at) and the turning dots of a tab at work. true (the default) is how a tab has always been; false takes the
 # marks off every tab, in the strip and in the list at the side, and off the chip of a project that is folded. The head of a
 # pane keeps its own mark. The palette's "Hide Activity in Tabs" and "Show Activity in Tabs" and Settings, Appearance,
-# "Show activity in tabs" write this.
+# "Activity in tabs" write this.
 # tab_status = true
 # Whether the tabs of the strip say in words how their agents stand: a capsule after the tab's name with the word (Working,
 # Needs you, Done), and, when the agent of a tab that is not in front starts to wait for you, the line it waits with in the
@@ -7247,12 +7247,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the window's width follows the tab list's. On: a list that is put away takes its width off the window, so that the panes keep
 # theirs, and a list that comes back gives it again; the window is never asked for less than 480 points, nor for less than 720 points
 # less the list's width, and a window that is full screen or maximised is never resized. Off: the window is not resized for the list,
-# and the panes take the room it leaves. Settings, Appearance, "Resize the window with the tab list" writes this.
+# and the panes take the room it leaves. Settings, Appearance, "Window follows list" writes this.
 # window_follows_list = false
 
 # Whether a scroll over the list of the vertical tabs walks the tabs. On: a notch of a wheel goes to the next tab or the one before it, and a trackpad goes one tab for each
 # stretch of its travel, from the tab in front; the walk stops at the first and the last tab, and the list does not scroll under the wheel (it follows the tab in front).
-# Off: the list scrolls under the wheel as it always did. Settings, Appearance, "Switch tabs with the wheel" writes this.
+# Off: the list scrolls under the wheel as it always did. Settings, Appearance, "Wheel switches tabs" writes this.
 # tabs_wheel = false
 
 # Which corner of the panes the strip of the floating windows that are put away stands in: "bottom_left" (along the foot at the left, where it has always stood), "top_left", "top_right"
@@ -7262,7 +7262,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # Whether the capsule of Back and Forward is drawn: two halves, a chevron that points left and one that points right, in the top bar of the tabs along the top and in the head of the list of the
 # vertical tabs. A press on a half goes one place that way, as the keys do (Option-Command-[ and Option-Command-]); a press that is held for a moment lists the places that way instead, the nearest
-# first. A half is dim while there is no place that way. Off by default. Settings, Appearance, "Show back and forward buttons" and the palette's line of the same name write this.
+# first. A half is dim while there is no place that way. Off by default. Settings, Appearance, "Back and forward" and the palette's "Show back and forward buttons" write this.
 # nav_buttons = false
 
 # Whether the list of the tabs names only the computers that are connected now. The computer in front and any computer that has a tab in

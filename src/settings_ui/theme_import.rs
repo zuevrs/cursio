@@ -1,7 +1,7 @@
 //! The row `Import theme` of the Appearance page (b3521: Rex Beta's `Import Theme`, a title, the line «Import a Ghostty or iTerm theme file» and one button). The button opens the system's file
 //! panel for ANY file, because a theme has no name or extension that all of them share (a Ghostty theme has none, an iTerm one ends in `.itermcolors`). What is chosen is read by
 //! `import::theme_file` for its colours alone, written into the folder of looks, and worn at once, as a look chosen from the list of looks is; a file that is no theme is said on the page and
-//! changes nothing. The row stands in the card `Import`, before `Import from another terminal`, which brings the settings of a whole terminal along and not a look.
+//! changes nothing. The row stands in the card `Import`, before `Import settings`, which brings the settings of a whole terminal along and not a look (its dialog is `Import from another terminal`).
 //!
 //! The press only asks for the panel (`choose_theme_file`) and what the panel answers is `theme_file_chosen`, so that a test gives it the file without a panel.
 
@@ -9,7 +9,7 @@ use super::*;
 use std::path::Path;
 
 /// What the row says under its title.
-pub(super) const ABOUT: &str = tr_const!("A Ghostty or iTerm theme file, from any folder; its background says whether it stands under Light Mode or Dark Mode");
+pub(super) const ABOUT: &str = tr_const!("A Ghostty or iTerm theme file; it goes under Light or Dark by its background");
 
 /// What the search finds the row by, besides its title: the formats, the words for a look, and what a person who has a file says.
 pub(super) const WORDS: &str = "import theme file ghostty iterm itermcolors colour colours color colors scheme look palette custom add load bring download";

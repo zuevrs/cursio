@@ -1,4 +1,4 @@
-//! The row `Show back and forward buttons` of the Appearance page (`nav_buttons`, b4145): a switch that is off until the file says otherwise, a press on it picks its key and writes nothing else, and
+//! The row `Back and forward` of the Appearance page (`nav_buttons`, b4145): a switch that is off until the file says otherwise, a press on it picks its key and writes nothing else, and
 //! the search finds the row by the words a person has for it. What the window does with the key is read in `workspace/nav_buttons_tests.rs`.
 
 use super::cursor_rows::into_view;

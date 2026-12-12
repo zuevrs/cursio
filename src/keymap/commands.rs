@@ -53,8 +53,8 @@ pub(crate) fn has_a_system_key_row(command: Command) -> bool {
     matches!(command, Command::AnswerAgents | Command::PointAtScreen | Command::ShowQuickTerminal | Command::QuickEntry)
 }
 
-/// The command of a switch whose row stands on a page of Settings under the very same name (`Show activity in tabs`, b3179, and `Show back and forward buttons`, b4145: the palette and the
-/// Appearance page both say it so, as Rex Beta does). A row made for it would be a second row of that name, on the Keyboard page, for one setting, and a setting has one control
+/// The command of a switch whose row stands on a page of Settings (`Activity in tabs`, b3179, and `Back and forward`, b4145: the palette says `Show activity in tabs` and `Show back and
+/// forward buttons`, as Rex Beta does, and the row has the short name of the same setting). A row made for it would be a second row for one setting, on the Keyboard page, and a setting has one control
 /// (`settings_ui::window_tests::one_place`, which the two packs met at in the stack of 2026-11-24, rule 8): the palette still runs the command, and it has no key.
 pub(crate) fn has_a_row_in_settings(command: Command) -> bool {
     matches!(command, Command::ToggleTabStatus | Command::NavButtons)

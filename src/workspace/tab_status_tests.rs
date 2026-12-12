@@ -1,4 +1,4 @@
-//! `tab_status` (b3179, Rex Beta's `Show activity in tabs`) in a window. With the switch off no tab draws the mark of how its agent stands (neither the still dot of the tab in front nor the turning dots of a tab
+//! `tab_status` (b3179, Rex Beta's `Show activity in tabs`, the row `Activity in tabs` of Settings) in a window. With the switch off no tab draws the mark of how its agent stands (neither the still dot of the tab in front nor the turning dots of a tab
 //! behind, `work_motion::dots`), the head of a pane, which is no tab, still does, and turned on again every tab has its mark as it always had. The palette's one command flips the same switch and says the state
 //! it goes to. What a mark is made of is read in `one_working_window_tests`, which this file borrows its window from.
 
