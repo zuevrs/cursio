@@ -114,7 +114,7 @@ fn the_model_menu_mode_menu_and_context_ring_rows_follow_the_look_when_it_change
             live.clone(),
         );
         let used_row = usage_tray(tray_of(&chat::Usage { used: 24_000, size: 200_000, cost: None }, None), RingTone::Calm, live.clone(), Default::default(), true);
-        let compact_row = usage_compact_row("Compact context (/compact)", true, live);
+        let compact_row = usage_compact_row("Compact context", "/compact", true, live);
 
         assert_eq!(model_row(window, cx).style().text.color, Some(dark.text), "model choice row in Dark");
         assert_eq!(group_row(window, cx).style().text.color, Some(dark.text_faint), "model group label in Dark");

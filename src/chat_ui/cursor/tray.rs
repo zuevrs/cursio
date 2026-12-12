@@ -346,27 +346,28 @@ pub(in crate::chat_ui) fn body(tray: Tray, tone: RingTone, live: LiveTheme, lit:
 }
 
 /// A row of the foot of the tray, drawn in `live` on each frame, that a script finds by `probe`. Only the words: the menu centres them in its item, and the item is what the pointer lights.
-fn foot_action(words: &'static str, probe: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+/// Pointed at, a row that waits says why, and a row that can be pressed says the word that it says to the agent (`slash`, none for a row that only tells what goes on).
+fn foot_action(words: &'static str, slash: &'static str, probe: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     move |_, _| {
         let theme = live.get();
         let ink = if ready { theme.text } else { dim(theme) };
-        let mut row = div().id(probe).w_full().text_size(px(12.5)).text_color(ink).child(words);
-        // A row that is dim and does nothing says why.
-        if !ready {
-            row = row.tooltip(widgets::tip(tr!("Waits until the agent is done"), None, None, theme));
+        let mut row = div().id(probe).w_full().child(words);
+        let tip = if ready { slash } else { tr!("Waits until the agent is done") };
+        if !tip.is_empty() {
+            row = row.tooltip(widgets::tip(tip, None, None, theme));
         }
-        named(div().w_full().child(row), move || probe.to_string())
+        named(div().w_full().text_size(px(12.5)).text_color(ink).child(row), move || probe.to_string())
     }
 }
 
-/// The action at the foot of the tray that sums the context up, drawn in `live` on each frame: `Compact context (/compact)` (`/compress` for an agent that has only that), or `Compacting…` while the agent does it.
-pub(in crate::chat_ui) fn compact_row(words: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
-    foot_action(words, "chat-usage-compact", ready, live)
+/// The action at the foot of the tray that sums the context up, drawn in `live` on each frame: `Compact context`, whose tip is `/compact` (`/compress` for an agent that has only that), or `Compacting…` while the agent does it.
+pub(in crate::chat_ui) fn compact_row(words: &'static str, slash: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    foot_action(words, slash, "chat-usage-compact", ready, live)
 }
 
-/// The action at the foot of the tray that has the agent say what its context is made of, drawn in `live` on each frame: `Context breakdown (/context)`.
-pub(in crate::chat_ui) fn parts_row(words: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
-    foot_action(words, "chat-usage-parts", ready, live)
+/// The action at the foot of the tray that has the agent say what its context is made of, drawn in `live` on each frame: `Context breakdown`, whose tip is `/context`.
+pub(in crate::chat_ui) fn parts_row(words: &'static str, slash: &'static str, ready: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    foot_action(words, slash, "chat-usage-parts", ready, live)
 }
 
 /// The menu of the ring: the tray of what the agent said, and, where the agent has them, what to do about a context that fills up: to have the agent say what it is made of
@@ -390,7 +391,7 @@ pub(in crate::chat_ui) fn usage_menu(
         if let Parts::Row { ready } = parts {
             let view = view.clone();
             menu = menu.item(
-                crate::controls::menu_item(parts_row(tr!("Context breakdown (/context)"), ready, live.clone()))
+                crate::controls::menu_item(parts_row(tr!("Context breakdown"), "/context", ready, live.clone()))
                     .disabled(!ready)
                     .on_click(move |_, _, cx| {
                         view.update(cx, |this, cx| this.ask_context_parts(cx)).ok();
@@ -402,16 +403,16 @@ pub(in crate::chat_ui) fn usage_menu(
             Compact::Row { ready, word } => {
                 let view = view.clone();
                 // The row says the name that the agent compacts by, and presses it: Hermes Agent has `/compress` and no `/compact`.
-                let words = if word == "compress" { tr!("Compact context (/compress)") } else { tr!("Compact context (/compact)") };
+                let slash = if word == "compress" { "/compress" } else { "/compact" };
                 menu.item(
-                    crate::controls::menu_item(compact_row(words, ready, live.clone()))
+                    crate::controls::menu_item(compact_row(tr!("Compact context"), slash, ready, live.clone()))
                         .disabled(!ready)
                         .on_click(move |_, _, cx| {
                             view.update(cx, |this, cx| this.say_again(format!("/{word}"), Vec::new(), cx)).ok();
                         }),
                 )
             }
-            Compact::Busy => menu.item(crate::controls::menu_item(compact_row(tr!("Compacting…"), false, live.clone())).disabled(true)),
+            Compact::Busy => menu.item(crate::controls::menu_item(compact_row(tr!("Compacting…"), "", false, live.clone())).disabled(true)),
         }
     }
 }
