@@ -172,7 +172,7 @@ pub(super) fn words_of(query: &str) -> Vec<String> {
 }
 
 /// The folder a typed line names when it is written as a path: it begins with `~`, or is an absolute path of this system (`/…`, `C:\…`). A word is none. The disk is not asked
-/// here (`rows_into` asks whether the folder is there), so that what a line means is told without one.
+/// here (`typed_folder` asks whether the folder is there), so that what a line means is told without one.
 pub(super) fn path_typed(query: &str, home: Option<&Path>) -> Option<PathBuf> {
     let line = query.trim();
     if line.is_empty() {
@@ -349,10 +349,15 @@ fn nothing_item(theme: Theme) -> PopupMenuItem {
     .disabled(true)
 }
 
+/// The folder that a query names as a path, when it is one that is there: a row only where the disk to ask is this Mac's. The menu is made again at every key of the field, so the disk is asked on a thread of its own
+/// and waited for a blink (`stuck_disk`, under the folder that holds the typed path): a path on a mount that does not answer is not known to be a folder, and is no row, and no key waits for it.
+pub(super) fn typed_folder(query: &str, facts: &Facts) -> Option<PathBuf> {
+    path_typed(query, facts.home.as_deref()).filter(|path| facts.local && crate::stuck_disk::is_dir_in("scope", path).unwrap_or(false))
+}
+
 /// The menu's rows for `query`, put after what is in `menu` (its field).
 fn rows_into(mut menu: PopupMenu, facts: &Facts, query: &str, this: &gpui_kit::WeakEntity<Workspace>, theme: Theme) -> PopupMenu {
-    // A folder that was typed as a path is a row only where the disk to ask is this Mac's and the folder is there.
-    let typed = path_typed(query, facts.home.as_deref()).filter(|path| facts.local && path.is_dir());
+    let typed = typed_folder(query, facts);
     for line in plan(facts, query, typed) {
         menu = match line {
             Line::Rule => menu.separator(),

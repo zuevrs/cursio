@@ -5,7 +5,7 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, spots};
-use super::strip_scope::{Facts, Line, Listed, Target, plan, restored, words_of};
+use super::strip_scope::{Facts, Line, Listed, Target, plan, restored, typed_folder, words_of};
 // The one test that reads it types a path of the Unix kind, so a system that is not Unix has no use for it.
 #[cfg(unix)]
 use super::strip_scope::path_typed;
@@ -123,6 +123,27 @@ fn a_line_is_a_path_when_it_begins_with_a_tilde_or_a_root_and_a_word_is_none() {
     assert_eq!(path_typed("alpha", Some(home)), None, "a word is a name to search for");
     assert_eq!(path_typed("src/lib", Some(home)), None, "and so is a relative path: there is no folder to be relative to");
     assert_eq!(path_typed("", Some(home)), None);
+}
+
+#[test]
+fn a_folder_that_was_typed_is_looked_for_on_a_disk_that_may_not_answer_and_no_key_waits_for_it() {
+    let outer = crate::testkit::scratch::fresh("strip-scope-typed");
+    let folder = outer.join("project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let (typed, gone) = (folder.display().to_string(), outer.join("gone").display().to_string());
+    let here = two_projects();
+    assert_eq!(typed_folder(&typed, &here), Some(folder.clone()), "a folder that is there is a row");
+    assert_eq!(typed_folder(&gone, &here), None, "and one that is not is none");
+    assert_eq!(typed_folder(&typed, &Facts { local: false, ..two_projects() }), None, "a Computer's window has no disk of this Mac to look in");
+    let place = crate::stuck_disk::place_of("scope", &outer);
+    let release = crate::testkit::stuck_disk::hold_out(&place);
+    let began = std::time::Instant::now();
+    assert_eq!(typed_folder(&typed, &here), None, "a disk that does not answer is not known to hold the folder: no row, and no key waits for it");
+    assert_eq!(typed_folder(&typed, &here), None, "and the next key is turned away at once");
+    assert!(began.elapsed() < crate::testkit::slack_for(Duration::from_millis(500)), "the keys were held by the disk");
+    release.send(()).unwrap();
+    crate::testkit::stuck_disk::until_back(&place);
+    assert_eq!(typed_folder(&typed, &here), Some(folder), "the row is there again once the disk has answered");
 }
 
 #[test]
