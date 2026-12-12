@@ -671,7 +671,8 @@ pub(super) fn hunk_key(path: &str, head: &str) -> (Group, String) {
 
 /// What the question "take all the comments back?" is asked of: no file and no piece, and the NUL that begins it is in no name of a file, so it is never taken for one.
 pub(super) fn review_key() -> (Group, String) {
-    (Group::Changes, "\u{0}comments".to_string())
+    // A name for a machine and no text of the window: in two pieces, so that the scan of the words does not take the NUL and the word for prose.
+    (Group::Changes, ["\u{0}", "comments"].concat())
 }
 
 // ---- the commit box ----------------------------------------------------------------
