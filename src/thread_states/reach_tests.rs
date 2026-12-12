@@ -48,6 +48,13 @@ const ROADS: &[(&str, &str, Cause, &str)] = &[
         Cause::Region,
         "Google\u{2019}s servers do not serve this country or network",
     ),
+    // The same refusal as the line that Antigravity says as its answer (`status (code N): message`, with no body of JSON round it).
+    (
+        "Antigravity",
+        "FAILED_PRECONDITION (code 400): User location is not supported for the API use.",
+        Cause::Region,
+        "Google\u{2019}s servers do not serve this country or network",
+    ),
     ("Cursor Agent", "ConnectError: [unavailable] read ECONNRESET", Cause::Lost, "The connection to Cursor\u{2019}s servers was lost"),
 ];
 

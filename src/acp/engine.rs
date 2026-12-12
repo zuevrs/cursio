@@ -23,6 +23,7 @@ mod client_terminal;
 mod text_only;
 mod own_files;
 mod change_hold;
+mod change_waits;
 mod tray;
 mod model_wait;
 mod model_words;

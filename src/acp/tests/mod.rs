@@ -178,6 +178,8 @@ mod review_notes;
 mod antigravity;
 // The plan that Antigravity's `plan` mode writes as a file: no row for the file, the plan as words, and a card with one button, `Proceed` (`antigravity_plan.rs`).
 mod antigravity_plan;
+// The refusal of a service that Antigravity says as its whole answer and ends the turn well with: the card reads it, the turn fails, and the window words its cause (`antigravity_failure_answer.rs`).
+mod antigravity_failure_answer;
 // What a Thread begun with `--client-terminal` does with the commands that Devin CLI asks it to run, and how it reads Devin's handshake (the card of Devin).
 mod devin_terminals;
 // A signed-out Devin of 2026-11-21 refused `session/new` with the code -32000 and `Authentication failed:`: the Thread asks to sign in, or ends in one line when nobody is there to ask. (The Devin of 2026-12-08 answers `session/new` and refuses the first message: `real_signed_out`.)
@@ -1021,6 +1023,8 @@ mod plan_subagent;
 mod own_log_real;
 mod context_reads;
 mod change_held;
+// A choice that waits for its answer is not moved by what the agent says of the old value meanwhile (`engine/change_waits.rs`).
+mod change_waits;
 // What the Thread says of a change that the agent refused: the engine's note is by the agent's ids, and the window draws it by the names of the menu.
 mod refused_change_words;
 mod stop_may_run;

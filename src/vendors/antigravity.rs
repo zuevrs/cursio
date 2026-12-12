@@ -29,7 +29,7 @@
 //! was owed too and was seen on 2026-12-09 (`wake`: `session/load` of an earlier process's session told the old answer again and the next answer held the word only the first turn had been given).
 
 use super::reword::{Earlier, HelperFrame};
-use super::{CallWords, Reworded, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, Reworded, SaidFailure, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 
 use super::draft_frame::{DraftFrame, Edge};
 use super::effort_look::DEFAULT_EFFORT_LOOK;
@@ -125,6 +125,14 @@ impl VendorAcpQuirks for AntigravityQuirks {
     /// The plan that it writes as a file in its `plan` mode (see `plan_in_file`): the words of the plan, for a write that the agent itself marks as wanting feedback and no other.
     fn plan_in_file(&self, call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
         plan_in_file(call, name)
+    }
+
+    /// When the service behind it refuses a request, the agent says so as its whole answer, in one line, and ends the turn well (a Thread of the program showed
+    /// `⚠ FAILED_PRECONDITION (code 400): User location is not supported for the API use.` as a message under a turn that had no failure in it). The line is the failure,
+    /// so the turn fails with it and the window words its cause as it words any refusal of a service. Only a whole answer of that one shape is read: the same words
+    /// among others are an answer. NOT SEEN on the wire (no real run of it was made for this): the shape is the one that the picture shows.
+    fn failure_in_answer(&self, answer: &str) -> Option<SaidFailure> {
+        service_refusal(answer).map(|said| SaidFailure { cause: None, said })
     }
 
     /// SEEN on a real run of 2026-12-12 (Antigravity ACP Server 1.5.14, `echo one` and `echo two`, live and in a session that was loaded again, `captures/antigravity-2026-12-12-commands`) and in every command of its
@@ -226,6 +234,22 @@ fn plan_in_file(call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
     }
     let words = input.get("Content")?.as_str()?.trim();
     (!words.is_empty()).then(|| words.to_string())
+}
+
+/// The one line that the agent says when the service behind it refuses a request (`failure_in_answer`): the service's status name in capitals, its code in brackets and its message, which
+/// the agent may put behind a warning sign. The line is given back without the sign, and only when it is the whole answer: a status name of capitals and underscores, a code of three digits
+/// that is a 4xx or a 5xx, and words after the colon.
+fn service_refusal(answer: &str) -> Option<String> {
+    let line = answer.trim();
+    let line = line.strip_prefix('\u{26a0}').map_or(line, |rest| rest.trim_start_matches('\u{fe0f}').trim_start());
+    if line.is_empty() || line.contains('\n') {
+        return None;
+    }
+    let (status, rest) = line.split_once(" (code ")?;
+    let (code, message) = rest.split_once("): ")?;
+    let is_name = status.len() >= 3 && status.starts_with(|ch: char| ch.is_ascii_uppercase()) && status.chars().all(|ch| ch.is_ascii_uppercase() || ch == '_');
+    let is_status = code.len() == 3 && code.starts_with(['4', '5']) && code.chars().all(|ch| ch.is_ascii_digit());
+    (is_name && is_status && !message.trim().is_empty()).then(|| line.to_string())
 }
 
 /// Whether a path is a file of the folder that Antigravity keeps what it writes for the person in: a folder called `brain` somewhere above it (`~/.gemini/antigravity-cli/brain/ID/NAME.md`), whatever the file is

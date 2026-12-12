@@ -1464,6 +1464,8 @@ impl Engine {
         }
         // Before the card looks at the settings: what it works out from the model (omp's preset) is worked out from the model that is held.
         self.keep_change_holds(&mut settings);
+        // What the person chose is theirs until the agent answers the change: a word that still says what it was before is not the agent undoing it.
+        self.keep_waiting_changes(&mut settings);
         if let Some(vendor) = self.vendor() {
             let mut cmds = self.commands.clone();
             if vendor.acp_quirks.learn_vendor_settings(&mut settings, &mut cmds) && cmds != self.commands {

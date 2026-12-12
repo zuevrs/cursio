@@ -218,7 +218,7 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `holds_helpers_by_turn` says that the completed call that starts a helper is a helper at work that nothing later ends, so the turns close it (`helper_frame` reads the launch).
     // Mended to the new fact (the real run of 2026-12-09): `compaction_without_frames` names `/compact`, which takes 13 seconds and says nothing, so the Thread puts the live line and the note itself.
     // Mended to the new fact (the real runs of 2026-12-06 to 2026-12-12): `normalize_shell_output` takes the header that it writes before what a command printed (its two times and `Command exited with code N.`) out of the row, and keeps the code.
-    (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file", "starts_own_turns", "holds_helpers_by_turn", "compaction_without_frames", "normalize_shell_output"]),
+    (VendorId::Antigravity, &["reword_call", "helper_frame", "plan_in_file", "starts_own_turns", "holds_helpers_by_turn", "compaction_without_frames", "normalize_shell_output", "failure_in_answer"]),
     // Mended to the new fact (b5377): a read is titled `Read file`, which names no file, and the card says it from the file that the call named (`reword_call`).
     // Mended to the new fact: `prompt_in_turn_flag` is where Devin's `initialize` says that it takes a second prompt into the turn that runs (`cognition.ai/midTurnPrompts`), as Droid's does.
     // Mended to the new fact: `helper_frame` words the life of a helper (that it began, and that it is over) that Devin tells as updates of an id that no call began.
