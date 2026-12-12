@@ -553,6 +553,9 @@ struct Pane {
     floating: AtomicBool,
     /// The tab of the pane was closed in a window and the pane is kept alive, in no window, until this moment (`Request::Keep`, `server_keep`). Locked alone: no other lock of the pane is taken with it.
     kept: Mutex<Option<Instant>>,
+    /// The panes that this one took the place of (`replace_pane_on_server`), the oldest first and the last `REPLACED_KEPT` only: what `PaneInfo::replaced` says, so that a layout
+    /// that a window wrote before the change finds the pane that stands in the place now. Locked alone.
+    replaced: Mutex<Vec<u32>>,
     /// Whether the pane was started with a command (`agent start` / `Launch` with `input`).
     started_as_agent: bool,
     inner: Mutex<PaneInner>,
@@ -1592,6 +1595,19 @@ impl Pane {
         wire::WakeMode::from_u8(self.wake_mode.load(Ordering::Acquire))
     }
 
+    /// Notes that this pane took the place of `these` (the pane that it replaced and what that one had replaced, oldest first), so that a window that opens to a layout written
+    /// before the change can find the pane that is here now (`PaneInfo::replaced`). Only the last `REPLACED_KEPT` stay, and a pane is told once.
+    fn took_the_place_of(&self, these: &[u32]) {
+        let mut kept = lock(&self.replaced);
+        for &gone in these {
+            if gone != self.id && !kept.contains(&gone) {
+                kept.push(gone);
+            }
+        }
+        let over = kept.len().saturating_sub(REPLACED_KEPT);
+        kept.drain(..over);
+    }
+
     fn info(&self) -> PaneInfo {
         let inner = lock(&self.inner);
         PaneInfo {
@@ -1620,6 +1636,7 @@ impl Pane {
             // The same word that `interrupt` and the power of a helper use for "a Thread that has not ended".
             thread: self.chat.is_some() && !inner.chat_over,
             kept_secs: self.kept_secs(Instant::now()),
+            replaced: lock(&self.replaced).clone(),
         }
     }
 
@@ -1836,12 +1853,17 @@ impl Said {
     }
 }
 
+/// How many of the panes that a pane took the place of it remembers (`Pane::replaced`): a layout that is older than this many changes of one place has lost it, as it always did.
+const REPLACED_KEPT: usize = 8;
+
 /// What a pane that is replacing another (`Request::ReplacePane`) inherits when its `Spawn` reaches the server.
 struct PendingReplacement {
     parent_pane: Option<u32>,
     manager: bool,
     /// When the pane it replaces woke its Manager (`Request::WakeMode`): a helper switched between a Thread and its own screen keeps what it was asked.
     wake_mode: wire::WakeMode,
+    /// What the pane it replaces took the place of, and that pane itself (`Pane::replaced`).
+    replaced: Vec<u32>,
 }
 
 /// How long a poll of `cursio wait` keeps `waiting_on` alive on the server before the next poll refreshes it.
@@ -2758,6 +2780,7 @@ impl Server {
             parked: AtomicBool::new(false),
             floating: AtomicBool::new(false),
             kept: Mutex::new(None),
+            replaced: Mutex::new(Vec::new()),
             started_as_agent,
             inner: Mutex::new(PaneInner {
                 term,
@@ -3189,6 +3212,8 @@ impl Server {
             parked: AtomicBool::new(false),
             floating: AtomicBool::new(false),
             kept: Mutex::new(None),
+            // A pane that was started after the one it replaces had ended has what that one took the place of from the word that was kept for it (`PendingReplacement`).
+            replaced: Mutex::new(replaced.as_ref().map_or_else(Vec::new, |r| r.replaced.clone())),
             started_as_agent: check_agent_caps && spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,
@@ -4492,6 +4517,8 @@ impl Server {
         let was_manager = old.as_ref().is_some_and(|p| p.is_manager());
         let old_parent = old.as_ref().and_then(|p| p.parent());
         let old_wake_mode = old.as_ref().map_or(wire::WakeMode::End, |p| p.wake_mode());
+        // What the old pane took the place of, and the old pane: the new pane is told to have taken all of them (`PaneInfo::replaced`).
+        let took_over: Vec<u32> = old.as_ref().map(|p| lock(&p.replaced).clone()).unwrap_or_default().into_iter().chain([pane]).collect();
         if let Some(old_pane) = &old {
             *lock(&old_pane.parent_pane) = None;
         }
@@ -4527,6 +4554,7 @@ impl Server {
                     new_pane.manager.store(true, Ordering::Release);
                 }
                 new_pane.wake_mode.store(old_wake_mode.as_u8(), Ordering::Release);
+                new_pane.took_the_place_of(&took_over);
             } else if was_manager || old_parent.is_some() {
                 lock(&self.pending_replacements).insert(
                     new_id,
@@ -4534,6 +4562,7 @@ impl Server {
                         parent_pane: old_parent.filter(|&p| p != new_id),
                         manager: was_manager,
                         wake_mode: old_wake_mode,
+                        replaced: took_over,
                     },
                 );
             }
@@ -8050,6 +8079,11 @@ mod unwaited_tests;
 #[path = "server_wake_mode_tests.rs"]
 mod wake_mode_tests;
 
+/// The panes that a pane took the place of (`PaneInfo::replaced`): a layout that was written before the change still finds the pane that stands in the place.
+#[cfg(test)]
+#[path = "server_replaced_tests.rs"]
+mod replaced_tests;
+
 /// A helper that is done for now: its engine says how many background tasks still run with its Done, and its Manager is told so in words (b4277).
 #[cfg(test)]
 #[path = "server_background_tests.rs"]
@@ -10420,6 +10454,7 @@ sleep 6
             parked: AtomicBool::new(false),
             floating: AtomicBool::new(false),
             kept: Mutex::new(None),
+            replaced: Mutex::new(Vec::new()),
             started_as_agent: spec.input.is_some(),
             inner: Mutex::new(PaneInner {
                 term,

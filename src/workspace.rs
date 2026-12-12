@@ -810,6 +810,9 @@ mod pane_zone_window_tests;
 // A saved layout that names a pane that is not there, or one twice, comes back put right and says so once (b490, `build107`, t5).
 #[cfg(all(test, feature = "offscreen"))]
 mod restore_mended_tests;
+// A saved layout that names a pane that another pane took the place of comes back with the new pane in the old one's place (`PaneInfo::replaced`).
+#[cfg(all(test, feature = "offscreen"))]
+mod restore_replaced_tests;
 // The fade of the panes that are not in front, by `fade_inactive`, `fade_amount` and `fade_window_inactive` (`build107`, t2).
 mod pane_fade;
 #[cfg(test)]

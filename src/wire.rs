@@ -1408,6 +1408,12 @@ pub struct PaneInfo {
     /// tab shows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_secs: Option<u32>,
+    /// The panes that this one took the place of (`Request::ReplacePane`, a restart), the oldest first and only the last few: a Thread where a shell stood, the other
+    /// screen of an agent. A window that comes up to a layout that was written before the change names a pane that the server has ended, and takes the place of that pane
+    /// for the one that is here now (`config::mend::replaced_by`) instead of showing the new one as a stray at the end of the row. Left out of the line for a pane that replaced
+    /// nothing, and so for a server from before; a reader from before ignores the key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replaced: Vec<u32>,
 }
 
 /// What a test says of a pane when it is not what the test is about: a shell with the process id 1, 80 by 24 with a scrollback of 100,
@@ -1448,6 +1454,7 @@ impl PaneInfo {
             wake_mode: None,
             thread: false,
             kept_secs: None,
+            replaced: Vec::new(),
         }
     }
 }
@@ -3370,6 +3377,10 @@ mod workflow_tests;
 /// The word that says a pane was made to run a Thread (`PaneInfo::thread`; b5050): told only where it is true, read back as said, and read as false from a server before it.
 #[cfg(test)]
 mod pane_thread_tests;
+
+/// The panes that a pane took the place of (`PaneInfo::replaced`): told only where there are some, read back as said, and read as none from a server before it.
+#[cfg(test)]
+mod pane_replaced_tests;
 
 /// What a script that listens is sent and told (`Request::Events`, `Reply::Event`): read back as said, the word `events` of the welcome, the words of the kinds, and what a peer leaves out.
 #[cfg(test)]

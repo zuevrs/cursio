@@ -405,6 +405,15 @@ impl Workspace {
         // A plain shell that the window before held back and had not yet asked the server for (`State::unstarted`, `lazy_shells`) is no closed pane either: the server never had it, and its tab is made
         // again as a shell, as a Thread's is from its record. On another computer nothing is held back, and the layout says none.
         let unstarted: HashSet<u32> = if self.machine.is_none() { state.unstarted.iter().copied().collect() } else { HashSet::new() };
+        // A pane that took the place of one that the layout still names (a Thread where a shell stood, a restart) was made after the layout was written, and the window went before it wrote
+        // it again: the pane stands in the place of the old one, and not as a stray at the end of the row (`PaneInfo::replaced`).
+        let replaced_by: HashMap<u32, u32> = if same_server && live.values().any(|info| !info.replaced.is_empty()) {
+            let held: HashMap<u32, Vec<u32>> = live.iter().map(|(id, info)| (*id, info.replaced.clone())).collect();
+            let tabs: Vec<&TabState> = state.tabs.iter().chain(state.parked.iter()).collect();
+            crate::config::mend::replaced_by(&tabs, &held)
+        } else {
+            HashMap::new()
+        };
         let put_right: Vec<(TabState, bool)> = if self.persist {
             state
                 .tabs
@@ -414,7 +423,7 @@ impl Workspace {
                 .filter_map(|(tab, parked)| {
                     let (tab, changed) = crate::config::mend::tab(
                         tab,
-                        &|pane| !same_server || live.contains_key(&pane) || (remake_agents && tab.agents.contains_key(&pane)) || unstarted.contains(&pane),
+                        &|pane| !same_server || live.contains_key(&pane) || replaced_by.contains_key(&pane) || (remake_agents && tab.agents.contains_key(&pane)) || unstarted.contains(&pane),
                         &mut used,
                     )?;
                     mended.add(changed);
@@ -430,7 +439,7 @@ impl Workspace {
         // held the start of the window for the system's own time-out for each folder of it.
         let remade_here = same_server
             && saved.iter().any(|(tab, _)| {
-                (remake_agents && tab.agents.keys().any(|pane| !live.contains_key(pane))) || tab.panes().iter().any(|pane| unstarted.contains(pane) && !live.contains_key(pane))
+                (remake_agents && tab.agents.keys().any(|pane| !live.contains_key(pane) && !replaced_by.contains_key(pane))) || tab.panes().iter().any(|pane| unstarted.contains(pane) && !live.contains_key(pane))
             });
         let there: HashMap<PathBuf, bool> = if self.machine.is_none() && (!same_server || remade_here) {
             let mut seen = HashSet::new();
@@ -446,7 +455,11 @@ impl Workspace {
             // Which pane each saved one became: a new server has new panes for them.
             let mut mapped: Vec<(u32, PaneId)> = Vec::new();
             let mut resolve = |pane: u32, cwd: Option<&str>| -> Option<PaneId> {
-                let on_server = same_server && live.contains_key(&pane);
+                // The pane that took the place of one that the layout names is the one that is attached for it; what the layout kept of the old one (its agent's record) says what ran there before.
+                let taken_by = replaced_by.get(&pane).copied();
+                let held = taken_by.unwrap_or(pane);
+                let record = tab.agents.get(&pane).filter(|_| taken_by.is_none());
+                let on_server = same_server && live.contains_key(&held);
                 // The server does not hold this pane, the layout has no record to make it from and does not say that the window held it back: it was closed, and is let go (`remake_agents`, `unstarted`).
                 if same_server && !on_server && !(remake_agents && tab.agents.contains_key(&pane)) && !unstarted.contains(&pane) {
                     return None;
@@ -454,15 +467,15 @@ impl Workspace {
                 let made = if on_server {
                     // The program carries on where it was: attach to it. One
                     // that has ended quietly while we were away is let go.
-                    let info = live.get(&pane)?;
+                    let info = live.get(&held)?;
                     if info.exited == Some(0) {
                         return None;
                     }
-                    shown.insert(pane);
+                    shown.insert(held);
                     let made = self.attach_pane(info, window, cx);
                     // The screen of an agent began when the layout says, and not when this window found it, and it holds what its Thread had picked (`carry_on::restore_held`).
                     // A Thread that was saved while it was still being asked for its picks holds them again, and is asked once its agent says it is up.
-                    if let Some(saved) = tab.agents.get(&pane).filter(|_| self.machine.is_none())
+                    if let Some(saved) = record.filter(|_| self.machine.is_none())
                         && let Some(attached) = self.panes.get(&made)
                     {
                         attached.terminal.update(cx, |terminal, cx| {
@@ -476,7 +489,7 @@ impl Workspace {
                         self.ask_restored_thread(made, saved, window, cx);
                     }
                     // A page that nobody answered is the page again as soon as its Thread is up (`start_tab`).
-                    if self.machine.is_none() && tab.agents.get(&pane).is_some_and(|saved| saved.page) {
+                    if self.machine.is_none() && record.is_some_and(|saved| saved.page) {
                         self.pending_pages.insert(made);
                     }
                     made
@@ -561,7 +574,7 @@ impl Workspace {
                 // A Thread that went on with another agent in its own pane was saved with the note that begins it: the new agent's session is
                 // told with the pointer alone, so the pane is given the note back, and its log puts it above the pointer (`ChatLog::seam`).
                 if self.machine.is_none()
-                    && let Some(seam) = tab.agents.get(&pane).and_then(|saved| saved.seam.clone())
+                    && let Some(seam) = record.and_then(|saved| saved.seam.clone())
                     && let Some(restored) = self.panes.get(&made)
                 {
                     restored.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));

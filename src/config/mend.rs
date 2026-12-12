@@ -11,7 +11,7 @@
 //! window says it once (`LINE`). No window and no server are needed to read it: what exists is a question that the caller answers.
 
 use super::{FloatState, NodeState, TabState};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The one line that a window says when it mended a layout. A draft: the words are the owner's to choose.
 pub const LINE: &str = tr_const!("A saved layout named a pane that was missing or in two places. It is mended.");
@@ -118,6 +118,33 @@ pub fn tab(tab: &TabState, exists: &dyn Fn(u32) -> bool, used: &mut HashSet<u32>
         }
     }
     Some((TabState { root, floats, ..tab.clone() }, mended))
+}
+
+/// Which pane stands in the place of each pane that the layout names and the server no longer holds. A pane that took another's place (`Request::ReplacePane`: a Thread where a shell stood, the
+/// other screen of an agent, a restart) is told so by the server (`PaneInfo::replaced`), and a window that was cut short before it wrote the layout again names the old pane: without this its
+/// place is left out as a missing pane and the new one comes back as a stray at the end of the row. `held` is the panes that the server has, each with the panes it says it replaced. The new
+/// pane is put in the place of the first of the old ones that the layout names, and in no other: no pane is drawn twice. A pane that the layout names itself keeps its own place.
+pub fn replaced_by(tabs: &[&TabState], held: &HashMap<u32, Vec<u32>>) -> HashMap<u32, u32> {
+    let named: HashSet<u32> = tabs.iter().flat_map(|tab| tab.panes()).collect();
+    // Which held pane took each pane that is gone: if two say they took one (a server that was mended by hand), the lower number, so that the answer does not follow the order of a map.
+    let mut took: HashMap<u32, u32> = HashMap::new();
+    for (&now, before) in held {
+        for &gone in before.iter().filter(|gone| !held.contains_key(*gone)) {
+            let kept = took.entry(gone).or_insert(now);
+            *kept = (*kept).min(now);
+        }
+    }
+    let mut standing: HashSet<u32> = HashSet::new();
+    let mut put = HashMap::new();
+    for pane in tabs.iter().flat_map(|tab| tab.panes()) {
+        if let Some(&now) = took.get(&pane)
+            && !named.contains(&now)
+            && standing.insert(now)
+        {
+            put.insert(pane, now);
+        }
+    }
+    put
 }
 
 /// The most places, counted from the end of a text, that `close_cut` tries to close at, and the biggest text it tries for: a layout is a few kilobytes,

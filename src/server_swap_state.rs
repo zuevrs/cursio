@@ -496,6 +496,8 @@ impl Server {
             parked: AtomicBool::new(state.parked),
             floating: AtomicBool::new(state.floating),
             kept: Mutex::new(state.kept_ms.map(|left| Instant::now() + Duration::from_millis(left))),
+            // A server that turns into another build forgets which panes a pane replaced: a layout from before the change names the pane as a stray, as it did.
+            replaced: Mutex::new(Vec::new()),
             started_as_agent: state.started_as_agent,
             inner: Mutex::new(PaneInner {
                 term,

@@ -232,6 +232,8 @@ pub struct PromptBar {
     draft_before_history: String,
     cached_cwd: Option<PathBuf>,
     project_files: Vec<String>,
+    /// The read of the folder's files (`refresh_project_files`) while it goes on: it is on a thread of its own, and a bar that is let go of or a pane that went to another folder drops it.
+    reading_files: Option<gpui_kit::Task<()>>,
     completions: Vec<String>,
     selected_completion: usize,
     draft_task: Option<gpui_kit::Task<()>>,
@@ -271,6 +273,7 @@ impl PromptBar {
             draft_before_history: String::new(),
             cached_cwd: None,
             project_files: Vec::new(),
+            reading_files: None,
             completions: Vec::new(),
             selected_completion: 0,
             draft_task: None,
@@ -382,28 +385,52 @@ impl PromptBar {
     fn on_editor_changed(&mut self, cx: &mut Context<Self>) {
         self.draft_touch(cx);
         let value = self.editor.read(cx).value().to_string();
-        if let Some((_, query)) = extract_at_mention(&value) {
+        if extract_at_mention(&value).is_some() {
             self.refresh_project_files(cx);
-            self.completions = complete_file_mentions(query, &self.project_files, 6);
-            self.selected_completion = 0;
-        } else {
-            self.completions.clear();
-            self.selected_completion = 0;
         }
+        self.complete_mentions(cx);
         cx.notify();
     }
 
-    fn refresh_project_files(&mut self, cx: &App) {
+    /// The files that the `@` at the end of the field can name, from the list of the folder's files as it is now: none while it is being read.
+    fn complete_mentions(&mut self, cx: &App) {
+        let value = self.editor.read(cx).value().to_string();
+        match extract_at_mention(&value) {
+            Some((_, query)) => self.completions = complete_file_mentions(query, &self.project_files, 6),
+            None => self.completions.clear(),
+        }
+        self.selected_completion = 0;
+    }
+
+    /// Reads the folder's files for what an `@` can name, when the pane is in a folder that was not read yet. The folder may be on a mount that does not answer, so it is read on a thread of its own
+    /// (`read_later`) and the list is what it finds when it arrives; until then the list is empty, and a pane that goes to another folder lets the read of the first go.
+    fn refresh_project_files(&mut self, cx: &mut Context<Self>) {
         let cwd = self.terminal.read(cx).cwd.clone();
-        if cwd == self.cached_cwd && !self.project_files.is_empty() {
+        if cwd == self.cached_cwd && (!self.project_files.is_empty() || self.reading_files.is_some()) {
             return;
         }
         self.cached_cwd = cwd.clone();
+        self.project_files.clear();
+        self.reading_files = None;
         let Some(root) = cwd else {
-            self.project_files.clear();
             return;
         };
-        self.project_files = collect_shallow_files(&root, 250);
+        let asked = root.clone();
+        self.reading_files = Some(cx.spawn(async move |this, cx| {
+            let files = crate::read_later::off_the_window(cx.background_executor(), move || collect_shallow_files(&root, 250)).await;
+            this.update(cx, |this, cx| this.project_files_read(&asked, files, cx)).ok();
+        }));
+    }
+
+    /// The files of `root` were read: they are the list that an `@` names from, if the pane is still in that folder, and what is typed after one is completed from them now.
+    fn project_files_read(&mut self, root: &Path, files: Vec<String>, cx: &mut Context<Self>) {
+        if self.cached_cwd.as_deref() != Some(root) {
+            return;
+        }
+        self.reading_files = None;
+        self.project_files = files;
+        self.complete_mentions(cx);
+        cx.notify();
     }
 
     fn accept_completion(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -819,3 +846,6 @@ mod text_folding_windows_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod revived_draft_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod mention_files_tests;

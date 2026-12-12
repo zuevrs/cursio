@@ -12264,6 +12264,8 @@ mod mend_tests;
 // What a window says when its layout file could not be read at all.
 #[cfg(test)]
 mod unread_tests;
+#[cfg(test)]
+mod mend_replaced_tests;
 
 #[cfg(test)]
 mod extended_palette_tests;
