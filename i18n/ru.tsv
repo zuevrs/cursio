@@ -1982,6 +1982,7 @@ and {n} more	и ещё {n}	и ещё {n}	и ещё {n}
 Close this tab?	Закрыть эту вкладку?
 Close this pane?	Закрыть эту панель?
 Closing it ends what is running in it.	Закрытие остановит всё, что в ней запущено.
+Closing it ends what is running in it and the agents it started.	Закрытие остановит всё, что в ней запущено, и запущенных ею агентов.
 # src/workspace/computer_menu.rs
 Edit in Settings	Изменить в Настройках
 Removed {name}: what runs there carries on	Удалён {name}: то, что там запущено, продолжает работать

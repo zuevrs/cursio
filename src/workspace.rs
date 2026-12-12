@@ -1247,6 +1247,9 @@ mod bar_whole_capsules_tests;
 // A helper whose Thread is on its way up is told to the roster over its Manager's field as starting, once the start has gone on for two seconds (`starting_helpers`).
 #[cfg(all(test, feature = "offscreen"))]
 mod family_starting_tests;
+// A helper at work whose agent has said nothing for longer than it may is told to the roster over its Manager's field as quiet (`quiet_helpers`).
+#[cfg(all(test, feature = "offscreen"))]
+mod family_quiet_tests;
 // The light over the top edge of a Glass window (`Theme::window_rim`, `Workspace::window_rim`, fix414): there in the Glass of a Mac and nowhere else, laid under the cards.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_rim_tests;

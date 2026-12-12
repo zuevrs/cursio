@@ -17,6 +17,8 @@ use crate::testkit::small::status;
 mod pane_gone;
 // The card for a tab that is not in front: what came since the person looked (b4154).
 mod reasons;
+// The card names the agents that the closed pane started, which closing ends with it.
+mod workers;
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9900;

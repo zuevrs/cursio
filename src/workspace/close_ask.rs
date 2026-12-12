@@ -110,6 +110,8 @@ struct Ask {
     rows: Vec<Line>,
     /// How many more programs there are than the rows name.
     more: usize,
+    /// Whether it names agents that stand in other panes than the ones closed: ones that these started, which closing ends with them.
+    workers: bool,
     /// Where the card hangs from, in the window's points: under the chip of the tab in the strip, at the pointer where the tabs are a list.
     at: (f32, f32),
     /// What has the keyboard while the question is open, so that a key that comes is not typed into the pane under it.
@@ -185,10 +187,11 @@ impl Workspace {
             Target::Pane(id) => self.tabs.iter().position(|tab| self.float.holds(tab, id)),
         };
         let Some(ix) = ix else { return false };
-        let lines = self.close_lines(ix, leaves, cx);
+        let lines = self.close_card_lines(ix, leaves, cx);
         if lines.is_empty() {
             return false;
         }
+        let workers = lines.iter().any(|line| !leaves.contains(&line.pane));
         let (rows, more) = rows(lines);
         let at = match self.chip_box(ix) {
             Some(chip) => (chip.x + chip.w / 2.0, chip.y + chip.h + 6.0),
@@ -199,7 +202,7 @@ impl Workspace {
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.close_ask.open = Some(Ask { target, tab: self.tabs[ix].id, rows, more, at, focus });
+        self.close_ask.open = Some(Ask { target, tab: self.tabs[ix].id, rows, more, workers, at, focus });
         cx.notify();
         true
     }
@@ -217,12 +220,16 @@ impl Workspace {
                     self.focus_current(window, cx);
                 }
             }
-            Answer::Go => match (self.tabs.iter().position(|tab| tab.id == ask.tab), ask.rows.first()) {
-                (Some(ix), Some(line)) => {
+            // The first row may be an agent that the closed pane started, in a tab of its own: the person is taken to where it stands.
+            Answer::Go => match ask.rows.first().and_then(|line| {
+                let tab = self.tabs.iter().position(|tab| self.float.holds(tab, line.pane)).or_else(|| self.tabs.iter().position(|tab| tab.id == ask.tab));
+                tab.map(|ix| (ix, line.pane))
+            }) {
+                Some((ix, pane)) => {
                     self.select_tab_at(ix, window, cx);
-                    self.focus_pane(line.pane, window, cx);
+                    self.focus_pane(pane, window, cx);
                 }
-                _ => self.focus_current(window, cx),
+                None => self.focus_current(window, cx),
             },
             Answer::Close => match ask.target {
                 Target::Tab(id) => {
@@ -312,7 +319,11 @@ impl Workspace {
             Target::Pane(_) => tr!("Close this pane?"),
         };
         // What closing ends is said where something runs in what is closed; where only what was not looked at is named, that is said instead.
-        let note = if ask.rows.iter().any(|line| line.stand.runs()) { tr!("Closing it ends what is running in it.") } else { tr!("There is something in it that you have not looked at.") };
+        let note = match (ask.rows.iter().any(|line| line.stand.runs()), ask.workers) {
+            (true, true) => tr!("Closing it ends what is running in it and the agents it started."),
+            (true, false) => tr!("Closing it ends what is running in it."),
+            (false, _) => tr!("There is something in it that you have not looked at."),
+        };
         let card = anatomy::frame(&theme, Tone::Floating)
             .absolute()
             .top(px(top))

@@ -777,7 +777,8 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, door:
     let (word, says) = event.row_words(kin.said.as_deref());
     let mut row = agent_row::Row::standing(kin.name.clone(), event.look(), false);
     row.word = Some(word);
-    row.held = kin.held;
+    // How long it has been quiet is what the word says; a second span beside it would be two numbers for one wait.
+    row.held = kin.held.filter(|_| !matches!(event, Event::Quiet(..)));
     row.says = says;
     // What the mark says where the word gives way is what it always said. What the dot and the word say is how the helper stands in full: one that is done is `done`,
     // in the ink that reads as text, and not a plain word.

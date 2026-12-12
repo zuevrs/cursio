@@ -91,6 +91,28 @@ impl Workspace {
         reasons(self.tab_is_in_front(ix), &self.close_facts(leaves, cx))
     }
 
+    /// What the card names when closing `leaves` of the tab at `ix` is asked: what `close_lines` says, and, after it, the agents that these panes started that are at work or wait for the person, in
+    /// whatever panes they stand, since the server ends a pane together with every pane it began (`Request::Close`) and the person would otherwise not know what else goes.
+    pub(super) fn close_card_lines(&self, ix: usize, leaves: &[PaneId], cx: &gpui_kit::App) -> Vec<Line> {
+        let mut facts = self.close_facts(leaves, cx);
+        facts.extend(self.started_facts(leaves, cx));
+        reasons(self.tab_is_in_front(ix), &facts)
+    }
+
+    /// What the question knows of the panes that `leaves` started, and those that these started, which closing ends with them though they are not among `leaves`: each that works or waits.
+    fn started_facts(&self, leaves: &[PaneId], cx: &gpui_kit::App) -> Vec<Facts> {
+        let mut started: Vec<PaneId> = leaves.iter().flat_map(|&leaf| self.started_by(leaf)).filter(|pane| !leaves.contains(pane)).collect();
+        started.sort_unstable();
+        started.dedup();
+        started
+            .into_iter()
+            .filter_map(|pane| {
+                let (busy, who) = self.busy_in(&[pane], cx).pop()?;
+                Some(Facts { pane, who, busy: Some(busy), agent: true, rings: false, by_hand: false })
+            })
+            .collect()
+    }
+
     /// What closing the panes `leaves` of the tab at `ix` asks as a line, because something in them was not looked at: where the card cannot be opened it is the line that is said. It comes
     /// after the asks that closing had before (`request_close_tab_with`, `request_close_pane`), and the tab in front never has it.
     pub(super) fn news_asks(&self, ix: usize, leaves: &[PaneId], cx: &gpui_kit::App) -> Option<String> {

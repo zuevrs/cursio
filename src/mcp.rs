@@ -3581,7 +3581,9 @@ impl Server {
                  models Cursio knows for them: call agent_list before picking an agent or model when the \
                  user did not name one, and ask the person before choosing a stronger model than the one you run on, \
                  or a paid one when a free one will do. The Worktree that agent_start gives a worker that may write is a Task on the Board, \
-                 with its own diff, on a branch cursio/NAME, and the answer says where it is. To hand work to an agent: agent_start {command, name, cwd, prompt?, idem} with `prompt` \
+                 with its own diff, on a branch cursio/NAME, and the answer says where it is. Use your own helpers for a short job inside one turn; start a worker with agent_start \
+                 for work that should show in the person's window, outlive your turn, or need another agent's strength: it stays in its pane after your turn, where the person \
+                 can talk to it or stop it. To hand work to an agent: agent_start {command, name, cwd, prompt?, idem} with `prompt` \
                  (its first turn; or worktree_new with `agent` and `prompt` for a Task that you name), then pane_wait {panes, any?} for it \
                  to be done, then pane_read for what it did. A worker that you started keeps its context: its next work, and what the \
                  person says of it (\"let it ...\", \"ask it ...\"), goes to ITS pane with agent_prompt {pane, prompt, wait?, timeout?} \
@@ -3590,7 +3592,7 @@ impl Server {
                  when any is with `any`): some agents (omp) run the calls of one message one after another, so a call with `wait` holds the \
                  next call back. To stop a running turn \
                  without closing the pane use agent_stop, or \
-                 agent_prompt with interrupt: true to stop and redirect. A worker's power \
+                 agent_prompt with interrupt: true to stop and redirect. Closing a pane ends the workers it started with it. A worker's power \
                  follows its Manager's current mode where its agent's mode is known, and the words the Manager was \
                  started with where it is not. How many workers may work at once, how deep a family may go and whether an agent may \
                  start agents at all are the person's limits: a start that is refused (`refused:`) says what you may do, which is to \

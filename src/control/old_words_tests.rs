@@ -17,7 +17,8 @@ fn the_usage_the_skill_and_the_notes_say_helpers_and_the_cap_on_agents_each() {
         assert!(!lower.contains("child pane"), "the {what} still says child panes");
         assert!(!lower.contains("orchestration cap"), "the {what} still says orchestration caps");
     }
-    assert!(flat(USAGE).contains("end a pane (with --subtree: and its workers)"), "{}", flat(USAGE));
+    // Mended to the new fact: a plain `close` ends the workers of the pane as `--subtree` does (the server takes both as one request), so the line says it of both.
+    assert!(flat(USAGE).contains("end a pane and the workers it started (--subtree says the same)"), "{}", flat(USAGE));
     let skill = flat(SKILL_MARKDOWN);
     for fact in [
         "Respect a refusal by the cap on agents each (exit code `5`, `refused:`)** and report it to the user instead of retrying around it.",

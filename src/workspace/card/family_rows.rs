@@ -137,8 +137,26 @@ impl Workspace {
             })
             .collect();
         let starting = self.starting_helpers(&kids, cx);
+        let quiet = self.quiet_helpers(&kids, cx);
         let doors: Vec<(u32, family::Door)> = kids.iter().filter_map(|kin| Some((kin.pane, self.helper_door(kin.pane)?))).collect();
-        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx)).with_starting(starting).with_doors(doors).with_runs(runs)
+        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx)).with_starting(starting).with_quiet(quiet).with_doors(doors).with_runs(runs)
+    }
+
+    /// The helpers among `kids` that are at work and have gone quiet, with how many seconds, as the row says it: the ones whose own Thread says its agent has said nothing for longer
+    /// than it may (`ChatLog::silent`, told by the engine once nothing excuses the wait: no tool running, no question open, no helper at work), and, for one that has no such word, the
+    /// whole minutes that the server counts of a helper that has printed nothing for a quarter of an hour (`Session::quiet_minutes`), which is what the Board's card says of an agent's own screen.
+    fn quiet_helpers(&self, kids: &[family::Kin], cx: &gpui_kit::App) -> Vec<(u32, u64)> {
+        kids.iter()
+            .filter(|kin| kin.look == rail::Look::Working)
+            .filter_map(|kin| {
+                let told = self.panes.get(&kin.pane).and_then(|view| view.terminal.read(cx).chat()).and_then(|log| log.silent);
+                let secs = match told {
+                    Some(silent) => silent_seconds(silent),
+                    None => self.session.quiet_minutes(kin.pane).filter(|minutes| *minutes > 0)? * 60,
+                };
+                Some((kin.pane, secs))
+            })
+            .collect()
     }
 
     /// The panes of this window that the pane `chat` began, and the panes those began in turn, in the order they were started in (the panes are kept in a map that has no order, so
@@ -491,6 +509,15 @@ fn count_under(heads: &[PaneId], relations: &[(u32, Option<u32>)], agents: &[rai
         }
     }
     count
+}
+
+/// How many seconds a Thread says its agent has been silent: what it was told, counted on to now; a run that takes pictures keeps the number it was told, as the Thread's own line does.
+fn silent_seconds(silent: crate::chat::Silent) -> u64 {
+    #[cfg(feature = "offscreen")]
+    if crate::widgets::deterministic_clock() {
+        return silent.told();
+    }
+    silent.for_how_long().as_secs()
 }
 
 #[cfg(test)]

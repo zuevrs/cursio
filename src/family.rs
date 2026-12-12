@@ -410,6 +410,8 @@ pub struct Bar {
     pub cost: Cost,
     /// The helpers whose Thread is on its way up and has been for `STARTING_AFTER`, each with what the start waits for where the Thread says it (`Bar::with_starting`).
     pub starting: Vec<(u32, Option<String>)>,
+    /// The helpers at work that have gone quiet (their Thread says its agent has been silent for longer than it may, or the server says the pane has printed nothing for a quarter of an hour), each with how many seconds (`Bar::with_quiet`).
+    pub quiet: Vec<(u32, u64)>,
     /// The door that each helper that has one is offered (`Bar::with_doors`), by pane.
     pub doors: Vec<(u32, Door)>,
     /// The workflow runs that the agent of this chat keeps (`cursio workflow`), newest first, as the server told them (`Bar::with_runs`).
@@ -421,7 +423,7 @@ impl Bar {
     /// order they were given in.
     pub fn new(mut kids: Vec<Kin>, refused: Option<String>) -> Bar {
         kids.sort_by_key(|kin| kin.look.urgency());
-        Bar { kids, refused, cost: Cost::default(), starting: Vec::new(), doors: Vec::new(), runs: Vec::new() }
+        Bar { kids, refused, cost: Cost::default(), starting: Vec::new(), quiet: Vec::new(), doors: Vec::new(), runs: Vec::new() }
     }
 
     /// The same bar with the door of each helper that has one, as `(pane, door)`.
@@ -465,13 +467,22 @@ impl Bar {
         self
     }
 
+    /// The same bar with the helpers at work that have said nothing for longer than their agent may, as `(pane, seconds)`.
+    pub fn with_quiet(mut self, quiet: Vec<(u32, u64)>) -> Bar {
+        self.quiet = quiet;
+        self
+    }
+
     /// The latest thing that happened to `kin`, as its row says it: `Starting` while its Thread is on its way up and the row would otherwise stand as nothing (`Look::Idle`,
-    /// which is how a Thread that has not said a word yet stands), with what the start waits for; else what `Kin::event` says. A pane that asks, works, failed or finished says
-    /// that, whatever else is true of its Thread.
+    /// which is how a Thread that has not said a word yet stands), with what the start waits for; `Quiet` for a pane at work that has said nothing for longer than its agent may,
+    /// with what it last said; else what `Kin::event` says. A pane that asks, failed or finished says that, whatever else is true of its Thread.
     pub fn event_of(&self, kin: &Kin, latest: Option<FeedKind>) -> Event {
         match self.starting.iter().find(|(pane, _)| *pane == kin.pane) {
             Some((_, stage)) if kin.look == Look::Idle => Event::Starting(stage.clone()),
-            _ => kin.event(latest),
+            _ => match (kin.event(latest), self.quiet.iter().find(|(pane, _)| *pane == kin.pane)) {
+                (Event::Working(doing), Some((_, secs))) => Event::Quiet(*secs, doing),
+                (event, _) => event,
+            },
         }
     }
 
@@ -679,6 +690,9 @@ pub enum Event {
     /// It was stopped, by the person or by a limit of its own, and did not finish: `Stopped` in the quiet colour of what is not at work, and no green. The words are the reason after
     /// `Stopped` where the agent ended with one (`out of tokens`), and none for the plain stop (`Cancelled`): what a stopped agent ended with is no answer to show.
     Halted(Option<String>),
+    /// It is at work and has said nothing for that many seconds, longer than its agent may (`Bar::event_of`, from what its own Thread was told or what the server counted): the row says for how long where it would
+    /// say `Working`, with what it last said under its name, so that a child that is stuck does not stand among those that are at work.
+    Quiet(u64, Option<String>),
 }
 
 impl Event {
@@ -703,6 +717,7 @@ impl Event {
             Event::Starting(Some(stage)) => tr_f!("Starting: {stage}", stage = stage),
             Event::Halted(None) => tr!("Stopped").to_string(),
             Event::Halted(Some(why)) => format!("{}: {why}", tr!("Stopped")),
+            Event::Quiet(secs, _) => tr_f!("Quiet for {span}", span = crate::elapsed::span(*secs)),
         }
     }
 
@@ -719,6 +734,7 @@ impl Event {
             Event::Working(doing) => (Look::Working.word().to_string(), doing.clone()),
             Event::Starting(stage) => (tr!("Starting").to_string(), stage.clone()),
             Event::Halted(why) => (tr!("Stopped").to_string(), why.clone()),
+            Event::Quiet(_, doing) => (self.words(), doing.clone()),
             Event::Started | Event::Stopped | Event::Idle | Event::Refused(_) => (self.words(), None),
         }
     }
@@ -730,7 +746,7 @@ impl Event {
             Event::Asking => Look::Waiting,
             Event::Failed(_) | Event::Refused(_) => Look::Error,
             Event::Finished => Look::Done,
-            Event::Working(_) | Event::Started | Event::Starting(_) => Look::Working,
+            Event::Working(_) | Event::Started | Event::Starting(_) | Event::Quiet(..) => Look::Working,
             Event::Stopped | Event::Idle | Event::Halted(_) => Look::Idle,
         }
     }
@@ -817,6 +833,8 @@ mod how_tests;
 mod question_tests;
 #[cfg(test)]
 mod starting_tests;
+#[cfg(test)]
+mod quiet_tests;
 #[cfg(test)]
 mod language_tests;
 #[cfg(test)]

@@ -282,11 +282,11 @@ impl Workspace {
         out
     }
 
-    /// Busy states of direct children started by any pane in `closing` (excluding panes in `closing` itself).
+    /// Busy states of the agents that any pane in `closing` started, and those that these started in turn, since closing a pane ends every one of them (excluding panes in `closing` itself).
     fn busy_children_of(&self, closing: &[PaneId], cx: &gpui_kit::App) -> Vec<Busy> {
         let mut children: Vec<PaneId> = closing
             .iter()
-            .flat_map(|&id| self.session.children_of(id))
+            .flat_map(|&id| self.started_by(id))
             .filter(|child| !closing.contains(child))
             .collect();
         children.sort_unstable();
@@ -1888,23 +1888,21 @@ mod tests {
 
         let _ = handle.update(cx, |_, window, cx| {
             workspace.update(cx, |ws, cx| {
-                // Idle parent 10 has 2 busy children (1 working, 1 waiting): first press asks about the 2 waiting/working children.
+                // Idle parent 10 has 2 busy children (1 working, 1 waiting): first press asks with the card, which now names both (the one that waits first) where it said the same
+                // in a line before. Mended to the new fact: the line is the way to ask only where the card cannot open, and its words are held by `closing_asks_with_children`'s own test.
+                let named = |ws: &Workspace| ws.close_ask.named().iter().map(|line| (line.pane, line.stand)).collect::<Vec<_>>();
                 ws.request_close_tab(0, window, cx);
                 assert_eq!(ws.tabs.len(), 6);
-                assert_eq!(
-                    ws.panes[&10].note.as_ref().map(|note| note.text.as_str()),
-                    Some("2 agents it started are waiting for your answer. Close it again to confirm")
-                );
+                assert_eq!(named(ws), vec![(12, close_ask::Stand::Waiting), (11, close_ask::Stand::Working)]);
+                assert_eq!(ws.panes[&10].note.as_ref().map(|note| note.text.as_str()), None, "no line says it as well");
 
-                // When child 12 is no longer under 10, parent 10 has 1 working child (11): asks singular working message.
+                // When child 12 is no longer under 10, parent 10 has 1 working child (11): the card names that one.
                 ws.closing_pinned.forget();
+                ws.close_ask.dismiss();
                 ws.session.set_parent_for_test(12, None);
                 ws.request_close_pane(10, false, window, cx);
                 assert_eq!(ws.tabs.len(), 6);
-                assert_eq!(
-                    ws.panes[&10].note.as_ref().map(|note| note.text.as_str()),
-                    Some("1 agent it started is still working. Close it again to confirm")
-                );
+                assert_eq!(named(ws), vec![(11, close_ask::Stand::Working)]);
                 ws.closing_pinned.age_for_test(Duration::from_secs(1));
                 ws.request_close_pane(10, false, window, cx);
                 assert_eq!(ws.tabs.len(), 5);
