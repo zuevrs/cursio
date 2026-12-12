@@ -1081,14 +1081,19 @@ impl Render for Pill {
     }
 }
 
+/// What the plate is filled with and edged with: on a light look the soft glass of words and its hairline, on a dark look the floating tone and its ring (`design::soft_glass`).
+fn plate_tones(theme: &Theme) -> (Hsla, Hsla) {
+    let glass = design::soft_glass::soft_glass_for_words(theme);
+    (glass.fill, glass.ring(theme))
+}
+
 /// The plate under the column and the card: one surface of the floating tone that stands against the edge of the screen. On a light look its tone is the soft glass of a
 /// surface of words (`design::soft_glass`: a solid grey the look's words still read on, and the hairline of the tab it rests as). It casts what a
 /// floating box casts, as a box that runs on past the edge (the window ends there), and it is drawn as a path, because no glass can be cut to its shape (`rail::plate`).
 fn plate_layer(theme: &Theme, parts: rail::plate::Parts, side: Side) -> gpui_kit::Div {
     let body = parts.body();
     let line = rail::plate::outline(body, side, parts.bell);
-    let glass = design::soft_glass::soft_glass_for_words(theme);
-    let (fill, ring) = (glass.fill, glass.ring(theme));
+    let (fill, ring) = plate_tones(theme);
     let beyond = 40.0;
     let (x, w) = match side {
         Side::Left => (body.x - beyond, body.w + beyond),
@@ -3948,6 +3953,7 @@ mod tests {
     mod helpers_one_row;
     #[cfg(feature = "offscreen")]
     mod inside_look;
+    mod plate_tone;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
