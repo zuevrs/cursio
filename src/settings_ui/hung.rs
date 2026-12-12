@@ -13,7 +13,7 @@
 
 use super::switches::Needs;
 use super::{Item, Page};
-use crate::config::{Config, CursorBlink, FadeInactive, PaneHeadShows};
+use crate::config::{AgentIcons, Config, CursorBlink, FadeInactive, PaneHeadShows, TabsLayout};
 
 /// A row of a page that hangs on settings that must stand a certain way for it to do anything.
 pub(super) struct Hung {
@@ -74,6 +74,16 @@ fn look_is_glass(config: &Config) -> bool {
     config.interface_style.is_glass()
 }
 
+/// A tab icon has a colour to choose only where the agent icons are in colour: the plain ones have none to show.
+fn agent_icons_are_colour(config: &Config) -> bool {
+    config.agent_icons == AgentIcons::Colour
+}
+
+/// Tabs share the room of a strip only where they stand in a strip: the list at the side is as wide as the list is.
+fn tabs_stand_in_a_strip(config: &Config) -> bool {
+    config.tabs == TabsLayout::Horizontal
+}
+
 /// What the palette says when it will not turn a switch that hangs on a setting that stands the other way: the setting, as the page names it.
 pub(super) const PALETTE_IS_FORCED: Needs = Needs { on: palette_is_not_forced, words: tr_const!("Force theme palette is on") };
 pub(super) const SCROLLING_IS_NOT_SMOOTH: Needs = Needs { on: scrolling_is_smooth, words: tr_const!("Smooth scrolling is off") };
@@ -99,6 +109,8 @@ pub(super) const HUNG: &[Hung] = &[
     Hung { page: Page::Terminal, title: tr_const!("Highlight movement"), stands: line_is_drawn },
     Hung { page: Page::Terminal, title: tr_const!("Sheet lines"), stands: panes_stand_on_a_sheet },
     Hung { page: Page::Terminal, title: tr_const!("Sheet line tone"), stands: panes_stand_on_a_sheet },
+    Hung { page: Page::Appearance, title: tr_const!("Tab icon color"), stands: agent_icons_are_colour },
+    Hung { page: Page::Appearance, title: tr_const!("Stretch tabs"), stands: tabs_stand_in_a_strip },
     Hung { page: Page::Appearance, title: tr_const!("Glass amount"), stands: look_is_glass },
     Hung { page: Page::Appearance, title: tr_const!("Pane glass"), stands: look_is_glass },
 ];
@@ -118,14 +130,14 @@ pub(super) fn left_in(config: &Config, page: Page, items: Vec<Item>) -> Vec<Item
 /// The settings that make every row of the table drawn: the masters that stand the wrong way at the start are put right, and the rest are as they come (the tests of the pages ask for it).
 #[cfg(test)]
 pub(super) fn every_row_drawn() -> Config {
-    Config::parse("pane_surface = \"sheet\"\ninterface_style = \"glass\"\n[terminal]\nsmooth_scroll = true\ncursor_blink = \"on\"\nmatch_program_background = true\n").expect("a valid file")
+    Config::parse("pane_surface = \"sheet\"\ninterface_style = \"glass\"\ntabs = \"horizontal\"\nagent_icons = \"colour\"\n[terminal]\nsmooth_scroll = true\ncursor_blink = \"on\"\nmatch_program_background = true\n").expect("a valid file")
 }
 
 /// The settings that leave out every row of the table at once: each master of a row stands the other way.
 #[cfg(test)]
 pub(super) fn every_row_left_out() -> Config {
     Config::parse(
-        "pane_surface = \"cards\"\nfade_inactive = \"none\"\nfade_window_inactive = false\nfocus_border = false\npane_head = \"always\"\ninterface_style = \"classic\"\n\
+        "pane_surface = \"cards\"\nfade_inactive = \"none\"\nfade_window_inactive = false\nfocus_border = false\npane_head = \"always\"\ninterface_style = \"classic\"\ntabs = \"vertical\"\nagent_icons = \"plain\"\n\
          [terminal]\nforce_palette = true\nsmooth_scroll = false\ncursor_blink = \"off\"\nmatch_program_background = false\nshell_integration = false\n",
     )
     .expect("a valid file")
@@ -142,14 +154,15 @@ mod tests {
     }
 
     #[test]
-    fn at_the_start_six_rows_of_the_terminal_page_are_left_out_and_with_their_settings_right_none_is() {
+    fn at_the_start_nine_rows_are_left_out_and_with_their_settings_right_none_is() {
         // Mended to the NEW fact: the two rows of a sheet are called `Sheet lines` and `Sheet line tone` now (names of three words at most, `calm.rs`). Mended again: the two rows of the glass on the
         // Appearance page (`Glass amount`, `Pane glass`) hang on the style of the interface, which is Classic in a file that says nothing, so they are left out at the start as well, and
         // `every_row_drawn` sets the style to Glass. Mended once more: the cursor's `Blink interval` waits for the blink like `Fade` does, so it is left out too (the marks and the folded prompts wait
-        // on the shell's integration, which is on).
+        // on the shell's integration, which is on). And once more: the colour of a tab icon waits for the agent icons to be in colour, and they start plain. The tabs of a window that a test opens
+        // stand in a strip, so the row that stretches them is drawn.
         assert_eq!(
             titles_left_out(&Config::default()),
-            ["Overscroll", "Blink interval", "Fade", "Match the head", "Sheet lines", "Sheet line tone", "Glass amount", "Pane glass"],
+            ["Overscroll", "Blink interval", "Fade", "Match the head", "Sheet lines", "Sheet line tone", "Tab icon color", "Glass amount", "Pane glass"],
             "the rows whose master is off at the start; the fold of the Terminal page counts the others (`settings_kit_rules::LATER_CARDS`)"
         );
         assert!(titles_left_out(&every_row_drawn()).is_empty(), "{:?}", titles_left_out(&every_row_drawn()));
@@ -160,7 +173,7 @@ mod tests {
         let config = every_row_left_out();
         assert_eq!(titles_left_out(&config).len(), HUNG.len(), "{:?}", titles_left_out(&config));
         // The masters are drawn whatever they are set to, and so is a row of the same title on another page.
-        for title in ["Copy on select", "Scroll speed", "Smooth scrolling", "Blink", "Force theme palette", "Panes stand on", "Highlight active pane", "Pane head", "Interface style"] {
+        for title in ["Copy on select", "Scroll speed", "Smooth scrolling", "Blink", "Force theme palette", "Panes stand on", "Highlight active pane", "Pane head", "Interface style", "Agent icons", "Tab position"] {
             for page in [Page::Terminal, Page::Appearance] {
                 assert!(drawn(&config, page, title), "{title} is the master of a row and hangs on nothing");
             }

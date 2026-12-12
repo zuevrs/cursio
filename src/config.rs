@@ -3188,6 +3188,39 @@ impl TabsPlace {
     }
 }
 
+/// What a tab says of how its agent stands, the one choice of the two keys that said it: the mark (`tab_status`, the dot and the turning dots) and the words (`tab_words`, the capsule after the title).
+/// The four are every way the two keys can stand, so the choice shows what the file says whatever it says. A press writes both keys (`config_edit::Pick::TabSays`), so a file never leaves
+/// one of them to a default that moves with the window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TabSays {
+    Nothing,
+    Mark,
+    Words,
+    Both,
+}
+
+impl TabSays {
+    /// What a config says now.
+    pub fn of(config: &Config) -> Self {
+        match (config.tab_status, config.tab_words()) {
+            (false, false) => TabSays::Nothing,
+            (true, false) => TabSays::Mark,
+            (false, true) => TabSays::Words,
+            (true, true) => TabSays::Both,
+        }
+    }
+
+    /// Whether the mark of how the agent stands is drawn.
+    pub fn mark(self) -> bool {
+        matches!(self, TabSays::Mark | TabSays::Both)
+    }
+
+    /// Whether the capsule of words is drawn.
+    pub fn words(self) -> bool {
+        matches!(self, TabSays::Words | TabSays::Both)
+    }
+}
+
 /// Which language the window's words are in, as `language` says it (build292, the owner's A846 (5)): `en` is English, which a file that says nothing of it gets, `ru` is Russian, and
 /// `auto` follows the system's list of languages (the first one the window has words for, English when it has none). It is read once, when Cursio starts, so a change is seen the next
 /// time it opens (`i18n.rs`). A test and a Cursio with no window are English whatever the file says, and so is a scripted run with `auto`. A person is never shown Russian for having
@@ -5694,7 +5727,7 @@ pub struct Config {
     /// Whether the icon of a tab that is not in front hops while its agent asks or has ended its turn and nobody has looked (`build117`, t7; `workspace/tab_bounce.rs`): a rise
     /// of 3 points over 0.7 s, again every 3 s until the tab is looked at or answered (b3326), never where motion is not wanted. Off unless the file says on.
     pub tab_bounce: bool,
-    /// Whether a tab draws the mark of how its agent stands, the dot at the corner of its card and the turning dots of a tab at work (`tab_status`, b3179, Rex Beta's `Show activity in tabs`, `Activity in tabs` in Settings;
+    /// Whether a tab draws the mark of how its agent stands, the dot at the corner of its card and the turning dots of a tab at work (`tab_status`, b3179, Rex Beta's `Show activity in tabs`, one choice with `tab_words` called `Tab status` in Settings;
     /// `notify::marks::keep_on_tab`). On unless the file says `false`, as a tab has always drawn it. The head of a pane and the rail are no tabs and keep their marks.
     pub tab_status: bool,
     /// Whether the tabs of the strip along the top say in words how their agents stand (his A1065, b3317 and b3318; `workspace/tab_words.rs`, `tab_announce.rs`): a capsule after the title with the word of the
@@ -7045,13 +7078,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # and not looked at) and the turning dots of a tab at work. true (the default) is how a tab has always been; false takes the
 # marks off every tab, in the strip and in the list at the side, and off the chip of a project that is folded. The head of a
 # pane keeps its own mark. The palette's "Hide Activity in Tabs" and "Show Activity in Tabs" and Settings, Appearance,
-# "Activity in tabs" write this.
+# "Tab status" write this.
 # tab_status = true
 # Whether the tabs of the strip say in words how their agents stand: a capsule after the tab's name with the word (Working,
 # Needs you, Done), and, when the agent of a tab that is not in front starts to wait for you, the line it waits with in the
 # place of the tab's name for five seconds, in the window you are in (a line the same pane told less than thirty seconds
 # ago is not told again). true (the default in a window of your own) or false: the tabs show their names and their marks. A window that a script drives has it
-# off. Settings, Appearance, Words on tabs.
+# off. Settings, Appearance, "Tab status" writes this, together with tab_status.
 # tab_words = true
 
 # "vertical" or "horizontal": where the tabs are. "vertical" is the list down the left side of the window, where each tab
@@ -7251,7 +7284,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the window's width follows the tab list's. On: a list that is put away takes its width off the window, so that the panes keep
 # theirs, and a list that comes back gives it again; the window is never asked for less than 480 points, nor for less than 720 points
 # less the list's width, and a window that is full screen or maximised is never resized. Off: the window is not resized for the list,
-# and the panes take the room it leaves. Settings, Appearance, "Window follows list" writes this.
+# and the panes take the room it leaves. Settings, Appearance, "Resize with list" writes this.
 # window_follows_list = false
 
 # Whether a scroll over the list of the vertical tabs walks the tabs. On: a notch of a wheel goes to the next tab or the one before it, and a trackpad goes one tab for each
@@ -12668,6 +12701,9 @@ mod tabs_wheel_tests;
 // `tab_status` (b3179): whether a tab draws the mark of how its agent stands, on unless the file says `false`.
 #[cfg(test)]
 mod tab_status_tests;
+// `TabSays`: the one choice of the dot and the words on a tab, read from the two keys and written back to both.
+#[cfg(test)]
+mod tab_says_tests;
 // `tab_icon_tint` (b3324): which colour the pictures on the tab icons are drawn in, off unless the file says `accent` or `terminal`.
 #[cfg(test)]
 mod tab_icon_tint_tests;

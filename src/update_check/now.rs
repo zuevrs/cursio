@@ -23,10 +23,10 @@ pub const OFF: &str = tr_const!("Updates are off");
 pub const NO_REPO: &str = tr_const!("This build does not look for updates");
 
 /// What it says while an agent of the window is at work: the daily check waits for it too.
-pub const WORKING: &str = tr_const!("An agent is at work, so Cursio did not look; try again when it is done");
+pub const WORKING: &str = tr_const!("An agent is at work: try again when it is done");
 
 /// What it says when the last look is still out (a second press within the minute, before the first has an answer).
-pub const CHECKING: &str = tr_const!("Cursio is looking now");
+pub const CHECKING: &str = tr_const!("Looking now");
 
 /// What it says when the repository has no full release yet.
 pub const NO_RELEASE: &str = tr_const!("No release is out yet");

@@ -942,6 +942,7 @@ fn advanced_set(page: Page, config: &Config, limits_on: bool) -> Vec<&'static st
         Page::Shortcuts => keyboard_page::folds_set(config),
         Page::General if long_pages::general_more_is_set(config) => vec![general_page::MORE_ID],
         Page::Dictation if long_pages::dictation_more_is_set(config) => vec![dictation_page::MORE_ID],
+        Page::Rail if long_pages::rail_more_is_set(config) => vec![rail_page::MORE_ID],
         Page::Notifications => long_pages::notifications_folds_set(config),
         Page::Agents if catalogue_page::more::more_is_set(config) => vec![ADVANCED_AGENTS],
         Page::Tools if tools_page::more_is_set(limits_on) => vec![tools_page::ADVANCED_TOOLS],
@@ -4758,14 +4759,14 @@ impl SettingsView {
                     terminal_page::tab_list_keywords(),
                     None,
                 ),
-                // The row `Window follows list` stands right after `Tab list` (his A1046a; the page's order, `terminal_page.rs`).
+                // The row `Resize with list` stands right after `Tab list` (his A1046a; the page's order, `terminal_page.rs`).
                 (
-                    tr!("Window follows list"),
+                    tr!("Resize with list"),
                     terminal_page::window_follows_list_about().to_string(),
                     terminal_page::WINDOW_FOLLOWS_LIST_WORDS,
                     None,
                 ),
-                // The row `Wheel switches tabs` stands right after `Window follows list` (b1850, B3; the page's order, `terminal_page.rs`).
+                // The row `Wheel switches tabs` stands right after `Resize with list` (b1850, B3; the page's order, `terminal_page.rs`).
                 (tr!("Wheel switches tabs"), terminal_page::tabs_wheel_about().to_string(), terminal_page::TABS_WHEEL_WORDS, None),
                 // The row `Back and forward` stands right after `Wheel switches tabs` (b4145; the page's order, `terminal_page.rs`).
                 (tr!("Back and forward"), tr!(terminal_page::NAV_BUTTONS_ABOUT).to_string(), terminal_page::NAV_BUTTONS_WORDS, None),
@@ -4789,7 +4790,7 @@ impl SettingsView {
                 // After `Thread background` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Text contrast"), terminal_page::text_contrast_about().to_string(), terminal_page::TEXT_CONTRAST_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
-                (tr!("Tint with theme"), tr!(terminal_page::TINT_WITH_THEME_ABOUT).to_string(), terminal_page::TINT_WITH_THEME_WORDS, None),
+                (tr!("Tint bars"), tr!(terminal_page::TINT_WITH_THEME_ABOUT).to_string(), terminal_page::TINT_WITH_THEME_WORDS, None),
                 // After `Text contrast` and before the import (the page's order, `terminal_page.rs`).
                 (tr!("Animation style"), terminal_page::animation_style_words(&self.config, self.motion_less), terminal_page::ANIMATION_STYLE_WORDS, None),
                 // After `Animation style` and before the import (the page's order, `terminal_page.rs`).
@@ -4799,9 +4800,8 @@ impl SettingsView {
                 (tr!("Pane head"), tr!(terminal_page::PANE_HEAD_ABOUT).to_string(), terminal_page::PANE_HEAD_WORDS, None),
                 // The block of the looks, one strip for each mode (`theme_pair.rs`): after the last row of the look's own and before the list of the person's own looks (the page's order, `terminal_page.rs`).
                 (tr!("Color schemes"), String::new(), theme_carousel::WORDS, None),
-                // The two switches of the extended palette stand inside the block, each in the card of its mode, Light first as the strips do (`theme_pair.rs`, b5001).
-                (tr!("Extended light palette"), tr!(terminal_page::EXTENDED_PALETTE_LIGHT.0).to_string(), terminal_page::EXTENDED_PALETTE_LIGHT.1, None),
-                (tr!("Extended dark palette"), tr!(terminal_page::EXTENDED_PALETTE_DARK.0).to_string(), terminal_page::EXTENDED_PALETTE_DARK.1, None),
+                // The one switch of the extended palette stands right after the block (the page's order, `terminal_page.rs`).
+                (tr!("Extended palette"), tr!(terminal_page::EXTENDED_PALETTE.0).to_string(), terminal_page::EXTENDED_PALETTE.1, None),
                 // The list of the looks a person made or brought: after the rows of the window's look and before the import (the page's order, `terminal_page.rs`). It is a block of the page, which
                 // keeps its sentence inside the block and gives the search no line of its own, as the import below does not.
                 (tr!("Your schemes"), String::new(), own_themes::WORDS, None),
@@ -4819,23 +4819,18 @@ impl SettingsView {
                 let behaviour = [
                     rail_page::IDLE_ROW,
                     rail_page::EACH_ROW,
-                    // The dot of a tab is the third of the rows, the first about how a tab shows itself (the page's order, `terminal_page.rs`; b3179).
-                    (tr!("Activity in tabs"), tr!(terminal_page::TAB_STATUS_ABOUT), terminal_page::TAB_STATUS_WORDS),
+                    // What a tab says of how its agent stands, the dot and the words as one choice (b3179, b3318): the page puts it in its first card (`FIRST_CARD_ROWS`).
+                    (tr!("Tab status"), tr!(terminal_page::TAB_STATUS_ABOUT), terminal_page::TAB_STATUS_WORDS),
                     rail_page::FILL_ROW,
                     rail_page::numbers_row(),
                     rail_page::BOUNCE_ROW,
-                    (rail_page::WORDS_TITLE, rail_page::WORDS_ABOUT, rail_page::WORDS_WORDS),
                 ];
                 rows.splice(at..at, Self::pack_searchable(&behaviour));
                 // The row `Scene parallax` stands right under `Empty Thread background` while the background is the scene of a plugin that offers steps (`scene_rows.rs`).
                 let at = rows.iter().position(|(title, ..)| *title == tr!("Thread background")).map_or(rows.len(), |row| row + 1);
                 rows.splice(at..at, self.scene_follow_searchable());
-                // The page puts five rows first and the rest behind `More` (`long_pages.rs`): the table follows.
-                long_pages::fold_plan(
-                    rows,
-                    &[tr_const!("Theme"), tr_const!("Tab position"), tr_const!("Interface style"), tr_const!("Interface size"), tr_const!("Compact layout")],
-                    ADVANCED_APPEARANCE,
-                )
+                // The page puts seven rows first and the rest behind `Advanced` (`long_pages.rs`): the table follows.
+                long_pages::fold_plan(rows, &terminal_page::FIRST_CARD_ROWS, ADVANCED_APPEARANCE)
             }
             Page::Notifications => {
                 let mut entries = vec![
@@ -4857,15 +4852,15 @@ impl SettingsView {
                 // Under Banners that are off nothing of theirs stands (`calm::dependents`); the flash of a pane needs no banner and so stands in either case.
                 let (banners, fold) = (self.config.notifications.enabled, Some(notifications_page::TERMINAL_ID));
                 if banners {
-                    entries.push((tr!("Bell"), tr!("A program\u{2019}s bell, while you are elsewhere").to_string(), "beep sound", fold));
+                    entries.push((tr!("Bell banner"), tr!("A program\u{2019}s bell, while you are elsewhere").to_string(), "beep sound", fold));
                 }
-                entries.push((tr!("Visual bell"), tr!(page_words::VISUAL_BELL_ABOUT).to_string(), page_words::VISUAL_BELL_WORDS, fold));
+                entries.push((tr!("Bell flash"), tr!(page_words::VISUAL_BELL_ABOUT).to_string(), page_words::VISUAL_BELL_WORDS, fold));
                 if banners {
                     entries.extend([
                         (tr!("Messages from programs"), tr!("A program\u{2019}s own notifications, while you are elsewhere").to_string(), "osc escape sequence", fold),
                         (tr!("Long commands"), tr!("Tells you if it ran this long").to_string(), "finished long running command", fold),
                         (
-                            tr!("Exit code"),
+                            tr!("Exit code banner"),
                             tr!("Adds the exit code, in shells that say where commands are").to_string(),
                             "notify notification tell exit status code failed failure worked command banner shell marks terminal background",
                             fold,
@@ -4877,7 +4872,7 @@ impl SettingsView {
                     entries.extend([
                         (tr!("Agent goes quiet"), tr!("Done or waiting, after this long").to_string(), "idle waiting silent", fold),
                         (tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT.to_string(), page_words::BANNER_BUTTONS_WORDS, fold),
-                        (tr!("Limit resets"), page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, fold),
+                        (tr!("Limit reset banner"), page_words::LIMIT_RESET_ABOUT.to_string(), page_words::LIMIT_RESET_WORDS, fold),
                     ]);
                 }
                 entries.push((tr!("Continue after reset"), page_words::LIMIT_GO_ON_ABOUT.to_string(), page_words::LIMIT_GO_ON_WORDS, fold));
@@ -5267,15 +5262,15 @@ impl SettingsView {
                 entries
             }
             Page::Rail => {
-                // The three rows behind `More` are found as the rows they are, and a search that goes to one opens the fold.
+                // The five rows behind `Advanced` are found as the rows they are, and a search that goes to one opens the fold.
                 let more = Some(rail_page::MORE_ID);
                 let row = |(title, detail, words): (&'static str, &'static str, &'static str), group| (tr!(title), tr!(detail).to_string(), words, group);
                 vec![
                     row(rail_page::SHOW_ROW, None),
                     row(rail_page::SIDE_ROW, None),
-                    row(rail_page::POSITION_ROW, None),
-                    row(rail_page::UNDO_ROW, None),
                     (tr!(rail_page::OUTSIDE_TITLE), rail_page::outside_about().to_string(), rail_page::OUTSIDE_WORDS, None),
+                    row(rail_page::POSITION_ROW, more),
+                    row(rail_page::UNDO_ROW, more),
                     row(rail_page::TILE_KEYS_ROW, more),
                     row(rail_page::HAPTICS_ROW, more),
                     row(rail_page::PEEKS_ROW, more),

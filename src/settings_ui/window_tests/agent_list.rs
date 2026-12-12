@@ -144,23 +144,31 @@ fn open_rail_more(cx: &mut TestAppContext, view: &Entity<SettingsView>) {
     });
 }
 
+/// The controls in the order the page draws them: the three of the card, then the five behind the fold (`RAIL_IN_THE_CARD`).
 const RAIL_CONTROLS: [&str; 8] = [
     "rail-show-smart",
     "rail-side-left",
+    "rail-outside",
     "rail-position-middle",
     "undo-up",
-    "rail-outside",
     "rail-tile-keys",
     "rail-haptics",
     "rail-peeks-briefly",
 ];
 
+/// How many of `RAIL_CONTROLS` are in the first card.
+const RAIL_IN_THE_CARD: usize = 3;
+
+/// MENDED to the NEW fact: the card has three rows and the fold `Advanced (5)` the other five (`Position` and `Undo an answer` went behind it, with the rows that are set once).
 #[gpui_kit::test]
-fn the_rail_has_a_page_of_its_own_under_agents_with_five_rows_and_a_fold_of_three(cx: &mut TestAppContext) {
+fn the_rail_has_a_page_of_its_own_under_agents_with_three_rows_and_a_fold_of_five(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
-    // The fold is shut at first: the page draws its five rows, and the line `More (3)`.
+    // The fold is shut at first: the page draws its three rows, and the line `Advanced (5)`.
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("settings-advanced-rail-more") && !boxes.has("rail-tile-keys") && !boxes.has("rail-haptics") && !boxes.has("rail-peeks-briefly"), "the three rows are behind More");
+    assert!(
+        boxes.has("settings-advanced-rail-more") && !boxes.has("rail-tile-keys") && !boxes.has("rail-haptics") && !boxes.has("rail-peeks-briefly") && !boxes.has("undo-up"),
+        "the five rows are behind Advanced"
+    );
     open_rail_more(cx, &view);
     let boxes = drawn(cx, handle);
     // In the list of pages it comes right after Agents, and has the same left edge.
@@ -182,7 +190,7 @@ fn the_rail_has_a_page_of_its_own_under_agents_with_five_rows_and_a_fold_of_thre
     );
     let fold = boxes.at("settings-card-1");
     for (at, control) in RAIL_CONTROLS.iter().enumerate() {
-        let (at, card) = (boxes.at(control), if at < 5 { card } else { fold });
+        let (at, card) = (boxes.at(control), if at < RAIL_IN_THE_CARD { card } else { fold });
         assert!(at.x >= card.x && at.right() <= card.right() + 1.0 && at.y >= card.y && at.bottom() <= card.bottom() + 1.0, "{control} is in its card: {at:?} {card:?}");
     }
     for title in RAIL_ROWS {

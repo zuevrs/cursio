@@ -320,26 +320,16 @@ pub const SWITCHES: &[Switch] = &[
         needs: Some(super::hung::PANE_KEEPS_ITS_COLORS),
         hand: Hand::Made,
     },
-    // One switch for each family of looks (b3499), on the Appearance page since b5001: each stands in the card of its mode's strip (`theme_pair.rs`). The palette's own `Enable extended palette` turns the one of the look in use, so both leave their command to it. Each is named in the words
-    // of its row's title ("Extended dark palette", as `rows_of_switches.tsv` binds them): that is what makes `rows::covered_by_a_switch` take the row's door away, and a door left standing is the first line for
-    // "extended palette" in the palette, before the command, and a press on it only opens Settings (found by `schemes_swipe_walk_gui`).
+    // One switch for the extended palette of both families of looks (b3499 made it one for each family; the Appearance page has them as one row, `Extended palette`). The palette's own `Enable extended palette` turns the one
+    // of the look in use, so the switch leaves its command to it. It is named in the words of its row's title ("Extended palette", as `rows_of_switches.tsv` binds it): that is what makes `rows::covered_by_a_switch`
+    // take the row's door away, and a door left standing is the first line for "extended palette" in the palette, before the command, and a press on it only opens Settings (found by `schemes_swipe_walk_gui`).
     Switch {
-        id: "extended-palette-dark",
+        id: "extended-palette",
         page: Page::Appearance,
-        named: tr_const!("extended palette in dark themes"),
-        words: "256 colours colors cube grey gray ramp ansi xterm oklab look theme scheme dark",
-        on: |config| config.terminal.extended_palette_for(true),
-        pick: Pick::ExtendedPaletteDark,
-        needs: None,
-        hand: Hand::Own("ToggleExtendedPalette"),
-    },
-    Switch {
-        id: "extended-palette-light",
-        page: Page::Appearance,
-        named: tr_const!("extended palette in light themes"),
-        words: "256 colours colors cube grey gray ramp ansi xterm oklab look theme scheme light",
-        on: |config| config.terminal.extended_palette_for(false),
-        pick: Pick::ExtendedPaletteLight,
+        named: tr_const!("extended palette"),
+        words: "256 colours colors cube grey gray ramp ansi xterm oklab look theme scheme dark light",
+        on: |config| config.terminal.extended_palette_for(true) && config.terminal.extended_palette_for(false),
+        pick: Pick::ExtendedPalettes,
         needs: None,
         hand: Hand::Own("ToggleExtendedPalette"),
     },
@@ -818,9 +808,10 @@ mod tests {
         // Mended to the NEW fact (fix163, t1): build118 t3 wrote `Enable extended palette` by hand after this test was, so the table leaves that switch to
         // its command as it leaves the secure keyboard entry to its own (a second command of the same title would be two rows of one name).
         // Mended to the NEW fact (b3499): the switch is one for each family of looks and the command, the one command, turns the switch of the look in use.
+        // Mended to the NEW fact again: the two switches are one row, `Extended palette`, that writes both families, and the command is still the one that turns the family in use.
         assert_eq!(
             own_commands(),
-            [("secure-keyboard-entry", "ToggleSecureKeyboardEntry"), ("extended-palette-dark", "ToggleExtendedPalette"), ("extended-palette-light", "ToggleExtendedPalette")]
+            [("secure-keyboard-entry", "ToggleSecureKeyboardEntry"), ("extended-palette", "ToggleExtendedPalette")]
         );
     }
 

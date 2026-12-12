@@ -1264,7 +1264,8 @@ mod translations {
         // scanner of this file said so).
         // Lowered by 2 where eight little-used rows left the Terminal page: the lists of search words that two of them had (one on the page, one in the table of rows) were bare English,
         // and are gone with them: 177 to 175 (the scanner of this file said so).
-        ("Settings", 175),
+        // Lowered by 1 where the tab and palette rows of Appearance were joined: 175 to 174 (the scanner of this file said so).
+        ("Settings", 174),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).

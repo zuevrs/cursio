@@ -1,4 +1,4 @@
-//! The Rail page of the settings, the first page built on the calm shape (`calm.rs`): five rows and the fold `More` with three. The rail that shows the agents at an edge of the window, and the eight things to say about it
+//! The Rail page of the settings, the first page built on the calm shape (`calm.rs`): three rows and the fold `Advanced` with five. The rail that shows the agents at an edge of the window, and the eight things to say about it
 //! (when it shows, which edge, where along the edge, how long an answer can be taken back, whether the agents that were not
 //! started in Cursio are on it, whether Ctrl-Opt-1 to 9 open the cards of the tiles, whether the trackpad taps for a pull of the rail,
 //! and whether a small plate peeks out of the rail when an agent finishes or asks). They were the first section of the Agents page; that page is for the agents themselves, and the
@@ -18,11 +18,12 @@ pub(super) const OUTSIDE_WORDS: &str = "show agents that run outside cursio else
 /// The fold of the page: what is set once and not looked at again. Its name to the scripts is `settings-advanced-rail-more`, and the settings keep it open from one opening to the next.
 pub(super) const MORE_ID: &str = "rail-more";
 
-/// The rows that the first card of the page has before the fold.
+/// The rows that the first card of the page has before the fold, and the two that a hand on the rail itself does better (`POSITION_ROW`, `UNDO_ROW`: the rail is dragged along its edge, and a
+/// picked answer is taken back by Esc), which are behind the fold with the rest.
 pub(super) const SHOW_ROW: (&str, &str, &str) = (
     tr_const!("Show"),
-    tr_const!("Smart shows it only while Cursio is behind"),
-    "rail edge pill strip notch smart auto always never off point at it to open it in front too",
+    tr_const!("When behind: only while another app is in front"),
+    "rail edge pill strip notch smart auto when behind always never off point at it to open it in front too",
 );
 pub(super) const SIDE_ROW: (&str, &str, &str) = (tr_const!("Side"), "", "rail left right edge drag move across which edge of the window the rail sits on");
 pub(super) const POSITION_ROW: (&str, &str, &str) = (
@@ -62,19 +63,19 @@ pub(super) const PEEKS_ROW: (&str, &str, &str) = (
     "peeks peek plate pop out finished finishes asks asked question needs you briefly glance tile name rail rest sliver dot",
 );
 pub(super) const IDLE_ROW: (&str, &str, &str) = (
-    tr_const!("Programs in Activity"),
+    tr_const!("Programs in list"),
     tr_const!("Also a tab with a program running, or one whose program ended until you see it"),
-    "activity idle processes eye only what the agents do vertical tabs list program running ended finished quiet seen shell cargo make npm build server",
+    "programs in activity activity idle processes eye only what the agents do vertical tabs list program running ended finished quiet seen shell cargo make npm build server",
 );
 pub(super) const EACH_ROW: (&str, &str, &str) = (
-    tr_const!("Line per pane"),
+    tr_const!("Busy pane lines"),
     tr_const!("A tab with several busy panes has a line for each of them under its name"),
-    "each process tab panes busy line under the name vertical tabs list activity eye agent program running one row for each pane several",
+    "line per pane each process tab panes busy line under the name vertical tabs list activity eye agent program running one row for each pane several",
 );
 pub(super) const FILL_ROW: (&str, &str, &str) = (
-    tr_const!("Fill the strip"),
-    tr_const!("Tabs along the top share its room; the list at the side is not changed"),
-    "fill strip tabs stretch equal same width wide share room along the top horizontal vertical list no strip",
+    tr_const!("Stretch tabs"),
+    tr_const!("Tabs along the top share its room"),
+    "fill the strip fill strip tabs stretch equal same width wide share room along the top horizontal",
 );
 /// The row of the tab numbers: the key that is held is the one that goes to the tabs with a number (`⌘`, and on a PC `Ctrl`), so the line says the system's own
 /// (`keymap::live::secondary_name`).
@@ -90,11 +91,6 @@ pub(super) const BOUNCE_ROW: (&str, &str, &str) = (
     tr_const!("A tab not in front keeps hopping when its agent finishes or asks, until you look"),
     "tab icon bounce hop jump move agent finished done asks waiting turn ends not in front again repeat three seconds motion calm attention",
 );
-/// The row of the words on tabs (`tab_words`, b3317 and b3318): a capsule after a tab's name says how its agent stands, and a tab that is not in front says what its agent asks, in place of its
-/// name, for a few seconds. The title and the line under it are asked for through `tr!` where the row and the search use them.
-pub(super) const WORDS_TITLE: &str = tr_const!("Words on tabs");
-pub(super) const WORDS_ABOUT: &str = tr_const!("Tabs say in words how their agents stand, and what one that waits asks");
-pub(super) const WORDS_WORDS: &str = "tab words announce announcement capsule says line agent asks waiting working needs you done state attention title name seconds strip not in front";
 pub(super) const COLOUR_ROW: (&str, &str, &str) = (
     tr_const!("Tab icon color"),
     tr_const!("When a tab icon shows its color; Plain agent icons have none to show"),
@@ -131,14 +127,15 @@ impl SettingsView {
         said
     }
 
-    /// The rows of the rail, in the calm shape: five before the fold `More`, and behind it the three that are set once. Their controls and the words that find them are what the Agents page had.
+    /// The rows of the rail, in the calm shape: three before the fold `Advanced`, and behind it the five that are set once. Their controls and the words that find them are what the Agents page had.
     pub(super) fn rail_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let undo = config.rail.undo;
         // Named by their English, as every control is, so that a script presses the same one in either language.
+        // The first word is `When behind`; a script still presses it as `rail-show-smart` (`probe_names.tsv`).
         let show = self.segments_said(
             "rail-show",
-            &[(tr_const!("Smart"), RailShow::Auto), (tr_const!("Always"), RailShow::Always), (tr_const!("Off"), RailShow::Never)],
+            &[(tr_const!("When behind"), RailShow::Auto), (tr_const!("Always"), RailShow::Always), (tr_const!("Off"), RailShow::Never)],
             config.rail.show,
             Pick::RailShow,
             cx,
@@ -176,6 +173,8 @@ impl SettingsView {
         );
         let said = |(name, hint, words): (&'static str, &'static str, &'static str)| calm::Row::new(name).hint(hint).words(words);
         let more = vec![
+            self.calm_row(said(POSITION_ROW), middle),
+            self.calm_row(said(UNDO_ROW), undo_stepper),
             self.calm_row(said(TILE_KEYS_ROW), tile_keys),
             self.calm_row(said(HAPTICS_ROW), haptics),
             self.calm_row(said(PEEKS_ROW), peeks),
@@ -183,8 +182,6 @@ impl SettingsView {
         let card = vec![
             self.calm_row(said(SHOW_ROW), show),
             self.calm_row(said(SIDE_ROW), side),
-            self.calm_row(said(POSITION_ROW), middle),
-            self.calm_row(said(UNDO_ROW), undo_stepper),
             self.calm_row(calm::Row::new(tr!(OUTSIDE_TITLE)).hint(outside_about()).words(OUTSIDE_WORDS), outside),
         ];
         let mut items = self.calm_group(calm::Group::untitled(), card);

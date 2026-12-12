@@ -889,6 +889,10 @@ pub enum Pick {
     /// The one switch of the compact layout (his A1163d): `density` and `pane_style` were two rows of one choice, the rows of the lists and the head of a pane, and the switch writes both, in
     /// the same word, so that a file never says one and not the other after a press. The palette's and the menu's own lines for each of the two keys are as they were.
     Compact(bool),
+    /// What a tab says of how its agent stands, the one choice of the dot and the words (`tab_status` and `tab_words`): a press writes both keys, so that the file says what the row shows.
+    TabSays(config::TabSays),
+    /// The extended palette for the looks of both modes at once (`extended_palette_dark` and `extended_palette_light`): one row stands for the two that said it, and a press writes both keys.
+    ExtendedPalettes(bool),
 }
 
 /// What the name or the logo of a project writes: the words, trimmed, in the table of the project; no words, or nothing but blanks, take the key out (the project is then as it was
@@ -1483,6 +1487,16 @@ impl Pick {
                 Change::Unset { table: "font", key: "thicken" },
                 Change::Unset { table: "font", key: "thin" },
             ],
+            Pick::TabSays(says) => {
+                let mut changes = Pick::TabStatus(says.mark()).changes();
+                changes.extend(Pick::TabWords(says.words()).changes());
+                changes
+            }
+            Pick::ExtendedPalettes(on) => {
+                let mut changes = Pick::ExtendedPaletteDark(*on).changes();
+                changes.extend(Pick::ExtendedPaletteLight(*on).changes());
+                changes
+            }
             Pick::Compact(on) => {
                 let (density, style) = if *on { (config::Density::Compact, config::PaneStyle::Compact) } else { (config::Density::Comfortable, config::PaneStyle::Comfortable) };
                 vec![

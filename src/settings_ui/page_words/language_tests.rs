@@ -33,15 +33,15 @@ fn a_text_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for_and
     assert_eq!(SENDS_AT_ONCE, "Sends them at once");
     assert_eq!(tr!(SENDS_AT_ONCE), "Sends them at once", "English asks no table");
     let english = SettingsView::pack_searchable(&[rail_page::FILL_ROW]);
-    assert_eq!((english[0].0, english[0].1.as_str()), ("Fill the strip", "Tabs along the top share its room; the list at the side is not changed"));
+    assert_eq!((english[0].0, english[0].1.as_str()), ("Stretch tabs", "Tabs along the top share its room"));
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(tr!(SENDS_AT_ONCE), "Отправляет сразу");
     assert_eq!(SENDS_AT_ONCE, "Sends them at once", "the const is the key and does not move");
     let russian = SettingsView::pack_searchable(&[rail_page::FILL_ROW]);
-    assert_eq!((russian[0].0, russian[0].1.as_str()), ("Заполнить полосу", "Вкладки вдоль верхнего края делят его место; список сбоку не меняется"));
+    assert_eq!((russian[0].0, russian[0].1.as_str()), ("Растянуть вкладки", "Вкладки вдоль верхнего края делят его место"));
     assert_eq!(russian[0].2, english[0].2, "the words that a search goes by are not said in Russian by this group: an English one finds the row");
-    assert_eq!(rail_page::FILL_ROW.0, "Fill the strip", "the title in the const is the key, and what the search is matched against in English");
+    assert_eq!(rail_page::FILL_ROW.0, "Stretch tabs", "the title in the const is the key, and what the search is matched against in English");
 }
 
 #[cfg(not(windows))]

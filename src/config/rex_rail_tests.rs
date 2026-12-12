@@ -209,7 +209,7 @@ fn a_wrong_word_for_tabs_fill_costs_that_key_and_not_the_file() {
 #[test]
 fn the_reference_tells_tabs_fill() {
     let row = reference_row("tabs_fill");
-    for word in ["`false`", "stretch", "all of one width", "120 points", "200 points", "24 points are kept free", "the plus stays after the last tab", "no close button is taken away", "being renamed", "in cells as it always was", "gap as wide as the others", "not changed by it", "Settings, Appearance", "`Fill the strip`"] {
+    for word in ["`false`", "stretch", "all of one width", "120 points", "200 points", "24 points are kept free", "the plus stays after the last tab", "no close button is taken away", "being renamed", "in cells as it always was", "gap as wide as the others", "not changed by it", "Settings, Appearance", "`Stretch tabs`"] {
         assert!(row.contains(word), "the row of tabs_fill does not say {word}: {row}");
     }
 }

@@ -75,11 +75,11 @@ impl SettingsView {
         use config::project::Key;
         let told = &view.notifications;
         let visual_bell_switch = self.switch("visual-bell", self.config.terminal.visual_bell, Pick::VisualBell, cx);
-        let visual_bell = self.row(tr!("Visual bell"), tr!(page_words::VISUAL_BELL_ABOUT), page_words::VISUAL_BELL_WORDS, visual_bell_switch);
+        let visual_bell = self.row(tr!("Bell flash"), tr!(page_words::VISUAL_BELL_ABOUT), page_words::VISUAL_BELL_WORDS, visual_bell_switch);
         let on = told.enabled;
         let mut rows = calm::dependents(on, || {
             let told_bell = self.switch("told-bell", told.bell, Pick::NotifyBell, cx);
-            vec![self.differing(view, Key::NotifyBell, self.row(tr!("Bell"), tr!("A program\u{2019}s bell, while you are elsewhere"), "beep sound", told_bell), cx)]
+            vec![self.differing(view, Key::NotifyBell, self.row(tr!("Bell banner"), tr!("A program\u{2019}s bell, while you are elsewhere"), "beep sound", told_bell), cx)]
         });
         rows.push(visual_bell);
         rows.extend(calm::dependents(on, || {
@@ -114,7 +114,7 @@ impl SettingsView {
                     cx,
                 ),
                 self.row(
-                    tr!("Exit code"),
+                    tr!("Exit code banner"),
                     tr!("Adds the exit code, in shells that say where commands are"),
                     "notify notification tell exit status code failed failure worked command banner shell marks terminal background",
                     told_how,
@@ -149,7 +149,7 @@ impl SettingsView {
             vec![
                 self.differing(view, Key::NotifyAgentIdle, self.row(tr!("Agent goes quiet"), tr!("Done or waiting, after this long"), "idle waiting silent", told_quiet), cx),
                 self.row(tr!("Buttons on banners"), page_words::BANNER_BUTTONS_ABOUT, page_words::BANNER_BUTTONS_WORDS, told_buttons),
-                self.row(tr!("Limit resets"), page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
+                self.row(tr!("Limit reset banner"), page_words::LIMIT_RESET_ABOUT, page_words::LIMIT_RESET_WORDS, told_limit),
             ]
         });
         let go_on = self.switch("settings-limit-go-on", self.config.limit_go_on, Pick::LimitGoOn, cx);

@@ -127,7 +127,7 @@ pub(super) fn terminal_more_is_set(config: &crate::config::Config) -> bool {
 }
 
 /// Whether a row behind the `More` of the Appearance page holds something that was set, as the config says it: the fold is open with the page then (`advanced_set`), and a value that a person
-/// changed is not behind a line. The rows of the first card (the look, the place of the tabs, the style, the size, the compact layout) stand outside the fold and are not counted. The
+/// changed is not behind a line. The rows of the first card (the look, the place of the tabs, the style, the size, the compact layout, what a tab says and the list's own row) stand outside the fold and are not counted. The
 /// looks themselves (the schemes of each mode, the person's own, the scene of the background) are blocks that say what is chosen in their own words and are not read here.
 pub(super) fn appearance_more_is_set(config: &crate::config::Config) -> bool {
     let start = crate::config::Config::default();
@@ -135,11 +135,9 @@ pub(super) fn appearance_more_is_set(config: &crate::config::Config) -> bool {
         || config.tab_icon_colour != start.tab_icon_colour
         || config.shell_icons != start.shell_icons
         || config.file_icons != start.file_icons
-        || config.tab_status != start.tab_status
         || config.tab_icon_tint != start.tab_icon_tint
         || config.tab_icon_count != start.tab_icon_count
         || config.tab_facts != start.tab_facts
-        || config.tabs_hide != start.tabs_hide
         || config.window_follows_list != start.window_follows_list
         || config.tabs_wheel != start.tabs_wheel
         || config.nav_buttons != start.nav_buttons
@@ -152,7 +150,6 @@ pub(super) fn appearance_more_is_set(config: &crate::config::Config) -> bool {
         || config.tabs_fill != start.tabs_fill
         || config.tab_numbers != start.tab_numbers
         || config.tab_bounce != start.tab_bounce
-        || config.tab_words() != start.tab_words()
         || config.glass_amount != start.glass_amount
         || config.pane_glass != start.pane_glass
         || config.text_contrast != start.text_contrast
@@ -180,6 +177,13 @@ pub(super) fn general_more_is_set(config: &crate::config::Config) -> bool {
 pub(super) fn dictation_more_is_set(config: &crate::config::Config) -> bool {
     let (voice, start) = (&config.voice, crate::config::Config::default().voice);
     voice.mode != start.mode || voice.send != start.send || voice.on_device != start.on_device || voice.send_words != start.send_words
+}
+
+/// Whether the fold of the Rail page holds something that was set: how long an answer can be taken back, the keys of the tiles, the taps for the pull, the peeks. The place along the edge is
+/// the shell's own and is no setting, so a rail that was dragged does not open it.
+pub(super) fn rail_more_is_set(config: &crate::config::Config) -> bool {
+    let (rail, start) = (&config.rail, crate::config::Config::default().rail);
+    rail.undo != start.undo || rail.tile_keys != start.tile_keys || rail.haptics != start.haptics || rail.peeks != start.peeks
 }
 
 /// The folds of Notifications that hold something that was set: the tones of the four states, the bell, the notice of a program or of a long command, and what an agent that goes quiet or a

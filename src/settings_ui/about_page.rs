@@ -1,5 +1,5 @@
 //! The About page of the settings: which version of Cursio runs and which build, whether it is the one that the release published, and the way to the guide, the feedback page and the licenses. It is
-//! the last page of the list and is short on purpose: at most six rows, and behind `More` the list of the settings and the way to take Cursio off this Mac. What can be brought up to date is the page
+//! the last page of the list and is short on purpose: at most six rows, and behind `Advanced` the list of the settings and the way to take Cursio off this Mac. What can be brought up to date is the page
 //! `Updates` (`updates_page.rs`); the settings file, the logs and the resets are `Diagnostics`. What the page says of a newer version is what the window's check found and kept in `update.json`
 //! (`update_check.rs`); the page reads that file when the window opens and when General, About, Agents or Updates is opened, and never while it is drawn. The Agents page is told what that file says of
 //! the agents the same way (`About::agents`).
@@ -34,15 +34,15 @@ pub(super) const UPDATE_BY_HAND: &str = tr_const!("Update by hand: unpack the ne
 
 /// The row `Official build`: whether the program that runs is the one that the release published, by its checksum against the release's signed list (`update_check/official.rs`). The words under the
 /// title say what was found and why, and the word at the end of the row (`Verified`, `Not verified`, `Not checked`) says it at a glance.
-const OFFICIAL_VERIFIED: &str = tr_const!("Its checksum is in the release's signed list");
-const OFFICIAL_DIFFERENT: &str = tr_const!("Its checksum is not in the release's signed list");
-const OFFICIAL_REFUSED: &str = tr_const!("The release's signature did not check");
-const OFFICIAL_UNSIGNED: &str = tr_const!("This release has no signature to check against");
-const OFFICIAL_NOT_COVERED: &str = tr_const!("The signed list has no line for this program");
-const OFFICIAL_NO_KEY: &str = tr_const!("This build holds no release key to check with");
-const OFFICIAL_OFF: &str = tr_const!("Off while Look for updates is off");
+const OFFICIAL_VERIFIED: &str = tr_const!("Matches the release's signed list");
+const OFFICIAL_DIFFERENT: &str = tr_const!("Does not match the release's signed list");
+const OFFICIAL_REFUSED: &str = tr_const!("The release's signature is not valid");
+const OFFICIAL_UNSIGNED: &str = tr_const!("This release is not signed");
+const OFFICIAL_NOT_COVERED: &str = tr_const!("The signed list does not name this program");
+const OFFICIAL_NO_KEY: &str = tr_const!("This build has no release key");
+const OFFICIAL_OFF: &str = tr_const!("Needs update checks, which are off");
 const OFFICIAL_NOT_NEWEST: &str = tr_const!("Only the newest release is checked");
-const OFFICIAL_WAITING: &str = tr_const!("Checked once Cursio has looked for updates");
+const OFFICIAL_WAITING: &str = tr_const!("Checked after the next look for updates");
 const OFFICIAL_TROUBLE: &str = tr_const!("The release's list could not be fetched; Cursio asks again tomorrow");
 const OFFICIAL_WORDS: &str = "official build verified signed checksum release published sha256 signature key";
 
@@ -130,9 +130,7 @@ pub(super) const UPDATE_WORDS: &str = "check for updates update updates now last
 /// The fold of the page, and the names and words of its first rows. `Official build` is the name of the row that says whether the program is the release's (`OFFICIAL_WORDS`).
 pub(super) const MORE_ID: &str = "about-more";
 const VERSION_NAME: &str = tr_const!("Version");
-const VERSION_WORDS: &str = "about version number cursio release which copy";
-const BUILD_NAME: &str = tr_const!("Build");
-const BUILD_WORDS: &str = "build id commit revision hash which exact";
+const VERSION_WORDS: &str = "about version number cursio release which copy build id commit revision hash which exact";
 const OFFICIAL_NAME: &str = tr_const!("Official build");
 /// The row that says how the session server stands (`about_server_row`), where the window was told what holds its panes. Its words are the ones of the row of the page `Updates`, where the server's own
 /// row is.
@@ -156,9 +154,9 @@ pub(super) const CHECKING_LABEL: &str = tr_const!("Checking\u{2026}");
 /// nothing until the yes: then the window does what `Quit and End All Panes` does, which quits the app too (the app does not start itself again), so the question says it. What the two Quits do
 /// with panes that run is said in Diagnostics (`quit_line`); nothing is asked at `Quit`. The row `Server` of About says how the server stands in one word and, where it is not of this build, has
 /// `Open`, which comes to this row (`about_server_row`): a person who has just updated reads the word where the page says what runs, and has somewhere to go from it.
-pub(super) const SERVER_TURNING: &str = tr_const!("Updating the server to this version. Your panes keep running.");
-pub(super) const SERVER_TURNED: &str = tr_const!("The server was updated to this version. Your panes kept running.");
-pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window; panes keep running.");
+pub(super) const SERVER_TURNING: &str = tr_const!("Updating the server to this version");
+pub(super) const SERVER_TURNED: &str = tr_const!("The server was updated to this version");
+pub(super) const SERVER_OLDER: &str = tr_const!("This server is older than the window");
 pub(super) const SERVER_END: &str = tr_const!("End all panes and restart server");
 pub(super) const SERVER_ASK: &str = tr_const!("End all panes and quit? Open Cursio again for a new server.");
 pub(super) const SERVER_YES: &str = tr_const!("Yes, end all panes");
@@ -278,7 +276,7 @@ pub(super) fn server_status(told: Option<&Holder>) -> Option<(&'static str, bool
 /// all panes and opening Cursio again, after which updates keep the panes. The ids of two builds have no order, so it says another build started the server and never which of the two is newer; the
 /// version of this window is the row of Cursio above it on the page `Updates`.
 pub(super) fn server_other() -> String {
-    tr!("Your panes run in a server of another build that cannot update itself. They keep running; after one restart, later updates keep them running.").to_string()
+    tr!("The server is of another build and cannot update itself; one restart fixes that").to_string()
 }
 
 /// What the row says of a server that turns into this build in place, or did, or would not (`Session::turn`): where it has something to say, and none where the row has nothing to add to the plain
@@ -295,7 +293,7 @@ pub(super) fn server_turn_line(apart: Apart, turn: &Turn, turns: bool) -> Option
 
 /// What the row says when the server would not turn into this build: its own words of why, in one line, and that the panes run on.
 pub(super) fn server_not_turned(why: &str) -> String {
-    tr_f!("The server could not update itself: {why}. Your panes keep running.", why = why.trim().trim_end_matches('.'))
+    tr_f!("The server could not update itself: {why}", why = why.trim().trim_end_matches('.'))
 }
 
 /// The words under the title of the row `Session server` about its build: the one line that says the server is older or of another build, or the question while the row asks; none where there is
@@ -516,8 +514,8 @@ impl SettingsView {
         self.about.newest_bad.iter().find(|(one, _)| *one == vendor).map(|(_, newest)| newest.as_str())
     }
 
-    /// The rows of the page, in one card of six: the version that runs (with `Copy version`), the build, whether it is the one that the release published, and the guide, the feedback page and the
-    /// licenses, each with one `Open`; a seventh, the server, once the window has told what holds its panes. Behind `More` stand the list of the settings and, on a Mac, the way to take Cursio off it.
+    /// The rows of the page, in one card of five: the version that runs, with its build (and `Copy version`), whether it is the one that the release published, and the guide, the feedback page and the
+    /// licenses, each with one `Open`; a sixth, the server, once the window has told what holds its panes. Behind `Advanced` stand the list of the settings and, on a Mac, the way to take Cursio off it.
     pub(super) fn about_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let theme = self.theme;
         let said = |text: String, probe: &'static str| {
@@ -530,12 +528,19 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.copy_version(cx))),
             || "about-copy-version".to_string(),
         );
-        let version = div().flex().flex_none().items_center().gap(px(controls::MD)).child(said(self.about.installed.clone(), "about-version")).child(copy);
+        // The build stands beside the version, in the one row: which Cursio it is is one fact, and `Copy version` copies both.
+        let version = div()
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap(px(controls::MD))
+            .child(said(self.about.installed.clone(), "about-version"))
+            .child(said(crate::BUILD.to_string(), "about-build"))
+            .child(copy);
         let mut rows = vec![match self.calm_told(tr!(VERSION_NAME), Some((tr!(UPDATE_BY_HAND).to_string(), theme.text_dim)), VERSION_WORDS, version) {
             Item::Row(row) => Item::Row(Row { detail_name: Some("about-update-by-hand"), ..row }),
             other => other,
         }];
-        rows.push(self.calm_row(calm::Row::new(tr!(BUILD_NAME)).words(BUILD_WORDS), said(crate::BUILD.to_string(), "about-build")));
         // Whether the program that runs is the one that the release published, in one line (`update_check/official.rs`).
         let (detail, word, tone) = official_says(self.about.official);
         let colour = match tone {
@@ -548,7 +553,7 @@ impl SettingsView {
         rows.extend(self.about_server_row(cx));
         rows.extend(self.about_door_rows(&about_links::Door::PAGE, cx));
         let mut items = self.calm_group(calm::Group::untitled(), rows);
-        // Behind `More`: the list of the settings, and the way out of the app, which is what is done with all of the above.
+        // Behind `Advanced`: the list of the settings, and the way out of the app, which is what is done with all of the above.
         let mut more = self.about_door_rows(&[about_links::Door::Reference], cx);
         more.push(self.leave_mac_row(cx));
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
@@ -710,7 +715,6 @@ impl SettingsView {
     pub(super) fn about_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let mut entries = vec![
             (tr!(VERSION_NAME), tr!(UPDATE_BY_HAND).to_string(), VERSION_WORDS, None),
-            (tr!(BUILD_NAME), String::new(), BUILD_WORDS, None),
             (tr!(OFFICIAL_NAME), official_says(self.about.official).0.to_string(), OFFICIAL_WORDS, None),
         ];
         // The row of the server is found where it is drawn: once the window has told what holds its panes.

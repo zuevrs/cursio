@@ -18,22 +18,21 @@ appearance	-	Theme	dark mode, light mode, colors, color scheme, dark, light
 appearance	-	Tab position	tabs side, vertical tabs, top tabs, sidebar tabs, tab bar
 appearance	-	Interface size	zoom, scale, bigger, smaller, ui size, text size
 appearance	-	Compact layout	density, tight, small, spacing, dense
+appearance	-	Tab status	activity in tabs, words on tabs, dot, words, quiet tabs
 appearance	appearance-more	Agent icons
 appearance	appearance-more	Tab icon color
 appearance	appearance-more	Shell icons
 appearance	appearance-more	File icons
 appearance	appearance-more	Tab icon tint
 appearance	appearance-more	Tab icon count
-appearance	appearance-more	Programs in Activity
-appearance	appearance-more	Line per pane
-appearance	appearance-more	Activity in tabs
-appearance	appearance-more	Fill the strip
+appearance	appearance-more	Programs in list	programs in activity, idle processes
+appearance	appearance-more	Busy pane lines	line per pane, each process
+appearance	appearance-more	Stretch tabs	fill the strip, equal width
 appearance	appearance-more	Tab numbers
 appearance	appearance-more	Tab icon bounce
-appearance	appearance-more	Words on tabs
 appearance	appearance-more	Tab details
-appearance	appearance-more	Tab list
-appearance	appearance-more	Window follows list
+appearance	-	Tab list
+appearance	appearance-more	Resize with list	window follows list, window width
 appearance	appearance-more	Wheel switches tabs
 appearance	appearance-more	Back and forward
 appearance	appearance-more	Model under Threads
@@ -46,8 +45,7 @@ appearance	appearance-more	Thread background
 appearance	appearance-more	Pane glass	transparent, blur, translucent, vibrancy, panes
 appearance	appearance-more	Text contrast	readable, accessibility, contrast, dim text, bold text
 appearance	appearance-more	Color schemes	palette, ansi, terminal colors, solarized, dracula, theme
-appearance	appearance-more	Extended light palette
-appearance	appearance-more	Extended dark palette
+appearance	appearance-more	Extended palette	extended light palette, extended dark palette, 256 colors
 appearance	appearance-more	Import theme
 appearance	appearance-more	Import settings
 appearance	appearance-more	Button order
@@ -59,20 +57,20 @@ appearance	appearance-more	Toolbar
 appearance	appearance-more	Pane head
 appearance	appearance-more	Animation style
 appearance	appearance-more	Text smoothing
-appearance	appearance-more	Tint with theme
+appearance	appearance-more	Tint bars	tint with theme, neutral bars
 notifications	-	Banners	alerts, popups, desktop notifications, toast, notify
 notifications	-	Dock badge	badge, counter, red number, unread, app badge
 notifications	-	Sound volume	sound, loud, quiet, volume, bell, beep
 notifications	-	Events	when done, waiting, finished, asks, per state
 notifications	-	Mute in Focus	do not disturb, dnd, focus mode, silence, mute
-notifications	notifications-terminal	Bell
-notifications	notifications-terminal	Visual bell
+notifications	notifications-terminal	Bell banner	bell
+notifications	notifications-terminal	Bell flash	visual bell
 notifications	notifications-terminal	Messages from programs
 notifications	notifications-terminal	Long commands
-notifications	notifications-terminal	Exit code
+notifications	notifications-terminal	Exit code banner	exit code
 notifications	notifications-agents	Agent goes quiet
 notifications	notifications-agents	Buttons on banners
-notifications	notifications-agents	Limit resets
+notifications	notifications-agents	Limit reset banner	limit resets
 notifications	notifications-agents	Continue after reset
 notifications	notifications-agents	Limit warning
 notifications	notifications-sounds	Error sound
@@ -264,9 +262,9 @@ agents	agents	Bring in agents	bring in my agents, set up all agents, put cursio 
 agents	agents	Take Cursio out	take cursio out of all my agents
 rail	-	Show	auto hide, edge, always, never, rail visibility
 rail	-	Side	left, right, edge, dock, which side
-rail	-	Position	middle, drag, move, reset, center
-rail	-	Undo an answer
 rail	-	Outside agents	external, iterm, ssh, other apps
+rail	rail-more	Position	middle, drag, move, reset, center
+rail	rail-more	Undo an answer
 rail	rail-more	Tile keys
 rail	rail-more	Trackpad taps
 rail	rail-more	Peeks
@@ -290,8 +288,7 @@ updates	-	Last checked
 updates	-	Cursio	update, upgrade, install update, new version, auto update
 updates	updates-more	Update automatically	check for update, new version, upgrade, version, download, install
 updates	updates-more	Update channel	beta, stable, nightly, release channel
-about	-	Version	build, release, number, which version, current
-about	-	Build
+about	-	Version	build, build id, release, number, which version, current
 about	-	Official build
 about	-	Guide	docs, help, manual, documentation, how to
 about	-	Send feedback	bug, report, contact, issue, support, idea

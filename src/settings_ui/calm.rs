@@ -138,7 +138,7 @@ impl Group {
     }
 }
 
-/// The fold at the foot of a page that holds what is seldom wanted: `More` and the number of rows behind it, shut until it is opened, and open again the next time
+/// The fold at the foot of a page that holds what is seldom wanted: `Advanced` and the number of rows behind it, shut until it is opened, and open again the next time
 /// the page is (the settings keep the folds that were open: `memory.rs`). `id` is what the scripts call it, `settings-advanced-{id}`, and what the memory keeps.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct MoreFold {
@@ -146,9 +146,9 @@ pub(super) struct MoreFold {
 }
 
 impl MoreFold {
-    /// What the line of the fold says: the word and what it holds.
+    /// What the line of the fold says: the word and what it holds. It is the word that the list of pages has for its own fold (`Advanced`), so one name stands for the same thing in both.
     pub(super) fn label(count: usize) -> String {
-        if count == 0 { tr!("More").to_string() } else { format!("{} ({count})", tr!("More")) }
+        if count == 0 { tr!("Advanced").to_string() } else { format!("{} ({count})", tr!("Advanced")) }
     }
 
     /// What the line of a fold that has a name of its own says, for a page whose seldom-wanted rows are too many for one `More`: `Sounds (4)`.
@@ -866,7 +866,8 @@ mod tests {
 
     #[test]
     fn the_fold_says_how_many_rows_it_holds() {
-        assert_eq!(MoreFold::label(3), "More (3)");
+        // MENDED to the new fact: the fold of a page says `Advanced`, as the fold of the list of pages does, and not `More`.
+        assert_eq!(MoreFold::label(3), "Advanced (3)");
         assert_eq!(MoreFold::titled("Sounds", 4), "Sounds (4)");
     }
 

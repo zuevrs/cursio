@@ -22,7 +22,8 @@ fn the_row_ends_the_first_card_above_the_grid_and_a_press_picks_that_step_and_no
     assert_eq!(rows.iter().filter(|row| **row == "Sound volume").count(), 1, "{rows:?}");
     // Mended to the NEW fact (pack_settings_same_thing_twice_1129): the row `Dock badge counts` is gone, the Badge cells of the grid are the one place that says what the number counts.
     assert_eq!(rows[..3], ["Banners", "Dock badge", "Sound volume"], "the first card is the two masters of the grid and the volume of its Sound column: {rows:?}");
-    assert!(at("Sound volume") < at("Bell"), "and the rows that hang under the banners come after it: {rows:?}");
+    // Mended to the new name of the row: the bell's banner.
+    assert!(at("Sound volume") < at("Bell banner"), "and the rows that hang under the banners come after it: {rows:?}");
     let (picked, _listening) = listen(cx, &view);
     touch(cx, handle, &view, "sound-volume-loud");
     touch(cx, handle, &view, "sound-volume-quiet");
@@ -40,7 +41,7 @@ fn the_row_stands_with_the_banners_off_too_and_the_readout_says_the_step(cx: &mu
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &config);
     let rows = titles(cx, handle, &view);
     assert!(rows.contains(&"Sound volume"), "a tone does not need the banners: {rows:?}");
-    assert!(!rows.contains(&"Bell"), "and the rows that hang under the banners are still gone: {rows:?}");
+    assert!(!rows.contains(&"Bell banner"), "and the rows that hang under the banners are still gone: {rows:?}");
     let said_now = said(cx, &view);
     assert!(said_now.contains("sound volume: normal"), "{said_now}");
     config.notifications.sound_volume = config::SoundVolume::Loud;

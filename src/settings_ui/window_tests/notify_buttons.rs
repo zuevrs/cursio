@@ -83,7 +83,7 @@ fn with_the_banners_off_neither_row_is_on_the_page_and_neither_is_in_the_search_
     assert!(!boxes.has("told-buttons") && !boxes.has("told-limit-reset"));
     assert!(boxes.has("notifications"), "the master switch is there: {:?}", boxes.0.keys().collect::<Vec<_>>());
     let table = cx.update(|cx| view.read(cx).searchable_of(Page::Notifications));
-    assert!(table.iter().all(|(title, ..)| *title != "Buttons on banners" && *title != "Limit resets"));
+    assert!(table.iter().all(|(title, ..)| *title != "Buttons on banners" && *title != "Limit reset banner"));
 }
 
 #[gpui_kit::test]
@@ -96,7 +96,7 @@ fn the_search_table_has_both_rows_with_the_words_that_find_them(cx: &mut TestApp
     assert!(["allow", "deny", "open", "button"].iter().all(|word| words.contains(word)), "{words}");
     // Mended to the new fact (the page in the calm shape): the row stands in the fold `Agents`, which a door to it opens.
     assert_eq!(*group, Some("notifications-agents"));
-    let (_, detail, words, group) = row("Limit resets");
+    let (_, detail, words, group) = row("Limit reset banner");
     assert!(detail.contains("Continue") && detail.contains("limit"), "{detail}");
     assert!(["limit", "reset", "continue", "usage", "quota"].iter().all(|word| words.contains(word)), "{words}");
     assert_eq!(*group, Some("notifications-agents"));

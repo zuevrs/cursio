@@ -171,8 +171,9 @@ fn a_row_that_a_switch_or_a_command_is_the_door_to_has_no_second_line() {
         assert!(rows::covered_by_a_switch(Page::Terminal, title), "{title}: the palette has `Enable` or `Disable` for it");
     }
     // Mended to the NEW fact (his A1163d): the visual bell is a row of the Notifications page, beside the bell's banner.
-    assert!(rows::covered_by_a_switch(Page::Notifications, "Visual bell"), "Visual bell: the palette has `Enable` or `Disable` for it");
-    assert!(!rows::covered_by_a_switch(Page::Terminal, "Visual bell"), "and the Terminal page no longer has the row");
+    // Mended to the new name of the row: it is `Bell flash` now, as its banner is `Bell banner`.
+    assert!(rows::covered_by_a_switch(Page::Notifications, "Bell flash"), "Bell flash: the palette has `Enable` or `Disable` for it");
+    assert!(!rows::covered_by_a_switch(Page::Terminal, "Bell flash"), "and the Terminal page no longer has the row");
     // MENDED to the new fact: a row is covered by the switch that is drawn on it (`rows_of_switches.tsv`), and not by the words that its title shares with a switch's name. `Ligatures` is the row of
     // `font-ligatures`, so its command is the one line for it; `Bold and italic` (the weights) shares all its words with the name of another switch (`forcing of bold and italic styles`),
     // and is no switch's row; a title on another page than the switch's is not its row either.
@@ -180,7 +181,7 @@ fn a_row_that_a_switch_or_a_command_is_the_door_to_has_no_second_line() {
     for title in ["Show", "Font", "Theme", "Line height", "Bold and italic"] {
         assert!(!rows::covered_by_a_switch(Page::Terminal, title), "{title}: no switch is drawn on this row");
     }
-    assert!(!rows::covered_by_a_switch(Page::General, "Visual bell"), "a switch covers the row of its own page and no other");
+    assert!(!rows::covered_by_a_switch(Page::General, "Bell flash"), "a switch covers the row of its own page and no other");
     for (page, title) in rows::HAS_ITS_OWN {
         assert!(rows::doors().iter().any(|door| door.page == page && door.title == title), "{title} is a row of the table, which a command is the door to");
         assert!(!rows::listed().iter().any(|door| door.page == page && door.title == title), "{title} has its command and no second line");
@@ -188,7 +189,7 @@ fn a_row_that_a_switch_or_a_command_is_the_door_to_has_no_second_line() {
     assert!(rows::listed().iter().any(|door| door.title == "Font"));
     assert!(rows::listed().iter().any(|door| door.title == "Bold and italic"), "the row that only shared words with a switch's name has its own door");
     assert!(!rows::listed().iter().any(|door| door.title == "Ligatures"));
-    assert!(!rows::listed().iter().any(|door| door.title == "Visual bell"));
+    assert!(!rows::listed().iter().any(|door| door.title == "Bell flash"));
 }
 
 /// What the page says of each of its rows is what a search finds it by (`searchable_plan`: the title, the line under it and the words). The words of a switch (`switches.rs`: what finds it

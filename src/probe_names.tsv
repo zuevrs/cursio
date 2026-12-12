@@ -2,9 +2,11 @@
 # `color`, `behaviour` is `behavior`). The name of a control must not change with it: the text of today on the left is called by the words it had on the right.
 # Only a label that makes a name is here (a row's title, a choice's word, a heading); a sentence does not. A row that was given a shorter name (a name is three words at most, `settings_ui/calm.rs`) is
 # called by the name it had.
-Activity in tabs	Show activity in tabs
 App links	Links that open apps
 Back and forward	Show back and forward buttons
+Bell banner	Bell
+Bell flash	Visual bell
+Busy pane lines	Each process in a tab
 Buttons at rest	Pane buttons at rest
 Change selection background color…	Change selection background colour...
 Change selection foreground color…	Change selection foreground colour...
@@ -14,8 +16,7 @@ Colors of added and removed lines	Colours of added and removed lines
 Command suggestions	Show the rest of a command
 Confirm multi-line paste	Ask before pasting several lines
 Diff colors	Diff colours
-Extended dark palette	Extended palette in dark themes
-Extended light palette	Extended palette in light themes
+Exit code banner	Exit code
 Fade amount	Amount of the fade
 Fade inactive panes	Fade panes that are not in front
 Fade inactive window	Fade panes when the window is in the back
@@ -29,24 +30,28 @@ Highlight thickness	Thickness of the line
 Import settings	Import from another terminal
 Instant remote echo	Echo at once on remote panes
 Let programs copy	Let programs copy to the clipboard
-Line per pane	Each process in a tab
+Limit reset banner	Limit resets
 Match program background	Match the program's background
 No color	No colour
 No colors to draw in	No colours to draw in
 Option-click moves cursor	Option-click moves the cursor
 Padding color	Padding colour
 Pane colors	Pane colours
-Programs in Activity	Idle processes in activity
+Programs in list	Idle processes in activity
 Record agent panes	Keep a tape of each agent pane
+Resize with list	Resize the window with the tab list
 Save pane history	Keep each pane’s history on disk
 Selection colors	Selection colours
 Sheet line tone	Tone of the lines
 Sheet lines	Lines of a sheet
 Shell integration	Let shells say where commands are
 Show recent paths	Show recently used paths
+Stretch tabs	Fill the strip
 Tab behavior	Tab behaviour
 Tab icon color	Tab icon colour
+Tab status	Show activity in tabs
+Tint bars	Tint with theme
 Use color file icons	Use colour file icons
 Web links	Open web links in
 Wheel switches tabs	Switch tabs with the wheel
-Window follows list	Resize the window with the tab list
+When behind	Smart

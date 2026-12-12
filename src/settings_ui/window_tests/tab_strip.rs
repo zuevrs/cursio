@@ -42,10 +42,10 @@ fn the_three_tabs_stand_in_a_row_along_the_top_and_in_a_column_at_an_edge(cx: &m
 
 #[gpui_kit::test]
 fn the_sign_of_work_the_word_and_the_x_are_drawn_as_the_switches_say(cx: &mut TestAppContext) {
-    // `Activity in tabs`: the sign of work stands at the corner of the agent's card while it is on, and no tab has it when it is off.
+    // `Tab status`, the dot: the sign of work stands at the corner of the agent's card while it is on, and no tab has it when it is off.
     assert_eq!(signs(&page(cx, Page::Appearance, &along_the_top(|config| config.tab_status = true))), 1);
     assert_eq!(signs(&page(cx, Page::Appearance, &along_the_top(|config| config.tab_status = false))), 0);
-    // `Words on tabs`: the word after the title of the strip's tab at work, whatever the mark does; a row of the list has none.
+    // `Tab status`, the words: the word after the title of the strip's tab at work, whatever the mark does; a row of the list has none.
     assert!(page(cx, Page::Appearance, &along_the_top(|config| config.tab_words = Some(true))).has("tab-icons-preview-words"));
     assert!(!page(cx, Page::Appearance, &along_the_top(|config| config.tab_words = Some(false))).has("tab-icons-preview-words"));
     let list = Config { tabs: TabsLayout::Vertical, tab_words: Some(true), ..Config::default() };
@@ -77,14 +77,14 @@ fn the_tabs_of_a_strip_that_shares_its_room_are_one_width(cx: &mut TestAppContex
     assert!(same(sharing[0].w, sharing[1].w) && same(sharing[1].w, sharing[2].w), "equal parts of the room: {sharing:?}");
 }
 
-// MENDED to the new fact (his A1163d, "the same thing twice"): the four rows of the group are in the card `Tab behaviour` of the Appearance page now, which has ONE strip, under `Icons`, over them; the Rail page drew
-// the strip a second time over these rows and draws none.
+// MENDED to the new fact (his A1163d, "the same thing twice"): the rows of the group are in the card `Tab behaviour` of the Appearance page now, which has ONE strip, under `Icons`, over them; the Rail page drew
+// the strip a second time over these rows and draws none. MENDED again: the words on tabs are one choice with the dot (`Tab status`, in the first card), so three rows of the group are left here.
 #[gpui_kit::test]
 fn the_appearance_page_has_the_strip_once_over_its_rows_of_tabs_and_the_rail_page_has_none(cx: &mut TestAppContext) {
     let boxes = page(cx, Page::Appearance, &Config::default());
     assert!(boxes.has("tab-icons-preview") && boxes.has("tab-icons-preview-tab-2"), "the page has the strip");
     let strip = boxes.at("tab-icons-preview");
-    for name in ["tabs-fill", "tab-numbers", "tab-bounce", "tab-words"] {
+    for name in ["tabs-fill", "tab-numbers", "tab-bounce"] {
         assert!(boxes.has(name), "{name} is still a row of the group");
     }
     let first = boxes.at("tabs-fill");

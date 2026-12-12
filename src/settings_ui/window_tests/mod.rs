@@ -654,7 +654,7 @@ mod web_links_row;
 mod sound_volume_row;
 // The row `Text contrast` at the end of the look's rows of Appearance (b2025): Normal or Higher.
 mod text_contrast_row;
-// The switch `Tint with theme` after it (b3480): whether the colours of the look are on the surfaces of the window itself.
+// The switch `Tint bars` (once `Tint with theme`) after it (b3480): whether the colours of the look are on the surfaces of the window itself.
 mod tint_with_theme_row;
 // The row `Text smoothing` of a Mac's Appearance page (b2899): how pale text is drawn on a dark look, from the next start.
 mod text_smoothing_row;
@@ -844,7 +844,7 @@ mod keys_undo;
 mod worktree_caps;
 // The switch and the number of the clean-up of a Task that nobody has used (b1554), and the four rows of the clean-up where `This project` is chosen.
 mod idle_rows;
-// The row `Activity in tabs` of the card `Tab behaviour` on the Appearance page (of the card `Icons` until his A1163d): a switch, on until the file says otherwise.
+// The row `Tab status` of the first card of the Appearance page (the rows `Activity in tabs` and `Words on tabs` made one): the dot and the words as one choice that writes both keys.
 mod tab_status_row;
 // The row `Tab icon tint` of the card `Icons`: Off, Accent or Terminal.
 mod tab_icon_tint_row;
@@ -893,8 +893,8 @@ mod project_order_row;
 mod trail_style_row;
 // The row `Bold and italic` after `Cell width`: which of the two faces a program's text is drawn in, and whether the missing ones are drawn by hand (b3496; the switch of forcing is its middle word since his A1163d).
 mod font_bold_italic_row;
-// The row `Words on tabs` of the Appearance page (b3318; the Rail page's until his A1163d): a press picks `tab_words`, the readout says how it stands, and the search finds the row.
-mod tab_words;
+// The row `Toolbar`: the sentence of `Hidden`, which takes the way back out of sight, is drawn under the row.
+mod toolbar_hidden_sentence;
 // The form of a profile has the menus of the page of one agent for its model, effort and mode (b2925, design69 item 10, d69_place = B): a pick is a word that Add writes, and another agent has other words.
 mod agents_profile_menus;
 // The switch `Show tips in a new Thread` behind More on the Agents page (b3395): on until the file says off, a press writes its key, a file that says off opens More, and a search finds it.
@@ -969,8 +969,8 @@ mod usage_door;
 mod keyboard_restore_asks;
 // The words of every choice on every page, drawn in a window that speaks Russian, are the table's words and never an English text that the table has a row for (b4922).
 mod choice_labels_russian;
-// The two switches of the extended palette stand in the cards of the strips they belong to, on the Appearance page, and a search lights each one there (b5001).
-mod extended_palette_under_strip;
+// The one row of the extended palette is on the Appearance page and not on the Terminal page, and a search lights it there (b5001, then one row for both families).
+mod extended_palette_one_row;
 // A key that is held repeats and a repeat is nobody's second press: an Enter held on a link of the foot of a page asks for the file once (b5259).
 mod held_key;
 // The Agents page looks again at what is installed when the window comes back, when a command ends in a pane and when the page is shown.

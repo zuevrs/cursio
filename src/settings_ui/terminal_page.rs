@@ -139,15 +139,11 @@ pub(super) const PADDING_COLOUR: (&str, &str) = (
     tr_const!("Edge colors run on into the padding; Extend skips a lone cell, Extend always does not"),
     "padding colour color band border edge extend always background carried cells status line panel pane terminal round screen lone single cell mark checks ghostty",
 );
-/// The two rows of the extended palette (`extended_palette_dark` and `extended_palette_light`, b3499; the one switch of build118 t3 is the word of both until a file says
-/// one of them): what each says under its title, and the words a search for it goes by.
-pub(super) const EXTENDED_PALETTE_DARK: (&str, &str) = (
-    tr_const!("Colors 16 to 255 come from the look in dark themes, not from xterm"),
-    "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop dark night",
-);
-pub(super) const EXTENDED_PALETTE_LIGHT: (&str, &str) = (
-    tr_const!("Colors 16 to 255 come from the look in light themes, not from xterm"),
-    "extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop light day paper",
+/// The row `Extended palette` (`extended_palette_dark` and `extended_palette_light`, b3499: a row for each family of looks until the two were made one): what it says under its title, and the words a
+/// search for it goes by, the words of both old rows in it. It is on while both families have it, and a press writes both keys.
+pub(super) const EXTENDED_PALETTE: (&str, &str) = (
+    tr_const!("Colors 16 to 255 come from the look, not from xterm"),
+    "extended light palette extended dark palette extended palette 256 colours colors cube grey gray greys ramp ansi xterm generate generated palette-generate harmonious oklab look theme scheme programs bat fzf vim neovim btop dark night light day paper",
 );
 /// The row `Use Display P3` (`display_p3`, b3498): what it says under its title, and the words a search for it goes by. A Mac's alone: a Windows page leaves the row out (`mac_only::ABSENT`).
 pub(super) const DISPLAY_P3: (&str, &str) = (
@@ -448,7 +444,7 @@ pub(super) fn toolbar_words(way: config::ChromeShows) -> &'static str {
 pub(super) const TOOLBAR_WORDS: &str =
     "toolbar top row title bar traffic lights window buttons chrome strip tabs hide show hover hidden always reveal away room edge space empty bring pointer mouse";
 pub(super) const TEXT_CONTRAST_WORDS: &str = "text contrast higher normal words ink brighter darker legible readable faint dim grey gray washed out low vision accessibility";
-/// What the row `Tint with theme` says under its title (`tint_with_theme`, b3480), one sentence with no full stop as the rows beside it have, and what the search matches it against: the
+/// What the row `Tint bars` says under its title (`tint_with_theme`, b3480), one sentence with no full stop as the rows beside it have, and what the search matches it against: the
 /// page's row and the search's table share them. What it says is what OFF does, since on is how the window always was.
 pub(super) const TINT_WITH_THEME_ABOUT: &str = tr_const!("Off keeps the list and bars neutral under a colored pane");
 pub(super) const TINT_WITH_THEME_WORDS: &str = "tint with theme colour color colours colors look scheme neutral chrome window surfaces sidebar list bars ground background terminal only panes cursio own grey gray";
@@ -509,10 +505,21 @@ pub(super) const THREAD_BACKGROUND_WORDS: &str = "thread background empty thread
 /// What the row `File icons` says under its title, and what the search matches it against (`build148`): the page's row and the search's table share them.
 pub(super) const FILE_ICONS_ABOUT: &str = tr_const!("Color tints the icon of a file by its type and puts one before each name in Changes");
 pub(super) const FILE_ICONS_WORDS: &str = "file icons calm colour color tint type language extension rust python markdown json folder files tree changes list glyph quiet grey gray";
-/// What the row `Activity in tabs` says under its title, and what the search matches it against (b3179, Rex Beta's `Show activity in tabs`): the page's row and the search's table share them. The line says
-/// what the switch takes away, in the page's one sentence (no full stop, no more than 72 letters); the words are what a person looks for the dot on a tab by.
-pub(super) const TAB_STATUS_ABOUT: &str = tr_const!("The dot and the turning dots on a tab that say how its agent is");
-pub(super) const TAB_STATUS_WORDS: &str = "show activity in tabs tab status dot dots working turning loader spinner mark marks hide asks failed finished agent state strip list sidebar";
+/// The rows of the first card of the Appearance page, in the order it draws them: the look, the place of the tabs, the style, the size, the compact layout, what a tab says and the list's own row. The rest of
+/// the page is behind `Advanced`, in the groups it had. The page and the table of its search both read this list.
+pub(super) const FIRST_CARD_ROWS: [&str; 7] = [
+    tr_const!("Theme"),
+    tr_const!("Tab position"),
+    tr_const!("Interface style"),
+    tr_const!("Interface size"),
+    tr_const!("Compact layout"),
+    tr_const!("Tab status"),
+    tr_const!("Tab list"),
+];
+/// What the row `Tab status` says under its title (b3179 and b3318: the dot of Rex Beta's `Show activity in tabs` and the words that a tab says were two rows), and what the search matches it
+/// against, the words of both old rows in it: the page's row and the search's table share them. The line says what the dot and the words are, in the page's one sentence (no full stop).
+pub(super) const TAB_STATUS_ABOUT: &str = tr_const!("The dot shows how an agent stands; words show only on a strip of tabs");
+pub(super) const TAB_STATUS_WORDS: &str = "activity in tabs words on tabs show activity in tabs tab status tab words dot dots words working turning loader spinner mark marks hide quiet asks failed finished agent state strip list sidebar announce announcement capsule says line waiting needs you done attention title name seconds not in front";
 /// What the row `Import settings` says under its title: where the settings come from. The page's row and the search's table share it; the dialog it opens is `Import from another terminal`.
 pub(super) const IMPORT_SETTINGS_ABOUT: &str = tr_const!("Brings font, colors and more from Ghostty, iTerm2, WezTerm and others");
 pub(super) const IMPORT_SETTINGS_WORDS: &str =
@@ -585,8 +592,21 @@ impl SettingsView {
             Pick::FileIcons,
             cx,
         );
-        // Whether a tab draws the mark of how its agent stands (`tab_status`, b3179): on until the file says otherwise.
-        let tab_status = self.switch("tab-status", config.tab_status, Pick::TabStatus, cx);
+        // The extended palette for the looks of both modes, one switch that writes both keys (`extended_palette_dark` and `extended_palette_light`): on while both have it.
+        let extended_palette = self.switch(
+            "extended-palette",
+            config.terminal.extended_palette_for(true) && config.terminal.extended_palette_for(false),
+            Pick::ExtendedPalettes,
+            cx,
+        );
+        // What a tab says of how its agent stands: the mark (`tab_status`, b3179) and the words (`tab_words`, b3318) are one choice of four, and a press writes both keys.
+        let tab_says = self.segments_said(
+            "tab-status",
+            &[(tr_const!("Off"), config::TabSays::Nothing), (tr_const!("Dot"), config::TabSays::Mark), (tr_const!("Words"), config::TabSays::Words), (tr_const!("Both"), config::TabSays::Both)],
+            config::TabSays::of(config),
+            Pick::TabSays,
+            cx,
+        );
         // Which colour the pictures on the tab icons are drawn in, where an icon shows its colour (`tab_icon_tint`, b3324): as they were, the accent of the look, or the text colour of the Terminal.
         let tab_icon_tint = self.segments(
             "tab-icon-tint",
@@ -770,7 +790,6 @@ impl SettingsView {
         let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
         let tab_numbers = self.switch("tab-numbers", config.tab_numbers, Pick::TabNumbers, cx);
         let tab_bounce = self.switch("tab-bounce", config.tab_bounce, Pick::TabBounce, cx);
-        let tab_words = self.switch("tab-words", config.tab_words(), Pick::TabWords, cx);
         let numbers = super::rail_page::numbers_row();
         let mut items = vec![
             Item::Heading(tr!(FIRST_CARD)),
@@ -816,12 +835,11 @@ impl SettingsView {
             Item::Heading(tr!("Tab behavior")),
             self.row(tr!(super::rail_page::IDLE_ROW.0), tr!(super::rail_page::IDLE_ROW.1), super::rail_page::IDLE_ROW.2, activity_idle),
             self.row(tr!(super::rail_page::EACH_ROW.0), tr!(super::rail_page::EACH_ROW.1), super::rail_page::EACH_ROW.2, activity_each),
-            // The dot on a tab that says how its agent stands is the first of the rows about how a tab shows itself (his A1163d: it stood in the card of the icons, a card about pictures).
-            self.row(tr!("Activity in tabs"), tr!(TAB_STATUS_ABOUT), TAB_STATUS_WORDS, tab_status),
+            // What a tab says of how its agent stands, the dot and the words as one choice (`TabSays`): it stands in the first card of the page, with the place of the tabs and the list's own row.
+            self.row(tr!("Tab status"), tr!(TAB_STATUS_ABOUT), TAB_STATUS_WORDS, tab_says),
             self.row(tr!(super::rail_page::FILL_ROW.0), tr!(super::rail_page::FILL_ROW.1), super::rail_page::FILL_ROW.2, tabs_fill),
             self.row(numbers.0, numbers.1, numbers.2, tab_numbers),
             self.row(tr!(super::rail_page::BOUNCE_ROW.0), tr!(super::rail_page::BOUNCE_ROW.1), super::rail_page::BOUNCE_ROW.2, tab_bounce),
-            self.row(tr!(super::rail_page::WORDS_TITLE), tr!(super::rail_page::WORDS_ABOUT), super::rail_page::WORDS_WORDS, tab_words),
             Item::Heading(tr!("Tab list")),
             self.row(
                 tr!("Tab details"),
@@ -834,7 +852,7 @@ impl SettingsView {
             // sentence says what the last gesture the window heard came to, once there was one (fix434, `swipe_readout`). Its words keep the names of both old rows, so a search for `swipe` or for `hide` finds it.
             self.tab_list_row(tab_list),
             // Whether the window's width follows the list's (`window_follows_list`, his A1046a): right after the row of the list, whose words it is about. Off unless the person turns it on.
-            self.row(tr!("Window follows list"), window_follows_list_about(), WINDOW_FOLLOWS_LIST_WORDS, window_follows_list),
+            self.row(tr!("Resize with list"), window_follows_list_about(), WINDOW_FOLLOWS_LIST_WORDS, window_follows_list),
             // Whether a scroll over the list walks the tabs (`tabs_wheel`, b1850 B3): with the rows about the list. Off unless the person turns it on.
             self.row(tr!("Wheel switches tabs"), tabs_wheel_about(), TABS_WHEEL_WORDS, tabs_wheel),
             // Whether the capsule of Back and Forward is drawn (`nav_buttons`, b4145): right after the wheel's row, for both are about walking from tab to tab. Off unless the person turns it on.
@@ -868,7 +886,7 @@ impl SettingsView {
             // above `Light` or `Interface style` would push them down) and before the import.
             self.row(tr!("Text contrast"), text_contrast_about(), TEXT_CONTRAST_WORDS, text_contrast),
             // Beside the contrast of the words, which it is a neighbour of (what the look does to the window), and before the import.
-            self.row(tr!("Tint with theme"), tr!(TINT_WITH_THEME_ABOUT), TINT_WITH_THEME_WORDS, tint_with_theme),
+            self.row(tr!("Tint bars"), tr!(TINT_WITH_THEME_ABOUT), TINT_WITH_THEME_WORDS, tint_with_theme),
             // How the panes, the line round the pane in front and the list of tabs move, and whether they move at all: the one row of motion (his A1163d), beside the other row that is for a person who finds
             // the window hard on the eyes, after the rows that a script clicks. The system's wish for less motion is read, and the row says so while it holds (`animation_style_words`).
             self.row_told(tr!("Animation style"), Some((animation_style_words(config, self.motion_less).into(), self.theme.text_dim)), ANIMATION_STYLE_WORDS, animation_style),
@@ -877,7 +895,7 @@ impl SettingsView {
             // What the window's top row does (`chrome`) and when the head of a pane is drawn: a card of their own, the two choices are the same one for the window and for a pane, after the rows that a script clicks
             // without scrolling. They stood in `Window style`, which was over the cap of rows already.
             Item::Heading(tr!("Toolbar and pane heads")),
-            self.row_told(tr!("Toolbar"), Some((toolbar_words(config.chrome_shows()).into(), self.theme.text_dim)), TOOLBAR_WORDS, toolbar),
+            self.toolbar_row(toolbar),
             // When the head of a pane is drawn (`pane_head`): after the rows that a script clicks without scrolling and before the import, as `Text contrast` stands.
             self.row(tr!("Pane head"), tr!(PANE_HEAD_ABOUT), PANE_HEAD_WORDS, pane_head),
             // The looks, one strip for each mode under `Light Mode` and `Dark Mode` (`theme_pair.rs`): the last of what is about the window's look, after every row that a script clicks without
@@ -909,9 +927,9 @@ impl SettingsView {
             let at = items.iter().position(|item| matches!(item, Item::Row(row) if row.title == tr!("Thread background"))).map_or(items.len(), |row| row + 1);
             items.splice(at..at, follow);
         }
-        // The switches of the extended palette stand inside the block of the looks, each in the card of its mode (`theme_pair.rs`, b5001): the page lists them there, right after the block.
+        // The one row of the extended palette stands right after the block of the looks, which it is about (it was a row inside the card of each strip).
         let at = items.iter().position(|item| matches!(item, Item::Block { label, .. } if *label == tr!("Color schemes"))).map_or(items.len(), |block| block + 1);
-        items.splice(at..at, self.palette_items());
+        items.insert(at, self.row(tr!("Extended palette"), tr!(EXTENDED_PALETTE.0), EXTENDED_PALETTE.1, extended_palette));
         // The looks of a person's own with the field that narrows them (b3509): the last of what is about the look, in the card of the rows before it and with the import still a group of its own after.
         // Mended to the new fact (b3521, the stacked landing of 2026-11-24, rule 8): the import card begins at its head `Import` now and no `Break` stands before it, so the list was put at the end of the
         // page, under the import, and the table of the search (which says it comes before the import) and the page disagreed.
@@ -921,7 +939,7 @@ impl SettingsView {
         // The look, the place of the tabs and the size of the window stand first; the rest of the page is behind `More`, in the groups it had (a row that hangs on a setting that is off is not drawn: `hung.rs`).
         self.calm_long_page(
             hung::left_in(&self.config, Page::Appearance, items),
-            &[tr_const!("Theme"), tr_const!("Tab position"), tr_const!("Interface style"), tr_const!("Interface size"), tr_const!("Compact layout")],
+            &FIRST_CARD_ROWS,
             ADVANCED_APPEARANCE,
             cx,
         )
@@ -937,6 +955,14 @@ impl SettingsView {
             None => says,
         };
         words_room(words_named(drawn(self.row_told(tr!("Tab list"), Some((says.into(), self.theme.text_dim)), tab_list_keywords(), control)), "settings-words-tab-list"), TAB_LIST_WORDS_LEAST)
+    }
+
+    /// The row `Toolbar` (`chrome`): what the row at the top of the window does, said under the row as a tip on its name, and, for `Hidden` alone, drawn under it. `Hidden` is the choice that takes the way back out
+    /// of sight (the bar comes only by the palette's `Reveal toolbar`), so the sentence that says how to bring it is read where the person is looking, as the row `Tab list` draws its own.
+    fn toolbar_row(&self, control: impl IntoElement + 'static) -> Item {
+        let way = self.config.chrome_shows();
+        let row = self.row_told(tr!("Toolbar"), Some((toolbar_words(way).into(), self.theme.text_dim)), TOOLBAR_WORDS, control);
+        if way == config::ChromeShows::Hidden { words_room(words_named(drawn(row), "settings-words-toolbar"), TAB_LIST_WORDS_LEAST) } else { row }
     }
 
     /// Whether this page waits for a swipe: the list is hidden at the edge, where the swipe is on whatever the file's `sidebar_swipe` says (`Workspace::swipe_mode`), and the tabs are in the list, so there is one

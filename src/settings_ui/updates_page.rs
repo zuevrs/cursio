@@ -41,13 +41,13 @@ const CURSIO_WORDS: &str = "cursio app version newer newest release download ins
 pub(super) const SERVER_NAME: &str = tr_const!("Session server");
 /// What the row of the ladder says (the page is this row alone while the look is off): its name, and the line under it while the step is `Off`. The other steps have the line that their own switch had.
 const AUTOMATIC_NAME: &str = tr_const!("Update automatically");
-const LOOK_OFF: &str = tr_const!("Off: nothing is asked, so nothing is listed here");
+const LOOK_OFF: &str = tr_const!("Nothing is checked, so nothing is listed");
 /// What finds the row besides its name: the words of the three switches that it took the place of (`LOOK_WORDS`, `DOWNLOAD_WORDS`, `INSTALL_WORDS`).
 const AUTOMATIC_WORDS: &str = "update updates automatically automatic auto step level";
 const CHANNEL_NAME: &str = tr_const!("Update channel");
 /// What the row of Cursio says under its name while the update from the window is at a stage that has no version to say (the stages of the window's own card, `workspace/update_told.rs`).
-const READY_HINT: &str = tr_const!("Restart opens the new build; your panes and agents keep running");
-const ASKS_HINT: &str = tr_const!("Restart asks first: your panes cannot go on in the new build");
+const READY_HINT: &str = tr_const!("Restart to use the new build");
+const ASKS_HINT: &str = tr_const!("Restart ends your panes, so it asks first");
 const STARTING_HINT: &str = tr_const!("Starting the new build");
 
 /// The room that the reason of a row that failed keeps for itself: with the word and two buttons beside it (`Retry` or `Update`, and `Copy details`) the reason is cut in the narrowest window, where
@@ -57,7 +57,7 @@ const FAILED_REASON_ROOM: f32 = 220.0;
 
 /// What a row says under its name while its thing is at a stage that has no version to show.
 const WAITING_HINT: &str = tr_const!("Waits until no agent is at work");
-const NOT_CHECKED_HINT: &str = tr_const!("Not looked at yet: press Check now");
+const NOT_CHECKED_HINT: &str = tr_const!("Press Check now");
 
 /// How one thing stands, in the one word at the end of its row.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

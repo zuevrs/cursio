@@ -9,7 +9,7 @@ force-palette	Force theme palette
 clipboard-osc52	Let programs copy
 secure-keyboard-entry	Secure Keyboard Entry
 auto-secure-input	Protect password prompts
-visual-bell	Visual bell
+visual-bell	Bell flash
 smooth-scroll	Smooth scrolling
 overscroll	Overscroll
 remote-echo	Instant remote echo
@@ -28,8 +28,7 @@ pane-tape	Record agent panes
 recent-paths	Show recent paths
 match-program-background	Match program background
 match-program-head	Match the head
-extended-palette-dark	Extended dark palette
-extended-palette-light	Extended light palette
+extended-palette	Extended palette
 display-p3	Use Display P3
 alt-click-moves-cursor	Option-click moves cursor
 selection-round	Round selection corners
@@ -41,11 +40,11 @@ focus-border	Highlight active pane
 focus-follows-mouse	Focus follows mouse
 notifications	Banners
 dock-badge	Dock badge
-told-bell	Bell
+told-bell	Bell banner
 told-programs	Messages from programs
-notify-commands	Exit code
+notify-commands	Exit code banner
 told-buttons	Buttons on banners
-told-limit-reset	Limit resets
+told-limit-reset	Limit reset banner
 told-focus-mute	Mute in Focus
 settings-limit-go-on	Continue after reset
 settings-limit-near	Limit warning

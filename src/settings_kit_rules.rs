@@ -78,7 +78,10 @@ pub(crate) const CHIP_ROWS: &str = "rows that lay out chips or tiles of their ow
 /// out, and a card that has another count is a new fault (the lists of keys of the Shortcuts page are not cards: the window test leaves them out). Written from the pages as `window_tests/kit_rules.rs` builds them (2026-11-07).
 pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Taken out (the Appearance and Terminal pages made calm): the cards `Window style` and `Tab list` are groups inside the fold of the page now, which is one card with its own line.
-    ("Appearance", "fold appearance-more", if cfg!(target_os = "macos") { 37 } else { 36 }, "every row of the page but the five of its first card, behind More in the groups it had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
+    // Mended to the new fact, 37 -> 32 on a Mac: what a tab says and the list's own row stand in the first card now (two rows fewer), the words on tabs are part of what a tab says (one fewer), the two rows of the
+    // glass and the colour of a tab icon are not drawn at the default settings (three fewer, `settings_ui/hung.rs`), and the one switch of the extended palette is a row of the page where its two were laid inside
+    // the colour schemes and counted as none (one more).
+    ("Appearance", "fold appearance-more", if cfg!(target_os = "macos") { 32 } else { 31 }, "every row of the page but the seven of its first card, behind Advanced in the groups it had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
     // MENDED to the new fact (the Terminal page's folds): the one fold of 75 rows is ten folds that each have a name and a count, and eight of them are cards that are right (4 to 8 rows). The two that
     // hold more are the commands with the lenses over their output, and the panes with what is in front of them and what they stand on; the table only shrinks, so the 75 became 12 and 17.
     // Mended to the new fact (a row that waits on a switch that is off is not drawn, `settings_ui/hung.rs`): at the default settings the fold of the panes has the two rows of a sheet fewer (Sheet lines and

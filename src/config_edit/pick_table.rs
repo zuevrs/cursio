@@ -273,6 +273,8 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("QuickHideDuringSharing", vec![Pick::QuickHideDuringSharing(true), Pick::QuickHideDuringSharing(false)]),
         ("StrokeWeight", vec![Pick::StrokeWeight(config::StrokeWeight::Thinner), Pick::StrokeWeight(config::StrokeWeight::Normal), Pick::StrokeWeight(config::StrokeWeight::Thicker)]),
         ("Compact", vec![Pick::Compact(true), Pick::Compact(false)]),
+        ("TabSays", vec![Pick::TabSays(config::TabSays::Nothing), Pick::TabSays(config::TabSays::Mark), Pick::TabSays(config::TabSays::Words), Pick::TabSays(config::TabSays::Both)]),
+        ("ExtendedPalettes", vec![Pick::ExtendedPalettes(true), Pick::ExtendedPalettes(false)]),
         ("Density", vec![Pick::Density(config::Density::Comfortable), Pick::Density(config::Density::Compact)]),
         ("Language", vec![Pick::Language(config::Language::Auto), Pick::Language(config::Language::En), Pick::Language(config::Language::Ru)]),
         ("FontCellWidth", vec![Pick::FontCellWidth(config::CellWidth::Percent(110.0)), Pick::FontCellWidth(config::CellWidth::Points(1.0))]),

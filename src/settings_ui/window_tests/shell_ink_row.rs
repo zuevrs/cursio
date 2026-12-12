@@ -43,7 +43,9 @@ fn the_line_for_a_script_says_the_word_the_file_has_for_each_of_the_four(cx: &mu
 
 #[gpui_kit::test]
 fn the_row_keeps_its_place_and_its_sentence_and_the_search_finds_it_by_the_words_of_the_ink(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    // Mended to the NEW fact: `Tab icon color` hangs on `Agent icons` and is drawn only where they are in colour, so the page is opened with them in colour for the row to stand before `Shell icons`.
+    let in_colour = Config { agent_icons: crate::config::AgentIcons::Colour, ..Config::default() };
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &in_colour);
     let rows = cx
         .update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {

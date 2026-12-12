@@ -31,7 +31,8 @@ fn the_one_switch_stands_where_density_stood_and_the_two_old_rows_and_their_cont
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     let rows = titles(cx, handle, &view);
     let at = rows.iter().position(|title| *title == "Compact layout").expect("the page has the switch");
-    assert_eq!(rows[at..at + 3], ["Compact layout", "Interface font", "Agent icons"], "{rows:?}");
+    // Mended to the NEW fact: the first card ends with what a tab says and the list's own row, so these stand between the switch and the rows behind `Advanced`.
+    assert_eq!(rows[at..at + 3], ["Compact layout", "Tab status", "Tab list"], "{rows:?}");
     assert!(!rows.contains(&"Density") && !rows.contains(&"Pane style"), "the two rows that said it twice are gone: {rows:?}");
     // Nothing that a script clicks without scrolling in a window 700 high moved: the row is below the controls of the first screen.
     assert_eq!(rows[..2], ["Theme", "Tab position"], "{rows:?}");

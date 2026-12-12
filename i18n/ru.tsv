@@ -213,7 +213,7 @@ Away until {command} in the palette; its pin holds it out	Скрыто до «{c
 # (src/settings_ui/computers.rs, src/workspace/sidebar_computers.rs).
 Hidden	Скрыто
 Reveal the tabs	Показать вкладки
-Window follows list	Окно следует за списком
+Resize with list	Размер окна по списку
 The window is narrower by the width of the list while the list is away	Пока список убран, окно уже на его ширину
 Only online	Только онлайн
 The tab list leaves out the computers that are not connected	В списке вкладок нет компьютеров, которые не подключены
@@ -612,8 +612,8 @@ Drawn	Нарисованные
 Themed	В цвет темы
 Ink	Цвет текста
 Show activity in tabs	Показывать активность во вкладках
-Activity in tabs	Активность во вкладках
-The dot and the turning dots on a tab that say how its agent is	Точка и вращающиеся точки на вкладке показывают, как дела у её агента
+Tab status	Статус вкладок
+The dot shows how an agent stands; words show only on a strip of tabs	Точка показывает, как дела у агента; слова видны только на полосе вкладок
 # The two titles of the palette's command for the funnel of the tab list (b2515), which its key in the table of keys asks for too
 Show agents only	Показать только агентов
 Show every tab	Показать все вкладки
@@ -665,7 +665,7 @@ Needs macOS 26: this computer has no liquid glass	Нужна macOS 26: на эт
 Text contrast	Контрастность текста
 Higher	Выше
 Higher makes the window’s words stand out	«Выше» делает слова окна заметнее
-Tint with theme	Оттенок от темы
+Tint bars	Оттенок панелей
 Off keeps the list and bars neutral under a colored pane	Если выключено, список и панели остаются нейтральными под цветной панелью
 Animation style	Стиль анимации
 Snappy	Быстрая
@@ -751,17 +751,18 @@ Bottom left	Внизу слева
 Bottom center	Внизу по центру
 Bottom right	Внизу справа
 Bell	Звонок
+Bell banner	Баннер звонка
 A program’s bell, while you are elsewhere	Звонок программы, пока вы в другом приложении
 Messages from programs	Сообщения от программ
 A program’s own notifications, while you are elsewhere	Собственные уведомления программ, пока вы в другом приложении
 Long commands	Долгие команды
 Tells you if it ran this long	Сообщит, если она шла так долго
-Exit code	Код выхода
+Exit code banner	Баннер с кодом выхода
 Adds the exit code, in shells that say where commands are	Добавляет код завершения в оболочках, которые сообщают, где находятся команды
 Agent goes quiet	Агент замолчал
 Done or waiting, after this long	Готов или ждёт — спустя столько времени
 Buttons on banners	Кнопки на баннерах
-Limit resets	Сброс лимита
+Limit reset banner	Баннер о сбросе лимита
 Continue after reset	Продолжить после сброса
 Test notification	Проверочное уведомление
 Send a test	Отправить проверку
@@ -1011,6 +1012,7 @@ Regular only	Только обычный
 Drawn by hand adds the faces the font lacks	«Дорисовать вручную» добавляет начертания, которых нет в шрифте
 Bold and italic	Жирный и курсив
 Both	Оба
+Words	Слова
 Fallback fonts	Запасные шрифты
 Drawn in place of a glyph the font lacks, like Nerd Font symbols	Рисуются вместо знака, которого нет в шрифте, например символов Nerd Font
 Looking for more…	Ищем ещё…
@@ -1042,10 +1044,8 @@ The head wears it too; off keeps the head's own color	Заголовок тож�
 Match program background is off	«Брать фон программы» выключено
 Padding color	Цвет отступов
 Edge colors run on into the padding; Extend skips a lone cell, Extend always does not	Цвета краёв переходят в отступ; «Продлевать» пропускает одинокую ячейку, «Продлевать всегда» — нет
-Extended dark palette	Расширенная тёмная палитра
-Colors 16 to 255 come from the look in dark themes, not from xterm	Цвета с 16 по 255 берутся из оформления в тёмных темах, а не из xterm
-Extended light palette	Расширенная светлая палитра
-Colors 16 to 255 come from the look in light themes, not from xterm	Цвета с 16 по 255 берутся из оформления в светлых темах, а не из xterm
+Extended palette	Расширенная палитра
+Colors 16 to 255 come from the look, not from xterm	Цвета с 16 по 255 берутся из оформления, а не из xterm
 Use Display P3	Использовать Display P3
 Vivid wide-gamut colors; off matches them as sRGB	Яркие цвета широкого охвата; если выключено, они подгоняются под sRGB
 Fix low contrast	Исправлять низкий контраст
@@ -1057,7 +1057,7 @@ Reversed selection	Обратное выделение
 The fill is the color of the text and the text is the color behind it	Заливка — цвет текста, а текст — цвет позади него
 Round selection corners	Скруглять углы выделения
 Selection colors	Цвета выделения
-Visual bell	Визуальный звонок
+Bell flash	Вспышка звонка
 The pane flashes when a program rings its bell	Панель мигает, когда программа подаёт звонок
 Horizontal padding	Горизонтальные отступы
 The room at the two sides of the text of a pane; 10 is the usual	Место по двум сторонам текста панели; обычно 10
@@ -1155,12 +1155,10 @@ Add	Добавить
 That is not the name of a program: letters, digits and - _ . + only.	Это не название программы: допустимы только буквы, цифры и знаки «-», «_», «.», «+».
 Show	Показывать
 Hide	Скрывать
-Smart shows it only while Cursio is behind	В умном режиме боковая полоса видна, только пока Cursio позади
+When behind: only while another app is in front	Когда позади: только пока другое приложение на переднем плане
 Side	Сторона
 Position	Положение
 Drag the rail along its edge, or put it back in the middle	Перетащите боковую полосу вдоль края или верните её в середину
-Words on tabs	Слова на вкладках
-Tabs say in words how their agents stand, and what one that waits asks	Вкладки словами говорят, как дела у их агентов и о чём просит тот, кто ждёт
 How it starts	Как запускается
 What it has	Что у него есть
 Sessions	Сессии
@@ -1391,7 +1389,7 @@ A fault, a request or a question: the project’s page opens in your browser	О�
 The licenses of the software that Cursio is made of	Лицензии программ, из которых сделан Cursio
 Open	Открыть
 Install updates automatically	Устанавливать обновления автоматически
-Your panes run in a server of another build that cannot update itself. They keep running; after one restart, later updates keep them running.	Ваши панели работают в сервере другой сборки, который не может обновиться сам. Они продолжают работать; после одного перезапуска следующие обновления уже не остановят панели.
+The server is of another build and cannot update itself; one restart fixes that	Сервер другой сборки и не может обновиться сам; один перезапуск это исправит
 Quit leaves {n} pane running; Quit and End All Panes ends it	Выход оставит {n} панель работающей, а выход с завершением всех панелей завершит её	Выход оставит {n} панели работающими, а выход с завершением всех панелей завершит их	Выход оставит {n} панелей работающими, а выход с завершением всех панелей завершит их
 Quit ({quit}) leaves {n} pane running; Quit and End All Panes ({end}) ends it	Выход ({quit}) оставит {n} панель работающей, а выход с завершением всех панелей ({end}) завершит её	Выход ({quit}) оставит {n} панели работающими, а выход с завершением всех панелей ({end}) завершит их	Выход ({quit}) оставит {n} панелей работающими, а выход с завершением всех панелей ({end}) завершит их
 Looking at this computer…	Смотрим на этот компьютер…
@@ -1417,7 +1415,7 @@ Trusted links and keys that run a program ask again; settings stay	Довере�
 Sure? Reset them	Уверены? Сбросить
 Sure? Forget them	Уверены? Забыть
 Calculating total size…	Считаем общий размер…
-The copies of folders that Undo All goes back to	Копии папок, к которым возвращает отмена всех изменений
+The copies of folders that Undo all goes back to	Копии папок, к которым возвращает отмена всех изменений
 Pictures that were pasted into a Thread, that an agent gave, or that a capture took	Картинки, вставленные в Тред, присланные агентом или снятые при захвате
 What the browser pane keeps: its cookies, its sites and its cache	Что хранит панель браузера: её cookie, сайты и кэш
 The state of the window, the logs and the library	Состояние окна, журналы и библиотека
@@ -3559,8 +3557,8 @@ Included	Встроенный
 # The rows that the tests of the second group of the Settings files read (`page_words`, `find`, `agent_sheet`, `config_edit`).
 This project: {shown}{ellipsis}	Этот проект: {shown}{ellipsis}
 Sends them at once	Отправляет сразу
-Fill the strip	Заполнить полосу
-Tabs along the top share its room; the list at the side is not changed	Вкладки вдоль верхнего края делят его место; список сбоку не меняется
+Stretch tabs	Растянуть вкладки
+Tabs along the top share its room	Вкладки вдоль верхнего края делят его место
 Empty: it is called This Mac.	Пусто: он называется This Mac.
 {n} allowed	{n} разрешено
 {n} ask first	{n} спрашивать
@@ -3974,17 +3972,17 @@ Official build	Официальная сборка
 Verified	Подтверждена
 Not verified	Не подтверждена
 Not checked	Не проверена
-Its checksum is in the release's signed list	Контрольная сумма есть в подписанном списке релиза
-Its checksum is not in the release's signed list	Контрольной суммы нет в подписанном списке релиза
-The release's signature did not check	Подпись релиза не прошла проверку
-This release has no signature to check against	У релиза нет подписи, с которой можно сверить сборку
-The signed list has no line for this program	В подписанном списке нет строки для этой программы
-This build holds no release key to check with	В этой сборке нет ключа релиза для проверки
+Matches the release's signed list	Совпадает с подписанным списком релиза
+Does not match the release's signed list	Не совпадает с подписанным списком релиза
+The release's signature is not valid	Подпись релиза недействительна
+This release is not signed	Этот релиз не подписан
+The signed list does not name this program	Подписанный список не называет эту программу
+This build has no release key	В этой сборке нет ключа релиза
 Only the newest release is checked	Проверяется только самый новый релиз
-Checked once Cursio has looked for updates	Проверяется, когда Cursio посмотрит обновления
+Checked after the next look for updates	Проверится при следующей проверке обновлений
 The release's list could not be fetched; Cursio asks again tomorrow	Список релиза не удалось получить; Cursio спросит снова завтра
 Check now	Проверить сейчас
-This server is older than the window; panes keep running.	Сервер старее окна; панели продолжают работать.
+This server is older than the window	Сервер старее окна
 End all panes and restart server	Завершить все панели и перезапустить сервер
 End all panes and quit? Open Cursio again for a new server.	Завершить все панели и выйти? Откройте Cursio снова, чтобы запустить новый сервер.
 Yes, end all panes	Да, завершить все панели
@@ -4344,9 +4342,9 @@ First ready	Первый готовый
 
 # Settings: src/settings_ui/rail_page.rs
 Peeks	Выезжающие плашки
-Programs in Activity	Программы в «Активности»
+Programs in list	Программы в списке
 Also a tab with a program running, or one whose program ended until you see it	Также вкладка с запущенной программой или вкладка, программа которой закончилась, пока вы её не увидите
-Line per pane	Строка на панель
+Busy pane lines	Строки занятых панелей
 A tab with several busy panes has a line for each of them under its name	У вкладки с несколькими занятыми панелями под названием есть строка для каждой из них
 Tab numbers	Номера вкладок
 Hold {} for a moment and the first nine tabs show their numbers	Задержите {} на мгновение, и первые девять вкладок покажут свои номера
@@ -4356,7 +4354,7 @@ Tab icon color	Цвет значка вкладки
 When a tab icon shows its color; Plain agent icons have none to show	Когда значок вкладки показывает цвет; у простых значков агентов его нет
 Shell icons	Значки оболочек
 Plain is one prompt for every tab with no agent	«Простые» — один значок приглашения для каждой вкладки без агента
-Smart	Умный
+When behind	Когда позади
 Briefly	Ненадолго
 Middle	По центру
 
@@ -4535,8 +4533,7 @@ tape of agent panes	запись панелей с агентами
 recently used paths	недавно использованные пути
 matching of the program's background	подстройку под фон программы
 matching of the program's background by the head	подстройку под фон программы по шапке
-extended palette in dark themes	расширенную палитру в тёмных темах
-extended palette in light themes	расширенную палитру в светлых темах
+extended palette	расширенную палитру
 moving the cursor by a click	перемещение курсора щелчком
 round selection corners	скруглённые углы выделения
 reversed selection	инвертированное выделение
@@ -7702,8 +7699,8 @@ it is not read as JSON	это не читается как JSON
 line {line}, column {column}	строка {line}, столбец {column}
 # src/update_check/now.rs
 This build does not look for updates	Эта сборка не проверяет обновления
-An agent is at work, so Cursio did not look; try again when it is done	Агент работает, поэтому Cursio не стал проверять; повторите, когда он закончит
-Cursio is looking now	Cursio проверяет обновления сейчас
+An agent is at work: try again when it is done	Агент работает: повторите, когда он закончит
+Looking now	Проверяем сейчас
 No release is out yet	Релизов пока нет
 Could not reach GitHub	Не удалось связаться с GitHub
 No network: Cursio could not reach GitHub	Нет сети: Cursio не удалось связаться с GitHub
@@ -9714,17 +9711,17 @@ Downloaded, checked and signed	Скачано, проверено и подпи�
 Downloaded and checked, not signed	Скачано и проверено, без подписи
 Last checked	Последняя проверка
 Not yet	Ещё нет
-Off: nothing is asked, so nothing is listed here	Выключено: ничего не запрашивается, поэтому список пуст
+Nothing is checked, so nothing is listed	Ничего не проверяется, поэтому список пуст
 Waits until no agent is at work	Ждёт, пока ни один агент не работает
-Not looked at yet: press Check now	Ещё не проверяли: нажмите «Проверить сейчас»
+Press Check now	Нажмите «Проверить сейчас»
 Up to date	Актуальная версия
 Downloaded	Скачано
 Ready to restart	Готово к перезапуску
 Downloading {version}	Скачиваем {version}
 Installing {version}	Устанавливаем {version}
 Restart	Перезапустить
-Restart opens the new build; your panes and agents keep running	«Перезапустить» откроет новую сборку; ваши панели и агенты продолжат работать
-Restart asks first: your panes cannot go on in the new build	Сначала «Перезапустить» спросит: ваши панели не смогут продолжить в новой сборке
+Restart to use the new build	Перезапустите, чтобы перейти на новую сборку
+Restart ends your panes, so it asks first	«Перезапустить» завершит ваши панели, поэтому сначала спросит
 Starting the new build	Запускаем новую сборку
 The newest, {newest}, is known not to work yet	Новейшая, {newest}, пока заведомо не работает
 # Settings: the calm Agents, Tools and Accounts pages (src/settings_ui/agent_page/, teach_page.rs, tools_page.rs, subscriptions_page.rs, accounts_page.rs)
@@ -9840,12 +9837,12 @@ For plugin authors	Для авторов плагинов
 How a plugin is written and what it may fill	Как пишут плагин и что он может занять в окне
 All set. Now add this PC on the Mac.	Всё готово. Теперь добавьте этот ПК на Mac.
 Type these on the Mac once the three above are ready.	Введите это на Mac, когда три шага выше готовы.
-Off while Look for updates is off	Выключено, пока выключено «Проверять обновления»
+Needs update checks, which are off	Нужна проверка обновлений, а она выключена
 OpenSSH Server	Сервер OpenSSH
 Catalog	Каталог
-Updating the server to this version. Your panes keep running.	Сервер обновляется до этой версии. Ваши панели продолжают работать.
-The server was updated to this version. Your panes kept running.	Сервер обновлён до этой версии. Ваши панели продолжали работать.
-The server could not update itself: {why}. Your panes keep running.	Сервер не смог обновиться сам: {why}. Ваши панели продолжают работать.
+Updating the server to this version	Сервер обновляется до этой версии
+The server was updated to this version	Сервер обновлён до этой версии
+The server could not update itself: {why}	Сервер не смог обновиться сам: {why}
 {program} is not found on this Mac	{program} не найден на этом Mac
 Its header is not closed: the second --- line is missing	Заголовок не закрыт: нет второй строки ---
 Did not load	Не загрузилось

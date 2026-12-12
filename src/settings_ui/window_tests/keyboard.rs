@@ -63,7 +63,7 @@ fn tab_goes_from_the_search_to_the_list_of_pages_to_the_file_and_on_to_the_page_
     assert!(walked.iter().all(|(name, _)| name != "none"), "the keyboard left the settings: {walked:?}");
     let again = walked[3..].iter().position(|(name, _)| name == "search").expect("round to the first stop") + 3;
     // Mended to the new fact twice: build118 t4 (the row `Sidebar swipe` is three stops more on this page: 47 presses to come round, it was under 40) and r149 (build117's five
-    // rows, `Programs in Activity` to `Tab icon bounce`, are stops of their own on a page that is already long: the walk is longer than 60, so it is given 130).
+    // rows, `Programs in list` to `Tab icon bounce`, are stops of their own on a page that is already long: the walk is longer than 60, so it is given 130).
     assert!(again < 130, "round at the end of the page: {again}");
     // Shift-Tab goes back along the same way, and from the first stop round to the last, with its ring.
     assert!(tab_to(cx, handle, &view, "search", 130), "round to the first stop");

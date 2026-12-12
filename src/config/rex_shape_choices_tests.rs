@@ -101,7 +101,7 @@ fn the_reference_says_what_each_does_and_does_not_do() {
         "within 64 points",
         "never made wider than its screen",
         "list at the right edge",
-        "`Window follows list`",
+        "`Resize with list`",
     ] {
         assert!(row("window_follows_list").contains(word), "the row of window_follows_list in REFERENCE.md does not say {word}");
     }

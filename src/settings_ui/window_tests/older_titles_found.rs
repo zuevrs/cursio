@@ -27,6 +27,21 @@ const OLDER: &[(&str, &str)] = &[
     ("Helpers", "Workers"),
     ("Levels down", "Worker depth"),
     ("Agents each", "Workers per agent"),
+    // The rows of the Appearance page that were joined or given a shorter name (the quiet pages): each older title, typed whole, finds the row that has its words now.
+    ("Activity in tabs", "Tab status"),
+    ("Words on tabs", "Tab status"),
+    ("Programs in Activity", "Programs in list"),
+    ("Line per pane", "Busy pane lines"),
+    ("Fill the strip", "Stretch tabs"),
+    ("Window follows list", "Resize with list"),
+    ("Tint with theme", "Tint bars"),
+    ("Extended light palette", "Extended palette"),
+    ("Extended dark palette", "Extended palette"),
+    ("Bell", "Bell banner"),
+    ("Visual bell", "Bell flash"),
+    ("Exit code", "Exit code banner"),
+    ("Limit resets", "Limit reset banner"),
+    ("Build", "Version"),
 ];
 
 /// The title of a hit (`page/title`) without its page.

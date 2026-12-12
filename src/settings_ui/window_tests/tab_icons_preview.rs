@@ -11,7 +11,9 @@ fn inside(inner: Spot, outer: Spot) -> bool {
 
 #[gpui_kit::test]
 fn the_icons_group_has_one_picture_of_a_stack_of_three_cards_above_the_rows_that_choose_it(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
+    // Mended to the NEW fact: the row of the colour rule hangs on `Agent icons` and is drawn only where they are in colour.
+    let in_colour = Config { agent_icons: crate::config::AgentIcons::Colour, ..Config::default() };
+    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &in_colour);
     let boxes = drawn(cx, handle);
     assert!(boxes.has("tab-icons-preview"), "the page has the picture; what is drawn of it: {:?}", boxes.0.keys().filter(|name| name.contains("icons")).collect::<Vec<_>>());
     let picture = boxes.at("tab-icons-preview");
