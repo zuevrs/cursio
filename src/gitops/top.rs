@@ -13,6 +13,19 @@ pub fn top_of(root: &Path) -> PathBuf {
     root.ancestors().nth(depth).map_or_else(|| root.to_path_buf(), Path::to_path_buf)
 }
 
+/// `top_of` for a click: git is asked on a thread of its own and waited for a moment (`stuck_disk`), so that a folder on a mount that does not answer holds no window. `root` itself where git did not
+/// say in time, as where it cannot say.
+pub fn top_asked(root: &Path) -> PathBuf {
+    top_by(root, top_of)
+}
+
+/// `top_asked` with the question given, so that a test can hold it.
+fn top_by(root: &Path, ask: impl FnOnce(&Path) -> PathBuf + std::marker::Send + 'static) -> PathBuf {
+    let asked = root.to_path_buf();
+    let place = crate::stuck_disk::place_of("top", root);
+    crate::stuck_disk::within(&place, crate::stuck_disk::PATIENCE_ASKED, move || ask(&asked)).unwrap_or_else(|| root.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -31,5 +44,29 @@ mod tests {
         assert_eq!(top_of(&repo), repo, "the top is its own top");
         assert_eq!(top_of(&repo.join("app")), repo, "one folder in");
         assert_eq!(top_of(&deep), repo, "two folders in");
+    }
+
+    #[test]
+    fn a_folder_that_does_not_answer_is_its_own_top_and_holds_no_click() {
+        use crate::stuck_disk::{hold_out, place_of, until_back};
+        let dir = crate::testkit::scratch::fresh("gitops-top-stuck");
+        let top = dir.join("top");
+        assert_eq!(top_by(&dir, {
+            let top = top.clone();
+            move |_| top
+        }), top, "git said, and what it said is the top");
+        let place = place_of("top", &dir);
+        let release = hold_out(&place);
+        let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counted = asked.clone();
+        let said = top_by(&dir, move |_| {
+            counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            PathBuf::from("/never")
+        });
+        assert_eq!(said, dir, "git did not say in time: the folder is its own top");
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 0, "git is not asked a second time while the first question is out");
+        release.send(()).unwrap();
+        until_back(&place);
+        assert_eq!(top_by(&dir, move |_| top.clone()), dir.join("top"), "git is asked again once the folder has come back");
     }
 }

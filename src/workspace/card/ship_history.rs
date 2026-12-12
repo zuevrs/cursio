@@ -131,7 +131,7 @@ impl Workspace {
         let Some(Ok(all)) = history.commits.as_ref() else { return };
         let Some(found) = all.get(ix) else { return };
         // The name that the commit had the file under is git's, from the top of the working tree, which is not the project's folder when that is a folder inside the tree (b4014).
-        let (path, oid) = (gitops::top_of(&history.root).join(&found.path), found.commit.oid.clone());
+        let (path, oid) = (gitops::top_asked(&history.root).join(&found.path), found.commit.oid.clone());
         self.preview_open_at(&path, &oid, window, cx);
     }
 

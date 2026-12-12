@@ -446,22 +446,44 @@ impl CopyNames {
         }
     }
 
-    /// The words of `copy_name_in` for `cwd`, in the project of this list.
+    /// The words of `copy_name_in` for `cwd`, in the project of this list. The disk is asked on a thread of its own and waited for a blink (`stuck_disk`, under the project): where it has not
+    /// answered there are no words for now, and nothing is kept of it, so that the next look asks again.
     pub fn name_in(&self, cwd: &Path) -> Option<String> {
+        self.words_by(cwd, |project, kept, folder| {
+            let copies = kept.unwrap_or_else(|| copies_of(&project));
+            let words = copy_name_among(&copies, &project, &folder);
+            (copies, words)
+        })
+        .flatten()
+    }
+
+    /// `name_in` with the reading of the disk given: `ask` is handed the project, the copies that the list kept (none before the first look) and the folder, and says the copies and the words. None where
+    /// the disk did not answer within a blink; what it says is kept.
+    fn words_by(
+        &self,
+        cwd: &Path,
+        ask: impl FnOnce(PathBuf, Option<Vec<Copy>>, PathBuf) -> (Vec<Copy>, Option<String>) + Send + 'static,
+    ) -> Option<Option<String>> {
         if let Some(words) = self.kept.borrow().words.get(cwd) {
-            return words.clone();
+            return Some(words.clone());
         }
-        if self.kept.borrow().copies.is_none() {
-            let copies = copies_of(&self.project);
-            self.kept.borrow_mut().copies = Some(copies);
-        }
-        let words = copy_name_among(self.kept.borrow().copies.as_deref().unwrap_or_default(), &self.project, cwd);
-        self.kept.borrow_mut().words.insert(cwd.to_path_buf(), words.clone());
-        words
+        let (project, copies, folder) = (self.project.clone(), self.kept.borrow().copies.clone(), cwd.to_path_buf());
+        // A test counts the asks of the disk on the thread that makes them: the ones that the thread of the disk makes are counted here, as they were when this thread made them.
+        #[cfg(test)]
+        let told = crate::stuck_disk::looked("copy-names", &self.project, move || crate::disk::counted(move || ask(project, copies, folder)))
+            .inspect(|(_, asks)| crate::disk::count_here(*asks))
+            .map(|(said, _)| said);
+        #[cfg(not(test))]
+        let told = crate::stuck_disk::looked("copy-names", &self.project, move || ask(project, copies, folder));
+        let (copies, words) = told?;
+        let mut kept = self.kept.borrow_mut();
+        kept.copies = Some(copies);
+        kept.words.insert(cwd.to_path_buf(), words.clone());
+        Some(words)
     }
 
     /// Whether `cwd` belongs to the project of this list: inside the project itself, or inside a live or archived copy of it. The copies are read once and each folder is asked about once, as
-    /// `name_in` has it.
+    /// `name_in` has it; where the disk does not answer, how the folders are spelled says.
     pub fn holds(&self, cwd: &Path) -> bool {
         contains(&self.project, cwd) || self.name_in(cwd).is_some()
     }

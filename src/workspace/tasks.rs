@@ -366,7 +366,8 @@ impl Workspace {
         let tabs: Vec<(u64, bool, Vec<PaneId>)> = self.tabs.iter().map(|tab| (tab.id, tab.pinned, self.float.panes(tab))).collect();
         let closing = closing_in(&tabs, &inside);
         if closing.tabs_gone >= self.tabs.len() {
-            let project = main.filter(|folder| folder.is_dir()).or_else(|| root.parent().map(Path::to_path_buf));
+            // A main folder that is gone, or that does not answer, is no folder to open a tab in: the tab opens in the folder above the one that was removed.
+            let project = main.filter(|folder| super::project_follow::folder_asked(folder) == Some(true)).or_else(|| root.parent().map(Path::to_path_buf));
             self.open_tab(project, None, window, cx);
         }
         let running = self.programs_of(&closing.panes, cx);

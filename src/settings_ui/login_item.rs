@@ -303,12 +303,16 @@ fn system_open_settings() {
     crate::macos::open_login_items_settings();
 }
 
-fn active_seam() -> LoginItemSeam {
-    if cfg!(test)
+/// Whether the seam is the fake one: a test, an offscreen or scripted run, or a person who asked for it.
+fn fake_seam_in_use() -> bool {
+    cfg!(test)
         || cfg!(feature = "offscreen")
         || std::env::var_os("CURSIO_SCRIPT").is_some()
         || std::env::var_os("CURSIO_FAKE_LOGIN_ITEM").is_some()
-    {
+}
+
+fn active_seam() -> LoginItemSeam {
+    if fake_seam_in_use() {
         LoginItemSeam {
             status: fake_status,
             set_enabled: fake_set_enabled,
@@ -325,6 +329,22 @@ fn active_seam() -> LoginItemSeam {
 
 pub(super) fn current_status() -> LoginItemStatus {
     (active_seam().status)()
+}
+
+/// How the login item stands, for a window that is opened or a page that is entered: the system is asked on a thread of its own and waited for a moment (`stuck_disk`), because the answer comes
+/// from a service of the system (`SMAppService`, the person's `Run` key) and one that is slow to say must not hold the window. `kept` is what stood before; it stays when the system did not say,
+/// and the system is asked again at the next look. A fake (a test, an offscreen or scripted run) answers at once on this thread, as the state that a test sets is this thread's own.
+pub(super) fn status_within(kept: LoginItemStatus) -> LoginItemStatus {
+    let seam = active_seam();
+    if fake_seam_in_use() {
+        return (seam.status)();
+    }
+    status_by(&crate::stuck_disk::place_of("login-item", std::path::Path::new("/")), seam.status, kept)
+}
+
+/// `status_within` for the system, with the place of the question and the question given, so that a test can hold it.
+fn status_by(place: &std::path::Path, ask: impl FnOnce() -> LoginItemStatus + std::marker::Send + 'static, kept: LoginItemStatus) -> LoginItemStatus {
+    crate::stuck_disk::within(place, crate::stuck_disk::PATIENCE_ASKED, ask).unwrap_or(kept)
 }
 
 /// How the login item stands, for `cursio uninstall`: what the row of Settings reads, through the same seam (so a test or an offscreen run reads the fake).
@@ -572,3 +592,5 @@ mod window_tests {
     }
 }
 
+#[cfg(test)]
+mod stuck_tests;

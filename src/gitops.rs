@@ -261,7 +261,7 @@ mod push_name_tests;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
 mod top;
 #[allow(unused_imports)]
-pub use top::top_of;
+pub use top::{top_asked, top_of};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;

@@ -367,6 +367,20 @@ fn asked() {
     ASKED.with(|asked| asked.set(asked.get() + 1));
 }
 
+/// What `read` says, and how many asks of the disk it made on this thread: a look that runs it on a thread of the disk's own (`stuck_disk`) hands the number back to the thread that waits (`count_here`).
+#[cfg(test)]
+pub(crate) fn counted<T>(read: impl FnOnce() -> T) -> (T, usize) {
+    let before = asks();
+    let said = read();
+    (said, asks() - before)
+}
+
+/// `count` more asks for this thread: the ones that a thread of the disk's own made for it (`counted`).
+#[cfg(test)]
+pub(crate) fn count_here(count: usize) {
+    ASKED.with(|asked| asked.set(asked.get() + count));
+}
+
 /// Resolves the git project and optional linked-worktree copy that `dir` is inside.
 ///
 /// A linked worktree has a `.git` file pointing into `<common>/worktrees/<id>`; its `commondir` (or `../..` when

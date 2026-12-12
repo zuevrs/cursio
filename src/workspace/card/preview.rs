@@ -113,6 +113,9 @@ mod outline_hostile_tests;
 // The page of a file that is made of nested marks is read by the library in the time of a page.
 #[cfg(test)]
 mod page_hostile_tests;
+// A picture that is opened is asked its size of the disk on a thread of the disk's own.
+#[cfg(test)]
+mod picture_size_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -193,6 +196,14 @@ type Stamp = (u64, std::time::SystemTime);
 fn stamp_of(path: &Path) -> Option<Stamp> {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.len(), meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH)))
+}
+
+/// How many bytes a picture has, for the line under it, asked of the disk on a thread of its own and waited for a moment (`stuck_disk`) because a click asks it: a picture that cannot be read, or that
+/// is in a folder that does not answer, has none to say. `size` is the question, given so that a test can hold it.
+fn picture_size_by(path: &Path, size: impl FnOnce(&Path) -> u64 + std::marker::Send + 'static) -> u64 {
+    let asked = path.to_path_buf();
+    let place = crate::stuck_disk::place_of("picture", path.parent().unwrap_or(path));
+    crate::stuck_disk::within(&place, crate::stuck_disk::PATIENCE_ASKED, move || size(&asked)).unwrap_or(0)
 }
 
 /// What the viewer keeps to tell that the file has been written to since it was read (`preview_follow`).
@@ -598,7 +609,7 @@ impl Workspace {
         let picture = !remote && is_image(&path);
         let follow = (!remote && !picture).then(|| Follow::new(rel.clone()));
         let (shown, size, reading) = if picture {
-            let size = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
+            let size = picture_size_by(&path, |path| std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0));
             (Shown::Image, size, None)
         } else {
             (Shown::Reading, 0, Some(self.preview_read(&root, &rel, &path, Form::Natural, cx)))

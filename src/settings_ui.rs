@@ -1558,7 +1558,7 @@ impl SettingsView {
             claude_limits: initial_page == Page::Tools && tools_page::limits_now(),
             limits_busy: false,
             limits_said: None,
-            login_item: login_item::current_status(),
+            login_item: login_item::status_within(login_item::LoginItemStatus::NotRegistered),
             command_line: Default::default(),
             results_shown: Vec::new(),
             result_menu: None,
@@ -1820,7 +1820,7 @@ impl SettingsView {
         }
         // The row `Open Cursio at login` is on General since build242, and the Mac is asked again each time that page is entered.
         if page == Page::General {
-            self.login_item = login_item::current_status();
+            self.login_item = login_item::status_within(self.login_item);
         }
         if page == Page::Terminal {
             self.command_line.show_again();

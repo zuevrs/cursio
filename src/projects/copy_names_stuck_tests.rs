@@ -44,3 +44,28 @@ fn a_list_that_is_made_while_the_disk_does_not_answer_is_made_at_once_and_looks_
     assert_eq!(names.kept.borrow().seen.len(), 1, "the entries are known at the first look that the disk answers");
     assert_eq!(names.name_in(&copy.join("src")).as_deref(), Some("fix-one"));
 }
+
+#[test]
+fn a_row_whose_folder_the_disk_does_not_answer_for_has_no_words_for_now_and_has_them_when_it_does() {
+    let dir = base("copy-names-stuck-words");
+    let (app, copy) = (a_project(&dir), dir.join("fix-one"));
+    make_copy(&app, &copy);
+    let (names, folder) = (CopyNames::new(&app), copy.join("src"));
+
+    // The copies of the project are asked under the project: a look that is out for it stands in for a disk that never says.
+    let place = place_of("copy-names", &app);
+    let release = hold_out(&place);
+    let said = names.words_by(&folder, |_, _, _| panic!("the disk is asked while a question for it is out"));
+    assert_eq!(said, None, "the disk did not say: there are no words, and the frame did not wait for them");
+    assert!(names.kept.borrow().words.is_empty() && names.kept.borrow().copies.is_none(), "nothing is kept of what is not known");
+    assert!(!names.holds(&folder), "where the disk does not say, a folder in a copy is in the project only as it is spelled");
+
+    release.send(()).unwrap();
+    until_back(&place);
+    assert_eq!(names.name_in(&folder).as_deref(), Some("fix-one"), "the disk says now: the words are made");
+    assert_eq!(
+        names.words_by(&folder, |_, _, _| panic!("what the disk said is asked again")),
+        Some(Some("fix-one".to_string())),
+        "and what it said is kept for the list"
+    );
+}
