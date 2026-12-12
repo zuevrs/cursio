@@ -1,4 +1,4 @@
-//! The twelve ways an agent fails, for omp and OpenCode: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
+//! The twelve ways an agent fails, for omp, OpenCode and dsh: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
 //! through the engine as a window hears it, and what a Thread must tell and offer of it; what an agent really said on a wire is named where the table takes it (the recordings in `real_signed_out/`, the frames
 //! of the cards' own tests), and what is the shape of a provider's words only (`chat_states/error_shapes/`) is said so. A cell that another file holds is `pinned` to its test. No agent runs.
 
@@ -110,5 +110,35 @@ fn opencode_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_
     );
     matrix.cell(8, "a call fails and OpenCode goes on", || a_tool_fails_and_the_agent_goes_on(OPENCODE));
     matrix.engine_cells(OPENCODE);
+    matrix.finish();
+}
+
+// ---- dsh
+
+const DSH: Agent = Agent::of(VendorId::Dsh);
+
+/// The providers whose words dsh may carry: its own route, and the models of the others.
+const DSH_PROVIDERS: &[&str] = &["deepseek", "anthropic", "openai", "google", "xai", "zai", "moonshot", "openrouter", "local_router"];
+
+/// How dsh puts the words of a turn that failed on the wire (the run of 2026-12-08, in `dsh_no_key.rs`): the internal error whose message is `turn failed: ` and the route that failed, with no field behind it. The
+/// sentence of a provider is what comes last.
+fn dsh_error(said: &str) -> Value {
+    json!({"code": -32603, "message": format!("Internal error: turn failed: llm-deepseek: {said}")})
+}
+
+const DSH_ERROR: Wire = Wire { name: "dsh's internal error", error: dsh_error, answer: no_answer };
+
+#[test]
+fn dsh_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_on() {
+    let mut matrix = Matrix::new("dsh");
+    matrix.pinned(
+        1,
+        "not signed in at the start (no key)",
+        "tests/dsh_no_key.rs",
+        "a_dsh_that_has_no_key_for_its_provider_ends_its_first_message_as_a_sign_in_that_names_the_variable",
+    );
+    matrix.provider_cells(DSH, DSH_PROVIDERS, &[DSH_ERROR, IN_MESSAGE]);
+    matrix.cell(8, "a call fails and dsh goes on", || a_tool_fails_and_the_agent_goes_on(DSH));
+    matrix.engine_cells(DSH);
     matrix.finish();
 }
