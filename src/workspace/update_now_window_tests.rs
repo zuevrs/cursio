@@ -306,8 +306,13 @@ fn a_look_that_failed_says_why_and_is_not_counted_against_the_days_asks(cx: &mut
     start(cx, &workspace, &dir, Some(REPO));
     let before = Record::load(&dir.join("update.json"));
     press(cx, &workspace);
-    assert_eq!(runs(&dir), 1);
-    assert_eq!(*said.borrow(), both("Could not reach GitHub: the connection was refused"), "curl's own words, in lower case, with no number");
+    // MENDED to the new fact: a look whose road failed is asked twice more before it says so (three starts), and the sentence says which way it went and what to do next.
+    assert_eq!(runs(&dir), 1 + 2);
+    assert_eq!(
+        *said.borrow(),
+        both("Could not reach GitHub: the connection was refused (direct). Try again in a moment"),
+        "curl's own words, in lower case, with no number, the way it went, and one next step"
+    );
     assert_eq!(Record::load(&dir.join("update.json")), before, "the file is as it was: the next start asks as it would have");
     assert!(rows(cx, &workspace).is_empty());
 }

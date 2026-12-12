@@ -161,8 +161,9 @@ fn curl_is_asked_in_the_one_way_of_the_other_looks_and_with_no_redirect_cookie_o
     assert_eq!(body, text_of(&made_up()));
     assert_eq!(
         asked_with(&dir),
-        ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", "Cursio", "--", ADDRESS],
-        "-q: no .curlrc; --fail: an error page is no body; ten seconds; https only; no -L, no cookie file, no header of the person's"
+        // MENDED to the new fact: the words of every request of the updater (`transport::words`): fifteen seconds to connect and forty-five in all (it had ten), and a redirect is https only too.
+        ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--max-time", "45", "--user-agent", "Cursio", "--", ADDRESS],
+        "-q: no .curlrc; --fail: an error page is no body; a time to connect and a time in all; https only; no -L, no cookie file, no header of the person's"
     );
 }
 

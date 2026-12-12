@@ -159,7 +159,11 @@ fn the_script_is_one_plain_request_that_fails_on_an_error_is_https_only_and_foll
     assert_eq!(ask_feed(program.as_os_str(), feed).as_deref(), Some(NEWEST));
     assert_eq!(runs(&dir), 1, "one request");
     let words = first_call(&dir);
-    assert_eq!(words, ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", "Cursio", "--", url]);
+    // MENDED to the new fact: the words of every request of the updater (`transport::words`): https for the address and for a redirect, none followed, fifteen seconds to connect, forty-five in all.
+    assert_eq!(
+        words,
+        ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--max-time", "45", "--user-agent", "Cursio", "--", url]
+    );
     assert!(!words.iter().any(|word| matches!(word.as_str(), "-L" | "--location" | "--head" | "-X" | "--request" | "-d" | "--data" | "-H" | "--header" | "--cookie" | "-b")), "{words:?}");
     assert!(!words.iter().any(|word| word.contains(env!("CARGO_PKG_VERSION"))), "no version of this app is in the request");
     // A page that is not there is `curl --fail`'s 22: nothing, and no row.

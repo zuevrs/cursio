@@ -12,7 +12,7 @@
 //! `shasum`, so the sum is made in the program, by `sum_of`, on both systems). This file ends where it always did, with a file that is whole; what a press of
 //! `Update` does with the zip on a PC (opens it beside the build that runs, `win_install`) is the window's (`workspace/update_window.rs`).
 //!
-//! How curl is told (`head_words` and `get_words`, pinned by a literal test): `curl` is the only client, `-q` first so that the person's `.curlrc` is not
+//! How curl is told (`transport::words`, pinned by a literal test): `curl` is the only client, `-q` first so that the person's `.curlrc` is not
 //! read, https only, NO `-L`. GitHub answers a request for a release file with a redirect to its asset host (`release-assets.githubusercontent.com` or
 //! `objects.githubusercontent.com`); curl cannot be told to follow a redirect only to some hosts, so Cursio reads the head of the first answer, follows it
 //! ITSELF and only when the host is one of `HOSTS` exactly (an address with another host, a user in front of the host or a port is never asked at all),
@@ -20,9 +20,10 @@
 //! bigger than `most_bytes` is refused by curl itself (`--max-filesize`) and again by the size of what came.
 //!
 //! Two windows at once make ONE download: `updates/.lock` is made with `create_new`, holds the number of the process that made it, and is let go when that
-//! process is gone or after `STALE`; the second window is told `Busy` and asks nothing. A file that a killed download left (`NAME.part`) is resumed ONCE
-//! with `-C -` and checked as a whole file is; when the check fails it is removed, never trusted and never resumed again, and so is the `.part` of every
-//! other failure. The sum is read from the `.sha256` of the same release: it guards against a file that is damaged or cut short and nothing more, as whoever can replace a
+//! process is gone or after `STALE`; the second window is told `Busy` and asks nothing. A file that a killed download left (`NAME.part`) is gone on with from where it ends
+//! (`-C -`) and checked as a whole file is, and so is one that a failure of the road cut short in this very download, as often as a try brought some of it (three times at the most:
+//! `retry::taken_up`); a request that failed on the road and brought nothing is asked twice more, after two seconds and after six. When the check fails the file is removed, never
+//! trusted and never gone on with again, and so is the `.part` of every other failure. The sum is read from the `.sha256` of the same release: it guards against a file that is damaged or cut short and nothing more, as whoever can replace a
 //! file of a release can replace the `.sha256` beside it. So where the build holds the release key (`signed.rs`) the release's list of checksums, `SHA256SUMS`, and its
 //! signature, `SHA256SUMS.sig`, are fetched first, and the file is taken only when the list is signed by that key and gives the file the checksum that the `.sha256` gives
 //! (`vouch`). A release with no signature (every one that was made before signing began) is taken as it always was and told to the person as not signed, unless it is a
@@ -31,14 +32,15 @@
 //! What is decided is pure (`tag_for`, `allowed`, `read_sum`, `due`, `Failure::words`) and has literal tests; what is run is `fetch`, tested on a stand-in
 //! `curl` that is a script of the test's own. No test reaches a network.
 
-use super::now::curl_words;
+use super::now::{self, curl_words};
+use super::route::Route;
 use super::signed::{self, ReleaseKey, Sums, Trust};
-use super::{DAY, Record, USER_AGENT};
+use super::transport::{self, Ask, Request, Stop};
+use super::{DAY, Record};
 use crate::{io_words, os_process, update_version};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 /// The most a download may be, in bytes: curl is told it (`--max-filesize`), and the size of what came is looked at again.
@@ -54,10 +56,6 @@ const MOST_LIST_BYTES: u64 = 64 * 1024;
 /// The names of the list and of its signature on a release's page, and as they are kept beside the file that they vouched for.
 pub const LIST_NAME: &str = "SHA256SUMS";
 pub const SIGNATURE_NAME: &str = "SHA256SUMS.sig";
-
-/// How long the dmg may take at the most, and a head or the `.sha256`: curl's own `--max-time`, in seconds.
-const FILE_SECONDS: &str = "1800";
-const QUICK_SECONDS: &str = "20";
 
 /// A lock that is older than this is a leftover, whoever the number in it names.
 const STALE: Duration = Duration::from_secs(40 * 60);
@@ -75,38 +73,6 @@ pub const HOSTS: [&str; 3] = ["github.com", "objects.githubusercontent.com", "re
 
 /// Where the files of a release are asked for: GitHub's page of the release, always. Only a test asks another place (`Tools::stand_in`).
 const ORIGIN: &str = "https://github.com";
-
-/// The words that tell curl which protocol it may speak: https and nothing else, for a redirect too. For the one place that is not GitHub (a test's server on
-/// this computer's own address, plain http) they say http, and that the computer's proxy is not asked about it.
-fn proto_words(origin: &str) -> Vec<&'static str> {
-    if origin == ORIGIN { vec!["--proto", "=https", "--proto-redir", "=https"] } else { vec!["--proto", "=http", "--proto-redir", "=http", "--noproxy", "*"] }
-}
-
-/// The words of the program's command line before the address, for the head of the first answer: `-q` first, a head only, https only, nothing followed.
-fn head_words(origin: &str) -> Vec<OsString> {
-    let mut words = vec!["-q", "--silent", "--head", "--max-time", "10"];
-    words.extend(proto_words(origin));
-    words.extend(["--max-redirs", "0", "--user-agent", USER_AGENT, "--"]);
-    words.into_iter().map(OsString::from).collect()
-}
-
-/// The words for the file: `-q` first, a failing status is an error, https only, no redirect, the time and the size capped, the file put where it is told, the
-/// resume only where there is a `.part` to go on from.
-fn get_words(origin: &str, seconds: &str, cap: u64, resume: bool, to: &Path) -> Vec<OsString> {
-    let mut words = vec!["-q", "--silent", "--fail"];
-    words.extend(proto_words(origin));
-    words.extend(["--max-redirs", "0", "--connect-timeout", QUICK_SECONDS]);
-    let mut words: Vec<OsString> = words.into_iter().map(OsString::from).collect();
-    words.extend(["--max-time", seconds, "--max-filesize"].into_iter().map(OsString::from));
-    words.push(cap.to_string().into());
-    if resume {
-        words.extend(["-C", "-"].into_iter().map(OsString::from));
-    }
-    words.extend(["--user-agent", USER_AGENT, "-o"].into_iter().map(OsString::from));
-    words.push(to.as_os_str().to_os_string());
-    words.push("--".into());
-    words
-}
 
 /// What a download runs and where it asks: `curl` (the only program; the sum is made in the program), a cap that a test lowers, and the origin of the addresses.
 #[derive(Clone, Copy)]
@@ -197,7 +163,7 @@ impl Failure {
             Failure::Sum => "Bad checksum, so the file was removed".to_string(),
             Failure::TooBig => "The file was too big and was removed".to_string(),
             Failure::Short => "The file was empty and was removed".to_string(),
-            Failure::Net(why) => format!("The download did not finish: {why}"),
+            Failure::Net(why) => format!("{NET_WORDS}{why}"),
             Failure::Disk(why) => format!("The download could not be saved: {why}"),
             Failure::Unchecked(why) => format!("The download could not be checked, so it was removed: {why}"),
             Failure::Signature => "The release signature is not valid".to_string(),
@@ -205,6 +171,18 @@ impl Failure {
             Failure::NotTheSigned => "The checksum is not the signed one".to_string(),
             Failure::NoSignature => "The release is missing its signature".to_string(),
         }
+    }
+}
+
+/// How the sentence of a failure of the road begins (`Failure::Net`).
+const NET_WORDS: &str = "The download did not finish: ";
+
+/// The sentence of a failure (`Failure::words`, English as it is kept in the record) in the words of the window, where it has them: the failure of the road is said part by part (`now::reason_shown`: what
+/// went wrong, which way it went), every other sentence is given back as it is.
+pub fn words_shown(words: &str) -> String {
+    match words.strip_prefix(NET_WORDS) {
+        Some(why) => tr_f!("The download did not finish: {why}", why = now::reason_shown(why)),
+        None => words.to_string(),
     }
 }
 
@@ -361,58 +339,94 @@ enum Reached {
     Foreign,
     /// It could not be asked: in words.
     Trouble(String),
+    /// curl ended badly: how, and by which road (a failure of the road is asked again).
+    Stopped(Stop, Route),
+}
+
+/// Whether the requests of this download go to a server of a test's own, on this computer, and not to GitHub.
+fn is_local(tools: &Tools) -> bool {
+    tools.origin != ORIGIN
 }
 
 /// Asks for the head of `url` and reads where the file is: the redirect that GitHub gives, when its host is a host that a download may be taken from.
 fn resolve(tools: &Tools, url: &str) -> Reached {
-    let spawned = crate::os_exec::command(tools.curl).args(head_words(tools.origin)).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let mut child = match spawned {
-        Ok(child) => child,
-        Err(error) => return Reached::Trouble(io_words::not_started("curl", &error)),
+    let request = Request::new(url, Ask::Head, transport::DOWNLOAD).local(is_local(tools));
+    let route = transport::route_for(&request);
+    let head = match transport::read(tools.curl, &request, &route, MOST_HEAD_BYTES) {
+        Ok(read) if read.cut => return Reached::Trouble(now::TOO_MUCH.to_string()),
+        Ok(read) => read.bytes,
+        Err(stop @ Stop::Exit(_)) => return Reached::Stopped(stop, route),
+        Err(stop) => return Reached::Trouble(stop.words(&route)),
     };
-    let mut head = Vec::new();
-    if let Some(out) = child.stdout.take() {
-        let _ = out.take(MOST_HEAD_BYTES + 1).read_to_end(&mut head);
-    }
-    if head.len() as u64 > MOST_HEAD_BYTES {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Reached::Trouble("GitHub sent more than a page head is".to_string());
-    }
-    match child.wait() {
-        Ok(status) if status.success() => {}
-        Ok(status) => return Reached::Trouble(curl_words(status.code())),
-        Err(error) => return Reached::Trouble(io_words::why(&error)),
-    }
     let head = String::from_utf8_lossy(&head);
     match status_and_location(&head) {
         (200, _) => Reached::Place(url.to_string()),
         (300..=399, Some(location)) => allowed(location).map_or(Reached::Foreign, Reached::Place),
         (300..=399, None) => Reached::Trouble("GitHub sent it on without saying where".to_string()),
         (404 | 410, _) => Reached::Gone,
-        (0, _) => Reached::Trouble("GitHub did not answer".to_string()),
+        (0, _) => Reached::Trouble(now::NO_ANSWER.to_string()),
         (code, _) => Reached::Trouble(format!("GitHub answered {code}")),
     }
 }
 
-/// Fetches `url` into `to`: the place is found first (`resolve`), then ONE request that follows nothing. `resume` goes on from what `to` holds.
-fn get(tools: &Tools, url: &str, to: &Path, seconds: &str, cap: u64, resume: bool) -> Result<(), Failure> {
-    let place = match resolve(tools, url) {
-        Reached::Place(place) => place,
-        Reached::Gone => return Err(Failure::Gone),
-        Reached::Foreign => return Err(Failure::Foreign),
-        Reached::Trouble(words) => return Err(Failure::Net(words)),
-    };
-    let status = crate::os_exec::command(tools.curl).args(get_words(tools.origin, seconds, cap, resume, to)).arg(place).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
-    match status {
-        Err(error) => Err(Failure::Net(io_words::not_started("curl", &error))),
-        Ok(status) => match status.code() {
-            Some(0) => Ok(()),
-            Some(63) => Err(Failure::TooBig),
-            Some(23) => Err(Failure::Disk(curl_words(Some(23)))),
-            code => Err(Failure::Net(curl_words(code))),
-        },
+/// What a file is: a small one (a sum, a signature, a list: forty-five seconds at the most) or the big one (cut by a stall and not by the clock, and gone on with where it stopped).
+#[derive(Clone, Copy)]
+enum Piece {
+    Small,
+    File,
+}
+
+/// Why one try at a file gave none.
+enum Miss {
+    /// An answer that is a failure of its own.
+    Failed(Failure),
+    /// curl did not give it: how it ended, and by which road.
+    Stopped(Stop, Route),
+}
+
+impl Miss {
+    /// Whether another try may mend it: a failure of the road.
+    fn worth_asking_again(&self) -> bool {
+        matches!(self, Miss::Stopped(stop, _) if stop.worth_asking_again())
     }
+
+    fn into_failure(self) -> Failure {
+        match self {
+            Miss::Failed(failure) => failure,
+            Miss::Stopped(stop, route) => match stop.code() {
+                Some(63) => Failure::TooBig,
+                Some(23) => Failure::Disk(curl_words(Some(23))),
+                _ => Failure::Net(stop.words(&route)),
+            },
+        }
+    }
+}
+
+/// Fetches `url` into `to`: the place is found first (`resolve`), then ONE request that follows nothing. A failure of the road is asked again twice (`transport::asked`); the big file is gone on with
+/// from what `to` holds, as often as it grew (`transport::taken_up`), and a file that is there from a run that was killed is where the first try begins.
+fn get(tools: &Tools, url: &str, to: &Path, piece: Piece, cap: u64) -> Result<(), Failure> {
+    let mut once = |resume: bool| -> Result<(), Miss> {
+        let place = match resolve(tools, url) {
+            Reached::Place(place) => place,
+            Reached::Gone => return Err(Miss::Failed(Failure::Gone)),
+            Reached::Foreign => return Err(Miss::Failed(Failure::Foreign)),
+            Reached::Trouble(words) => return Err(Miss::Failed(Failure::Net(words))),
+            Reached::Stopped(stop, route) => return Err(Miss::Stopped(stop, route)),
+        };
+        let ask = match piece {
+            Piece::Small => Ask::Small { cap, to },
+            Piece::File => Ask::Big { cap, to, resume },
+        };
+        let request = Request::new(&place, ask, transport::DOWNLOAD).local(is_local(tools));
+        let route = transport::route_for(&request);
+        transport::fetch(tools.curl, &request, &route).map_err(|stop| Miss::Stopped(stop, route))
+    };
+    let again = |miss: &Miss| miss.worth_asking_again();
+    let done = match piece {
+        Piece::Small => transport::asked(&again, &mut || once(false)),
+        Piece::File => transport::taken_up(&mut || std::fs::metadata(to).map_or(0, |meta| meta.len()), &again, &mut once),
+    };
+    done.map_err(Miss::into_failure)
 }
 
 /// The lock that makes two windows one download: it is the file `updates/.lock`, made with `create_new` and let go when this value is dropped. The same lock, in the folder of an install, makes two
@@ -539,7 +553,7 @@ pub(super) fn signed_list(tools: &Tools, key: &ReleaseKey, repo: &str, tag: &str
         let _ = std::fs::remove_file(signature_part);
     };
     away();
-    match get(tools, &file_url(tools.origin, repo, tag, SIGNATURE_NAME), signature_part, QUICK_SECONDS, MOST_SIGNATURE_BYTES, false) {
+    match get(tools, &file_url(tools.origin, repo, tag, SIGNATURE_NAME), signature_part, Piece::Small, MOST_SIGNATURE_BYTES) {
         Ok(()) => {}
         Err(Failure::Gone) => return Ok(None),
         Err(other) => {
@@ -548,7 +562,7 @@ pub(super) fn signed_list(tools: &Tools, key: &ReleaseKey, repo: &str, tag: &str
         }
     }
     // A signature with no list to hold it to is not one that holds.
-    let list = match get(tools, &file_url(tools.origin, repo, tag, LIST_NAME), list_part, QUICK_SECONDS, MOST_LIST_BYTES, false) {
+    let list = match get(tools, &file_url(tools.origin, repo, tag, LIST_NAME), list_part, Piece::Small, MOST_LIST_BYTES) {
         Ok(()) => holds(key, list_part, signature_part),
         Err(Failure::Gone) => None,
         Err(other) => {
@@ -673,7 +687,7 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
     }
     // The sum first: it is a line, and a release that has none is not worth the dmg. It is never resumed.
     let _ = std::fs::remove_file(&sum_part);
-    if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &format!("{name}.sha256")), &sum_part, QUICK_SECONDS, MOST_SUM_BYTES, false) {
+    if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &format!("{name}.sha256")), &sum_part, Piece::Small, MOST_SUM_BYTES) {
         return fail(failure);
     }
     let Some(want) = sum_in(&sum_part, &name) else { return fail(Failure::BadSum) };
@@ -682,12 +696,12 @@ fn fetch_into(system: System, tools: &Tools, repo: &str, version: &str, root: &P
         Ok(vouched) => vouched,
         Err(failure) => return fail(failure),
     };
-    // The file, from where a killed download stopped when it left a `.part` (once: this is the one try).
-    let resume = std::fs::metadata(&part).is_ok_and(|meta| meta.is_file() && meta.len() > 0);
-    if !resume {
+    // The file, from where a killed download stopped when it left a `.part`, and from where a try that stopped on the road left it (`get`).
+    let has_part = std::fs::metadata(&part).is_ok_and(|meta| meta.is_file() && meta.len() > 0);
+    if !has_part {
         let _ = std::fs::remove_file(&part);
     }
-    if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &name), &part, FILE_SECONDS, tools.most_bytes, resume) {
+    if let Err(failure) = get(tools, &file_url(tools.origin, repo, &tag, &name), &part, Piece::File, tools.most_bytes) {
         return fail(failure);
     }
     let size = match std::fs::metadata(&part) {

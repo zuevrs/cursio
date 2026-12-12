@@ -111,8 +111,16 @@ fn an_element_that_only_begins_like_an_entry_is_not_one() {
 #[test]
 fn the_question_is_one_request_for_one_page_with_the_checks_own_words() {
     assert_eq!(feed::feed_url(REPO), "https://github.com/cursio-dev/cursio/releases.atom");
-    assert_eq!(feed::CURL_WORDS, ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", "Cursio", "--"]);
-    assert!(!feed::CURL_WORDS.iter().any(|word| word.contains("cookie") || word.contains("--header") || word.starts_with("-L") || word.contains("location")), "no cookie, no header, no redirect");
+    // MENDED to the new fact: the feed is asked in the words that every request of the updater is made of (`transport::words`, pinned in `transport_tests`): a page, https only for the address and for
+    // a redirect, none followed, fifteen seconds to connect and forty-five in all (it had ten).
+    let url = feed::feed_url(REPO);
+    let request = transport::Request::new(&url, transport::Ask::Page, transport::FEED);
+    let words: Vec<String> = transport::words(&request, false).iter().map(|word| word.to_string_lossy().into_owned()).collect();
+    assert_eq!(
+        words,
+        ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--max-time", "45", "--user-agent", "Cursio", "--"]
+    );
+    assert!(!words.iter().any(|word| word.contains("cookie") || word.contains("--header") || word.starts_with("-L") || word.contains("location")), "no cookie, no header, no redirect");
 }
 
 /// A `curl` of the test's own that writes down how it was asked and writes `body` (what a feed is), or ends in this code.
@@ -164,7 +172,11 @@ fn the_program_is_asked_once_and_what_it_writes_is_read() {
     assert_eq!((answer, why), (Answer::Newest("0.1.0-alpha.4".to_string()), None));
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
     assert_eq!(calls.lines().count(), 1, "one request");
-    assert_eq!(calls.trim(), "-q --silent --fail --max-time 10 --proto =https --user-agent Cursio -- https://github.com/cursio-dev/cursio/releases.atom");
+    assert_eq!(
+        calls.trim(),
+        "-q --silent --fail --proto =https --proto-redir =https --max-redirs 0 --connect-timeout 15 --max-time 45 --user-agent Cursio -- https://github.com/cursio-dev/cursio/releases.atom",
+        "MENDED to the new fact: the words of every request of the updater"
+    );
     assert!(!calls.contains(env!("CARGO_PKG_VERSION")), "no version of ours is in it");
 }
 

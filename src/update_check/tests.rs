@@ -57,16 +57,24 @@ fn the_request_is_one_head_of_the_latest_page_that_is_not_followed_and_names_no_
     assert_eq!(ask(program.as_os_str(), REPO), Answer::Newest("0.1.0-alpha.2".into()));
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
     let words: Vec<&str> = calls.lines().collect();
+    // MENDED to the new fact: the words are the ones that every request of the updater is made of (`transport::words`): https only for the address and for a redirect, none followed, fifteen seconds to
+    // connect and forty-five in all (the head had ten), and the same user agent. A head asked for here goes the direct road: a test's own run reads no proxy.
     assert_eq!(
         words,
         [
             "-q",
             "--silent",
             "--head",
-            "--max-time",
-            "10",
             "--proto",
             "=https",
+            "--proto-redir",
+            "=https",
+            "--max-redirs",
+            "0",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "45",
             "--user-agent",
             "Cursio",
             "--",

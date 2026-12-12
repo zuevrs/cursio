@@ -28,6 +28,10 @@
 //! make it only where a repository is told, so that nothing of theirs starts an agent or asks a network (`own_run`). It has the same switch
 //! and the same waiting for an agent at work as the app's part.
 //!
+//! Every request that is made here (the look, the feeds of the releases and of the agents, the sums, the signed list and the file) goes out the same way (`transport.rs`): the same words, the
+//! proxy that the computer says GitHub is reached through where there is one (`route.rs`: a window that was opened from the Dock has no shell around it, and curl does not read the system's settings),
+//! a failure of the road asked again twice (`retry.rs`), and one line in the log for each failure that says the step, the host, the way and curl's exit code; what the window says of it is `now.rs`.
+//!
 //! Nothing here has a window; the window's side is `workspace/update_notice.rs`. What is decided is pure (`read_head`, `due`, `step`,
 //! `repo_from`) and has literal tests; what is run is `ask` and `run`, tested on a stand-in `curl` that is a script of the test's own.
 
@@ -37,14 +41,15 @@ pub mod feed;
 pub mod follow;
 pub mod now;
 pub mod official;
+pub mod retry;
+pub mod route;
 pub mod signed;
+pub mod transport;
 
 use crate::{atomic_file, update_version};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 /// The name of the variable that says which repository is asked, at run time.
@@ -69,11 +74,6 @@ const MOST_ADDRESS: usize = 512;
 
 /// What the request says about itself. No number of a version is in it.
 const USER_AGENT: &str = "Cursio";
-
-/// The words of the program's command line before the address: `-q` first (it turns the config file off only as the FIRST word: the
-/// person's own `.curlrc` may hold a `user`, a `header` or a `cookie`, and none of it is for GitHub), a head only, ten seconds at the most,
-/// https only, no `-L` (the redirect is read and not followed), `--` so that the address is never taken for an option.
-const CURL_WORDS: [&str; 10] = ["-q", "--silent", "--head", "--max-time", "10", "--proto", "=https", "--user-agent", USER_AGENT, "--"];
 
 /// What the repository that is asked is, when it is told. Neither of the two said it (or what they said is not `OWNER/NAME`): nothing,
 /// and then nothing is asked. The run's own word wins over the build's, and an empty one is no word.
@@ -194,28 +194,18 @@ pub fn ask(program: &OsStr, repo: &str) -> Answer {
     ask_why(program, repo).0
 }
 
-/// `ask`, and with it what to say when there was no answer (`now::curl_words`, `io_words::not_started`, `now::head_words`): the sentence of
-/// `Check for Updates` is `Could not reach GitHub: why`. The question and the command line are the daily check's own, word for word.
+/// `ask`, and with it what to say when there was no answer (`now::look_trouble`, `io_words::not_started`, `now::head_words`): the sentence of
+/// `Check for Updates` is `Could not reach GitHub: why`. The request is made as every request of the updater is (`transport`): the same words, the computer's proxy where it has one, and
+/// two more tries after a failure of the road.
 pub fn ask_why(program: &OsStr, repo: &str) -> (Answer, Option<String>) {
-    let spawned = crate::os_exec::command(program).args(CURL_WORDS).arg(latest_url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let mut child = match spawned {
-        Ok(child) => child,
-        Err(error) => return (Answer::Nothing, Some(crate::io_words::not_started("curl", &error))),
+    let url = latest_url(repo);
+    let request = transport::Request::new(&url, transport::Ask::Head, transport::LOOK);
+    let route = transport::route_for(&request);
+    let head = match transport::asked(&transport::again, &mut || transport::read(program, &request, &route, MOST_HEAD_BYTES)) {
+        Ok(read) if !read.cut => read.bytes,
+        Ok(_) => return (Answer::Nothing, Some(now::TOO_MUCH.to_string())),
+        Err(stop) => return (Answer::Nothing, Some(stop.look_words(&route))),
     };
-    let mut head = Vec::new();
-    if let Some(out) = child.stdout.take() {
-        let _ = out.take(MOST_HEAD_BYTES + 1).read_to_end(&mut head);
-    }
-    if head.len() as u64 > MOST_HEAD_BYTES {
-        let _ = child.kill();
-        let _ = child.wait();
-        return (Answer::Nothing, Some(now::TOO_MUCH.to_string()));
-    }
-    match child.wait() {
-        Ok(status) if status.success() => {}
-        Ok(status) => return (Answer::Nothing, Some(now::curl_words(status.code()))),
-        Err(error) => return (Answer::Nothing, Some(crate::io_words::why(&error))),
-    }
     let head = String::from_utf8_lossy(&head);
     let answer = read_head(&head, repo);
     let why = (answer == Answer::Nothing).then(|| now::head_words(&head));
@@ -466,3 +456,13 @@ mod download_signed_tests;
 // That stand-in exists on Unix only, so a Windows test build leaves these tests out.
 #[cfg(all(test, unix))]
 mod official_tests;
+// The road that a request goes by: where a proxy is read from, how a failure of the road is asked again, and the words that every kind of request is made of.
+#[cfg(test)]
+mod route_tests;
+#[cfg(test)]
+mod retry_tests;
+#[cfg(test)]
+mod transport_tests;
+// What the download does when the road fails under it; the stand-in of its tests is a shell script, so a Windows test build leaves them out.
+#[cfg(all(test, unix))]
+mod download_road_tests;

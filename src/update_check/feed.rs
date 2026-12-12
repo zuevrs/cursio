@@ -13,11 +13,9 @@
 //!
 //! `check_updates = false` asks nothing, on either channel; the window decides that before anything here is called.
 
-use super::{Answer, USER_AGENT, now};
+use super::{Answer, transport};
 use crate::update_version;
 use std::ffi::OsStr;
-use std::io::Read as _;
-use std::process::Stdio;
 
 /// How much of the feed is read: its head and its first entries. A feed that is longer is cut here, and the entries that were whole are read.
 pub const MOST_FEED_BYTES: u64 = 192 * 1024;
@@ -27,10 +25,6 @@ pub const MOST_ENTRIES: usize = 30;
 
 /// The longest address of a link that is read.
 const MOST_LINK: usize = 512;
-
-/// The command line of the question: `curl` is the only client, `-q` first so that a `.curlrc` is not read, https only, a failure status is an error (`--fail`),
-/// ten seconds at the most. It is the check's own line (`CURL_WORDS`) except that the body of one page is asked for and not the head of the latest release.
-pub const CURL_WORDS: [&str; 10] = ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", USER_AGENT, "--"];
 
 /// The address of the feed of the releases of `repo`.
 pub fn feed_url(repo: &str) -> String {
@@ -80,27 +74,16 @@ pub fn read_feed(feed: &str, repo: &str) -> Answer {
 }
 
 /// Asks `program` (`curl`) for the feed of the releases of `repo` and reads what comes back, with what to say when there was no answer. A program that
-/// cannot be started, that ends in an error or that writes what is not a feed says nothing; more than `MOST_FEED_BYTES` is cut and what was whole is read.
+/// cannot be started, that ends in an error or that writes what is not a feed says nothing; more than `MOST_FEED_BYTES` is cut and what was whole is read. The request is the check's
+/// own (`transport`): the same words, the computer's proxy where it has one, two more tries after a failure of the road; a body is asked for and not a head.
 pub fn ask_why(program: &OsStr, repo: &str) -> (Answer, Option<String>) {
-    let spawned = crate::os_exec::command(program).args(CURL_WORDS).arg(feed_url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let mut child = match spawned {
-        Ok(child) => child,
-        Err(error) => return (Answer::Nothing, Some(crate::io_words::not_started("curl", &error))),
+    let url = feed_url(repo);
+    let request = transport::Request::new(&url, transport::Ask::Page, transport::LOOK);
+    let route = transport::route_for(&request);
+    let body = match transport::asked(&transport::again, &mut || transport::read(program, &request, &route, MOST_FEED_BYTES)) {
+        Ok(read) => read.bytes,
+        Err(stop) => return (Answer::Nothing, Some(stop.look_words(&route))),
     };
-    let mut body = Vec::new();
-    if let Some(out) = child.stdout.take() {
-        let _ = out.take(MOST_FEED_BYTES + 1).read_to_end(&mut body);
-    }
-    let cut = body.len() as u64 > MOST_FEED_BYTES;
-    if cut {
-        body.truncate(MOST_FEED_BYTES as usize);
-        let _ = child.kill();
-    }
-    match child.wait() {
-        Ok(status) if status.success() || cut => {}
-        Ok(status) => return (Answer::Nothing, Some(now::curl_words(status.code()))),
-        Err(error) => return (Answer::Nothing, Some(crate::io_words::why(&error))),
-    }
     let answer = read_feed(&String::from_utf8_lossy(&body), repo);
     let why = (answer == Answer::Nothing).then(|| "GitHub's list of releases could not be read".to_string());
     (answer, why)

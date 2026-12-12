@@ -9,14 +9,12 @@
 //! before a byte of it is read. Nothing here is a window: the window's side (when to look, who waits for whom) is
 //! `workspace/update_notice.rs`, and every rule here has a literal test, the programs being stand-ins that a test stages itself.
 
-use super::{ask, asks_due, Answer, Record, DAY, USER_AGENT};
+use super::{ask, asks_due, transport, Answer, Record, DAY};
 use crate::vendors::{update_feed::{self, Feed}, VendorId};
 use crate::{catalogue, update_version};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::time::Duration;
 
 /// How long an agent's program is given to say its version. A program that has never run before is looked at by the system first, and
@@ -35,11 +33,6 @@ pub(super) const MOST_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 /// The most words of the line that `--version` printed that are looked at for a version. A real line has two or three.
 const MOST_WORDS: usize = 16;
-
-/// The words of the program's command line before the address of a page that has a body: `-q` first, so that the person's own `.curlrc` is
-/// not read (see `CURL_WORDS`), `--fail` so that an error page is not a body, ten seconds at the most, https only, no `-L` (a page that is
-/// moved says nothing), `--` so that the address is never an option.
-const BODY_WORDS: [&str; 10] = ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", USER_AGENT, "--"];
 
 /// What one look found of one agent, as it is kept in `update.json`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,20 +111,15 @@ pub fn read_script(body: &[u8], marker: &str) -> Option<String> {
     update_version::is_dated_build(version).then(|| version.to_string())
 }
 
-/// Asks `program` (`curl`) for the page at `url` and gives its body, when the program ended well and wrote no more than `most` bytes.
+/// Asks `program` (`curl`) for the page at `url` and gives its body, when the program ended well and wrote no more than `most` bytes. The request is the check's own (`transport`): the same words,
+/// the computer's proxy where it has one, two more tries after a failure of the road.
 fn fetch(program: &OsStr, url: &str, most: u64) -> Option<Vec<u8>> {
-    let mut child = crate::os_exec::command(program).args(BODY_WORDS).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
-    let mut body = Vec::new();
-    if let Some(out) = child.stdout.take() {
-        let _ = out.take(most + 1).read_to_end(&mut body);
+    let request = transport::Request::new(url, transport::Ask::Page, transport::FEED);
+    let route = transport::route_for(&request);
+    match transport::asked(&transport::again, &mut || transport::read(program, &request, &route, most)) {
+        Ok(read) if !read.cut => Some(read.bytes),
+        _ => None,
     }
-    if body.len() as u64 > most {
-        let _ = child.kill();
-        let _ = child.wait();
-        return None;
-    }
-    child.wait().ok().filter(|status| status.success())?;
-    Some(body)
 }
 
 /// The newest version that `feed` names, when it names one that can be read. One request at the most; none for an agent with no feed, and none

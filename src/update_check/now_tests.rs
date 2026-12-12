@@ -96,7 +96,7 @@ fn each_answer_comes_to_one_sentence() {
     assert_eq!(said(&Answer::Newest("0.1.0-alpha.2".into()), None, INSTALLED), "Cursio is up to date (0.1.0-alpha.3)", "a build that is ahead of the release is up to date");
     assert_eq!(said(&Answer::NoRelease, None, INSTALLED), "No release is out yet");
     assert_eq!(said(&Answer::Nothing, None, INSTALLED), "Could not reach GitHub");
-    assert_eq!(said(&Answer::Nothing, Some("it took too long"), INSTALLED), "Could not reach GitHub: it took too long");
+    assert_eq!(said(&Answer::Nothing, Some("no answer in time"), INSTALLED), "Could not reach GitHub: no answer in time");
     assert_eq!(said(&Answer::Nothing, Some("  "), INSTALLED), "Could not reach GitHub", "a reason of nothing is none");
     // MENDED to the new fact: a name that does not resolve is a computer with no network, and the sentence says that whole (the old one read as if GitHub had no address).
     assert_eq!(said(&Answer::Nothing, Some("the address of GitHub could not be found"), INSTALLED), "No network: Cursio could not reach GitHub");
@@ -122,11 +122,13 @@ fn a_name_that_does_not_resolve_is_no_network_and_every_other_reason_keeps_its_w
 fn what_curl_says_is_in_lower_case_words_with_no_number_where_it_has_a_name() {
     assert_eq!(curl_words(Some(6)), "the address of GitHub could not be found");
     assert_eq!(curl_words(Some(7)), "the connection was refused");
-    assert_eq!(curl_words(Some(28)), "it took too long");
+    // MENDED to the new fact: a request that ran out of time says that no answer came in it, which is what a person can do something about (the old words said that curl was slow).
+    assert_eq!(curl_words(Some(28)), "no answer in time");
     assert_eq!(curl_words(Some(60)), "the secure connection failed");
     assert_eq!(curl_words(Some(56)), "the connection was lost");
     assert_eq!(curl_words(None), "curl was stopped");
-    assert_eq!(curl_words(Some(99)), "curl ended with code 99", "a code that has no words is told by its number");
+    // MENDED to the new fact: a code that has no words says that the request failed and no number: the code is in the line of the log (`transport::failed_line`), not in the window.
+    assert_eq!(curl_words(Some(99)), "the request failed", "a code that has no words says so, and its number is for the log");
     for code in 0..=100 {
         let words = curl_words(Some(code));
         assert!(!words.is_empty() && !words.contains("os error") && !words.ends_with('.'), "code {code}: {words:?}");
@@ -136,11 +138,12 @@ fn what_curl_says_is_in_lower_case_words_with_no_number_where_it_has_a_name() {
 
 #[test]
 fn a_head_that_is_no_answer_says_what_github_did() {
-    assert_eq!(head_words(""), "GitHub did not answer");
+    // MENDED to the new fact: a head with no status is an answer that could not be read (GitHub did answer: it was a proxy, or a page, that said nothing a head says).
+    assert_eq!(head_words(""), "the answer from GitHub could not be read");
     assert_eq!(head_words("HTTP/2 404 \r\n\r\n"), "GitHub has no such page for it");
     assert_eq!(head_words("HTTP/2 503 \r\n\r\n"), "GitHub answered 503");
     assert_eq!(head_words("HTTP/2 302 \r\nlocation: https://example.org/\r\n\r\n"), "GitHub sent it somewhere else");
-    assert_eq!(head_words("not a head at all"), "GitHub did not answer");
+    assert_eq!(head_words("not a head at all"), "the answer from GitHub could not be read");
 }
 
 #[test]
@@ -154,9 +157,10 @@ fn the_ask_that_says_why_reads_what_the_plain_ask_reads() {
 #[test]
 fn a_curl_that_ends_in_an_error_gives_its_words() {
     let dir = folder("why-exit");
-    for (code, words) in [(7, "the connection was refused"), (28, "it took too long"), (6, "the address of GitHub could not be found")] {
+    // MENDED to the new fact: the words say which way the request went and what to do (`now::look_trouble`), and a failure of the road was asked twice more before it said so.
+    for (code, words) in [(7, "the connection was refused"), (28, "no answer in time"), (6, "the address of GitHub could not be found")] {
         let program = curl(&dir, "", code);
-        assert_eq!(ask_why(program.as_os_str(), REPO), (Answer::Nothing, Some(words.to_string())), "exit {code}");
+        assert_eq!(ask_why(program.as_os_str(), REPO), (Answer::Nothing, Some(format!("{words} (direct). {}", now::TRY_AGAIN))), "exit {code}");
     }
 }
 
@@ -204,7 +208,7 @@ fn an_answer_that_a_person_asked_for_is_learned_as_the_daily_one_is_and_a_failur
 fn the_sentences_that_the_row_of_cursio_says_again_are_known_and_the_others_are_not() {
     assert!(now::is_in_the_rows(&said(&Answer::Newest("0.1.0-alpha.9".into()), None, INSTALLED)), "a newer one is out: the row says `Update available`");
     assert!(now::is_in_the_rows(&said(&Answer::Newest(INSTALLED.into()), None, INSTALLED)), "nothing is newer: the row says `Up to date`");
-    assert!(now::is_in_the_rows(&said(&Answer::Nothing, Some("it took too long"), INSTALLED)), "no answer: the row says `Offline`");
+    assert!(now::is_in_the_rows(&said(&Answer::Nothing, Some("no answer in time"), INSTALLED)), "no answer: the row says `Offline`");
     assert!(now::is_in_the_rows(&said(&Answer::Nothing, None, INSTALLED)));
     for other in [now::OFF, now::NO_REPO, now::WORKING, now::CHECKING, now::NO_RELEASE] {
         assert!(!now::is_in_the_rows(other), "no row says: {other}");
@@ -224,7 +228,7 @@ fn every_sentence() -> Vec<String> {
     sentences
 }
 
-/// Every reason that a look can give for reaching nothing: each exit code of curl and a program that a signal ended, each kind of head that is no answer, and a flood.
+/// Every reason that a look can give for reaching nothing: each exit code of curl and a program that a signal ended, each kind of head that is no answer, a flood, and a proxy whose name is not found.
 fn every_reason() -> Vec<String> {
     let mut reasons: Vec<String> = (0..=255).map(|code| curl_words(Some(code))).collect();
     reasons.push(curl_words(None));
@@ -232,6 +236,8 @@ fn every_reason() -> Vec<String> {
         reasons.push(head_words(head));
     }
     reasons.push(now::TOO_MUCH.to_string());
+    // MENDED to the new fact: a look that goes through a proxy whose own name is not found says so (`now::trouble`), which no code of `curl_words` does.
+    reasons.push(now::NO_PROXY_ADDRESS.to_string());
     reasons.sort();
     reasons.dedup();
     reasons
@@ -241,7 +247,8 @@ fn every_reason() -> Vec<String> {
 fn every_reason_that_a_look_gives_is_in_the_table_of_reasons_or_carries_a_number() {
     for why in every_reason() {
         assert!(
-            now::REASONS.contains(&why.as_str()) || why.starts_with("curl ended with code ") || why.starts_with("GitHub answered "),
+            // MENDED to the new fact: a code of curl that has no words says `the request failed`, which is in the table; only a status of GitHub carries a number.
+            now::REASONS.contains(&why.as_str()) || why.starts_with("GitHub answered "),
             "{why:?} is a reason that the table of reasons does not know, so a window in another language would say it in English"
         );
     }
@@ -278,10 +285,87 @@ fn a_window_in_russian_says_each_sentence_of_a_press_and_each_reason_in_russian(
         assert!(in_russian(&shown), "{why:?} is shown as {shown:?}");
         assert!(!shown.starts_with("curl ended") && !shown.starts_with("GitHub answered"), "{why:?} is shown as {shown:?}");
     }
-    assert!(now::reason_shown(&curl_words(Some(99))).contains("99") && now::reason_shown(&head_words("HTTP/2 503 \r\n\r\n")).contains("503"));
+    // MENDED to the new fact: the number of a status of GitHub is kept, and the code of curl is not in the window at all.
+    assert!(!now::reason_shown(&curl_words(Some(99))).contains("99") && now::reason_shown(&head_words("HTTP/2 503 \r\n\r\n")).contains("503"));
     // MENDED to the new fact: code 6 is the sentence of no network, whole, and holds no reason; the refused connection is one that does.
     let offline = now::shown(&said(&Answer::Nothing, Some(&curl_words(Some(7))), INSTALLED));
     assert!(offline.contains(&now::reason_shown(&curl_words(Some(7)))), "the sentence holds the reason in the same words: {offline:?}");
     let no_network = now::shown(&said(&Answer::Nothing, Some(&curl_words(Some(6))), INSTALLED));
     assert!(in_russian(&no_network) && !no_network.contains("address"), "{no_network:?}");
+}
+
+// ---- which way a request went, and what to do (`route.rs`, `transport.rs`) ------------------------------------------------------------------------------
+
+use super::route::{Proxy, Route};
+
+fn through(proxy: &str) -> Route {
+    Route::Via(Proxy::parse(proxy).expect("a proxy"))
+}
+
+#[test]
+fn a_failure_of_the_road_says_what_went_wrong_then_which_way_it_went_and_a_look_then_says_what_to_do() {
+    let proxy = through("http://127.0.0.1:7890");
+    for code in [6, 7, 28, 35, 52, 55, 56] {
+        for route in [Route::Direct, proxy.clone()] {
+            let cause = curl_words(Some(code));
+            assert_eq!(now::trouble(Some(code), &route), format!("{cause} ({})", now::route_words(&route)), "code {code}");
+            assert_eq!(now::look_trouble(Some(code), &route), format!("{cause} ({}). {}", now::route_words(&route), now::TRY_AGAIN), "code {code}");
+        }
+    }
+    assert_ne!(now::route_words(&Route::Direct), now::route_words(&proxy));
+    assert!(now::route_words(&proxy).ends_with("127.0.0.1:7890"), "a proxy is told by host and port");
+    // A proxy whose own name was not found says that it is the proxy that was not found; with no proxy it is GitHub.
+    assert!(now::trouble(Some(5), &proxy).starts_with("the address of the proxy"), "{}", now::trouble(Some(5), &proxy));
+    assert!(now::trouble(Some(5), &Route::Direct).starts_with(&curl_words(Some(5))));
+}
+
+#[test]
+fn the_window_never_says_a_code_of_curl_and_never_the_login_of_a_proxy() {
+    let proxy = through("http://alice:s3cret@127.0.0.1:7890");
+    for code in (0..=255).map(Some).chain([None]) {
+        for route in [&Route::Direct, &proxy] {
+            for text in [now::trouble(code, route), now::look_trouble(code, route), now::reason_shown(&now::look_trouble(code, route))] {
+                assert!(!text.contains("s3cret") && !text.contains("alice"), "{text}");
+                let rest = text.replace("127.0.0.1:7890", "");
+                assert!(!rest.chars().any(|letter| letter.is_ascii_digit()), "no number but the port of the proxy: {text}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_look_that_fails_on_the_road_is_one_sentence_and_no_network_stays_no_network_on_the_direct_road() {
+    let proxy = through("http://127.0.0.1:7890");
+    let why = now::look_trouble(Some(28), &proxy);
+    let sentence = said(&Answer::Nothing, Some(&why), INSTALLED);
+    assert_eq!(sentence, format!("{}: {why}", now::NOT_REACHED));
+    assert!(now::is_offline(&sentence) && now::is_in_the_rows(&sentence));
+    // The direct road that finds no address is a computer with no network; through a proxy it is the way that is told.
+    assert_eq!(said(&Answer::Nothing, Some(&now::look_trouble(Some(6), &Route::Direct)), INSTALLED), now::NO_NETWORK);
+    let through_a_proxy = said(&Answer::Nothing, Some(&now::look_trouble(Some(6), &proxy)), INSTALLED);
+    assert_ne!(through_a_proxy, now::NO_NETWORK);
+    assert!(now::is_offline(&through_a_proxy) && through_a_proxy.contains("127.0.0.1:7890"), "{through_a_proxy}");
+}
+
+#[test]
+fn a_window_in_english_says_a_failure_of_the_road_as_it_was_made_and_one_in_russian_says_every_part_in_russian() {
+    let proxy = through("http://127.0.0.1:7890");
+    let mut made = Vec::new();
+    for route in [Route::Direct, proxy] {
+        for code in [28, 7, 35, 52, 5] {
+            made.push((code, route.clone(), said(&Answer::Nothing, Some(&now::look_trouble(Some(code), &route)), INSTALLED)));
+        }
+    }
+    for (_, _, sentence) in &made {
+        assert_eq!(now::shown(sentence), *sentence);
+    }
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for (code, route, sentence) in &made {
+        let shown = now::shown(sentence);
+        assert!(shown.chars().any(|letter| ('\u{400}'..='\u{4ff}').contains(&letter)), "{shown:?}");
+        // The cause, the way and the next step are each in the table of the other language: none is left in English.
+        for english in [curl_words(Some(*code)), now::trouble(Some(*code), route), now::route_words(route), now::TRY_AGAIN.to_string()] {
+            assert!(!shown.contains(&english), "{english:?} is still English in {shown:?} (code {code})");
+        }
+    }
 }

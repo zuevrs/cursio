@@ -252,7 +252,7 @@ impl SettingsView {
                     Standing::Waiting => (Says::Waiting, tr!(WAITING_HINT).to_string()),
                     Standing::Going => (Says::Updating, tr_f!("Downloading {version}", version = newest)),
                     Standing::Whole(_) => (Says::Downloaded, standing.sentence_with(self.about.trust).unwrap_or_default()),
-                    Standing::Failed(words) => (Says::Failed, words.clone()),
+                    Standing::Failed(words) => (Says::Failed, crate::update_check::download::words_shown(words)),
                 }
             }
             None => match self.about.checked.as_deref() {

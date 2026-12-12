@@ -336,7 +336,7 @@ fn each_failure_is_one_sentence_with_no_full_stop_and_the_checksum_one_says_it_w
         Failure::Sum,
         Failure::TooBig,
         Failure::Short,
-        Failure::Net("it took too long".into()),
+        Failure::Net("no answer in time (direct)".into()),
         Failure::Disk("permission was denied".into()),
         Failure::Unchecked("the file could not be read".into()),
         Failure::Signature,
@@ -441,15 +441,19 @@ fn curl_is_told_https_only_nothing_followed_the_size_capped_and_nothing_about_us
     assert!(matches!(net.fetch(), Outcome::Whole(_)));
     let part = net.tag_dir().join(format!("{NAME}.part")).display().to_string();
     let sum_part = net.tag_dir().join(format!("{NAME}.sha256.part")).display().to_string();
+    // MENDED to the new fact: the words of every request of the updater (`transport::words`): fifteen seconds to connect for each (the head had ten and the gets twenty), forty-five in all for a head and a sum, and for
+    // the big file no time of its own but a stall (less than a kilobyte a second for thirty seconds) in place of the thirty minutes it had.
     let head = |url: String| -> Vec<String> {
-        ["-q", "--silent", "--head", "--max-time", "10", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--user-agent", "Cursio", "--"].into_iter().map(String::from).chain([url]).collect()
-    };
-    let get = |seconds: &str, cap: &str, to: &str, url: String| -> Vec<String> {
-        let mut words: Vec<String> = ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", "20", "--max-time", seconds, "--max-filesize", cap]
+        ["-q", "--silent", "--head", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", "15", "--max-time", "45", "--user-agent", "Cursio", "--"]
             .into_iter()
             .map(String::from)
-            .collect();
-        words.extend(["--user-agent", "Cursio", "-o", to, "--"].into_iter().map(String::from));
+            .chain([url])
+            .collect()
+    };
+    let get = |timing: &[&str], cap: &str, to: &str, url: String| -> Vec<String> {
+        let mut words: Vec<String> = ["-q", "--silent", "--fail", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "0", "--connect-timeout", "15"].into_iter().map(String::from).collect();
+        words.extend(timing.iter().map(|word| word.to_string()));
+        words.extend(["--max-filesize", cap, "--user-agent", "Cursio", "-o", to, "--"].into_iter().map(String::from));
         words.push(url);
         words
     };
@@ -457,9 +461,9 @@ fn curl_is_told_https_only_nothing_followed_the_size_capped_and_nothing_about_us
         net.calls(),
         [
             head(format!("https://github.com/cursio-dev/cursio/releases/download/{TAG}/{NAME}.sha256")),
-            get("20", "4096", &sum_part, format!("https://release-assets.githubusercontent.com/asset/{NAME}.sha256")),
+            get(&["--max-time", "45"], "4096", &sum_part, format!("https://release-assets.githubusercontent.com/asset/{NAME}.sha256")),
             head(format!("https://github.com/cursio-dev/cursio/releases/download/{TAG}/{NAME}")),
-            get("1800", "400000000", &part, format!("https://release-assets.githubusercontent.com/asset/{NAME}")),
+            get(&["--speed-limit", "1024", "--speed-time", "30"], "400000000", &part, format!("https://release-assets.githubusercontent.com/asset/{NAME}")),
         ],
         "word for word; the cap is 400 MB and nothing is resumed when there is nothing to go on from"
     );
@@ -652,7 +656,8 @@ fn a_redirect_with_no_place_and_an_answer_that_is_neither_are_trouble_with_words
     net.put("head-sum", "HTTP/2 503 \r\n\r\n");
     assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("GitHub answered 503".into())));
     net.put("head-sum", "");
-    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("GitHub did not answer".into())));
+    // MENDED to the new fact: a head that says nothing a head says is an answer that could not be read (the word was `GitHub did not answer`, which was not what had happened).
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("the answer from GitHub could not be read".into())));
     // A page that answers itself (no redirect) is taken from where it is.
     net.put("head-sum", "HTTP/2 200 \r\n\r\n");
     assert!(matches!(net.fetch(), Outcome::Whole(_)));
@@ -662,10 +667,11 @@ fn a_redirect_with_no_place_and_an_answer_that_is_neither_are_trouble_with_words
 fn a_link_that_drops_and_a_program_that_is_not_there_end_in_words_and_leave_no_part() {
     let net = Net::new("drops");
     net.put("exit-dmg", "56");
-    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("the connection was lost".into())));
+    // MENDED to the new fact: a failure of the road says which way the request went (`direct`: this test's own run reads no proxy), and the word for a time that ran out is `no answer in time`.
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("the connection was lost (direct)".into())));
     assert_eq!(names(&net.tag_dir()), Vec::<String>::new(), "the `.part` and the checksum are removed");
     net.put("exit-dmg", "28");
-    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("it took too long".into())));
+    assert_eq!(net.fetch(), Outcome::Failed(Failure::Net("no answer in time (direct)".into())));
     std::fs::remove_file(net.dir.join("exit-dmg")).unwrap();
     // No curl at all.
     let missing = fetch(&Tools::new(std::ffi::OsStr::new("/nonexistent/curl")), REPO, VERSION, &net.root);

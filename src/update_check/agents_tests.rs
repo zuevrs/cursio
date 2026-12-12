@@ -234,9 +234,28 @@ fn a_page_feed_is_one_request_that_fails_on_an_error_is_https_only_and_follows_n
     assert_eq!(ask_feed(program.as_os_str(), Feed::Text(url)).as_deref(), Some("2.1.9"));
     assert_eq!(runs(&dir), 1, "one request");
     let words = first_call(&dir);
+    // MENDED to the new fact: the words of every request of the updater (`transport::words`): https for the address and for a redirect, none followed, fifteen seconds to connect, forty-five in all.
     assert_eq!(
         words,
-        ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", "Cursio", "--", "https://downloads.claude.ai/claude-code-releases/latest"]
+        [
+            "-q",
+            "--silent",
+            "--fail",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-redirs",
+            "0",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "45",
+            "--user-agent",
+            "Cursio",
+            "--",
+            "https://downloads.claude.ai/claude-code-releases/latest"
+        ]
     );
     assert!(!words.iter().any(|word| matches!(word.as_str(), "-L" | "--location" | "--head")), "no redirect is followed");
     assert!(!words.iter().any(|word| word.contains(env!("CARGO_PKG_VERSION"))), "no version of this app is in the request");

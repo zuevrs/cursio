@@ -28,7 +28,6 @@ use crate::atomic_file;
 use std::ffi::OsStr;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 /// The name of the file, in the repository and in Cursio's folder.
 pub const FILE: &str = "known_bad.json";
@@ -55,10 +54,6 @@ const MOST_SENTENCES: usize = 1_000;
 
 /// The exit code that `curl --fail` ends with for an answer that is an error (404 among them).
 const HTTP_ERROR: i32 = 22;
-
-/// The words of the program's command line before the address: `-q` first (the person's own `.curlrc` is not read), `--fail` so that an error
-/// page is not a body, ten seconds at the most, https only, no `-L`, and `--` so that the address is never taken for an option.
-const CURL_WORDS: [&str; 10] = ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", "Cursio", "--"];
 
 /// Where the file is asked for: the head of the repository, so that a row is added or taken out by a change of one file.
 pub fn url(repo: &str) -> String {
@@ -223,23 +218,17 @@ enum Fetched {
 }
 
 /// Asks `program` for the file of `repo`. The body is read to a bound and not past it; the exit code tells an answer that is an error from no
-/// answer.
+/// answer. The request is the update check's own (`update_check::transport`): the same words, the computer's proxy where it has one, two more tries after a failure of the road.
 fn fetch(program: &OsStr, repo: &str) -> Fetched {
-    let spawned = crate::os_exec::command(program).args(CURL_WORDS).arg(url(repo)).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
-    let Ok(mut child) = spawned else { return Fetched::Unreachable };
-    let mut body = Vec::new();
-    if let Some(out) = child.stdout.take() {
-        let _ = out.take(MOST_BYTES + 1).read_to_end(&mut body);
-    }
-    if body.len() as u64 > MOST_BYTES {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Fetched::TooLong;
-    }
-    match child.wait().ok().and_then(|status| status.code()) {
-        Some(0) => Fetched::Body(body),
-        Some(HTTP_ERROR) => Fetched::Gone,
-        _ => Fetched::Unreachable,
+    use crate::update_check::transport;
+    let address = url(repo);
+    let request = transport::Request::new(&address, transport::Ask::Page, transport::KNOWN_BAD);
+    let route = transport::route_for(&request);
+    match transport::asked(&transport::again, &mut || transport::read(program, &request, &route, MOST_BYTES)) {
+        Ok(read) if read.cut => Fetched::TooLong,
+        Ok(read) => Fetched::Body(read.bytes),
+        Err(stop) if stop.code() == Some(HTTP_ERROR) => Fetched::Gone,
+        Err(_) => Fetched::Unreachable,
     }
 }
 

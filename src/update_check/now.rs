@@ -9,6 +9,7 @@
 //! What is decided is pure (`press`, `said`, `curl_words`) and has literal tests; what is run is `ask_why` (`update_check.rs`).
 
 use super::Answer;
+use super::route::Route;
 use crate::update_version;
 
 /// A press within this many seconds of the last one that asked is answered from memory, and asks nothing.
@@ -80,7 +81,7 @@ pub fn said(answer: &Answer, why: Option<&str>, installed: &str) -> String {
         Answer::NoRelease => NO_RELEASE.to_string(),
         Answer::Nothing => match why.map(str::trim).filter(|why| !why.is_empty()) {
             // A name that does not resolve is what a computer with no network looks like to curl. The sentence says that, and not that GitHub has no address.
-            Some(why) if why == NO_ADDRESS => NO_NETWORK.to_string(),
+            Some(why) if is_no_network(why) => NO_NETWORK.to_string(),
             Some(why) => format!("{NOT_REACHED}: {why}"),
             None => NOT_REACHED.to_string(),
         },
@@ -109,26 +110,45 @@ pub fn is_in_the_rows(sentence: &str) -> bool {
 const STOPPED: &str = tr_const!("curl was stopped");
 const BAD_ADDRESS: &str = tr_const!("the address is not one curl can use");
 const NO_ADDRESS: &str = tr_const!("the address of GitHub could not be found");
+pub(super) const NO_PROXY_ADDRESS: &str = tr_const!("the address of the proxy could not be found");
 const REFUSED: &str = tr_const!("the connection was refused");
 const LOST: &str = tr_const!("the connection was lost");
 const AN_ERROR: &str = tr_const!("it answered with an error");
 const NOT_WRITTEN: &str = tr_const!("the file could not be written");
-const TOO_LONG: &str = tr_const!("it took too long");
+const TOO_SLOW: &str = tr_const!("no answer in time");
 const NOT_SECURE: &str = tr_const!("the secure connection failed");
 const TOO_MANY_TURNS: &str = tr_const!("it was sent round too many times");
 const TOO_BIG: &str = tr_const!("the file is bigger than Cursio takes");
-const NO_ANSWER: &str = tr_const!("GitHub did not answer");
+pub(super) const NO_ANSWER: &str = tr_const!("the answer from GitHub could not be read");
 const MOVED: &str = tr_const!("GitHub sent it somewhere else");
 const NO_PAGE: &str = tr_const!("GitHub has no such page for it");
 /// What a look says when what came back is more than the head of a page can be.
 pub(super) const TOO_MUCH: &str = tr_const!("GitHub sent more than a page head is");
-/// How the two reasons that carry a number begin: a code of curl that has no words, and a status of GitHub that is none of the three above.
-const CURL_CODE: &str = "curl ended with code ";
+/// What a code of curl that has no words of its own says (the code is in the log, `transport::failed_line`, and not in the window).
+const FAILED: &str = tr_const!("the request failed");
+/// How the reason that carries a number begins: a status of GitHub that is none of the three above.
 const GITHUB_CODE: &str = "GitHub answered ";
 
 /// Every reason that has words of its own, for `reason_shown` and for the test that holds the table of the other language to them.
-pub(super) const REASONS: [&str; 15] =
-    [STOPPED, BAD_ADDRESS, NO_ADDRESS, REFUSED, LOST, AN_ERROR, NOT_WRITTEN, TOO_LONG, NOT_SECURE, TOO_MANY_TURNS, TOO_BIG, NO_ANSWER, MOVED, NO_PAGE, TOO_MUCH];
+pub(super) const REASONS: [&str; 17] = [
+    STOPPED,
+    BAD_ADDRESS,
+    NO_ADDRESS,
+    REFUSED,
+    LOST,
+    AN_ERROR,
+    NOT_WRITTEN,
+    TOO_SLOW,
+    NOT_SECURE,
+    TOO_MANY_TURNS,
+    TOO_BIG,
+    NO_ANSWER,
+    MOVED,
+    NO_PAGE,
+    TOO_MUCH,
+    NO_PROXY_ADDRESS,
+    FAILED,
+];
 
 /// What curl's own exit code says, in words that go after a colon (the way `io_words::why` words a failure of the system): lower case, no
 /// number where there is a name for it, no full stop. `None` is a program that a signal ended.
@@ -141,11 +161,11 @@ pub fn curl_words(code: Option<i32>) -> String {
         Some(18 | 52 | 55 | 56) => LOST,
         Some(22) => AN_ERROR,
         Some(23) => NOT_WRITTEN,
-        Some(28) => TOO_LONG,
+        Some(28) => TOO_SLOW,
         Some(35 | 51 | 53 | 54 | 58 | 59 | 60 | 64 | 66 | 77 | 80 | 82 | 83 | 90 | 91) => NOT_SECURE,
         Some(47) => TOO_MANY_TURNS,
         Some(63) => TOO_BIG,
-        Some(code) => return format!("{CURL_CODE}{code}"),
+        Some(_) => FAILED,
     };
     words.to_string()
 }
@@ -162,17 +182,76 @@ pub fn head_words(head: &str) -> String {
 }
 
 /// A reason of this file in the words of the window. What the system said (`io_words`) is in the window's words already, and so is any reason that is not one of these: it is given back as it is.
+/// A reason that says which way it went, and perhaps what to do next (`trouble`, `look_trouble`), is said part by part.
 pub fn reason_shown(why: &str) -> String {
+    if let Some((cause, route, next)) = split_trouble(why) {
+        let said = format!("{} ({})", reason_shown(cause), route_shown(route));
+        return if next { format!("{said}. {}", tr!(TRY_AGAIN)) } else { said };
+    }
     if let Some(known) = REASONS.iter().find(|known| **known == why) {
         return tr!(*known).to_string();
-    }
-    if let Some(code) = why.strip_prefix(CURL_CODE) {
-        return tr_f!("curl ended with code {code}", code = code);
     }
     if let Some(code) = why.strip_prefix(GITHUB_CODE) {
         return tr_f!("GitHub answered {code}", code = code);
     }
     why.to_string()
+}
+
+/// How a request that failed says which way it went: `direct`, or `via proxy` and the `host:port` of the proxy, and nothing more of it.
+const DIRECT: &str = tr_const!("direct");
+const VIA: &str = "via proxy ";
+
+/// What to do about a look that failed on the road.
+pub const TRY_AGAIN: &str = tr_const!("Try again in a moment");
+
+pub fn route_words(route: &Route) -> String {
+    match route {
+        Route::Direct => DIRECT.to_string(),
+        Route::Via(proxy) => format!("{VIA}{}", proxy.shown()),
+    }
+}
+
+fn route_shown(route: &str) -> String {
+    if route == DIRECT {
+        return tr!(DIRECT).to_string();
+    }
+    match route.strip_prefix(VIA) {
+        Some(proxy) => tr_f!("via proxy {proxy}", proxy = proxy),
+        None => route.to_string(),
+    }
+}
+
+/// What curl's exit code says and which way the request went, to go after a colon: `no answer in time (direct)`. A request through a proxy whose own name was not found says that it is the proxy's.
+pub fn trouble(code: Option<i32>, route: &Route) -> String {
+    let cause = match (code, route) {
+        (Some(5), Route::Via(_)) => NO_PROXY_ADDRESS.to_string(),
+        _ => curl_words(code),
+    };
+    format!("{cause} ({})", route_words(route))
+}
+
+/// `trouble` for a look that a person asked for, which ends in what to do: `no answer in time (direct). Try again in a moment`.
+pub fn look_trouble(code: Option<i32>, route: &Route) -> String {
+    format!("{}. {TRY_AGAIN}", trouble(code, route))
+}
+
+/// The three parts of what `trouble` or `look_trouble` made: the cause, the route, and whether the next step was said.
+fn split_trouble(why: &str) -> Option<(&str, &str, bool)> {
+    let next = format!(". {TRY_AGAIN}");
+    let (body, next) = match why.strip_suffix(next.as_str()) {
+        Some(body) => (body, true),
+        None => (why, false),
+    };
+    let (cause, route) = body.strip_suffix(')')?.rsplit_once(" (")?;
+    (!cause.is_empty() && !route.is_empty()).then_some((cause, route, next))
+}
+
+/// Whether a reason is what a computer with no network gives: no address for GitHub, on the direct road (through a proxy it is the proxy's word that tells).
+fn is_no_network(why: &str) -> bool {
+    match split_trouble(why) {
+        Some((cause, route, _)) => cause == NO_ADDRESS && route == DIRECT,
+        None => why == NO_ADDRESS,
+    }
 }
 
 /// A sentence of `said` (or one of the plain ones above) in the words of the window, for where it is shown: the note, and the Updates page under its rows. The sentence itself stays English, which is

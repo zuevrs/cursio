@@ -7751,16 +7751,22 @@ Cursio is up to date ({installed})	Установлена последняя в�
 curl was stopped	curl был остановлен
 the address is not one curl can use	curl не может использовать этот адрес
 the address of GitHub could not be found	адрес GitHub не найден
+the address of the proxy could not be found	адрес прокси не найден
 it answered with an error	сервер ответил ошибкой
 the file could not be written	файл не удалось записать
 the secure connection failed	не удалось установить защищённое соединение
 it was sent round too many times	запрос слишком много раз перенаправляли
 the file is bigger than Cursio takes	файл больше, чем принимает Cursio
-GitHub did not answer	GitHub не ответил
+the answer from GitHub could not be read	не удалось прочитать ответ GitHub
 GitHub sent it somewhere else	GitHub отправил запрос по другому адресу
 GitHub has no such page for it	у GitHub нет такой страницы
 GitHub sent more than a page head is	GitHub прислал больше, чем бывает в заголовке страницы
-curl ended with code {code}	curl завершился с кодом {code}
+the request failed	запрос не удался
+no answer in time	нет ответа вовремя
+direct	напрямую
+via proxy {proxy}	через прокси {proxy}
+Try again in a moment	Повторите через минуту
+The download did not finish: {why}	Загрузка не завершилась: {why}
 GitHub answered {code}	GitHub ответил кодом {code}
 # src/notify.rs
 Deny	Запретить

@@ -97,16 +97,23 @@ fn the_request_is_a_plain_one_for_the_file_at_the_head_of_the_repository_and_nam
     refresh(program.as_os_str(), REPO, &data, NOW);
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
     let words: Vec<&str> = calls.lines().collect();
+    // MENDED to the new fact: the words of every request of the updater (`transport::words`): https for the address and for a redirect, none followed, fifteen seconds to connect, forty-five in all.
     assert_eq!(
         words,
         [
             "-q",
             "--silent",
             "--fail",
-            "--max-time",
-            "10",
             "--proto",
             "=https",
+            "--proto-redir",
+            "=https",
+            "--max-redirs",
+            "0",
+            "--connect-timeout",
+            "15",
+            "--max-time",
+            "45",
             "--user-agent",
             "Cursio",
             "--",
@@ -275,7 +282,8 @@ fn an_hour_lies_between_two_asks_counted_from_the_last_try_and_a_clock_put_back_
     answers(&dir, "", 6);
     assert_eq!(refresh(program.as_os_str(), REPO, &data, NOW + EVERY), Refresh::Unreachable);
     assert_eq!(refresh(program.as_os_str(), REPO, &data, NOW + EVERY + 1), Refresh::NotDue);
-    assert_eq!(runs(&dir), 2);
+    // MENDED to the new fact: an ask whose road failed is made again twice before it says so (the request and two tries), and the ask inside the hour starts nothing.
+    assert_eq!(runs(&dir), 1 + 3);
 }
 
 #[test]

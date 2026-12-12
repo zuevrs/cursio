@@ -1364,7 +1364,9 @@ mod translations {
         // Raised by 2 with the reasons that undo is off (`acp/engine/keep.rs`, `disk_why`): `permission denied` and `insufficient permission` are two of the words of git's own English that it looks for
         // in what git said, and no text of the window, so no `tr!` can hold them (a translated word would never match); the other words of that list are three words or more and are read as no prose:
         // 490 to 492 (the scanner of this file said so).
-        ("Other window files", 492),
+        // Lowered by 1 where every request of the update check is built in one place (`update_check/transport.rs`): the name that a request gives itself (`Cursio`) was written in
+        // one more file and is written once: 492 to 491 (the scanner of this file said so).
+        ("Other window files", 491),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

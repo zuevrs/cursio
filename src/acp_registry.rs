@@ -21,7 +21,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 mod parse;
 
@@ -49,9 +48,8 @@ pub const MOST_NAME_SHOWN: usize = 60;
 /// What the file that is kept may hold besides the registry itself: the time it was read and the braces round it.
 const KEPT_WRAPPER: u64 = 1024;
 
-/// The words of `curl`'s command line before the address, the ones of the daily look at the newest versions: `-q` first so that the person's
-/// own `.curlrc` is not read, `--fail`, ten seconds, https only, no `-L`, `--` so that the address is never an option.
-const WORDS: [&str; 10] = ["-q", "--silent", "--fail", "--max-time", "10", "--proto", "=https", "--user-agent", "Cursio", "--"];
+/// What a line of the log calls the request for the file (`update_check::transport`).
+const STEP: &str = "registry";
 
 /// How a row starts its agent, which says what the person has to bring: nothing, for a package that `npx` or `uvx` fetches when the agent
 /// starts, or the program itself.
@@ -155,7 +153,8 @@ pub fn cache_path() -> PathBuf {
     crate::config::data_dir().join("acp-registry.json")
 }
 
-/// Up to `MOST_BYTES` of what `from` says: `TooBig` when there is a byte more.
+/// Up to `MOST_BYTES` of what `from` says: `TooBig` when there is a byte more. Only the file of a test is read this way; the address goes through `update_check::transport`.
+#[cfg(test)]
 fn read_up_to(from: impl std::io::Read) -> Result<Vec<u8>, Why> {
     let mut body = Vec::new();
     from.take(MOST_BYTES + 1).read_to_end(&mut body).map_err(|_| Why::NoNetwork)?;
@@ -166,20 +165,14 @@ fn read_up_to(from: impl std::io::Read) -> Result<Vec<u8>, Why> {
 pub fn fetch(source: &Source) -> Result<Vec<u8>, Why> {
     match source {
         Source::Address { curl, address } => {
-            let mut child = crate::os_exec::command(curl).args(WORDS).arg(address).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|_| Why::NoNetwork)?;
-            let read = match child.stdout.take() {
-                Some(out) => read_up_to(out),
-                None => Err(Why::NoNetwork),
-            };
-            // A body that is past the cap is not waited for.
-            if read.is_err() {
-                let _ = child.kill();
-            }
-            let ended = child.wait();
-            match (read, ended) {
-                (Ok(body), Ok(status)) if status.success() => Ok(body),
-                (Err(why), _) => Err(why),
-                _ => Err(Why::NoNetwork),
+            // The request is the update check's own (`update_check::transport`): the same words, the computer's proxy where it has one, two more tries after a failure of the road.
+            use crate::update_check::transport;
+            let request = transport::Request::new(address, transport::Ask::Page, STEP);
+            let route = transport::route_for(&request);
+            match transport::asked(&transport::again, &mut || transport::read(curl.as_os_str(), &request, &route, MOST_BYTES)) {
+                Ok(read) if read.cut => Err(Why::TooBig),
+                Ok(read) => Ok(read.bytes),
+                Err(_) => Err(Why::NoNetwork),
             }
         }
         #[cfg(test)]

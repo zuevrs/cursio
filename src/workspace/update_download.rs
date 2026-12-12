@@ -135,6 +135,10 @@ impl Workspace {
             download::due(&self.update.record, &self.update.installed, &root, update_check::now())
         };
         let Some(version) = wanted else { return false };
+        if asked {
+            // A press of `Update` reads the way to GitHub again, as a press of `Check for Updates` does.
+            update_check::transport::forget();
+        }
         self.update.fetching = Some(Fetching { version: version.clone(), waiting: !asked });
         self.update_changed(cx);
         cx.notify();

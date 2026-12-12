@@ -34,6 +34,8 @@ impl Workspace {
                 let (Some(repo), Some(program)) = (repo, program) else { return };
                 self.update.pressed = Some(now);
                 self.update.said = None;
+                // A press is where a person has just changed something (a proxy, a VPN): the way to GitHub is read again.
+                update_check::transport::forget();
                 let channel = self.config.update_channel();
                 cx.spawn(async move |this, cx| {
                     let (answer, why) = cx.background_executor().spawn(async move { update_check::ask_on(channel, &program, &repo) }).await;
