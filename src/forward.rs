@@ -427,6 +427,28 @@ fn same(machine: &str, other: &str) -> bool {
     machine.trim().eq_ignore_ascii_case(other.trim())
 }
 
+/// The forwards that the file writes and that a person closed from the palette: `(computer, port here)`. They stay closed until the program starts again, which the syncs that any change of a
+/// setting (and every opening of a computer) makes would not leave them: `sync_with` does not make them again.
+fn closed() -> &'static Mutex<Vec<(String, u16)>> {
+    static CLOSED: OnceLock<Mutex<Vec<(String, u16)>>> = OnceLock::new();
+    CLOSED.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Whether the file writes a forward of `machine` from `local` here to `remote` there and has it on: the program starts it again at its next start, whoever began the one that is open
+/// now. A mapping that is off in the file starts nothing, and a forward made on demand through it (a page of the Browser) is not saved by it.
+#[cfg(any(feature = "gui", test))]
+fn written(forwards: &[ForwardConfig], machine: &str, local: u16, remote: u16) -> bool {
+    forwards.iter().any(|forward| forward.on && same(&forward.machine, machine) && forward.local == local && forward.remote == remote)
+}
+
+/// The ports of `machine` that a sync leaves closed: what was closed from the palette and is still on in the file. What is turned off there, or no longer written, is let go of, so that turning it
+/// on again makes it.
+fn held_closed(machine: &str, wanted: &[&ForwardConfig]) -> Vec<u16> {
+    let mut closed = closed().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    closed.retain(|(name, local)| !same(name, machine) || wanted.iter().any(|forward| forward.local == *local));
+    closed.iter().filter(|(name, _)| same(name, machine)).map(|(_, local)| *local).collect()
+}
+
 /// Makes the forwards of a computer be the ones that are on: those that are on and not running are started, those that
 /// are running and are off or not written any more are ended, and one whose port there was changed is made again. A
 /// forward that failed stays as it is until `retry`.
@@ -446,8 +468,9 @@ fn sync_with(program: &str, unit: Duration, machine: &MachineConfig, forwards: &
     }
     // What is ended is not kept: it has nothing more to say.
     runs.retain(|run| !(run.stopped() && run.state() == State::Ended));
+    let held = held_closed(&machine.name, &wanted);
     for forward in wanted {
-        if runs.iter().any(|run| same(&run.machine, &machine.name) && run.local == forward.local && !run.stopped()) {
+        if held.contains(&forward.local) || runs.iter().any(|run| same(&run.machine, &machine.name) && run.local == forward.local && !run.stopped()) {
             continue;
         }
         let run = Arc::new(Run {
@@ -714,6 +737,112 @@ pub fn stop_machine(machine: &str) {
     }
 }
 
+/// One forward that is open, as the lists of the palette show it.
+#[cfg(any(feature = "gui", test))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    /// The port here, and the one there.
+    pub local: u16,
+    pub remote: u16,
+    pub state: State,
+    /// Written in the file, so that it comes back when the program starts again; not only made on demand, for an address of the Browser.
+    pub by_name: bool,
+}
+
+/// The forwards of `machine` that are open, the lowest port there first. `forwards` is what the file writes: a forward that was made on demand and has been written since is by name from then on.
+#[cfg(any(feature = "gui", test))]
+pub fn lines(machine: &str, forwards: &[ForwardConfig]) -> Vec<Line> {
+    let mut list: Vec<Line> = runs()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .iter()
+        .filter(|run| same(&run.machine, machine) && !run.stopped())
+        .map(|run| Line { local: run.local, remote: run.remote, state: run.state(), by_name: !run.auto || written(forwards, machine, run.local, run.remote) })
+        .collect();
+    list.sort_by_key(|line| (line.remote, line.local));
+    list
+}
+
+/// The ones of `lines` that were made on demand and are not written: what `Keep a port forward` can write.
+#[cfg(any(feature = "gui", test))]
+pub fn to_keep(machine: &str, forwards: &[ForwardConfig]) -> Vec<Line> {
+    lines(machine, forwards).into_iter().filter(|line| !line.by_name).collect()
+}
+
+/// Closes the one forward of `machine` that listens on `local` here, and no other, and gives its line (none: there was none open). One that the file writes is held closed: the syncs that a change
+/// of any setting makes do not make it again, and it comes back when the program starts again.
+#[cfg(any(feature = "gui", test))]
+pub fn stop_one(machine: &str, local: u16, forwards: &[ForwardConfig]) -> Option<Line> {
+    let run = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().find(|run| same(&run.machine, machine) && run.local == local && !run.stopped()).cloned()?;
+    Some(close(&run, machine, forwards))
+}
+
+/// Closes every forward of `machine` that is open, as `stop_one` closes one, and gives their lines.
+#[cfg(any(feature = "gui", test))]
+pub fn stop_each(machine: &str, forwards: &[ForwardConfig]) -> Vec<Line> {
+    let open: Vec<Arc<Run>> = runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().filter(|run| same(&run.machine, machine) && !run.stopped()).cloned().collect();
+    open.iter().map(|run| close(run, machine, forwards)).collect()
+}
+
+#[cfg(any(feature = "gui", test))]
+fn close(run: &Run, machine: &str, forwards: &[ForwardConfig]) -> Line {
+    let by_name = !run.auto || written(forwards, machine, run.local, run.remote);
+    if by_name {
+        let mut closed = closed().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !closed.iter().any(|(name, local)| same(name, machine) && *local == run.local) {
+            closed.push((machine.trim().to_string(), run.local));
+        }
+    }
+    let line = Line { local: run.local, remote: run.remote, state: run.state(), by_name };
+    run.end();
+    line
+}
+
+/// Whether a forward that the file writes was closed from the palette and is held closed until the program starts again: what its line in the settings says.
+#[cfg(any(feature = "gui", test))]
+pub fn is_closed(machine: &str, local: u16) -> bool {
+    closed().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).iter().any(|(name, port)| same(name, machine) && *port == local)
+}
+
+/// Everything of `machine` that a test put into the lists, taken out again, so that no other test of the process sees it.
+#[cfg(test)]
+fn forget(machine: &str) {
+    runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|run| !same(&run.machine, machine));
+    closed().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).retain(|(name, _)| !same(name, machine));
+}
+
+/// A forward that is open and that nothing supervises, for the tests of a window that lists forwards and closes them: no ssh runs and no port is taken. It is let go of when it is dropped.
+#[cfg(test)]
+pub(crate) struct StandIn {
+    machine: String,
+}
+
+#[cfg(test)]
+impl StandIn {
+    /// Listening on `local` here for `remote` there; `auto` is a forward made on demand, and not one of the file.
+    pub(crate) fn open(machine: &str, local: u16, remote: u16, auto: bool) -> StandIn {
+        let run = Arc::new(Run {
+            machine: machine.to_string(),
+            local,
+            remote,
+            auto,
+            state: Mutex::new(State::Listening),
+            stop: AtomicBool::new(false),
+            rung: Mutex::new(false),
+            bell: Condvar::new(),
+        });
+        runs().lock().unwrap_or_else(|poisoned| poisoned.into_inner()).push(run);
+        StandIn { machine: machine.to_string() }
+    }
+}
+
+#[cfg(test)]
+impl Drop for StandIn {
+    fn drop(&mut self) {
+        forget(&self.machine);
+    }
+}
+
 /// How long the program waits at its end for the forwards to let go of their ssh (`stop_all`): a supervisor looks every `LOOK`, so this is far more than it takes.
 const LET_GO_WITHIN: Duration = Duration::from_millis(1500);
 
@@ -787,6 +916,8 @@ mod cannot_listen_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod stop_all_tests;
+#[cfg(test)]
+mod close_one_tests;
 #[cfg(test)]
 mod end_tests;
 #[cfg(all(test, windows))]

@@ -48,6 +48,7 @@ mod palette;
 mod pane_view;
 mod panes;
 mod peek;
+mod port_forwards;
 mod project_follow;
 mod project_rows;
 mod open_from_outside;

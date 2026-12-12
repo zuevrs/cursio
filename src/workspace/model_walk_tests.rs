@@ -191,6 +191,7 @@ const A_RING_THAT_A_FILE_KEEPS: &str = "rings the pane that has the keyboard as 
 const A_PAGE_OF_PANES: &str = "opens a page of the palette that lists the window's projects, tabs and panes as a tree to pick one: the page is no part of the model, and a pick runs what the tab and pane commands run";
 const A_PAGE_OF_PROJECTS: &str = "opens a page of the palette that lists the window's projects to pick one: the page is no part of the model, and a pick runs what the two commands beside it run";
 const A_PAGE_OF_TABS: &str = "opens a page of the palette that lists the window's other tabs to pick one for the pane in front, or a name for a new tab: the page is no part of the model, and a pick runs what the line `Move to...` of the pane's menu and `Break pane out to a tab` run";
+const A_FORWARD: &str = "closes or keeps a port forward of the Computer that the window is on, which is an ssh of this program; the walk's window is on no Computer, so the commands are not even listed there";
 const A_MUTE: &str = "mutes the tab in front or lets it speak again: what a muted tab holds back is told to the system (a banner, a sound, the Dock's number), which the walk has no ears for, and no check of it reads the arrangement";
 const A_BAR_UNDER_A_PANE: &str = "opens the bar under the Terminal pane in front that goes back through the tape of the session server: the bar is the pane view's own state, and the walk's stand-in session serves no tape to ask for";
 
@@ -310,6 +311,8 @@ fn part_of(command: Command) -> Part {
         | CopyVersionInfo | CopyDiagnostics | CopySettingsPath | ToggleActivityIdle | ToggleEachProcess | GroupActivityBySession | GroupActivityByNeed | ToggleListModel | ToggleFileIcons | HideTabListUntilNeeded | AlwaysShowTabList | TabsSide | TabsStripAt | ToolbarOnHover | ToolbarAlways | ToolbarHidden | RevealToolbar | ToggleOnlyOnline | ToggleTabStatus | OpenDiagnostics | ImportFromTerminal | NavButtons | ChooseScene
         // The panel of the Quick Terminal is the shell's: the window says the word, and the setting that a press changes is written by the shell.
         | ShowQuickTerminal | KeepQuickTerminalOnTop | OpenPermissions | BringInAgents | TakeCursioOut => Part::Out(SHELL_ONLY),
+        // The forwards are the program's own ssh children, and the walk's window is on no Computer to have one.
+        ClosePortForward | CloseAllPortForwards | KeepPortForward => Part::Out(A_FORWARD),
         // The list put away is the window's own memory (`SidebarState::away`), and the bar draws the way back for it: the walk takes it in.
         HideTabList | ShowTabList => Part::In(2),
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.

@@ -682,6 +682,13 @@ impl Workspace {
                 }),
                 ..entry
             },
+            Command::ClosePortForward | Command::CloseAllPortForwards | Command::KeepPortForward => Entry {
+                detail: Some(match there {
+                    Some(there) => tr_f!("on {there}", there = there),
+                    None => tr!("on this computer").to_string(),
+                }),
+                ..entry
+            },
             Command::OpenInCursor | Command::OpenInZed | Command::OpenInVsCode | Command::OpenInEditor => {
                 self.editor_command_entry(command, entry, editors)
             }
@@ -1114,6 +1121,9 @@ impl Workspace {
                     Command::RecentTabs | Command::RecentTabsOldest => self.tabs.len() >= 2,
                     Command::ReopenClosedTab | Command::ReopenClosedTabs => !self.closed.is_empty(),
                     Command::ForwardPort | Command::UpdateThere | Command::SendFile | Command::FetchFile => self.machine.is_some(),
+                    // The forwards of the Computer are listed while it has one to act on: one to close, and one that was made on demand to keep.
+                    Command::ClosePortForward | Command::CloseAllPortForwards => self.has_port_forwards(false),
+                    Command::KeepPortForward => self.has_port_forwards(true),
                     // Zoom needs a tab with company; Unzoom a pane that is zoomed; a pane breaks out of a tab that has others.
                     Command::ZoomPane => front.is_some_and(|tab| tab.zoomed.is_none() && tab.root.zoomable(self.float.lead(tab))),
                     Command::UnzoomPane => front.is_some_and(|tab| tab.zoomed.is_some()),
@@ -1373,6 +1383,7 @@ impl Workspace {
             Choice::Tab(index) => self.select_tab_at(index, window, cx),
             Choice::Closed(index) => self.reopen_closed_tab(index, window, cx),
             Choice::Schedule(name) => self.run_schedule(name, cx),
+            Choice::Forward { local, keep } => self.port_forward_picked(local, keep, cx),
             Choice::Revision { path, rev } => self.preview_open_at(&path, &rev, window, cx),
             Choice::Machine(name) => cx.emit(WorkspaceEvent::OpenMachine(name)),
             // `Disconnect NAME` (b4147): the list of the disconnected with the name on it, as the menu of the computer's heading asks for it.

@@ -1496,6 +1496,7 @@ impl SettingsView {
                 let state = if on { forward::state(name, local) } else { None };
                 let (word, color, why) = match (&state, on) {
                     (_, false) => (tr!("off").to_string(), theme.text_faint, None),
+                    (None, true) if forward::is_closed(name, local) => (tr!("closed, back at the next start").to_string(), theme.text_dim, None),
                     (None, true) => (tr!("starts when the computer is open").to_string(), theme.text_dim, None),
                     (Some(forward::State::Listening), _) => (tr!("listening").to_string(), theme.ok, None),
                     (Some(forward::State::Starting), _) => (tr!("starting\u{2026}").to_string(), theme.text_dim, None),

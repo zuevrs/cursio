@@ -1013,6 +1013,14 @@ pub enum Command {
     BringInAgents,
     /// The settings, at the sheet that takes Cursio out of every agent that has something of it: it says first what comes out of each. It has no key of its own.
     TakeCursioOut,
+    /// The port forwards that are open on the Computer that the window is on, in a list to close one: the two ports, how each stands, and whether the settings write it (it then comes back at the next
+    /// start) or it was made on demand. It is listed while the Computer has a forward open, and has no key of its own.
+    ClosePortForward,
+    /// Every port forward of the Computer that the window is on is closed at once. It is listed while the Computer has a forward open, and has no key of its own.
+    CloseAllPortForwards,
+    /// The forwards of the Computer that were made on demand (for an address of the Browser) and are not written, in a list to write one in the settings as a forward of the Computer, so that it comes
+    /// back at the next start. It is listed while there is one, and has no key of its own.
+    KeepPortForward,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1119,6 +1127,9 @@ impl Command {
         Command::StacktraceLens,
         Command::ReportProblem,
         Command::ForwardPort,
+        Command::ClosePortForward,
+        Command::CloseAllPortForwards,
+        Command::KeepPortForward,
         Command::UpdateThere,
         Command::SendFile,
         Command::FetchFile,
@@ -1467,6 +1478,9 @@ impl Command {
             Command::StacktraceLens => tr_const!("Show stack trace"),
             Command::ReportProblem => tr_const!("Report a problem\u{2026}"),
             Command::ForwardPort => tr_const!("Forward a port\u{2026}"),
+            Command::ClosePortForward => tr_const!("Close a port forward\u{2026}"),
+            Command::CloseAllPortForwards => tr_const!("Close all port forwards"),
+            Command::KeepPortForward => tr_const!("Keep a port forward\u{2026}"),
             Command::UpdateThere => tr_const!("Update Cursio on this computer"),
             Command::SendFile => tr_const!("Send file to this computer\u{2026}"),
             Command::FetchFile => tr_const!("Fetch file from this computer\u{2026}"),
@@ -2007,6 +2021,9 @@ impl Command {
             | Command::RailOverFullScreen
             | Command::ReportProblem
             | Command::ForwardPort
+            | Command::ClosePortForward
+            | Command::CloseAllPortForwards
+            | Command::KeepPortForward
             | Command::UpdateThere
             | Command::SendFile
             | Command::FetchFile
@@ -2259,6 +2276,8 @@ impl Command {
                 | Command::GoToRecentDirectory
                 | Command::OpenScreenLink
                 | Command::RunSchedule
+                | Command::ClosePortForward
+                | Command::KeepPortForward
                 | Command::NewChatWith
                 | Command::OpenFileAtRevision
                 | Command::ChangeKeybinding
@@ -2452,6 +2471,9 @@ impl Command {
             Command::StacktraceLens => tr_const!("stack trace stacktrace lens frames fold unfold panic exception error backtrace library runtime command block result printed shell mark"),
             Command::ReportProblem => tr_const!("report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash"),
             Command::ForwardPort => tr_const!("port forward tunnel ssh localhost dev server web remote computer machine open browser preview"),
+            Command::ClosePortForward => tr_const!("close stop end port forward tunnel ssh localhost remote computer machine disconnect"),
+            Command::CloseAllPortForwards => tr_const!("close stop end all every port forwards tunnels ssh localhost remote computer machine disconnect"),
+            Command::KeepPortForward => tr_const!("keep save remember write port forward tunnel automatic settings permanent ssh localhost remote computer machine"),
             Command::UpdateThere => tr_const!("update upgrade install put copy cursio remote computer machine build version different roll back"),
             Command::SendFile => tr_const!("upload send copy transfer file remote computer machine scp drop put push"),
             Command::FetchFile => tr_const!("download fetch get copy transfer file remote computer machine scp pull"),
@@ -2819,6 +2841,9 @@ pub enum Choice {
     Prompt(String),
     /// Start a run of the schedule of this name now.
     Schedule(String),
+    /// A port forward of the Computer, by the port that it listens on here: closed, or with `keep` written in the settings as a forward of the Computer (the rows of `Close a port forward...` and `Keep a
+    /// port forward...`). Never kept among what was picked lately (`key` is none): a forward that is gone is not a thing to go back to.
+    Forward { local: u16, keep: bool },
     /// Go along the family of the pane in front to the pane `to`: the pane that began it (`started` is false), or the one of the panes it
     /// began that wants the person most (`started`).
     Family { to: u32, started: bool },
@@ -2942,6 +2967,7 @@ impl Choice {
             | Choice::Closed(_)
             | Choice::Prompt(_)
             | Choice::Schedule(_)
+            | Choice::Forward { .. }
             | Choice::RecentPath(_)
             | Choice::GoToFolder(_)
             | Choice::RecentDirectory(_)
@@ -3901,6 +3927,26 @@ impl Entry {
         }
     }
 
+    /// A port forward of the Computer, to be closed (or, with `keep`, written in the settings): its two ports as the title, and how it stands and how it was made under it. A person finds it by its
+    /// numbers, which are in the title, and by what they would say for closing or keeping a forward.
+    pub fn forward(local: u16, title: &str, detail: &str, keep: bool) -> Entry {
+        Entry {
+            choice: Choice::Forward { local, keep },
+            title: title.to_string(),
+            detail: Some(detail.to_string()),
+            keywords: found_by(if keep {
+                tr_const!("keep save remember write settings port forward tunnel automatic")
+            } else {
+                tr_const!("close stop end port forward tunnel ssh localhost")
+            }),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
     /// A folder of the list of `Go to folder...`: made as a folder of the list of `Insert recent path...` is (its name with a slash, the folder that holds it beneath, the whole path in the words and
     /// for Shift and Return to copy), and Return goes there.
     pub fn folder_to_go_to(path: &Path, holder: &str) -> Entry {
@@ -4355,6 +4401,12 @@ impl Palette {
     /// A palette of the schedules of the config, to run one now. `nothing` is what is said when there are none.
     pub fn schedules(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         Self::build(entries, tr!("Run an automation"), None, Some(nothing), theme, window, cx)
+    }
+
+    /// A palette of the port forwards of the Computer: those that are open, to close one, or with `keep` those that were made on demand, to write one in the settings. `nothing` is what is said when there are none.
+    pub fn forwards(entries: Vec<Entry>, keep: bool, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let title = if keep { tr!("Keep a port forward") } else { tr!("Close a port forward") };
+        Self::build(entries, title, None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the sessions that run right now, to open the agent's own screen on one in a new pane (`Join a session...`). `nothing` is what is said when there are
@@ -4831,6 +4883,7 @@ impl Palette {
                     | Choice::Words(_)
                     | Choice::Join(_)
                     | Choice::Reconnect(_)
+                    | Choice::Forward { .. }
                     | Choice::MovePaneTo { .. }
                     | Choice::Setting { .. }
                     | Choice::SettingRow { .. },
@@ -5859,6 +5912,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Closed(_) => "closed",
         Choice::Prompt(_) => "prompt",
         Choice::Schedule(_) => "schedule",
+        // `ctl palette-port-forward-0`: the rows of `Close a port forward...` and of `Keep a port forward...`, the lowest port there first.
+        Choice::Forward { .. } => "port-forward",
         Choice::Revision { .. } => "revision",
         Choice::RecentPath(_) => "recent-path",
         Choice::GoToFolder(_) => "go-to-folder",
@@ -6047,6 +6102,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Disconnect(_) => assets::PLUG,
         Choice::ForgetComputer(_) => assets::TRASH,
         Choice::Schedule(_) => assets::PLAY,
+        Choice::Forward { .. } => assets::PLUG,
         Choice::Revision { .. } => assets::HISTORY,
         Choice::Teach(_) | Choice::Switch { .. } => assets::BOT,
         // The two ways along a family go to an agent: the mark of an agent, not the sign of a git branch.
@@ -6316,6 +6372,8 @@ impl Palette {
         let mut keys = match &row.entry.choice {
             Choice::Tab(_) | Choice::Pane(_) | Choice::Family { .. } => vec![(ENTER, tr_const!("go to"))],
             Choice::Closed(_) => vec![(ENTER, tr_const!("reopen"))],
+            Choice::Forward { keep: false, .. } => vec![(ENTER, tr_const!("close"))],
+            Choice::Forward { keep: true, .. } => vec![(ENTER, tr_const!("keep"))],
             Choice::Reconnect(_) => vec![(ENTER, tr_const!("reconnect"))],
             Choice::Revision { .. } => vec![(ENTER, tr_const!("show the file"))],
             Choice::Session(_) => vec![(ENTER, tr_const!("resume")), (with_command, tr_const!("split"))],
@@ -7244,8 +7302,11 @@ mod tests {
         // had no command: `Change cursor trail style...`, `Change animation style...`, `Change scrollbar...` and `Change display language...`. Each shows the values of its row, the one in use ticked, to pick one.
         // MENDED to the new fact (b5118): forty-six with `Move pane to tab...`, which shows the other tabs of the window, to pick the one to move the pane to.
         // MENDED to the new fact: forty-seven with `Go to folder in new tab...`, which lists the folders under a typed path, to pick the one to open in a new tab.
-        assert_eq!(lists.len(), 47);
+        // MENDED to the new fact: forty-nine with `Close a port forward...` and `Keep a port forward...`, which list the port forwards of the Computer that are open (or that were made on demand), to pick one.
+        assert_eq!(lists.len(), 49);
         for command in [
+            Command::ClosePortForward,
+            Command::KeepPortForward,
             Command::MovePaneToTab,
             Command::GoToPane,
             Command::ChangeOptionKeyBehavior,
@@ -8134,6 +8195,9 @@ mod altgr_tests;
 // `Change cursor style`, the neighbour of `Change cursor blink interval`: its title, the words that find it, and that it has no key and opens the list of the five shapes.
 #[cfg(test)]
 mod cursor_style_tests;
+// `Close a port forward...`, `Close all port forwards` and `Keep a port forward...` (the forwards of the Computer, from the palette): their words, that they have no key, and the row of a forward.
+#[cfg(test)]
+mod forward_commands_tests;
 // The commands for the look of the terminal that Rex Beta's palette sets by words (b5130 to b5141), and the line `Remove NAME` (b5107): found by the words for them, with no key, the chevron only where a list comes next.
 #[cfg(test)]
 mod terminal_look_commands_tests;

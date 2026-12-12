@@ -9867,3 +9867,28 @@ Session only	Только сессия
 Comes back with every flag, including ones that give it more power.	Возвращается со всеми флагами, в том числе дающими больше прав.
 Comes back without flags that give it more power. Its model and folder stay.	Возвращается без флагов, дающих больше прав. Модель и папка остаются.
 Comes back to its session. Only flags that limit it stay.	Возвращается в свою сессию. Остаются только флаги, которые его ограничивают.
+Close a port forward…	Закрыть проброс порта…
+Close all port forwards	Закрыть все пробросы портов
+Keep a port forward…	Сохранить проброс порта…
+close stop end port forward tunnel ssh localhost remote computer machine disconnect	закрыть остановить завершить порт проброс туннель ssh localhost удалённый компьютер машина отключить
+close stop end all every port forwards tunnels ssh localhost remote computer machine disconnect	закрыть остановить завершить все каждый порты пробросы туннели ssh localhost удалённый компьютер машина отключить
+keep save remember write port forward tunnel automatic settings permanent ssh localhost remote computer machine	оставить сохранить запомнить записать порт проброс туннель автоматический настройки постоянный ssh localhost удалённый компьютер машина
+keep save remember write settings port forward tunnel automatic	оставить сохранить запомнить записать настройки порт проброс туннель автоматический
+close stop end port forward tunnel ssh localhost	закрыть остановить завершить порт проброс туннель ssh localhost
+Close a port forward	Закрыть проброс порта
+Keep a port forward	Сохранить проброс порта
+on {there}	на {there}
+on this computer	на этом компьютере
+{local} to {remote}	{local} → {remote}
+ended	завершён
+saved	сохранён
+automatic	автоматический
+No port forward is open on this computer	На этом компьютере нет открытых пробросов портов
+No automatic port forward is open on this computer	На этом компьютере нет автоматических пробросов портов
+That port forward is gone	Этого проброса порта уже нет
+Closed {ports}	Проброс {ports} закрыт
+Closed {ports}. It is saved in the settings and comes back at the next start	Проброс {ports} закрыт. Он сохранён в настройках и вернётся при следующем запуске
+Saved {ports}. It comes back at the next start	Проброс {ports} сохранён. Он вернётся при следующем запуске
+Closed all port forwards	Все пробросы портов закрыты
+Closed all port forwards. The saved ones come back at the next start	Все пробросы портов закрыты. Сохранённые вернутся при следующем запуске
+closed, back at the next start	закрыт, вернётся при следующем запуске
