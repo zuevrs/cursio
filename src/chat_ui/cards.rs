@@ -95,6 +95,7 @@ pub(super) fn starting_view(
         slow_shell: so_far.slow_shell,
         awaiting: so_far.awaiting,
         goes_back: so_far.goes_back,
+        beat: so_far.beat,
         printed,
         stop,
     }
@@ -118,6 +119,9 @@ pub(super) struct SoFar {
     pub(super) awaiting: Option<crate::switch_timeline::Awaiting>,
     /// The Thread goes back to a session (`Terminal::thread_goes_back_to`): what it waits for at the session is to open that one and not to begin one.
     pub(super) goes_back: bool,
+    /// The beat of the Thread draws the view each second while this wait goes on (`ChatView::beat_draws_the_wait`), which is each change of a count of seconds: the line asks for no look of its own then, as one
+    /// look in a second is enough, and two of them were two frames of the window in each second for as long as the start lasted.
+    pub(super) beat: bool,
 }
 
 /// What is known of the version of the program that a Thread's agent starts, for the line of a silent start (`known_bad`, A3): not asked yet,
@@ -304,7 +308,7 @@ pub(super) fn first_start_words(typical: u64) -> String {
 
 /// When, counted from the line's first frame, it is next different from what is drawn at `waited`: when its count begins, then at each change of
 /// the count (every second to ten minutes, which `took_secs` tells to the second, and every minute after), and when the wait for the second line ends,
-/// whichever is first. A line has no clock of its own and the spinner asks for no frame where motion is off, so the card asks for a look at that moment.
+/// whichever is first. A line has no clock of its own and the spinner asks for no frame where motion is off, so the card asks for a look at that moment (unless the beat of the Thread draws the view each second: `SoFar::beat`).
 /// `counts` is false while the adapter is being put on this computer (that line is told its seconds by the server).
 pub(super) fn next_look_from(waited: Duration, after: Duration, counts: bool, from: Duration) -> Option<Duration> {
     let secs = waited.as_secs();
@@ -508,6 +512,8 @@ struct Starting {
     /// What the start waits for now (`SoFar::awaiting`), said under the count once it begins.
     awaiting: Option<crate::switch_timeline::Awaiting>,
     goes_back: bool,
+    /// The beat of the Thread draws the view each second (`SoFar::beat`): the line asks for no look of its own.
+    beat: bool,
     /// The way out of a start that goes on (`STOP_WAITING_FROM`): none where the program that would be told is not up (the shell has not started it) or is not known to be.
     stop: Option<OnStopWaiting>,
 }
@@ -597,8 +603,10 @@ impl RenderOnce for Starting {
         // What the start waits for, from the moment its count begins: a slow shell is the fact that says it already, and a silent agent's own line begins by saying that it has not answered.
         let awaiting = self.awaiting.filter(|awaiting| !(slow && *awaiting == crate::switch_timeline::Awaiting::Shell)).map(|awaiting| (awaiting, awaiting_words(&self.who, awaiting, self.goes_back)));
         // The line is different from what is drawn at a few moments (when its count begins, at each change of it, at the end of the wait), and no one
-        // else asks for a frame then (the spinner does not where motion is off): look again at the next one, once, when none is asked for already.
+        // else asks for a frame then (the spinner does not where motion is off): look again at the next one, once, when none is asked for already. Where the beat of the Thread draws the view each second
+        // (`SoFar::beat`) the next second is one of its own, and the line asks for none.
         if let Some(at) = next_look_from(waited, after, self.preparing.is_none(), from)
+            && !self.beat
             && state.read(cx).looked <= waited
         {
             state.update(cx, |silent, _| silent.looked = at);

@@ -25,6 +25,12 @@ impl ChatView {
         terminal.reconnecting || (terminal.chat().is_some_and(|log| log.is_starting() && log.preparing.is_none()) && terminal.start_age() >= WAIT_SEEN_AFTER)
     }
 
+    /// Whether the beat draws the view each second for the wait of a start (`counts_a_wait`): then the line of the start asks for no look of its own at the change of its count (`cards::SoFar::beat`), as the one of the beat
+    /// is enough. A view that is kept as a picture has no beat, and the line keeps asking for its looks.
+    pub(super) fn beat_draws_the_wait(&self, cx: &App) -> bool {
+        !self.still && self.counts_a_wait(cx)
+    }
+
     /// Whether the agent is on its way up and its card names a long first start (dsh, Hermes Agent): the line over the rows tells the seconds that it has gone on (`live_line::start_is_counted`), and
     /// the first beat after the agent is up, or has failed, finds nothing to count.
     fn counts_a_start(&self, cx: &App) -> bool {

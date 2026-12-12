@@ -281,18 +281,18 @@ fn the_window_is_asked_for_a_frame_when_the_count_of_a_start_changes_and_not_bet
         let before = looks.get();
         // Mended by build240 and again by fix478 (his A998d): the count is of the start and the line comes at `START_AFTER`, six seconds into it, where the count
         // begins too, so the line is drawn with its `6s` from its first frame (`watched_start` leaves the clock there) and the first change of the count is the `7s`.
-        // Mended to the new fact (the beat of `time_keeping`, which counts a start from its fifth second for the wait's own second line): the line looks for itself at each second of its count, and the
-        // beat looks too, a little before it (it began when the start was five seconds old, the line's count begins at six), so each second is two looks and none between.
+        // Mended to the new fact (the beat of `time_keeping`, which counts a start from its fifth second for the wait's own second line), and again to the fact that the line asks for no look of its own where
+        // the beat draws the view each second (`SoFar::beat`): the two asked for two frames in each second for as long as the start went on, and one is enough.
         step(cx, Duration::from_millis(800));
         assert_eq!(looks.get(), before, "the window is left alone until the count changes");
         step(cx, Duration::from_millis(300));
-        assert_eq!(looks.get(), before + 2, "and is asked for two looks when it does, 7 s into the start: the beat's and the line's");
+        assert_eq!(looks.get(), before + 1, "and is asked for one look when it does, 7 s into the start: the beat's");
         for second in 8..=19 {
             step(cx, Duration::from_secs(1));
-            assert_eq!(looks.get(), before + 2 + 2 * (second - 7), "two looks for the count of each second, as it is {second} s into the start");
+            assert_eq!(looks.get(), before + 1 + (second - 7), "one look for the count of each second, as it is {second} s into the start");
         }
         step(cx, Duration::from_secs(1));
-        assert_eq!(looks.get(), before + 2 + 2 * 13, "and the end of the wait asks for no look of its own: the count's are the two");
+        assert_eq!(looks.get(), before + 1 + 13, "and the end of the wait asks for no look of its own: the count's is the one");
     });
 }
 
