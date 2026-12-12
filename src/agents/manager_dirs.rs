@@ -17,7 +17,7 @@ use std::path::PathBuf;
 /// The folders of the programs of bun and of cargo where a variable moved them: `$BUN_INSTALL/bin` and `$CARGO_HOME/bin`. The usual folders (`~/.bun/bin`, `~/.cargo/bin`) are in `agents::home_dirs`,
 /// which puts these before them: where the person chose to keep a manager is where their terminal runs its programs from.
 pub(super) fn moved_dirs(var: &dyn Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
-    ["BUN_INSTALL", "CARGO_HOME"].iter().filter_map(|name| xdg_folder(var(*name))).map(|root| below(&root, "bin")).collect()
+    ["BUN_INSTALL", "CARGO_HOME"].iter().filter_map(|name| xdg_folder(var(name))).map(|root| below(&root, "bin")).collect()
 }
 
 /// The folders where nix puts the programs of one account: the profile that `nix-env`, `nix profile install` and home-manager make (`~/.nix-profile`), the one that nix keeps under the state folder
@@ -38,7 +38,7 @@ pub(super) fn nix_dirs(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> V
 /// is none, since it would be put in the middle of a path.
 #[cfg(unix)]
 fn account_name(home: &Path, var: &dyn Fn(&str) -> Option<OsString>) -> Option<String> {
-    let own = ["USER", "LOGNAME"].iter().filter_map(|name| var(*name)).filter_map(|name| name.into_string().ok());
+    let own = ["USER", "LOGNAME"].iter().filter_map(|name| var(name)).filter_map(|name| name.into_string().ok());
     let of_the_home = home.file_name().and_then(|name| name.to_str()).map(str::to_string);
     own.chain(of_the_home).find(|name| !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\']))
 }

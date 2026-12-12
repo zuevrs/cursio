@@ -141,7 +141,7 @@ pub const MARK: &str = "cursio-proxy:";
 /// that is safe is the proxy, unless `no_proxy` or `NO_PROXY` lists the host (then it goes straight, and nothing after this source is asked). The text is lines of `MARK`, the name, `=` and the value.
 pub fn from_shell(text: &str, host: &str) -> Found {
     let said = |name: &str| -> Option<&str> {
-        text.lines().filter_map(|line| line.trim().strip_prefix(MARK)).filter_map(|rest| rest.split_once('=')).filter(|(said, _)| *said == name).map(|(_, value)| value.trim()).last()
+        text.lines().filter_map(|line| line.trim().strip_prefix(MARK)).filter_map(|rest| rest.split_once('=')).filter(|(said, _)| *said == name).map(|(_, value)| value.trim()).next_back()
     };
     let proxy = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"].iter().filter_map(|name| said(name)).find_map(Proxy::parse);
     let Some(proxy) = proxy else { return Found::Nothing };
