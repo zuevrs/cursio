@@ -183,7 +183,7 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         id: "tab-menu",
         page: Page::Terminal,
-        named: tr_const!("tab menu"),
+        named: tr_const!("completion menu"),
         words: "complete completion list flags subcommands",
         on: |config| config.terminal.tab_menu,
         pick: Pick::TabMenu,
@@ -207,7 +207,7 @@ pub const SWITCHES: &[Switch] = &[
         words: "mark each command blocks margin tick exit status",
         on: |config| config.terminal.command_blocks,
         pick: Pick::CommandBlocks,
-        needs: None,
+        needs: Some(super::hung::SHELL_SAYS_NOTHING),
         hand: Hand::Made,
     },
     Switch {
@@ -217,7 +217,7 @@ pub const SWITCHES: &[Switch] = &[
         words: "fold transient prompts collapse starship powerlevel10k",
         on: |config| config.terminal.transient_prompts,
         pick: Pick::TransientPrompts,
-        needs: None,
+        needs: Some(super::hung::SHELL_SAYS_NOTHING),
         hand: Hand::Made,
     },
     Switch {
@@ -401,16 +401,6 @@ pub const SWITCHES: &[Switch] = &[
         on: |config| config.fade_window_inactive,
         pick: Pick::FadeWindowInactive,
         needs: None,
-        hand: Hand::Made,
-    },
-    Switch {
-        id: "focus-border-sheen",
-        page: Page::Terminal,
-        named: tr_const!("rim light on the line"),
-        words: "rim light sheen gradient shine glow bright lighter edge line focus border highlight pane front corner",
-        on: |config| config.focus_border_sheen,
-        pick: Pick::FocusBorderSheen,
-        needs: Some(super::hung::LINE_IS_OFF),
         hand: Hand::Made,
     },
     Switch {
@@ -806,11 +796,13 @@ mod tests {
         assert_eq!(blocked_in(&banners_off), both);
         let note = facts(&banners_off).into_iter().find(|fact| fact.id == "told-bell").and_then(|fact| fact.blocked);
         assert_eq!(note, Some("Banners are off"));
-        // The master that stands the other way says so for each of the six that a row of the table hangs a switch on.
+        // The master that stands the other way says so for each of the seven that a row of the table hangs a switch on.
         let palette_forced = Config::parse("[terminal]\nforce_palette = true\n").unwrap();
         assert!(blocked("terminal-min-contrast", &palette_forced).is_some() && blocked("terminal-min-contrast", &start).is_none());
-        let line_off = Config::parse("focus_border = false\n").unwrap();
-        assert!(blocked("focus-border-sheen", &line_off).is_some() && blocked("focus-border-sheen", &start).is_none());
+        let shell_silent = Config::parse("[terminal]\nshell_integration = false\n").unwrap();
+        for id in ["command-blocks", "transient-prompts"] {
+            assert!(blocked(id, &shell_silent).is_some() && blocked(id, &start).is_none(), "{id}");
+        }
         let head_always = Config::parse("pane_head = \"always\"\n").unwrap();
         assert!(blocked("pane-buttons-at-rest", &head_always).is_some() && blocked("pane-buttons-at-rest", &start).is_none());
     }

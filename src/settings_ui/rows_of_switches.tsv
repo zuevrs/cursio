@@ -14,7 +14,7 @@ smooth-scroll	Smooth scrolling
 overscroll	Overscroll
 remote-echo	Instant remote echo
 suggest	Command suggestions
-tab-menu	Tab menu
+tab-menu	Completion menu
 shell-integration	Shell integration
 command-blocks	Mark each command
 transient-prompts	Fold old prompts
@@ -36,7 +36,6 @@ selection-round	Round selection corners
 selection-reverse	Reversed selection
 autobalance-panes	Keep panes even
 fade-window-inactive	Fade inactive window
-focus-border-sheen	Rim light
 pane-buttons-at-rest	Buttons at rest
 focus-border	Highlight active pane
 focus-follows-mouse	Focus follows mouse

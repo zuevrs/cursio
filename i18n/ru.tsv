@@ -728,7 +728,6 @@ Dense	Плотно
 The same choice as Thread background, under Appearance	Тот же выбор, что «Фон Треда» в разделе «Оформление»
 A scene from {plugin}; the plugin's card has this choice too	Сцена из плагина {plugin}; в карточке плагина тот же выбор
 Highlight active pane	Выделять активную панель
-Highlight active pane is off	«Выделять активную панель» выключено
 Pane head is not set to On hover	Заголовок панели не «При наведении»
 Draws a line round the pane that has the keyboard; off, every pane looks alike	Рисует линию вокруг панели, у которой клавиатура; если выключено, все панели выглядят одинаково
 Highlight color	Цвет выделения
@@ -736,8 +735,6 @@ Highlight thickness	Толщина выделения
 How much of its color the line is drawn with, from 10% to 100%	Какая доля цвета идёт в линию, от 10% до 100%
 Highlight opacity	Непрозрачность выделения
 Highlight movement	Движение выделения
-Rim light	Подсветка края
-The line is lighter at the bottom right, as light lies on a rim	Линия светлее внизу справа, как свет ложится на край
 Fade inactive panes	Приглушать неактивные панели
 Fade amount	Степень приглушения
 Fade inactive window	Приглушать неактивное окно
@@ -1023,7 +1020,7 @@ Looking for more…	Ищем ещё…
 {name} (not installed)	{name} (не установлен)
 Font preview	Предпросмотр шрифта
 Preview	Предпросмотр
-Code, diffs and previews	Код, изменения и предпросмотр
+Code	Код
 Code font	Шрифт кода
 Code size	Размер кода
 Code in a Thread, diffs and file previews; the panes’ font unless set	Код в Треде, изменения и предпросмотр файлов; шрифт панелей, если не задан другой
@@ -1100,6 +1097,7 @@ Moves the text by the pixel and glides the steps of a wheel	Двигает те�
 Overscroll	Прокрутка за край
 Gives a little at the ends of the history and springs back	Чуть уступает на концах истории и возвращается обратно
 Smooth scrolling is off	Плавная прокрутка выключена
+Shell integration is off	Интеграция с оболочкой выключена
 Scroll speed	Скорость прокрутки
 Slowest	Очень медленно
 Fast	Быстро
@@ -1108,14 +1106,10 @@ Scrollbar	Полоса прокрутки
 Automatic shows it while the history moves	«Автоматически» показывает её, пока история движется
 Scrollback lines	Строк в истории прокрутки
 From the next start	Со следующего запуска
-Resizing	Изменение размера
-Scrolling and resizing	Прокрутка и размер
-Re-wrap while resizing	Переносить строки заново при изменении размера
-When a pane's width changes: wrap at once, or dissolve into the new lines as you drag	Когда меняется ширина панели: переносится сразу или растворяется в новых строках, пока вы тянете
 Commands	Команды
 Command suggestions	Подсказки команд
-Tab menu	Меню по Tab
-Tab at a prompt lists completions	Tab в приглашении показывает варианты завершения
+Completion menu	Меню автодополнения
+Press Tab at a prompt to choose from a list	Tab в приглашении открывает список вариантов
 Shell integration	Интеграция с оболочкой
 Marks and jumping between prompts need it; applies to new panes	Нужно для меток и переходов между приглашениями; действует для новых панелей
 Mark each command	Отмечать каждую команду
@@ -1124,22 +1118,18 @@ Fold old prompts	Сворачивать старые приглашения
 A prompt of several lines shrinks to one once its command has run	Приглашение из нескольких строк сжимается до одной, когда его команда выполнена
 Instant remote echo	Мгновенное эхо в удалённых панелях
 Shows what you type at once when a computer is slow to answer	Показывает набираемое сразу, когда компьютер медленно отвечает
-Set on the Notifications page	Задаётся на странице «Уведомления»
-Open Notifications	Открыть уведомления
 History file	Файл истории
 Where your shell keeps its history, if Cursio does not find it	Где ваша оболочка хранит историю, если Cursio её не находит
 Reading {}, as you said.	Читаем {}, как вы указали.
 Reading {}, which {} says.	Читаем {}, на который указывает {}.
 Reading {}, where {} keeps it.	Читаем {}, где {} его хранит.
 There is no home folder to look in.	Нет домашней папки, где можно искать.
-History on disk	История на диске
 Save pane history	Сохранять историю панелей
 Restores the last 5,000 lines after a restart; off deletes them	Восстанавливает последние 5000 строк после перезапуска; если выключено, они удаляются
 Record agent panes	Записывать панели агентов
 Keeps an hour of an agent pane’s output, up to 64 MB each, to read back; off deletes it	Хранит час вывода панели агента, до 64 МБ на панель, чтобы прочитать позже; если выключено, удаляется
 Show recent paths	Показывать недавние пути
 Insert recent path also lists paths of commands you ran, not only your panes' folders	Вставка недавнего пути показывает и пути команд, которые вы запускали, а не только папки панелей
-Set on the Agents page	Задаётся на странице «Агенты»
 Open Agents	Открыть агентов
 Terminal command	Команда терминала
 Use	Применить
@@ -1662,7 +1652,6 @@ Heard {age}: {what}	Услышано {age}: {what}
 Menu bar icon	Значок в строке меню
 Other programs on this Mac cannot read what you type in Cursio	Другие программы на этом Mac не могут прочитать то, что вы набираете в Cursio
 On	Вкл.
-Cross-fade	Плавное смешение
 # Settings: what the writer of the file says of the table of an agent's start (src/config_edit.rs)
 `agent_start` is not a table, so what an agent starts with cannot be set in it	`agent_start` — не таблица, поэтому в ней нельзя задать, с чем запускается агент
 `agent_start.{agent}` is not a table, so `{key}` cannot be set in it	`agent_start.{agent}` — не таблица, поэтому в ней нельзя задать `{key}`
@@ -4319,7 +4308,7 @@ A pane gets the keyboard when the pointer moves over it, without a click	Пан�
 Content	Содержимое
 Surface	Поверхность
 Glide	Скольжение
-Pane in front	Панель впереди
+Active pane	Активная панель
 
 # Settings: src/settings_ui/plugins_get.rs
 Git URL, owner/repo, folder, or catalog name	Git URL, владелец/репозиторий, папка или имя из каталога
@@ -4534,7 +4523,7 @@ smooth scrolling	плавную прокрутку
 overscroll	прокрутку за край
 echo at once on remote panes	немедленное эхо на удалённых панелях
 command suggestions	подсказки команд
-tab menu	меню вкладки
+completion menu	меню автодополнения
 shell integration	интеграцию с оболочкой
 command marks	метки команд
 folding of old prompts	сворачивание старых приглашений
@@ -4555,7 +4544,6 @@ round selection corners	скруглённые углы выделения
 reversed selection	инвертированное выделение
 keeping panes even	выравнивание панелей
 fade when the window is in the back	затухание, когда окно сзади
-rim light on the line	подсветку по краю линии
 pane buttons at rest	кнопки панели в покое
 highlighting the pane in front	подсветку панели впереди
 focus follows mouse	фокус, следующий за мышью

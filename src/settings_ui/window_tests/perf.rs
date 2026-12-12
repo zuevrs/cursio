@@ -130,7 +130,8 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             // title, so it is one more row of this list, after `Protect password prompts`, which has the word in its title.
             (Page::Terminal, "Option-click moves cursor", Some("terminal-keys")),
             (Page::Terminal, "Shell integration", Some("terminal-commands")),
-            (Page::Terminal, "Tab menu", Some("terminal-commands")),
+            // Mended to the NEW fact: the row is called `Completion menu` (the tab of a window is another thing), and the word still finds it through what it says under its title.
+            (Page::Terminal, "Completion menu", Some("terminal-commands")),
             // build172, MENDED to the new fact: the Library page is Customize, whose one row has `prompts` among its words (the Commands pill) and
             // not in its title, so it stands after every row that says the word in its title (it was two rows, `Prompts` and `Add to the library`,
             // and stood after the Shortcuts).

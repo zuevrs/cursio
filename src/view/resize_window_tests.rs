@@ -1,7 +1,7 @@
 //! A pane whose size is dragged (`[terminal] resize_anchors_bottom`, `resize_slides_rows`, `resize_rewrap`), in a window of GPUI's test platform: that a
 //! pane that was never told anything takes each size at once, what the three settings do to the rows and to the columns while a divider is moved and after
 //! the hand lets go, and that none of it happens where the window wants no motion, on a program's own screen or in a pane that is scrolled back. The
-//! arithmetic itself is pinned in `resize_glide_tests`; what the settings page says is in `settings_ui::window_tests::resize_rows`.
+//! arithmetic itself is pinned in `resize_glide_tests`.
 use super::smooth_window_tests::frames;
 use super::wheel_window_tests::{Pane, motion};
 use super::*;

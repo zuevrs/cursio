@@ -31,24 +31,24 @@ pub(super) struct Fold {
     own: fn(&mut Config, &Config),
 }
 
-/// The folds, in the order of the page. Every group that has rows behind the first card is in one of them. A group's name stays over its rows only where its fold holds more than one group, so
+/// The folds, in the order that their lines stand on the page: the order of use (the face and the colors first, then what is reached for most). Every group that has rows behind the first card is in one of them. A group's name stays over its rows only where its fold holds more than one group, so
 /// `Trusted links`, whose card has no row of the page's own over it, is a group of the fold that its link settings are in.
 pub(super) static FOLDS: [Fold; 10] = [
-    Fold { id: PASTING_ID, title: tr_const!("Pasting and links"), groups: &[tr_const!("Copy and paste"), tr_const!("Trusted links")], own: pasting },
-    Fold { id: KEYS_ID, title: tr_const!("Keys"), groups: &[tr_const!("Keyboard")], own: keys },
-    Fold { id: DISPLAY_ID, title: tr_const!("Display"), groups: &[tr_const!("Display")], own: display },
-    Fold { id: SCROLLING_ID, title: tr_const!("Scrolling and resizing"), groups: &[tr_const!("Scrolling"), tr_const!("Resizing")], own: scrolling },
-    Fold { id: COMMANDS_ID, title: tr_const!("Commands"), groups: &[tr_const!("Commands")], own: commands },
     Fold {
         id: FONT_ID,
         title: tr_const!("Font"),
-        groups: &[tr_const!("Terminal font"), tr_const!("Spacing and weight"), tr_const!("Code, diffs and previews")],
+        groups: &[tr_const!("Terminal font"), tr_const!("Spacing and weight"), tr_const!("Code")],
         own: font,
     },
-    Fold { id: CURSOR_ID, title: tr_const!("Cursor"), groups: &[tr_const!("Cursor")], own: cursor },
     Fold { id: COLORS_ID, title: tr_const!("Colors"), groups: &[tr_const!("Pane colors"), tr_const!("Selection")], own: colors },
-    Fold { id: PANES_ID, title: tr_const!("Panes"), groups: &[tr_const!("Panes"), tr_const!("Pane in front"), tr_const!("Pane surface")], own: panes },
-    Fold { id: HISTORY_ID, title: tr_const!("History on disk"), groups: &[tr_const!("History on disk")], own: history },
+    Fold { id: CURSOR_ID, title: tr_const!("Cursor"), groups: &[tr_const!("Cursor")], own: cursor },
+    Fold { id: KEYS_ID, title: tr_const!("Keys"), groups: &[tr_const!("Keyboard")], own: keys },
+    Fold { id: SCROLLING_ID, title: tr_const!("Scrolling"), groups: &[tr_const!("Scrolling")], own: scrolling },
+    Fold { id: PASTING_ID, title: tr_const!("Pasting and links"), groups: &[tr_const!("Copy and paste"), tr_const!("Trusted links")], own: pasting },
+    Fold { id: COMMANDS_ID, title: tr_const!("Commands"), groups: &[tr_const!("Commands")], own: commands },
+    Fold { id: DISPLAY_ID, title: tr_const!("Display"), groups: &[tr_const!("Display")], own: display },
+    Fold { id: PANES_ID, title: tr_const!("Panes"), groups: &[tr_const!("Panes"), tr_const!("Active pane"), tr_const!("Pane surface")], own: panes },
+    Fold { id: HISTORY_ID, title: tr_const!("History"), groups: &[tr_const!("History")], own: history },
 ];
 
 /// The names of all the folds, in the order of the page.
@@ -87,7 +87,6 @@ fn scrolling(to: &mut Config, from: &Config) {
     to.smooth_scroll = from.smooth_scroll;
     to.overscroll = from.overscroll;
     to.scrollbar = from.scrollbar;
-    to.resize_rewrap = from.resize_rewrap;
 }
 
 fn commands(to: &mut Config, from: &Config) {
@@ -274,7 +273,6 @@ mod tests {
         assert_eq!(one(|c| c.terminal.alt_click_moves_cursor = !c.terminal.alt_click_moves_cursor), [KEYS_ID]);
         assert_eq!(one(|c| c.terminal.padding_x = Some(9.0)), [DISPLAY_ID]);
         assert_eq!(one(|c| c.terminal.smooth_scroll = !c.terminal.smooth_scroll), [SCROLLING_ID]);
-        assert_eq!(one(|c| c.terminal.resize_rewrap = config::ResizeRewrap::Off), [SCROLLING_ID]);
         assert_eq!(one(|c| c.terminal.suggest = !c.terminal.suggest), [COMMANDS_ID]);
         assert_eq!(one(|c| c.font.line_height = 1.4), [FONT_ID]);
         assert_eq!(one(|c| c.font.code_size = 120.0), [FONT_ID]);
@@ -282,7 +280,7 @@ mod tests {
         assert_eq!(one(|c| c.terminal.selection_reverse = !c.terminal.selection_reverse), [COLORS_ID]);
         assert_eq!(one(|c| c.terminal.display_p3 = !c.terminal.display_p3), [COLORS_ID]);
         // A setting that no row shows any more still works from the file, and opens no fold.
-        assert!(folds_set(&Config::parse("[terminal]\ngrid_anchor = \"bottom\"\nlens_json = false\nsmooth_resize = true\nhistory_at_once = false\n").unwrap()).is_empty());
+        assert!(folds_set(&Config::parse("[terminal]\ngrid_anchor = \"bottom\"\nlens_json = false\nsmooth_resize = true\nhistory_at_once = false\nresize_rewrap = \"off\"\n").unwrap()).is_empty());
         assert_eq!(one(|c| c.terminal.history_file = "~/.cache/zsh/history".into()), [HISTORY_ID]);
         assert_eq!(one(|c| c.terminal.pane_tape = !c.terminal.pane_tape), [HISTORY_ID]);
         // The first card stands outside every fold, and a path of spaces is no path.
@@ -303,7 +301,8 @@ mod tests {
             c.terminal.smooth_scroll = !c.terminal.smooth_scroll;
             c.terminal.recent_paths = !c.terminal.recent_paths;
         });
-        assert_eq!(both, [SCROLLING_ID, FONT_ID, HISTORY_ID]);
+        // Mended to the NEW fact: the folds stand in the order of use, the font first, so the open ones are listed in that order.
+        assert_eq!(both, [FONT_ID, SCROLLING_ID, HISTORY_ID]);
     }
 
     /// The table that a search reads puts each row in the fold of the group it stands in, takes the marks out, and leaves the rows of the first card outside the folds.
@@ -318,8 +317,6 @@ mod tests {
                 group(tr!("Scrolling")),
                 row(tr!("Smooth scrolling")),
                 row(tr!("Scrollback lines")),
-                group(tr!("Resizing")),
-                row(tr!("Re-wrap while resizing")),
                 row(tr!("Terminal command")),
             ],
             &[tr_const!("Copy on select"), tr_const!("Scrollback lines"), tr_const!("Terminal command")],
@@ -333,7 +330,6 @@ mod tests {
                 (tr!("Terminal command"), None),
                 (tr!("Flash copied text"), Some(PASTING_ID)),
                 (tr!("Smooth scrolling"), Some(SCROLLING_ID)),
-                (tr!("Re-wrap while resizing"), Some(SCROLLING_ID)),
             ]
         );
     }

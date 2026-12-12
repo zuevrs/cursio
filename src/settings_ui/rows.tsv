@@ -153,10 +153,9 @@ terminal	terminal-scrolling	Overscroll
 terminal	terminal-scrolling	Scroll speed
 terminal	terminal-scrolling	Scrollbar	scroll bar, scroller, overlay scroll, show scroll
 terminal	-	Scrollback lines	history, buffer, lines kept, scroll history, memory
-terminal	terminal-scrolling	Re-wrap while resizing
 terminal	terminal-commands	Command line
 terminal	terminal-commands	Command suggestions
-terminal	terminal-commands	Tab menu
+terminal	terminal-commands	Completion menu
 terminal	terminal-commands	Shell integration
 terminal	terminal-commands	Mark each command
 terminal	terminal-commands	Fold old prompts
@@ -197,7 +196,6 @@ terminal	terminal-panes	Highlight color
 terminal	terminal-panes	Highlight thickness
 terminal	terminal-panes	Highlight opacity
 terminal	terminal-panes	Highlight movement
-terminal	terminal-panes	Rim light
 terminal	terminal-panes	Focus follows mouse
 terminal	terminal-panes	Panes stand on
 terminal	terminal-panes	Sheet lines

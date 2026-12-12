@@ -7,7 +7,7 @@
 //! scroll (`ctlinto` turned its wheel and the control stayed where it was, outside the holder). Anything else keeps the old words and nothing is guessed:
 //! a table below says a thing only for a name it lists, and a test reads the code to see that each name in it is still there.
 
-/// A fold of a Settings page (the `History on disk` line of Terminal, the `More` line of Agents and of Tools) and the names that are drawn only while it is open.
+/// A fold of a Settings page (the `History` line of Terminal, the `More` line of Agents and of Tools) and the names that are drawn only while it is open.
 /// A name that ends in `-` stands for every name that begins so (`forget-agent-0`, `forget-agent-1`).
 struct Fold {
     /// The line of the fold: `settings-advanced-{id}`, drawn when the page is, open or shut.

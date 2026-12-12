@@ -775,7 +775,7 @@ mod glass_amount_row;
 mod font_stroke_weight_row;
 // The switch `Hide private info`, a row of General: a press picks `hide_private`, and the search finds it.
 mod hide_private_row;
-// The rows `Code font` and `Code size` in the card `Code, diffs and previews` under the font of the Terminal page: a choice of a family and the arrows of the size pick the keys of `font`, and the search finds them.
+// The rows `Code font` and `Code size` in the card `Code` under the font of the Terminal page: a choice of a family and the arrows of the size pick the keys of `font`, and the search finds them.
 mod code_font_row;
 // The family of the Terminal font: one select of the families the Mac lists, in place of a chip for each.
 mod font_family_select;
@@ -910,8 +910,6 @@ mod your_projects_setup_rows;
 mod account_project_row;
 // The three rows of how the panes stand, under the rows of the panes on the Terminal page: the surface (cards or a sheet), how far the lines of a sheet run and their tone (b3440).
 mod sheet_rows;
-// The row `Re-wrap while resizing` of the Terminal page: a choice of two words, what a press picks, and how the search finds it.
-mod resize_rows;
 // The row `Use Display P3` of the Terminal page (b3498): a Mac's switch, on until the file says `display_p3 = false`; a press picks the other end, and a Windows page has no row for it.
 mod display_p3_row;
 // The row `Import theme` of the Appearance page: a button for the file panel, and what a file that is chosen comes to (b3521).

@@ -85,7 +85,8 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     // Sheet line tone), 17 -> 15.
     // Mended to the new fact (the rows `Format JSON`, `Fold stack frames`, `Fold long output` and `Save commands instantly` are not drawn any more): the fold of the commands has eight rows, a card that is right,
     // so its line is out; the fold of the panes loses `Terminal anchoring`, 15 -> 14.
-    ("Terminal", "fold terminal-panes", 14, "how the panes are kept, which one is in front and what they stand on, in the groups they had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
+    // Mended to the new fact (the row `Rim light` is not drawn any more): the fold of the panes loses it too, 14 -> 13.
+    ("Terminal", "fold terminal-panes", 13, "how the panes are kept, which one is in front and what they stand on, in the groups they had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
     // Taken out (the Shortcuts page made calm): its first card has seven rows and the rest of the page sits in folds of eight rows or fewer, so `Anywhere` and the act after the last group of keys are cards that are right.
     // The groups of keys that the table writes (`keymap::table::Group`) have no lines here, one for each by hand, whatever their length: each is a list of every key of the group, to scan and not to count as a card,
     // and `window_tests/kit_rules.rs` leaves them out by the table itself, so that a group that is added to it needs no line.

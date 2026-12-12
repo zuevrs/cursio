@@ -72,12 +72,6 @@ pub(super) const RECENT_PATHS: (&str, &str) = (
     "recent recently used paths insert path folders files commands history list palette cd vim",
 );
 
-/// What the row of a pane's width being dragged says under its title, and the words a search for it goes by (`resize_look`).
-pub(super) const RESIZE_REWRAP: (&str, &str) = (
-    tr_const!("When a pane's width changes: wrap at once, or dissolve into the new lines as you drag"),
-    "resize resizing rewrap re-wrap wrap reflow width fade cross-fade crossfade dissolve transition divider drag window edge smooth text terminal resize-rewrap",
-);
-
 /// What the row of the tab titles says under its title, and the words a search for it goes by.
 pub(super) const TAB_TITLE: (&str, &str) = (
     tr_const!("Show the running program and its folder instead of the titles that programs set"),
@@ -1119,14 +1113,6 @@ impl SettingsView {
         let smooth = self.switch("smooth-scroll", config.terminal.smooth_scroll, Pick::SmoothScroll, cx);
         let pulled = self.switch("overscroll", config.terminal.overscroll, Pick::Overscroll, cx);
         let echo = self.switch("remote-echo", config.terminal.remote_echo, Pick::RemoteEcho, cx);
-        // What a change of a pane's width does to its text while the width is dragged.
-        let rewrap = self.segments(
-            "resize-rewrap",
-            &[(tr!("Off"), config::ResizeRewrap::Off), (tr!("Cross-fade"), config::ResizeRewrap::CrossFade)],
-            config.terminal.resize_rewrap,
-            Pick::ResizeRewrap,
-            cx,
-        );
         let speed = self.segments_said(
             "scroll-speed",
             &SCROLL_SPEED_CHOICES.map(|(label, step)| (tr!(label), step)),
@@ -1254,8 +1240,6 @@ impl SettingsView {
                 "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                 scrollback,
             ),
-            Item::Heading(tr!("Resizing")),
-            self.row(tr!("Re-wrap while resizing"), tr!(RESIZE_REWRAP.0), RESIZE_REWRAP.1, rewrap),
             Item::Heading(tr!("Commands")),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
             self.command_line_item(cx),
@@ -1266,8 +1250,8 @@ impl SettingsView {
                 suggest,
             ),
             self.row(
-                tr!("Tab menu"),
-                tr!("Tab at a prompt lists completions"),
+                tr!("Completion menu"),
+                tr!("Press Tab at a prompt to choose from a list"),
                 "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                 tab_menu,
             ),
@@ -1290,15 +1274,6 @@ impl SettingsView {
                 folded,
             ),
             self.row(tr!("Instant remote echo"), tr!(REMOTE_ECHO.0), REMOTE_ECHO.1, echo),
-            // A command that ends is told of where the notifications are set: the time it has to run and how it is told are there, once.
-            self.pointer(
-                tr!("Long commands"),
-                tr!("Set on the Notifications page"),
-                "link-command-ends",
-                tr!("Open Notifications"),
-                Page::Notifications,
-                cx,
-            ),
         ]
         .into_iter()
         .chain(self.font_items(window, cx))
@@ -1308,7 +1283,7 @@ impl SettingsView {
         .chain(self.pane_items(cx))
         .chain(self.sheet_items(cx))
         .chain([
-            Item::Heading(tr!("History on disk")),
+            Item::Heading(tr!("History")),
             self.row(
                 tr!("Save pane history"),
                 tr!("Restores the last 5,000 lines after a restart; off deletes them"),
@@ -1318,15 +1293,6 @@ impl SettingsView {
             self.row(tr!("Record agent panes"), tr!(PANE_TAPE.0), PANE_TAPE.1, taped),
             // The record that the paths come from is the one that the commands of this page keep; the switch is about what is listed of it.
             self.row(tr!("Show recent paths"), tr!(RECENT_PATHS.0), RECENT_PATHS.1, recents),
-            // Agents are carried on where agents are set: this page is about what a pane keeps, and says where the rest is.
-            self.pointer(
-                tr!("Resume agents"),
-                tr!("Set on the Agents page"),
-                "link-carry-on-agents",
-                tr!("Open Agents"),
-                Page::Agents,
-                cx,
-            ),
             // Where the shell keeps its commands is a thing a pane keeps on disk too: the field stands at the end of that card (`calm_folded_page` folds the page, so it has no fold of its own any more).
             Item::Block {
                 label: tr!("History file"),
@@ -1338,11 +1304,11 @@ impl SettingsView {
             self.terminal_command_row(window, cx),
         ])
         .collect();
-        // The six things a person comes to this page for stand first; the rest of the page is behind folds that have a name and a count each, holding the groups it had (`terminal_folds`). A row that hangs
+        // The six things a person comes to this page for stand first, the shell before the face (the order of use); the rest of the page is behind folds that have a name and a count each, holding the groups it had (`terminal_folds`). A row that hangs
         // on a setting that is off is not drawn (`hung.rs`), and it is left out before the folds are made, so that the number on a fold is of the rows that are there.
         self.calm_folded_page(
             hung::left_in(&self.config, Page::Terminal, all),
-            &[tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select"), tr_const!("Terminal command")],
+            &[tr_const!("Terminal command"), tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select")],
             cx,
         )
     }
@@ -1506,11 +1472,6 @@ impl SettingsView {
     /// What the rows about the room of a pane say, for tests and scripts.
     pub(super) fn describe_room(&self) -> String {
         format!("  pane room: padding {:.0} pt, vertical {:.0} pt\n", self.config.terminal.room_x().round(), self.config.terminal.room_y().round())
-    }
-
-    /// What the row about a pane whose width is dragged says, for tests and scripts.
-    pub(super) fn describe_resize(&self) -> String {
-        format!("  pane resize: re-wrap {}\n", self.config.terminal.resize_rewrap.word())
     }
 
     /// What the Scrollbar row says, for tests and scripts.
@@ -1714,7 +1675,7 @@ impl SettingsView {
                 body: self.fallback_block(window, cx).into_any_element(),
             },
             Item::Block { label: tr!("Font preview"), #[cfg(test)] words: "font preview sample terminal", body: self.font_preview().into_any_element() },
-            Item::Heading(tr!("Code, diffs and previews")),
+            Item::Heading(tr!("Code")),
             self.row(tr!("Code font"), tr!(CODE_FONT.0), CODE_FONT.1, code_font),
             self.row(tr!("Code size"), tr!(CODE_SIZE.0), CODE_SIZE.1, code_stepper),
         ]

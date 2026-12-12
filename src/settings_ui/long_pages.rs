@@ -112,6 +112,7 @@ pub(super) fn terminal_more_is_set(config: &crate::config::Config) -> bool {
         terminal.smooth_resize = start.terminal.smooth_resize;
         terminal.resize_anchors_bottom = start.terminal.resize_anchors_bottom;
         terminal.resize_slides_rows = start.terminal.resize_slides_rows;
+        terminal.resize_rewrap = start.terminal.resize_rewrap;
         terminal.grid_anchor = start.terminal.grid_anchor;
         terminal.history_at_once = start.terminal.history_at_once;
         terminal.lens_json = start.terminal.lens_json;

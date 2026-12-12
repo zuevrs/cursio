@@ -170,20 +170,6 @@ fn the_controls_of_two_pages_never_write_the_same_key_but_the_ones_that_are_list
 /// The pointers: the page the row is on, its title, the name of its button, the page where the setting is, and why it is there.
 const POINTERS: &[(Page, &str, &str, Page, &str)] = &[
     (
-        Page::Terminal,
-        "Long commands",
-        "link-command-ends",
-        Page::Notifications,
-        "how a command that ends is told is a notification: the time it has to run and what the banner adds are Notifications' own rows",
-    ),
-    (
-        Page::Terminal,
-        "Resume agents",
-        "link-carry-on-agents",
-        Page::Agents,
-        "what is done with agents when Cursio opens again is the Agents page's; the Terminal keeps only what a pane's history does",
-    ),
-    (
         Page::Shortcuts,
         "Dictation key",
         "link-dictation-key",
@@ -266,17 +252,15 @@ fn a_search_for_a_setting_that_has_a_pointer_finds_the_row_where_it_is_set_first
     }
 }
 
+// Mended to the NEW fact: the Terminal page no longer draws a pointer to the two pages that set these, so what is left to pin is that the settings are not on it as controls.
 #[gpui_kit::test]
-fn the_terminal_page_has_no_control_for_the_two_settings_that_it_only_points_to(cx: &mut TestAppContext) {
+fn the_terminal_page_has_no_control_for_the_two_settings_of_other_pages(cx: &mut TestAppContext) {
     {
         // (One window at a time: the guard of this one is let go before the next is opened.)
         let (_guard, handle, _view) = settings_window(cx, Page::Terminal, &nothing_hidden());
         let boxes = drawn(cx, handle);
         for name in ["notify-commands", "resume-agents"] {
             assert!(!boxes.has(name), "{name} is a switch of another page: what is on Terminal: {:?}", boxes.0.keys().collect::<Vec<_>>());
-        }
-        for name in ["link-command-ends", "link-carry-on-agents"] {
-            assert!(boxes.has(name), "{name} is how the Terminal says where those are");
         }
     }
     // Each is on its own page, once.

@@ -2225,7 +2225,6 @@ impl SettingsView {
             + &self.describe_cells()
             + &self.describe_room()
             + &self.describe_scrollbar()
-            + &self.describe_resize()
             + &self.describe_ground()
             + &self.describe_selection()
             + &self.describe_panes()
@@ -5037,8 +5036,6 @@ impl SettingsView {
                     "history lines buffer scroll back memory output each pane keeps more lines use more memory",
                     None,
                 ),
-                terminal_folds::group(tr!("Resizing")),
-                (tr!("Re-wrap while resizing"), tr!(terminal_page::RESIZE_REWRAP.0).to_string(), terminal_page::RESIZE_REWRAP.1, None),
                 terminal_folds::group(tr!("Commands")),
                 (
                     command_row::COMMAND_LINE_TITLE,
@@ -5053,8 +5050,8 @@ impl SettingsView {
                     None,
                 ),
                 (
-                    tr!("Tab menu"),
-                    tr!("Tab at a prompt lists completions").to_string(),
+                    tr!("Completion menu"),
+                    tr!("Press Tab at a prompt to choose from a list").to_string(),
                     "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                     None,
                 ),
@@ -5111,7 +5108,7 @@ impl SettingsView {
                 ),
                 (tr!("Font preview"), String::new(), "font preview sample terminal", None),
                 // The card under the font (the page's order, `terminal_page.rs`).
-                terminal_folds::group(tr!("Code, diffs and previews")),
+                terminal_folds::group(tr!("Code")),
                 (tr!("Code font"), tr!(terminal_page::CODE_FONT.0).to_string(), terminal_page::CODE_FONT.1, None),
                 (tr!("Code size"), tr!(terminal_page::CODE_SIZE.0).to_string(), terminal_page::CODE_SIZE.1, None),
                 terminal_folds::group(tr!("Cursor")),
@@ -5140,19 +5137,18 @@ impl SettingsView {
                 (tr!("Fade amount"), tr!(pane_rows::FADE_AMOUNT.0).to_string(), pane_rows::FADE_AMOUNT.1, None),
                 (tr!("Fade inactive window"), pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
                 (tr!("Put-away windows"), tr!(pane_rows::PUT_AWAY.0).to_string(), pane_rows::PUT_AWAY.1, None),
-                terminal_folds::group(tr!("Pane in front")),
+                terminal_folds::group(tr!("Active pane")),
                 (tr!("Highlight active pane"), tr!(pane_rows::BORDER_ON_ABOUT).to_string(), pane_rows::BORDER_ON_WORDS, None),
                 (tr!("Highlight color"), pane_rows::BORDER_COLOUR.0.to_string(), pane_rows::BORDER_COLOUR.1, None),
                 (tr!("Highlight thickness"), pane_rows::BORDER_STRENGTH.0.to_string(), pane_rows::BORDER_STRENGTH.1, None),
                 (tr!("Highlight opacity"), tr!(pane_rows::BORDER_OPACITY_ABOUT).to_string(), pane_rows::BORDER_OPACITY_WORDS, None),
                 (tr!("Highlight movement"), pane_rows::border_animation_about().to_string(), pane_rows::BORDER_ANIMATION.1, None),
-                (tr!("Rim light"), tr!(pane_rows::BORDER_SHEEN_ABOUT).to_string(), pane_rows::BORDER_SHEEN_WORDS, None),
                 (tr!("Focus follows mouse"), pane_rows::FOCUS_MOUSE.0.to_string(), pane_rows::FOCUS_MOUSE.1, None),
                 terminal_folds::group(tr!("Pane surface")),
                 (tr!("Panes stand on"), tr!(sheet_rows::SURFACE.0).to_string(), sheet_rows::SURFACE.1, None),
                 (tr!("Sheet lines"), tr!(sheet_rows::LINES.0).to_string(), sheet_rows::LINES.1, None),
                 (tr!("Sheet line tone"), tr!(sheet_rows::TONE.0).to_string(), sheet_rows::TONE.1, None),
-                terminal_folds::group(tr!("History on disk")),
+                terminal_folds::group(tr!("History")),
                 (
                     tr!("Save pane history"),
                     tr!("Restores the last 5,000 lines after a restart; off deletes them").to_string(),
@@ -5164,7 +5160,7 @@ impl SettingsView {
                 (tr!("History file"), String::new(), "history file histfile path commands where zsh bash fish", None),
                 (tr!(terminal_command_row::TERMINAL_COMMAND_TITLE), self.terminal_command_words(), terminal_command_row::TERMINAL_COMMAND_WORDS, None),
                 ],
-                &[tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select"), tr_const!("Terminal command")],
+                &[tr_const!("Terminal command"), tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select")],
             ),
             Page::Agents => {
                 let orchestration = &self.config.orchestration;

@@ -1,4 +1,4 @@
-//! Settings, Terminal, `Code, diffs and previews`: the rows `Code font` and `Code size`, a card of their own under the font (`font.code_family`, `font.code_size`). A choice from the list of families and a press on the arrows of the size
+//! Settings, Terminal, `Code`: the rows `Code font` and `Code size`, a card of their own under the font (`font.code_family`, `font.code_size`). A choice from the list of families and a press on the arrows of the size
 //! each pick one key and write nothing else; what the file then says is the family and the size that code is set at (`FontConfig::code_mono`, `code_share`); the readout says both, and the search finds the rows by what a person who
 //! wants another font for code, or a larger one, would type.
 

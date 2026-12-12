@@ -392,8 +392,6 @@ pub enum Pick {
     RecentPaths(bool),
     /// Whether the session server keeps a tape of each pane that an agent is in (`terminal.pane_tape`).
     PaneTape(bool),
-    /// What a change of width does to the text (`terminal.resize_rewrap`): both words are written, `cross-fade` too, so that a file that says it stays as it says.
-    ResizeRewrap(config::ResizeRewrap),
     /// Whether the prompt of a command that has run is folded to one line (`terminal.transient_prompts`).
     TransientPrompts(bool),
     /// Whether a program in a pane may put text on the clipboard (`clipboard_osc52`: it may write, or it may not; reading is never allowed).
@@ -536,8 +534,6 @@ pub enum Pick {
     FocusBorderStrength(crate::config::FocusBorderStrength),
     /// How that line goes from one pane to the next (`focus_border_animation`).
     FocusBorderAnimation(crate::config::FocusBorderAnimation),
-    /// Whether that line has a rim light (`focus_border_sheen`).
-    FocusBorderSheen(bool),
     /// Whether the line round the pane that has the keyboard is drawn at all (`focus_border`).
     FocusBorder(bool),
     /// How much of its own colour that line is drawn with (`focus_border_opacity`).
@@ -1176,7 +1172,6 @@ impl Pick {
             Pick::CommandBlocks(on) => one("terminal", "command_blocks", Setting::Bool(*on)),
             Pick::RecentPaths(on) => one("terminal", "recent_paths", Setting::Bool(*on)),
             Pick::PaneTape(on) => one("terminal", "pane_tape", Setting::Bool(*on)),
-            Pick::ResizeRewrap(how) => one("terminal", "resize_rewrap", Setting::Text(how.word().to_string())),
             Pick::TransientPrompts(on) => one("terminal", "transient_prompts", Setting::Bool(*on)),
             Pick::ClipboardOsc52(setting) => one(
                 "",
@@ -1276,7 +1271,6 @@ impl Pick {
             Pick::FocusBorderColor(colour) => one("", "focus_border_color", Setting::Text(colour.word().to_string())),
             Pick::FocusBorderStrength(strength) => one("", "focus_border_strength", Setting::Text(strength.word().to_string())),
             Pick::FocusBorderAnimation(animation) => one("", "focus_border_animation", Setting::Text(animation.word().to_string())),
-            Pick::FocusBorderSheen(on) => one("", "focus_border_sheen", Setting::Bool(*on)),
             Pick::FocusBorder(on) => one("", "focus_border", Setting::Bool(*on)),
             Pick::FocusBorderOpacity(opacity) => one("", "focus_border_opacity", Setting::Float(tidy(*opacity))),
             Pick::PaneSurface(surface) => one("", "pane_surface", Setting::Text(surface.word().to_string())),

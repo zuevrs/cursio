@@ -76,11 +76,6 @@ pub(super) fn border_animation_about_as(windows: bool) -> &'static str {
     }
 }
 
-/// What the row `Rim light` says under its title (`focus_border_sheen`, b3448), one sentence with no full stop as the rows beside it have, and what the search matches it
-/// against: the page's row and the search's table share them.
-pub(super) const BORDER_SHEEN_ABOUT: &str = tr_const!("The line is lighter at the bottom right, as light lies on a rim");
-pub(super) const BORDER_SHEEN_WORDS: &str = "focus border highlight active pane edge outline line sheen rim light gradient shine glow bright lighter corner";
-
 /// What the row `Buttons at rest` says under its title (`pane_buttons_at_rest`, b3452), one sentence with no full stop as the rows beside it have, and what the search matches it
 /// against: the page's row and the search's table share them. What it says is what ON does, since off is how the window always was.
 pub(super) const PANE_BUTTONS_REST_ABOUT: &str = tr_const!("On keeps them in sight, faint, until the pointer comes");
@@ -135,9 +130,8 @@ impl SettingsView {
             Pick::FocusBorderAnimation,
             cx,
         );
-        let sheen = self.switch("focus-border-sheen", self.config.focus_border_sheen, Pick::FocusBorderSheen, cx);
         let rest = self.switch("pane-buttons-at-rest", self.config.pane_buttons_at_rest, Pick::PaneButtonsAtRest, cx);
-        // What is said of the line (its colour, thickness, opacity, movement and rim light) is not drawn while the line is off (`hung.rs`).
+        // What is said of the line (its colour, thickness, opacity and movement) is not drawn while the line is off (`hung.rs`).
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
         // The corner of the strip of the windows that are put away (`put_away_at`): four words, so a list under a chip, as every choice of more than three words is.
         let put_away = self.segments(
@@ -156,13 +150,12 @@ impl SettingsView {
             self.row(tr!("Fade inactive window"), tr!(FADE_WINDOW.0), FADE_WINDOW.1, window),
             // Where the strip of the floating windows that are put away stands (`put_away_at`, b4149): the last row of the card, so that nothing above it moves.
             self.row(tr!("Put-away windows"), tr!(PUT_AWAY.0), PUT_AWAY.1, put_away),
-            Item::Heading(tr!("Pane in front")),
+            Item::Heading(tr!("Active pane")),
             self.row(tr!("Highlight active pane"), tr!(BORDER_ON_ABOUT), BORDER_ON_WORDS, line_switch),
             self.row(tr!("Highlight color"), tr!(BORDER_COLOUR.0), BORDER_COLOUR.1, colour),
             self.row(tr!("Highlight thickness"), tr!(BORDER_STRENGTH.0), BORDER_STRENGTH.1, strength),
             self.row(tr!("Highlight opacity"), tr!(BORDER_OPACITY_ABOUT), BORDER_OPACITY_WORDS, opacity),
             self.row(tr!("Highlight movement"), border_animation_about(), BORDER_ANIMATION.1, animation),
-            self.row(tr!("Rim light"), tr!(BORDER_SHEEN_ABOUT), BORDER_SHEEN_WORDS, sheen),
             self.row(tr!("Focus follows mouse"), tr!(FOCUS_MOUSE.0), FOCUS_MOUSE.1, follows),
         ]
     }

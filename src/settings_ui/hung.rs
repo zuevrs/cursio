@@ -39,6 +39,11 @@ fn cursor_blinks(config: &Config) -> bool {
     config.terminal.cursor_blink != CursorBlink::Off
 }
 
+/// The marks of commands, and the prompts that fold once a command has run, come from the shell telling the pane where its commands begin and end.
+fn shell_says_where_commands_are(config: &Config) -> bool {
+    config.terminal.shell_integration
+}
+
 /// The head has nothing to wear while the pane does not follow its program at all.
 fn pane_follows_its_program(config: &Config) -> bool {
     config.terminal.match_program_background
@@ -73,14 +78,17 @@ fn look_is_glass(config: &Config) -> bool {
 pub(super) const PALETTE_IS_FORCED: Needs = Needs { on: palette_is_not_forced, words: tr_const!("Force theme palette is on") };
 pub(super) const SCROLLING_IS_NOT_SMOOTH: Needs = Needs { on: scrolling_is_smooth, words: tr_const!("Smooth scrolling is off") };
 pub(super) const CURSOR_DOES_NOT_BLINK: Needs = Needs { on: cursor_blinks, words: tr_const!("Blink is off") };
+pub(super) const SHELL_SAYS_NOTHING: Needs = Needs { on: shell_says_where_commands_are, words: tr_const!("Shell integration is off") };
 pub(super) const PANE_KEEPS_ITS_COLORS: Needs = Needs { on: pane_follows_its_program, words: tr_const!("Match program background is off") };
 pub(super) const HEAD_IS_NOT_ON_HOVER: Needs = Needs { on: head_waits_for_the_pointer, words: tr_const!("Pane head is not set to On hover") };
-pub(super) const LINE_IS_OFF: Needs = Needs { on: line_is_drawn, words: tr_const!("Highlight active pane is off") };
 
 /// Every row that hangs on another setting, in the order its page draws it.
 pub(super) const HUNG: &[Hung] = &[
     Hung { page: Page::Terminal, title: tr_const!("Fix low contrast"), stands: palette_is_not_forced },
     Hung { page: Page::Terminal, title: tr_const!("Overscroll"), stands: scrolling_is_smooth },
+    Hung { page: Page::Terminal, title: tr_const!("Mark each command"), stands: shell_says_where_commands_are },
+    Hung { page: Page::Terminal, title: tr_const!("Fold old prompts"), stands: shell_says_where_commands_are },
+    Hung { page: Page::Terminal, title: tr_const!("Blink interval"), stands: cursor_blinks },
     Hung { page: Page::Terminal, title: tr_const!("Fade"), stands: cursor_blinks },
     Hung { page: Page::Terminal, title: tr_const!("Match the head"), stands: pane_follows_its_program },
     Hung { page: Page::Terminal, title: tr_const!("Buttons at rest"), stands: head_waits_for_the_pointer },
@@ -89,7 +97,6 @@ pub(super) const HUNG: &[Hung] = &[
     Hung { page: Page::Terminal, title: tr_const!("Highlight thickness"), stands: line_is_drawn },
     Hung { page: Page::Terminal, title: tr_const!("Highlight opacity"), stands: line_is_drawn },
     Hung { page: Page::Terminal, title: tr_const!("Highlight movement"), stands: line_is_drawn },
-    Hung { page: Page::Terminal, title: tr_const!("Rim light"), stands: line_is_drawn },
     Hung { page: Page::Terminal, title: tr_const!("Sheet lines"), stands: panes_stand_on_a_sheet },
     Hung { page: Page::Terminal, title: tr_const!("Sheet line tone"), stands: panes_stand_on_a_sheet },
     Hung { page: Page::Appearance, title: tr_const!("Glass amount"), stands: look_is_glass },
@@ -119,7 +126,7 @@ pub(super) fn every_row_drawn() -> Config {
 pub(super) fn every_row_left_out() -> Config {
     Config::parse(
         "pane_surface = \"cards\"\nfade_inactive = \"none\"\nfade_window_inactive = false\nfocus_border = false\npane_head = \"always\"\ninterface_style = \"classic\"\n\
-         [terminal]\nforce_palette = true\nsmooth_scroll = false\ncursor_blink = \"off\"\nmatch_program_background = false\n",
+         [terminal]\nforce_palette = true\nsmooth_scroll = false\ncursor_blink = \"off\"\nmatch_program_background = false\nshell_integration = false\n",
     )
     .expect("a valid file")
 }
@@ -135,13 +142,14 @@ mod tests {
     }
 
     #[test]
-    fn at_the_start_five_rows_of_the_terminal_page_are_left_out_and_with_their_settings_right_none_is() {
+    fn at_the_start_six_rows_of_the_terminal_page_are_left_out_and_with_their_settings_right_none_is() {
         // Mended to the NEW fact: the two rows of a sheet are called `Sheet lines` and `Sheet line tone` now (names of three words at most, `calm.rs`). Mended again: the two rows of the glass on the
         // Appearance page (`Glass amount`, `Pane glass`) hang on the style of the interface, which is Classic in a file that says nothing, so they are left out at the start as well, and
-        // `every_row_drawn` sets the style to Glass.
+        // `every_row_drawn` sets the style to Glass. Mended once more: the cursor's `Blink interval` waits for the blink like `Fade` does, so it is left out too (the marks and the folded prompts wait
+        // on the shell's integration, which is on).
         assert_eq!(
             titles_left_out(&Config::default()),
-            ["Overscroll", "Fade", "Match the head", "Sheet lines", "Sheet line tone", "Glass amount", "Pane glass"],
+            ["Overscroll", "Blink interval", "Fade", "Match the head", "Sheet lines", "Sheet line tone", "Glass amount", "Pane glass"],
             "the rows whose master is off at the start; the fold of the Terminal page counts the others (`settings_kit_rules::LATER_CARDS`)"
         );
         assert!(titles_left_out(&every_row_drawn()).is_empty(), "{:?}", titles_left_out(&every_row_drawn()));
@@ -172,6 +180,6 @@ mod tests {
                 assert_eq!((needs.on)(config), (hung.stands)(config), "{}: the switch and its row hang on the same setting", switch.id);
             }
         }
-        assert_eq!(judged, 6, "the contrast, the overscroll, the fade, the head, the buttons at rest and the rim light are the rows of the table that a switch is drawn on");
+        assert_eq!(judged, 7, "the contrast, the overscroll, the marks, the folded prompts, the fade, the head and the buttons at rest are the rows of the table that a switch is drawn on");
     }
 }

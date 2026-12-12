@@ -1,10 +1,9 @@
 //! `terminal.resize_anchors_bottom`, `resize_slides_rows` and `resize_rewrap`, what a pane does while its size is dragged: the last line anchored and the text dissolved for a file that says
 //! nothing, the lines left to jump, the two switches read as a plain true or false, the three words of the choice and the true and false of a switch for it, a value that is none is the
-//! default with a note and never a refused file, one key under `[terminal]` for each when the setting writes it, and the template and the reference that carry the keys. What a pane does
+//! default with a note and never a refused file, and the template and the reference that carry the keys (Settings has no row for these keys any more). What a pane does
 //! with each is `view/resize_glide_tests.rs` and `view/resize_window_tests.rs`.
 
 use super::*;
-use crate::config_edit::{Pick, apply};
 use crate::resize_look::{ResizeLook, ResizeRewrap};
 
 fn rewrap_of(text: &str) -> ResizeRewrap {
@@ -52,36 +51,6 @@ fn the_choice_is_read_as_a_word_or_as_the_true_and_false_of_a_switch() {
     }
     for how in ResizeRewrap::ALL {
         assert_eq!(ResizeRewrap::from_word(how.word()), Some(how), "{} reads back", how.word());
-    }
-}
-
-/// How many lines of the file are the key itself (a line of the template that is commented out is not).
-fn keys(text: &str, key: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with(&format!("{key} ")) || line.trim_start().starts_with(&format!("{key}="))).count()
-}
-
-#[test]
-fn each_setting_writes_one_key_under_terminal_and_nothing_else_moves() {
-    for start in [TEMPLATE, "theme = \"dark\"\n\n[terminal]\nscrollback = 500\nsmooth_scroll = true\n"] {
-        let before = Config::parse(start).unwrap();
-        let cases = [
-            (Pick::ResizeRewrap(ResizeRewrap::Off), "resize_rewrap", Pick::ResizeRewrap(ResizeRewrap::CrossFade)),
-        ];
-        for (pick, key, back) in cases {
-            let text = apply(start, &pick.changes()).unwrap();
-            let config = Config::parse(&text).unwrap();
-            assert_eq!(
-                (config.terminal.scrollback, config.terminal.smooth_scroll, config.terminal.recent_paths),
-                (before.terminal.scrollback, before.terminal.smooth_scroll, before.terminal.recent_paths),
-                "the terminal is as it was"
-            );
-            assert_eq!(keys(&text, key), 1, "one key is written, never two:\n{text}");
-            let restored = apply(&text, &back.changes()).unwrap();
-            assert_eq!(keys(&restored, key), 1, "the same key is changed in place");
-            assert_eq!(ResizeLook::of(&Config::parse(&restored).unwrap().terminal), ResizeLook::of(&before.terminal), "and the way back is the way it was");
-        }
-        let all = apply(start, &Pick::ResizeRewrap(ResizeRewrap::CrossFade).changes()).unwrap();
-        assert!(all.contains("resize_rewrap = \"cross-fade\""), "both words are written, the default too:\n{all}");
     }
 }
 

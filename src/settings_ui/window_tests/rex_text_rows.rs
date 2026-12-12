@@ -47,9 +47,10 @@ fn the_five_choices_of_the_option_key_are_one_select_inside_the_card_and_each_pr
 // thinner text, and its tests are `font_stroke_weight_row.rs`; a file's own number is still read as it always was (`config/stroke_weight_tests.rs`).
 
 // MENDED to the new fact (his A1163d, "the same thing twice"): the row of four speeds is gone (a chip and a list that said what the time below it said); the blink has ONE row, the time, which moves from the rate in force.
+// Mended to the NEW fact (a row that waits on a switch that is off is not drawn, `hung.rs`): the time is there while the cursor blinks, so each window says that it blinks.
 #[gpui_kit::test]
 fn the_blink_has_one_row_for_its_time_that_moves_from_the_rate_in_force_and_no_row_of_speeds(cx: &mut TestAppContext) {
-    let (guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
+    let (guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncursor_blink = \"on\"\n"));
     let (picked, _listening) = listen(cx, &view);
     let boxes = into_view(cx, handle, &view, "cursor-blink-interval-up");
     for name in ["cursor-blink-interval-down", "cursor-blink-interval-up"] {
@@ -70,7 +71,7 @@ fn the_blink_has_one_row_for_its_time_that_moves_from_the_rate_in_force_and_no_r
     // Slow is 800 ms and the number moves from what blinks now; at the end of the range the button that goes past it does nothing.
     // One window at a time: the guard is the lock of the window tests, and a second window opened while it is held waits for it for ever.
     drop(guard);
-    let (guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncursor_blink_speed = \"slow\"\n"));
+    let (guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncursor_blink = \"on\"\ncursor_blink_speed = \"slow\"\n"));
     let (picked, _listening) = listen(cx, &view);
     for (name, want) in [("cursor-blink-interval-up", 850), ("cursor-blink-interval-down", 750)] {
         into_view(cx, handle, &view, name);
@@ -82,7 +83,7 @@ fn the_blink_has_one_row_for_its_time_that_moves_from_the_rate_in_force_and_no_r
     // One window at a time: the guard is the lock of the window tests, and a second window opened while it is held waits for it for ever.
     drop(guard);
     // MENDED (his A1163d): the time alone is the fact, so the file says no `custom` beside it.
-    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncursor_blink_interval = 2000\n"));
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\ncursor_blink = \"on\"\ncursor_blink_interval = 2000\n"));
     let (picked, _listening) = listen(cx, &view);
     into_view(cx, handle, &view, "cursor-blink-interval-up");
     click(cx, handle, "cursor-blink-interval-up");
