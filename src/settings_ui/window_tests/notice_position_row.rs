@@ -3,6 +3,7 @@
 //! line that a script reads says the place by the word of the file; and the search finds the row by the words a person has for it.
 
 use super::cursor_rows::into_view;
+use super::rows_keyboard::{keyboard_is, tab_to, tap};
 use super::*;
 
 /// The six places by the word of the file and by the name of the box that the list draws for it.
@@ -42,6 +43,22 @@ fn the_page_has_one_row_for_the_place_of_the_notice_and_a_press_on_a_place_picks
     let picks = picked.borrow();
     assert_eq!(picks.len(), 1, "a press on a place is one pick: {picks:?}");
     assert!(format!("{:?}", picks[0]).contains("TopRight"), "and it is the place that was pressed: {picks:?}");
+}
+
+#[gpui_kit::test]
+fn tab_comes_to_the_picture_once_and_the_arrows_choose_a_place_from_the_one_that_stands(cx: &mut TestAppContext) {
+    use config::NoticePosition::{BottomLeft, BottomRight, TopCenter, TopLeft};
+    let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
+    let (picked, _listening) = listen(cx, &view);
+    assert!(tab_to(cx, handle, &view, "notice-position", 60), "Tab comes to the picture: one stop for the six places");
+    assert!(keyboard_is(cx, &view).1, "a key put the keyboard there, so the ring is drawn round the picture");
+    // The page opens on the foot of the middle. Right and Left go one place on and one back, Up and Down to the other row in the same column, Home and End to the first and the last.
+    for (key, place) in [("right", BottomRight), ("left", BottomLeft), ("up", TopCenter), ("down", TopCenter), ("home", TopLeft), ("end", BottomRight)] {
+        picked.borrow_mut().clear();
+        tap(cx, handle, key);
+        assert_eq!(*picked.borrow(), [Pick::NoticePosition(place)], "{key}");
+    }
+    assert_eq!(keyboard_is(cx, &view).0, "notice-position", "the keyboard stays on the picture whatever it chose");
 }
 
 #[gpui_kit::test]

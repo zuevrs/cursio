@@ -62,12 +62,26 @@ const PLACES: [(config::NoticePosition, &str); 6] = [
     (config::NoticePosition::BottomCenter, tr_const!("Bottom center")),
     (config::NoticePosition::BottomRight, tr_const!("Bottom right")),
 ];
-/// The small screen of the picker and the places in it, in points: Rex Beta's In-App position is a window 112 points wide with the places 28 wide inside it, and a screen is
-/// wider than it is tall, so the height is ours.
-const SCREEN: (f32, f32) = (112.0, 72.0);
-const PLACE: (f32, f32) = (28.0, 16.0);
+/// The small screen of the picker and the places in it, in points: Rex Beta's In-App position is a window 112 wide and 64 high with places of 28 by 14 that stand 5 from its edge.
+const SCREEN: (f32, f32) = (112.0, 64.0);
+const PLACE: (f32, f32) = (28.0, 14.0);
 /// How far a place stands from the edge of the screen it is nearest.
-const SCREEN_PAD: f32 = 8.0;
+const SCREEN_PAD: f32 = 5.0;
+
+/// Where the box that place number `at` is pressed in stands on the screen, as `(left, top, across, down)`. The place is drawn `PLACE` big and is found in a box of at least `controls::HIT`
+/// each way with the place in the middle of it, as every small control of the page is (`controls::hit_box`): a place 14 high is pressed in 24, the boxes of the two rows stand apart, and no
+/// box leaves the screen.
+fn place_box(at: usize) -> (f32, f32, f32, f32) {
+    let (column, row) = (at % 3, at / 3);
+    let left = match column {
+        0 => SCREEN_PAD,
+        1 => (SCREEN.0 - PLACE.0) / 2.0,
+        _ => SCREEN.0 - SCREEN_PAD - PLACE.0,
+    };
+    let top = if row == 0 { SCREEN_PAD } else { SCREEN.1 - SCREEN_PAD - PLACE.1 };
+    let (across, down) = (PLACE.0.max(controls::HIT), PLACE.1.max(controls::HIT));
+    (left - (across - PLACE.0) / 2.0, top - (down - PLACE.1) / 2.0, across, down)
+}
 
 /// The width of a column of the grid: the switch (36 points) with room on each side, so that four of them and a name fit the card of a
 /// window of 350 points, which is 280 wide.
@@ -78,8 +92,6 @@ const NAME_LEAST: f32 = 72.0;
 const ROW: f32 = 40.0;
 /// How tall the line of the names of the ways is.
 const HEAD: f32 = 26.0;
-/// The size of the dot that tells which state a row is.
-const DOT: f32 = 7.0;
 
 /// The picture that stands beside the dot of a state: Rex Beta's four symbols for the same four states (an ellipsis, a raised hand, a triangle with a mark in it, a tick), so that a
 /// state is told by its shape as well as by its colour. It is drawn in the colour of the dot.
@@ -161,7 +173,7 @@ impl SettingsView {
         named(card, || "notify-grid".to_string())
     }
 
-    /// The row of one state: its dot (in the colour of its mark) with the symbol of the state beside it, its name, and a switch for each way.
+    /// The row of one state: its dot (the bead of its mark, as the tab draws it) with the symbol of the state beside it, its name, and a switch for each way.
     fn notify_grid_row(
         &self,
         at: usize,
@@ -171,12 +183,8 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> Div {
         let theme = self.theme;
-        let dot = match state {
-            State::Working => theme.working(),
-            State::Needs => theme.waiting,
-            State::Error => theme.danger,
-            State::Done => theme.done,
-        };
+        // The colour of the mark that the row stands for, so that the legend is the dot of the tab and not a likeness of it (the red of a failure is the vivid one of a dot, not the pale one of words).
+        let dot = crate::notify::marks::status_for(state).colour(theme);
         let ink = look.map_or((theme.text, 1.0), |look| look.title);
         let control = look.map_or(1.0, |look| look.control);
         // The place of a way in the four keeps the id of its switch, so a column that stands aside does not renumber the others.
@@ -217,7 +225,7 @@ impl SettingsView {
                                 .flex()
                                 .items_center()
                                 .gap(px(controls::XS))
-                                .child(div().flex_none().size(px(DOT)).shaped(Form::Round).bg(dot))
+                                .child(widgets::glossy_dot(dot, theme.appearance == crate::theme::Appearance::Dark))
                                 .child(
                                     div()
                                         .flex_none()
@@ -225,11 +233,11 @@ impl SettingsView {
                                         .flex()
                                         .items_center()
                                         .justify_center()
-                                        // The tick takes less of its own square than the other three, so at the same size it reads smaller than they do: it is drawn one step up
-                                        // the ladder of sizes, and the square (`ICON_SMALL`) is the same for the four, so that the names after them stand in one line.
+                                        // The tick and the ellipsis take less of their own square than the hand and the triangle, so at the same size they read smaller than those do: they are drawn one
+                                        // step up the ladder of sizes, and the square (`ICON_SMALL`) is the same for the four, so that the names after them stand in one line.
                                         .child(match state {
-                                            State::Done => glyph(state_glyph(state), controls::ICON, dot),
-                                            _ => glyph(state_glyph(state), controls::ICON_SMALL, dot),
+                                            State::Done | State::Working => glyph(state_glyph(state), controls::ICON, dot),
+                                            State::Needs | State::Error => glyph(state_glyph(state), controls::ICON_SMALL, dot),
                                         }),
                                 ),
                         )
@@ -250,7 +258,7 @@ impl SettingsView {
 }
 
 impl SettingsView {
-    /// The control of the row `Notification position`: a small screen with the six places that the line can stand in, the one that stands now lit in the accent and the others
+    /// The control of the row `Notification position`: a small screen with the six places that the line can stand in, the one that stands now lit in the accent with a tick and the others
     /// quiet until the pointer is on them (Rex Beta's In-App position is the same small window of places). One stop of the Tab key for the whole screen, as a row of words is:
     /// Left and Right go from place to place, Up and Down to the other row, and each goes to a place and chooses it. It writes the one key of the place and nothing else.
     pub(super) fn notice_places(&self, current: config::NoticePosition, cx: &mut Context<Self>) -> Div {
@@ -263,35 +271,31 @@ impl SettingsView {
         // Rex lifts a place that is not chosen with white: a twentieth of it on a dark window, half of it on a light one.
         let quiet = if theme.appearance == crate::theme::Appearance::Dark { gpui_kit::hsla(0.0, 0.0, 1.0, 0.05) } else { gpui_kit::hsla(0.0, 0.0, 1.0, 0.5) };
         let places = PLACES.iter().enumerate().map(|(at, (place, words))| {
-            let (column, row) = (at % 3, at / 3);
-            let left = match column {
-                0 => SCREEN_PAD,
-                1 => (SCREEN.0 - PLACE.0) / 2.0,
-                _ => SCREEN.0 - SCREEN_PAD - PLACE.0,
-            };
-            let top = if row == 0 { SCREEN_PAD } else { SCREEN.1 - SCREEN_PAD - PLACE.1 };
+            let (left, top, across, down) = place_box(at);
             let (on, pick) = (chosen == Some(at), Pick::NoticePosition(*place));
             let name = format!("notice-position-{}", probe::slug(words, || at.to_string()));
             let said = tr!(*words);
-            // The place is drawn 16 points high and is found in a box of `HIT` points at the least that stands on it, as every small control of the page is (`controls::hit_box`): the box is
-            // what is pressed, rested on and named, and the drawn place is the fill inside it.
+            // The place is drawn `PLACE` big and is found in the box of `place_box`, which is what is pressed, rested on and named; the drawn place is the fill inside it. The place that is
+            // chosen carries a tick, as Rex Beta's does, so that it is told by its shape as well as by its fill.
             let drawn = div()
                 .id(("notice-place-drawn", at))
                 .flex_none()
                 .w(px(PLACE.0))
                 .h(px(PLACE.1))
+                .flex()
+                .items_center()
+                .justify_center()
                 .shaped(Form::Chip)
                 // accent: press — the place that is chosen is what is on, filled as a switch that is on is
-                .when(on, |place| place.bg(theme.accent))
+                .when(on, |place| place.bg(theme.accent).child(glyph(assets::CHECK, controls::ICON_SMALL, theme.on_fill)))
                 .when(!on, |place| place.bg(quiet).eased_hover_press_tone(&theme, Tone::Floating));
-            let (found_across, found_down) = (PLACE.0.max(controls::HIT), PLACE.1.max(controls::HIT));
             let place = div()
                 .id(("notice-place", at))
                 .absolute()
-                .left(px(left - (found_across - PLACE.0) / 2.0))
-                .top(px(top - (found_down - PLACE.1) / 2.0))
-                .w(px(found_across))
-                .h(px(found_down))
+                .left(px(left))
+                .top(px(top))
+                .w(px(across))
+                .h(px(down))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -323,7 +327,8 @@ impl SettingsView {
             screen,
             cx,
         );
-        self.with_reset("notice-position", div().flex_none().child(stop), reset, cx)
+        // A little air above and below the picture, so that its ring and its foot do not touch the edges of the row it stands in.
+        self.with_reset("notice-position", div().flex_none().py(px(controls::XS)).child(stop), reset, cx)
     }
 }
 
@@ -360,6 +365,21 @@ mod tests {
         for way in WAYS {
             let said = tr!(way.title());
             assert!(is_russian(said), "the column {} is said as {said:?}", way.word());
+        }
+    }
+
+    #[test]
+    fn each_place_is_pressed_in_a_box_of_its_own_that_stays_on_the_screen() {
+        let boxes: Vec<(f32, f32, f32, f32)> = (0..PLACES.len()).map(place_box).collect();
+        for (at, (left, top, across, down)) in boxes.iter().enumerate() {
+            assert!(*across >= controls::HIT && *down >= controls::HIT, "place {at} is found in {across} by {down}, under the {} that every control is found in", controls::HIT);
+            assert!(*left >= 0.0 && *top >= 0.0 && left + across <= SCREEN.0 && top + down <= SCREEN.1, "place {at} is pressed outside the screen: {:?}", boxes[at]);
+        }
+        for (at, one) in boxes.iter().enumerate() {
+            for (to, other) in boxes.iter().enumerate().skip(at + 1) {
+                let apart = one.0 + one.2 <= other.0 || other.0 + other.2 <= one.0 || one.1 + one.3 <= other.1 || other.1 + other.3 <= one.1;
+                assert!(apart, "the boxes of places {at} and {to} meet: {one:?} and {other:?}");
+            }
         }
     }
 

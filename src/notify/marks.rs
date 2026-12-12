@@ -26,8 +26,7 @@ pub fn state_of(status: Status) -> State {
     }
 }
 
-/// The mark that a row of the grid stands for (the tests walk the four rows by it).
-#[cfg(test)]
+/// The mark that a row of the grid stands for: the card of the grid draws the dot of each row as the tab draws that mark, and the tests walk the four rows by it.
 pub fn status_for(state: State) -> Status {
     match state {
         State::Working => Status::Working,
