@@ -250,20 +250,16 @@ where
     let look = kind.look();
     // The ink of words steps up to the text's at once (an ink has no fill to ease); where the plain hover is what is drawn it says the fill and the ink together, as one hover style replaces another.
     let ink = look.ink.then_some(theme.text);
-    let (lit, pressed) = match look.fill {
-        LitFill::Wash => (Some(design::wash(theme)), design::press(theme)),
-        LitFill::Step => {
-            let fills = design::quiet(theme);
-            (Some(fills.hover), fills.pressed)
-        }
-        LitFill::No => (None, design::press(theme)),
-    };
-    let Some(lit) = lit else {
+    let Some(fills) = kind.fills(theme) else {
         return el.hover(move |style| match ink {
             Some(ink) => style.text_color(ink),
             None => style,
         });
     };
+    // What is laid while motion is wanted: a wash is laid as it is, the thing having no fill at rest; a kind that steps from a fill of its own lays only the step that takes that fill to the lit
+    // one, as a tint over a tint would be a third colour.
+    let (lit, pressed) = (fills.hover, fills.pressed);
+    let laid = if matches!(look.fill, LitFill::Step) { step_to(fills.fill, lit) } else { lit };
     let el = match ink {
         Some(ink) => el.hover(move |style| style.text_color(ink)),
         None => el,
@@ -275,9 +271,9 @@ where
         })
     };
     if look.press {
-        fade_hover_with_press(el, lit, plain).active(move |style| style.bg(pressed))
+        fade_hover_with_press(el, laid, plain).active(move |style| style.bg(pressed))
     } else {
-        fade_hover_with(el, lit, plain)
+        fade_hover_with(el, laid, plain)
     }
 }
 

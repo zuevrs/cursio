@@ -5,7 +5,7 @@
 //! narrow pane wraps the words to a second line and the button stays at the right.
 
 use super::*;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// What the button of a note is called, what it does, and what the words are called to a script.
 #[derive(Clone, Copy)]
@@ -60,7 +60,7 @@ fn press_button(ix: usize, offer: Offer, theme: Theme, view: &WeakEntity<ChatVie
         .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
-        .hover(move |style| style.text_color(theme.text))
+        .lit_shaped(&theme, Lit::Link)
         .child(offer.label)
         .on_click(move |_: &ClickEvent, _, cx| {
             asked.update(cx, press).ok();

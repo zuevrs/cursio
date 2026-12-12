@@ -3,7 +3,7 @@
 //! tabs are below it.
 
 use crate::assets;
-use crate::design::{self, Surface as _, Tone};
+use crate::design::{self, Lit, Surface as _, Tone};
 use crate::theme::Theme;
 use crate::widgets;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -1091,8 +1091,7 @@ pub fn again_button(
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(color)
         .cursor_pointer()
-        .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
-        .active(move |style| style.bg(quiet.pressed))
+        .lit_shaped(&theme, Lit::Button)
         .child(label.into())
 }
 

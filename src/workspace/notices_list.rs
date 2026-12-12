@@ -8,7 +8,7 @@
 
 use super::*;
 use crate::chat::asides::{Aside, Told};
-use crate::design::{self, Tone, card as anatomy};
+use crate::design::{self, Lit, Surface as _, Tone, card as anatomy};
 use crate::notices::{Kind, Notice, Notices};
 use crate::update_check::follow::Ending;
 use std::collections::{HashMap, HashSet};
@@ -292,7 +292,7 @@ impl Workspace {
                     .cursor_pointer()
                     .text_size(px(11.5))
                     .text_color(theme.text_dim)
-                    .hover(move |style| style.text_color(theme.text))
+                    .lit_shaped(&theme, Lit::Link)
                     .child(label)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();

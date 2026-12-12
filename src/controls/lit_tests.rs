@@ -20,12 +20,17 @@ fn the_table_is_at_most_eight_kinds_and_each_is_in_it_once() {
 }
 
 #[test]
-fn a_kind_with_a_fill_comes_and_goes_on_the_spring_and_one_with_no_fill_has_nothing_to_ease() {
-    for kind in Lit::ALL {
-        let look = kind.look();
-        match look.fill {
-            LitFill::No => assert!(!look.eased && !look.press, "{kind:?}: an ink has no fill to ease and none to press"),
-            LitFill::Wash | LitFill::Step => assert!(look.eased, "{kind:?}: a fill comes and goes, it does not jump"),
+fn a_kind_with_no_fill_has_nothing_to_press_and_every_other_kind_has_its_fills() {
+    for theme in themes() {
+        for kind in Lit::ALL {
+            let look = kind.look();
+            match look.fill {
+                LitFill::No => {
+                    assert!(!look.press, "{kind:?}: an ink has no fill to press");
+                    assert_eq!(kind.fills(&theme), None, "{kind:?}: and none at all");
+                }
+                LitFill::Wash | LitFill::Step => assert!(kind.fills(&theme).is_some(), "{kind:?}: a kind with a fill has its fills"),
+            }
         }
     }
 }
@@ -34,22 +39,16 @@ fn a_kind_with_a_fill_comes_and_goes_on_the_spring_and_one_with_no_fill_has_noth
 fn the_fill_of_a_wash_is_the_one_wash_of_the_window_and_its_press_is_a_step_beyond_it_in_the_same_ink() {
     for theme in themes() {
         for kind in Lit::ALL {
-            let look = kind.look();
-            match look.fill {
+            match kind.look().fill {
                 LitFill::Wash => {
-                    let hover = kind.hover_fill(&theme).expect("a wash has a fill");
-                    assert_eq!(hover, design::wash(&theme), "{kind:?}: the one wash");
-                    if look.press {
-                        let press = kind.press_fill(&theme).expect("a kind with a press has its fill");
-                        assert!(press.a > hover.a, "{kind:?}: the press is a step on from the pointer's fill");
-                        assert_eq!((press.h, press.s, press.l), (hover.h, hover.s, hover.l), "{kind:?}: the same ink, only more of it");
-                    } else {
-                        assert_eq!(kind.press_fill(&theme), None, "{kind:?}: no press of its own");
-                    }
+                    let fills = kind.fills(&theme).expect("a wash has its fills");
+                    assert_eq!(fills.hover, design::wash(&theme), "{kind:?}: the one wash");
+                    assert!(fills.pressed.a > fills.hover.a, "{kind:?}: the press is a step on from the pointer's fill");
+                    assert_eq!((fills.pressed.h, fills.pressed.s, fills.pressed.l), (fills.hover.h, fills.hover.s, fills.hover.l), "{kind:?}: the same ink, only more of it");
+                    assert_eq!(fills.fill.a, 0.0, "{kind:?}: a thing that is lit by a wash has no fill at rest");
                 }
-                LitFill::Step | LitFill::No => {
-                    assert_eq!((kind.hover_fill(&theme), kind.press_fill(&theme)), (None, None), "{kind:?}: its fill comes from the thing's own, or it has none");
-                }
+                LitFill::Step => assert_eq!(kind.fills(&theme), Some(design::quiet(&theme)), "{kind:?}: a kind that steps from a fill of its own takes the steps of the quiet button"),
+                LitFill::No => {}
             }
         }
     }

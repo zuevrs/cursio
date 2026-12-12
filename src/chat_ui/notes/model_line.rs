@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::chat_ui::context_switch::warm;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// What a row remembers of a dismissed line (`ChatView::toggle` keeps it and measures the row again).
 fn dismissed_key(ix: usize) -> String {
@@ -72,7 +72,7 @@ fn fallback_row(ix: usize, text: &str, seen: &std::rc::Rc<std::cell::Cell<f32>>,
         .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
-        .hover(move |style| style.text_color(theme.text))
+        .lit_shaped(&theme, Lit::Link)
         .child(tr!("Dismiss"))
         .on_click(move |_: &ClickEvent, _, cx| {
             asked.update(cx, |this, cx| this.dismiss_model_line(ix, cx)).ok();

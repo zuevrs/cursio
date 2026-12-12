@@ -3,7 +3,7 @@ use super::*;
 use crate::acp::computer_load::is_busy;
 use crate::vendors::own_files::is_agents_own;
 use gpui_kit::RenderOnce;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// What the conversation shows before anything is said: who it is with (its face, its name, the folder it works in), and the two
 /// things that are worth knowing about the field.
@@ -2054,7 +2054,7 @@ pub(super) fn failure_more(ix: usize, name: &'static str, handle: FocusHandle, e
         .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
-        .hover(move |style| style.text_color(theme.text))
+        .lit_shaped(&theme, Lit::Link)
         .child(label)
         .on_click(move |_: &ClickEvent, _, cx| {
             view.update(cx, |this, cx| this.toggle(&format!("err-{ix}"), ix, cx)).ok();

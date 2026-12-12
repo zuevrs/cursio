@@ -14,7 +14,7 @@
 use super::*;
 use crate::chat_ui::context_switch::DOT;
 use crate::workspace::limit_resume;
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 /// What the window says of the go-on by hand of the stop at a row of the Thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -146,7 +146,7 @@ fn quiet_action(
         .shaped(Form::Chip)
         .text_size(px(THREAD_META))
         .text_color(ink)
-        .hover(move |style| style.text_color(theme.text))
+        .lit_shaped(&theme, Lit::Link)
         .child(SharedString::from(label))
         .on_click(move |_: &ClickEvent, _, cx| {
             view.update(cx, |this, cx| press(this, cx)).ok();

@@ -436,8 +436,6 @@ pub struct LitLook {
     pub press: bool,
     /// Whether what is drawn on it steps from the quiet ink to the text's own under the pointer (`controls::ink`).
     pub ink: bool,
-    /// Whether the fill comes and goes on `springs::FADE` where motion is wanted; if not it is at once (an ink has no fill to ease).
-    pub eased: bool,
     /// The room, in points, between the fill and the edge of what holds the thing.
     pub room: f32,
     /// The form of the lit shape, which is the corner of the fill.
@@ -446,21 +444,22 @@ pub struct LitLook {
 
 impl Lit {
     /// Every kind, in the order of the table.
+    #[cfg(test)]
     pub const ALL: [Lit; 8] = [Lit::Row, Lit::Menu, Lit::IconButton, Lit::Button, Lit::Chip, Lit::Tab, Lit::Card, Lit::Link];
 
     /// The table: the one place where it is written what each kind is under the pointer.
     pub const fn look(self) -> LitLook {
         match self {
             // The row is concentric with the card that holds it: its corner is the card's (14) less its room (4).
-            Lit::Row => LitLook { fill: LitFill::Wash, press: true, ink: false, eased: true, room: XS, form: Form::Control },
+            Lit::Row => LitLook { fill: LitFill::Wash, press: true, ink: false, room: XS, form: Form::Control },
             // 10 is the corner of a row that stands 6 points in from a popup's edge (`Form::within`).
-            Lit::Menu => LitLook { fill: LitFill::Wash, press: true, ink: false, eased: true, room: 0.0, form: Form::Control },
-            Lit::IconButton => LitLook { fill: LitFill::Wash, press: true, ink: true, eased: true, room: 0.0, form: Form::Chip },
-            Lit::Button => LitLook { fill: LitFill::Step, press: true, ink: false, eased: true, room: 0.0, form: Form::Control },
-            Lit::Chip => LitLook { fill: LitFill::Wash, press: true, ink: true, eased: true, room: 0.0, form: Form::Chip },
-            Lit::Tab => LitLook { fill: LitFill::Wash, press: true, ink: false, eased: true, room: 0.0, form: Form::Press },
-            Lit::Card => LitLook { fill: LitFill::Wash, press: false, ink: false, eased: true, room: 0.0, form: Form::Card },
-            Lit::Link => LitLook { fill: LitFill::No, press: false, ink: true, eased: false, room: 0.0, form: Form::Chip },
+            Lit::Menu => LitLook { fill: LitFill::Wash, press: true, ink: false, room: 0.0, form: Form::Control },
+            Lit::IconButton => LitLook { fill: LitFill::Wash, press: true, ink: true, room: 0.0, form: Form::Chip },
+            Lit::Button => LitLook { fill: LitFill::Step, press: true, ink: false, room: 0.0, form: Form::Control },
+            Lit::Chip => LitLook { fill: LitFill::Wash, press: true, ink: true, room: 0.0, form: Form::Chip },
+            Lit::Tab => LitLook { fill: LitFill::Wash, press: true, ink: false, room: 0.0, form: Form::Press },
+            Lit::Card => LitLook { fill: LitFill::Wash, press: false, ink: false, room: 0.0, form: Form::Card },
+            Lit::Link => LitLook { fill: LitFill::No, press: false, ink: true, room: 0.0, form: Form::Chip },
         }
     }
 
@@ -469,17 +468,15 @@ impl Lit {
         self.look().room
     }
 
-    /// What fills this kind while the pointer is on it, where that is a wash (`LitFill::Wash`): the one `wash` of the window. A kind that steps from a fill of its own is given that fill
-    /// (`Fills`), and a kind with no fill has none.
-    pub fn hover_fill(self, theme: &Theme) -> Option<Hsla> {
-        matches!(self.look().fill, LitFill::Wash).then(|| wash(theme))
-    }
-
-    /// What fills this kind while the button is down on it where the kind has a press of its own and its hover is a wash: `press`, the step after it. A kind that steps from a fill of its
-    /// own takes its press from that fill (`Fills::pressed`).
-    pub fn press_fill(self, theme: &Theme) -> Option<Hsla> {
-        let look = self.look();
-        (look.press && matches!(look.fill, LitFill::Wash)).then(|| press(theme))
+    /// The fills of a kind that has one, as the quiet button has them (`Fills`): what it is laid while the pointer is on it (`hover`) and what it has while the button is down (`pressed`). A wash
+    /// is the one `wash` of the window and its press the `press` that follows it, in the same ink and more of it, and a thing that is lit by a wash has no fill at rest. A kind that steps from a fill
+    /// of its own takes the steps of the quiet button, whose `fill` is the one it has at rest. A kind with no fill (an ink) has none.
+    pub fn fills(self, theme: &Theme) -> Option<Fills> {
+        match self.look().fill {
+            LitFill::Wash => Some(Fills { fill: hsla(0.0, 0.0, 0.0, 0.0), hover: wash(theme), pressed: press(theme), ink: theme.text }),
+            LitFill::Step => Some(quiet(theme)),
+            LitFill::No => None,
+        }
     }
 }
 
