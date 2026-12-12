@@ -137,6 +137,9 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
     // did not fail, so the card leaves its updates as they came and the rows told below are the same words as before (`gemini_result_tests` holds the wrapper).
     // Mended to the new fact again (the command that an agent moved to the background): an eighth word is the card's, `background_command`, which says of a call that stopped whether it left a command running
     // behind it. The read of this turn leaves none, so the rows told below are the same words as before.
+    // Mended to the new fact again (the calls of a loaded session): a ninth word is the card's, `replayed_call`, which tells a call that `session/load` named by its tool alone (`ReadFile`, `Shell`) as the live window
+    // said it, from the chat file that the program keeps of the session (`gemini_replayed_tests` holds it). Nothing of it is in this turn: it is told live, and the hook is asked of a replay only, so the rows told below are
+    // the same words as before.
     let card = include_str!("../../vendors/gemini.rs");
     assert!(!card.contains("acp_quirks: &super::NO_QUIRKS") && card.contains("acp_quirks: &ACP_QUIRKS"), "the card names the quirks of its replay");
     let overridden: Vec<&str> = card
@@ -151,8 +154,8 @@ fn a_read_turn_of_gemini_0_68_0_is_a_row_with_no_ask_and_an_answer_in_pieces_and
     // Mended to the new fact (the real run of Gemini CLI in its plan mode, 2026-12-09): the card also says which file a request to leave the plan mode names (`plan_file_of_approval`), the last word of the list.
     assert_eq!(
         overridden,
-        ["background_command", "is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks", "plan_file_of_approval"],
-        "no word of how a turn is told is the card's but the one that says a command left running, the ones that say a call by its names, the one that says a mode, the one that words a helper's frame, the one that says which request for leave is for Cursio's question tool, the one that says the line of a failed call of a tool of a server and the one that says which file a request to leave the plan mode names"
+        ["background_command", "is_replay_preamble", "is_replay_tool_answer", "reword_call", "mode_said_in_words", "helper_frame", "is_own_question_call", "result_without_marks", "replayed_call", "plan_file_of_approval"],
+        "no word of how a turn is told is the card's but the one that says a command left running, the ones that say a call by its names, the one that says a mode, the one that words a helper's frame, the one that says which request for leave is for Cursio's question tool, the one that says the line of a failed call of a tool of a server, the one that tells a call of a loaded session from the program's own chat file and the one that says which file a request to leave the plan mode names"
     );
     let mut talk = up_on_real_answers(thread_of(VendorId::Gemini));
     say(&mut talk, "Read the file notes.txt in the current folder with your read tool and tell me its first word.");

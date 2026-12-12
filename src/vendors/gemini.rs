@@ -536,6 +536,11 @@ impl VendorAcpQuirks for GeminiQuirks {
         mended.then_some(said)
     }
 
+    /// The call that a loaded session tells by its tool's display name alone (`ReadFile`, `Shell`, `WriteFile`), told as it was live, from what the chat file of the session keeps of it (`gemini_replayed`).
+    fn replayed_call(&self, session: &str, folder: &Path, update: &Value) -> Option<Value> {
+        super::gemini_replayed::told_again(session, folder, update)
+    }
+
     /// SEEN on Gemini CLI (the real run of 2026-12-09 in its `plan` mode, the model `gemini-3-flash-preview`): the permission to leave plan mode is titled `Requesting plan approval for: PATH`, PATH being the file that
     /// the model wrote its plan to a call before, and it has no content, no input and the offers `Allow` and `Reject`. A title of any other shape is no such ask, and a path with a line break in it is not one file.
     fn plan_file_of_approval(&self, title: &str) -> Option<(String, String)> {

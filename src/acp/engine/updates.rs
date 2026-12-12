@@ -368,6 +368,13 @@ impl Engine {
             None
         };
         let update = recorded.as_ref().unwrap_or(update);
+        // The call that a session which is loaded tells by the name of its tool alone, given what the agent's own record of the session keeps of it (`VendorAcpQuirks::replayed_call`).
+        let recalled = if self.replaying && text(update, "sessionUpdate") == Some("tool_call") {
+            self.session.as_deref().and_then(|session| self.vendor().and_then(|card| card.acp_quirks.replayed_call(session, &self.opts.cwd, update)))
+        } else {
+            None
+        };
+        let update = recalled.as_ref().unwrap_or(update);
         // A call that hands work to a helper, and the words of a helper's life that are no call, as the card of an agent that words them in a way of its own says them (`helper_frame`).
         let (worded, fact) = match self.helper_frame_taken(update, out) {
             Taken::Spent => return,

@@ -56,12 +56,12 @@ thread_local! {
 
 /// Notes that `path` is about to be opened or listed (a test reads the notes back: `opened_in_test`).
 #[cfg(test)]
-fn touch(path: &Path) {
+pub(super) fn touch(path: &Path) {
     OPENED.with(|opened| opened.borrow_mut().push(path.to_path_buf()));
 }
 
 #[cfg(not(test))]
-fn touch(_path: &Path) {}
+pub(super) fn touch(_path: &Path) {}
 
 /// Every path that this reader touched on this test thread since the last call, in order.
 #[cfg(test)]
@@ -69,9 +69,13 @@ pub(crate) fn opened_in_test() -> Vec<PathBuf> {
     OPENED.with(|opened| std::mem::take(&mut *opened.borrow_mut()))
 }
 
-/// The folder of Gemini CLI on this computer: where its card says it is, which a person moves with `GEMINI_CLI_HOME`.
-fn home() -> Option<PathBuf> {
-    let home = Product::Gemini.spec().home_given(|name| super::forced_effort::environment(name).map(std::ffi::OsString::from), crate::procinfo::home());
+/// The folder of Gemini CLI on this computer: `.gemini` in the home that `GEMINI_CLI_HOME` names, as the program treats that variable (`gemini::gemini_folder` reads it so), else `.gemini` in the person's own home.
+pub(super) fn home() -> Option<PathBuf> {
+    let spec = Product::Gemini.spec();
+    let home = match super::forced_effort::environment("GEMINI_CLI_HOME").filter(|root| !root.is_empty()) {
+        Some(root) => spec.default_home_in(Path::new(&root)),
+        None => spec.home_given(|_| None, crate::procinfo::home()),
+    };
     home.is_absolute().then_some(home)
 }
 
@@ -253,25 +257,33 @@ pub(crate) fn tail_rows(root: &Path, id: &str, exchanges: usize) -> Vec<PreviewR
     home().map(|home| tail_in(&home, root, id, exchanges)).unwrap_or_default()
 }
 
-/// The last `exchanges` exchanges of the session `id` of the folder `root`, the oldest first, read from the END of its chat file in `home` (`sessions::tail::tail_of`: a long file is not read from its top): what the
-/// person typed and what the program answered (`type` `gemini`, `content` a string), and not what it thought, what its tools did, nor its own context that opens a file (`words_of`). The file is the one in the
-/// folder's `chats` whose name ends with the first eight letters of the id; a history that was gone back to on the program's own screen is a second file with the same ending, and the later one is read.
-/// Nothing for an id that is no safe name, a folder that `projects.json` has no row for, a folder of chats that is another folder's, a file that is not there or cannot be read, and a file with no words of the person's in it. Only
-/// what `sessions_in` opens is opened.
-pub(crate) fn tail_in(home: &Path, root: &Path, id: &str, exchanges: usize) -> Vec<PreviewRow> {
-    if exchanges == 0 || !super::session_picks_read::is_safe_id(id) {
+/// The chat files of the session `id` of the folder `root` in `home`, the newest first: the files of the folder's `chats` whose name ends with the first eight letters of the id (the whole id where it is
+/// shorter: the program's are ids of 36, and a recording's are renamed `S1`), a history that was gone back to on the program's own screen being a second file with the same ending. Nothing for an id that is
+/// no safe name, a folder that `projects.json` has no row for and a folder of chats that is another folder's: no file is opened but the ones that `sessions_in` opens, and none is opened here (they are only named).
+pub(super) fn chat_files_in(home: &Path, root: &Path, id: &str) -> Vec<PathBuf> {
+    if !super::session_picks_read::is_safe_id(id) {
         return Vec::new();
     }
-    let Some(first) = id.get(..8) else { return Vec::new() };
+    let first = id.get(..8).unwrap_or(id);
     let Some(name) = project_name(home, root) else { return Vec::new() };
     let project = home.join("tmp").join(name);
     if !is_the_folder_of(&project, root) {
         return Vec::new();
     }
     let ending = format!("-{first}.jsonl");
-    let Some(file) = newest_chats(&project.join("chats")).into_iter().find(|file| file.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(&ending))) else {
+    newest_chats(&project.join("chats")).into_iter().filter(|file| file.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(&ending))).collect()
+}
+
+/// The last `exchanges` exchanges of the session `id` of the folder `root`, the oldest first, read from the END of its chat file in `home` (`sessions::tail::tail_of`: a long file is not read from its top): what the
+/// person typed and what the program answered (`type` `gemini`, `content` a string), and not what it thought, what its tools did, nor its own context that opens a file (`words_of`). The file is the one in the
+/// folder's `chats` whose name ends with the first eight letters of the id; a history that was gone back to on the program's own screen is a second file with the same ending, and the later one is read.
+/// Nothing for an id that is no safe name, a folder that `projects.json` has no row for, a folder of chats that is another folder's, a file that is not there or cannot be read, and a file with no words of the person's in it. Only
+/// what `sessions_in` opens is opened.
+pub(crate) fn tail_in(home: &Path, root: &Path, id: &str, exchanges: usize) -> Vec<PreviewRow> {
+    if exchanges == 0 {
         return Vec::new();
-    };
+    }
+    let Some(file) = chat_files_in(home, root, id).into_iter().next() else { return Vec::new() };
     touch(&file);
     let Some((bytes, _whole)) = crate::sessions::tail::tail_of(&file) else { return Vec::new() };
     rows_of(&bytes, exchanges)

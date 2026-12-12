@@ -3,7 +3,7 @@
 //! The files are made by the test in a home of its own, in the shape that a real 0.68.0 was SEEN to write (a header, the program's own context as the first record of the user's, a record for each message,
 //! `$set` lines that update the header); every word in them is made up. The program is not run, and nothing of a person's own home is read.
 
-use super::gemini_sessions::{fill, opened_in_test, sessions_in};
+use super::gemini_sessions::{fill, home, opened_in_test, sessions_in};
 use super::session_picks_fixture::place;
 use crate::asked::Said;
 use crate::sessions::Product;
@@ -248,6 +248,22 @@ fn a_long_file_is_read_by_its_head_and_its_end_and_what_is_in_its_middle_is_not(
     assert_eq!(ids(&sessions), [A]);
     assert_eq!(sessions[0].title.as_deref(), Some("A question"));
     assert_eq!(sessions[0].at, Some(seconds("2026-12-04T10:59:00.000Z")), "the time is the last `lastUpdated`, which is at the end of the file");
+}
+
+#[test]
+fn the_folder_of_the_program_is_dot_gemini_in_the_home_that_its_variable_names() {
+    let files = Home::new("gemini-sessions-variable");
+    let _person = crate::procinfo::pin_home_in_test(files.person.clone());
+    {
+        let _unset = super::forced_effort::pin_environment_in_test(&[]);
+        assert_eq!(home(), Some(files.gemini.clone()), "with no variable it is the folder of the person's own home");
+    }
+    let elsewhere = files.person.parent().unwrap().join("elsewhere");
+    let named = elsewhere.to_string_lossy().into_owned();
+    let _moved = super::forced_effort::pin_environment_in_test(&[("GEMINI_CLI_HOME", named.as_str())]);
+    assert_eq!(home(), Some(elsewhere.join(".gemini")), "the variable names the home that holds the folder, as the program treats it");
+    let _empty = super::forced_effort::pin_environment_in_test(&[("GEMINI_CLI_HOME", "")]);
+    assert_eq!(home(), Some(files.gemini.clone()), "an empty variable names nothing");
 }
 
 #[test]

@@ -429,6 +429,8 @@ mod yaml_mcp_tests;
 pub(crate) mod gemini_sessions;
 #[cfg(test)]
 mod gemini_sessions_tests;
+// What a Gemini CLI session that is loaded again says of its calls, told as they were live from what the chat file of the session keeps (`VendorAcpQuirks::replayed_call`).
+mod gemini_replayed;
 // The sessions that Hermes's own screen began, read off the table of `hermes sessions list --source cli` and added to what its protocol lists (`asked::refresh`).
 pub(crate) mod hermes_sessions;
 #[cfg(test)]
@@ -1271,6 +1273,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// loaded): Hermes Agent's replay of a write says `✅ write_file completed for ...` and none of the text that was written, which its database holds as the call's arguments (`hermes_written`).
     /// `None` where the card has no record to read, the record has nothing of the call, or the update is not the end of such a call: it is then left as the agent told it. Asked only while a session is told again.
     fn replayed_change(&self, _session: &str, _update: &serde_json::Value) -> Option<serde_json::Value> {
+        None
+    }
+
+    /// The call that a session which is loaded tells again by the name of its tool alone, given what the agent's own record of the session keeps of it (`session` is the session that is loaded, `folder` the folder of
+    /// the Thread): Gemini CLI's replay tells each call as ONE `tool_call` that has ended, titled `ReadFile` or `Shell`, with no file, no command and no words of what it printed, which its chat file holds
+    /// (`gemini_replayed`). A hook of its own and not `replayed_change`, which is asked of the update that ENDS a call: this replay has none (the call begins and ends in its first frame), and the record is found by the
+    /// folder of the Thread (`tmp/<name>/chats/`), which that hook is not given. `None` where the card has no record to read, the record has nothing of the call, or the frame is no such call: it is then left as the agent
+    /// told it. Asked only while a session is told again, of the frames that begin a call.
+    fn replayed_call(&self, _session: &str, _folder: &Path, _update: &serde_json::Value) -> Option<serde_json::Value> {
         None
     }
 

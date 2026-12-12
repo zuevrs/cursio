@@ -21,6 +21,8 @@ use std::time::Duration;
 
 // The second start of a recording (`NAME-reopen.jsonl` beside `NAME.jsonl`): the pair that the table runs as a Thread that goes back to its session.
 mod reopen;
+// The chat file that Gemini CLI would have kept of a recording's session, which its second start is told the calls from.
+mod gemini_home;
 // What the window shows of the calls that an agent never ends, once their turn is over. It reads the Thread through the window's own tree of calls (`ChatLog::tree`), which the build with no window does not have.
 #[cfg(feature = "gui")]
 mod left_at_work;
