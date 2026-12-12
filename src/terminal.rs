@@ -912,6 +912,7 @@ impl Terminal {
         // read and nothing to draw for it, so it is not told (`TerminalEvent::Title`) and the pane is not asked to be drawn again.
         let titles_only = !events.is_empty() && events.iter().all(|event| matches!(event, Incoming::Pty(PtyEvent::Title(_) | PtyEvent::ResetTitle)));
         let mut title_news = false;
+        let mut belled = false;
         // A batch of nothing but what the program of a Thread says of its conversation, all of which `hear_chat` let go of, is no news either: the heartbeat that it tells once a second whatever it does (`Event::Beat`)
         // and a line that is no event of ours change nothing that the window reads or draws. A Thread at rest hears nothing else, so it was asked to be drawn again, and its state was made again, a second after a
         // second for each Thread there is: forty Threads were forty tellings a second of a window that was left alone.
@@ -947,9 +948,12 @@ impl Terminal {
                     }
                 }
                 Incoming::Pty(PtyEvent::Bell) => {
-                    self.bell = Some(Instant::now());
-                    self.activity.said();
-                    cx.emit(TerminalEvent::Bell);
+                    // The rings of one stretch of output are one bell: the window looks at the pane once for the batch, and a second tell of it changes nothing it shows.
+                    if !std::mem::replace(&mut belled, true) {
+                        self.bell = Some(Instant::now());
+                        self.activity.said();
+                        cx.emit(TerminalEvent::Bell);
+                    }
                 }
                 Incoming::Notice(notice) => {
                     self.activity.said();
@@ -3654,6 +3658,11 @@ mod reset_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_not_started_tests.rs"]
 mod not_started_tests;
+
+/// How often a pane tells its window that a program rang the bell: once for what a look takes, however many rings it holds.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_bell_tests.rs"]
+mod bell_tests;
 
 #[cfg(test)]
 mod tests {

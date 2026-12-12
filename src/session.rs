@@ -293,14 +293,39 @@ impl Proxy {
             self.send(Incoming::Pty(PtyEvent::Wakeup));
         }
     }
+
+    /// Tells the window of a bell, unless the last thing it has yet to hear is a bell too: a stretch of output that rings many times (a binary
+    /// file printed to the screen has one in every 256 bytes) is one piece of news, where each ring was a message, a wake and a pass through the
+    /// window's attention that the window could not keep up with while the reader went on. The wake of the first ring is still on its way, and
+    /// whoever takes what has waited takes it under the same lock, so a ring is never left unheard.
+    fn ring(&self) {
+        let Some(inbox) = &self.inbox else {
+            self.send(Incoming::Pty(PtyEvent::Bell));
+            return;
+        };
+        {
+            let mut waiting = lock(inbox);
+            // A wake of the pane (at most one waits) says only that there is something to look at, so a ring behind it still follows the ring before it.
+            let last = waiting.iter().rev().find(|each| !matches!(each, Incoming::Pty(PtyEvent::Wakeup)));
+            if matches!(last, Some(Incoming::Pty(PtyEvent::Bell))) {
+                return;
+            }
+            waiting.push(Incoming::Pty(PtyEvent::Bell));
+        }
+        let _ = self.tx.unbounded_send(Incoming::Pty(PtyEvent::Wakeup));
+    }
 }
 
 impl EventListener for Proxy {
     fn send_event(&self, event: PtyEvent) {
-        if matches!(event, PtyEvent::Wakeup) {
-            self.wake();
-        } else {
-            self.send(Incoming::Pty(event));
+        match event {
+            PtyEvent::Wakeup => self.wake(),
+            PtyEvent::Bell => self.ring(),
+            // What a program asks of its terminal (its size, its colours, the clipboard) is answered by the server, which is always there, and the
+            // window's own copy of the emulator hears the same questions and does nothing with them (`Terminal::handle_events`): a program that
+            // asks a thousand times a second made a message, an allocation and a wake of the window for each, to be let go of there.
+            PtyEvent::PtyWrite(_) | PtyEvent::ColorRequest(..) | PtyEvent::TextAreaSizeRequest(_) | PtyEvent::ClipboardLoad(..) => {}
+            event => self.send(Incoming::Pty(event)),
         }
     }
 }
@@ -5771,3 +5796,8 @@ mod turn_tests;
 #[cfg(all(test, unix))]
 #[path = "session_end_server_tests.rs"]
 mod end_server_tests;
+
+/// What a window is told while a program rings the bell or asks of its terminal a great many times: one bell for a stretch, nothing for what only the server answers.
+#[cfg(test)]
+#[path = "session_bell_tests.rs"]
+mod bell_tests;
