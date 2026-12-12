@@ -225,6 +225,8 @@ impl Workspace {
             Command::OpenWelcome => cx.emit(WorkspaceEvent::Welcome),
             Command::AddComputer => cx.emit(WorkspaceEvent::AddComputer),
             Command::ToolsForAgents => cx.emit(WorkspaceEvent::Tools),
+            Command::BringInAgents => cx.emit(WorkspaceEvent::BringInAgents),
+            Command::TakeCursioOut => cx.emit(WorkspaceEvent::TakeCursioOut),
             Command::Quit => cx.emit(WorkspaceEvent::Quit),
             Command::QuitAndEnd => cx.emit(WorkspaceEvent::QuitAndEnd),
             Command::ShowAllTabs => self.toggle_overview(window, cx),

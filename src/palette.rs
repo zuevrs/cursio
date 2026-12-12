@@ -1008,6 +1008,11 @@ pub enum Command {
     /// with a separator. Tab completes the one that is lit and goes into it, and Return opens a new tab there. With nothing typed the list is the folders that the panes are in and that the commands
     /// ran in. Listed in a window of this Mac wherever the pane in front is. It has no key of its own: Shift-Command-G is Find previous's, and `GoToDirectory` has it where no find is open.
     GoToFolderInNewTab,
+    /// The settings, at the sheet that brings Cursio into every agent that is here: it says first, agent by agent, what it would write and where, and nothing is written before the press.
+    /// It has no key of its own.
+    BringInAgents,
+    /// The settings, at the sheet that takes Cursio out of every agent that has something of it: it says first what comes out of each. It has no key of its own.
+    TakeCursioOut,
 }
 
 /// The title of the command that opens the first screen again (`Command::OpenWelcome`). The first screen names it in one clause by this very word, where it says that it comes back from the palette
@@ -1083,6 +1088,8 @@ impl Command {
         Command::OpenWelcome,
         Command::AddComputer,
         Command::ToolsForAgents,
+        Command::BringInAgents,
+        Command::TakeCursioOut,
         Command::Quit,
         Command::QuitAndEnd,
         Command::GoToSession,
@@ -1426,6 +1433,8 @@ impl Command {
             Command::OpenWelcome => SET_UP_AGENTS,
             Command::AddComputer => tr_const!("Add another computer"),
             Command::ToolsForAgents => tr_const!("Open tools for agents"),
+            Command::BringInAgents => tr_const!("Bring in my agents"),
+            Command::TakeCursioOut => tr_const!("Take Cursio out of my agents"),
             Command::Quit => crate::os_words::title_of("quit", tr_const!("Quit Cursio")),
             Command::QuitAndEnd => crate::os_words::title_of("quit-and-end-sessions", tr_const!("Quit and end all panes")),
             Command::ShowAllTabs => tr_const!("Show the board"),
@@ -1978,6 +1987,8 @@ impl Command {
             | Command::OpenWelcome
             | Command::AddComputer
             | Command::ToolsForAgents
+            | Command::BringInAgents
+            | Command::TakeCursioOut
             | Command::AnswerAgents
             | Command::VerticalTabs
             | Command::HorizontalTabs
@@ -2399,6 +2410,8 @@ impl Command {
             Command::ToolsForAgents => {
                 tr_const!("mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode")
             }
+            Command::BringInAgents => tr_const!("set up setup install add connect hooks skill status extension all every agents found signed in cursio"),
+            Command::TakeCursioOut => tr_const!("remove uninstall undo leave hooks skill link tools status line all every agents cursio"),
             Command::Quit => tr_const!("exit close window detach keep running"),
             Command::QuitAndEnd => tr_const!("exit kill sessions panes stop everything shutdown quitandendallsessions"),
             Command::ShowAllTabs => {

@@ -12,7 +12,7 @@
 //!
 //! A window that keeps its data apart from the person's own (a trial window, `Places::keeps_apart`) refuses both: it leaves the folders of the agents and this Mac as they are.
 
-use super::agents_page::{self, Places};
+use super::agents_page::{self, Places, bring_in};
 use super::*;
 use crate::design::card as anatomy;
 use crate::library::State as Skill;
@@ -68,6 +68,26 @@ fn parts_of(has: &Has) -> Vec<&'static str> {
         parts.push(tr!("status line"));
     }
     parts
+}
+
+/// What comes out of an agent, a line for each part: the place of the hooks and of the skill link, in the words that the sheet that brings Cursio in says them by, and the words alone for the
+/// tools on its list and the status line of Claude Code, which stand in no place of their own.
+fn lines_of(places: &Places, has: &Has) -> Vec<String> {
+    let agent = welcome::Agent::from(has.agent);
+    let mut lines = Vec::new();
+    if has.hooks {
+        lines.push(bring_in::hooks_part(places, agent).line());
+    }
+    if has.skill {
+        lines.push(bring_in::skill_part(places, agent).line());
+    }
+    if has.tools {
+        lines.push(tr!("tools").to_string());
+    }
+    if has.status_line {
+        lines.push(tr!("status line").to_string());
+    }
+    lines
 }
 
 /// What is left of an agent that the steps did not say a cause for: it still has these.
@@ -323,6 +343,8 @@ pub(super) struct Sheet {
     stage: Stage,
     /// What each agent had when the sheet read it, before any step ran.
     plan: Vec<Has>,
+    /// What comes out of each of those agents, a line for each part with the place of it where it has one, read when the sheet read the agents (the files are not asked at every frame).
+    lines: Vec<(VendorId, Vec<String>)>,
     /// How each step ended, in order.
     ticks: Vec<Ran>,
     /// How each agent that had something stands after the steps.
@@ -346,6 +368,7 @@ impl Sheet {
             focus,
             stage: Stage::Reading,
             plan: Vec::new(),
+            lines: Vec::new(),
             ticks: Vec::new(),
             verdicts: Vec::new(),
             stays: None,
@@ -376,6 +399,11 @@ pub(super) struct Leave {
 }
 
 impl Leave {
+    /// Whether a sheet is open.
+    pub(super) fn is_open(&self) -> bool {
+        self.sheet.is_some()
+    }
+
     fn machine(&self) -> Arc<dyn Machine> {
         self.machine.clone().unwrap_or_else(|| Arc::new(ThisMac))
     }
@@ -404,6 +432,12 @@ impl SettingsView {
         self.calm_told(MAC_TITLE, Some((tr!(MAC_ABOUT).to_string(), self.theme.text_dim)), MAC_WORDS, open)
     }
 
+    /// The palette's `Take Cursio out of my agents`: the page of the agents, and the sheet that says what comes out of each agent before anything does.
+    pub fn show_leave_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Agents, window, cx);
+        self.leave_open(Which::Agents, window, cx);
+    }
+
     /// A test's machine for the sheets: what the steps run through, and what the last button does with the app.
     #[cfg(test)]
     pub(super) fn leave_machine(&mut self, machine: Arc<dyn Machine>) {
@@ -412,7 +446,7 @@ impl SettingsView {
 
     /// Opens a sheet and reads, off this thread, what each agent has of Cursio's. A window that keeps its data apart gets the sheet that says it does nothing.
     fn leave_open(&mut self, which: Which, window: &mut Window, cx: &mut Context<Self>) {
-        if self.leave.sheet.is_some() {
+        if self.leave.sheet.is_some() || self.bring_in.is_open() {
             return;
         }
         let places = self.setup_places();
@@ -437,7 +471,9 @@ impl SettingsView {
 
     /// What each agent has was read: the sheet says it and waits.
     fn leave_read(&mut self, have: Vec<Has>, cx: &mut Context<Self>) {
+        let places = self.setup_places();
         let Some(sheet) = self.leave.sheet.as_mut().filter(|sheet| sheet.stage == Stage::Reading) else { return };
+        sheet.lines = have.iter().map(|has| (has.agent, lines_of(&places, has))).collect();
         sheet.plan = have;
         sheet.stage = Stage::Asking;
         sheet.task = None;
@@ -744,17 +780,20 @@ impl SettingsView {
         div().flex().flex_col().gap(px(anatomy::ROW_GAP)).children(rows)
     }
 
-    /// The agents that will change, each with what comes out of it: its name over the parts, a fact of the card.
-    fn leave_facts(&self, plan: &[Has]) -> Vec<AnyElement> {
+    /// The agents that will change, each with what comes out of it: its name over a line for each part, with the place of it where it has one, a fact of the card.
+    fn leave_facts(&self, sheet: &Sheet) -> Vec<AnyElement> {
         let theme = self.theme;
-        plan.iter()
+        sheet
+            .plan
+            .iter()
             .map(|has| {
                 let title = welcome::Agent::from(has.agent).title();
-                named(
-                    anatomy::fact(anatomy::label(&theme, title), anatomy::sub(theme.text_dim).child(SharedString::from(parts_of(has).join(", ")))),
-                    || format!("leave-agent-{}", has.agent.spec().key),
-                )
-                .into_any_element()
+                let lines = match sheet.lines.iter().find(|(agent, _)| *agent == has.agent) {
+                    Some((_, lines)) => lines.clone(),
+                    None => parts_of(has).into_iter().map(str::to_string).collect(),
+                };
+                let words = div().flex().flex_col().children(lines.into_iter().map(|line| anatomy::sub(theme.text_dim).child(SharedString::from(line))));
+                named(anatomy::fact(anatomy::label(&theme, title), words), || format!("leave-agent-{}", has.agent.spec().key)).into_any_element()
             })
             .collect()
     }
@@ -826,7 +865,7 @@ impl SettingsView {
                     // The line over the agents stands over them, after the steps: in the head it would be read over the steps.
                     middle.push(if nothing { say(theme.text_dim, tr!("None of your agents has anything of Cursio's.")) } else { say(theme.text_dim, tr!("These agents change:")) }.into_any_element());
                 }
-                middle.extend(self.leave_facts(&sheet.plan));
+                middle.extend(self.leave_facts(sheet));
                 if agents && nothing {
                     buttons.push(close(self, tr!("Close"), cx));
                 } else {

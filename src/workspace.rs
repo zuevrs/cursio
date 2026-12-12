@@ -2688,6 +2688,10 @@ pub enum WorkspaceEvent {
     /// The settings are to be opened at the page `macOS permissions`, with the keyboard in them (the palette's row). The first card, if it is open, stays: the line of the card that says what macOS may
     /// ask for opens the same page the same way.
     OpenPermissions,
+    /// The settings are to be opened at the sheet that brings Cursio into every agent that is here (the palette's `Bring in my agents`).
+    BringInAgents,
+    /// The settings are to be opened at the sheet that takes Cursio out of every agent that has something of it (the palette's `Take Cursio out of my agents`).
+    TakeCursioOut,
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

@@ -24,6 +24,9 @@ use crate::{library_skills, plugins};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+pub(in crate::settings_ui) mod bring_in;
+#[cfg(test)]
+mod bring_in_tests;
 pub(in crate::settings_ui) mod press;
 use press::{Begin, Course, Press, Presses};
 

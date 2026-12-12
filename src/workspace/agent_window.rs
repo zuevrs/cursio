@@ -1050,6 +1050,8 @@ fn opens_a_sheet(event: &WorkspaceEvent) -> bool {
             | WorkspaceEvent::Inbox
             | WorkspaceEvent::AddComputer
             | WorkspaceEvent::Tools
+            | WorkspaceEvent::BringInAgents
+            | WorkspaceEvent::TakeCursioOut
             | WorkspaceEvent::ScheduleRuns
             | WorkspaceEvent::ChatAgents
             | WorkspaceEvent::Schedules(_)

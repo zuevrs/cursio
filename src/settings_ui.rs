@@ -79,6 +79,8 @@ mod about_page;
 mod updates_page;
 // The two sheets that take Cursio out: of every agent (Agents, the foot of More) and off this Mac (About), each on the steps of `cursio uninstall` (`leave.rs`).
 mod leave;
+// The sheet that brings Cursio into every agent that is here, with the list of what it writes shown first (Agents, More, just above the row that takes Cursio out).
+mod bring_in_sheet;
 // The card `Help and feedback` that ends About: the guide, the list of settings, a way to tell what is wrong, and the licenses.
 mod about_links;
 // The card `Server log` of About: the end of what the session server wrote, read when it is opened and when a person asks again.
@@ -1381,6 +1383,8 @@ pub struct SettingsView {
     about: about_page::About,
     /// The sheet of `Take Cursio out of all my agents` or of `Remove Cursio from this Mac…` while one is open (`leave.rs`).
     leave: leave::Leave,
+    /// The sheet of `Bring in my agents` while it is open (`bring_in_sheet.rs`).
+    bring_in: bring_in_sheet::BringIn,
     /// The Diagnostics page: what the last look at this computer found, and the plugins as the plugin doctor tells them (`diagnostics_page.rs`).
     diagnostics: diagnostics_page::Diagnostics,
     /// The project of the front tab, for the pages with a setting that a project may say for itself (`project_scope`), and which of the
@@ -1591,6 +1595,7 @@ impl SettingsView {
             stops: Default::default(),
             about: about_page::About::read(config),
             leave: Default::default(),
+            bring_in: Default::default(),
             diagnostics: Default::default(),
             front: None,
             scope: project_scope::Scope::All,
@@ -2192,6 +2197,7 @@ impl SettingsView {
             + &self.teach_describe()
             + &self.agents_describe()
             + &self.leave_describe()
+            + &self.bring_in_describe()
             + &self.editor_describe()
             + &self.tools_describe()
             + &self.permissions_describe()
@@ -2918,7 +2924,7 @@ impl SettingsView {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         // A sheet that takes Cursio out (`leave.rs`) has every key while it is open: Escape puts it away where it may be, and the page behind it hears none.
-        if self.leave_key(event, window, cx) {
+        if self.leave_key(event, window, cx) || self.bring_in_key(event, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -5257,6 +5263,7 @@ impl SettingsView {
                     (catalogue_page::more::PALETTE_AGENTS, String::new(), catalogue_page::more::PALETTE_AGENTS_WORDS, more),
                     (catalogue_page::profiles_card::PROFILES, String::new(), catalogue_page::profiles_card::PROFILES_WORDS, more),
                     (catalogue_page::find::FIND_AGENT, String::new(), catalogue_page::find::FIND_AGENT_WORDS, more),
+                    (tr!(bring_in_sheet::TITLE), tr!(bring_in_sheet::ABOUT).to_string(), bring_in_sheet::WORDS, more),
                     (tr!(leave::AGENTS_TITLE), tr!(leave::AGENTS_ABOUT).to_string(), leave::AGENTS_WORDS, more),
                 ]);
                 entries
@@ -6219,8 +6226,9 @@ impl Render for SettingsView {
                 || "page-library".to_string(),
             ))
             .child(column)
-            // The sheet that takes Cursio out, over the whole window, when one is open.
+            // The sheet that takes Cursio out, over the whole window, when one is open, and the sheet that brings it in.
             .children(self.leave_overlay(cx))
+            .children(self.bring_in_overlay(cx))
             // The window's own box, for the tests and the scripts that read how big it is.
             .children(probe::mark(|| "settings-card".to_string()));
         crate::caption::wrap(content, theme, true, window).into_any_element()

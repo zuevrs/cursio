@@ -8925,6 +8925,26 @@ Taking Cursio out…	Убираем Cursio…
 Removing Cursio…	Удаляем Cursio…
 Cursio is out of {n} agent.	Cursio убран из {n} агента.	Cursio убран из всех {n} агентов.	Cursio убран из всех {n} агентов.
 Cursio is out of {out} of the {all} agents; the rest are below.	Cursio убран из {out} из {all} агентов; остальные ниже.
+Bring in my agents	Подключить моих агентов
+Take Cursio out of my agents	Убрать Cursio из моих агентов
+Bring in agents	Подключить агентов
+Puts Cursio's status and skill into each agent that is here. It lists them first.	Добавляет статус и навык Cursio каждому найденному агенту. Сначала показывает список.
+This window keeps its data in a folder of its own, so it leaves the folders of your agents as they are. Nothing is put in here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов. Здесь ничего не добавляется.
+Bring in…	Подключить…
+Bring in	Подключить
+left alone: {why}	не тронут: {why}
+Cursio is in	Cursio подключён
+not in: {why}	не подключён: {why}
+No agent that is here and not signed out was found.	Не найдено ни одного агента, который установлен и не требует входа.
+Cursio is already in every agent that is here.	Cursio уже подключён ко всем найденным агентам.
+Each agent below is here and lacks something of Cursio's. Untick one to leave it out. Nothing is written before you press Bring in.	Каждому агенту ниже чего-то не хватает от Cursio. Снимите галочку, чтобы пропустить агента. Пока вы не нажмёте «Подключить», ничего не записывается.
+Bringing Cursio in…	Подключаем Cursio…
+Cursio is in {n} agent.	Cursio подключён к {n} агенту.	Cursio подключён ко всем {n} агентам.	Cursio подключён ко всем {n} агентам.
+Cursio is in {with} of the {all} agents; the rest are below.	Cursio подключён к {with} из {all} агентов; остальные ниже.
+it still lacks {what}	у него не хватает: {what}
+extension	расширение
+set up setup install add connect hooks skill status extension all every agents found signed in cursio	настроить установить добавить подключить хуки навык статус расширение все каждый агенты найденные вход cursio
+remove uninstall undo leave hooks skill link tools status line all every agents cursio	убрать удалить отменить хуки навык ссылка инструменты строка состояния все каждый агенты cursio
 Every step is done.	Все шаги выполнены.
 {n} step could not be done.	{n} шаг не удалось выполнить.	{n} шага не удалось выполнить.	{n} шагов не удалось выполнить.
 What stays	Что остаётся
