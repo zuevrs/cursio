@@ -482,8 +482,9 @@ fn ended(status: &str) -> bool {
     matches!(status, "completed" | "failed")
 }
 
+/// Whether a value says no words of what a command printed: no text, nothing in it, or only the words that OpenCode 1 says in the place of none (`(no output)`, `opencode::shell_words`).
 fn blank(value: &Value) -> bool {
-    value.as_str().is_none_or(|text| text.trim().is_empty())
+    value.as_str().is_none_or(|text| matches!(text.trim(), "" | "(no output)"))
 }
 
 /// Whether the frame of a call says words that a row shows: text in its content, a result that is a text or has one of the keys that the engine reads

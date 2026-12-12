@@ -453,6 +453,12 @@ impl VendorAcpQuirks for OpenCodeQuirks {
         read_words::without_header_and_numbers(text)
     }
 
+    /// OpenCode 1 words a command that printed nothing as `(no output)` and ends the words of one that its tool stopped at the time limit with a note for the model between tags (`<shell_metadata>`, 1.19.5): the
+    /// row shows what the command printed, and the sentence of the note without its tags (`shell_words`). The 2 line says what a command printed as it is, and a result that is not of those shapes is left as it was said.
+    fn normalize_shell_output(&self, content: &[Value], raw: &Value, _input: Option<&Value>, _status: &str) -> Option<(Vec<Value>, Option<i32>)> {
+        shell_words::shown(content, raw)
+    }
+
     /// OpenCode 2 retries a request that its provider refused ten times before it fails the turn, and says each wait in `session_info_update` (`_meta["opencode/retry"]`, 2.4.4): the window
     /// says it, so that the minute and a half of a provider that is down is not a silence (`provider_retry`).
     fn provider_retry(&self, update: &Value, now: i64) -> Option<Option<crate::acp::omp_rpc::RetryNotice>> {
@@ -843,6 +849,7 @@ mod plugin_tests;
 mod here;
 mod provider_retry;
 mod read_words;
+mod shell_words;
 #[cfg(test)]
 pub(crate) use here::forced;
 #[cfg(test)]
