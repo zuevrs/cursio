@@ -252,7 +252,7 @@ impl VendorAcpQuirks for HermesQuirks {
     /// fails the prompt as `Internal error` with the details `admitted_turn_failed`, which says nothing of why. The line it said is the cause, so it stands as the failure's words (`says_signed_out` reads it), and the
     /// Thread offers the sign-in with the line behind it. Only that failure, after that line as the first of the answer: the same failure after other words, or other words after that line, are left as they came.
     ///
-    /// SEEN on three real days of 2026-12-12 (a model that is gone, a key that was refused, a cap that was reached: one wire each): the same failure under an answer that is the provider's refusal in Hermes' own words, a
+    /// SEEN on a real run of 2026-12-12 (Hermes Agent 1.0.0, three days in one session, `traces/hermes/hermes_failed_turns.jsonl`: a model that is gone, a key that was refused, a cap that was reached): the same failure under an answer that is the provider's refusal in Hermes' own words, a
     /// few lines with the status of HTTP in them, and Hermes' closing sentence as the last of them (`cause_before_notice`). What stands before that sentence is the cause, and the Thread reads it as it reads every
     /// provider's words (the model to switch, the sign in, the plan limit), where the code's name said nothing and the closing sentence was no reason.
     fn failure_named_in_answer(&self, said: &str, answer: &str) -> Option<String> {
@@ -345,6 +345,9 @@ impl VendorAcpQuirks for HermesQuirks {
     /// Its replay of a write says `✅ write_file completed for ...` and of a patch `✅ patch completed for ...`, and none of the text that was put in (the question that held it is not asked again); its database keeps the
     /// arguments of the call, and the text is read from them by the call's id (`hermes_written`: a write's `content`, a patch's `old_string` and `new_string`), so a session that is loaded shows the lines of a write as the
     /// live Thread did, and a patch as the line that went and the line that came (the database keeps no more of the file than those two strings, so the lines about them are not there).
+    ///
+    /// SEEN on a real run of 2026-12-12 (Hermes Agent 1.0.0, a write and a patch of `notes.txt` that were approved, and the session loaded by a second start): the replay told `✅ write_file completed for ...` and
+    /// `✅ patch completed for ...` and none of the text, and the database held the arguments of the patch as `{"new_string":"BETA","old_string":"beta","path":"..."}` under the id that the replay told the call by.
     fn replayed_change(&self, session: &str, update: &Value) -> Option<Value> {
         super::hermes_written::told_again(session, update)
     }

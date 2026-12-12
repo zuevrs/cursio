@@ -127,8 +127,9 @@ impl VendorAcpQuirks for AntigravityQuirks {
         plan_in_file(call, name)
     }
 
-    /// SEEN on 1.5.14 in every command of its real runs (2026-12-06 to 2026-12-12, `captures/antigravity-*`, live and told again by a loaded session): what it says of a command is a header that it
-    /// writes for its model, then what the command printed. The row said the header as if the command had printed it. The words are cut off by `command_printed`, and the code is the one in `exit_code`.
+    /// SEEN on a real run of 2026-12-12 (Antigravity ACP Server 1.5.14, `echo one` and `echo two`, live and in a session that was loaded again, `captures/antigravity-2026-12-12-commands`) and in every command of its
+    /// real runs since 2026-12-06: what it says of a command is a header that it writes for its model, then what the command printed. The row said the header as if the command had printed it. The words are cut
+    /// off by `command_printed`, and the code is the one in `exit_code`.
     fn normalize_shell_output(&self, content: &[Value], raw: &Value, _input: Option<&Value>, _status: &str) -> Option<(Vec<Value>, Option<i32>)> {
         command_printed(content, raw)
     }

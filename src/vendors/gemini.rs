@@ -537,6 +537,9 @@ impl VendorAcpQuirks for GeminiQuirks {
     }
 
     /// The call that a loaded session tells by its tool's display name alone (`ReadFile`, `Shell`, `WriteFile`), told as it was live, from what the chat file of the session keeps of it (`gemini_replayed`).
+    ///
+    /// SEEN on a real run of 2026-12-12 (Gemini CLI 0.73.0, a turn that read a file, ran `echo done` and wrote a file, and its session loaded by a second start): `session/load` told each call once, ended, as
+    /// `ReadFile`, `Shell` and `WriteFile`, with no place for the read and no words for the command, and the program's own chat file of the session held the arguments and the printed words of all three.
     fn replayed_call(&self, session: &str, folder: &Path, update: &Value) -> Option<Value> {
         super::gemini_replayed::told_again(session, folder, update)
     }
