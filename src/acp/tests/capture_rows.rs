@@ -144,9 +144,7 @@ const CASES: &[Case] = &[
     Case { name: "gemini-0.68.0-background-command-cancel", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-edit-permission", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-read-and-denied-helper", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "gemini-0.68.0-read-permission-cancel", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[
-        ("T2", "state", "the recording holds a second connection (the program was begun again after the Stop) that the replay does not make, so the end that the second connection told is told to a session that the engine does not have"),
-    ] },
+    Case { name: "gemini-0.68.0-read-permission-cancel", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-2026-12-11-edit", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-2026-12-11-history", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-2026-12-11-image", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
