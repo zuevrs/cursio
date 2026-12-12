@@ -3043,6 +3043,12 @@ File types	Типы файлов
 This page says	Эта страница сообщает
 {host} says	{host} сообщает
 OK	OK
+User name	Имя пользователя
+Password	Пароль
+Sign in to {host}	Вход на {host}
+The certificate of {host} cannot be checked	Сертификат {host} не удаётся проверить
+Go on only if you started this server yourself.	Продолжайте, только если этот сервер запустили вы сами.
+Continue to {host}	Перейти на {host}
 # src/browser/native/model.rs
 Zoom {percent}%	Масштаб {percent}%
 # src/browser/native/suggest.rs

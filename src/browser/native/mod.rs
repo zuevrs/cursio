@@ -8,6 +8,8 @@
 //! `macos.rs` is the one file that names WebKit, and the folder `windows/` the one that names the web view of Windows: each does what `Host` says, and neither is read by the other.
 
 #[cfg(any(target_os = "macos", test))]
+mod challenge;
+#[cfg(any(target_os = "macos", test))]
 mod dialogs;
 pub mod history;
 pub mod model;
@@ -31,6 +33,8 @@ mod model_tests;
 mod suggest_tests;
 #[cfg(test)]
 mod text_folding_tests;
+#[cfg(test)]
+mod challenge_tests;
 
 use futures::channel::mpsc::UnboundedSender;
 use gpui_kit::{Bounds, Pixels, Window};

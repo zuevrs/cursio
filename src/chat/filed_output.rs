@@ -157,7 +157,7 @@ pub(super) fn sweep_to(folder: &Path, now: SystemTime, most: u64) {
             Some((seen.modified().ok()?, seen.len(), entry.path()))
         })
         .collect();
-    files.sort_by(|a, b| b.0.cmp(&a.0));
+    files.sort_by_key(|file| std::cmp::Reverse(file.0));
     let mut held = 0u64;
     for (time, size, path) in files {
         held = held.saturating_add(size);

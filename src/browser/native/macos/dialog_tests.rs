@@ -12,15 +12,16 @@ fn wire() -> Retained<Wire> {
 }
 
 #[test]
-fn the_delegate_answers_the_dialogs_and_the_file_chooser_of_a_page() {
+fn the_delegate_answers_the_dialogs_the_file_chooser_and_the_challenges_of_a_page() {
     let class = Wire::class();
     for selector in [
         sel!(webView:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:),
         sel!(webView:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:),
         sel!(webView:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:),
         sel!(webView:runOpenPanelWithParameters:initiatedByFrame:completionHandler:),
+        sel!(webView:didReceiveAuthenticationChallenge:completionHandler:),
     ] {
-        assert!(class.instance_method(selector).is_some(), "the delegate does not answer {selector:?}: a page's dialog would never be shown");
+        assert!(class.instance_method(selector).is_some(), "the delegate does not answer {selector:?}: a page's dialog would never be shown, and a site that asks for a password or has a certificate that cannot be checked would never be answered");
     }
 }
 
@@ -29,9 +30,9 @@ fn a_dialog_that_has_no_window_to_stand_on_is_answered_once_and_at_once_as_a_can
     let calls = Rc::new(Cell::new(0));
     let seen = calls.clone();
     let words = dialogs::sheet(Kind::Prompt, "example.com", "Your name?");
-    wire().ask(None, &words, Some("Ada"), move |response, typed| {
+    wire().ask(None, &words, &[dialogs::prompt_line("Ada")], move |response, typed| {
         seen.set(seen.get() + 1);
-        assert_eq!((response, typed.as_str()), (NO_ANSWER, ""), "no sheet ran, so nothing was chosen and nothing was typed");
+        assert_eq!((response, typed.is_empty()), (NO_ANSWER, true), "no sheet ran, so nothing was chosen and nothing was typed");
     });
     assert_eq!(calls.get(), 1, "the page was answered exactly once");
 }

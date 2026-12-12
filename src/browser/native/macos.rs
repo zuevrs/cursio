@@ -7,7 +7,8 @@
 //! Every callback of the system lands in `Wire`, which does nothing but turn it into an `Event` for the window: no window code runs inside WebKit's calls. What a page may be taken to
 //! is decided by `model::navigation`, never here.
 
-use super::dialogs::{self, Kind, Words};
+use super::challenge::{self, Method, Reply};
+use super::dialogs::{self, Kind, Line, Words};
 use super::model::{self, Caps, Change, Navigation, Place, Refusal, TabId};
 use super::{Event, Events, Go, Holder, Host, KeyFacts, Took};
 use block2::{DynBlock, RcBlock};
@@ -31,6 +32,15 @@ const ALLOW: isize = 1;
 
 /// What a sheet ends with when nobody chose (`NSModalResponseCancel`), and what a page's dialog is answered with when no sheet could be shown.
 const NO_ANSWER: isize = 0;
+
+/// What a challenge of a site is answered with (`NSURLSessionAuthChallengeDisposition`): the credential that is handed over, or the system's own way (which, for a password that nobody
+/// gave, is the site's answer to a request without one: its 401 page, and for a certificate that cannot be checked the failure that the page says).
+const USE_CREDENTIAL: isize = 0;
+const DEFAULT_HANDLING: isize = 1;
+
+/// How long a name and password that a person typed for a site are kept (`NSURLCredentialPersistenceForSession`): in the web view's memory until the program ends, so that the next file of
+/// the same page does not ask again. Nothing is written to the Keychain or to a file; `NSURLCredentialPersistenceNone` would ask once for every file of the page.
+const FOR_THE_RUN: usize = 1;
 
 /// The name of the world that the pick's script runs in, and of the handler that it talks through: a page's own scripts are in another world and can neither see them nor answer.
 const WORLD: &str = "cursio-pick";
@@ -182,16 +192,55 @@ fn asking_host(frame: &AnyObject) -> String {
     host.as_deref().map(text_of).unwrap_or_default()
 }
 
-/// A line to type in, as wide as the words of a sheet, that starts with `start`: what a page's `prompt` is answered in.
-fn text_field(start: &str) -> Option<Retained<AnyObject>> {
-    let nstextfield = class(c"NSTextField").ok()?;
-    // SAFETY: `alloc` and `initWithFrame:` are NSTextField's own, given a frame; `setStringValue:` is given a string.
+/// How wide a line of a sheet is, how tall, and the room between two of them.
+const LINE_WIDTH: f64 = 300.0;
+const LINE_HEIGHT: f64 = 24.0;
+const LINE_GAP: f64 = 8.0;
+
+/// A line to type in, as wide as the words of a sheet, that starts as `line` says: what a page's `prompt` is answered in, and the name and the password of a site (the password's line shows
+/// dots, as `NSSecureTextField` does).
+fn text_field(line: &Line) -> Option<Retained<AnyObject>> {
+    let nstextfield = class(if line.secret { c"NSSecureTextField" } else { c"NSTextField" }).ok()?;
+    // SAFETY: `alloc` and `initWithFrame:` are NSTextField's own (a secure field is one), given a frame; `setStringValue:` and `setPlaceholderString:` are given strings.
     unsafe {
         let allocated: Allocated<AnyObject> = msg_send![nstextfield, alloc];
-        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(300.0, 24.0));
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(LINE_WIDTH, LINE_HEIGHT));
         let field: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame];
-        let _: () = msg_send![&*field, setStringValue: &*ns(start)];
+        let _: () = msg_send![&*field, setStringValue: &*ns(&line.start)];
+        if !line.hint.is_empty() {
+            let _: () = msg_send![&*field, setPlaceholderString: &*ns(&line.hint)];
+        }
         Some(field)
+    }
+}
+
+/// The lines of a sheet, made: what the sheet carries under its words (`accessoryView`), and each field in the order of the lines. A single line is carried as it is; more are stood one over
+/// the other in a view of their own, the first highest, and Tab goes from each to the next. None where there is no line, or the system made none.
+fn lines_of(lines: &[Line]) -> Option<(Retained<AnyObject>, Vec<Retained<AnyObject>>)> {
+    let fields = lines.iter().map(text_field).collect::<Option<Vec<_>>>()?;
+    if fields.is_empty() {
+        return None;
+    }
+    if fields.len() == 1 {
+        return Some((fields[0].clone(), fields));
+    }
+    let nsview = class(c"NSView").ok()?;
+    let height = LINE_HEIGHT * fields.len() as f64 + LINE_GAP * (fields.len() - 1) as f64;
+    // SAFETY: `alloc`, `initWithFrame:`, `setFrameOrigin:`, `addSubview:` and `setNextKeyView:` are the views' own, given a frame, a point and views, on the main thread.
+    unsafe {
+        let allocated: Allocated<AnyObject> = msg_send![nsview, alloc];
+        let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(LINE_WIDTH, height));
+        let stack: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame];
+        for (index, field) in fields.iter().enumerate() {
+            // A view's origin is its lower left corner, so the first line is the highest.
+            let low = height - LINE_HEIGHT - index as f64 * (LINE_HEIGHT + LINE_GAP);
+            let _: () = msg_send![&**field, setFrameOrigin: NSPoint::new(0.0, low)];
+            let _: () = msg_send![&*stack, addSubview: &**field];
+            if let Some(next) = fields.get(index + 1) {
+                let _: () = msg_send![&**field, setNextKeyView: &**next];
+            }
+        }
+        Some((stack, fields))
     }
 }
 
@@ -200,6 +249,83 @@ fn typed_in(field: &AnyObject) -> String {
     // SAFETY: `stringValue` is the field's own and answers an `NSString`.
     let value: Option<Retained<AnyObject>> = unsafe { msg_send![field, stringValue] };
     value.as_deref().map(text_of).unwrap_or_default()
+}
+
+/// Who asks in a challenge, and how.
+struct Site {
+    host: String,
+    method: Method,
+    /// What the site calls the place that it asks a password for (its realm): its own text, for `dialogs::sign_in` to clean. Empty where it says none.
+    realm: String,
+    port: isize,
+    /// The challenge is a proxy's.
+    proxy: bool,
+}
+
+impl Site {
+    fn of(challenge: &AnyObject) -> Option<Site> {
+        // SAFETY: the object is an `NSURLAuthenticationChallenge`; `protectionSpace` is its own, and the host, the method and the realm are strings (or nothing) that the space answers.
+        unsafe {
+            let space: Option<Retained<AnyObject>> = msg_send![challenge, protectionSpace];
+            let space = space?;
+            let host: Option<Retained<AnyObject>> = msg_send![&*space, host];
+            let method: Option<Retained<AnyObject>> = msg_send![&*space, authenticationMethod];
+            let realm: Option<Retained<AnyObject>> = msg_send![&*space, realm];
+            let port: isize = msg_send![&*space, port];
+            let proxy: Bool = msg_send![&*space, isProxy];
+            Some(Site {
+                host: host.as_deref().map(text_of).unwrap_or_default(),
+                method: Method::of(&method.as_deref().map(text_of).unwrap_or_default()),
+                realm: realm.as_deref().map(text_of).unwrap_or_default(),
+                port,
+                proxy: proxy.as_bool(),
+            })
+        }
+    }
+}
+
+/// The credential for the name and password that a person typed for a site, which the system keeps for this run (`FOR_THE_RUN`) and no longer.
+fn password_credential(name: &str, password: &str) -> Option<Retained<AnyObject>> {
+    let credentials = class(c"NSURLCredential").ok()?;
+    // SAFETY: `credentialWithUser:password:persistence:` is a class method of `NSURLCredential`, given two strings and a persistence, and answers a credential.
+    unsafe { msg_send![credentials, credentialWithUser: &*ns(name), password: &*ns(password), persistence: FOR_THE_RUN] }
+}
+
+/// The certificate that a challenge shows, as the Security framework holds it (a `SecTrustRef`); null where the challenge shows none. It lives as long as the challenge does.
+fn server_trust(challenge: &AnyObject) -> *mut c_void {
+    // SAFETY: `protectionSpace` is the challenge's own and `serverTrust` is the space's, which answers a `SecTrustRef` or nothing.
+    unsafe {
+        let space: Option<Retained<AnyObject>> = msg_send![challenge, protectionSpace];
+        match space {
+            Some(space) => msg_send![&*space, serverTrust],
+            None => null_mut(),
+        }
+    }
+}
+
+// What the system says of a certificate that a server showed: the check that the Security framework makes of it, which is the Mac's own and always there.
+#[link(name = "Security", kind = "framework")]
+unsafe extern "C" {
+    /// Whether the chain of `trust` is good for what it was made for (`SecTrustEvaluateWithError`, macOS 10.14). The error that it may give is not wanted, so none is asked for.
+    fn SecTrustEvaluateWithError(trust: *mut c_void, error: *mut *mut c_void) -> bool;
+}
+
+/// Whether the system finds the certificate of a challenge wrong. A challenge that shows none, and one that checks out, are not.
+fn certificate_fails(challenge: &AnyObject) -> bool {
+    let trust = server_trust(challenge);
+    // SAFETY: the trust is the challenge's own `SecTrustRef`, which is not asked for when it is null.
+    !trust.is_null() && !unsafe { SecTrustEvaluateWithError(trust, null_mut()) }
+}
+
+/// The credential that makes the system take the certificate of a challenge for good, for this connection and no longer.
+fn trust_credential(challenge: &AnyObject) -> Option<Retained<AnyObject>> {
+    let trust = server_trust(challenge);
+    if trust.is_null() {
+        return None;
+    }
+    let credentials = class(c"NSURLCredential").ok()?;
+    // SAFETY: `credentialForTrust:` is a class method of `NSURLCredential`, given the `SecTrustRef` of a challenge, and answers a credential.
+    unsafe { msg_send![credentials, credentialForTrust: trust] }
 }
 
 /// What the first responder of a window is, as far as the pages are concerned.
@@ -394,6 +520,9 @@ struct Wires {
     last: RefCell<Last>,
     /// The sheets of this page's dialogs that stand on the window now. Shared with the end of each sheet, which may come after the wire itself is gone.
     sheets: Rc<RefCell<Vec<Sheet>>>,
+    /// The servers of this computer itself (host and port) whose certificate the person said to go on to in this tab, so that the next connection of the same page does not ask again. In
+    /// memory only, and gone with the tab. Shared with the end of the sheet, as `sheets` is.
+    trusted: Rc<RefCell<Vec<String>>>,
 }
 
 define_class!(
@@ -461,7 +590,7 @@ define_class!(
         fn alert(&self, view: &AnyObject, message: &NSString, frame: &AnyObject, done: &DynBlock<dyn Fn()>) {
             let done = done.copy();
             let words = dialogs::sheet(Kind::Alert, &asking_host(frame), &message.to_string());
-            self.ask(sheet_parent(view), &words, None, move |_, _| done.call(()));
+            self.ask(sheet_parent(view), &words, &[], move |_, _| done.call(()));
         }
 
         /// The page called `confirm`: OK says yes, and Cancel (or a sheet that was ended some other way) says no.
@@ -469,7 +598,7 @@ define_class!(
         fn confirm(&self, view: &AnyObject, message: &NSString, frame: &AnyObject, done: &DynBlock<dyn Fn(Bool)>) {
             let done = done.copy();
             let words = dialogs::sheet(Kind::Confirm, &asking_host(frame), &message.to_string());
-            self.ask(sheet_parent(view), &words, None, move |response, _| done.call((Bool::new(dialogs::said_yes(response)),)));
+            self.ask(sheet_parent(view), &words, &[], move |response, _| done.call((Bool::new(dialogs::said_yes(response)),)));
         }
 
         /// The page called `prompt`: a sheet with a line that starts with what the page offered. OK gives the page what was typed, and Cancel gives it `null`.
@@ -477,8 +606,8 @@ define_class!(
         fn prompt(&self, view: &AnyObject, question: &NSString, offered: Option<&NSString>, frame: &AnyObject, done: &DynBlock<dyn Fn(*mut AnyObject)>) {
             let done = done.copy();
             let words = dialogs::sheet(Kind::Prompt, &asking_host(frame), &question.to_string());
-            let start = dialogs::field_start(&offered.map(|offered| offered.to_string()).unwrap_or_default());
-            self.ask(sheet_parent(view), &words, Some(&start), move |response, typed| match dialogs::prompt_answer(response, typed) {
+            let line = dialogs::prompt_line(&offered.map(|offered| offered.to_string()).unwrap_or_default());
+            self.ask(sheet_parent(view), &words, &[line], move |response, typed| match dialogs::prompt_answer(response, typed.into_iter().next().unwrap_or_default()) {
                 Some(answer) => {
                     let answer = ns(&answer);
                     done.call((Retained::as_ptr(&answer) as *mut AnyObject,));
@@ -498,6 +627,13 @@ define_class!(
             });
         }
 
+        /// A site asks the web view to prove who it is, or shows a certificate that the system cannot check. `challenge.rs` says what each gets: a name and a password are asked of the person in a
+        /// sheet and are not written down, a certificate of a server on this computer itself can be gone on from, and the system answers all else as it did before this delegate answered.
+        #[unsafe(method(webView:didReceiveAuthenticationChallenge:completionHandler:))]
+        fn challenged(&self, view: &AnyObject, challenge: &AnyObject, done: &DynBlock<dyn Fn(isize, *mut AnyObject)>) {
+            self.meet(view, challenge, done.copy());
+        }
+
         /// What the script of the pick said.
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn said(&self, _controller: &AnyObject, message: &AnyObject) {
@@ -515,7 +651,7 @@ define_class!(
 
 impl Wire {
     fn new(events: Arc<Events>, tab: TabId) -> Retained<Wire> {
-        let this = Wire::alloc().set_ivars(Wires { events, tab, last: RefCell::new(Last::default()), sheets: Rc::default() });
+        let this = Wire::alloc().set_ivars(Wires { events, tab, last: RefCell::new(Last::default()), sheets: Rc::default(), trusted: Rc::default() });
         // SAFETY: `NSObject`'s `init` is its designated initializer.
         unsafe { msg_send![super(this), init] }
     }
@@ -524,14 +660,14 @@ impl Wire {
         self.ivars().events.push(Event::Page { tab: self.ivars().tab, change });
     }
 
-    /// What a page's dialog is shown in: a sheet of `parent` that says `words`, with a line to type in where `offered` says what it starts with. `answered` is told which button ended
-    /// it and what the line holds. Nothing is blocked (the sheet is the window's, and the page waits for it), and a page is answered exactly once: also at once, as a cancel, where there
+    /// What a page's dialog is shown in: a sheet of `parent` that says `words`, with the `lines` to type in (none for an alert or a question). `answered` is told which button ended it and
+    /// what each line holds. Nothing is blocked (the sheet is the window's, and the page waits for it), and a page is answered exactly once: also at once, as a cancel, where there
     /// is no window to stand on, because a page that is never answered stays stopped for good.
-    fn ask(&self, parent: Option<Retained<AnyObject>>, words: &Words, offered: Option<&str>, answered: impl Fn(isize, String) + 'static) {
-        let answered: Rc<dyn Fn(isize, String)> = Rc::new(answered);
-        let shown = parent.is_some_and(|parent| self.begin_alert(&parent, words, offered, answered.clone()));
+    fn ask(&self, parent: Option<Retained<AnyObject>>, words: &Words, lines: &[Line], answered: impl Fn(isize, Vec<String>) + 'static) {
+        let answered: Rc<dyn Fn(isize, Vec<String>)> = Rc::new(answered);
+        let shown = parent.is_some_and(|parent| self.begin_alert(&parent, words, lines, answered.clone()));
         if !shown {
-            answered(NO_ANSWER, String::new());
+            answered(NO_ANSWER, Vec::new());
         }
     }
 
@@ -545,7 +681,7 @@ impl Wire {
     }
 
     /// Puts the alert on `parent`. False when the system made none.
-    fn begin_alert(&self, parent: &Retained<AnyObject>, words: &Words, offered: Option<&str>, answered: Rc<dyn Fn(isize, String)>) -> bool {
+    fn begin_alert(&self, parent: &Retained<AnyObject>, words: &Words, lines: &[Line], answered: Rc<dyn Fn(isize, Vec<String>)>) -> bool {
         let Ok(nsalert) = class(c"NSAlert") else { return false };
         // SAFETY: `new` is NSObject's own and the messages are NSAlert's, NSWindow's and NSTextField's, given strings, views and a block (which the alert copies), on the main thread
         // where WebKit calls its delegate.
@@ -556,13 +692,14 @@ impl Wire {
             for button in &words.buttons {
                 let _: Option<Retained<AnyObject>> = msg_send![&*alert, addButtonWithTitle: &*ns(button)];
             }
-            let field = offered.and_then(text_field);
-            if let Some(field) = &field {
-                let _: () = msg_send![&*alert, setAccessoryView: &**field];
+            let made = lines_of(lines);
+            if let Some((accessory, _)) = &made {
+                let _: () = msg_send![&*alert, setAccessoryView: &**accessory];
             }
             let Some(window): Option<Retained<AnyObject>> = msg_send![&*alert, window] else { return false };
-            if let Some(field) = &field {
-                let _: () = msg_send![&*window, setInitialFirstResponder: &**field];
+            let fields = made.map(|(_, fields)| fields).unwrap_or_default();
+            if let Some(first) = fields.first() {
+                let _: () = msg_send![&*window, setInitialFirstResponder: &**first];
             }
             let key = Retained::as_ptr(&window) as usize;
             let kept = self.ivars().sheets.clone();
@@ -572,12 +709,57 @@ impl Wire {
                     return;
                 }
                 kept.borrow_mut().retain(|sheet| Retained::as_ptr(&sheet.sheet) as usize != key);
-                answered(response, field.as_deref().map(typed_in).unwrap_or_default());
+                answered(response, fields.iter().map(|field| typed_in(field)).collect());
             });
             self.ivars().sheets.borrow_mut().push(Sheet { parent: parent.clone(), sheet: window.clone() });
             let _: () = msg_send![&*alert, beginSheetModalForWindow: &**parent, completionHandler: &*done];
         }
         true
+    }
+
+    /// Answers a site's challenge, exactly once, by what `challenge::reply` says of the host and the method: the system's way, a sheet that asks for a name and a password, or a sheet that
+    /// offers to go on to a server of this computer itself whose certificate the system finds wrong. Where no sheet can be shown, or it is ended from outside, the system's way is the answer.
+    fn meet(&self, view: &AnyObject, challenge: &AnyObject, done: RcBlock<dyn Fn(isize, *mut AnyObject)>) {
+        let systems = |done: &RcBlock<dyn Fn(isize, *mut AnyObject)>| done.call((DEFAULT_HANDLING, null_mut()));
+        let Some(site) = Site::of(challenge) else { return systems(&done) };
+        // A proxy's challenge is the system's, whatever it asks: it is not the site that the person went to.
+        let reply = if site.proxy { Reply::Default } else { challenge::reply(&site.host, site.method) };
+        match reply {
+            Reply::Default => systems(&done),
+            Reply::Ask => {
+                let words = dialogs::sign_in(&site.host, &site.realm);
+                self.ask(sheet_parent(view), &words, &dialogs::sign_in_lines(), move |response, typed| {
+                    match dialogs::sign_in_answer(response, &typed).and_then(|(name, password)| password_credential(&name, &password)) {
+                        Some(credential) => done.call((USE_CREDENTIAL, Retained::as_ptr(&credential) as *mut AnyObject)),
+                        None => done.call((DEFAULT_HANDLING, null_mut())),
+                    }
+                });
+            }
+            Reply::TrustLoopback => {
+                // SAFETY: `challenge` is the object that WebKit gave this call; one more hold of it lasts as long as the sheet does, which may be longer than the call.
+                let kept = unsafe { Retained::retain(challenge as *const AnyObject as *mut AnyObject) };
+                // Only a certificate that the system finds wrong is asked about: one that checks out is as good here as for any other host.
+                let Some(kept) = kept.filter(|kept| certificate_fails(kept)) else { return systems(&done) };
+                let server = format!("{}:{}", site.host.to_ascii_lowercase(), site.port);
+                if self.ivars().trusted.borrow().contains(&server) {
+                    return match trust_credential(&kept) {
+                        Some(credential) => done.call((USE_CREDENTIAL, Retained::as_ptr(&credential) as *mut AnyObject)),
+                        None => systems(&done),
+                    };
+                }
+                let (words, trusted) = (dialogs::certificate(&site.host), self.ivars().trusted.clone());
+                self.ask(sheet_parent(view), &words, &[], move |response, _| {
+                    let said_yes = dialogs::said_yes(response);
+                    match said_yes.then(|| trust_credential(&kept)).flatten() {
+                        Some(credential) => {
+                            trusted.borrow_mut().push(server.clone());
+                            done.call((USE_CREDENTIAL, Retained::as_ptr(&credential) as *mut AnyObject))
+                        }
+                        None => done.call((DEFAULT_HANDLING, null_mut())),
+                    }
+                });
+            }
+        }
     }
 
     /// Puts the file panel on `parent`. False when the system made none.
