@@ -133,7 +133,10 @@ const CASES: &[Case] = &[
     Case { name: "devin-3000.14-background-command-cancel", vendor: VendorId::Devin, no_row: &[], at_work: &[
         ("T1", "a command that this agent leaves running after its turn and after a Stop (`vendors::background`): the roster keeps the job, the call's row is over with its turn (the window reads it stopped), and a late word of the agent still ends it"),
     ], known: &[] },
-    Case { name: "devin-3000.14-background-sleep-and-read-shell", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-3000.14-background-sleep-and-read-shell", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[
+        // Mended to the new fact (`devin_exit`): a command that printed nothing had its row show Devin's own words for its model, and shows no line now.
+        ("T1", "output", "by design: the only words of the call are Devin's own `Exited with code 0 and no output` and `Exit code: 0`, which the card cuts; a command that printed nothing shows no line (`commands_told.rs`)"),
+    ] },
     Case { name: "devin-3000.14-goal-complete", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
     Case { name: "devin-3000.14-helper-read", vendor: VendorId::Devin, no_row: &[], at_work: &[
         ("T3", "a read that the agent never ends (a step of its helper): the Thread closes it together with the helper's card, so that it reads done once the turn is over"),
