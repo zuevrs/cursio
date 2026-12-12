@@ -205,6 +205,7 @@ impl SettingsView {
         let words = say(sort);
         let says = self.customize_empty_says(list, sort, query);
         let (title, about) = self.customize_empty_words(list, sort, query);
+        let spoken = if about.is_empty() { title.clone() } else { format!("{title}. {about}") };
         let mut block = controls::state_block(controls::Phase::Empty, controls::Room::Page, title, &theme).icon(icon_of(sort)).named("customize-empty");
         if !about.is_empty() {
             block = block.hint(about);
@@ -228,7 +229,12 @@ impl SettingsView {
                 );
             }
         }
-        div().w_full().child(block)
+        let block = div().w_full().child(block);
+        if !self.stops.reading.get() {
+            return block;
+        }
+        // To a reader it is a status: its words are told when they have stood for half a second, and when they change. A search that is typed letter by letter is quiet at every letter but the last.
+        div().w_full().child(reader::empty_status(&self.customize.quiet, block.into_any_element(), "customize-empty-status", &spoken, cx))
     }
 
     /// The one button of an empty list was pressed.

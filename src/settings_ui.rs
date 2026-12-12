@@ -81,6 +81,7 @@ mod updates_page;
 mod leave;
 // The sheet that brings Cursio into every agent that is here, with the list of what it writes shown first (Agents, More, just above the row that takes Cursio out).
 mod bring_in_sheet;
+mod reader;
 // The card `Help and feedback` that ends About: the guide, the list of settings, a way to tell what is wrong, and the licenses.
 mod about_links;
 // The card `Server log` of About: the end of what the session server wrote, read when it is opened and when a person asks again.
@@ -3755,9 +3756,12 @@ impl SettingsView {
     }
 
     /// The rows of a group, in the order they are said, with nothing between one and the next but the room a row has of its own.
-    /// `lit_in` is where the page is to be scrolled to if the search went to one of them.
-    fn fill_card(&self, card: Div, items: Vec<Item>, lit_in: usize) -> Div {
+    /// `lit_in` is where the page is to be scrolled to if the search went to one of them. `listed` is for a card that is a list of its own to a reader (`reader::item`), whose rows are
+    /// its items; the fold of an agent's page is not one.
+    fn fill_card(&self, card: Div, items: Vec<Item>, lit_in: usize, listed: bool) -> Div {
         let mut card = card;
+        // What a reader counts in the list: the rows and the blocks that this card lays out (a setting that a block draws inside itself has no place of its own).
+        let of = if listed && self.stops.reading.get() { items.iter().filter(|item| matches!(item, Item::Row(_) | Item::Pointer(_) | Item::Block { .. })).count() } else { 0 };
         // How many things the card has so far: the calm rows are cut from the one above by a line of 1 point.
         let mut placed = 0usize;
         for item in items {
@@ -3794,6 +3798,7 @@ impl SettingsView {
                 }
                 _ => continue,
             };
+            let piece = if of > 0 { reader::item(piece, SharedString::from(format!("settings-item-{lit_in}-{placed}")), placed, of) } else { piece };
             placed += 1;
             card = card.child(piece);
         }
@@ -3825,6 +3830,10 @@ impl SettingsView {
         let mut cards = 0;
         // The rows of the group that is being filled.
         let mut rows: Vec<Item> = Vec::new();
+        // What a reader is given beside the page (`reader.rs`), while one reads: the words of the last heading, and the place after it, name the list that stands there.
+        let reading = self.stops.reading.get();
+        let mut group = "";
+        let mut heading_at = usize::MAX;
         let mut items = items.into_iter().peekable();
         loop {
             let next = items.next();
@@ -3832,8 +3841,11 @@ impl SettingsView {
             if !matches!(next, Some(Item::Row(_) | Item::Pointer(_))) && !rows.is_empty() {
                 let at = laid.len();
                 let card = controls::settings_card(&theme).mt(px(room_over(last, Laid::Card)));
-                let card = self.fill_card(card, std::mem::take(&mut rows), at);
-                laid.push(named(card, || format!("settings-card-{cards}")).into_any_element());
+                let card = self.fill_card(card, std::mem::take(&mut rows), at, true);
+                let card = named(card, || format!("settings-card-{cards}")).into_any_element();
+                // The words over the card name it; a card that something stands between them and is not named by them.
+                let name = if heading_at == at { group } else { "" };
+                laid.push(if reading { reader::list(card, SharedString::from(format!("settings-list-{cards}")), name) } else { card });
                 cards += 1;
                 last = Laid::Card;
             }
@@ -3853,11 +3865,15 @@ impl SettingsView {
                     };
                     // Over calm rows the title is the calm group's: two words at most, over a card of one-line rows.
                     let calm_group = about.is_empty() && matches!(items.peek(), Some(Item::Row(row)) if row.calm);
-                    laid.push(if calm_group {
+                    let words = if calm_group {
                         calm::group_title(title, &theme).mt(px(if last == Laid::Nothing { 0.0 } else { calm::GROUP_GAP })).into_any_element()
                     } else {
                         rhythm::group_label(title, about, &theme).mt(px(room_over(last, Laid::Heading))).into_any_element()
-                    });
+                    };
+                    let at = laid.len();
+                    laid.push(if reading { reader::heading(words, SharedString::from(format!("settings-heading-{at}")), title, reader::GROUP_LEVEL) } else { words });
+                    group = title;
+                    heading_at = laid.len();
                     last = Laid::Heading;
                 }
                 // A line about a heading that there is none before: it is read as a block of words. Where the head of the page has said its
@@ -3921,7 +3937,7 @@ impl SettingsView {
                     // and the tone it takes while pressed fill the whole plate and no second, smaller plate stands inside the card with a band of the card's own tone under it.
                     let card = controls::settings_card(&theme).py_0().mt(px(room_over(last, Laid::Card))).when(group.id == ADVANCED_AGENT, |card| card.max_w(px(catalogue_page::agent_page::COLUMN_MOST))).child(group.header);
                     let card = if group.open {
-                        card.child(self.fill_card(div().w_full().flex().flex_col().pb(px(controls::XS)), inside, at))
+                        card.child(self.fill_card(div().w_full().flex().flex_col().pb(px(controls::XS)), inside, at, false))
                     } else {
                         card
                     };
@@ -4039,15 +4055,14 @@ impl SettingsView {
                             .gap(px(controls::SM))
                             // The close sign of the sheet stands over the end of this row: the title and the count of a search never run under it.
                             .when(sheet, |row| row.pr(px(controls::ICON_BUTTON + controls::SM)))
-                            .child(named(
-                                div()
-                                    .flex_none()
-                                    .text_size(px(18.0))
-                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                    .text_color(theme.text)
-                                    .child(title),
-                                || "settings-title".to_string(),
-                            ))
+                            .child({
+                                let words = named(
+                                    div().flex_none().text_size(px(18.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(title),
+                                    || "settings-title".to_string(),
+                                );
+                                // To a reader it is the one heading of the first level.
+                                if self.stops.reading.get() { reader::page_title(words, title) } else { words.into_any_element() }
+                            })
                             .when(!about.is_empty(), |row| {
                                 row.child(
                                     div()
@@ -6081,6 +6096,26 @@ impl Render for SettingsView {
         } else {
             self.stops.chips_frames.set(0);
         }
+        // A search that found nothing says so in one line, where the results would be. To a reader it is a status, told once it has stood for half a second (`reader.rs`).
+        let nothing = none_found.then(|| {
+            let words = tr_f!("Nothing named \u{201c}{query}\u{201d}", query = query);
+            let line = named(
+                div()
+                    .w_full()
+                    .px(px(controls::MD))
+                    .py(px(controls::MD))
+                    .text_size(px(calm::NAME_SIZE))
+                    .line_height(px(calm::NAME_LINE))
+                    .text_color(theme.text_dim)
+                    .child(SharedString::from(words.clone())),
+                || "state-settings-search".to_string(),
+            )
+            .into_any_element();
+            if self.stops.reading.get() { reader::empty_status(&self.stops.quiet, line, "settings-search-status", &words, cx) } else { line }
+        });
+        if !none_found && self.stops.reading.get() {
+            self.stops.quiet.settle(None, crate::widgets::now());
+        }
         // The name of the body is on what holds the scroller and not on the scroller: a probe is a child that fills its parent, and
         // inside a scroller it made every page 36 points taller than the window (the padding above and below) in a scripted run.
         let body = div()
@@ -6095,20 +6130,7 @@ impl Render for SettingsView {
             .flex()
             .flex_col()
             .children(if searching { self.result_rows(&found, cx) } else { self.lay_out(items) })
-            // A search that found nothing says so in one line, where the results would be.
-            .when(none_found, |body| {
-                body.child(named(
-                    div()
-                        .w_full()
-                        .px(px(controls::MD))
-                        .py(px(controls::MD))
-                        .text_size(px(calm::NAME_SIZE))
-                        .line_height(px(calm::NAME_LINE))
-                        .text_color(theme.text_dim)
-                        .child(SharedString::from(tr_f!("Nothing named \u{201c}{query}\u{201d}", query = query))),
-                    || "state-settings-search".to_string(),
-                ))
-            });
+            .children(nothing);
 
         // Where the row stood in the frame before. It is taken in every frame, so that the light of this one writes it afresh.
         let stood = self.flash.as_ref().and_then(|flash| flash.stand.take());

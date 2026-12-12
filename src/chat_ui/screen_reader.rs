@@ -28,12 +28,12 @@ thread_local! {
 
 /// A reader is heard in the windows of this thread until the guard is dropped: the test platform has none, and what is made for a reader is made only for one.
 #[cfg(test)]
-pub(super) fn hear() -> Heard {
+pub(crate) fn hear() -> Heard {
     Heard(HEARD.replace(true))
 }
 
 #[cfg(test)]
-pub(super) struct Heard(bool);
+pub(crate) struct Heard(bool);
 
 #[cfg(test)]
 impl Drop for Heard {
@@ -43,7 +43,7 @@ impl Drop for Heard {
 }
 
 /// Whether a screen reader is reading this window. GPUI builds the tree of what a reader reads only while one is asking for it, and a name costs a pass over the words of the row.
-pub(super) fn reading(window: &Window) -> bool {
+pub(crate) fn reading(window: &Window) -> bool {
     window.is_a11y_active() || heard()
 }
 

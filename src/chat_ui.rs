@@ -168,7 +168,7 @@ mod scroll_log;
 mod scroller;
 use scroller::{MessageScroller, MessageScrollerState};
 // What VoiceOver and Narrator say of the Thread: a name and a role for each row, and the line of the work as a status.
-mod screen_reader;
+pub(crate) mod screen_reader;
 mod selection;
 pub(crate) use selection::{BAR_CONTEXT, QuoteSelection};
 mod slash;

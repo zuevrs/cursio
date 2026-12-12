@@ -8944,6 +8944,7 @@ Cursio is already in every agent that is here.	Cursio уже подключён 
 Each agent below is here and lacks something of Cursio's. Untick one to leave it out. Nothing is written before you press Bring in.	Каждому агенту ниже чего-то не хватает от Cursio. Снимите галочку, чтобы пропустить агента. Пока вы не нажмёте «Подключить», ничего не записывается.
 Bringing Cursio in…	Подключаем Cursio…
 Cursio is in {n} agent.	Cursio подключён к {n} агенту.	Cursio подключён ко всем {n} агентам.	Cursio подключён ко всем {n} агентам.
+for {agents}	для {agents}
 Cursio is in {with} of the {all} agents; the rest are below.	Cursio подключён к {with} из {all} агентов; остальные ниже.
 it still lacks {what}	у него не хватает: {what}
 extension	расширение

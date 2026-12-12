@@ -46,6 +46,10 @@ pub(super) struct Stops {
     by_key: Cell<bool>,
     /// The name of who had it, for the scripts.
     name: RefCell<String>,
+    /// Whether a screen reader reads this window, as the frame was laid out (`reader::reading`): what is made only for a reader is made by it.
+    pub(super) reading: Cell<bool>,
+    /// What a reader has been told of a search that found nothing, and since when it has stood so (`reader::Quiet`).
+    pub(super) quiet: reader::Quiet,
     /// The row of pages of a low window, which scrolls: it brings the page that is open into view.
     pub(super) chips: ScrollHandle,
     /// The page that row was last brought to.
@@ -75,6 +79,7 @@ impl SettingsView {
     pub(super) fn note_keyboard(&self, window: &Window, cx: &gpui_kit::App) {
         let on = window.focused(cx);
         self.stops.by_key.set(window.last_input_was_keyboard());
+        self.stops.reading.set(reader::reading(window));
         *self.stops.name.borrow_mut() = self.name_of(window, cx);
         *self.stops.on.borrow_mut() = on;
     }
@@ -133,14 +138,29 @@ impl SettingsView {
     /// key listener of its own (one that opened it on the key going down would shut it again on the key coming up). What is beside the
     /// press (a switch, a button) is a stop of its own and is not inside the ring.
     pub(super) fn row_stop(&self, press: Stateful<Div>, name: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.row_stop_in(press, name, None, cx)
+    }
+
+    /// `row_stop` for a line of a LIST, where `list` is the names of its lines in order and whether this one is the list's stop of the Tab key: the arrows, Home and End take the keyboard to the
+    /// line they go to (`walk_rows`), and only one line, the one the keyboard was last on, is where the Tab key stops, so that it goes through a list in one press and not one for each line.
+    pub(super) fn row_stop_in(&self, press: Stateful<Div>, name: &str, list: Option<(Rc<Vec<String>>, bool)>, cx: &mut Context<Self>) -> Stateful<Div> {
         let theme = self.theme;
         let stop = self.stop(name, cx);
         let ring = self.ringed(&stop);
-        press
+        let tab = list.as_ref().is_none_or(|(_, tab)| *tab);
+        let line = press
             .relative()
             .shaped(Form::Control)
-            .track_focus(&stop.tab_stop(true))
-            .when(ring, move |line| line.child(ring_over(&theme, Form::Control.corner())))
+            .track_focus(&stop.tab_stop(tab))
+            .when(ring, move |line| line.child(ring_over(&theme, Form::Control.corner())));
+        match list {
+            Some((names, _)) => line.on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
+                if this.walk_rows(&names, event, window, cx) {
+                    cx.stop_propagation();
+                }
+            })),
+            None => line,
+        }
     }
 
     /// The keys of the list of pages when it has the keyboard: the arrows, Home and End open the page they go to (the page that

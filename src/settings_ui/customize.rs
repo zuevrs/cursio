@@ -29,6 +29,8 @@ mod switch;
 mod trust;
 #[cfg(all(test, feature = "offscreen"))]
 mod sheet_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod reader_tests;
 // A rule is read in the window by the `Open file` of its row (build195, h1).
 #[cfg(all(test, feature = "offscreen"))]
 mod read_tests;
@@ -90,6 +92,11 @@ pub(super) fn things(sort: Sort) -> &'static str {
         Sort::Subagents => tr!("subagents"),
         Sort::Plugins => tr!("plugins"),
     }
+}
+
+/// What a row of a pill is called to the scripts, and to the keyboard: the name of the stop that its press is.
+fn customize_row_id(sort: Sort, name: &str) -> String {
+    format!("customize-row-{}-{}", sort.slug(), crate::probe::slug(name, || "thing".to_string()))
 }
 
 /// Names in a sentence: `A`, `A and B`, `A, B and C`.
@@ -159,6 +166,10 @@ pub(super) struct CustomizePage {
     trust_said: Option<(String, bool)>,
     /// The press of Trust while its write is under way.
     trust_task: Option<gpui_kit::Task<()>>,
+    /// What a reader has been told of an empty list, and since when it has stood so (`reader::Quiet`).
+    quiet: reader::Quiet,
+    /// The row of the list that the keyboard was last on: the one stop of the Tab key in it.
+    cursor: std::cell::Cell<usize>,
 }
 
 #[cfg(test)]
@@ -191,6 +202,8 @@ impl CustomizePage {
             computer: None,
             trust_said: None,
             trust_task: None,
+            quiet: reader::Quiet::default(),
+            cursor: std::cell::Cell::new(0),
         }
     }
 
@@ -538,7 +551,7 @@ impl SettingsView {
                 .py(px(controls::XL))
                 .child(controls::state_block(controls::Phase::Loading, controls::Room::Page, tr!("Reading what your agents have\u{2026}"), &theme).named("customize-loading")),
             Some(list) if rows.is_empty() => self.customize_empty(list, sort, &query, cx),
-            Some(list) => self.customize_list(list, &rows, &here, narrow, cx),
+            Some(list) => self.customize_list(list, &rows, &here, narrow, window, cx),
         };
         div()
             .relative()
@@ -757,14 +770,31 @@ impl SettingsView {
     }
 
     /// The rows of the pill, each with its open line under it where a press opened it, and the quiet words of what Cursio does not read.
-    fn customize_list(&self, list: &Customize, rows: &[Thing<'_>], here: &[VendorId], narrow: bool, cx: &mut Context<Self>) -> Div {
+    fn customize_list(&self, list: &Customize, rows: &[Thing<'_>], here: &[VendorId], narrow: bool, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let sort = self.customize.sort;
+        let reading = self.stops.reading.get();
+        // A list that has rows has nothing to say of being empty: what a reader was waiting to be told is let go.
+        self.customize.quiet.settle(None, crate::widgets::now());
+        let shown: Vec<&Thing<'_>> = rows.iter().take(MOST_ROWS).collect();
+        // The rows are stops of the Tab key and the arrows, Home and End walk them; the one that the keyboard was last on is where the Tab key stops.
+        let ids: Rc<Vec<String>> = Rc::new(shown.iter().map(|row| customize_row_id(row.kind, &row.name)).collect());
+        if let Some(on) = ids.iter().position(|id| self.stop(id, cx).is_focused(window)) {
+            self.customize.cursor.set(on);
+        }
+        let current = self.customize.cursor.get().min(shown.len().saturating_sub(1));
         let mut drawn: Vec<AnyElement> = Vec::new();
-        for row in rows.iter().take(MOST_ROWS) {
-            drawn.push(self.customize_row(row, here, cx).into_any_element());
-            if self.customize.open.as_ref().is_some_and(|(open_sort, name)| *open_sort == sort && *name == row.name) {
-                drawn.push(self.customize_detail(row, here, narrow, cx).into_any_element());
+        for (ix, row) in shown.iter().enumerate() {
+            let line = self.customize_row(row, here, Some((ids.clone(), ix == current)), reading, cx).into_any_element();
+            let open = self.customize.open.as_ref().is_some_and(|(open_sort, name)| *open_sort == sort && *name == row.name);
+            let detail = open.then(|| self.customize_detail(row, here, narrow, cx).into_any_element());
+            if reading {
+                // The row and the line that it opened are one item of the list.
+                let both = div().w_full().flex_none().flex().flex_col().child(line).children(detail).into_any_element();
+                drawn.push(reader::item(both, ("customize-item", ix), ix, shown.len()));
+            } else {
+                drawn.push(line);
+                drawn.extend(detail);
             }
         }
         let cut = (rows.len() > MOST_ROWS).then(|| tr_f!("Showing the first {MOST_ROWS} of {}. Search to narrow them.", rows.len(), MOST_ROWS = MOST_ROWS));
@@ -775,14 +805,16 @@ impl SettingsView {
             .map(|note| note.text.clone())
             .collect();
         let quiet = |text: String| div().px(px(controls::MD)).pt(px(controls::XS)).pb(px(controls::SM)).text_size(px(12.0)).text_color(theme.text_faint).child(SharedString::from(text));
-        div()
+        let words = div()
             .w_full()
             .flex()
             .flex_col()
             .children(drawn)
             .children(cut.map(quiet))
             .children(notes.into_iter().map(quiet))
-            .children(self.customize_unread(list, sort).map(quiet))
+            .children(self.customize_unread(list, sort).map(quiet));
+        // To a reader the rows, and the words under them, are one list that the pill names.
+        if reading { div().w_full().child(reader::list(words.into_any_element(), "customize-list", things(sort))) } else { words }
     }
 
     /// The words about agents whose files of this kind Cursio does not read yet: said under the list, so that a list that is short for want of
@@ -821,6 +853,17 @@ impl SettingsView {
             })
     }
 
+    /// What a row is called to a reader: its name, where it is kept and what it says of itself, and with more than one agent here, which of them have it (the marks at the end of the sighted row).
+    fn customize_spoken(&self, row: &Thing<'_>, here: &[VendorId]) -> String {
+        let mut parts = vec![row.name.clone(), self.customize_from(row), row.about.clone()];
+        if here.len() > 1 && self.customize.filter.is_none() && !row.agents.is_empty() {
+            let names: Vec<&str> = row.agents.iter().map(|agent| agent.spec().display_name).collect();
+            parts.push(tr_f!("for {agents}", agents = join_names(&names)));
+        }
+        parts.retain(|part| !part.trim().is_empty());
+        parts.join(", ")
+    }
+
     /// Where a thing is kept, as a person says it.
     fn customize_from(&self, row: &Thing<'_>) -> String {
         match row.source {
@@ -840,10 +883,10 @@ impl SettingsView {
     }
 
     /// One row: the words, and at the right the marks of the agents that have it (with one agent picked, the link to that agent's own screen where it manages the kind). A press opens it under itself.
-    fn customize_row(&self, row: &Thing<'_>, here: &[VendorId], cx: &mut Context<Self>) -> Div {
+    fn customize_row(&self, row: &Thing<'_>, here: &[VendorId], list: Option<(Rc<Vec<String>>, bool)>, reading: bool, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let sort = row.kind;
-        let id = format!("customize-row-{}-{}", sort.slug(), crate::probe::slug(&row.name, || "thing".to_string()));
+        let id = customize_row_id(sort, &row.name);
         let open = self.customize.open.as_ref().is_some_and(|(open_sort, name)| *open_sort == sort && *name == row.name);
         let name = row.name.clone();
         // The marks say which agents have it: with ONE agent, or with the list already narrowed to one, they would say nothing.
@@ -875,15 +918,19 @@ impl SettingsView {
             .children((!cross && !linked && flip.is_none()).then(|| div().text_size(px(12.0)).text_color(theme.text_faint).child(quiet)))
             .children(flip)
             .child(glyph(if open { assets::CHEVRON_UP } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint));
-        let press = named(
-            self.press_area().id(SharedString::from(id.clone())).child(self.customize_words(row)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                let now = (sort, name.clone());
-                this.customize.open = if this.customize.open.as_ref() == Some(&now) { None } else { Some(now) };
-                this.customize.menu = false;
-                cx.notify();
-            })),
-            move || id,
-        );
+        let press = self.press_area().id(SharedString::from(id.clone())).child(self.customize_words(row)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            let now = (sort, name.clone());
+            this.customize.open = if this.customize.open.as_ref() == Some(&now) { None } else { Some(now) };
+            this.customize.menu = false;
+            cx.notify();
+        }));
+        // The press is a stop of the Tab key and of the arrows (`row_stop_in`), so that a hand that stays on the keyboard can open a row; to a reader it is a button that says what the row is.
+        let press = self.row_stop_in(press, &id, list, cx);
+        let press = named(press, {
+            let id = id.clone();
+            move || id
+        });
+        let press = if reading { reader::pressed(press, self.customize_spoken(row, here), open) } else { press.into_any_element() };
         self.list_row_to_press().child(press).child(div().flex_none().flex().items_center().child(marks))
     }
 
