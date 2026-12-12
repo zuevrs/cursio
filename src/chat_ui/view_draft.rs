@@ -1135,6 +1135,11 @@ impl ChatView {
             self.arrived.clear();
             self.from = target;
             self.sigs = rows;
+            // What was made for the rows that are above the built ones now (the blocks of their answers, the stops of the keyboard that their rows asked for) is let go of: it is made again where
+            // the person asks for those rows (`widen_to`), and a Thread that is lived in for a day does not keep a copy of every answer it said and a handle for every row it showed.
+            self.said_blocks.borrow_mut().retain(|at, _| *at >= target);
+            self.strips.borrow_mut().retain(|at, _| *at >= target);
+            self.let_go_of_stops_above(target);
             self.rows = build_rows_range(log, &self.slots, &self.sigs, target, target..log.items.len(), now_last_footer, &self.said_blocks);
             let count = self.rows.len() + usize::from(target > 0);
             self.list.update(cx, |list, cx| list.reset(count, cx));

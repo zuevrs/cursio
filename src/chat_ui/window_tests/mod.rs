@@ -757,6 +757,8 @@ mod calls_hidden;
 mod find_follows_rows;
 // A Thread's rows lie in a file while it is out of sight and unread, and come back whole where it is read: the same look, a scroll up to a filed row, the find of a word that only a filed row has (`chat::Rows`).
 mod rows_filed;
+// What the window made for the rows that are above the ones it builds (the blocks of their answers, their stops) is let go of when the built rows move on, and made again where those rows are asked for.
+mod rows_let_go;
 // The card of a request for secrets says where what is typed goes, and that the agent is not shown it (b2752).
 mod secret_to_card;
 // A block whose language is `visual`: code until the switch is on, then a card with its source and the reason; html is code; the switch reaches a Thread that is open.

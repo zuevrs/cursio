@@ -124,12 +124,13 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, cut), all_words(kept, left), cut));
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
-    let whole = tool.whole.clone();
+    // What the card opens to is read where it stands: the closure runs inside `frame`, so no copy of a 2,000-row output is made on every frame that draws the row.
+    let whole: &[Detail] = &tool.whole;
     frame(
         &look,
         parts,
         |all_open| {
-            let source: &[Detail] = if all_open && !whole.is_empty() { &whole } else { lines };
+            let source: &[Detail] = if all_open && !whole.is_empty() { whole } else { lines };
             Some(lit(source, if all_open { usize::MAX } else { cut }, &look, None))
         },
         all,
@@ -1129,12 +1130,12 @@ fn read(look: &Look, cx: &App) -> AnyElement {
     // the row is open.
     let named = pictures::names_in(&tool.title);
     let parts = Parts { verb, object, chips, usual: (turn::opens(&tool.details) || !named.is_empty()).then_some(false), line: None };
-    let whole = tool.whole.clone();
+    let whole: &[Detail] = &tool.whole;
     frame(
         look,
         parts,
         |all_open| {
-            let source: &[Detail] = if all_open && !whole.is_empty() { &whole } else { lines };
+            let source: &[Detail] = if all_open && !whole.is_empty() { whole } else { lines };
             let words = || lit(source, if all_open { usize::MAX } else { HEAD }, look, lang);
             if named.is_empty() {
                 return Some(words());
@@ -1193,13 +1194,13 @@ fn change(look: &Look, cx: &App) -> AnyElement {
     // An edit is a line (the file, `+18 −3`) that is shut: the diff is one press away and the end-of-turn line is where the changes of the
     // turn are looked at together.
     let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: None };
-    let whole = tool.whole.clone();
+    let whole: &[Detail] = &tool.whole;
     let tool_id = tool.id.clone();
     frame(
         look,
         parts,
         |all_open| {
-            let source: &[Detail] = if all_open && !whole.is_empty() { &whole } else { lines };
+            let source: &[Detail] = if all_open && !whole.is_empty() { whole } else { lines };
             if edits {
                 let hunks = tools::hunks_from_details(shown_path.as_deref(), source);
                 if !hunks.is_empty() {
@@ -1459,12 +1460,12 @@ fn fetch(look: &Look, cx: &App) -> AnyElement {
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, HEAD), all_words(kept, left), HEAD));
     let parts = Parts { verb, object, chips, usual: (turn::opens(&tool.details) || page.is_some()).then_some(false), line: None };
-    let (whole, ix) = (tool.whole.clone(), look.ix);
+    let (whole, ix): (&[Detail], usize) = (&tool.whole, look.ix);
     frame(
         look,
         parts,
         |all_open| {
-            let source: Vec<Detail> = plain(if all_open && !whole.is_empty() { &whole } else { lines });
+            let source: Vec<Detail> = plain(if all_open && !whole.is_empty() { whole } else { lines });
             let url = page.as_ref().map(|page| page.url.clone());
             let heading = page.as_ref().and_then(|page| page.title.clone());
             let link = url.map(|url| {
@@ -1527,13 +1528,13 @@ fn web_search(look: &Look, cx: &App) -> AnyElement {
     let all = Some((found.len() > PLACES, tr_f!("Show all {}", found.len()), PLACES));
     let parts = Parts { verb, object, chips, usual: (turn::opens(&tool.details) || !found.is_empty()).then_some(false), line: None };
     let (theme, ix) = (look.theme, look.ix);
-    let whole = tool.whole.clone();
+    let whole: &[Detail] = &tool.whole;
     frame(
         look,
         parts,
         |all_open| {
             if found.is_empty() {
-                let source: Vec<Detail> = plain(if all_open && !whole.is_empty() { &whole } else { lines });
+                let source: Vec<Detail> = plain(if all_open && !whole.is_empty() { whole } else { lines });
                 return Some(lit(&source, if all_open { usize::MAX } else { HEAD }, look, None));
             }
             let most = if all_open { MOST_PLACES } else { PLACES };
@@ -1708,7 +1709,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
     let all = if folded.is_some() { None } else { Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL)) };
     // A row that says `Asking you` always opens, to the names it hides, also when the call has printed nothing yet.
     let parts = Parts { verb, object, chips: Vec::new(), usual: (names.is_some() || turn::opens(&tool.details)).then_some(false), line: None };
-    let whole = tool.whole.clone();
+    let whole: &[Detail] = &tool.whole;
     frame(
         look,
         parts,
@@ -1716,7 +1717,7 @@ fn by_server(look: &Look, cx: &App) -> AnyElement {
             if let Some(value) = &folded {
                 return Some(json_tree::tree(value, (ix, look.root), look.theme, look.mono, look.view, cx));
             }
-            let mut source: Vec<Detail> = plain(if all_open && !whole.is_empty() { &whole } else { lines });
+            let mut source: Vec<Detail> = plain(if all_open && !whole.is_empty() { whole } else { lines });
             // The line of names is one more line than the call printed, so the room at rest grows by it and no printed line is lost to it.
             let room = if all_open { usize::MAX } else { MOST_DETAIL + usize::from(names.is_some()) };
             if let Some(names) = &names {

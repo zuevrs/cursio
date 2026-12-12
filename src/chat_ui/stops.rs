@@ -20,7 +20,20 @@ fn msg_menu_group(action: Option<crate::chat_msgs::Action>) -> u8 {
     }
 }
 
+/// The item that the stop called `name` was asked for by its number, for the stops that a row makes for itself (`msg-row-12`, `tool-open-12`, `thought-open-12`, `chat-fold-12`, and the
+/// handle that says the keyboard is among the words of a row, which has `#group` after the name). None for the Thread's own stops (the send button, the bar of the find) and for those that
+/// are named by a call's id: they stay.
+pub(super) fn item_of_stop(name: &str) -> Option<usize> {
+    let name = name.strip_suffix("#group").unwrap_or(name);
+    ["msg-row-", "tool-open-", "thought-open-", "chat-fold-"].iter().find_map(|prefix| name.strip_prefix(prefix)).and_then(|rest| rest.parse().ok())
+}
+
 impl ChatView {
+    /// Lets go of the stops of the rows that are above the item `from`: those rows are not built, and a stop is made again, by its name, where its row is built (`stop_handle`).
+    pub(super) fn let_go_of_stops_above(&self, from: usize) {
+        self.stops.borrow_mut().retain(|name, _| item_of_stop(name).is_none_or(|at| at >= from));
+    }
+
     /// The focus handle of the stop called `name`, made on the first ask and the same on every later one, so that the keyboard stays on
     /// the stop while the rows are drawn again. The name is what a script and `controls::stop_here` call the stop.
     pub(crate) fn stop_handle(&self, name: &str, cx: &App) -> FocusHandle {
