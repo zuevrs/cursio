@@ -1,18 +1,3 @@
 # The rows of the settings that break the calm shape and have not been made calm yet (`window_tests/calm_words.rs`). The list only shrinks: a pack that makes a page calm takes its lines out.
 # One line for an offender: what is broken (`name`: more than three words; `hint`: a line under it of more than ninety letters; `group`: a title over a card of more than two words; `rows`: more
 # rows than seven before `More`), the page, the row (a dash for the page) and how far it goes, with a tab between them.
-hint	terminal	Anchor to bottom	109
-hint	terminal	Blink interval	92
-hint	terminal	Cursor trail	103
-hint	terminal	Fade inactive panes	119
-hint	terminal	Force theme palette	94
-hint	terminal	Highlight color	143
-hint	terminal	Highlight movement	146
-hint	terminal	Keep panes even	115
-hint	terminal	Option as Meta	209
-hint	terminal	Option-click moves cursor	168
-hint	terminal	Panes stand on	93
-hint	terminal	Re-wrap while resizing	107
-hint	terminal	Record agent panes	143
-hint	terminal	Sheet line tone	96
-hint	terminal	Show recent paths	99

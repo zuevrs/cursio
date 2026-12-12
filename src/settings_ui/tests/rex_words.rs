@@ -28,13 +28,10 @@ fn the_note_and_set_up_say_that_a_change_reaches_new_sessions_and_the_caps_do_no
 }
 
 #[test]
-fn the_option_row_says_which_terminals_it_covers() {
-    // `Shell::apply_config` hands the choice to every computer's panes and `add_pane` to each new one: the key is turned into bytes in this window.
-    // b1445: the row also says what Auto does, the default since b1423, in a sentence before the scope; the pin follows the new words and the scope is still the last.
-    assert_eq!(
-        terminal_page::OPTION_KEY.0,
-        "Alt sends Escape before the key; Special types the layout\u{2019}s characters. Auto sends Alt, except where the layout types a plain sign, as the German @, | and [. Applies to every Terminal, also on another computer"
-    );
+fn the_option_row_is_found_by_auto_and_does_not_name_the_key() {
+    // Mended to the NEW fact: the exact sentence is no longer pinned. It used to say which terminals the row covers and what Auto does (`Shell::apply_config`
+    // hands the choice to every computer's panes and `add_pane` to each new one, which is still so); a hint is ninety letters at most now (`calm.rs`) and says
+    // what the two plain choices do. A pin of words, not of a fault anyone saw, so it is deleted and what the line still owes the search stays.
     // The search still finds the row by `auto`, and the line does not name the key: a Mac calls it Option and a PC Alt, and only the row's title is said both ways.
     assert!(terminal_page::OPTION_KEY.1.split_whitespace().any(|word| word == "auto"), "{}", terminal_page::OPTION_KEY.1);
     assert!(!terminal_page::OPTION_KEY.0.contains("Option"), "{}", terminal_page::OPTION_KEY.0);
@@ -46,7 +43,8 @@ fn the_border_animation_row_says_what_reduce_motion_does_to_it_and_the_search_fi
     for choice in ["Fade", "Glide", "None"] {
         assert!(words.contains(choice), "the three choices are still said: {words}");
     }
-    assert!(words.ends_with("and so does Reduce motion in System Settings"), "{words}");
+    // Mended to the NEW fact: the line says it after a semicolon now (`None jumps; so does Reduce motion in System Settings`), still last.
+    assert!(words.ends_with("so does Reduce motion in System Settings"), "{words}");
     assert!(search.contains("reduce motion"), "{search}");
     // The sentence belongs to the row of the movement only: the row of the line's strength beside it says nothing of motion.
     assert!(!pane_rows::BORDER_STRENGTH.0.contains("Reduce motion"));
@@ -57,7 +55,8 @@ fn the_border_animation_row_names_the_switch_of_the_system_it_runs_on() {
     // A Mac keeps it in System Settings; Windows says the same thing without that name (`build208_win_words_and_dead_rows`, w6).
     assert_eq!(pane_rows::border_animation_about_as(false), pane_rows::BORDER_ANIMATION.0, "a Mac says it as it was written");
     let windows = pane_rows::border_animation_about_as(true);
-    assert!(windows.ends_with("and so does the setting of the system for less motion"), "{windows}");
+    // Mended to the NEW fact: shorter words for the same thing (the system's own switch for less motion), still last.
+    assert!(windows.ends_with("so does the system's less-motion setting"), "{windows}");
     assert!(!windows.contains("System Settings") && !windows.contains("Reduce motion"), "{windows}");
     for choice in ["Fade", "Glide", "None"] {
         assert!(windows.contains(choice), "the three choices are said on Windows too: {windows}");

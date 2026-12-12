@@ -692,7 +692,7 @@ Color schemes	Цветовые схемы
 Scheme editor	Редактор схем
 Cards	Карточки
 Sheet	Лист
-Cards keep a gap between panes; a sheet is one surface cut by thin lines, and the panes touch	У «Карточек» между панелями есть зазор; «Лист» — одна поверхность, разрезанная тонкими линиями, и панели касаются друг друга
+Cards keep a gap between panes; a sheet is one surface cut by thin lines	У «Карточек» между панелями есть зазор; «Лист» — одна поверхность, разрезанная тонкими линиями
 Between panes	Между панелями
 Top to bottom	Сверху донизу
 Between panes only, or on to the top and bottom of the window	Только между панелями или дальше, до верха и низа окна
@@ -702,7 +702,7 @@ Sheet lines	Линии листа
 Sheet line tone	Тон линий листа
 Darker	Темнее
 Lighter	Светлее
-Automatic is the theme’s own line; Darker or Lighter pushes it further from the surface it is on	«Автоматически» — собственная линия темы; «Темнее» или «Светлее» уводит её дальше от поверхности, на которой она лежит
+Automatic is the theme’s own line; Darker or Lighter moves it away from the surface	«Автоматически» — собственная линия темы; «Темнее» или «Светлее» уводит её от поверхности
 Subtle	Слабо
 Deep	Глубоко
 Scene parallax	Параллакс сцены
@@ -972,12 +972,12 @@ Auto blinks when the program asks for it	«Авто» мигает, когда �
 Slow	Медленно
 Custom	Своя
 Blink interval	Интервал мигания
-How long the cursor is lit, and then dark, in milliseconds; about half a second is the usual	Сколько миллисекунд курсор светит и сколько он тёмный; обычно около полсекунды
+How long the cursor is lit, then dark, in milliseconds; half a second is usual	Сколько миллисекунд курсор светит и сколько он тёмный; обычно полсекунды
 Fade	Затухание
 A blinking cursor fades in and out and does not switch	Мигающий курсор плавно гаснет и загорается, а не переключается
 Blink is off	Мигание выключено
 Cursor trail	Шлейф курсора
-A cursor that jumps leaves a short trail of fading cells; not where the system is asked for less motion	Прыгающий курсор оставляет короткий шлейф гаснущих ячеек; не действует там, где система просит меньше движения
+A cursor that jumps leaves a fading trail; not when the system asks for less motion	Прыгающий курсор оставляет гаснущий шлейф; не когда система просит меньше движения
 Trail style	Стиль шлейфа
 The look of the cursor trail; the sample under the rows plays the one chosen	Вид шлейфа курсора; образец под строками показывает выбранный
 Cells	Ячейки
@@ -1056,7 +1056,7 @@ Vivid wide-gamut colors; off matches them as sRGB	Яркие цвета широ
 Fix low contrast	Исправлять низкий контраст
 Lifts text that blends into its background	Поднимает текст, сливающийся с фоном
 Force theme palette	Принудительная палитра темы
-Maps 24-bit and 256-color text to the nearest of the theme’s 16 colors, then corrects contrast	Сопоставляет 24-битный и 256-цветный текст с ближайшим из 16 цветов темы, затем исправляет контраст
+Maps 24-bit and 256-color text onto the theme’s 16 colors, then corrects contrast	Сопоставляет 24-битный и 256-цветный текст с 16 цветами темы, затем исправляет контраст
 Force theme palette is on	«Принудительная палитра темы» включена
 Reversed selection	Обратное выделение
 The fill is the color of the text and the text is the color behind it	Заливка — цвет текста, а текст — цвет позади него
@@ -1082,14 +1082,14 @@ Where a click on a web link in a pane opens it	Где открывается с�
 App links	Ссылки на приложения
 Trusted links	Доверенные ссылки
 Option as Meta	Option как Meta
-Alt sends Escape before the key; Special types the layout’s characters. Auto sends Alt, except where the layout types a plain sign, as the German @, | and [. Applies to every Terminal, also on another computer	Alt шлёт Escape перед клавишей; «Символы» набирает символы раскладки. «Авто» шлёт Alt, кроме случаев, когда раскладка набирает обычный знак, как немецкие @, | и [. Действует для каждого терминала, в том числе на другом компьютере
+Alt sends Escape before the key; Special types the layout’s characters	Alt шлёт Escape перед клавишей; «Символы» набирает символы раскладки
 Alt	Alt
 Special	Символы
 Secure Keyboard Entry	Защищённый ввод с клавиатуры
 Protect password prompts	Защищать запросы пароля
 Secure Keyboard Entry comes on at a password prompt, but not inside tmux	Защищённый ввод включается при запросе пароля, но не внутри tmux
 Option-click moves cursor	Щелчок с Option двигает курсор
-Moves the cursor of the line you are typing to where you click, with the arrow keys. Only at a shell prompt, not in a program that has its own screen or takes the mouse	Двигает курсор набираемой строки туда, куда вы щёлкнули, стрелками. Только в приглашении оболочки, но не в программе со своим экраном или управлением мышью
+Moves the cursor along the line you are typing; only at a shell prompt	Двигает курсор вдоль набираемой строки; только в приглашении оболочки
 Display	Экран
 Prefer generated titles	Предпочитать созданные названия
 Show the running program and its folder instead of the titles that programs set	Показывать запущенную программу и её папку вместо названий, которые задают программы
@@ -1110,11 +1110,11 @@ From the next start	Со следующего запуска
 Resizing	Изменение размера
 Scrolling and resizing	Прокрутка и размер
 Anchor to bottom	Прижимать к низу
-The last line stays against the lower edge while a pane's height changes, and the history comes in at the top	Последняя строка остаётся у нижнего края, пока меняется высота панели, а история входит сверху
+The last line stays at the lower edge while a pane's height changes	Последняя строка остаётся у нижнего края, пока меняется высота панели
 Slide lines	Сдвигать строки
 Lines glide to their new places where a change of height moves them, instead of jumping	Строки плавно переезжают на новые места, куда их двигает изменение высоты, вместо прыжка
 Re-wrap while resizing	Переносить строки заново при изменении размера
-What the text does when a pane's width changes: wrap at once, or dissolve into its new lines while you drag	Что делает текст, когда меняется ширина панели: переносится сразу или растворяется в новых строках, пока вы тянете
+When a pane's width changes: wrap at once, or dissolve into the new lines as you drag	Когда меняется ширина панели: переносится сразу или растворяется в новых строках, пока вы тянете
 Commands	Команды
 Command suggestions	Подсказки команд
 Tab menu	Меню по Tab
@@ -1146,9 +1146,9 @@ History on disk	История на диске
 Save pane history	Сохранять историю панелей
 Restores the last 5,000 lines after a restart; off deletes them	Восстанавливает последние 5000 строк после перезапуска; если выключено, они удаляются
 Record agent panes	Записывать панели агентов
-Keeps the last hour of what an agent’s pane printed, up to 64 MB each, so the screen of ten minutes ago can be read back; off deletes the tapes	Хранит последний час того, что вывела панель агента, до 64 МБ на панель, чтобы можно было прочитать экран десятиминутной давности; если выключено, записи удаляются
+Keeps an hour of an agent pane’s output, up to 64 MB each, to read back; off deletes it	Хранит час вывода панели агента, до 64 МБ на панель, чтобы прочитать позже; если выключено, удаляется
 Show recent paths	Показывать недавние пути
-Insert recent path also lists the paths of the commands you ran, not only the folders of your panes	Вставка недавнего пути показывает и пути команд, которые вы запускали, а не только папки ваших панелей
+Insert recent path also lists paths of commands you ran, not only your panes' folders	Вставка недавнего пути показывает и пути команд, которые вы запускали, а не только папки панелей
 Set on the Agents page	Задаётся на странице «Агенты»
 Open Agents	Открыть агентов
 New Terminal pane	Новая панель терминала
@@ -4325,14 +4325,14 @@ Auto follows Windows	«Авто» следует Windows
 Auto follows your Mac	«Авто» следует вашему Mac
 
 # Settings: src/settings_ui/pane_rows.rs
-Evens out a tab's panes whenever one opens or closes, but for a divider that you dragged: it stays where you put it	Выравнивает панели вкладки всякий раз, когда одна открывается или закрывается, кроме разделителя, который вы перетащили: он остаётся там, где вы его поставили
-Draws the panes that do not have the keyboard less clear: Surface is the frame and head, Content is what is in the pane	Рисует панели без клавиатуры менее чётко: «Поверхность» — рамка и шапка, «Содержимое» — то, что в панели
+Evens out a tab's panes when one opens or closes; a divider you dragged stays put	Выравнивает панели вкладки, когда одна открывается или закрывается; перетащенный разделитель остаётся на месте
+Dims panes without the keyboard: Surface is frame and head, Content is what is inside	Приглушает панели без клавиатуры: «Поверхность» — рамка и шапка, «Содержимое» — то, что внутри
 How much of a faded pane is taken away	Насколько блекнет панель
 Draws every pane less clear while another window or app is in front	Рисует все панели менее чётко, пока впереди другое окно или приложение
-The color of the line round the pane that has the keyboard: the theme's own, its accent or its text color, or a color of the terminal's palette	Цвет линии вокруг панели с клавиатурой: собственный цвет темы, её акцент или цвет её текста, либо цвет из палитры терминала
+The theme's own, its accent or its text color, or a color of the terminal's palette	Собственный цвет темы, её акцент или цвет её текста, либо цвет из палитры терминала
 How thick that line is: one, two or three points	Толщина этой линии: один, два или три пункта
-How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does Reduce motion in System Settings	Как эта линия переходит от одной панели к другой: «Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу, так же делает «Меньше движения» в системных настройках
-How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does the setting of the system for less motion	Как эта линия переходит от одной панели к другой: «Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу, так же делает системная настройка меньшего движения
+Fade crosses over, Glide slides, None jumps; so does Reduce motion in System Settings	«Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу; так же делает «Меньше движения» в системных настройках
+Fade crosses over, Glide slides, None jumps; so does the system's less-motion setting	«Затухание» сменяет перекрёстно, «Скольжение» сдвигает, «Нет» переносит сразу; так же делает системная настройка меньшего движения
 A pane gets the keyboard when the pointer moves over it, without a click	Панель получает клавиатуру, когда над ней проходит указатель, без щелчка
 Content	Содержимое
 Surface	Поверхность

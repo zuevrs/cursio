@@ -7,13 +7,13 @@ use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderC
 
 /// What the row of autobalance says under its title, and the words a search for it goes by.
 pub(super) const AUTOBALANCE: (&str, &str) = (
-    tr_const!("Evens out a tab's panes whenever one opens or closes, but for a divider that you dragged: it stays where you put it"),
+    tr_const!("Evens out a tab's panes when one opens or closes; a divider you dragged stays put"),
     "autobalance auto balance equalize even same size equal split pane panes resize open close new automatic share width height divider drag",
 );
 
 /// The row of the fade of the panes that do not have the keyboard.
 pub(super) const FADE: (&str, &str) = (
-    tr_const!("Draws the panes that do not have the keyboard less clear: Surface is the frame and head, Content is what is in the pane"),
+    tr_const!("Dims panes without the keyboard: Surface is frame and head, Content is what is inside"),
     "fade inactive panes dim dimmed dull surface content both frame head background text screen terminal thread unfocused focus front back less clear not",
 );
 
@@ -46,7 +46,7 @@ pub(super) const BORDER_OPACITY_WORDS: &str = "focus border highlight opacity tr
 /// The rows of the line round the pane that has the keyboard: its colour (one key, one list of nine words: the theme's own three and the six hues of the
 /// palette, which were a second row before `pack_settings_same_thing_twice_1129`), how thick it is, and how it moves.
 pub(super) const BORDER_COLOUR: (&str, &str) = (
-    tr_const!("The color of the line round the pane that has the keyboard: the theme's own, its accent or its text color, or a color of the terminal's palette"),
+    tr_const!("The theme's own, its accent or its text color, or a color of the terminal's palette"),
     "focus border highlight active pane edge outline line colour color accent text default theme keyboard front palette red green yellow blue magenta cyan hue round",
 );
 pub(super) const BORDER_STRENGTH: (&str, &str) = (
@@ -57,7 +57,7 @@ pub(super) const BORDER_STRENGTH: (&str, &str) = (
 /// the window moves less (`focus_border.rs`, `widgets::moves`), and a person who chose Fade or Glide and sees nothing move is told why. The words
 /// of the search have `reduce motion`.
 pub(super) const BORDER_ANIMATION: (&str, &str) = (
-    tr_const!("How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does Reduce motion in System Settings"),
+    tr_const!("Fade crosses over, Glide slides, None jumps; so does Reduce motion in System Settings"),
     "focus border highlight active pane edge outline line animate animation motion fade glide slide move none reduce motion system settings accessibility",
 );
 
@@ -70,7 +70,7 @@ pub(super) fn border_animation_about() -> &'static str {
 /// `border_animation_about` for a system that is Windows (`windows`) or is not: the system is a parameter so that one test says both.
 pub(super) fn border_animation_about_as(windows: bool) -> &'static str {
     if windows {
-        tr!("How that line goes from one pane to the next: Fade crosses over, Glide slides, None moves it at once, and so does the setting of the system for less motion")
+        tr!("Fade crosses over, Glide slides, None jumps; so does the system's less-motion setting")
     } else {
         tr!(BORDER_ANIMATION.0)
     }

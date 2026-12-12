@@ -15,7 +15,7 @@ pub(super) const CURSOR_BLINK: (&str, &str) = (
     "cursor blink blinking flash steady caret terminal pane off on auto program asks reduced motion in the pane that has the keyboard",
 );
 pub(super) const CURSOR_BLINK_INTERVAL: (&str, &str) = (
-    tr_const!("How long the cursor is lit, and then dark, in milliseconds; about half a second is the usual"),
+    tr_const!("How long the cursor is lit, then dark, in milliseconds; half a second is usual"),
     "cursor blink interval speed slow normal fast custom rate pace pulse time between blinks milliseconds ms delay caret terminal pane",
 );
 /// How far a press of the interval's buttons moves it, in milliseconds.
@@ -26,7 +26,7 @@ pub(super) const CURSOR_FADE: (&str, &str) = (
 );
 /// What the cursor trail's row says under its title, and the words a search for it goes by (`build186`, l3).
 pub(super) const CURSOR_TRAIL: (&str, &str) = (
-    tr_const!("A cursor that jumps leaves a short trail of fading cells; not where the system is asked for less motion"),
+    tr_const!("A cursor that jumps leaves a fading trail; not when the system asks for less motion"),
     "cursor trail jump jumps leaves fading cells follow glow streak motion animation reduce terminal pane caret",
 );
 /// What the cursor glow's row says under its title, and the words a search for it goes by (b2511).
@@ -57,19 +57,19 @@ pub(super) const STROKE_WEIGHT: (&str, &str) = (
 
 /// What the row of the tape of agent panes says under its title, and the words a search for it goes by.
 pub(super) const PANE_TAPE: (&str, &str) = (
-    tr_const!("Keeps the last hour of what an agent\u{2019}s pane printed, up to 64 MB each, so the screen of ten minutes ago can be read back; off deletes the tapes"),
+    tr_const!("Keeps an hour of an agent pane\u{2019}s output, up to 64 MB each, to read back; off deletes it"),
     "tape record replay agent panes output hour read at minutes ago screen past what happened history private only you can read keep",
 );
 
 /// What the row of the recently used paths says under its title, and the words a search for it goes by.
 pub(super) const RECENT_PATHS: (&str, &str) = (
-    tr_const!("Insert recent path also lists the paths of the commands you ran, not only the folders of your panes"),
+    tr_const!("Insert recent path also lists paths of commands you ran, not only your panes' folders"),
     "recent recently used paths insert path folders files commands history list palette cd vim",
 );
 
 /// What the three rows of a pane's size being dragged say under their titles, and the words a search for each goes by (`resize_look`).
 pub(super) const RESIZE_ANCHOR: (&str, &str) = (
-    tr_const!("The last line stays against the lower edge while a pane's height changes, and the history comes in at the top"),
+    tr_const!("The last line stays at the lower edge while a pane's height changes"),
     "resize resizing anchor anchors bottom last line lower edge pane height divider drag history jump smooth terminal resize-anchors-bottom",
 );
 pub(super) const RESIZE_SLIDE: (&str, &str) = (
@@ -77,7 +77,7 @@ pub(super) const RESIZE_SLIDE: (&str, &str) = (
     "resize resizing slide slides rows lines glide animate animation motion smooth jump divider drag height terminal resize-slides-rows",
 );
 pub(super) const RESIZE_REWRAP: (&str, &str) = (
-    tr_const!("What the text does when a pane's width changes: wrap at once, or dissolve into its new lines while you drag"),
+    tr_const!("When a pane's width changes: wrap at once, or dissolve into the new lines as you drag"),
     "resize resizing rewrap re-wrap wrap reflow width fade cross-fade crossfade dissolve transition divider drag window edge smooth text terminal resize-rewrap",
 );
 
@@ -89,25 +89,25 @@ pub(super) const TAB_TITLE: (&str, &str) = (
 
 /// What the row of the forced palette says under its title, and the words a search for it goes by (Rex: "Force theme palette for text").
 pub(super) const FORCE_PALETTE: (&str, &str) = (
-    tr_const!("Maps 24-bit and 256-color text to the nearest of the theme\u{2019}s 16 colors, then corrects contrast"),
+    tr_const!("Maps 24-bit and 256-color text onto the theme\u{2019}s 16 colors, then corrects contrast"),
     "force theme palette colors colours text map nearest ansi 16 sixteen rgb truecolor 24-bit 256 extended oklab program programs contrast scheme",
 );
 
-/// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones). The sentence
-/// of Auto, which is what the row has been since b1423, says what it leaves to the layout (`OptionKey::Auto`: a key whose character under Option is
-/// a plain sign, as the German `@`, `|` and `[`, is typed and is not sent as Alt) and does not name the key, which a Mac calls Option and a PC Alt (only
-/// the title goes through `os_words::system_words`). The last sentence is its scope: the window hands the choice to every Terminal pane it has, and
-/// to the panes of each Computer too, since the key is turned into bytes here and not on the computer (`workspace::settings::apply_config`,
-/// `Shell::apply_config`); Rex says the same of its own.
+/// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones). A hint is ninety letters
+/// at most (`calm.rs`), so the line says what the two plain choices do and nothing else; Auto, the default since b1423, is found by its word in the search
+/// (`OptionKey::Auto`: a key whose character under Option is a plain sign, as the German `@`, `|` and `[`, is typed and is not sent as Alt). The line does
+/// not name the key, which a Mac calls Option and a PC Alt (only the title goes through `os_words::system_words`). The choice reaches every Terminal pane
+/// the window has, and the panes of each Computer too, since the key is turned into bytes here and not on the computer (`workspace::settings::apply_config`,
+/// `Shell::apply_config`); the line no longer says so.
 pub(super) const OPTION_KEY: (&str, &str) = (
-    tr_const!("Alt sends Escape before the key; Special types the layout\u{2019}s characters. Auto sends Alt, except where the layout types a plain sign, as the German @, | and [. Applies to every Terminal, also on another computer"),
+    tr_const!("Alt sends Escape before the key; Special types the layout\u{2019}s characters"),
     "alt escape keyboard shells expect meta option special characters accents left right side one auto layout sign",
 );
 
 /// What the row of the click that moves the cursor says under its title, and the words a search for it goes by (`alt_click_moves_cursor`, b3631). The sentence names no key, which a Mac calls
 /// Option and a PC Alt (only the title goes through `os_words::system_words`), and says where the click does nothing, so that a click that seems to be ignored is explained.
 pub(super) const ALT_CLICK: (&str, &str) = (
-    tr_const!("Moves the cursor of the line you are typing to where you click, with the arrow keys. Only at a shell prompt, not in a program that has its own screen or takes the mouse"),
+    tr_const!("Moves the cursor along the line you are typing; only at a shell prompt"),
     "option alt click cursor move moves reposition position prompt line typing arrow keys shell mouse caret edit command line readline zsh bash fish",
 );
 

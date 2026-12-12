@@ -6,7 +6,7 @@ use crate::config::{PaneSurface, SheetLineTone, SheetLines};
 
 /// What the row of the surface says under its title, and the words a search for it goes by.
 pub(super) const SURFACE: (&str, &str) = (
-    tr_const!("Cards keep a gap between panes; a sheet is one surface cut by thin lines, and the panes touch"),
+    tr_const!("Cards keep a gap between panes; a sheet is one surface cut by thin lines"),
     "pane panes surface sheet cards card look layout divider dividers line lines hairline gap gutter touch touching one surface seam seams flat joined",
 );
 
@@ -18,7 +18,7 @@ pub(super) const LINES: (&str, &str) = (
 
 /// The row of the tone of the lines of a sheet.
 pub(super) const TONE: (&str, &str) = (
-    tr_const!("Automatic is the theme\u{2019}s own line; Darker or Lighter pushes it further from the surface it is on"),
+    tr_const!("Automatic is the theme\u{2019}s own line; Darker or Lighter moves it away from the surface"),
     "sheet lines line tone darker lighter automatic contrast dark light shade hairline blend",
 );
 
