@@ -56,12 +56,12 @@ pub(in crate::settings_ui) fn send_with_about_as(windows: bool) -> &'static str 
     }
 }
 pub(in crate::settings_ui) const SEND_WHILE_WORKING: &str = tr_const!("While working");
-pub(in crate::settings_ui) const SEND_WHILE_WORKING_ABOUT: &str = tr_const!("Queue: a message waits for the turn to end. Steer: it goes into the turn at once.");
+pub(in crate::settings_ui) const SEND_WHILE_WORKING_ABOUT: &str = tr_const!("Queue waits for the turn to end; Steer goes into the turn, where the agent can");
 pub(in crate::settings_ui) const SEND_WHILE_WORKING_WORDS: &str = "queue steer send message while agent works working busy turn follow up interrupt return enter thread chat";
 /// What `Send now` on a message that waits does while the agent works (`queue_send_now`): the turn is stopped and the message goes first, or it goes into the turn.
 pub(in crate::settings_ui) const QUEUE_SEND_NOW: &str = tr_const!("Send now");
 pub(in crate::settings_ui) const QUEUE_SEND_NOW_ABOUT: &str =
-    tr_const!("Stop and send ends the turn and goes first. Steer puts the message into the turn.");
+    tr_const!("Stop and send ends the turn first; Steer puts it into the turn, where the agent can");
 pub(in crate::settings_ui) const QUEUE_SEND_NOW_WORDS: &str = "send now queue queued waiting message strip interrupt stop steer turn agent works working busy first thread chat";
 /// The two rows about how the lines of a Thread are set: how wide the column is, and whether long lines of code wrap.
 pub(in crate::settings_ui) const THREAD_WIDTH: &str = tr_const!("Thread width");

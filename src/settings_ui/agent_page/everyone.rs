@@ -12,7 +12,7 @@ pub(in crate::settings_ui) const DEFAULT_AGENT: &str = tr_const!("Default agent"
 pub(in crate::settings_ui) const DEFAULT_AGENT_WORDS: &str = "default agent new thread start first ready project";
 
 /// What the row says under its title: what the choice is for and what stands where none is made.
-pub(in crate::settings_ui) const DEFAULT_AGENT_ABOUT: &str = tr_const!("The agent a new Thread starts with. Without one, the first that is ready starts.");
+pub(in crate::settings_ui) const DEFAULT_AGENT_ABOUT: &str = tr_const!("Used when no agent was used before; a new Thread otherwise takes the one used last");
 
 /// The choice that names no agent.
 const FIRST_READY: &str = tr_const!("First ready");

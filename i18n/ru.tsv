@@ -1206,7 +1206,7 @@ Its tools from Cursio	Его инструменты от Cursio
 A worker it starts may	Воркер, которого он запускает, может
 {what}, at most	{what} — не больше
 Default agent	Агент по умолчанию
-The agent a new Thread starts with. Without one, the first that is ready starts.	Агент, с которого начинается новый Тред. Если он не выбран, начинается первый готовый.
+Used when no agent was used before; a new Thread otherwise takes the one used last	Используется, пока агентом ещё не пользовались; затем новый Тред берёт последнего использованного
 Program and models	Программа и модели
 How Cursio uses it	Как Cursio его использует
 In its settings file	В файле его настроек
@@ -1343,7 +1343,7 @@ Return	Return
 Command-Return	Command-Return
 Queue	Очередь
 Steer	Направить
-Stop and send ends the turn and goes first. Steer puts the message into the turn.	«Остановить и отправить» завершает ход и идёт первым. «Направить» вставляет сообщение в ход.
+Stop and send ends the turn first; Steer puts it into the turn, where the agent can	«Остановить и отправить» сначала завершает ход; «Направить» вставляет сообщение в ход, если агент так умеет
 Stop and send	Остановить и отправить
 Thread width	Ширина Треда
 How wide the messages and the field are. Wide uses the whole pane.	Какой ширины сообщения и поле. «Широко» занимает всю панель.
@@ -6306,7 +6306,6 @@ and {shown} more file changed outside the edits above	и ещё {shown} файл
 {who} since this turn: there is nothing else to put back	{who} с этого хода: больше возвращать нечего
 {who} since this turn, so it stays as it is	{who} с этого хода, поэтому остаётся как есть
 {who} since this turn, so they stay as they are	{who} с этого хода, поэтому остаются как есть
-{} MiB	{} МиБ
 {} files	файлов: {}
 # src/chat_msgs.rs
 Go back to here	Вернуться сюда
@@ -9746,7 +9745,7 @@ Fence agents	Агенты в ограде
 How big the agent's words are in a Thread; your messages and code keep their size.	Размер слов агента в Треде; ваши сообщения и код сохраняют свой размер.
 Idle tabs sleep	Простаивающие вкладки засыпают
 Keep checkpoints	Хранить контрольные точки
-Lets Undo take back a whole turn; skips projects over {files} or {size}	Отмена может вернуть целый ход; проекты больше {files} или {size} пропускаются
+Undo goes back to a saved copy of the folder; without one, it reverses the turn's edits	Отмена возвращает сохранённую копию папки; без неё откатывает правки хода
 Limits under tabs	Лимиты под вкладками
 Messages	Сообщения
 Cursio has not seen this version yet	Cursio ещё не видел эту версию
@@ -9760,7 +9759,7 @@ Other agents	Остальные агенты
 Pin message	Закреплять сообщение
 Pin to-dos	Закреплять список дел
 Plans, usage and accounts of your agents.	Тарифы, расход и аккаунты ваших агентов.
-Queue: a message waits for the turn to end. Steer: it goes into the turn at once.	Очередь: сообщение ждёт конца хода. Направить: оно сразу попадает в ход.
+Queue waits for the turn to end; Steer goes into the turn, where the agent can	«Очередь» ждёт конца хода; «Направить» вставляет сообщение в ход, если агент так умеет
 Removes Cursio's status, skill and tools from every agent. It asks first.	Убирает статус, навык и инструменты Cursio у каждого агента. Сначала спросит.
 Resume agents	Возобновлять агентов
 Return sends, Shift-Return adds a line; or Command-Return sends, Return adds one.	Return отправляет, Shift-Return добавляет строку; или Command-Return отправляет, Return добавляет строку.

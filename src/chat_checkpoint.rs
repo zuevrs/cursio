@@ -302,12 +302,6 @@ pub fn changed_since_words(changed: &[String], rest: usize) -> String {
     }
 }
 
-/// The limits of the checkpoints as plain values: how many files, how much in all, and how large a file may be.
-pub fn limit_words(limits: &checkpoint::Limits) -> (String, String, String) {
-    use crate::diff::thousands;
-    (tr_f!("{} files", thousands(limits.max_files)), tr_f!("{} MiB", thousands((limits.max_bytes >> 20) as usize)), tr_f!("{} MiB", thousands((limits.max_file >> 20) as usize)))
-}
-
 /// What a turn that was kept says of itself under its end: "3 files changed". A turn that changed none says nothing.
 pub fn row_words(changed: usize) -> String {
     match changed {
@@ -387,19 +381,6 @@ mod tests {
         let reading = Reading::of(checkpoint(1), checkpoint(2), &plan);
         assert_eq!((reading.would_write(false), reading.would_write(true)), (2, 3));
         assert_eq!(reading.conflicts, ["c"]);
-    }
-
-    #[test]
-    fn the_limits_are_said_as_values_with_their_thousands_told_apart() {
-        let (files, size, one) = limit_words(&checkpoint::Limits::default());
-        assert_eq!((files.as_str(), size.as_str(), one.as_str()), ("50,000 files", "2,048 MiB", "50 MiB"));
-        let small = checkpoint::Limits { max_files: 999, max_bytes: 64 << 20, ..checkpoint::Limits::default() };
-        assert_eq!((limit_words(&small).0.as_str(), limit_words(&small).1.as_str()), ("999 files", "64 MiB"));
-        // b340: these two pinned `grouped`, a copy of `diff::thousands` that this file had; they pin the place a person reads, the Settings line of the limits.
-        let none = checkpoint::Limits { max_files: 0, ..checkpoint::Limits::default() };
-        let many = checkpoint::Limits { max_files: 1_234_567, max_bytes: 3_000_000 << 20, ..checkpoint::Limits::default() };
-        assert_eq!(limit_words(&none).0, "0 files");
-        assert_eq!((limit_words(&many).0.as_str(), limit_words(&many).1.as_str()), ("1,234,567 files", "3,000,000 MiB"));
     }
 
     #[test]

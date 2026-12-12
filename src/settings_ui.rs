@@ -5159,8 +5159,6 @@ impl SettingsView {
             ),
             Page::Agents => {
                 let orchestration = &self.config.orchestration;
-                let limits = crate::checkpoint::Limits::from_config(&self.config);
-                let (files, size, _) = crate::chat_checkpoint::limit_words(&limits);
                 let remote = self.config.remote_control;
                 // The page that opens with the window is the list of the agents and, under it, the card for every agent (`agent_page::everyone`). What is rarely changed is behind the fold, More
                 // (`catalogue_page::more`), which a row says it is in, so that the search opens it on the hit. The frames of one agent's page are listed too (`Item::Within`, with no group: a hit
@@ -5208,7 +5206,7 @@ impl SettingsView {
                 }
                 entries.push((teach_page::work_limit_title(), teach_page::work_limit_about().to_string(), teach_page::WORK_LIMIT_WORDS, more));
                 entries.extend([
-                    (tr!(checkpoints_page::CHECKPOINTS), checkpoints_page::checkpoints_about(&files, &size), checkpoints_page::CHECKPOINTS_WORDS, more),
+                    (tr!(checkpoints_page::CHECKPOINTS), tr!(checkpoints_page::CHECKPOINTS_ABOUT).to_string(), checkpoints_page::CHECKPOINTS_WORDS, more),
                     // Mended to the new fact (the calm More): the fold is cut into parts, and the rows stand in the order the page draws them: the Thread (what it shows, its width, its text and its diff, the
                     // computer's windows, the status bar, the tips and the visuals), the messages (the commit asks, how a message is sent, the next step, the sticky lines, the spelling), the sessions
                     // (sleep, what a switch carries, the scratch folder, compacting, resuming, the update lines and the fence) and the search of Threads.
