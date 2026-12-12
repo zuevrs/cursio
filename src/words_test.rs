@@ -1257,7 +1257,9 @@ mod translations {
         // Lowered by 2 with the calm Agents, Accounts and Tools pages (the old names and lines of the rows that moved or went): 192 to 190 (the scanner of this file said so).
         // Lowered by 4 where the page of an agent gave up its own `Update` beside the Updates page's (it has one line that opens that page now): the words that the page's readout gave the button
         // (`Update`, `no button`) are gone with it, and what the readout says in their place is the one `Updates page`: 190 to 186 (the scanner of this file said so).
-        ("Settings", 186),
+        // Lowered by 3 where the rows that wait on a switch that is off are folded away and no longer say `(dimmed: ...)` beside their title (`pane_rows.rs`, `terminal_page.rs`): the three bare
+        // suffixes are gone with the dimmed rows: 186 to 183 (the scanner of this file said so).
+        ("Settings", 183),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).
@@ -1358,7 +1360,10 @@ mod translations {
         // reads and no text of the window, so no `tr!` can hold it, as with the other variables of the environment that this row holds; the classes of the panel are named by `class!` and add none: 490 to 491 (the scanner of this file said so).
         // Lowered by 1 where the three ways of asking an agent for a session of its own (a fork it cannot make, a first start, a session it cannot go back to) are one request in `acp/engine/session.rs`: the key
         // of its `mcpServers` was said three times and is said once: 491 to 490 (the scanner of this file said so).
-        ("Other window files", 490),
+        // Raised by 2 with the reasons that undo is off (`acp/engine/keep.rs`, `disk_why`): `permission denied` and `insufficient permission` are two of the words of git's own English that it looks for
+        // in what git said, and no text of the window, so no `tr!` can hold them (a translated word would never match); the other words of that list are three words or more and are read as no prose:
+        // 490 to 492 (the scanner of this file said so).
+        ("Other window files", 492),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the
