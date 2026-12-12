@@ -3,32 +3,9 @@
 //! frame, with the path as its words still (the agent's own place for the name of the file), and the lines in the update after it. The card cuts the path (`droid_reads`), so that the end the first frame makes is bare
 //! and the lines that come after it are told (`ended_then_told`).
 
-use super::dialect_helpers::{ends_turn, say, thread_of};
+use super::command_result_words::{printed, row_after};
 use super::*;
 use crate::vendors::VendorId;
-
-/// What the window shows of the call `id` after the frames of a turn were told and the turn ended well: the row, as a window folds what it was told.
-fn row_after(vendor: VendorId, frames: &[Value], id: &str) -> chat::Tool {
-    let mut talk = Talk::new(thread_of(vendor));
-    talk.up();
-    talk.heard();
-    say(&mut talk, "read it");
-    talk.heard();
-    for frame in frames {
-        talk.update(frame.clone());
-    }
-    ends_turn(&mut talk, "end_turn");
-    let mut log = chat::ChatLog::default();
-    for event in talk.heard() {
-        log.apply(event);
-    }
-    log.items.iter().find_map(|item| if let chat::Item::Tool(tool) = item { (tool.id == id).then(|| tool.clone()) } else { None }).expect("the call is a row of the Thread")
-}
-
-/// The lines that a row says the call printed.
-fn printed(row: &chat::Tool) -> Vec<&str> {
-    row.details.iter().filter_map(|detail| if let chat::Detail::Output(line) = detail { Some(line.as_str()) } else { None }).collect()
-}
 
 const PATH: &str = "/tmp/work/hello.txt";
 

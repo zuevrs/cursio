@@ -1417,6 +1417,8 @@ mod ended_then_told;
 mod hermes_loaded_patch;
 // The read of Droid in a session that is loaded again says the lines that were read and never the path of the file.
 mod droid_loaded_read;
+// The row a window makes of a call after the frames of a turn and the lines it says the call printed, for the tests of a session that is loaded again.
+mod command_result_words;
 mod unspoken_flag;
 // A helper's first prompt has the note of the briefing before the mark of the agent that sent it: the session is titled by the words after both.
 mod title_sender_mark;
