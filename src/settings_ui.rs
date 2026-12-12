@@ -1320,6 +1320,11 @@ pub struct SettingsView {
     limits_said: Option<String>,
     /// What macOS (`SMAppService.mainApp`, or the test seam) says about opening Cursio at login.
     login_item: login_item::LoginItemStatus,
+    /// The change of the login item that the system has not answered yet, and why it refused the last one (`login_item::change`).
+    login_item_change: login_item::Change,
+    login_item_said: Option<String>,
+    /// How long the system has been asked: a change that it is slow to answer says so under the title (`login_item_item`).
+    login_item_slow: Option<crate::controls::SlowWatch>,
     /// How the `cursio` command stands on the person's PATH, for the "Command line" row of the Terminal page (`command_row`).
     command_line: command_row::CommandLine,
     /// The rows that the search showed in the last frame, in the order they were shown, and the one the keyboard is on.
@@ -1570,6 +1575,9 @@ impl SettingsView {
             limits_busy: false,
             limits_said: None,
             login_item: login_item::status_within(login_item::LoginItemStatus::NotRegistered),
+            login_item_change: login_item::Change::default(),
+            login_item_said: None,
+            login_item_slow: None,
             command_line: Default::default(),
             results_shown: Vec::new(),
             result_menu: None,
@@ -1831,8 +1839,10 @@ impl SettingsView {
             set_last_page_idx(Page::ALL.iter().position(|known| *known == page).unwrap_or(0));
         }
         // The row `Open Cursio at login` is on General since build242, and the Mac is asked again each time that page is entered.
-        if page == Page::General {
+        // A change that the system has not answered is not asked about again: its answer is what the row shows when it comes.
+        if page == Page::General && self.login_item_change.pending().is_none() {
             self.login_item = login_item::status_within(self.login_item);
+            self.login_item_said = None;
         }
         if page == Page::Terminal {
             self.command_line.show_again();
@@ -4684,7 +4694,7 @@ impl SettingsView {
                     (tr!(page_words::LANGUAGE), tr!(page_words::LANGUAGE_ABOUT).to_string(), page_words::LANGUAGE_WORDS, None),
                     (
                         tr!("Open at login"),
-                        self.login_item_row().detail.to_string(),
+                        self.login_item_detail(),
                         login_item::login_item_words(),
                         None,
                     ),

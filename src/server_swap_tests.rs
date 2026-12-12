@@ -183,6 +183,7 @@ fn pane_state(id: u32, screen_len: usize) -> state::PaneState {
         parked: false,
         floating: false,
         kept_ms: None,
+        replaced: Vec::new(),
         started_as_agent: false,
         chat: None,
         cols: 80,

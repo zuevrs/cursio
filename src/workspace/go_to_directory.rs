@@ -73,7 +73,7 @@ impl Workspace {
         let home = crate::procinfo::home();
         let sources = Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() };
         // The disk is asked once, together, away from this thread (`recent_paths::seen`): a mount that does not answer must not hold the opening of the list.
-        let seen = Seen::of(recent_paths::candidates(&sources));
+        let seen = Seen::of(&self.seen_notes, recent_paths::candidates(&sources));
         let found = recent_paths::recent(&sources, &|path: &Path| seen.exists(path));
         let entries = found
             .iter()

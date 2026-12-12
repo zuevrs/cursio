@@ -7,7 +7,8 @@
 //!
 //! This is the ONE rule, and a door that sends a session into a Thread that is up asks it first (`Past::opening_from`): what each agent can do is its card's
 //! (`SessionFacts::in_a_thread`), never a match on its name, and the two folders are compared the way the rest of the window compares them (`projects::same_folder`: a
-//! folder that is reached by a link, or whose path is spelled with a slash at its end, is the same folder).
+//! folder that is reached by a link, or whose path is spelled with a slash at its end, is the same folder). The press is made on the thread that draws the window, so the links are followed
+//! on a thread of the disk's own and waited for a blink (`projects::same_folder_in_time`): a folder on a mount that does not answer is another folder, and the session has its tab.
 
 use super::Past;
 use crate::vendors::session_facts::InAThread;
@@ -32,7 +33,7 @@ impl Past {
         match self.product.spec().session.in_a_thread {
             InAThread::Never => Opening::NewTab,
             InAThread::SameFolder => match thread {
-                Some(thread) if !self.cwd.as_os_str().is_empty() && !crate::projects::same_folder(thread, &self.cwd) => Opening::NewTab,
+                Some(thread) if !self.cwd.as_os_str().is_empty() && !crate::projects::same_folder_in_time(thread, &self.cwd) => Opening::NewTab,
                 _ => Opening::Here,
             },
         }
@@ -48,6 +49,9 @@ pub fn folder_name(folder: &Path) -> String {
     }
     folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
+
+#[cfg(test)]
+mod stuck_tests;
 
 #[cfg(test)]
 mod tests {

@@ -176,6 +176,12 @@ impl Workspace {
             if self.machine.is_none() && tab.agents.get(&pane).is_some_and(|saved| saved.page) {
                 self.pending_pages.insert(made);
             }
+            // A page that had no Thread of an agent under it is made again over its shell (`bring_back_bare_page`).
+            if self.machine.is_none()
+                && let Some(saved) = tab.agents.get(&pane).filter(|saved| saved.is_bare_page())
+            {
+                self.bring_back_bare_page(made, held.cwd.as_deref(), saved.cold, cx);
+            }
             if self.machine.is_none()
                 && let Some(seam) = tab.agents.get(&pane).and_then(|saved| saved.seam.clone())
                 && let Some(restored) = self.panes.get(&made)

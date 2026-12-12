@@ -14,7 +14,24 @@ impl ChatView {
     /// as a picture counts nothing.
     fn counts_time(&self, cx: &App) -> bool {
         !self.still
-            && (self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || !log.running.is_empty()) || self.counts_a_start(cx) || self.counts_a_wait(cx) || self.ports.counts_time())
+            && (self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || !log.running.is_empty())
+                || self.counts_a_start(cx)
+                || self.counts_a_wait(cx)
+                || self.ports.counts_time()
+                || self.counts_a_helper(cx))
+    }
+
+    /// Whether a helper that has a card is at work, so that its row may say `Quiet for 10m` when it has said nothing for that long (`helper_quiet`): the notice is a look at the clock that nothing
+    /// else draws once the turn is over, and a helper can outlive its turn. A helper that waits for an answer is waited for and says so, and one that ended has nothing to count.
+    fn counts_a_helper(&self, cx: &App) -> bool {
+        let Some(log) = self.terminal.read(cx).chat() else { return false };
+        self.helper_spoke.keys().any(|&ix| {
+            let Some(Item::Tool(tool)) = log.items.get(ix) else { return false };
+            let state = subagent_card::lifecycle_state(&log.items, &self.tree, ix, self.tree.state(&log.items, ix));
+            let asking = state == ToolState::Running && subagent_card::asks_here(&log.items, &self.tree, ix);
+            let stopped = self.cancelled_subagents.contains(subagent_card::sub_of(tool));
+            subagent_card::Phase::of(state, ix < log.history, stopped, asking) == subagent_card::Phase::Working
+        })
     }
 
     /// Whether a wait that says how long it has gone on is going on: the link to the server is picked up again, or the agent has been on its way up (or a session has been read) for `WAIT_SEEN_AFTER`
@@ -51,7 +68,10 @@ impl ChatView {
                 second = second.wrapping_add(1);
                 let more = this.update(cx, |this, cx| {
                     // A Thread that is kept as a picture counts nothing (`still`). One that stands at rest is drawn again when what it knows of the server of its chip is old (`port_watch`).
-                    let counting = this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && !log.running.is_empty())) || this.counts_a_start(cx);
+                    // The quiet notice of a helper counts minutes, so a third second is often enough to draw it in the second it is due.
+                    let counting = this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && !log.running.is_empty()))
+                        || this.counts_a_start(cx)
+                        || (tray::is_read_second(second) && this.counts_a_helper(cx));
                     let waiting = this.counts_a_wait(cx);
                     if !this.still && (counting || waiting || this.ports.wake(widgets::now())) {
                         // The room that says a wait for a session is a view of its own: it is drawn again with the Thread, or it says the second that it said before.

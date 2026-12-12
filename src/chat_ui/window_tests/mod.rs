@@ -1014,3 +1014,5 @@ mod permit_field_words;
 mod words_of_shapes;
 // A selection of words held against what goes on round it: the newest answer that is written, a double press in a long line, Copy while an answer comes into view, Escape and Stop.
 mod selection_held;
+// A helper that is at work when its turn is over keeps the beat of a second for its quiet notice, and the beat ends with the helper.
+mod helper_beat;

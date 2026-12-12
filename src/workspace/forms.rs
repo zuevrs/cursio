@@ -321,7 +321,7 @@ impl Workspace {
             }
             // A pane that a layout was saved with as a page that nobody answered is the page again now that its Thread is up (`start_tab`).
             if self.pending_pages.remove(&id) {
-                self.show_page(id, window, cx);
+                self.show_saved_page(id, window, cx);
             }
             // A Thread that was opened from a message that the one search found is told which message: it shows it when it has them all.
             if let Some((words, nth)) = self.goto.take_hit(id)

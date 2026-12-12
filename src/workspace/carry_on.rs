@@ -808,6 +808,11 @@ impl Workspace {
 
         // 1. A chat pane (`cursio acp`):
         if let Some(chat) = terminal.chat() {
+            // A page that has no Thread of an agent under it (the cold page of a new tab, the page of a split of a Terminal) holds the window's own empty Thread over a plain shell: no agent
+            // ran, and a record with the name and the line of one would be brought back as an agent that is not installed. It is kept as the page it is (`SavedAgent::is_bare_page`).
+            if chat.agentless && pane.page {
+                return Some(SavedAgent { chat: true, page: true, cold: pane.cold_page, seen_at: now, ..SavedAgent::default() });
+            }
             if chat.over && !chat.ready {
                 // A Thread that a restart could not bring back stands as its card, and its record is kept, so that the next layout still says what was here until the
                 // person answers the card (`WhatToDo::MissingSession`, `MissingCommand`).
@@ -910,6 +915,7 @@ impl Workspace {
                     picks: if screen { saved_picks(terminal) } else { thread_picks(pane, terminal) },
                     worn: terminal.worn().map(str::to_string),
                     page: false,
+                    cold: false,
                     in_turn: false,
                     spoken: true,
                 });
@@ -953,6 +959,7 @@ impl Workspace {
             picks: saved_picks(terminal),
             worn: terminal.worn().map(str::to_string),
             page: false,
+            cold: false,
             in_turn: false,
             spoken: true,
         })

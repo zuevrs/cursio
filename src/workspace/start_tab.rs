@@ -24,6 +24,9 @@ use super::agent_switch::is_a_row;
 /// The page of the window that has no tab, which the window holds from its first frame as such, with what it hears of it.
 pub(super) struct EmptyPage {
     pub(super) page: Entity<StartPage>,
+    /// The words that no agent could take while the page was shown (`PageEvent::Kept`): the window has no Thread to keep them in, so they wait here and go in front of what is typed with the
+    /// choice that is made next.
+    kept: String,
     _heard: Subscription,
 }
 
@@ -201,6 +204,33 @@ impl Workspace {
         on
     }
 
+    /// A page that was saved with no Thread of an agent under it (`SavedAgent::is_bare_page`: the cold page of a new tab, the page of a split of a Terminal) is the page again over the shell
+    /// that the layout brought back: the window's own empty Thread is put over the shell as a new tab puts it (`seed_agentless`), and the page is cold where it was (`Pane::cold_page`). It
+    /// is shown as soon as that Thread is up (`pending_pages`, `show_saved_page`), once the tab it stands in is there. No agent is started for it: that is for the first tile that is chosen.
+    pub(super) fn bring_back_bare_page(&mut self, pane: PaneId, cwd: Option<&str>, cold: bool, cx: &mut Context<Self>) {
+        let Some(held) = self.panes.get_mut(&pane) else { return };
+        held.cold_page = cold;
+        let terminal = held.terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.seed_agentless(cwd.unwrap_or_default().to_string(), cx));
+        self.pending_pages.insert(pane);
+    }
+
+    /// The page that a layout was saved with is shown now that its Thread is up. Where a page that has no Thread of an agent under it cannot be shown (no agent can be started now), the pane
+    /// says so in one quiet line and stays the Thread with no agent that holds it, and is no longer cold: it never just vanishes.
+    pub(super) fn show_saved_page(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if self.show_page(pane, window, cx) {
+            return;
+        }
+        let bare = self.panes.get(&pane).is_some_and(|held| held.terminal.read(cx).chat().is_some_and(|log| log.agentless));
+        if !bare {
+            return;
+        }
+        if let Some(held) = self.panes.get_mut(&pane) {
+            held.cold_page = false;
+        }
+        self.say_plain_for(pane, tr!("Cursio could not bring back the page of this new tab").to_string(), TROUBLED, cx);
+    }
+
     /// The page of `pane` was answered with the agent that the tab is with: the tab is that agent's Thread, and the name of the tab and its mark are the agent's.
     pub(super) fn page_done(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         if let Some(held) = self.panes.get_mut(&pane) {
@@ -309,8 +339,21 @@ impl Workspace {
             PageEvent::ChoseIn { id, form } => this.empty_chose_in(id, *form, window, cx),
             // The chip's list opens under it (`page_pickers`). The window with no tab has no pane, and a folder chosen there makes its first tab in that folder.
             PageEvent::Folder { at } => this.open_picker(None, super::page_pickers::Picker::Folder, *at, window, cx),
+            PageEvent::Kept { text } => {
+                if let Some(held) = this.empty_page.as_mut() {
+                    held.kept.push_str(text);
+                }
+            }
+            // Backspace takes back the last of what was kept, and nothing that the page did not tell.
+            PageEvent::TakenBack { text } => {
+                if let Some(held) = this.empty_page.as_mut()
+                    && let Some(rest) = held.kept.strip_suffix(text.as_str())
+                {
+                    held.kept = rest.to_string();
+                }
+            }
         });
-        self.empty_page = Some(EmptyPage { page: page.clone(), _heard: heard });
+        self.empty_page = Some(EmptyPage { page: page.clone(), kept: String::new(), _heard: heard });
         page
     }
 
@@ -322,11 +365,17 @@ impl Workspace {
     /// A tile was chosen on the page of the window with no tab: the tab it names is made, in the start folder, and what was typed is in the field of its Thread. A tab that
     /// cannot be made says so in the window's own line.
     fn empty_chose(&mut self, id: &str, _alt: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_choice(id, super::start_directory(), text, window, cx);
+        // What the page kept for the agent that is chosen next comes before what was typed with the choice.
+        let kept = self.empty_page.as_mut().map(|held| std::mem::take(&mut held.kept)).unwrap_or_default();
+        self.start_choice(id, super::start_directory(), &format!("{kept}{text}"), window, cx);
     }
 
     /// The second action of a tile was pressed on the page of the window with no tab: the tab is made in the start folder, in the form that was named.
     fn empty_chose_in(&mut self, id: &str, form: Form, window: &mut Window, cx: &mut Context<Self>) {
+        // A tab that opens in a form may have no field: what the page kept is not left for a later choice.
+        if let Some(held) = self.empty_page.as_mut() {
+            held.kept.clear();
+        }
         if self.open_choice_in(id, Some(form), super::start_directory(), None, window, cx).is_none() {
             self.say_here(tr!("That agent cannot be started now").to_string(), true, cx);
         }

@@ -1019,6 +1019,31 @@ fn typed_words_in_the_window_with_no_tab_start_the_lit_agent_with_them_in_its_fi
 }
 
 #[gpui_kit::test]
+fn letters_that_the_page_of_the_window_with_no_tab_kept_are_in_the_field_of_the_tab_that_the_next_choice_opens_and_backspace_takes_the_last_back(cx: &mut TestAppContext) {
+    let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-empty-kept");
+    let (_guard, handle, ws) = emptied(cx);
+    // The window has no Thread to keep them in, so it holds what the page says it could give to no agent, and they come before the words of the choice.
+    let page = cx.update(|cx| ws.read(cx).empty_page.as_ref().map(|held| held.page.clone()).expect("the page is up"));
+    cx.update(|cx| {
+        page.update(cx, |page, cx| {
+            page.keep("fi", false, cx);
+            page.keep("x ", false, cx);
+            page.keep("z", false, cx);
+        });
+    });
+    cx.run_until_parked();
+    // Backspace is a key of the page: it takes back `z`, which the page kept, and nothing that it did not.
+    cx.simulate_keystrokes(handle, "backspace");
+    cx.run_until_parked();
+    cx.simulate_keystrokes(handle, "right enter");
+    cx.run_until_parked();
+    assert_eq!(tabs(cx, &ws), 1, "Return starts the tile that has the ring");
+    let made = front(cx, &ws);
+    assert!(line_of(cx, &ws, made).contains("--name \"Beta\""));
+    assert_eq!(field_of(cx, &ws, made), "fix ", "what was kept, less what was taken back, is in the field of the tab that was opened");
+}
+
+#[gpui_kit::test]
 fn a_long_text_pasted_in_the_window_with_no_tab_is_one_chip_over_the_field_of_the_tab_that_it_opens_and_not_words_in_it(cx: &mut TestAppContext) {
     let _drafts = crate::testkit::scrollsave::use_test_draft_dir("page-empty-long-paste");
     let (_guard, handle, ws) = emptied(cx);
@@ -1584,3 +1609,7 @@ fn a_layout_saved_with_a_page_comes_back_as_the_page_over_its_thread_and_never_a
 // b1444: the strip's card in front and the tab's project, with a page beside a Thread.
 #[path = "start_page_strip_tests.rs"]
 mod strip_tests;
+
+// A page that has no Thread of an agent under it, kept by the layout and brought back.
+#[path = "start_page_cold_restore_tests.rs"]
+mod cold_restore_tests;

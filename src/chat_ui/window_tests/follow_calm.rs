@@ -143,3 +143,26 @@ fn the_room_of_the_line_comes_and_goes_without_moving_a_reader_who_is_far_from_t
 fn the_room_of_the_line_comes_and_goes_without_moving_a_reader_who_is_nearer_the_end_than_the_room_is_high(cx: &mut TestAppContext) {
     the_line_comes_and_goes_under_a_reader(cx, 10.0, true);
 }
+
+#[gpui_kit::test]
+fn a_reader_who_goes_up_by_three_points_while_the_foots_move_is_still_being_eased_is_not_taken_to_the_end(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, thread_at_work(12));
+    effort_card_frames::bring_to_front(cx, handle);
+    // The room under the last row comes up to what is asked of it over 200 ms from the first frames of a turn at work (the window is drawn smaller than it was made): the hand turns 50 ms
+    // into that, three points, which is enough to leave the end.
+    drawn(cx, handle, &view);
+    pass(50);
+    drawn(cx, handle, &view);
+    wheel(cx, handle, &view, 3.0);
+    assert_eq!(at_the_end(cx, &view), (false, true), "three points up leaves the end");
+    let (name, place) = anchor(&drawn(cx, handle, &view));
+    let mut tops = vec![place];
+    for _ in 0..10 {
+        pass(50);
+        tops.push(drawn(cx, handle, &view).get(&name).map(|place| place.1).unwrap_or(f32::NAN));
+    }
+    let worst = tops.iter().map(|top| (top - tops[0]).abs()).fold(0.0_f32, f32::max);
+    assert!(worst <= 0.5, "the room that was still coming up moved what he reads by {worst:.1} points: {tops:?}");
+    assert_eq!(at_the_end(cx, &view), (false, true), "and he is where he put himself, away from the end");
+}

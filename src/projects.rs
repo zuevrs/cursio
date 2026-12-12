@@ -737,10 +737,11 @@ impl Recents {
 ///
 /// The window asks it where it draws or answers a key (the palette, Settings, the folder pickers), so the disk is not asked on its thread: the roots are asked about together on threads of the disk's own and
 /// waited for a blink (`disk_seen::Seen`), a question for each folder that holds some of them. A root whose disk has not answered is what it was said to be the last time, and left out if it never was. A share of
-/// Windows is not asked about (`os_fs::is_far`: to ask is to go to the network, with the name of the person), and stays listed as it was remembered.
-pub fn listed(recent: &[PathBuf], scanned: &[PathBuf]) -> Vec<PathBuf> {
+/// Windows is not asked about (`os_fs::is_far`: to ask is to go to the network, with the name of the person), and stays listed as it was remembered. What the disk said is kept in the `notes` of the window
+/// that asks.
+pub fn listed(notes: &crate::disk_seen::Notes, recent: &[PathBuf], scanned: &[PathBuf]) -> Vec<PathBuf> {
     let roots: Vec<&PathBuf> = recent.iter().chain(scanned.iter().filter(|root| !recent.iter().any(|known| crate::os_fs::same_place(known, root)))).collect();
-    let seen = crate::disk_seen::Seen::by_folder(roots.iter().map(|root| (*root).clone()).collect());
+    let seen = crate::disk_seen::Seen::by_folder(notes, roots.iter().map(|root| (*root).clone()).collect());
     let mut all: Vec<PathBuf> = Vec::new();
     for root in roots {
         if (crate::os_fs::is_far(root) || seen.is_dir(root)) && !all.iter().any(|known| crate::os_fs::same_place(known, root)) {
@@ -1168,15 +1169,16 @@ mod tests {
         fs::create_dir_all(gone.join("deep")).unwrap();
         let remembered = [gone.clone(), notes.clone()];
         let app = home.join("code/app");
-        assert_eq!(listed(&remembered, std::slice::from_ref(&app)), [gone.clone(), notes.clone(), app.clone()]);
+        let seen = crate::disk_seen::Notes::default();
+        assert_eq!(listed(&seen, &remembered, std::slice::from_ref(&app)), [gone.clone(), notes.clone(), app.clone()]);
         // The folder is moved away: it is not listed, and what the shell had in it is in no project, and nothing says why.
         let deep = gone.join("deep");
         fs::remove_dir_all(&gone).unwrap();
-        assert_eq!(listed(&remembered, std::slice::from_ref(&app)), [notes.clone(), app.clone()]);
+        assert_eq!(listed(&seen, &remembered, std::slice::from_ref(&app)), [notes.clone(), app.clone()]);
         assert_eq!(find_among(&deep, &remembered, Some(&home)), None);
         assert_eq!(find_among(&gone, &remembered, Some(&home)), None);
         // What is remembered and scanned both is listed once, and the remembered order is kept.
-        assert_eq!(listed(&[app.clone(), notes.clone()], &[notes.clone(), app.clone()]), [app, notes]);
+        assert_eq!(listed(&seen, &[app.clone(), notes.clone()], &[notes.clone(), app.clone()]), [app, notes]);
         let _ = fs::remove_dir_all(&dir);
     }
 

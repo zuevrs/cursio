@@ -52,9 +52,13 @@ impl Workspace {
             && let Some(page) = self.empty_page.as_ref().map(|held| held.page.clone())
         {
             let text = text.to_string();
+            let presses = crate::controls::stop_here(window).is_some();
             cx.defer(move |cx| {
                 page.update(cx, |page, cx| {
-                    page.typed(&text, cx);
+                    // Words that no agent can take are kept for the agent that is chosen next, as the keys of the page keep them.
+                    if !page.typed(&text, cx) {
+                        page.keep(&text, presses, cx);
+                    }
                 });
             });
             return;

@@ -3460,6 +3460,8 @@ pub struct Workspace {
     /// The paths that were put into a pane through `Insert recent path...`, newest first, in a file of Cursio's own (in memory under test): the rows of that list that have a clock
     /// (`recent_path_list.rs`).
     inserted_paths: crate::recent_paths::chosen::Chosen,
+    /// What the disk said of the paths that this window's lists of recent paths and projects were made of, for the next look when a share does not answer (`recent_paths::seen`).
+    seen_notes: crate::recent_paths::seen::Notes,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the

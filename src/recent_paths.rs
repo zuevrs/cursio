@@ -301,3 +301,5 @@ mod browse_tests;
 mod chosen_tests;
 #[cfg(test)]
 mod seen_tests;
+#[cfg(test)]
+mod seen_windows_tests;

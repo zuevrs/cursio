@@ -18,7 +18,9 @@
 //! The page is a view of its own, so that the places that show it have ONE implementation: a Thread that is a page (`ChatView::set_page`: the tab the plus, the key
 //! and the menu make, the first tab of a window, and the new pane of a split of a Thread) and the window with no tab at all (`Workspace::render_empty`). Each says
 //! where the cells and the chips come from (`Sources`) and hears `PageEvent::Chose`: the cell that was pressed, or that the ring was on at Return, or the Nth that a
-//! digit named, or the one that a typed or pasted letter went to, with the letters. What a choice does is the host's: a Thread puts the page away for the agent it is already
+//! digit named, or the one that a typed or pasted letter went to, with the letters. Letters that no agent can take (none is lit and no key has put the ring on one, or the lit tile is the
+//! Terminal's) are not lost: `PageEvent::Kept` has them and the host keeps them for the agent that is chosen next, and Backspace takes the last of them back (`PageEvent::TakenBack`,
+//! `kept.rs`). What a choice does is the host's: a Thread puts the page away for the agent it is already
 //! (and the keyboard goes to its field), switches in its place for another (`Workspace::pick_agent`), or becomes a shell; the window with no tab opens a tab. The chip is a
 //! button too (`build321_new_tab_pickers_work`): a press, or Return or Space on it while it has the ring, says `PageEvent::Folder` with the foot of the chip,
 //! and the host opens the list under it (`workspace::page_pickers`). The chip stands before the cells in the order of the Tab key, and no digit or letter of the page is its. The page
@@ -37,6 +39,9 @@ use gpui_kit::Keystroke;
 use std::cell::Cell;
 use std::rc::Rc;
 use crate::design::Shaped;
+
+mod kept;
+use kept::Kept;
 
 /// What a script knows the page by, and the beginning of the name of each cell (`chat-start-tile-codex`, `chat-start-tile-terminal`).
 pub(crate) const PAGE: &str = "chat-start-page";
@@ -426,6 +431,11 @@ pub(crate) enum PageEvent {
     /// The chip with the folder was pressed, or Return or Space came to it: the host opens the list of recent folders under it. `at` is the foot of the chip, in the window, where the
     /// list hangs from; the host keeps the list inside the pane (`Workspace::open_picker`).
     Folder { at: gpui_kit::Point<gpui_kit::Pixels> },
+    /// Words came that no agent could take: none is lit and no key has put the ring on one, or the lit tile is the Terminal's. The host keeps them, after any that it holds already, for the
+    /// agent that is chosen next (`ChatView::keep_words`), and they are not lost with a key that the page took.
+    Kept { text: String },
+    /// Backspace: the last of the words that were kept is taken back (`kept.rs`). The host takes `text` from the end of what it holds, and nothing that the page did not tell it.
+    TakenBack { text: String },
 }
 
 impl EventEmitter<PageEvent> for StartPage {}
@@ -460,6 +470,8 @@ pub(crate) struct StartPage {
     span: Rc<Cell<(f32, f32)>>,
     /// Where the chip stood in the last frame: its foot, where the list hangs from, for the mouse and for the keyboard alike.
     at: Rc<ChipsAt>,
+    /// What the page told its host to keep since the last choice, so that Backspace can take the last of it back.
+    kept: Kept,
 }
 
 /// The foot of the chip of the page as the last frame drew it, in the window (`corner`): where the list of folders hangs from.
@@ -471,7 +483,7 @@ struct ChipsAt {
 impl StartPage {
     /// A page whose pane is `around` points wider than it (`form_of`).
     pub(crate) fn new(theme: Theme, focus: FocusHandle, sources: Sources, around: f32) -> StartPage {
-        StartPage { theme, focus, sources, around, ring: None, stops: RefCell::default(), span: Rc::default(), at: Rc::default() }
+        StartPage { theme, focus, sources, around, ring: None, stops: RefCell::default(), span: Rc::default(), at: Rc::default(), kept: Kept::default() }
     }
 
     pub(crate) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -606,8 +618,33 @@ impl StartPage {
         true
     }
 
+    /// Words that came by a key or as text (an input method's, or a paste): the agent that has the ring or the light is given them (`typed`). Where there is none they are kept for the agent that
+    /// is chosen next (`PageEvent::Kept`), and the key is taken all the same, so that what a person typed is not lost while the page seems to hear it. `window` says whether a tile or the chip
+    /// has the keyboard, where a space presses it and is no letter (`Kept::keep`). Whether the words were taken: words that are only space are taken by nobody.
+    pub(crate) fn typed_or_kept(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) -> bool {
+        if self.typed(text, cx) {
+            return true;
+        }
+        self.keep(text, crate::controls::stop_here(window).is_some(), cx)
+    }
+
+    /// Words that no agent could take are told to the host, which keeps them for the agent that is chosen next. `presses` is whether a tile or the chip has the keyboard. Whether anything was kept.
+    pub(crate) fn keep(&mut self, text: &str, presses: bool, cx: &mut Context<Self>) -> bool {
+        let Some(text) = self.kept.keep(text, presses) else { return false };
+        cx.emit(PageEvent::Kept { text });
+        true
+    }
+
+    /// Backspace: the last letter that was kept is taken back. Whether the key was the page's: where nothing is kept it goes on as it did.
+    fn take_back(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(text) = self.kept.take_back() else { return false };
+        cx.emit(PageEvent::TakenBack { text });
+        true
+    }
+
     fn chose(&mut self, id: String, alt: bool, text: String, cx: &mut Context<Self>) {
         self.ring = None;
+        self.kept.clear();
         cx.emit(PageEvent::Chose { id, alt, text });
         cx.notify();
     }
@@ -615,6 +652,7 @@ impl StartPage {
     /// The second action of a tile: the agent opens in `form`, whatever its tile opens in.
     fn chose_in(&mut self, id: String, form: crate::agents::Form, cx: &mut Context<Self>) {
         self.ring = None;
+        self.kept.clear();
         cx.emit(PageEvent::ChoseIn { id, form });
         cx.notify();
     }
@@ -624,17 +662,17 @@ impl StartPage {
         self.current(cx).is_some_and(|current| current.tiles.iter().any(|tile| tile.id == id && tile.opens_screen))
     }
 
-    /// The words on the clipboard start the conversation, as typed ones do, and the key that pasted them is taken. Where the clipboard has no words, or only space, nothing
-    /// is taken and the key goes on as it did.
-    fn paste(&mut self, cx: &mut Context<Self>) {
-        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) && self.typed(&text, cx) {
+    /// The words on the clipboard start the conversation, as typed ones do, and the key that pasted them is taken. Where no agent can take them they are kept for the agent that is chosen
+    /// next, as typed ones are (`typed_or_kept`): a paste is not lost. Where the clipboard has no words, or only space, nothing is taken and the key goes on as it did.
+    fn paste(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) && self.typed_or_kept(&text, window, cx) {
             cx.stop_propagation();
         }
     }
 
-    /// A key that went down while the page has the keyboard (or one of its tiles has). The arrows, Return and the digits are the page's; a letter starts the conversation; a
-    /// paste key (Command-V, and on a PC Control-V and Shift-Insert) pastes; and everything else with Command, Control or Option is the keymap's and the terminal's, as ever.
-    /// Escape is nobody's here: the page has nothing to leave.
+    /// A key that went down while the page has the keyboard (or one of its tiles has). The arrows, Return and the digits are the page's; a letter starts the conversation (or, where no agent can
+    /// take it, is kept for the agent that is chosen next: `typed_or_kept`) and Backspace takes the last kept letter back; a paste key (Command-V, and on a PC Control-V and Shift-Insert)
+    /// pastes; and everything else with Command, Control or Option is the keymap's and the terminal's, as ever. Escape is nobody's here: the page has nothing to leave.
     fn key_down(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         let modifiers = keys.modifiers;
@@ -645,7 +683,7 @@ impl StartPage {
         }
         // The keys that a PC person presses to paste come before the rule for Control, which lets every other chord of it go on to the keymap.
         if crate::keymap::windows::windows_keys() && pastes_as_a_pc(keys) {
-            self.paste(cx);
+            self.paste(window, cx);
             return;
         }
         // The AltGr key of a PC keyboard types a character, and says Control and Alt to do it: that is text, which the page takes as a letter, and the digit of its key is no tile's.
@@ -655,7 +693,7 @@ impl StartPage {
         }
         if modifiers.platform {
             if keys.key == "v" && !modifiers.shift {
-                self.paste(cx);
+                self.paste(window, cx);
             }
             return;
         }
@@ -672,9 +710,11 @@ impl StartPage {
             !modifiers.shift && self.choose_ringed(cx)
         } else if let Some(digit) = keys.key.chars().next().filter(|digit| !altgr && keys.key.len() == 1 && ('1'..='9').contains(digit)) {
             !modifiers.shift && self.choose_nth(digit as usize - '1' as usize, cx)
+        } else if keys.key == "backspace" {
+            self.take_back(cx)
         } else if let Some(text) = super::letter_on_words::letter_of(keys).filter(|_| !super::letter_on_words::ime_in_use()) {
             // The first key of an input method that composes is the method's: its letters are not taken from under it (the arrows, Return and the tiles still work).
-            self.typed(&text, cx)
+            self.typed_or_kept(&text, window, cx)
         } else {
             false
         };
@@ -1129,6 +1169,8 @@ impl ChatView {
             PageEvent::ChoseIn { id, form } => this.page_chose_in(id.clone(), *form, window, cx),
             // The chip is the window's to answer, as the same chip in the row over the field is (`newroom`): the list opens under the chip, in this pane.
             PageEvent::Folder { at } => cx.emit(ChatEvent::FolderMenu(*at)),
+            PageEvent::Kept { text } => this.keep_words(text, window, cx),
+            PageEvent::TakenBack { text } => this.take_words_back(text, window, cx),
         });
         self.page = Some(PageState { page, _heard: heard });
         cx.notify();
@@ -1172,16 +1214,13 @@ impl ChatView {
     /// Words typed (or put in by an input method) while the Thread is a page: they start the conversation with the agent that has the ring. Whether the page took them: it
     /// takes every word while it is shown, and words that are only space start nothing. The page asks the window for its tiles, and the window may be the one that is being
     /// updated now (a script's `type` comes through it), so the words are given to the page when that update is over. Where the page has no agent to give them to (none is lit and no key has
-    /// put the ring on one, or the lit tile is the Terminal's) they are not lost: they stay in the field of the Thread, as words typed in a Thread are, for the agent that is chosen next.
+    /// put the ring on one, or the lit tile is the Terminal's) they are not lost: the page has them kept (`PageEvent::Kept`), and they stay in the field of the Thread, as words typed in a
+    /// Thread are, for the agent that is chosen next. A second commit of an input method joins the first and does not take its place.
     pub(super) fn page_typed(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(page) = self.page.as_ref().map(|state| state.page.clone()) else { return false };
         let text = text.to_string();
-        let this = cx.entity().downgrade();
         window.defer(cx, move |window, cx| {
-            let taken = page.update(cx, |page, cx| page.typed(&text, cx));
-            if !taken && !text.trim().is_empty() {
-                this.update(cx, |this, cx| this.begin_with_words(text, window, cx)).ok();
-            }
+            page.update(cx, |page, cx| page.typed_or_kept(&text, window, cx));
         });
         true
     }
@@ -1189,9 +1228,35 @@ impl ChatView {
     /// The words that began a conversation on a page (typed there, or pasted) are in the field of the Thread that results. A long text is the paste that it was: ONE chip over the field,
     /// as the paste key makes it in the field (`paste_chip`), and not words in it (a text of 20 MB in the field costs a quarter of a second a frame).
     pub(crate) fn begin_with_words(&mut self, words: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.put_words(String::new(), words, window, cx);
+    }
+
+    /// Words that the page could give to no agent stay in the field of the Thread for the agent that is chosen next (`page_chose` carries the field over), after what is in it: the letters that
+    /// came by keys one at a time, the words of an input method and a paste (`PageEvent::Kept`) are ONE draft, and a later word does not take an earlier one's place.
+    pub(crate) fn keep_words(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.composer.read(cx).value().to_string();
+        self.put_words(held, words.to_string(), window, cx);
+    }
+
+    /// Backspace on the page: the last letter that it kept is taken from the end of the field. What the field holds that the page did not tell (a draft that stood there, a chip) is not touched:
+    /// where the field does not end with the letter there is nothing to take.
+    pub(crate) fn take_words_back(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.composer.read(cx).value().to_string();
+        let Some(rest) = held.strip_suffix(words) else { return };
+        self.composer.update(cx, |input, cx| input.replace(rest.to_string(), window, cx));
+        self.words_put(cx);
+    }
+
+    /// `words` in the field after `before`; a long text is a chip of its own and leaves the field as it is.
+    fn put_words(&mut self, before: String, words: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(words) = self.chip_of_long_words(words, cx) {
-            self.composer.update(cx, |input, cx| input.replace(words, window, cx));
+            self.composer.update(cx, |input, cx| input.replace(format!("{before}{words}"), window, cx));
         }
+        self.words_put(cx);
+    }
+
+    /// What the field says of itself after words were put in it or taken out: whether it is empty, and the draft that is kept.
+    fn words_put(&mut self, cx: &mut Context<Self>) {
         self.empty = self.composer.read(cx).value().trim().is_empty();
         self.draft_edited = true;
         self.draft_save_now(cx);
@@ -1206,8 +1271,9 @@ impl ChatView {
         let screen = self.page.as_ref().is_some_and(|state| state.page.read(cx).opens_screen(&id, cx));
         let warm = self.terminal.read(cx).chat().is_some_and(|log| !log.agentless);
         let typed = !text.is_empty();
+        // What the page kept before the choice is in the field already: the words of the choice come after them.
         if typed {
-            self.begin_with_words(text, window, cx);
+            self.keep_words(&text, window, cx);
         }
         // The Terminal is never "the agent that this Thread is with": where it is the lit tile, its choice is the window's (a plain shell in the pane). Nor is the Browser. Nor is an agent
         // that opens in its own screen where nothing was typed: the Thread under the page is not what its tile makes, and the window replaces it.

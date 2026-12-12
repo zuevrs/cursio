@@ -8775,6 +8775,11 @@ pub struct SavedAgent {
     /// opened again shows the page over that Thread again, and never a shell in its place. False for any other pane, and for what a build before this one saved.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub page: bool,
+    /// Whether the page that nobody answered is the cold one (`Pane::cold_page`): the agent that a new tab takes opens in its own screen, so no Thread of it was started under the page and the
+    /// tile that is lit is that agent's. A page that has no Thread under it and is not cold is the page of a split of a Terminal, which lights the Terminal (`SavedAgent::is_bare_page`).
+    /// False for any other pane, and for what a build before this one saved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cold: bool,
     /// Whether the Thread was in the middle of a turn when the layout was saved (`ChatLog::working`, or the offer to go on that stood for it): a restart cuts such a turn, and the
     /// window that carries the Thread on says so and offers `Continue where it stopped` (`chat_ui::continue_where`). False for a Thread that was at rest, for a screen, and for
     /// what a build before this one saved.
@@ -8802,9 +8807,18 @@ impl Default for SavedAgent {
             picks: Vec::new(),
             worn: None,
             page: false,
+            cold: false,
             in_turn: false,
             spoken: true,
         }
+    }
+}
+
+impl SavedAgent {
+    /// Whether the record is of a page that has no Thread under it (the cold page of a new tab, the page of a split of a Terminal): a page over a plain shell, with no line that began an agent.
+    /// A window that is opened again makes it anew over the shell, and never starts an agent for it (`workspace/start_tab`).
+    pub fn is_bare_page(&self) -> bool {
+        self.page && self.chat && self.command.is_none()
     }
 }
 
@@ -12024,6 +12038,7 @@ mod tests {
                 picks: vec![SavedPick { id: "model".to_string(), category: "model".to_string(), current: "opus".to_string(), first: "sonnet".to_string() }],
                 worn: Some("Arithmetic".to_string()),
                 page: false,
+                cold: false,
                 in_turn: false,
                 spoken: true,
             },
@@ -12049,6 +12064,20 @@ mod tests {
         let plain = serde_json::to_string(&SavedAgent { page: false, ..page.clone() }).unwrap();
         assert!(!plain.contains("\"page\""), "a Thread that is no page writes no key: {plain}");
         assert!(!serde_json::from_str::<SavedAgent>(&plain).unwrap().page, "a file written before the page was saved reads as no page");
+    }
+
+    #[test]
+    fn a_cold_page_is_written_only_when_it_is_one_and_a_page_with_no_line_is_a_bare_page() {
+        let cold = SavedAgent { chat: true, page: true, cold: true, ..SavedAgent::default() };
+        let written = serde_json::to_string(&cold).unwrap();
+        assert!(written.contains("\"cold\":true"), "{written}");
+        assert_eq!(serde_json::from_str::<SavedAgent>(&written).unwrap(), cold);
+        assert!(!serde_json::to_string(&SavedAgent { cold: false, ..cold.clone() }).unwrap().contains("\"cold\""), "a page that is not cold writes no key");
+        assert!(!serde_json::from_str::<SavedAgent>(r#"{"agent":"Agent","chat":true,"page":true}"#).unwrap().cold, "a file written before the cold page was saved reads as not cold");
+        assert!(cold.is_bare_page() && SavedAgent { cold: false, ..cold.clone() }.is_bare_page(), "no line to begin from: the page has no agent under it, cold or not");
+        let over_a_thread = SavedAgent { command: Some("acp --name \"Alpha\"".to_string()), ..cold.clone() };
+        assert!(!over_a_thread.is_bare_page(), "a page over a Thread of an agent is not bare");
+        assert!(!SavedAgent { page: false, ..cold }.is_bare_page(), "and a Thread with no line that is no page is no page");
     }
 
     #[test]

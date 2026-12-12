@@ -82,6 +82,10 @@ pub(super) struct PaneState {
     pub floating: bool,
     /// How many milliseconds a pane whose tab was closed is still kept (`server_keep`).
     pub kept_ms: Option<u64>,
+    /// The panes that this one took the place of (`Pane::replaced`): a layout written before the change still names one of them, and the window finds this pane by it. A file that an older build wrote has none,
+    /// which is what that build forgot, so the layout of the format does not change.
+    #[serde(default)]
+    pub replaced: Vec<u32>,
     pub started_as_agent: bool,
     /// The key of a Thread's pane (`chat::Token`): the program in the pane has it in its environment and the windows have it from the server, so it has to be the same one.
     pub chat: Option<crate::chat::Token>,
@@ -431,6 +435,7 @@ impl Pane {
             parked: self.parked.load(Ordering::Acquire),
             floating: self.floating.load(Ordering::Acquire),
             kept_ms: kept,
+            replaced: lock(&self.replaced).clone(),
             started_as_agent: self.started_as_agent,
             chat: self.chat.clone(),
             cols: inner.size.cols,
@@ -496,8 +501,8 @@ impl Server {
             parked: AtomicBool::new(state.parked),
             floating: AtomicBool::new(state.floating),
             kept: Mutex::new(state.kept_ms.map(|left| Instant::now() + Duration::from_millis(left))),
-            // A server that turns into another build forgets which panes a pane replaced: a layout from before the change names the pane as a stray, as it did.
-            replaced: Mutex::new(Vec::new()),
+            // The panes that this one took the place of go over with it, so that a layout from before the change still finds the pane by one of them.
+            replaced: Mutex::new(state.replaced.clone()),
             started_as_agent: state.started_as_agent,
             inner: Mutex::new(PaneInner {
                 term,

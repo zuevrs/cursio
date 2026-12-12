@@ -60,7 +60,7 @@ fn the_list_of_projects_has_a_folder_once_when_the_scan_spells_it_with_other_let
     // The recent one is as `canonical` says it (what a pane's project is); the scanned one is as a line of the config spelled the folder above it.
     let real = crate::os_fs::canonical(&app).unwrap();
     let spelled = PathBuf::from(real.to_string_lossy().to_uppercase().replace('\\', "/"));
-    let found = listed(std::slice::from_ref(&real), &[spelled]);
+    let found = listed(&crate::disk_seen::Notes::default(), std::slice::from_ref(&real), &[spelled]);
     let _ = std::fs::remove_dir_all(&scratch);
     assert_eq!(found, [real], "one folder, one row");
 }

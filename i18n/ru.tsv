@@ -9116,6 +9116,7 @@ Show 1 line	Показать 1 строку
 A saved layout named a pane that was missing or in two places. It is mended.	Сохранённая раскладка ссылалась на панель, которой нет, или на одну панель дважды. Раскладка исправлена.
 # the line a window says when the layout of its tabs could not be read at all (config State::unread, workspace/panes.rs)
 Cursio could not read your tabs from last time: {why}	Cursio не смог прочитать ваши вкладки с прошлого раза: {why}
+Cursio could not bring back the page of this new tab	Cursio не смог вернуть страницу этой новой вкладки
 the file is damaged	файл повреждён
 it was saved by a newer Cursio	его сохранила более новая версия Cursio
 the file is too big	файл слишком большой

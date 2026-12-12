@@ -360,6 +360,7 @@ impl Workspace {
             draft_edits: Vec::new(),
             typed_by_hand: Default::default(),
             inserted_paths: crate::recent_paths::chosen::Chosen::own(),
+            seen_notes: Default::default(),
         }
     }
 
@@ -504,6 +505,8 @@ impl Workspace {
                     // What the agent's rule left out of its line, said in the pane once it is made (`carry_on::left_out_note`).
                     let mut left_out: Option<String> = None;
                     let (input, fallback, keep_pending, cut_turn) = match saved_agent {
+                        // A page that had no Thread of an agent under it has nothing to begin again: the shell comes, and the page is made over it below (`bring_back_bare_page`).
+                        Some(ref saved) if self.machine.is_none() && saved.is_bare_page() => (None, None, None, false),
                         Some(ref saved) if page_again => (saved.command.as_ref().map(|command| format!("{command}\r")), None, None, false),
                         Some(ref saved) if self.machine.is_none() && self.config.resume_agents() => {
                             let rule = self.resume_rule_for(saved);
@@ -584,6 +587,12 @@ impl Workspace {
                     }
                     made
                 };
+                // A page that was saved with no Thread of an agent under it is the page again over the shell that is there, cold where it was cold.
+                if self.machine.is_none()
+                    && let Some(saved) = record.filter(|saved| saved.is_bare_page())
+                {
+                    self.bring_back_bare_page(made, cwd, saved.cold, cx);
+                }
                 // A Thread that went on with another agent in its own pane was saved with the note that begins it: the new agent's session is
                 // told with the pointer alone, so the pane is given the note back, and its log puts it above the pointer (`ChatLog::seam`).
                 if self.machine.is_none()
@@ -801,7 +810,7 @@ impl Workspace {
         for id in self.pending_pages.iter().copied().collect::<Vec<_>>() {
             if self.panes.get(&id).is_some_and(|pane| pane.chat.is_some()) {
                 self.pending_pages.remove(&id);
-                self.show_page(id, window, cx);
+                self.show_saved_page(id, window, cx);
             }
         }
         crate::start_log::once_with("restore_end", self.panes.len());

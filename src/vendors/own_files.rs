@@ -10,7 +10,9 @@
 //!
 //! What is decided from the words of the path alone, with no look at the disk: `~`, `.` and `..`, a trailing slash, a relative path (it is
 //! under the Thread's folder, and a folder that is the home itself makes `.claude/plans/x.md` the agent's), and on macOS and Windows a difference in case.
-//! What needs the disk and is looked at only when the words say no: a link on the way that leads into a place, and a place that is itself a link.
+//! What needs the disk and is looked at only when the words say no: a link on the way that leads into a place, and a place that is itself a link. The disk is asked on a thread of its
+//! own and waited for a blink (`stuck_disk::looked`), because a card asks this at every frame on the window's thread: a folder that does not answer is, for now, the person's, and the
+//! answer is not kept, so that the next look asks it again.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -92,19 +94,26 @@ impl Places {
 #[derive(Default)]
 pub(crate) struct Disk {
     folders: HashMap<PathBuf, Option<PathBuf>>,
+    /// Whether a folder did not answer within a blink since the flag was last read (`asked_in_vain`): what was said then is no verdict to keep.
+    in_vain: bool,
 }
 
+/// What a look at the disk for these answers is called to `stuck_disk`: it is `own`'s, so that it turns away no other kind of look at the same folder.
+const LOOK: &str = "own";
+
 impl Disk {
-    /// Where a folder leads when the links on its way are followed, asked once.
+    /// Where a folder leads when the links on its way are followed, asked once. A folder that does not answer in a blink is none for now and is not remembered as such.
     fn real_folder(&mut self, folder: &Path) -> Option<PathBuf> {
-        match self.folders.get(folder) {
-            Some(known) => known.clone(),
-            None => {
-                let real = followed(folder);
-                self.folders.insert(folder.to_path_buf(), real.clone());
-                real
-            }
+        if let Some(known) = self.folders.get(folder) {
+            return known.clone();
         }
+        let asked = folder.to_path_buf();
+        let Some(real) = crate::stuck_disk::looked(LOOK, folder, move || followed(&asked)) else {
+            self.in_vain = true;
+            return None;
+        };
+        self.folders.insert(folder.to_path_buf(), real.clone());
+        real
     }
 
     /// Where `path` leads when the links on its way are followed, and when the file is itself a link, where that leads. The folder is asked once
@@ -112,10 +121,20 @@ impl Disk {
     fn follow(&mut self, path: &Path) -> Option<PathBuf> {
         let name = path.file_name()?;
         let leaf = self.real_folder(path.parent()?)?.join(name);
-        match std::fs::symlink_metadata(&leaf) {
-            Ok(meta) if meta.file_type().is_symlink() => Some(followed_link(&leaf)),
-            _ => Some(leaf),
+        let asked = leaf.clone();
+        let led = crate::stuck_disk::looked_in(LOOK, &leaf, move || match std::fs::symlink_metadata(&asked) {
+            Ok(meta) if meta.file_type().is_symlink() => followed_link(&asked),
+            _ => asked,
+        });
+        if led.is_none() {
+            self.in_vain = true;
         }
+        led
+    }
+
+    /// Whether a folder did not answer in a blink since this was last asked: the verdict that was made meanwhile is a guess and is not kept.
+    pub(crate) fn asked_in_vain(&mut self) -> bool {
+        std::mem::take(&mut self.in_vain)
     }
 }
 
@@ -135,7 +154,7 @@ std::thread_local! {
 /// environment and the accounts) and a path is looked at once. A thread that is given another home starts again, and so does one that has
 /// answered a great many.
 #[derive(Default)]
-struct Memo {
+pub(crate) struct Memo {
     home: PathBuf,
     places: Option<Places>,
     disk: Disk,
@@ -144,22 +163,29 @@ struct Memo {
 }
 
 impl Memo {
-    /// Starts again when the home is not the one that was asked under, or when it has answered a great many.
+    /// Starts again when the home is not the one that was asked under, or when it has answered a great many. The places are read from the disk (the links of each of them are followed): a home that does
+    /// not answer in a blink leaves the memo with none, and the next look asks again.
     fn ready(&mut self, home: &Path) {
         if self.places.is_none() || self.home != home || self.count >= MEMO_LIMIT {
-            *self = Memo { home: home.to_path_buf(), places: Some(Places::new(places_now(home), home)), ..Memo::default() };
+            let owner = home.to_path_buf();
+            let places = crate::stuck_disk::looked("own-places", home, move || Places::new(places_now(&owner), &owner));
+            *self = Memo { home: if places.is_some() { home.to_path_buf() } else { PathBuf::new() }, places, ..Memo::default() };
         }
     }
 
-    fn verdict(&mut self, home: &Path, path: &str, cwd: &str) -> bool {
+    pub(crate) fn verdict(&mut self, home: &Path, path: &str, cwd: &str) -> bool {
         self.ready(home);
         if let Some(known) = self.said.get(cwd).and_then(|paths| paths.get(path)) {
             return *known;
         }
         let verdict = match self.places.as_ref() {
             Some(places) => owns_in(path, cwd, home, places, &mut self.disk),
-            None => false,
+            None => return false,
         };
+        // A folder that did not answer has made a guess of this one: it is the person's for now, and asked again at the next look.
+        if self.disk.asked_in_vain() {
+            return verdict;
+        }
         self.said.entry(cwd.to_string()).or_default().insert(path.to_string(), verdict);
         self.count += 1;
         verdict

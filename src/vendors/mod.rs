@@ -142,6 +142,9 @@ mod known_bad_tests;
 mod own_files_tests;
 #[cfg(test)]
 mod own_files_fourth_tests;
+// What the check for an agent's own file does when a folder it must look at does not answer (the stuck-disk stand-in).
+#[cfg(test)]
+mod own_files_stuck_tests;
 #[cfg(test)]
 mod outer_session_tests;
 // A tenth card that a test build has and no other build knows of: the pin that one more agent costs one card (`one_card_tests`).

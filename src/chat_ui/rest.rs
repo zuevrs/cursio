@@ -56,6 +56,18 @@ impl Room {
         self.stood = Some((stood, Tempo::LEAVE));
     }
 
+    /// What the frame that begins makes of the move of the foot that the last frame saw (`stood`: what the rows stood on, none when the foot did not move). A reader who has scrolled has his
+    /// place in his hand: the room does not go on easing under him, since a room that is less than none for a moment shortens the list under a place that is not the end, and the part that
+    /// grows back takes him to the end. What was owed ends at once and none begins; the ease is for the rows of a reader who follows the end.
+    fn foot_moved(&mut self, stood: Option<f32>, scrolled_up: bool) {
+        if scrolled_up {
+            self.owed = None;
+            self.stood = None;
+        } else if let Some(stood) = stood {
+            self.give_up(stood);
+        }
+    }
+
     /// The room that the rows are laid out with in the frame of `now`, when the line and the hold ask for `target`. Where a bar took more than the room had (`give_up`), the
     /// rows have stood where they were and their room is less than none for a moment: it comes up to `target` over `Tempo::LEAVE`, which is the rows rising by the part
     /// that was missing and no more. Where motion is not wanted it is there at once.
@@ -240,11 +252,11 @@ impl ChatView {
     pub(super) fn take_the_foot(&mut self, working: bool, scrolled_up: bool) {
         let marks = self.rest.marks.clone();
         let shift = marks.shift.replace(0.0);
-        if shift != 0.0 {
-            let by = crate::scale::design(shift);
-            let stood = marks.laid.get() + by;
-            self.rest.room.give_up(if widgets::moves() { stood } else { stood.max(0.0) });
-        }
+        let stood = (shift != 0.0).then(|| {
+            let stood = marks.laid.get() + crate::scale::design(shift);
+            if widgets::moves() { stood } else { stood.max(0.0) }
+        });
+        self.rest.room.foot_moved(stood, scrolled_up);
         marks.keeps.set(working && !scrolled_up);
     }
 
@@ -297,6 +309,9 @@ mod bar_tests;
 // What a pane that gave up for want of room leaves of the foot's move (no window needed).
 #[cfg(test)]
 mod small_pane_tests;
+// What the room does under a reader who has scrolled (no window needed).
+#[cfg(test)]
+mod scrolled_tests;
 
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.
 #[cfg(all(test, feature = "offscreen"))]

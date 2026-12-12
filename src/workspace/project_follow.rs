@@ -328,7 +328,7 @@ impl Workspace {
     /// The projects of this Mac that are listed: what was worked in lately and what was found (`projects::listed`), less the ones that were taken out of the list (`removed` in the
     /// table of the project, which Settings, Projects writes). Taking one out forgets nothing and deletes nothing: the list leaves it out, and putting it back lists it where it was.
     pub(super) fn listed_projects(&self) -> Vec<PathBuf> {
-        let mut listed = projects::listed(self.projects.recents.list(), &self.projects.scanned);
+        let mut listed = projects::listed(&self.seen_notes, self.projects.recents.list(), &self.projects.scanned);
         listed.retain(|root| !self.config.project_removed(root));
         listed
     }

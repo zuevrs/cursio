@@ -11,6 +11,8 @@ use super::*;
 #[cfg(not(test))]
 use std::sync::Mutex;
 
+mod change;
+pub(in crate::settings_ui) use change::Change;
 #[cfg(any(windows, test))]
 mod run;
 
@@ -365,16 +367,43 @@ pub(super) fn apply_login_item(enable: bool, seam: LoginItemSeam) -> LoginItemSt
 }
 
 impl SettingsView {
+    /// The row as it is drawn: what the status says, with the switch where the press put it while the system has not answered (`change::shown`).
     pub(super) fn login_item_row(&self) -> LoginItemRow {
-        login_item_row_as(mac_only::windows_here(), self.login_item)
+        change::shown(self.login_item_change.pending(), login_item_row_as(mac_only::windows_here(), self.login_item))
     }
 
+    /// The line under the title: the system's reason when it refused the last change, else what the status says.
+    pub(super) fn login_item_detail(&self) -> String {
+        self.login_item_said.clone().unwrap_or_else(|| self.login_item_row().detail.to_string())
+    }
+
+    /// The switch was pressed. The system is asked on a thread of its own, so that a service that is slow to answer holds no frame: the switch stands where the press put it, a press while the
+    /// system has not answered is not heard, and the answer (or the reason of a refusal) is what the row shows when it comes. A fake (a test, an offscreen or scripted run) answers at once, on this
+    /// thread, as the state that a test sets is this thread's own.
     pub(super) fn change_login_item(&mut self, enable: bool, cx: &mut Context<Self>) {
-        if !self.login_item_row().enabled {
+        if !self.login_item_row().enabled || self.login_item_change.pending().is_some() {
             return;
         }
-        self.login_item = apply_login_item(enable, active_seam());
+        self.login_item_said = None;
+        let seam = active_seam();
+        if fake_seam_in_use() {
+            self.login_item = apply_login_item(enable, seam);
+            cx.notify();
+            return;
+        }
+        let Some(answer) = self.login_item_change.ask(enable, move |wanted| (seam.set_enabled)(wanted)) else { return };
+        self.login_item_slow = Some(crate::controls::SlowWatch::begin(cx));
         cx.notify();
+        cx.spawn(async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update(cx, |this, cx| {
+                this.login_item_change.answered();
+                this.login_item_slow = None;
+                (this.login_item, this.login_item_said) = change::settled(answer);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub(super) fn open_login_item_settings(&mut self, cx: &mut Context<Self>) {
@@ -384,7 +413,13 @@ impl SettingsView {
 
     pub(super) fn login_item_item(&self, cx: &mut Context<Self>) -> Item {
         let row = self.login_item_row();
-        let detail = (!row.detail.is_empty()).then(|| (SharedString::from(row.detail), self.theme.text_dim));
+        // A system that has not answered for long says so, as every read that stands still does (`controls::SlowWatch`).
+        let slow = self.login_item_change.pending().is_some() && self.login_item_slow.as_ref().is_some_and(|watch| watch.is_slow());
+        let detail = match &self.login_item_said {
+            _ if slow => Some((SharedString::from(tr!(controls::TAKING_LONGER)), self.theme.text_dim)),
+            Some(why) => Some((SharedString::from(why.clone()), self.theme.danger)),
+            None => (!row.detail.is_empty()).then(|| (SharedString::from(row.detail), self.theme.text_dim)),
+        };
         if !row.enabled {
             let disabled_switch = named(
                 controls::hit_box("login-item", SWITCH)
@@ -594,3 +629,5 @@ mod window_tests {
 
 #[cfg(test)]
 mod stuck_tests;
+#[cfg(test)]
+mod change_tests;

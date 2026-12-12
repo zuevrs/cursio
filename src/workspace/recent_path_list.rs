@@ -65,7 +65,7 @@ impl Workspace {
     /// a window of another computer.
     pub(super) fn used_paths(&self) -> Vec<PathBuf> {
         let kept = self.used_kept();
-        let seen = Seen::of(kept.clone());
+        let seen = Seen::of(&self.seen_notes, kept.clone());
         kept.into_iter().filter(|path| seen.exists(path)).collect()
     }
 
@@ -106,7 +106,7 @@ impl Workspace {
         let kept = self.used_kept();
         let mut asked = recent_paths::candidates(&sources);
         asked.extend(kept.iter().cloned());
-        let seen = Seen::of(asked);
+        let seen = Seen::of(&self.seen_notes, asked);
         let found = recent_paths::recent(&sources, &|path: &Path| seen.exists(path));
         // The paths that were put into a pane through the list come first, with a clock; the paths that the panes and the commands name follow, those among the first left out.
         let used: Vec<PathBuf> = kept.into_iter().filter(|path| seen.exists(path)).collect();
@@ -195,7 +195,7 @@ impl Workspace {
         let home = crate::procinfo::home();
         let sources = Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() };
         // The disk is asked once, together, away from this thread (`recent_paths::seen`).
-        let seen = Seen::of(recent_paths::candidates(&sources));
+        let seen = Seen::of(&self.seen_notes, recent_paths::candidates(&sources));
         let found = recent_paths::recent(&sources, &|path: &Path| seen.is_dir(path));
         found
             .into_iter()
