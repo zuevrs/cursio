@@ -588,7 +588,26 @@ pub fn loading_words_for(who: &str, holder_tab: Option<&str>, waiting: Option<&s
             Some(total) => tr_f!("Loading {} of {}", crate::diff::thousands(loaded), crate::diff::thousands(total as usize)),
             None => tr_f!("Loading {}", crate::diff::thousands(loaded)),
         },
-        _ => tr!("Loading Thread").to_string(),
+        _ => opening_words(who),
+    }
+}
+
+/// What the page says while the agent is opened for a session that has no rows yet: that it is being opened, by its name where the Thread has one. This is the one line of the
+/// wait (`chat_states::opening::page_at` says when and how it ages); a count of rows replaces it once rows have come.
+pub fn opening_words(who: &str) -> String {
+    let who = who.trim();
+    if who.is_empty() { tr!("Opening the agent\u{2026}").to_string() } else { tr_f!("Opening {who}\u{2026}", who = who) }
+}
+
+/// The same line once the wait is old: from `wait_ladder::STILL_AT` it says that it is still going on, and with `secs` (from `WAYS_AT`, where the ways out stand beside it) for how long, in
+/// the words that a turn's time is said in. A count of seconds is told only beside something to do about a long wait.
+pub fn still_opening_words(who: &str, secs: Option<u64>) -> String {
+    let who = who.trim();
+    match (who.is_empty(), secs.map(crate::elapsed::took_secs)) {
+        (true, None) => tr!("Still opening the agent\u{2026}").to_string(),
+        (false, None) => tr_f!("Still opening {who}\u{2026}", who = who),
+        (true, Some(took)) => tr_f!("Still opening the agent \u{b7} {took}", took = took),
+        (false, Some(took)) => tr_f!("Still opening {who} \u{b7} {took}", who = who, took = took),
     }
 }
 

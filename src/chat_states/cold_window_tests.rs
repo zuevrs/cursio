@@ -41,7 +41,7 @@ fn says_it(cx: &mut TestAppContext, who: &str, age: Option<Duration>) -> bool {
 }
 
 #[gpui_kit::test]
-fn a_claude_session_quiet_for_an_hour_says_what_its_resume_costs_in_one_line_under_the_wait_and_above_the_lines_to_come(cx: &mut TestAppContext) {
+fn a_claude_session_quiet_for_an_hour_says_what_its_resume_costs_in_one_line_under_the_words_of_the_wait_which_are_under_the_bars(cx: &mut TestAppContext) {
     let room = room_of(cx, true, asked_for_by("Claude Code", "old-1"));
     let before = line_of(&room, cx);
     quiet_for(&room, cx, minutes(61));
@@ -49,10 +49,11 @@ fn a_claude_session_quiet_for_an_hour_says_what_its_resume_costs_in_one_line_und
         room.resize(cx, width, 640.0);
         let seen = spots(cx, room.handle);
         let cold = *seen.get("chat-state-cold").unwrap_or_else(|| panic!("no line at {width}: {seen:?}"));
-        let (pane, bars) = (seen["chat-state-loading"], seen["chat-state-skeleton"]);
+        let (pane, bars, words) = (seen["chat-state-loading"], seen["chat-state-skeleton"], seen["chat-state-words"]);
         assert!(cold[0] >= pane[0] + S5 - 0.5 && cold[0] + cold[2] <= pane[0] + pane[2] - S5 + 0.5, "at {width}: inside the room's own sides: {cold:?} in {pane:?}");
-        assert!((cold[0] + cold[2] / 2.0 - (pane[0] + pane[2] / 2.0)).abs() < 1.0, "at {width}: in the middle of the pane, as the words over it: {cold:?} {pane:?}");
-        assert!(cold[1] + cold[3] <= bars[1] + 0.5, "at {width}: over the lines that are to come, not under them: {cold:?} {bars:?}");
+        // Mended to the new fact: the page is one block set from the bars' left edge, with the bars first and the words of the wait under them, and the clause under those.
+        assert!((cold[0] - bars[0]).abs() < 1.0, "at {width}: set where the bars begin, as the words over it: {cold:?} {bars:?}");
+        assert!(words[1] >= bars[1] + bars[3] - 0.5 && cold[1] >= words[1] + words[3] - 0.5, "at {width}: under the bars and under the words of the wait: {cold:?} {words:?} {bars:?}");
     }
     assert_eq!(line_of(&room, cx), before, "what a script reads of the state is as it was: the wait is the wait");
 }

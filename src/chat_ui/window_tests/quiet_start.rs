@@ -1,6 +1,6 @@
 //! The quiet start in a window (`build240`, his A709 and A710: «может тогда не показывать что они грузятся при открытии? только попапы когда проблема?», and his
 //! answer after the study of ten apps: two seconds, which fix478 made six, his A998d: the starts of his own window take 3.6 to 4.7 s): for the first `live_line::START_AFTER` of a start nothing says that the agent is on its way (no line under the
-//! last row, no pill over the field, no line in the empty room), the card of a session that loads comes after `quiet_start::LOADING_AFTER`, a quarter of a second,
+//! last row, no pill over the field, no line in the empty room), the page of a session that loads comes after `quiet_start::LOADING_AFTER`, 400 ms (mended from a quarter of a second),
 //! and the field takes words at once; a start that failed says so at once, with its card; and after the quiet the signs are there as they were. The seconds are
 //! counted from the beginning of the start and not from the first frame that draws it, so a tab that was not in front has no second wait.
 //! Every other test of the window runs with the card's quiet off (`quiet_start::kept` is false in a test), so what the card says stays pinned by them;
@@ -121,17 +121,17 @@ fn the_room_of_an_empty_thread_and_the_pill_say_nothing_for_the_quiet(cx: &mut T
 }
 
 #[gpui_kit::test]
-fn the_wait_for_a_session_is_not_a_card_for_a_quarter_of_a_second_and_is_one_after_it(cx: &mut TestAppContext) {
+fn the_wait_for_a_session_is_not_a_page_for_400_ms_and_is_one_after_it(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let _quiet = quiet_start::on_for_test();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, to_a_session());
     pass(LOADING_AFTER.as_millis() as u64 / 2);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
-    assert!(!boxes.contains_key("chat-state-loading"), "no card of a session that loads in the first quarter of a second: {:?}", signs(&boxes));
+    assert!(!boxes.contains_key("chat-state-loading"), "no page of a session that loads in the first 400 ms: {:?}", signs(&boxes));
     assert!(boxes.contains_key("chat-field"), "the field is there");
     pass(LOADING_AFTER.as_millis() as u64);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
-    assert!(boxes.contains_key("chat-state-loading"), "after the quiet the card is there, as before: {:?}", signs(&boxes));
+    assert!(boxes.contains_key("chat-state-loading"), "after the quiet the page is there: {:?}", signs(&boxes));
 }
 
 #[gpui_kit::test]

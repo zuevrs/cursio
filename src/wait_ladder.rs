@@ -17,10 +17,11 @@
 
 use std::time::Duration;
 
-/// From how old a wait is it says its own first word. A wait that is over in less than this is no wait that a person could read, and says nothing (the quiet of the start,
-/// `quiet_start::LOADING_AFTER`, keeps its own quarter of a second for the card of a session; this is the rung a state may not be later than).
-pub const WORD_AT: Duration = Duration::from_millis(300);
-/// From how old a wait is the second line, which says what is still waited for and for how long.
+/// From how old a wait is it says its own first word. A wait that is over in less than this is no wait that a person could read, and says nothing: it is 400 ms, as long as the page of a
+/// session that loads is quiet (`quiet_start::LOADING_AFTER` is this number, so that the page and the ladder have one first rung).
+pub const WORD_AT: Duration = Duration::from_millis(400);
+/// From how old a wait is the second line, which says what is still waited for and for how long. (The page of a session that loads takes it as the moment to say `Still opening`
+/// and keeps its seconds for `WAYS_AT`: a count is shown there only beside something to do about it.)
 pub const STILL_AT: Duration = Duration::from_secs(10);
 /// From how old a wait are the ways out beside it.
 pub const WAYS_AT: Duration = Duration::from_secs(30);
@@ -185,7 +186,8 @@ mod tests {
     /// A row of the table below: the wait, its age, whether it says its first word, the seconds of the second line and the ways out.
     type Row = (Wait, Duration, bool, Option<u64>, &'static [Way]);
 
-    /// Every wait at every rung: what is on screen at 0.3 s, 2 s, 10 s, 30 s and a long while after.
+    /// Every wait at every rung: what is on screen at 0.4 s, 2 s, 10 s, 30 s and a long while after. (Mended to the new fact: the first word comes at 400 ms, as the page of a session
+    /// that loads does, where it came at 300 ms and that page at 250.)
     #[test]
     fn the_ladder_of_every_wait_is_one_table() {
         let all_ways = |wait: Wait| wait.ways();
@@ -193,8 +195,8 @@ mod tests {
             let mut rows = Vec::new();
             for wait in Wait::ALL {
                 rows.push((wait, Duration::ZERO, false, None, &[][..]));
-                rows.push((wait, MS(299), false, None, &[][..]));
-                rows.push((wait, MS(300), true, None, &[][..]));
+                rows.push((wait, MS(399), false, None, &[][..]));
+                rows.push((wait, MS(400), true, None, &[][..]));
                 rows.push((wait, SECS(2), true, None, &[][..]));
                 rows.push((wait, MS(9_999), true, None, &[][..]));
                 rows.push((wait, SECS(10), true, Some(10), &[][..]));

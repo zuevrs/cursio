@@ -20,7 +20,7 @@ use crate::probe::{forget_named, named};
 use crate::sessions::{self, Product};
 use crate::terminal::Terminal;
 use crate::theme::Theme;
-use crate::wait_ladder::{Wait, Way as LadderWay, wait_ladder};
+use crate::wait_ladder::Way as LadderWay;
 use crate::widgets;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
 use gpui_kit::component::{Sizable as _, Size};
@@ -33,6 +33,7 @@ use gpui_kit::{
 
 mod band;
 pub use band::install_probe_of;
+mod opening;
 mod details_trigger;
 pub(crate) use details_trigger::{CHEVRON as DETAILS_CHEVRON, details_trigger};
 // Every word and fact of these states that has no drawing in it is `thread_states`', which the session server and the tests of the engine read too; its names are
@@ -233,43 +234,6 @@ enum Carry {
     Found(Option<String>),
 }
 
-/// The room of a wait, in the middle of whatever it is laid over: the tile of the agent, and under it a turning spinner and what is
-/// being waited for. The conversation draws it while a session is asked for (`States::loading`); the window draws it as the card of a
-/// pane that is switched between its two forms (`workspace/switch_cover.rs`), so that one calm card follows the other. `name` and
-/// `spin` are how a script and the spinner's own motion know this one.
-pub(crate) fn waiting_room(tile: Div, words: SharedString, look: Look, name: &'static str, spin: &'static str) -> Div {
-    waiting_room_with(tile, div().min_w_0().text_center().child(words).into_any_element(), look, name, spin)
-}
-
-/// What a wait that has gone on long says it is still waited for (`wait_ladder::Rung::still`): the agent, by its name where the Thread has one, and how long. The seconds are the window's own count, said in the
-/// words that a turn's time is said in.
-pub(crate) fn still_words(who: &str, secs: u64) -> String {
-    let who = who.trim();
-    let took = crate::elapsed::took_secs(secs);
-    if who.is_empty() { tr_f!("Still waiting for the agent \u{b7} {took}", took = took) } else { tr_f!("Still waiting for {who} \u{b7} {took}", who = who, took = took) }
-}
-
-fn waiting_room_with(tile: Div, body: AnyElement, look: Look, name: &'static str, spin: &'static str) -> Div {
-    let Look { theme, dim, .. } = look;
-    named(
-        States::centred().child(tile).child(
-            // The words are as long as the sentence of a held session: in a narrow pane they go on to a second line, inside the room, and do
-            // not run out of the pane.
-            div()
-                .max_w_full()
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .text_size(px(PROSE))
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(theme.text)
-                .child(div().flex_none().child(widgets::spinner(12.0, dim, spin)))
-                .child(body),
-        ),
-        move || name.to_string(),
-    )
-}
-
 // ---- the skeleton: the lines of the thread that is coming, while the session is asked for -----------------------------------------
 
 /// How wide the skeleton is at the most, and how tall a bar of it is: a few quiet lines of a thread, not a page.
@@ -358,7 +322,7 @@ fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
             .children(phase.into_iter().flat_map(band).flatten().map(|ramp| ramp_over(ramp, light)))
     };
     named(
-        div().w_full().max_w(px(SKELETON_WIDTH)).mt(px(S3)).flex().flex_col().gap(px(S4)).children(SKELETON_GROUPS.iter().map(|group| {
+        div().w_full().max_w(px(SKELETON_WIDTH)).flex().flex_col().gap(px(S4)).children(SKELETON_GROUPS.iter().map(|group| {
             div().flex().flex_col().gap(px(S2)).children(group.iter().map(|width| bar(*width)))
         })),
         || "chat-state-skeleton".to_string(),
@@ -371,23 +335,14 @@ fn skeleton(theme: Theme, phase: Option<f32>) -> Div {
 /// changes its place 22 times in 900 ms (fix104 g1). Where motion is not wanted the bars are plain, and in a run that steps the clock by hand
 /// they are where the clock says and nothing is asked for: the script draws its own frames.
 ///
-/// A wait is blank for `SKELETON_BEAT` before its bars show, once for each wait (`widgets::eased` keeps when it began for as long as the room is drawn): a session that comes in
-/// sooner than that never shows bars that are there and gone in the same breath. The bars have their room from the first frame, so that nothing round them moves when they
-/// come, and they come whole, with no fade. Where motion is not wanted, or the clock is stepped by a script, there is no beat and they are drawn as they were.
+/// It has no beat of its own before its bars show: the page that holds it is quiet for its first 400 ms (`quiet_start::LOADING_AFTER`), so a session that comes in sooner never
+/// draws it, and when it comes the bars and their line come together and whole. The band is the page's one sign that something goes on: no spinner stands beside it.
 pub(crate) fn paced_skeleton(theme: Theme) -> AnyElement {
     if !widgets::moves() || widgets::step_mode() {
         return skeleton(theme, skeleton_phase()).into_any_element();
     }
-    widgets::eased(true, div().into_any_element(), "chat-state-skeleton-beat", SKELETON_BEAT, move |_, done| {
-        if done < 1.0 {
-            return skeleton(theme, None).opacity(0.0).into_any_element();
-        }
-        div().with_animation("chat-state-skeleton-pace", widgets::shimmer_pace(), move |_, _| skeleton(theme, skeleton_phase())).into_any_element()
-    })
+    div().with_animation("chat-state-skeleton-pace", widgets::shimmer_pace(), move |_, _| skeleton(theme, skeleton_phase())).into_any_element()
 }
-
-/// How long the wait for a session is blank before its bars are drawn (`paced_skeleton`).
-pub(crate) const SKELETON_BEAT: std::time::Duration = widgets::Dur::FAST;
 
 impl States {
     pub fn new(terminal: Entity<Terminal>, look: Look, mono: SharedString, local: bool, cx: &mut Context<Self>) -> States {
@@ -782,72 +737,66 @@ impl States {
         }
     }
 
+    /// The page of a session that is asked for: ONE block in the middle of the list's room (`opening::page_at` says when each line of it comes). The bars of the rows that are coming
+    /// are the page's one sign that something goes on, and under them stands one dim line, set where the bars begin. The agent's mark, a spinner and a title are not here: the tab and
+    /// the head of the pane name the agent, and a second sign beside the bars would be a second thing to read for one wait. The ways out of a long wait hang under the block and
+    /// take no room of it, so that nothing of the page moves when they come. A session that another program holds is no wait but a problem: its sentence and its two ways are
+    /// there at once, in the same place.
     fn loading(&self, who: &str, _cwd: &str, waiting: Option<String>, loaded: usize, total: Option<u64>, cx: &mut Context<Self>) -> AnyElement {
+        let Look { theme, dim, .. } = self.look;
         let held = waiting.as_deref().is_some_and(|w| !w.trim().is_empty());
-        let holder = held.then(|| self.holder_in_window(cx)).flatten();
-        let mut room = if held {
-            let body = self.held_sentence(who, holder.as_ref(), Tone::Raised, true, cx);
-            waiting_room_with(Self::mark(who, 32.0, self.look.theme), body, self.look, "chat-state-loading", "chat-state-spin")
-        } else {
-            let line = loading_words(waiting.as_deref(), loaded, total);
-            waiting_room(Self::mark(who, 32.0, self.look.theme), line.into(), self.look, "chat-state-loading", "chat-state-spin")
+        let (age, starting, session, refusal) = {
+            let terminal = self.terminal.read(cx);
+            (terminal.start_age(), terminal.chat().is_some_and(takes_words_while_starting), terminal.session().map(str::to_string), terminal.chat().and_then(refusal_of))
         };
-        if held {
-            let (session, refusal) = {
-                let terminal = self.terminal.read(cx);
-                (terminal.session().map(str::to_string), terminal.chat().and_then(refusal_of))
+        let hanging = |children: Vec<AnyElement>| div().flex().flex_col().gap(px(S2)).children(children).into_any_element();
+        let ways_row = |buttons: Vec<AnyElement>| div().flex().flex_wrap().items_center().gap(px(S2)).children(buttons).into_any_element();
+        // The line, the dim line under it where there is one, and what hangs under the block.
+        let (line, cold, hang): (AnyElement, Option<AnyElement>, Option<AnyElement>) = if held {
+            let holder = self.holder_in_window(cx);
+            let buttons = vec![
+                self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx),
+                self.button("chat-state-fork", tr!(words::CONTINUE_IN_COPY), Way::Fork(session), cx),
+            ];
+            let said = refusal.map(|said| named(div().text_size(px(META)).text_color(dim).child(SharedString::from(said)), || "chat-state-refusal".to_string()).into_any_element());
+            let hang = hanging([Some(ways_row(buttons)), said].into_iter().flatten().collect());
+            (self.held_sentence(who, holder.as_ref(), Tone::Raised, false, cx), None, Some(hang))
+        } else {
+            // Past the quiet of the open (the arm of `render` holds the page back before this is asked): the line of the wait's age, and from `WAYS_AT` the ways of a session that is slow to open.
+            let Some(page) = opening::page_at(age, crate::quiet_start::kept(), starting, loaded, total) else {
+                return div().into_any_element();
             };
-            let ways = div()
-                .pt(px(S1))
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_center()
-                .gap(px(S2))
-                .child(self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx))
-                .child(self.button("chat-state-fork", tr!(words::CONTINUE_IN_COPY), Way::Fork(session), cx));
-            room = room.child(ways).children(refusal.map(|said| {
-                named(
-                    div().max_w(px(420.0)).text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(said)),
-                    || "chat-state-refusal".to_string(),
-                )
-            }));
-        }
-        // A Claude session that has been quiet for an hour is read whole when it is gone back to: the wait says so in one dim line under its words (`cold`).
-        if !held && self.cold_resume_now(who, cx) {
-            room = room.child(named(
-                div().max_w_full().text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(tr!(words::COLD_RESUME))),
-                || "chat-state-cold".to_string(),
-            ));
-        }
-        // The wait is old: from `STILL_AT` a quiet line says what is still waited for and for how long, and from `WAYS_AT` the card has the ways that a session that did not open has, `Try again` and `Open in
-        // Terminal` (`wait_ladder`). A session that another program holds has its own two ways (`held`) and its own words, and keeps them.
-        if !held {
-            let rung = wait_ladder(Wait::Loading, self.terminal.read(cx).start_age());
-            if let Some(still) = rung.still {
-                room = room.child(named(
-                    div().max_w_full().text_center().text_size(px(META)).text_color(self.look.dim).child(SharedString::from(still_words(who, still.secs))),
-                    || "chat-state-still".to_string(),
-                ));
-            }
-            if rung.ways.contains(&LadderWay::TryAgain) && rung.ways.contains(&LadderWay::OpenInTerminal) {
-                let session = self.terminal.read(cx).session().map(str::to_string);
-                room = room.child(
-                    div()
-                        .pt(px(S1))
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .justify_center()
-                        .gap(px(S2))
-                        .child(self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session), cx))
-                        .child(self.button("chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx)),
-                );
-            }
-        }
-        // The lines to come, under the words. They are drawn only here, and when the first row is there the list is drawn and this
-        // is not: they are gone in that frame, and nothing fades.
-        room.child(paced_skeleton(self.look.theme)).into_any_element()
+            // A Claude session that has been quiet for an hour is read whole when it is gone back to: the wait says so in one dim line under its words (`cold`).
+            let cold = self.cold_resume_now(who, cx).then(|| {
+                named(div().text_size(px(META)).text_color(dim).child(SharedString::from(tr!(words::COLD_RESUME))), || "chat-state-cold".to_string()).into_any_element()
+            });
+            let hang = (page.ways.contains(&LadderWay::TryAgain) && page.ways.contains(&LadderWay::OpenInTerminal)).then(|| {
+                hanging(vec![ways_row(vec![
+                    self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session), cx),
+                    self.button("chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx),
+                ])])
+            });
+            (div().min_w_0().child(SharedString::from(page.line.words(who))).into_any_element(), cold, hang)
+        };
+        let text = div()
+            .flex()
+            .flex_col()
+            .gap(px(S1))
+            .child(named(div().min_w_0().text_size(px(ROW)).text_color(dim).child(line), || "chat-state-words".to_string()))
+            .children(cold);
+        // The bars come first and the words under them; both are as wide as the bars, and the block is in the middle of the pane. The lines to come are drawn only here, and when the first row
+        // is there the list is drawn and this is not: they are gone in that frame, and nothing fades.
+        let block = div()
+            .relative()
+            .w_full()
+            .max_w(px(SKELETON_WIDTH))
+            .flex()
+            .flex_col()
+            .gap(px(S4))
+            .child(paced_skeleton(theme))
+            .child(text)
+            .children(hang.map(|hang| div().absolute().top_full().left_0().right_0().pt(px(S3)).child(hang)));
+        named(Self::centred().child(block), || "chat-state-loading".to_string()).into_any_element()
     }
 
     /// The card of a Thread that did not open, or whose program is not installed: the one thing in the room. It says so, says why in
@@ -1207,10 +1156,9 @@ impl Render for States {
             // they are there in a few tens of milliseconds, and the card of the wait that goes in two frames is a flash. The field is where it
             // stands for the wait, and the list is hidden as for it (`hides_the_list`): only the card is held back (`Terminal::preview_pending`).
             State::Loading { waiting: None } if widgets::moves() && self.terminal.read(cx).preview_pending() => div().into_any_element(),
-            // The wait for a session says nothing for the first `quiet_start::LOADING_AFTER` of a start (build240, his A709): the room is the plain one, with
-            // the field ready, and the list is hidden as it was until the session is there. Past it the card comes as it always came, so that a quick open
-            // shows nothing at all (Orca's spinner waits 250 ms, Synara's 150, Zeron's 300). A session that another program holds is a problem from the first
-            // moment and has its card at once (`waiting: Some`).
+            // The wait for a session says nothing for the first `quiet_start::LOADING_AFTER` (400 ms) of a start (build240, his A709): the room is the plain one, with
+            // the field ready, and the list is hidden as it was until the session is there. Past it the page comes whole (the bars and their line together), so that a quick
+            // open shows nothing at all. A session that another program holds is a problem from the first moment and has its card at once (`waiting: Some`).
             State::Loading { waiting: None } if self.loading_is_young(cx) => div().into_any_element(),
             // The count of the rows that came is made only for the card that shows it: a Thread of a day that is drawn again for each key does not count its rows at each frame.
             State::Loading { waiting } => {
@@ -1888,8 +1836,11 @@ mod tests {
 
     #[test]
     fn loading_words_shows_grouped_progress_while_session_replay_arrives() {
-        assert_eq!(loading_words(None, 0, None), "Loading Thread");
-        assert_eq!(loading_words(None, 0, Some(1_000)), "Loading Thread");
+        // Mended to the new fact: with no row come, the wait says that the agent is being opened (`opening_words`), not a count and not a title.
+        assert_eq!(loading_words(None, 0, None), opening_words(""));
+        assert_eq!(loading_words(None, 0, Some(1_000)), opening_words(""));
+        assert_eq!(loading_words_for("Hermes Agent", None, None, 0, None), opening_words("Hermes Agent"));
+        assert!(opening_words("Hermes Agent").contains("Hermes Agent") && !opening_words("").contains("{who}"), "the agent is named where the Thread has a name for it");
         assert_eq!(loading_words(None, 240, None), "Loading 240");
         assert_eq!(loading_words(None, 240, Some(1_000)), "Loading 240 of 1,000");
         assert_eq!(loading_words(None, 1_250, Some(10_000)), "Loading 1,250 of 10,000");
@@ -1977,7 +1928,7 @@ mod tests {
             }
         }
         // A blank is nothing that is waited for: the count is what is said, or the plain wait.
-        assert_eq!(loading_words(Some("  "), 0, None), "Loading Thread");
+        assert_eq!(loading_words(Some("  "), 0, None), opening_words(""));
         assert_eq!(loading_words(Some(""), 240, None), "Loading 240");
         // A script reads the state in a line, and it names the agent and the tab when known.
         let held = log(vec![hello(false, Some("old-1")), note("waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}", false)]);
@@ -2111,8 +2062,6 @@ mod start_matrix_tests;
 mod start_timeout_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod cold_window_tests;
-#[cfg(all(test, feature = "offscreen"))]
-mod skeleton_beat_tests;
 #[cfg(test)]
 mod switch_account_here_tests;
 #[cfg(test)]

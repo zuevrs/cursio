@@ -7,20 +7,20 @@
 //! 3.6 to 4.7 s, and the room and the pill that need that line come with it); and a
 //! start that goes on for too long is not a popup but a card in the Thread that stays (`chat_states::words::DID_NOT_START`).
 //!
-//! What is here is the other half of the quiet: the card of the wait for a saved session that Cursio cannot read here (Cursor Agent and OpenCode keep their
-//! sessions where only they can read them, so there are no rows to show while the agent comes up) says nothing for its first `LOADING_AFTER`, a quarter of a
-//! second, so that a session that comes at once shows nothing at all. It is arithmetic of a duration, so that no part of the window reads a clock of its own:
+//! What is here is the other half of the quiet: the page of the wait for a saved session that Cursio cannot read here (Cursor Agent and OpenCode keep their
+//! sessions where only they can read them, so there are no rows to show while the agent comes up) says nothing for its first `LOADING_AFTER`, 400 ms, so that
+//! a session that comes at once shows nothing at all, and the page that comes after it is whole (the bars and their one line together). It is arithmetic of a duration, so that no part of the window reads a clock of its own:
 //! whoever draws is told how old the start is (`Terminal::start_age`).
 //!
 //! The quiet is on in the app. A run that a script drives and does not step has the card from the first frame, as the line of the start always had
-//! (`live_line::start_steady`): such a run draws only where a step looks, and a quarter of a second of the real clock is nothing it can wait on. In the unit
+//! (`live_line::start_steady`): such a run draws only where a step looks, and 400 ms of the real clock is nothing it can wait on. In the unit
 //! tests of the window it is OFF unless a test turns it on (`on_for_test`): the many tests that are about what the card says draw a pane at once.
 
 use std::time::{Duration, Instant};
 
-/// How long the wait for a session is quiet: for this long after the pane was asked for its start the room says nothing of it. Orca's spinner waits 250 ms,
-/// Zeron's 300 and Synara's 150, and a quarter of a second is below what a person takes for a delay.
-pub const LOADING_AFTER: Duration = Duration::from_millis(250);
+/// How long the wait for a session is quiet: for this long after the pane was asked for its start the room says nothing of it. It is the first rung of the ladder of every wait
+/// (`wait_ladder::WORD_AT`, 400 ms: the page is one block that comes once and whole, so it is later than the 250 ms that a spinner and a title alone needed).
+pub const LOADING_AFTER: Duration = crate::wait_ladder::WORD_AT;
 
 #[cfg(test)]
 thread_local! {
@@ -90,7 +90,7 @@ pub const LIST_COMES_IN: Duration = crate::design::motion::NORMAL;
 
 /// The arrival of a saved Thread's list (`b2019`, F05 of the study of the Thread's feel): once the wait for the session is over, the WHOLE list goes from clear to
 /// whole over `LIST_COMES_IN`, and not a row at a time, instead of every row standing in one frame. The quiet above is the half of it that says nothing for the first
-/// quarter second; this is the other half, the moment the rows come. It happens only for a list that was hidden before (the card of the wait, the card of a failure)
+/// 400 ms; this is the other half, the moment the rows come. It happens only for a list that was hidden before (the page of the wait, the card of a failure)
 /// and is hidden no more: a Thread that is opened with its rows in sight, a turn that is alive in it and a row that is added never begin one. It keeps no clock of its
 /// own, it is told the time of each frame.
 #[derive(Debug, Default)]
@@ -141,9 +141,10 @@ mod tests {
     const MS: Duration = Duration::from_millis(1);
 
     #[test]
-    fn the_wait_for_a_session_is_quiet_for_a_quarter_of_a_second_and_not_after() {
-        assert!(loading_young_for(true, true, Duration::ZERO) && loading_young_for(true, true, LOADING_AFTER - MS), "the first 250 ms say nothing");
-        assert!(!loading_young_for(true, true, LOADING_AFTER) && !loading_young_for(true, true, LOADING_AFTER * 40), "from 250 ms on the card is as it was");
+    fn the_wait_for_a_session_is_quiet_for_400_ms_and_not_after() {
+        assert_eq!(LOADING_AFTER, Duration::from_millis(400), "the first rung of the ladder (mended to the new fact: it was a quarter of a second)");
+        assert!(loading_young_for(true, true, Duration::ZERO) && loading_young_for(true, true, LOADING_AFTER - MS), "the first 400 ms say nothing");
+        assert!(!loading_young_for(true, true, LOADING_AFTER) && !loading_young_for(true, true, LOADING_AFTER * 40), "from 400 ms on the page is there");
     }
 
     #[test]
