@@ -139,7 +139,7 @@ impl ChatView {
         let folder = self.thread_folder(cx).unwrap_or_default();
         let home = crate::procinfo::home();
         let now = sessions::wall_now();
-        let empty = resume::props(&[], Scope::Folder, None, now, home.as_deref(), &sessions::folder_name(&folder), self.folder_it_said(cx).as_deref());
+        let empty = resume::props(&[], &[], Scope::Folder, None, now, home.as_deref(), &sessions::folder_name(&folder));
         let (theme, mono) = (self.theme, self.mono.clone());
         let words = words.to_string();
         let sheet = cx.new(|cx| PickerSheet::new(theme, mono, RESUME, empty, Load::Reading, Scope::Folder, &words, window, cx));
@@ -236,13 +236,17 @@ impl ChatView {
         }
     }
 
-    /// Reads the list of the sessions for `scope`, off the window's thread, and hands it to the sheet.
+    /// Reads the list of the sessions for `scope`, and what the disk says of each (how big its file is, and where it opens: `resume::facts_of`), off the window's thread, and hands them to the sheet.
     fn read_sessions(&mut self, scope: Scope, cx: &mut Context<Self>) {
         let folder = self.thread_folder(cx).unwrap_or_default();
         let home = self.picker_sheet.as_ref().and_then(|open| open.home.clone());
         let now = sessions::wall_now();
+        let thread = self.folder_it_said(cx);
         let task = cx.spawn(async move |this, cx| {
-            let found = cx.background_executor().spawn(async move { resume::list(&folder, home.as_deref(), scope, now) }).await;
+            let found = cx
+                .background_executor()
+                .spawn(async move { resume::list(&folder, home.as_deref(), scope, now).map(|found| (resume::facts_of(&found, thread.as_deref()), found)) })
+                .await;
             this.update(cx, |this, cx| this.sessions_read(scope, found, cx)).ok();
         });
         if let Some(open) = &mut self.picker_sheet {
@@ -251,23 +255,14 @@ impl ChatView {
     }
 
     /// The sessions came: they are what the sheet lists, in the groups of the day.
-    fn sessions_read(&mut self, scope: Scope, found: Result<Vec<Past>, String>, cx: &mut Context<Self>) {
+    fn sessions_read(&mut self, scope: Scope, found: Result<(Vec<resume::Facts>, Vec<Past>), String>, cx: &mut Context<Self>) {
         let Some(open) = self.picker_sheet.as_ref().filter(|open| open.sheet.read(cx).name() == RESUME) else { return };
         let sheet = open.sheet.clone();
         match found {
-            Ok(found) => {
+            Ok((facts, found)) => {
                 let folder = self.thread_folder(cx).unwrap_or_default();
                 let current = self.terminal.read(cx).session().map(str::to_string);
-                let thread = self.folder_it_said(cx);
-                let props = resume::props(
-                    &found,
-                    scope,
-                    current.as_deref(),
-                    sessions::wall_now(),
-                    crate::procinfo::home().as_deref(),
-                    &sessions::folder_name(&folder),
-                    thread.as_deref(),
-                );
+                let props = resume::props(&found, &facts, scope, current.as_deref(), sessions::wall_now(), crate::procinfo::home().as_deref(), &sessions::folder_name(&folder));
                 if let Some(open) = &mut self.picker_sheet {
                     open.pasts = found;
                 }

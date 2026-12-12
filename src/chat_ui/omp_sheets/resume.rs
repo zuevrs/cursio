@@ -89,14 +89,29 @@ pub(super) fn folder_words(folder: &Path, home: Option<&Path>) -> String {
     folder.display().to_string()
 }
 
-/// One row of the list. `current` is the id of the session that this Thread is in now; `thread` is the folder that the Thread's program said it works in, which with
-/// the card of the session's agent says where the main button opens the row (`Past::opening_from`). A row that opens in a new tab says why BEFORE the press: in the list of
-/// this folder, where no row says its folder, it carries the last name of its own, as the list of all projects carries the whole folder of every row.
-fn row(past: &Past, scope: Scope, current: Option<&str>, now: SystemTime, offset: i64, home: Option<&Path>, thread: Option<&Path>) -> Item {
-    let size = past.file.as_ref().and_then(|file| std::fs::metadata(file).ok()).map(|meta| meta.len());
+/// What the disk says of a session that the list shows: how big its file is, and where the main button opens it (`Past::opening_from`: the folder of the session is told from the Thread's by following the links of both). Both are
+/// asked of the disk, so they are asked where the list is read, off the window's thread (`facts_of`), and the rows are made of them without asking anything (`props`): a folder that does not answer holds the reading of the list, and not a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Facts {
+    pub size: Option<u64>,
+    pub opens: Opening,
+}
+
+/// The facts of each of `pasts`, in their order. `thread` is the folder that the Thread's program said it works in. It asks the disk, so it is called off the window's thread.
+pub(super) fn facts_of(pasts: &[Past], thread: Option<&Path>) -> Vec<Facts> {
+    pasts
+        .iter()
+        .map(|past| Facts { size: past.file.as_ref().and_then(|file| std::fs::metadata(file).ok()).map(|meta| meta.len()), opens: past.opening_from(thread) })
+        .collect()
+}
+
+/// One row of the list. `current` is the id of the session that this Thread is in now; `facts` say where the main button opens the row (the card of the session's agent and the folder the Thread works in decide) and
+/// how big the file is. A row that opens in a new tab says why BEFORE the press: in the list of this folder, where no row says its folder, it carries the last name of its own, as the list of all projects carries the whole
+/// folder of every row.
+fn row(past: &Past, facts: Facts, scope: Scope, current: Option<&str>, now: SystemTime, offset: i64, home: Option<&Path>) -> Item {
+    let Facts { size, opens } = facts;
     let is_current = current == Some(past.id.as_str());
     let folder = folder_words(&past.cwd, home);
-    let opens = past.opening_from(thread);
     let mut badges = Vec::new();
     if is_current {
         badges.push(Badge::new(tr!("current"), Mood::Good, tr!("This Thread is in this session")));
@@ -123,41 +138,32 @@ fn row(past: &Past, scope: Scope, current: Option<&str>, now: SystemTime, offset
     }
 }
 
-/// The picker of the sessions: `sessions` is the newest first, as `sessions::earlier` lists them. A session is never listed twice (omp
-/// writes one file for a session, but a folder that is a link to another is read twice), the first of its id is the one.
-pub(super) fn props(sessions: &[Past], scope: Scope, current: Option<&str>, now: SystemTime, home: Option<&Path>, folder: &str, thread: Option<&Path>) -> Props {
-    props_in(sessions, scope, current, now, sessions::utc_offset(now), home, folder, thread)
+/// The picker of the sessions: `sessions` is the newest first, as `sessions::earlier` lists them, and `facts` is what the disk said of each (`facts_of`: asked off the window's thread, where the rows are made without a disk). A session is never listed
+/// twice (omp writes one file for a session, but a folder that is a link to another is read twice), the first of its id is the one.
+pub(super) fn props(sessions: &[Past], facts: &[Facts], scope: Scope, current: Option<&str>, now: SystemTime, home: Option<&Path>, folder: &str) -> Props {
+    props_in(sessions, facts, scope, current, now, sessions::utc_offset(now), home, folder)
 }
 
-/// `props` for a Thread that has said no folder, on a clock that is `offset` seconds east of UTC (a test says which, so that its days do not depend on where it runs).
+/// `props` for a Thread that has said no folder, with the facts read as they are on this computer, on a clock that is `offset` seconds east of UTC (a test says which, so that its days do not depend on where it runs).
 #[cfg(test)]
 pub(super) fn props_with(sessions: &[Past], scope: Scope, current: Option<&str>, now: SystemTime, offset: i64, home: Option<&Path>, folder: &str) -> Props {
-    props_in(sessions, scope, current, now, offset, home, folder, None)
+    props_in(sessions, &facts_of(sessions, None), scope, current, now, offset, home, folder)
 }
 
-/// `props` on a clock that is `offset` seconds east of UTC. `thread` is the folder the Thread's program said it works in, or none: it says, with each session's card, which
-/// rows open in a new tab (`Item::opens`).
-#[allow(clippy::too_many_arguments)] // what the rows are made against: the list, the scope, this Thread's session and folder, the clock, the home folder and the name of the folder
-pub(super) fn props_in(
-    sessions: &[Past],
-    scope: Scope,
-    current: Option<&str>,
-    now: SystemTime,
-    offset: i64,
-    home: Option<&Path>,
-    folder: &str,
-    thread: Option<&Path>,
-) -> Props {
+/// `props` on a clock that is `offset` seconds east of UTC. A session that has no facts (they are in the order of `sessions`) has none of its size and is opened where the Thread is.
+#[allow(clippy::too_many_arguments)] // what the rows are made against: the list and what the disk said of it, the scope, this Thread's session, the clock, the home folder and the name of the folder
+pub(super) fn props_in(sessions: &[Past], facts: &[Facts], scope: Scope, current: Option<&str>, now: SystemTime, offset: i64, home: Option<&Path>, folder: &str) -> Props {
     let mut seen: Vec<&str> = Vec::new();
     let items: Vec<Item> = sessions
         .iter()
-        .filter(|past| {
+        .enumerate()
+        .filter(|(_, past)| {
             let fresh = !seen.contains(&past.id.as_str());
             seen.push(&past.id);
             fresh
         })
         .take(MOST_SESSIONS)
-        .map(|past| row(past, scope, current, now, offset, home, thread))
+        .map(|(at, past)| row(past, facts.get(at).copied().unwrap_or_default(), scope, current, now, offset, home))
         .collect();
     let placeholder = match scope {
         Scope::Folder => tr_f!("Search sessions in {folder}\u{2026}", folder = folder),
@@ -405,14 +411,28 @@ mod tests {
         let thread = Some(Path::new("/w/cursio"));
         let home = Some(Path::new("/w"));
         // The list of the Thread's folder is read from the folder of its pane, which is the Thread's own as a rule; where it is not, the row of the other folder says where it is.
-        let own = props_in(&sessions, Scope::Folder, None, noon(), 0, home, "cursio", thread);
+        let own = props_in(&sessions, &facts_of(&sessions, thread), Scope::Folder, None, noon(), 0, home, "cursio");
         assert_eq!(own.items.iter().map(|item| (item.opens, item.detail.as_str())).collect::<Vec<_>>(), [(Opening::Here, ""), (Opening::NewTab, "other")]);
         // All projects says the folder in words on every row, as it did; only what the main button does differs.
-        let all = props_in(&sessions, Scope::All, None, noon(), 0, home, "cursio", thread);
+        let all = props_in(&sessions, &facts_of(&sessions, thread), Scope::All, None, noon(), 0, home, "cursio");
         assert_eq!(all.items.iter().map(|item| (item.opens, item.detail.as_str())).collect::<Vec<_>>(), [(Opening::Here, "~/cursio"), (Opening::NewTab, "~/other")]);
         // A Thread that has said no folder cannot be shown to be elsewhere than a session: every row is as it was.
-        let none = props_in(&sessions, Scope::Folder, None, noon(), 0, home, "cursio", None);
+        let none = props_in(&sessions, &facts_of(&sessions, None), Scope::Folder, None, noon(), 0, home, "cursio");
         assert!(none.items.iter().all(|item| item.opens == Opening::Here && item.detail.is_empty()));
+    }
+
+    #[test]
+    fn the_rows_are_made_of_what_the_disk_said_when_the_list_was_read_and_ask_the_disk_nothing() {
+        // The file is not there and the session is of the Thread's own folder: a row that asked the disk would have no size and would open here.
+        let mut only = past("a", "Fix the build", ago(3600), "/w/cursio");
+        only.file = Some(PathBuf::from("/w/cursio/not-there/session.jsonl"));
+        let told = [Facts { size: Some(2048), opens: Opening::NewTab }];
+        let p = props_in(std::slice::from_ref(&only), &told, Scope::Folder, None, noon(), 0, Some(Path::new("/w")), "cursio");
+        assert_eq!(p.items[0].opens, Opening::NewTab, "where it opens is what was said");
+        assert_eq!(p.items[0].facts[1], crate::chat_tools::size_words(2048), "and so is its size");
+        // A session that has no facts is a row with no size that opens here: nothing is asked for it.
+        let bare = props_in(std::slice::from_ref(&only), &[], Scope::Folder, None, noon(), 0, Some(Path::new("/w")), "cursio");
+        assert_eq!((bare.items[0].opens, bare.items[0].facts[1].as_str()), (Opening::Here, ""));
     }
 
     #[test]
