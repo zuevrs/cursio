@@ -2796,6 +2796,8 @@ struct FilesPanel {
     found: Vec<usize>,
     /// How many files went with it in all, which is more than `found` has when it keeps only the best.
     found_all: usize,
+    /// What the search keeps from one key to the next (`file_find::Narrowing`): a key that adds a letter looks at the paths that went with the words before it and not at the whole list.
+    narrowing: crate::file_find::Narrowing,
     pick: usize,
     results: ScrollHandle,
     /// On another computer: the project of the folder of the pane is being asked of it.

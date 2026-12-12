@@ -1369,13 +1369,7 @@ impl Workspace {
             let known = self.files.tree.as_ref().map(|tree| tree.known_files()).unwrap_or_default();
             self.files.index = Some(FilesIndex { root, files: Arc::new(known), at: Instant::now(), partial: true });
         }
-        let (found, all) = match &self.files.index {
-            Some(index) => files::find_counted(&index.files, query, FOUND_MOST),
-            None => (Vec::new(), 0),
-        };
-        self.files.found = found;
-        self.files.found_all = all;
-        self.files.pick = self.files.pick.min(self.files.found.len().saturating_sub(1));
+        self.files.find_in_index(query);
     }
 
     /// The file the keys are on among those found.
@@ -1612,6 +1606,23 @@ impl Workspace {
         }
         cx.stop_propagation();
         cx.notify();
+    }
+}
+
+impl FilesPanel {
+    /// What goes with `query` among the files of the index, the best first, and how many went in all. The search is asked again at every key, over a list that may hold hundreds of thousands of paths, so what the last
+    /// key's words went with is kept for this key's (`file_find::Narrowing`): a key that adds a letter looks at those paths and not at the whole list.
+    fn find_in_index(&mut self, query: &str) {
+        let (found, all) = match &self.index {
+            Some(index) => {
+                self.narrowing.is_for(&index.files);
+                self.narrowing.find_counted(&index.files, query, FOUND_MOST)
+            }
+            None => (Vec::new(), 0),
+        };
+        self.found = found;
+        self.found_all = all;
+        self.pick = self.pick.min(self.found.len().saturating_sub(1));
     }
 }
 
@@ -1907,3 +1918,7 @@ mod files_ignored_tests;
 #[path = "files_stuck_tests.rs"]
 mod files_stuck_tests;
 
+// What a key of the panel's search looks at: the paths that went with the words of the key before.
+#[cfg(test)]
+#[path = "files_search_narrowing_tests.rs"]
+mod files_search_narrowing_tests;
