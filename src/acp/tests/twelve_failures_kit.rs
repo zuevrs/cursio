@@ -3,7 +3,7 @@
 //! A person meets an agent's failure as one line of plain words, the one button that mends it, and what the program said behind `more`; and the Thread must not look alive when the turn is dead and
 //! must keep what the person said. The twelve are: (1) not signed in at the start, (2) the sign-in runs out in the middle of a turn, (3) a quota or a plan's limit, (4) a rate limit with a wait,
 //! (5) the model that was chosen is gone, (6) the network is down or the provider answers 5xx, (7) the context is too long, (8) a call of a tool fails and the agent goes on, (9) the agent's program
-//! ends in the middle of a turn, (10) the agent says what is not JSON or breaks the protocol, (11) the agent speaks another version than the card knows, (12) the folder is gone.
+//! ends in the middle of a turn, (10) the agent says what is not JSON or breaks the protocol, (11) the agent speaks another version than the card knows, (12) the folder is gone or may not be read.
 //!
 //! A cell is run through the engine as a window hears it, by a stand-in that sends the frames: no agent runs. The words of a provider are the rows of `chat_states/error_shapes/` (the files that the
 //! table of the Thread's words is pinned with); where an agent has said its own words on a wire that was recorded, its table says so. A cell is one of: a line that the Thread says, `n/a` with its reason,
@@ -398,6 +398,19 @@ impl Matrix {
             "a turn that fails because the folder is gone",
             "tests/folder_removed.rs",
             "a_turn_that_fails_because_the_folder_was_removed_under_it_says_the_folder_and_not_the_shell_of_the_agent",
+        );
+        // The folder that is there and that the program may not read is the other half of the twelfth: it is told at the start, and after the words of an agent that ended with its refusal.
+        self.pinned(
+            12,
+            "a folder that may not be read, told at the start",
+            "tests/closed_folder.rs",
+            "a_folder_that_may_not_be_read_is_said_before_the_agent_is_asked_for_a_session_and_the_start_goes_on",
+        );
+        self.pinned(
+            12,
+            "the agent ends with the refusal of that folder",
+            "tests/closed_folder.rs",
+            "a_turn_that_fails_with_the_refusal_of_the_folder_is_told_the_sentence_once",
         );
     }
 
