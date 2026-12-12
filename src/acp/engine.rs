@@ -1230,6 +1230,9 @@ pub struct Engine {
     /// The whole second of the wait for `initialize` that the Thread was last told of, for an agent that a launcher fetches and that has no card
     /// (`fetching_tick`), with the clock that second was counted from: a start that is begun again counts from its own.
     fetching_told: Option<(Duration, u32)>,
+    /// The start (`since`) in which `npx` was found to have the package that it is asked for already (`adapters::npx_has_it`, looked at once with the first count): nothing is fetched in it,
+    /// so `fetching_tick` says nothing of a fetch for the rest of it.
+    npx_had_it: Option<Duration>,
     /// When the agent first said, on its error output in this start, that it is getting itself ready (`VendorAcpQuirks::says_it_is_preparing`: Hermes Agent
     /// syncing the dependencies of a new data root), with the whole second of that wait that the Thread was last told of (`preparing_tick`). `initialize` clears it.
     preparing: Option<(Duration, Option<u32>)>,
@@ -1475,6 +1478,7 @@ impl Engine {
             still_starting_said: false,
             fetching_said: false,
             fetching_told: None,
+            npx_had_it: None,
             preparing: None,
             printed_at: None,
             printing_told: None,

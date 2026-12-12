@@ -24,17 +24,23 @@ pub(super) struct Prepared {
 /// Makes the adapter of `command` ready. The first time it is installed, and the Thread is told the seconds that go by (`tell`, once for
 /// each second), so that its line says `Getting Codex ready (first time only)` with a number that moves. What is not an adapter from a
 /// package costs nothing. The way the adapter starts is told to the clock of the switch.
-pub(super) fn prepare(command: &[String], mut tell: impl FnMut(chat::Event)) -> Prepared {
+pub(super) fn prepare(command: &[String], tell: impl FnMut(chat::Event)) -> Prepared {
+    prepare_in(&Where::here(), command, tell)
+}
+
+/// `prepare` for the computer that `w` describes, so that a test gives a computer of its own (a stand-in `npm`, a folder for the adapters) and reads what the window is told.
+/// A second window, a second connection and a restart of the session server are all the same to it: a new start over the folders that the first left, which is all a start knows of its computer.
+pub(super) fn prepare_in(w: &Where, command: &[String], mut tell: impl FnMut(chat::Event)) -> Prepared {
     // An agent that is not on this computer is not made to be: its adapter is not put on the computer, the package that brings a copy of the program is not fetched, and nothing runs
     // against the vendor's servers. The Thread ends as any whose program is not there does (`Prepared::missing`).
-    if let Some(program) = adapters::missing_program(&Where::here(), command) {
+    if let Some(program) = adapters::missing_program(w, command) {
         return Prepared { in_use: None, say: None, by_npx: false, stopped: None, missing: Some(program) };
     }
     // What is about to be fetched is known before the fetch begins (afterwards the folder is there) and said when the wait is long enough to be seen, so that the card of the Thread can say
     // how big it is and offer Stop (`chat_ui::start_card`) and a start that takes two seconds shows no card.
-    let mut plan = adapters::fetch_plan(&Where::here(), command);
+    let mut plan = adapters::fetch_plan(w, command);
     let mut last = None::<u32>;
-    let ready = adapters::make_ready(command, &mut |adapter, waited| {
+    let ready = adapters::make_ready_in(w, command, &mut |adapter, waited| {
         let secs = waited.as_secs().min(u32::MAX as u64) as u32;
         if last != Some(secs) {
             last = Some(secs);
@@ -49,12 +55,11 @@ pub(super) fn prepare(command: &[String], mut tell: impl FnMut(chat::Event)) -> 
     if let (Some(pane), Some(how)) = (crate::control::current_pane(), ready.how()) {
         crate::switch_timeline::note_how(pane, how);
     }
-    let w = Where::here();
     let none = Prepared { in_use: None, say: None, by_npx: false, stopped: None, missing: None };
     match ready {
         Ready::Direct(in_use) => Prepared { in_use: Some(in_use), ..none },
         Ready::Npx { why: Some(why) } => {
-            let said = adapters::adapter_for(command).is_some_and(|(adapter, _)| adapters::said_once(&w, &adapter, &why));
+            let said = adapters::adapter_for(command).is_some_and(|(adapter, _)| adapters::said_once(w, &adapter, &why));
             Prepared { say: said.then_some(why), by_npx: true, ..none }
         }
         Ready::Npx { why: None } => Prepared { by_npx: true, ..none },

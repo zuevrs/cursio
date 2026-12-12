@@ -774,7 +774,7 @@ pub enum Event {
     },
     /// What the first start of this agent's Thread is about to fetch, said once before the first `Preparing` (`adapters::fetch_plan`): about how many megabytes come over the line, and
     /// whether the agent's own program is among them (`whole`: nothing of the person's stands in its place) or only the adapter and its libraries are (the person's own program is used).
-    /// The card `Preparing Claude Code's Thread` says it before the fetch has gone far. No part of the conversation, and not kept for a window that comes later; the first `Hello` takes it away.
+    /// The card of a first Thread (`chat_ui::start_card`) says it before the fetch has gone far; a size of 0 is none that anybody knows. No part of the conversation, and not kept for a window that comes later; the first `Hello` takes it away.
     Fetching { mb: u32, whole: bool },
     /// What a superagent asked a worker to do, the first words of the worker's session (dsh's mandate): not a message of the person's own, so the Thread says it as one quiet
     /// note, which stays when the agent comes up (`ChatLog::mandate`). Kept for a window that comes later, as the rows are.

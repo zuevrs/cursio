@@ -1625,7 +1625,7 @@ impl Engine {
     /// one), so the `Starting NAME...` that it stands in the place of is not taken away by it. Told only where a version is named: what is fetched
     /// at one version is fetched once, so `first time only` is true of it, and a package that follows the newest asks the registry at every start
     /// and is told as before. An adapter that Cursio put on the computer itself is told by `direct::prepare` before the engine begins and never
-    /// by this, a program on the disk fetches nothing, and a terminal has the screen's own line (`tick`).
+    /// by this, a program on the disk fetches nothing, a package that `npx` has in its own cache fetches nothing either (`adapters::npx_has_it`), and a terminal has the screen's own line (`tick`).
     fn fetching_tick(&mut self, out: &mut Vec<Out>) {
         let card = crate::adapters::adapter_for(&self.opts.command);
         if !self.chat.on
@@ -1638,6 +1638,14 @@ impl Engine {
         }
         let secs = u32::try_from(self.now.saturating_sub(self.since).as_secs()).unwrap_or(u32::MAX);
         if secs < crate::adapters::COUNT_FROM || self.fetching_told == Some((self.since, secs)) {
+            return;
+        }
+        // A package that `npx` has already is not fetched: a start of it that is slow waits for Node and for the agent, as any slow start does, and says it in the quiet line of the start. It is looked at
+        // once for a start, with its first count (the package that `npx` puts there as the wait goes on is not there yet at that count, and a card that was told is not taken back).
+        if self.npx_had_it != Some(self.since) && self.fetching_told.is_none_or(|(since, _)| since != self.since) && crate::adapters::npx_has_it(&self.opts.command) {
+            self.npx_had_it = Some(self.since);
+        }
+        if self.npx_had_it == Some(self.since) {
             return;
         }
         // What is fetched is said once, with the first count: how big, for an adapter that a card knows; the card of the Thread says no size for another launcher's agent.

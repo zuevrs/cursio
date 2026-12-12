@@ -9001,17 +9001,16 @@ Press Try again to download it	Нажмите «Повторить», чтобы
 {agent} was only partly downloaded: the connection may have dropped	{agent} скачан не полностью: возможно, оборвалось соединение
 {agent} is too old for its Thread	Версия {agent} слишком старая для Треда
 Update it, then try again	Обновите его и повторите
-Preparing {agent}’s Thread	Готовим Тред {agent}
-Not found on this computer: downloading a copy, about {size}, once.	Не найден на этом компьютере: скачиваем копию, около {size}, один раз.
-Downloading about {size}, once. It runs the {agent} you already have.	Скачиваем около {size}, один раз. Работает ваш {agent}.
-Downloading…	Скачиваем…
-Downloading… {span}, {done} of about {size}	Скачиваем… {span}, {done} из примерно {size}
-Downloading… {span}	Скачиваем… {span}
-Still downloading… {span}, {done} of about {size}	Всё ещё скачиваем… {span}, {done} из примерно {size}
-Still downloading… {span}	Всё ещё скачиваем… {span}
+{agent} on {place}	{agent} на {place}
+About {size}, once, with its own copy of {agent}	Около {size}, один раз, со своей копией {agent}
+About {size}, once	Около {size}, один раз
+Getting it ready…	Готовим…
+Getting it ready… {span}, {done} of about {size}	Готовим… {span}, {done} из примерно {size}
+Getting it ready… {span}	Готовим… {span}
+Still getting it ready… {span}, {done} of about {size}	Всё ещё готовим… {span}, {done} из примерно {size}
+Still getting it ready… {span}	Всё ещё готовим… {span}
 {line}, nothing new for {idle}	{line}, нового нет уже {idle}
 Update in Terminal	Обновить в Терминале
-Downloading what the Thread needs, once.	Скачиваем то, что нужно Треду, один раз.
 {why}. Your question: {question}	{why}. Ваш вопрос: {question}
 The files were not put back: {why}	Файлы не возвращены: {why}
 {shown} more file was not attached	Ещё {shown} файл не приложен	Ещё {shown} файла не приложено	Ещё {shown} файлов не приложено

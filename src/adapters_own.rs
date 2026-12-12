@@ -295,7 +295,7 @@ pub(crate) fn too_old(w: &Where, adapter: &Adapter) -> Option<Failed> {
 // ---------------------------------------------------------------------------------------------------------------------------------
 // What a start is about to fetch.
 
-/// What a start is about to fetch, said before it is (the card `Preparing Claude Code's Thread`): about how many megabytes, and whether the agent's own program is among them.
+/// What a start is about to fetch, said before it is (the card of a first Thread, `chat_ui::start_card`): about how many megabytes, and whether the agent's own program is among them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FetchPlan {
     /// The agent's own program is fetched too (nothing of the person's stands in its place): the size is the whole package. Not set where the person's own program is used.
@@ -327,4 +327,41 @@ pub fn npx_fetch_plan(w: &Where, command: &[String]) -> Option<FetchPlan> {
     let (adapter, _) = adapter_for(command)?;
     let card = card_of(&adapter)?;
     Some(FetchPlan { whole: own_of(w, &adapter) == Own::Nothing, mb: card.whole_mb + card.lean_mb })
+}
+
+/// Whether `npx` has the package that `command` asks it for already, at the exact version that is named: `npx` keeps what it fetched under `_npx` in npm's cache
+/// (`_npx/HASH/node_modules/PACKAGE`) and starts a line that names a version from there, without asking the network. A start of such a line that is slow waits for Node and for the agent and
+/// not for a download, so no card says that something is fetched, once, where it goes on at every start of the Thread (a computer whose line runs through `npx` for good: the adapter that was
+/// not put on it, or was taken off it after two ends). False for a line that names no exact version (it asks the registry which is the newest), where the cache is not found, and for a package that is
+/// not in it: those are told as a fetch.
+pub fn npx_has_it(command: &[String]) -> bool {
+    npm_cache_dir().is_some_and(|cache| npx_has_in(&cache, command))
+}
+
+/// `npx_has_it` for the npm cache `cache`.
+pub(crate) fn npx_has_in(cache: &Path, command: &[String]) -> bool {
+    let Some((spec, _)) = launcher(command) else { return false };
+    let (package, Some(version)) = npm_spec::split(&spec) else { return false };
+    if !version.starts_with(|first: char| first.is_ascii_digit()) {
+        return false;
+    }
+    let Ok(folders) = fs::read_dir(cache.join("_npx")) else { return false };
+    folders.flatten().any(|folder| {
+        package_json(&folder.path(), package).as_ref().and_then(|json| json.get("version")).and_then(|found| found.as_str()) == Some(version)
+    })
+}
+
+/// Where npm keeps its cache on this computer: the place that the person's own settings name (`npm_config_cache`), else `.npm` in the home folder, and `npm-cache` in the local application
+/// data on Windows. A test never looks into the cache of the computer that runs it.
+fn npm_cache_dir() -> Option<PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    if let Some(named) = ["npm_config_cache", "NPM_CONFIG_CACHE"].into_iter().find_map(std::env::var_os).filter(|dir| !dir.is_empty()) {
+        return Some(PathBuf::from(named));
+    }
+    if cfg!(windows) {
+        return std::env::var_os("LOCALAPPDATA").filter(|dir| !dir.is_empty()).map(|dir| PathBuf::from(dir).join("npm-cache"));
+    }
+    Some(crate::os_paths::home_dir().join(".npm"))
 }

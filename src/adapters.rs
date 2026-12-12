@@ -56,7 +56,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// The person's own program in the place of the copy that the adapter fetches, the words of a fetch that is about to begin, and the person's Stop of it.
 #[path = "adapters_own.rs"]
 mod own;
-pub use own::{fetch_plan, is_fetching, npx_fetch_plan, stop_fetch};
+pub use own::{fetch_plan, is_fetching, npx_fetch_plan, npx_has_it, stop_fetch};
 
 /// The old versions of the adapters, taken away by what runs from them and not by the clock (`adapters_prune.rs`). What taking them away would give back is counted by the window's own
 /// Storage code, which reads the folders from here.
@@ -2061,6 +2061,10 @@ mod prune_tests;
 #[cfg(test)]
 #[path = "adapters_launcher_path_tests.rs"]
 mod launcher_path_tests;
+
+#[cfg(test)]
+#[path = "adapters_npx_cache_tests.rs"]
+mod npx_cache_tests;
 
 #[cfg(test)]
 #[path = "adapters_still_tests.rs"]
