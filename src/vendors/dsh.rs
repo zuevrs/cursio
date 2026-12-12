@@ -237,6 +237,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     tested_versions: Some(super::tested_versions::TestedVersions::between("0.1.5-rc.2", "0.2.2-rc.5")),
     // dsh runs nothing bare: its Thread is the profile `acp` and its screen the profile `tui` (`SCREEN_PROFILE`), a folder of its home that the person makes (`has_screen`).
     profile_forms: Some(super::profile_forms::ProfileForms { flag: "--profile", thread: "acp", screen: SCREEN_PROFILE, screen_command, has_screen }),
+    restart_words: super::restart_words::DSH,
 };
 
 /// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.

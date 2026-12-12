@@ -179,6 +179,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // A card that exists for the tests only has no program that anything real was seen on.
     tested_versions: None,
     profile_forms: None,
+    restart_words: &[],
 };
 
 impl VendorHooks for TenthHooks {

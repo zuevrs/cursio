@@ -26,6 +26,7 @@
 use super::*;
 use crate::config::SavedAgent;
 use crate::sessions::Product;
+use crate::vendors::restart_words::{self, Resumed, Rule};
 use std::collections::BTreeMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -89,9 +90,20 @@ pub(crate) enum WhatToDo {
 }
 
 /// Decides how to restore `saved` given predicates for whether an executable binary is installed and whether a `Product`'s
-/// session still exists.
+/// session still exists, under the rule that an agent has until the person says another (`Rule::Safe`).
+#[cfg(test)]
 pub(crate) fn decide(
     saved: &SavedAgent,
+    binary_installed: impl Fn(&str) -> bool,
+    session_exists: impl Fn(Product, &str) -> bool,
+) -> WhatToDo {
+    decide_under(saved, Rule::default(), binary_installed, session_exists)
+}
+
+/// `decide` under the rule that the person chose for the agent (`Rule`): the flags of the line that comes back are the ones that rule lets through, and never more than the line had.
+pub(crate) fn decide_under(
+    saved: &SavedAgent,
+    rule: Rule,
     binary_installed: impl Fn(&str) -> bool,
     session_exists: impl Fn(Product, &str) -> bool,
 ) -> WhatToDo {
@@ -178,12 +190,8 @@ pub(crate) fn decide(
             };
         }
         if let Some(product) = product {
-            let extra = saved
-                .command
-                .as_deref()
-                .map(split_command_words)
-                .unwrap_or_default();
-            if let Some(command) = product.chat_with_args(Some(session), &extra) {
+            let carried = carried_words(saved, product, rule);
+            if let Some(command) = product.chat_with_words(Some(session), &carried.words) {
                 return WhatToDo::Chat {
                     command: unspoken(command),
                     session: session.to_string(),
@@ -199,12 +207,8 @@ pub(crate) fn decide(
 
     // Screen mode (`chat == false`).
     if let Some(product) = product {
-        let extra = saved
-            .command
-            .as_deref()
-            .map(split_command_words)
-            .unwrap_or_default();
-        if let Some(command) = product.resume_with_args(session, &extra) {
+        let carried = carried_words(saved, product, rule);
+        if let Some(command) = product.resume_with_words(session, carried.words) {
             return WhatToDo::Screen {
                 command,
                 session: session.to_string(),
@@ -223,16 +227,28 @@ pub(crate) fn decide(
 /// brief still waits in the rows that the window kept (`pointer_waits(session)`), has said nothing to its agent yet. There is nothing in that session to
 /// lose, the agent has none to go back to, and the rows and the pointer are all that the Thread is, so it begins a session of its own at the person's
 /// first message. A Thread that was spoken to has no pointer waiting, and a session of it that is gone is gone: the note, as before.
+#[cfg(test)]
 pub(crate) fn decide_with_rows(
     saved: &SavedAgent,
     binary_installed: impl Fn(&str) -> bool,
     session_exists: impl Fn(Product, &str) -> bool,
     pointer_waits: impl Fn(&str) -> bool,
 ) -> WhatToDo {
-    let action = decide(saved, binary_installed, session_exists);
+    decide_with_rows_under(saved, Rule::default(), binary_installed, session_exists, pointer_waits)
+}
+
+/// `decide_with_rows` under the rule that the person chose for the agent (`decide_under`).
+pub(crate) fn decide_with_rows_under(
+    saved: &SavedAgent,
+    rule: Rule,
+    binary_installed: impl Fn(&str) -> bool,
+    session_exists: impl Fn(Product, &str) -> bool,
+    pointer_waits: impl Fn(&str) -> bool,
+) -> WhatToDo {
+    let action = decide_under(saved, rule, binary_installed, session_exists);
     // A Thread that nobody spoke in has no session to lose, whether the id it holds is not on disk or it never held one: it begins anew (`WhatToDo::Blank`). Only where the
     // agent's own line for it is known, and never where the session IS there: that one is gone back to, as it always was.
-    let begins_anew = |label: &str| if saved.chat && !saved.spoken { begin_anew_line(saved, label) } else { None };
+    let begins_anew = |label: &str| if saved.chat && !saved.spoken { begin_anew_line(saved, rule, label) } else { None };
     let (label, session, note) = match action {
         WhatToDo::MissingSession { label, session, note } => (label, session, note),
         WhatToDo::GuessOnly { label, note } => {
@@ -244,8 +260,7 @@ pub(crate) fn decide_with_rows(
         other => return other,
     };
     let product = saved.product.or_else(|| Product::named(&saved.agent));
-    let extra = saved.command.as_deref().map(split_command_words).unwrap_or_default();
-    let command = product.filter(|_| saved.chat && pointer_waits(&session)).and_then(|product| product.chat_with_args(None, &extra));
+    let command = product.filter(|_| saved.chat && pointer_waits(&session)).and_then(|product| product.chat_with_words(None, &carried_words(saved, product, rule).words));
     match command {
         Some(command) => WhatToDo::Fresh { command, session, label },
         // The pointer of a Thread that went on with another agent waits in its kept rows and is the one thing to carry (`Fresh`, above); with none, a session that was never
@@ -264,13 +279,45 @@ fn with_unspoken(command: &str) -> String {
 
 /// The line that begins a Thread of this agent anew, with no session to go back to, when the saved record says how: a custom agent's own `acp` line (the one `decide` rebuilds
 /// with `--resume`, without it), else the product's line with the words the Thread was begun with (`Product::chat_with_args`). None where neither is known.
-fn begin_anew_line(saved: &SavedAgent, label: &str) -> Option<String> {
+fn begin_anew_line(saved: &SavedAgent, rule: Rule, label: &str) -> Option<String> {
     if let Some((_, after_dash)) = saved.command.as_deref().filter(|_| saved.chat).and_then(custom_acp_after_dash_dash) {
         return Some(format!("\"$CURSIO_BIN\" acp --name \"{label}\" -- {after_dash}"));
     }
     let product = saved.product.or_else(|| Product::named(&saved.agent))?;
-    let extra = saved.command.as_deref().map(split_command_words).unwrap_or_default();
-    product.chat_with_args(None, &extra)
+    product.chat_with_words(None, &carried_words(saved, product, rule).words)
+}
+
+/// What a restart brings back of the line that `saved` was started with, under `rule`: the agent's own flags of it (the wrapper, the program and any session that the line named are
+/// the line's own and are taken out), and the flags that were left out because they can widen the agent. The saved line is read and never rewritten. A line that a shell would not read
+/// (a quote that is not closed) is cut at its spaces, as it always was.
+fn carried_words(saved: &SavedAgent, product: Product, rule: Rule) -> Resumed {
+    let line = saved.command.as_deref().unwrap_or_default();
+    let words: Vec<String> = restart_words::shell_words(line).unwrap_or_else(|| split_command_words(line).into_iter().map(str::to_string).collect());
+    restart_words::resume_words(product.spec(), rule, &product.preserve_native_args(&words))
+}
+
+/// The flags of the line of `saved` that a restart leaves out under `rule` because they can widen the agent, as they were typed: what the pane says (`left_out_note`). None for a Thread
+/// that a custom agent's own line starts, which is no list of flags of a card, and for an agent that no card describes.
+pub(crate) fn left_out_of(saved: &SavedAgent, rule: Rule) -> Vec<String> {
+    if saved.chat && saved.command.as_deref().and_then(custom_acp_after_dash_dash).is_some() {
+        return Vec::new();
+    }
+    match saved.product.or_else(|| Product::named(&saved.agent)) {
+        Some(product) => carried_words(saved, product, rule).left_out,
+        None => Vec::new(),
+    }
+}
+
+/// The one quiet line that says what a restart left out of an agent's line: `Came back without --FLAG. Keep it in Settings.` Several flags are named up to three, then `and others`.
+/// None where nothing was left out.
+pub(crate) fn left_out_note(flags: &[String]) -> Option<String> {
+    match flags {
+        [] => None,
+        [one] => Some(tr_f!("Came back without {flag}. Keep it in Settings.", flag = one)),
+        [a, b, c] => Some(tr_f!("Came back without {flags}. Keep them in Settings.", flags = crate::firstrun::and_list(&[a.as_str(), b.as_str(), c.as_str()]))),
+        [a, b] => Some(tr_f!("Came back without {flags}. Keep them in Settings.", flags = crate::firstrun::and_list(&[a.as_str(), b.as_str()]))),
+        [a, b, c, ..] => Some(tr_f!("Came back without {flags} and others. Keep them in Settings.", flags = format!("{a}, {b}, {c}"))),
+    }
 }
 
 /// Whether anything was said in the Thread (`SavedAgent::spoken`): a message of the person's is in it, queued or sent, or it went back to a session (told, or still being
@@ -789,7 +836,7 @@ impl Workspace {
                 .or_else(|| terminal.session().map(str::to_string))
                 .filter(|s| crate::sessions::valid_session_id(s));
             let command = terminal
-                .initial_command()
+                .record_line()
                 .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string());
             return Some(SavedAgent {
                 product,
@@ -890,7 +937,7 @@ impl Workspace {
             .map(str::to_string)
             .filter(|s| crate::sessions::valid_session_id(s));
         let command = terminal
-            .initial_command()
+            .record_line()
             .map(|cmd| cmd.trim_end_matches(['\r', '\n']).to_string())
             // An agent that the person started by hand has no start line of the window's: what its card names of the words it was typed with comes back with it.
             .or_else(|| product.and_then(|product| self.line_typed_by_hand(id, product, terminal)));
@@ -1005,6 +1052,34 @@ impl Workspace {
         cx.notify();
     }
 
+    /// How the person said the agent of `saved` comes back after a restart (`[agent_start.KEY] resume`): `safe` for an agent that no card describes, whose flags nothing can tell.
+    pub(super) fn resume_rule_for(&self, saved: &SavedAgent) -> Rule {
+        saved.product.or_else(|| Product::named(&saved.agent)).map_or_else(Rule::default, |product| self.config.resume_rule_of(product.id()))
+    }
+
+    /// The pane `id` has just taken an agent back with words left out of its line (`left_out_note`): the pane keeps the whole line that the agent was started with, so that the layout
+    /// that is written next still has it (`Terminal::keep_record_line`), and says what was left out: one quiet line on a screen, and a plain note in a Thread, which is made a moment
+    /// after its pane (`thread_at_once`) and so is looked for after it.
+    pub(super) fn came_back_without(&mut self, id: PaneId, note: String, whole_line: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(line) = whole_line
+            && let Some(pane) = self.panes.get(&id)
+        {
+            pane.terminal.update(cx, |terminal, _| terminal.keep_record_line(line));
+        }
+        cx.defer_in(window, move |this, _, cx| {
+            let Some(pane) = this.panes.get(&id) else {
+                return;
+            };
+            pane.terminal.update(cx, |terminal, cx| {
+                if terminal.chat().is_some() {
+                    terminal.note_plainly(&note, cx);
+                } else {
+                    terminal.note_quiet_line(&note, cx);
+                }
+            });
+        });
+    }
+
     /// Palette command `Command::ResumeLastSessionAgents`: resumes the agents of the last session on demand when
     /// `resume_agents` was `false` at startup.
     pub(super) fn resume_last_session_agents(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1028,8 +1103,9 @@ impl Workspace {
             let Some(cwd) = self.panes.get(&old_pane_id).map(|p| p.terminal.read(cx).cwd.clone()) else {
                 continue;
             };
-            let action = decide_with_rows(
+            let action = decide_with_rows_under(
                 &saved,
+                self.resume_rule_for(&saved),
                 |bin| self.binary_available(bin),
                 session_exists_on_disk,
                 pointer_waits_in_kept_rows,
@@ -1102,6 +1178,10 @@ impl Workspace {
         // on with the Thread (`ChatView::carry_draft`, as a switch of form does).
         if chat {
             crate::chat_ui::ChatView::carry_draft(self.machine.as_deref().unwrap_or(""), old_pane_id, new_id);
+        }
+        // What the agent's rule left out of its line is said in the pane that brings it back.
+        if let Some(note) = left_out_note(&left_out_of(&kept, self.resume_rule_for(&kept))) {
+            self.came_back_without(new_id, note, kept.command.clone(), window, cx);
         }
         Some((new_id, kept, Some(label)))
     }
@@ -1190,7 +1270,7 @@ impl Workspace {
             if saved.session.as_deref().is_some_and(|session| up.contains(session.trim())) {
                 continue;
             }
-            let action = decide(&saved, |binary| there.contains(binary), |_, _| true);
+            let action = decide_under(&saved, self.resume_rule_for(&saved), |binary| there.contains(binary), |_, _| true);
             if let WhatToDo::Screen { session, .. } | WhatToDo::Chat { session, .. } = &action {
                 up.insert(session.clone());
             }
@@ -1325,6 +1405,9 @@ mod hostile_tests;
 
 #[cfg(test)]
 mod unspoken_tests;
+
+#[cfg(test)]
+mod rule_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod computer_tests;

@@ -501,15 +501,25 @@ impl Workspace {
                         && self.config.resume_agents()
                         && saved_agent.as_ref().is_some_and(|saved| saved.page && saved.chat && saved.command.is_some());
                     // The last is whether the Thread that comes back was in the middle of a turn that the restart cut: it offers to go on (`chat_ui::continue_where`), and never goes on by itself.
+                    // What the agent's rule left out of its line, said in the pane once it is made (`carry_on::left_out_note`).
+                    let mut left_out: Option<String> = None;
                     let (input, fallback, keep_pending, cut_turn) = match saved_agent {
                         Some(ref saved) if page_again => (saved.command.as_ref().map(|command| format!("{command}\r")), None, None, false),
                         Some(ref saved) if self.machine.is_none() && self.config.resume_agents() => {
-                            let action = carry_on::decide_with_rows(
+                            let rule = self.resume_rule_for(saved);
+                            let action = carry_on::decide_with_rows_under(
                                 saved,
+                                rule,
                                 |bin| self.binary_available(bin),
                                 carry_on::session_exists_on_disk,
                                 carry_on::pointer_waits_in_kept_rows,
                             );
+                            if matches!(
+                                action,
+                                carry_on::WhatToDo::Screen { .. } | carry_on::WhatToDo::Chat { .. } | carry_on::WhatToDo::Fresh { .. } | carry_on::WhatToDo::Blank { .. }
+                            ) {
+                                left_out = carry_on::left_out_note(&carry_on::left_out_of(saved, rule));
+                            }
                             match &action {
                                 carry_on::WhatToDo::Chat { command, .. } => (Some(format!("{command}\r")), None, Some(saved.clone()), saved.in_turn),
                                 carry_on::WhatToDo::Screen { command, .. } | carry_on::WhatToDo::Fresh { command, .. } => {
@@ -558,6 +568,9 @@ impl Workspace {
                                 terminal.restart_cut = true;
                             }
                         });
+                    }
+                    if let Some(note) = left_out {
+                        self.came_back_without(made, note, held_agent.and_then(|saved| saved.command.clone()), window, cx);
                     }
                     if let Some(saved) = keep_pending {
                         self.pending_carry_on.insert(made, saved);

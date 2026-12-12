@@ -549,6 +549,10 @@ pub mod call_review;
 pub use call_review::{CallReview, Review};
 // An agent whose two forms are two profiles of one program (dsh's `acp` Thread and `tui` screen): which word of a line goes with a form, what starts the screen, and whether it is there (`VendorSpec::profile_forms`).
 pub mod profile_forms;
+// What of an agent's start line comes back after a restart, by the rule that the person chose for the agent.
+pub mod restart_words;
+#[cfg(test)]
+mod restart_words_tests;
 use std::path::{Path, PathBuf};
 
 /// Every first-class coding-agent vendor Cursio knows, in the order shown on the Settings Agents page.
@@ -959,6 +963,9 @@ pub struct VendorSpec {
     /// The profiles that are the two forms of the agent's program (`profile_forms`, a slice at the END of the list), where its Thread and its screen are not two programs or two flags but two profiles of one:
     /// dsh's. None for every other agent, whose screen is its program and whose Thread is the adapter or the flag that its card names.
     pub profile_forms: Option<profile_forms::ProfileForms>,
+    /// The flags of the agent's start line and what a restart makes of each (`restart_words`, a slice at the END of the list): which keep the agent as it was and which only widen it, so that the
+    /// rule the person chose for the agent (`Rule`) can leave out the ones that widen. Empty where nothing was read of the agent's flags: every flag is then one that nothing can tell.
+    pub restart_words: &'static [restart_words::Word],
 }
 
 /// Where a Thread sends `Sign in` for an agent (`VendorSpec::sign_in_route`).

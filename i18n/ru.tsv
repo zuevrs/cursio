@@ -5246,6 +5246,9 @@ Press to mark it as viewed again	Нажмите, чтобы снова отме�
 {label} was running here before the restart (no session ID was reported) — {hint} to pick a session.	{label} работал здесь до перезапуска (идентификатор сессии не сообщён) — {hint}, чтобы выбрать сессию.
 {label} could not be resumed (`{binary}` was not found on PATH) — install `{binary}` or {hint}.	{label} не удалось возобновить (`{binary}` не найден в PATH) — установите `{binary}` или {hint}.
 {label} could not resume session {session} (the session is gone) — {hint} to pick another session.	{label} не смог возобновить сессию {session} (сессии больше нет) — {hint}, чтобы выбрать другую сессию.
+Came back without {flag}. Keep it in Settings.	Вернулся без {flag}. Оставить его можно в Настройках.
+Came back without {flags}. Keep them in Settings.	Вернулся без {flags}. Оставить их можно в Настройках.
+Came back without {flags} and others. Keep them in Settings.	Вернулся без {flags} и других. Оставить их можно в Настройках.
 No saved agents from the last session to resume	Нет сохранённых агентов с прошлого запуска, чтобы возобновить их
 Resumed {agents} on {computer}	На {computer} возобновлено: {agents}
 # src/workspace/carry_summary.rs

@@ -289,6 +289,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("SshAgent", vec![Pick::SshAgent(crate::ssh_agent::Choice::System), Pick::SshAgent(crate::ssh_agent::Choice::Mac), Pick::SshAgent(crate::ssh_agent::Choice::Custom)]),
         ("TabFacts", vec![Pick::TabFacts(crate::facts::Shown::all()), Pick::TabFacts(crate::facts::Shown::none()), Pick::TabFacts(crate::facts::Shown::default())]),
         ("AcpAgent", vec![Pick::AcpAgent("alpha".to_string(), true), Pick::AcpAgent("alpha".to_string(), false)]),
+        ("AgentResume", vec![Pick::AgentResume("claude", crate::vendors::restart_words::Rule::Same), Pick::AgentResume("claude", crate::vendors::restart_words::Rule::Plain)]),
     ]
 }
 

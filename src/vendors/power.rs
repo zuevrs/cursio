@@ -115,7 +115,7 @@ impl PowerWord {
 /// A word that is neither (a file's name, JSON that does not parse, a key that is not there or is not a string, a value that is another) says nothing,
 /// and an option whose word is not read asks nothing, as before: nothing is refused for what is not understood. Nothing is opened here (a `--settings`
 /// that names a file is such a word): the reading is of the words of the line and touches no disk.
-fn says(word: &str, value: &str) -> bool {
+pub(super) fn says(word: &str, value: &str) -> bool {
     if word == value {
         return true;
     }

@@ -983,6 +983,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // handshake only, so it stands above this range.
     tested_versions: Some(super::tested_versions::TestedVersions::between("1.0.89", "1.0.106")),
     profile_forms: None,
+    restart_words: super::restart_words::GROK,
 };
 
 impl VendorHooks for GrokHooks {

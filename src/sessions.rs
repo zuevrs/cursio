@@ -462,6 +462,11 @@ impl Product {
     /// Builds the argument list to resume session `id` in this product's native TUI while preserving 100% of the
     /// user's native flags and plugins from `extra_args`.
     pub fn resume_args<S: AsRef<str>>(self, id: &str, extra_args: &[S]) -> Option<Vec<String>> {
+        self.resume_args_with(id, self.preserve_native_args(extra_args))
+    }
+
+    /// `resume_args` for words that are the agent's own flags already (`preserve_native_args`, and what the person's rule for the agent let through of them).
+    fn resume_args_with(self, id: &str, native: Vec<String>) -> Option<Vec<String>> {
         if !valid_session_id(id) {
             return None;
         }
@@ -470,7 +475,7 @@ impl Product {
             return None;
         }
         let mut argv: Vec<String> = words.iter().map(|word| word.to_string()).chain(std::iter::once(id.to_string())).collect();
-        argv.extend(self.preserve_native_args(extra_args));
+        argv.extend(native);
         Some(argv)
     }
 
@@ -499,14 +504,25 @@ impl Product {
         Some(argv.iter().map(|w| shell_word(w)).collect::<Vec<_>>().join(" "))
     }
 
+    /// `resume_with_args` for the agent's own flags that a restart brings back (`carry_on`: the line's words after `preserve_native_args` and the person's rule for the agent). Each word is
+    /// quoted for the shell here, so a value with a space in it comes back as one word.
+    pub fn resume_with_words(self, id: &str, native: Vec<String>) -> Option<String> {
+        let argv = self.resume_args_with(id, native)?;
+        Some(argv.iter().map(|w| shell_word(w)).collect::<Vec<_>>().join(" "))
+    }
+
     /// Formats the shell command to run or resume (`session/load`) a chat via `cursio acp` with `extra_args` preserved.
     pub fn chat_with_args<S: AsRef<str>>(self, session: Option<&str>, extra_args: &[S]) -> Option<String> {
+        self.chat_with_words(session, &self.preserve_native_args(extra_args))
+    }
+
+    /// `chat_with_args` for the agent's own flags that a restart brings back (see `resume_with_words`).
+    pub fn chat_with_words(self, session: Option<&str>, native: &[String]) -> Option<String> {
         let base = self.chat(session)?;
-        let preserved = self.preserve_native_args(extra_args);
-        if preserved.is_empty() {
+        if native.is_empty() {
             return Some(base);
         }
-        let tail = preserved.iter().map(|w| shell_word(w)).collect::<Vec<_>>().join(" ");
+        let tail = native.iter().map(|w| shell_word(w)).collect::<Vec<_>>().join(" ");
         Some(format!("{base} {tail}"))
     }
 }

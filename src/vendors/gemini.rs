@@ -378,6 +378,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Real screens and wires of Gemini CLI 0.68.0 (2026-12-04) and real runs of the Thread's cells on 0.73.0 (2026-12-09).
     tested_versions: Some(super::tested_versions::TestedVersions::between("0.68.0", "0.73.0")),
     profile_forms: None,
+    restart_words: super::restart_words::GEMINI,
 };
 
 // ---- the replay of a saved session -----------------------------------------------------------

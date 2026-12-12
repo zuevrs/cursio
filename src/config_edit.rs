@@ -692,6 +692,9 @@ pub enum Pick {
     /// `[agent_start.KEY]`, so that the agent chooses it again): the page of one agent writes its Model, Effort and Mode rows this way, never into the agent's own file
     /// (`config::AgentStart`).
     AgentStart(&'static str, config::StartWord, Option<String>),
+    /// How ONE agent comes back after a restart (the agent's key, and the rule): `safe` is what an agent has, so it takes the word out of `[agent_start.KEY]` and leaves no line of its own
+    /// (`vendors::restart_words::Rule`).
+    AgentResume(&'static str, crate::vendors::restart_words::Rule),
     /// Whether a Thread that stopped at its agent's limit says `continue` to itself when the limit resets (`limit_go_on`, build137 t3: off unless the
     /// file says on; the row `Continue when a limit resets` of the Notifications page).
     LimitGoOn(bool),
@@ -1376,6 +1379,8 @@ impl Pick {
                 vec![Change::SetForAgent { agent, key: word.key(), value: Setting::Text(value.trim().to_string()) }]
             }
             Pick::AgentStart(agent, word, _) => vec![Change::ResetForAgent { agent, key: word.key() }],
+            Pick::AgentResume(agent, crate::vendors::restart_words::Rule::Safe) => vec![Change::ResetForAgent { agent, key: "resume" }],
+            Pick::AgentResume(agent, rule) => vec![Change::SetForAgent { agent, key: "resume", value: Setting::Text(rule.key().to_string()) }],
             Pick::LimitGoOn(on) => one("", "limit_go_on", Setting::Bool(*on)),
             // `calm` is what a file that says nothing has, so it takes the key out and leaves no line of its own.
             Pick::FileIcons(config::FileIcons::Calm) => vec![Change::Unset { table: "", key: "file_icons" }],

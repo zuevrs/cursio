@@ -22,6 +22,9 @@ mod live;
 /// A pane that does not know its folder, and the record of the agent that was in it.
 mod no_folder;
 
+/// An agent comes back under the rule that the person chose for it.
+mod restart_rule;
+
 /// A far end in this process for the Computer `name`, which says that these are the programs on it.
 fn computer_that_has(name: &str, programs: &[String]) -> Arc<Far> {
     let found: HashSet<String> = programs.iter().cloned().collect();

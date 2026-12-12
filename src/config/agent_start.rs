@@ -44,6 +44,8 @@ pub struct AgentStart {
     /// Where this agent opens when the door that opens it names no form (`thread` or `terminal`, `OpenIn`): a tile, a row of the palette, a session. Left out: a Thread. It is no word of
     /// the start line either; read it through `Config::open_in_of`, or through `agents::opens_in`, which also hears the older lists.
     pub open_in: Option<String>,
+    /// How the agent comes back after a restart (`[agent_start.claude] resume`: `same`, `safe` or `plain`, `vendors::restart_words::Rule`). It is no word of the start line either. Left out: `safe`.
+    pub resume: Option<String>,
 }
 
 /// Where an agent opens when nothing names the form: its Thread, which Cursio draws, or its own screen in a Terminal.
@@ -95,7 +97,7 @@ impl StartWord {
 impl AgentStart {
     /// Whether the table says nothing at all.
     pub fn is_empty(&self) -> bool {
-        self.model.is_none() && self.effort.is_none() && self.mode.is_none() && self.tools.is_none() && self.route.is_none() && self.open_in.is_none()
+        self.model.is_none() && self.effort.is_none() && self.mode.is_none() && self.tools.is_none() && self.route.is_none() && self.open_in.is_none() && self.resume.is_none()
     }
 
     /// Whether the table has a word for the line of a start (the tools level is not one).
@@ -127,6 +129,8 @@ pub(super) fn settle(table: &mut BTreeMap<String, AgentStart>) {
         start.route = start.route.take().filter(|_| card == VendorId::Pi).and_then(|word| vendors::pi::Route::of_word(&word)).map(|route| route.key().to_string());
         // Only a word that names a choice is kept (written as the file writes it): any other is not heard, and the agent opens as a Thread.
         start.open_in = start.open_in.take().and_then(|word| OpenIn::of_word(&word)).map(|choice| choice.word().to_string());
+        // The rule of a restart is one of the three, written as the window writes it: any other word is not heard, and the agent comes back as `safe`.
+        start.resume = start.resume.take().and_then(|word| vendors::restart_words::Rule::from_key(&word)).map(|rule| rule.key().to_string());
         if !start.is_empty() {
             kept.entry(card.spec().key.to_string()).or_insert(start);
         }
@@ -144,6 +148,11 @@ impl Config {
     /// hears the older lists (`own_screen_agents`, `acp_agents`) and knows what is meant where nothing is said at all.
     pub fn open_in_of(&self, card: VendorId) -> Option<OpenIn> {
         self.agent_start_of(card)?.open_in.as_deref().and_then(OpenIn::of_word)
+    }
+
+    /// How the person said this agent comes back after a restart (`[agent_start.KEY] resume`): `safe` where the table says nothing or says a word that is none of the three.
+    pub fn resume_rule_of(&self, card: VendorId) -> vendors::restart_words::Rule {
+        self.agent_start_of(card).and_then(|start| start.resume.as_deref()).and_then(vendors::restart_words::Rule::from_key).unwrap_or_default()
     }
 
     /// The road that the person said a Thread of pi takes (`[agent_start.pi] route`), as the word that `vendors::pi::Route` knows it by; none where nothing was said.

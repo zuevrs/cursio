@@ -211,7 +211,7 @@ impl Workspace {
     /// Whether what a restart would type for this agent is in hand: its resume line, its program on the computer, and its session on its own disk (`carry_on::decide` says it starts it).
     fn way_back_of(&self, saved: &SavedAgent) -> bool {
         matches!(
-            carry_on::decide(saved, |binary| self.binary_available(binary), carry_on::session_exists_on_disk),
+            carry_on::decide_under(saved, self.resume_rule_for(saved), |binary| self.binary_available(binary), carry_on::session_exists_on_disk),
             WhatToDo::Screen { .. }
         )
     }
@@ -248,8 +248,13 @@ impl Workspace {
             *screen = Screen::new(now, seen.told);
             return;
         };
-        match carry_on::decide(&saved, |binary| self.binary_available(binary), carry_on::session_exists_on_disk) {
+        let rule = self.resume_rule_for(&saved);
+        match carry_on::decide_under(&saved, rule, |binary| self.binary_available(binary), carry_on::session_exists_on_disk) {
             WhatToDo::Screen { command, .. } => {
+                // What the agent's rule leaves out of its line is said before the agent is up, as a restart says it.
+                if let Some(note) = carry_on::left_out_note(&carry_on::left_out_of(&saved, rule)) {
+                    terminal.update(cx, |terminal, cx| terminal.note_quiet_line(&note, cx));
+                }
                 terminal.read(cx).type_behind_wake(&command);
                 screen.stage = Stage::Waking { typed_at: now, seen_at: None, told: seen.told };
             }

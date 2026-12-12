@@ -482,6 +482,10 @@ pub struct Terminal {
     /// by it: before its program has spoken the pane looks like any screen with an agent in it, and saved as one it came back as a plain shell (or as the agent's own screen) from a window
     /// that was cut short in those seconds (`carry_on::saved_agent_held_in`).
     starting_record: Option<crate::config::SavedAgent>,
+    /// The line that the agent of this pane was started with before a restart brought it back with some of its words left out (`restart_words::Rule`), whole. The layout that is written
+    /// next keeps this line and not the shorter one that the pane was started with, so that the words that this restart left out are still there for the next, under whatever rule
+    /// the person has by then (`carry_on::saved_agent_held_in`).
+    record_line: Option<String>,
     /// A quiet selectable line to keep in the terminal screen after `revive` replays saved scrollback.
     quiet_note: Option<String>,
     /// The conversation here began anew where the one it was switched from could not be found (see `begins_anew`). Gone with the
@@ -814,6 +818,7 @@ impl Terminal {
             sent_at: std::cell::Cell::new(None),
             carry_on_pending: None,
             starting_record: None,
+            record_line: None,
             quiet_note: None,
             began_anew: false,
             anew_why: None,
@@ -1662,6 +1667,16 @@ impl Terminal {
     /// The record of the Thread that this pane is bringing back, while the Thread has not said that it is up.
     pub fn starting_record(&self) -> Option<&crate::config::SavedAgent> {
         self.starting_record.as_ref()
+    }
+
+    /// Keeps `line`, the whole line that the agent of this pane was started with before a restart left some of its words out of the line the pane was started with (`record_line`).
+    pub fn keep_record_line(&mut self, line: String) {
+        self.record_line = Some(line);
+    }
+
+    /// The line that the record of this pane's agent is made from: the whole line of before a restart that left words out, else the line that the pane was started with.
+    pub fn record_line(&self) -> Option<&str> {
+        self.record_line.as_deref().or(self.initial_command.as_deref())
     }
 
     /// A Thread that a restart could not bring back: no program is started for it (one that is known to fail is not run), the pane's shell stays under it, and the Thread is told

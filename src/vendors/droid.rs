@@ -738,6 +738,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // 1.28.0 refuses the airgap switch that these runs need, so no newer one was run.
     tested_versions: Some(super::tested_versions::TestedVersions::between("1.25.0", "1.28.0")),
     profile_forms: None,
+    restart_words: super::restart_words::DROID,
 };
 
 /// What the start words of Droid let it do, as Factory's page for `droid exec` words them. Without a flag a run is read only. The ladder of Cursio has
