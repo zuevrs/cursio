@@ -6786,6 +6786,7 @@ Create pull request	Создать пулл-реквест
 Commit what the agent changed	Закоммитить то, что изменил агент
 Opens the commit box with its files in it	Открывает окно коммита с его файлами
 Push to the remote	Отправить в удалённый репозиторий
+Push to {target}	Отправить в {target}
 The first push sets what this branch follows	Первая отправка задаёт, за чем следует эта ветка
 Create a pull request from this branch	Создать пулл-реквест из этой ветки
 Opens the sheet to write it: nothing is created before you press Create	Открывает лист, где его можно написать: ничего не создаётся, пока вы не нажмёте «Создать»

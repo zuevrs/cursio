@@ -180,6 +180,7 @@ impl Workspace {
                 Some(Ok(Some(_))) => PullRequest::Exists,
                 Some(Err(_)) => PullRequest::Unusable,
             },
+            target: status.branch.push_target(),
         };
         GitView { known: true, bar: git_plan(&facts) }
     }

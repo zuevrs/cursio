@@ -75,6 +75,8 @@ pub struct GitFacts {
     pub touched: bool,
     /// What GitHub said of a pull request for the branch.
     pub pr: PullRequest,
+    /// Where a push of the branch goes (`origin/fix`), when the window knows: the remote that it follows and the branch's own name there.
+    pub target: Option<String>,
 }
 
 /// What is known of the pull request of the branch.
@@ -98,6 +100,8 @@ pub struct GitBar {
     pub words: String,
     /// The step is being done: the words say so and the button is not there to be pressed twice.
     pub busy: bool,
+    /// Where a push goes, said on the pill of `Push` when it is rested on; none for the other steps.
+    pub target: Option<String>,
 }
 
 /// What the window answers for one pane: whether git has said where the folder stands (then the old offer to ask the agent to commit, over
@@ -114,7 +118,7 @@ pub type GitSource = Rc<dyn Fn(&App, &[String]) -> GitView>;
 /// The step that is waited for, or none. The one rule: a step is offered when the thing before it is done, so that nothing comes while
 /// files wait to be committed, and a push is not offered to a branch that has fallen behind (git would refuse it, and the panel pulls first).
 pub fn plan(facts: &GitFacts) -> Option<GitBar> {
-    let bar = |step, words: String| Some(GitBar { step, words, busy: false });
+    let bar = |step: GitStep, words: String| Some(GitBar { step, words, busy: false, target: facts.target.clone().filter(|_| step == GitStep::Push) });
     if facts.conflicted {
         return None;
     }
@@ -126,7 +130,7 @@ pub fn plan(facts: &GitFacts) -> Option<GitBar> {
         return None;
     }
     if facts.pushing {
-        return Some(GitBar { step: GitStep::Push, words: tr!("Pushing\u{2026}").to_string(), busy: true });
+        return Some(GitBar { step: GitStep::Push, words: tr!("Pushing\u{2026}").to_string(), busy: true, target: None });
     }
     if facts.pushable && facts.behind == 0 {
         if facts.follows && facts.ahead > 0 {
@@ -191,12 +195,17 @@ impl ChatView {
             return named(super::foot_chips::pill_still(theme, words), || "chat-git-bar".to_string()).into_any_element();
         }
         let (title, hint) = step.tip();
+        // A push says where it goes, so that a branch that follows another name is not taken to go into that one.
+        let title = match (step, bar.target.as_deref()) {
+            (GitStep::Push, Some(target)) => tr_f!("Push to {target}", target = target),
+            _ => title.to_string(),
+        };
         let verb = named(div().flex_none().whitespace_nowrap().child(step.label()), move || step.probe().to_string());
         let stop = self.stop_handle("chat-git-pill", cx);
         // What a reader hears is what the pill says: the words that are waited for and the step.
         let heard = SharedString::from(format!("{} {}", bar.words, step.label()).trim().to_string());
         let body = div().flex().items_center().gap(px(S3)).child(words).child(verb);
-        let pill = super::foot_chips::pill(theme, "chat-git-pill", None, heard, body, false).tooltip(widgets::tip(title, hint, None, theme)).on_click(move |_: &ClickEvent, _, cx| {
+        let pill = super::foot_chips::pill(theme, "chat-git-pill", None, heard, body, false).tooltip(widgets::tip_rows_of(vec![(SharedString::from(title), None)], hint.map(SharedString::from), theme)).on_click(move |_: &ClickEvent, _, cx| {
             view.update(cx, |_, cx| cx.emit(ChatEvent::GitBar(step))).ok();
         });
         // A stop of the Tab key as the other pills of the row are, pressed by Enter and Space as by a click.
@@ -285,6 +294,20 @@ mod tests {
         assert!(busy.busy);
         assert_eq!(busy.words, "Pushing\u{2026}");
         assert_eq!(plan(&GitFacts { pushing: true, ..facts(2) }).map(|bar| bar.step), Some(GitStep::Commit), "files to commit come before it");
+    }
+
+    #[test]
+    fn a_push_says_where_it_goes_and_no_other_step_says_anything_of_it() {
+        let target = Some("origin/fix".to_string());
+        let push = plan(&GitFacts { target: target.clone(), ..ahead(2) }).expect("a step");
+        assert_eq!((push.step, push.target.as_deref()), (GitStep::Push, Some("origin/fix")));
+        let first = plan(&GitFacts { target: target.clone(), ..unpublished() }).expect("a step");
+        assert_eq!((first.step, first.target.as_deref()), (GitStep::Push, Some("origin/fix")), "the first push says it too, where it is known");
+        assert_eq!(plan(&ahead(2)).map(|bar| bar.target), Some(None), "where the window does not know, the push says nothing of it");
+        let commit = plan(&GitFacts { target: target.clone(), ..facts(2) }).expect("a step");
+        assert_eq!((commit.step, commit.target), (GitStep::Commit, None), "a commit goes nowhere");
+        let sheet = plan(&GitFacts { target, ..pushed() }).expect("a step");
+        assert_eq!((sheet.step, sheet.target), (GitStep::CreatePullRequest, None), "nor does the sheet of a pull request");
     }
 
     /// A branch that is pushed (it follows, nothing ahead), with commits of its own, and GitHub says it has no pull request.

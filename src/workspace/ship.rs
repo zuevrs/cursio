@@ -727,7 +727,8 @@ pub(super) struct PushRow {
 /// both in these words.
 pub(super) fn pushed_note(value: &Value, what: &Do) -> Option<String> {
     let pushed = field::<gitops::Pushed>(value, "pushed")?;
-    Some(match (pushed.up_to_date, matches!(what, Do::Push { first: true })) {
+    // It follows what it was sent to after a first push, and after one that sent it under its own name while it followed another (`Pushed::follows_now`).
+    Some(match (pushed.up_to_date, matches!(what, Do::Push { first: true }) || pushed.follows_now) {
         (true, _) => tr_f!("{} is up to date on {}", pushed.branch, pushed.remote),
         (false, true) => tr_f!("Pushed {} to {}, and it follows it now", pushed.branch, pushed.remote),
         (false, false) => tr_f!("Pushed {} to {}", pushed.branch, pushed.remote),

@@ -255,6 +255,9 @@ mod cut_diff_tests;
 /// Telling git who the person is, in a home of the test's own.
 #[cfg(test)]
 mod author_tests;
+/// What name a branch is sent under, and what it follows after: its own, whatever it followed (`git switch -c fix origin/main` is sent as `fix`), on real repositories.
+#[cfg(test)]
+mod push_name_tests;
 /// The top of the working tree that a project's folder is in: where the files that `status` names are found (b4014). The window alone asks it.
 mod top;
 #[allow(unused_imports)]
@@ -1335,6 +1338,15 @@ impl Branch {
     pub fn detached(&self) -> bool {
         self.name.is_none() && self.oid.is_some()
     }
+
+    /// Where a push of this branch goes, as a person reads it: the remote that it follows and the branch's own name there (`origin/fix`), which is what a push sends it as
+    /// (`push`). None for a branch that follows nothing (the remote of its first push is chosen when it is pushed) and for a head that is on no branch. A remote that the project's
+    /// settings name for pushes (`remote_of`) is not known here: this is what the status says, and the answer of a push names the one that it went to.
+    pub fn push_target(&self) -> Option<String> {
+        let name = self.name.as_deref()?;
+        let (remote, _) = self.upstream.as_deref()?.split_once('/')?;
+        Some(format!("{remote}/{name}"))
+    }
 }
 
 /// What `git status` says of a project.
@@ -2186,6 +2198,9 @@ pub struct Pushed {
     pub up_to_date: bool,
     /// What git said.
     pub output: String,
+    /// The branch follows what it was sent to from now on: after its first push, and after one that sent it under its own name while it followed another.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub follows_now: bool,
 }
 
 /// What a pull did.
@@ -2254,7 +2269,7 @@ fn push_args<'a>(first: bool, lease: bool, remote: &'a str, refspec: &'a str) ->
 fn push_with(root: &Path, set_upstream: bool, lease: bool) -> Result<Pushed, Error> {
     let status = status(root)?;
     let name = status.branch.name.clone().ok_or(Error::Detached)?;
-    // What a branch follows is where its pushes go, under the name that it has there. One that follows a branch of
+    // What a branch follows says that it can be pushed, and to which remote. One that follows a branch of
     // this project (`.`) follows nothing that can be pushed to.
     let followed = status
         .branch
@@ -2269,15 +2284,15 @@ fn push_with(root: &Path, set_upstream: bool, lease: bool) -> Result<Pushed, Err
     }
     let first = followed.is_none();
     let remote = remote_of(root, &name)?;
-    // The branch that it follows is where it goes only on the remote that it follows: the fork that `pushRemote` or `pushDefault` names has
-    // no branch of the upstream's to push into, and gets the branch under its own name, as git's own push does.
+    // A branch goes under its own name, as git's own push (`push.default = simple`) sends it, whatever it follows: one made from the project's `main` (`git switch -c fix origin/main`)
+    // follows `main`, and is sent as `fix`, not into `main`. Where what it follows carries that same name, that is where it goes all the same.
+    let target = format!("refs/heads/{name}");
+    // A branch that follows another name on the remote that it is sent to is made to follow the one that it is sent to: it is published there, and its count of what is not pushed
+    // would never go down if it went on following `main`. A fork (`pushRemote` or `pushDefault` names it) is no such remote: the branch keeps following what it did.
     let follows_that_remote = config_get(root, &format!("branch.{name}.remote")).is_some_and(|followed_on| followed_on == remote);
-    let target = match followed {
-        Some(target) if follows_that_remote => target,
-        _ => format!("refs/heads/{name}"),
-    };
+    let renamed = follows_that_remote && followed.as_deref().is_some_and(|followed| followed != target);
     let refspec = format!("HEAD:{target}");
-    let args = push_args(first, lease, &remote, &refspec);
+    let args = push_args(first || renamed, lease, &remote, &refspec);
     let ran = git(root, &args, NETWORK, false, None)?;
     let said = ran.said();
     if !ran.ok() {
@@ -2290,10 +2305,11 @@ fn push_with(root: &Path, set_upstream: bool, lease: bool) -> Result<Pushed, Err
     // `--porcelain` says a line for each ref: a flag, a tab, `from:to`, a tab, and what happened to it; `=` is "up to date".
     let flags: Vec<char> = said.lines().filter(|line| line.contains('\t')).filter_map(|line| line.chars().next()).collect();
     let up_to_date = !flags.is_empty() && flags.iter().all(|flag| *flag == '=');
-    Ok(Pushed { remote, branch: target.strip_prefix("refs/heads/").unwrap_or(&target).to_string(), up_to_date, output: said })
+    Ok(Pushed { remote, branch: target.strip_prefix("refs/heads/").unwrap_or(&target).to_string(), up_to_date, output: said, follows_now: first || renamed })
 }
 
-/// Sends the branch to the branch it follows. Never forced: a remote that has commits this branch has not refuses
+/// Sends the branch under its own name to the remote that it follows: to the branch that it follows where that has the same name, and to a branch of its own where it does not (it is then made to
+/// follow that one). Never forced: a remote that has commits this branch has not refuses
 /// (`Error::Rejected`). A branch that follows nothing is an error (`Error::NoUpstream`), unless `set_upstream`: then it
 /// is sent to a branch of its own name, on the remote it follows or `origin` or the only one there is, and follows it.
 /// The remote is the one that the branch's settings name for pushes (`remote_of`); where that is not the remote that the branch follows, the
@@ -4150,6 +4166,8 @@ mod tests {
 
     #[test]
     fn a_branch_is_pushed_to_where_it_follows_never_forced_and_pulled_only_forward() {
+        // MENDED to the new fact (the choice b5873): a branch is sent under its OWN name, so "to where it follows" holds here only because the branch and what it follows are both `main`.
+        // The branch that follows another name is read in `push_name_tests`.
         let Some(place) = Place::new("remote") else { return };
         let remote = place.bare("remote.git");
         // Not a clone: a clone of an empty repository already follows the branch that it is yet to make.
