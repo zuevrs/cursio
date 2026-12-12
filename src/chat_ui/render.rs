@@ -1456,10 +1456,7 @@ impl ChatView {
         // in the plain empty room, and from the first frame of a start, while the agent is still on its way (`chat_states::room_is_alive`; a start that is covered
         // by a state, or that is a Thread that began anew, has none until the agent is up, as it never had).
         // His word of 2026-11-17 (A949h): the creature that stood in the lower right corner of this room is out; the room has the field and nothing else.
-        let alive = {
-            let terminal = terminal.read(cx);
-            chat_states::room_is_alive(plain_fresh, terminal.chat().is_some_and(chat_states::starts_empty), covered, terminal.began_anew())
-        };
+        let alive = self.states.read(cx).start(cx).room_is_alive;
         // The field of glyphs behind the room: in an empty Thread, wherever the field stands (a list of offers that puts it at the
         // foot does not take the background away: it would dissolve and begin again each time a slash is typed). A sheet over the pane does: it covers the
         // room, and the field would be painted under it for nothing. A picture of the list or a scene stands behind a conversation too (`backdrops::calm_of`): the Thread

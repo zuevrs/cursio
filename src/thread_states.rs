@@ -17,6 +17,9 @@ pub use ended::{DeadEnd, DeadEndButton, Ended, ended_reason, install_line_of, NO
 pub use ended::state_buttons_of;
 pub(crate) mod errors_form;
 pub(crate) mod reach;
+// How a Thread is coming up, worked out once for the room and for the field (`Start::of`).
+pub(crate) mod start;
+pub use start::{Start, StartFacts};
 
 /// How many lines of what the program printed the fold of a failure holds.
 pub(crate) const MOST_DETAILS: usize = 8;

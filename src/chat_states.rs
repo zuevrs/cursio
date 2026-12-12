@@ -344,6 +344,11 @@ pub(crate) fn paced_skeleton(theme: Theme) -> AnyElement {
     div().with_animation("chat-state-skeleton-pace", widgets::shimmer_pace(), move |_, _| skeleton(theme, skeleton_phase())).into_any_element()
 }
 
+/// Whether the Thread was asked to go back to a session and is in it still (`States::went_back`).
+fn went_back_in(terminal: &Terminal) -> bool {
+    terminal.thread_goes_back_to().is_some_and(|asked| terminal.chat().is_none_or(|log| log.session.as_deref().is_none_or(|told| told == asked)))
+}
+
 impl States {
     pub fn new(terminal: Entity<Terminal>, look: Look, mono: SharedString, local: bool, cx: &mut Context<Self>) -> States {
         let subscriptions = vec![cx.observe(&terminal, |this, _, cx| {
@@ -420,54 +425,41 @@ impl States {
         }
     }
 
+    /// What the Thread is laid over with in this frame: the room's side of `start`.
     fn state(&self, cx: &App) -> State {
+        self.start(cx).state
+    }
+
+    /// How the Thread is coming up in this frame, worked out once from the log and from what the pane knows before the program has said a word (`Start::of`): what the room is
+    /// laid over with and where the field stands. The room, the field and the animation behind them read this one value, and not each a few booleans of its own.
+    pub fn start(&self, cx: &App) -> Start {
         let terminal = self.terminal.read(cx);
-        let state = terminal.chat().map_or(State::Plain, |log| match state_of(log, self.content, terminal.began_anew()) {
-            // A pane that was started to go back to a session (`Terminal::resumes`) knows it before the program has said which: until the
-            // program is up (or over) the Thread waits for it, as it does once the first thing the program says carries the session
-            // (`state_of`). So the room is the wait, and the field is not in the middle for the moments before that. So does a Thread that
-            // is shown before its program has said a word and whose line says `--resume` (`waits_for_a_session_unheard`).
-            State::Plain
-                if !log.ready
-                    && !log.over
-                    && !log.login
-                    && (terminal.resumed_from().is_some() || terminal.waits_for_a_session_unheard())
-                    && !log.previewing()
-                    && !wakes_over_its_rows(log) =>
-            {
-                State::Loading { waiting: None }
-            }
-            // The agent loaded the session and told nothing, and its files are being looked into (`find_out`): which room this is, the plain one
-            // or the one that says what the agent keeps, is not known until they answer, so the wait goes on. The field stays at the foot where it
-            // stood in it, and the answer keeps it there (the plain room of a Thread that went back to a session has its field at the foot,
-            // `field_wants_middle`), not up to the middle for the moments of the lookup and down after them.
-            State::Plain if self.looking && awaits_the_look(log) => State::Loading { waiting: None },
-            state => state,
-        });
-        // A conversation that is over and was up is plainly the conversation, with a band in the place of the field; one that could not
-        // come up or whose program is not installed has its own card in the room.
-        match (state, terminal.ended()) {
-            (_, Some(ended)) if ended.why == Why::NotInstalled => State::Ended(ended),
-            (State::Plain, Some(ended)) => State::Ended(ended),
-            (state, _) => state,
-        }
+        let facts = StartFacts {
+            content: self.content,
+            looking: self.looking,
+            began_anew: terminal.began_anew(),
+            asks_for_a_session: terminal.resumed_from().is_some() || terminal.waits_for_a_session_unheard(),
+            went_back: went_back_in(terminal),
+            ended: terminal.ended(),
+        };
+        Start::of(terminal.chat(), &facts)
     }
 
     /// Whether something is drawn here that is in the place of the greeting: a state, or the empty room that offers a start.
     pub fn covers(&self, cx: &App) -> bool {
-        !matches!(self.state(cx), State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped | Why::TimedOut | Why::NotReady(_) | Why::Refused | Why::NotStarted, .. })) || self.fresh(cx)
+        self.start(cx).covers
     }
 
     /// Whether the conversation is empty and nothing else is told of it (see `is_fresh`): the room that is drawn here then.
     pub fn fresh(&self, cx: &App) -> bool {
-        self.terminal.read(cx).chat().is_some_and(|log| is_fresh(log, &self.state(cx)))
+        self.start(cx).fresh
     }
 
     /// Whether the empty room is the plain one: nothing is in the conversation and nothing else is told of it, and it did not begin anew (that
     /// one has a line of its own, and keeps the room it always had: `anew`). It is the room that the field stands in the middle of
     /// (`chat_ui::newroom`), and nothing is drawn here for it: nothing hangs under the field, for any agent (fix394).
     pub fn plain_fresh(&self, cx: &App) -> bool {
-        self.fresh(cx) && matches!(self.state(cx), State::Plain)
+        self.start(cx).plain_fresh
     }
 
     /// Whether the Thread was asked to go back to a session and is in it still: the pane was told that it resumes one (`Terminal::resumes`: a switch,
@@ -477,17 +469,13 @@ impl States {
     /// build225 (item 5) only the pane that was TOLD had it, and a line of `--resume` whose session loaded with nothing in it sent the field up to
     /// the middle once the agent was up, which a person who asked for a session saw as the field jumping for nothing.
     pub fn went_back(&self, cx: &App) -> bool {
-        let terminal = self.terminal.read(cx);
-        terminal.thread_goes_back_to().is_some_and(|asked| terminal.chat().is_none_or(|log| log.session.as_deref().is_none_or(|told| told == asked)))
+        went_back_in(self.terminal.read(cx))
     }
 
     /// Whether what is drawn here is all that is shown, the list of messages not being: while the session is asked for (what the
     /// agent tells of it as it goes is not shown before it is all there), when it could not be had, and when its program is not installed.
     pub fn hides_the_list(&self, cx: &App) -> bool {
-        matches!(
-            self.state(cx),
-            State::Loading { .. } | State::Failed { .. } | State::Ended(Ended { why: Why::NotInstalled, .. })
-        )
+        self.start(cx).hides_the_list
     }
 
     /// The state, in a line, for a test to read.
