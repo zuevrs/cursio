@@ -80,8 +80,10 @@ pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Appearance", "fold appearance-more", if cfg!(target_os = "macos") { 37 } else { 36 }, "every row of the page but the five of its first card, behind More in the groups it had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
     // MENDED to the new fact (the Terminal page's folds): the one fold of 75 rows is ten folds that each have a name and a count, and eight of them are cards that are right (4 to 8 rows). The two that
     // hold more are the commands with the lenses over their output, and the panes with what is in front of them and what they stand on; the table only shrinks, so the 75 became 12 and 17.
+    // Mended to the new fact (a row that waits on a switch that is off is not drawn, `settings_ui/hung.rs`): at the default settings the fold of the panes has the two rows of a sheet fewer (Lines of a sheet and
+    // Tone of the lines), 17 -> 15.
     ("Terminal", "fold terminal-commands", 12, "the commands a pane runs and the lenses over their output, in the groups they had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
-    ("Terminal", "fold terminal-panes", 17, "how the panes are kept, which one is in front and what they stand on, in the groups they had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
+    ("Terminal", "fold terminal-panes", 15, "how the panes are kept, which one is in front and what they stand on, in the groups they had: a person who wants one opens the fold; to be cut when the desk says which of them nobody changes"),
     // Taken out (the Shortcuts page made calm): its first card has seven rows and the rest of the page sits in folds of eight rows or fewer, so `Anywhere` and the act after the last group of keys are cards that are right.
     // The groups of keys that the table writes (`keymap::table::Group`) have no lines here, one for each by hand, whatever their length: each is a list of every key of the group, to scan and not to count as a card,
     // and `window_tests/kit_rules.rs` leaves them out by the table itself, so that a group that is added to it needs no line.

@@ -1,7 +1,7 @@
 //! The switch `Cursor trail` of the Terminal page (build186, l3): a row in the Cursor group that is off until it is turned on, a press that picks the one key
-//! and nothing else, a switch that is whole whatever the blink says (the trail is for a cursor that jumps, and needs no blink), and a search that finds it.
+//! and nothing else, a row that stands whatever the blink says (the trail is for a cursor that jumps, and needs no blink), and a search that finds it.
 
-use super::cursor_rows::{how_clear, into_view};
+use super::cursor_rows::into_view;
 use super::*;
 
 #[gpui_kit::test]
@@ -27,11 +27,13 @@ fn a_trail_that_is_on_is_turned_off_by_a_press(cx: &mut TestAppContext) {
     assert_eq!(*picked.borrow(), [Pick::CursorTrail(false)]);
 }
 
+// Mended to the new fact (a row that waits on a switch that is off is not drawn): the pin was that the trail's switch is not dim where the fade's is; the fade's row is left out then, and this says the same
+// of the two rows in the words of the new rule: the trail's stands.
 #[gpui_kit::test]
-fn the_switch_is_whole_while_the_blink_is_off_because_a_trail_needs_no_blink(cx: &mut TestAppContext) {
+fn the_row_stands_while_the_blink_is_off_because_a_trail_needs_no_blink(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\ncursor_blink = \"off\"\n").unwrap());
-    let clear = how_clear(cx, handle, &view, "cursor-trail");
-    assert!(clear > 0.99, "the fade's switch is dim while the blink is off (it does nothing then), and the trail's is not: {clear}");
+    let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
+    assert!(titles.contains(&"Cursor trail") && !titles.contains(&"Fade"), "the trail's row stands whatever the blink says, where the fade's is left out: {titles:?}");
 }
 
 #[gpui_kit::test]
@@ -56,12 +58,12 @@ fn the_page_says_the_three_new_rows_in_words_for_a_script(cx: &mut TestAppContex
     crate::links::apps::reset();
     let (guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let line = said(cx, &view);
-    assert!(line.contains("cursor: shape auto, blink off, fade on (dimmed: the blink is off), trail off"), "the trail is said last, off to begin with: {line}");
+    assert!(line.contains("cursor: shape auto, blink off, fade on, trail off"), "the trail is said last, off to begin with: {line}");
     assert!(line.contains("links: open apps ask, trusted none"), "the setting of the links that open apps and the list of the trusted kinds: {line}");
     drop(guard);
     let turned = Config::parse("[terminal]\ncursor_trail = true\napp_links = \"never\"\n").unwrap();
     let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &turned);
     let line = said(cx, &view);
-    assert!(line.contains("fade on (dimmed: the blink is off), trail on"), "{line}");
+    assert!(line.contains("fade on, trail on"), "{line}");
     assert!(line.contains("links: open apps never"), "{line}");
 }

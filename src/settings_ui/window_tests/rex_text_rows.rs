@@ -1,8 +1,8 @@
 //! The rows that the Rex-list pack (`build116`) put on the Terminal page, as a person meets them: the five choices of the Option key in one row,
 //! the speed and the time of the cursor's blink, the switch of the copy flash, the switch of the generated titles,
-//! and the switch that holds the text to the theme's sixteen colours (while it is on, the contrast row says it is included).
+//! and the switch that holds the text to the theme's sixteen colours (while it is on, the contrast row is left out: the palette includes it).
 
-use super::cursor_rows::{how_clear, into_view};
+use super::cursor_rows::into_view;
 use super::select::choose;
 use super::*;
 use crate::config::{OptionKey, TabTitle};
@@ -123,14 +123,14 @@ fn the_generated_titles_are_a_switch_that_is_off_and_a_press_picks_generated(cx:
     assert_eq!(picked.borrow().last(), Some(&Pick::TabTitle(TabTitle::Shell)), "generated in the file: a press goes back to the shell's titles");
 }
 
+// Mended to the new fact (a row that waits on a switch that is off is not drawn): while the palette is forced the contrast row said `Included automatically ...` under a dimmed switch; it is not drawn then.
 #[gpui_kit::test]
-fn the_forced_palette_is_a_switch_that_is_off_and_while_it_is_on_the_contrast_row_says_it_is_included(cx: &mut TestAppContext) {
+fn the_forced_palette_is_a_switch_that_is_off_and_while_it_is_on_the_contrast_row_is_left_out(cx: &mut TestAppContext) {
     let (guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     assert!(into_view(cx, handle, &view, "force-palette").has("force-palette"), "the switch is on the Terminal page");
-    let usual = cx.update(|cx| view.read(cx).min_contrast_words());
-    assert_eq!(usual, "Lifts text that blends into its background", "the contrast's own words while the palette is not forced");
-    let clear_off = how_clear(cx, handle, &view, "terminal-min-contrast");
+    let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
+    assert!(titles.contains(&"Make hard-to-read colors readable"), "the contrast's own row is there while the palette is not forced: {titles:?}");
     click(cx, handle, "force-palette");
     assert_eq!(picked.borrow().last(), Some(&Pick::ForcePalette(true)));
 
@@ -138,13 +138,9 @@ fn the_forced_palette_is_a_switch_that_is_off_and_while_it_is_on_the_contrast_ro
     drop(guard);
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &said("[terminal]\nforce_palette = true\n"));
     let (picked, _listening) = listen(cx, &view);
-    let included = cx.update(|cx| view.read(cx).min_contrast_words());
-    assert_eq!(included, "Included automatically while Force theme palette for text is on");
-    let clear_on = how_clear(cx, handle, &view, "terminal-min-contrast");
-    assert!(clear_on < clear_off, "the contrast's switch is dim while the palette is forced (it is included): {clear_on} against {clear_off}");
-    // It still turns: a person who turns the palette off again finds the contrast as they left it.
-    click(cx, handle, "terminal-min-contrast");
-    assert_eq!(picked.borrow().last(), Some(&Pick::TerminalMinContrast(false)));
+    let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
+    assert!(!titles.contains(&"Make hard-to-read colors readable"), "the floor of contrast is included, so the row is not drawn: {titles:?}");
+    // The way back is still on the page: a person who turns the palette off finds the contrast row as they left it.
     into_view(cx, handle, &view, "force-palette");
     click(cx, handle, "force-palette");
     assert_eq!(picked.borrow().last(), Some(&Pick::ForcePalette(false)));

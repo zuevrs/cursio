@@ -42,7 +42,7 @@ fn a_sentence_with_a_name_in_it_is_one_sentence_of_the_table_and_the_name_is_put
 
 #[test]
 fn a_text_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for() {
-    // Mended to the new fact (rule 8): a row that hangs on a switch is no longer said as `Off while remote control is off`, it is not drawn (`calm::hang_on`), so the words of the
+    // Mended to the new fact (rule 8): a row that hangs on a switch is no longer said as `Off while remote control is off`, it is not drawn (`calm::dependents`), so the words of the
     // master's row are what is asked for in the table here.
     assert_eq!(remote_control_words(false), "No agent can start helpers, bring a tab forward or use Cursio's tools");
 

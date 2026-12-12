@@ -110,12 +110,13 @@ pub(crate) fn listed() -> Vec<&'static Door> {
 }
 
 /// The doors of `listed` for a window that has this config: a row that its page leaves out for the settings the window has has no door either, so that a row typed by its name never takes Settings to a
-/// row that is not there (the row `Menu bar click` is drawn only while Cursio has an icon in the menu bar).
+/// row that is not there (the row `Menu bar click` is drawn only while Cursio has an icon in the menu bar, and a row that hangs on another setting is drawn only while that stands: `hung::HUNG`).
 pub(crate) fn listed_for(config: &Config) -> Vec<&'static Door> {
     let no_icon_to_click = !super::general_page::menu_bar_click_applies(config);
     listed()
         .into_iter()
         .filter(|door| !(no_icon_to_click && door.page == Page::Shortcuts && door.title == MENU_CLICK_ROW))
+        .filter(|door| super::hung::drawn(config, door.page, door.title))
         .collect()
 }
 

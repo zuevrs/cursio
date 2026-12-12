@@ -89,6 +89,8 @@ mod rex_rail;
 mod mac_only_rows;
 mod helpers_open_row;
 mod hidden_rows;
+// The rows that hang on another setting are not drawn, found or opened by a door while that setting stands the other way (`hung.rs`).
+mod hung_rows;
 mod mac_words;
 mod rows_dump;
 mod browser_setup;

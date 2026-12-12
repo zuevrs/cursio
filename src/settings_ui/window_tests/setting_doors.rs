@@ -36,9 +36,12 @@ const HEADER: &str = "# The rows of the settings pages that the palette opens Se
 
 /// The settings with everything turned on that makes a page list a row more (dictation, the frame of a screenshot, the Quick Terminal's key and its settings, a computer in the list).
 /// MENDED to the new fact (the Quick Terminal, rule 8): the panel's switch lists the seven rows under it, so the way with everything on has `[quick_terminal]` turned on too.
+/// MENDED to the new fact again (a row that waits on a setting that stands the other way is not drawn, `hung.rs`): the panes stand on a sheet, the scrolling is smooth, the cursor blinks and the pane
+/// follows its program, so that the rows which hang on those are drawn too.
 pub(super) fn everything_on() -> Config {
     Config::parse(
-        "tell_agents = true\n\n[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[quick_terminal]\nenabled = true\n\n[[machine]]\nname = \"box\"\nhost = \"box.example\"\n",
+        "tell_agents = true\npane_surface = \"sheet\"\n\n[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[quick_terminal]\nenabled = true\n\n\
+         [terminal]\nsmooth_scroll = true\ncursor_blink = \"on\"\nmatch_program_background = true\n\n[[machine]]\nname = \"box\"\nhost = \"box.example\"\n",
     )
     .expect("a config with everything on")
 }

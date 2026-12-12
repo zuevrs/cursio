@@ -18,7 +18,9 @@ fn the_page_and_the_table_of_the_search_put_every_row_of_a_fold_in_the_same_fold
                 view.update(cx, |view, cx| {
                     let mut drawn = Vec::new();
                     searchable(&view.items(Page::Terminal, window, cx), None, &mut drawn);
-                    (in_folds(drawn), in_folds(view.searchable_plan(Page::Terminal)))
+                    // MENDED to the new fact: a row that waits on a switch that is off is neither drawn nor found (`hung.rs`), so the table is read as a search reads it (`searchable_of`), which
+                    // leaves such a row out as the page does; at the start five rows of the page are left out, and the two must still agree on which.
+                    (in_folds(drawn), in_folds(view.searchable_of(Page::Terminal)))
                 })
             })
             .expect("the window is open");

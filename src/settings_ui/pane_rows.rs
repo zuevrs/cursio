@@ -19,7 +19,7 @@ pub(super) const FADE: (&str, &str) = (
 
 /// The row of how much the fade takes away.
 pub(super) const FADE_AMOUNT: (&str, &str) = (
-    tr_const!("How much of a faded pane is taken away; it does nothing while no pane is set to fade"),
+    tr_const!("How much of a faded pane is taken away"),
     "fade amount strength light medium strong opacity dim how much",
 );
 
@@ -115,10 +115,8 @@ impl SettingsView {
             Pick::FadeInactive,
             cx,
         );
-        // The amount does nothing while no pane is set to fade, and its choice has the look of what cannot be used then. It still works, so that the amount
-        // can be chosen first and the fade after it.
+        // The amount does nothing while no pane is set to fade, so the row is not drawn then (`hung.rs`).
         let amount = self.segments("fade-amount", &FADE_STEPS, fade_step(self.config.fade_amount), Pick::FadeAmount, cx);
-        let amount = if self.fade_matters_for_panes() { amount } else { amount.opacity(controls::DISABLED) };
         let window = self.switch("fade-window-inactive", self.config.fade_window_inactive, Pick::FadeWindowInactive, cx);
         // One key holds the colour and ONE row chooses it: the whole table of `FocusBorderColor` (nine words, so a list under a chip), the theme's own colours first and the hues of the palette after them.
         let colour = self.segments_said("focus-border-colour", &FocusBorderColor::ALL.map(|colour| (colour.label(), colour)), self.config.focus_border_color, Pick::FocusBorderColor, cx);
@@ -151,9 +149,7 @@ impl SettingsView {
         );
         let sheen = self.switch("focus-border-sheen", self.config.focus_border_sheen, Pick::FocusBorderSheen, cx);
         let rest = self.switch("pane-buttons-at-rest", self.config.pane_buttons_at_rest, Pick::PaneButtonsAtRest, cx);
-        // What is said of the line has the look of what cannot be used while it is off; it still works, so that the colour can be chosen first and the line turned on after it.
-        let dim = |control: Div| if line_on { control } else { control.opacity(controls::DISABLED) };
-        let (colour, strength, animation, opacity) = (dim(colour), dim(strength), dim(animation), dim(opacity));
+        // What is said of the line (its colour, thickness, opacity, movement and rim light) is not drawn while the line is off (`hung.rs`).
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
         // Named by the English words, as every choice is (`segments_said`): a window in Russian drew `terminal-anchor-0` and `-1` here, and a script presses by the name.
         let anchor = self.segments_said(
@@ -192,20 +188,14 @@ impl SettingsView {
         ]
     }
 
-    /// Whether the amount can show: it is the fade's, and nothing fades while the panes are set to `none` and the window's fade is off.
-    fn fade_matters_for_panes(&self) -> bool {
-        self.config.fade_inactive != FadeInactive::None || self.config.fade_window_inactive
-    }
-
-    /// What the rows of the panes say, for tests and scripts: what is chosen, and whether the amount has the look of what does nothing.
+    /// What the rows of the panes say, for tests and scripts: what is chosen.
     pub(super) fn describe_panes(&self) -> String {
         let on = |yes: bool| if yes { "on" } else { "off" };
         format!(
-            "  panes: autobalance {}, fade {} amount {:.1}{} window {}, line {} {} {}, focus follows mouse {}, smooth resizing {}, anchor {}\n",
+            "  panes: autobalance {}, fade {} amount {:.1} window {}, line {} {} {}, focus follows mouse {}, smooth resizing {}, anchor {}\n",
             on(self.config.autobalance_panes),
             self.config.fade_inactive.word(),
             fade_step(self.config.fade_amount),
-            if self.fade_matters_for_panes() { "" } else { " (dimmed: nothing fades)" },
             on(self.config.fade_window_inactive),
             self.config.focus_border_color.word(),
             self.config.focus_border_strength.word(),

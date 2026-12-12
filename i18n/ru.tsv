@@ -689,7 +689,7 @@ Sheet	Лист
 Cards keep a gap between panes; a sheet is one surface cut by thin lines, and the panes touch	У «Карточек» между панелями есть зазор; «Лист» — одна поверхность, разрезанная тонкими линиями, и панели касаются друг друга
 Between panes	Между панелями
 Top to bottom	Сверху донизу
-Between panes only, or on to the top and bottom of the window; it does nothing while the panes are cards	Только между панелями или дальше, до верха и низа окна; не действует, пока панели — карточки
+Between panes only, or on to the top and bottom of the window	Только между панелями или дальше, до верха и низа окна
 Pane surface	Поверхность панелей
 Panes stand on	Панели стоят на
 Lines of a sheet	Линии листа
@@ -718,6 +718,8 @@ Dense	Плотно
 The same choice as Thread background, under Appearance	Тот же выбор, что «Фон Треда» в разделе «Оформление»
 A scene from {plugin}; the plugin's card has this choice too	Сцена из плагина {plugin}; в карточке плагина тот же выбор
 Highlight the pane in front	Выделять панель впереди
+Highlight the pane in front is off	«Выделять панель впереди» выключено
+Pane head is not set to On hover	Заголовок панели не «При наведении»
 Draws a line round the pane that has the keyboard; off, every pane looks alike	Рисует линию вокруг панели, у которой клавиатура; если выключено, все панели выглядят одинаково
 Line round the pane in front	Линия вокруг панели впереди
 Thickness of the line	Толщина линии
@@ -967,7 +969,7 @@ Blink interval	Интервал мигания
 How long the cursor is lit, and then dark, in milliseconds; about half a second is the usual	Сколько миллисекунд курсор светит и сколько он тёмный; обычно около полсекунды
 Fade	Затухание
 A blinking cursor fades in and out and does not switch	Мигающий курсор плавно гаснет и загорается, а не переключается
-Does nothing while Blink is off	Ничего не меняет, пока мигание выключено
+Blink is off	Мигание выключено
 Cursor trail	Шлейф курсора
 A cursor that jumps leaves a short trail of fading cells; not where the system is asked for less motion	Прыгающий курсор оставляет короткий шлейф гаснущих ячеек; не действует там, где система просит меньше движения
 Trail style	Стиль шлейфа
@@ -1036,7 +1038,7 @@ Match the program's background	Брать фон программы
 The band round a program's screen and the head take its color	Полоса вокруг экрана программы и заголовок берут его цвет
 Match the head	Брать цвет заголовка
 The head wears it too; off keeps the head's own color	Заголовок тоже его носит; если выключено, у заголовка остаётся собственный цвет
-Does nothing while Match the program's background is off	Ничего не меняет, пока «Брать фон программы» выключено
+Match the program's background is off	«Брать фон программы» выключено
 Padding color	Цвет отступов
 Edge cells' colors run on into it; Extend always leaves none out	Цвета крайних ячеек переходят в него; «Продлевать всегда» не пропускает ни одного
 Extended palette in dark themes	Расширенная палитра в тёмных темах
@@ -1049,7 +1051,7 @@ Make hard-to-read colors readable	Делать читаемыми трудноч
 Lifts text that blends into its background	Поднимает текст, сливающийся с фоном
 Force theme palette for text	Принудительно палитра темы для текста
 Maps 24-bit and 256-color text to the nearest of the theme’s 16 colors, then corrects contrast	Сопоставляет 24-битный и 256-цветный текст с ближайшим из 16 цветов темы, затем исправляет контраст
-Included automatically while Force theme palette for text is on	Включается автоматически, пока включено «Принудительно палитра темы для текста»
+Force theme palette for text is on	«Принудительно палитра темы для текста» включено
 Reversed selection	Обратное выделение
 The fill is the color of the text and the text is the color behind it	Заливка — цвет текста, а текст — цвет позади него
 Round selection corners	Скруглять углы выделения
@@ -1090,7 +1092,7 @@ Smooth scrolling	Плавная прокрутка
 Moves the text by the pixel and glides the steps of a wheel	Двигает текст по пикселям и плавно проходит шаги колеса
 Overscroll	Прокрутка за край
 Gives a little at the ends of the history and springs back	Чуть уступает на концах истории и возвращается обратно
-Does nothing while Smooth scrolling is off	Ничего не меняет, пока плавная прокрутка выключена
+Smooth scrolling is off	Плавная прокрутка выключена
 Scroll speed	Скорость прокрутки
 Slowest	Очень медленно
 Fast	Быстро
@@ -4295,7 +4297,7 @@ Auto follows your Mac	«Авто» следует вашему Mac
 # Settings: src/settings_ui/pane_rows.rs
 Evens out a tab's panes whenever one opens or closes, but for a divider that you dragged: it stays where you put it	Выравнивает панели вкладки всякий раз, когда одна открывается или закрывается, кроме разделителя, который вы перетащили: он остаётся там, где вы его поставили
 Draws the panes that do not have the keyboard less clear: Surface is the frame and head, Content is what is in the pane	Рисует панели без клавиатуры менее чётко: «Поверхность» — рамка и шапка, «Содержимое» — то, что в панели
-How much of a faded pane is taken away; it does nothing while no pane is set to fade	Насколько блекнет панель; ничего не меняет, пока ни одна панель не настроена на затухание
+How much of a faded pane is taken away	Насколько блекнет панель
 Draws every pane less clear while another window or app is in front	Рисует все панели менее чётко, пока впереди другое окно или приложение
 The color of the line round the pane that has the keyboard: the theme's own, its accent or its text color, or a color of the terminal's palette	Цвет линии вокруг панели с клавиатурой: собственный цвет темы, её акцент или цвет её текста, либо цвет из палитры терминала
 How thick that line is: one, two or three points	Толщина этой линии: один, два или три пункта

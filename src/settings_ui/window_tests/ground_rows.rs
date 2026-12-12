@@ -116,26 +116,24 @@ fn the_head_has_its_own_row_under_the_programs_background_and_a_press_turns_it_o
     assert_eq!(*picked.borrow(), [Pick::MatchProgramHead(true)], "and a press on it turns it back on");
 }
 
+// Mended to the new fact (a row that waits on a switch that is off is not drawn): the head's row said that it does nothing while the band's switch is off, under a dimmed switch that still turned; it is not
+// drawn then, and while the band's switch is on it says what it is for.
 #[gpui_kit::test]
-fn the_head_s_row_says_that_it_does_nothing_while_the_band_s_switch_is_off_and_still_turns(cx: &mut TestAppContext) {
+fn the_head_s_row_is_left_out_while_the_band_s_switch_is_off_and_says_what_it_is_for_while_it_is_on(cx: &mut TestAppContext) {
     use super::super::terminal_page::MATCH_HEAD;
     assert!(MATCH_HEAD.0.chars().count() <= 72 && !MATCH_HEAD.0.ends_with('.'), "one short line without a full stop: {:?}", MATCH_HEAD.0);
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::default());
-    let (picked, _listening) = listen(cx, &view);
-    let words = cx.update(|cx| view.read(cx).match_head_words());
-    assert!(words.starts_with("Does nothing while") && words.contains("background"), "with the band's switch off it says why nothing happens: {words}");
-    // It has the look of what does nothing, and it still turns, so that the choice can be made first and the other after it.
-    into_view(cx, handle, &view, "match-program-head");
-    click(cx, handle, "match-program-head");
-    assert_eq!(*picked.borrow(), [Pick::MatchProgramHead(false)], "a press is still taken");
+    let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
+    assert!(titles.contains(&"Match the program's background") && !titles.contains(&"Match the head"), "with the band's switch off the head's row is not drawn: {titles:?}");
     drop(_guard);
-    let (_guard, _handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\nmatch_program_background = true\n").unwrap());
-    assert_eq!(cx.update(|cx| view.read(cx).match_head_words()), MATCH_HEAD.0, "with it on the row says what it is for");
+    let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\nmatch_program_background = true\n").unwrap());
+    assert_eq!(super::hung_rows::row_detail(cx, handle, &view, Page::Terminal, "Match the head").as_deref(), Some(MATCH_HEAD.0), "with it on the row says what it is for");
 }
 
 #[gpui_kit::test]
 fn a_search_for_the_head_finds_its_row_and_the_third_word_of_the_padding_colour_is_found_by_its_name(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    // Mended to the new fact: the head's row is found while the band's switch is on (`hung_rows.rs` says that it is not found while it is off).
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::parse("[terminal]\nmatch_program_background = true\n").unwrap());
     for (query, title) in [("match head", "Match the head"), ("head colour editor", "Match the head"), ("extend always", "Padding color"), ("lone cell", "Padding color")] {
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, cx| {

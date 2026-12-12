@@ -195,17 +195,12 @@ pub(super) fn drawn(items: Vec<Item>) -> Vec<Item> {
         .collect()
 }
 
-/// THE RULE OF DEPENDENT ROWS, in this one place: the rows that stand under the main switch of a group are drawn while the switch is on and are not drawn at all while it is off.
-/// A row that can do nothing is not one to read (dimmed, it still took its room and a person looked for the way to wake it). A page gives such rows through here and never decides
-/// it for itself; if the other way is ever wanted, dimming, this is the one function that changes.
+/// THE RULE OF DEPENDENT ROWS, in this one place: the rows that hang on the main switch of a group are drawn while the switch is on and are not drawn at all while it is off.
+/// A row that is dimmed asks a person to guess why it does nothing and where the switch is that wakes it, and it still takes its room; a row that is not drawn asks nothing, and the
+/// switch says what turning it on brings. A page names the switch and the rows through here and never decides it for itself, and never draws a dimmed copy of them. The rows are made
+/// only where they are drawn, and the table of the search takes the same answer, so that a search never goes to a row that is not there. A row of a long page that hangs on a setting
+/// elsewhere on it is left out by the table of `hung.rs` instead, for the page builds those in one list.
 pub(super) fn dependents(on: bool, rows: impl FnOnce() -> Vec<Item>) -> Vec<Item> {
-    if on { rows() } else { Vec::new() }
-}
-
-/// The rows that hang on a switch: where the switch is off they are not there. A row that is dimmed asks a person to guess why it does nothing and where the switch is
-/// that wakes it; a row that is not drawn asks nothing, and the switch says what turning it on brings. One rule for every page: a page names the switch and the rows, never
-/// a dimmed copy of them. The rows are made only where they are drawn, and the table of the search takes the same answer, so that a search never goes to a row that is not there.
-pub(super) fn hang_on(on: bool, rows: impl FnOnce() -> Vec<Item>) -> Vec<Item> {
     if on { rows() } else { Vec::new() }
 }
 

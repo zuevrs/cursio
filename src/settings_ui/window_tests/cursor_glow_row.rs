@@ -1,7 +1,7 @@
-//! The switch `Cursor glow` of the Terminal page (b2511): a row in the Cursor group that is off until it is turned on, a press that picks the one key and nothing else, a switch that is whole
+//! The switch `Cursor glow` of the Terminal page (b2511): a row in the Cursor group that is off until it is turned on, a press that picks the one key and nothing else, a row that stands
 //! whatever the blink says (the glow is the light behind a cursor that is drawn solid, and needs no blink), a search that finds it, and a line of words for a script that says it.
 
-use super::cursor_rows::{how_clear, into_view};
+use super::cursor_rows::into_view;
 use super::*;
 
 #[gpui_kit::test]
@@ -27,11 +27,13 @@ fn a_glow_that_is_on_is_turned_off_by_a_press(cx: &mut TestAppContext) {
     assert_eq!(*picked.borrow(), [Pick::CursorGlow(false)]);
 }
 
+// Mended to the new fact (a row that waits on a switch that is off is not drawn): the pin was that the glow's switch is not dim where the fade's is; the fade's row is left out then, and this says the same
+// of the two rows in the words of the new rule: the glow's stands.
 #[gpui_kit::test]
-fn the_switch_is_whole_while_the_blink_is_off_because_a_glow_needs_no_blink(cx: &mut TestAppContext) {
+fn the_row_stands_while_the_blink_is_off_because_a_glow_needs_no_blink(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config::parse("[terminal]\ncursor_blink = \"off\"\n").unwrap());
-    let clear = how_clear(cx, handle, &view, "cursor-glow");
-    assert!(clear > 0.99, "the fade's switch is dim while the blink is off (it does nothing then), and the glow's is not: {clear}");
+    let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
+    assert!(titles.contains(&"Cursor glow") && !titles.contains(&"Fade"), "the glow's row stands whatever the blink says, where the fade's is left out: {titles:?}");
 }
 
 #[gpui_kit::test]

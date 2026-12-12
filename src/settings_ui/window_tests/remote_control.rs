@@ -1,5 +1,5 @@
 //! The master switch of remote control on the Agents page, in the card of the page for every agent (`build105`, t6): on to begin with, above the switch for helpers that it covers, a press
-//! picks its own key; off, it says what it shuts, and what hangs on it is not drawn at all (`calm::hang_on`), where it used to stand dimmed with a line that said why.
+//! picks its own key; off, it says what it shuts, and what hangs on it is not drawn at all (`calm::dependents`), where it used to stand dimmed with a line that said why.
 
 use super::agents_told::page_down_to;
 use super::*;

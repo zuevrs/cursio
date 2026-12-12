@@ -1,4 +1,4 @@
-//! The five lines of the session-start note are drawn only while the note itself is on (`calm::hang_on`): with the note off none of them is on the page, so nothing of them can be pressed or
+//! The five lines of the session-start note are drawn only while the note itself is on (`calm::dependents`): with the note off none of them is on the page, so nothing of them can be pressed or
 //! written; with it on, a press on a switch and one on the words of its row each write the key of that line.
 
 use super::agents_told::page_down_to;

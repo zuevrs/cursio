@@ -24,7 +24,7 @@ pub(super) const TELL_AGENTS: &str = tr_const!("Start note");
 /// when a session STARTS (`hooks::session_start_note_reply`: a start, a resume or a cleared context), so a session that goes on is not
 /// told again: the last sentence says which sessions a change reaches (Rex: "Changes apply to new agent sessions").
 pub(super) const TELL_AGENTS_ABOUT: &str = tr_const!("Tells an agent where it is and what it can do. Applies to new sessions.");
-/// What the row of the note says under its title. The five lines of the note are not drawn while it is off (`calm::hang_on`), so the row has one sentence for both.
+/// What the row of the note says under its title. The five lines of the note are not drawn while it is off (`calm::dependents`), so the row has one sentence for both.
 pub(super) fn tell_agents_words() -> String {
     tr!(TELL_AGENTS_ABOUT).to_string()
 }
@@ -255,7 +255,7 @@ pub(super) fn tell_line_words(line: Line) -> TellLineWords {
     }
 }
 
-/// The words under the row of a line: what it tells. The lines are drawn only while the note is on (`calm::hang_on`).
+/// The words under the row of a line: what it tells. The lines are drawn only while the note is on (`calm::dependents`).
 pub(super) fn tell_line_about(line: Line) -> &'static str {
     tell_line_words(line).about
 }
@@ -285,7 +285,7 @@ impl SettingsView {
     /// The rows of the Agents page for this, in two lists. The first is the rows of the group of the page for every agent (`everyone`), what holds for all of them and is changed now and then: the
     /// switch of the note that an agent is told at the start of a session, whether agents name their tabs, whether they may control Cursio and, under that master, whether they may start helpers.
     /// The second is the parts of the fold More that are about this: the helpers (where one opens and when its tab closes, how many an agent may start, the Threads that work at once, bringing a tab
-    /// forward) and the five lines of the note. A row that hangs on a switch is drawn only while the switch is on (`calm::hang_on`): no row is dimmed.
+    /// forward) and the five lines of the note. A row that hangs on a switch is drawn only while the switch is on (`calm::dependents`): no row is dimmed.
     pub(super) fn teach_rows(&self, cx: &mut Context<Self>) -> (Vec<Item>, Vec<Item>) {
         let theme = self.theme;
         let orchestration = &self.config.orchestration;
@@ -300,7 +300,7 @@ impl SettingsView {
             self.calm_says(tr!(REMOTE_CONTROL), told(remote_control_words(remote)), REMOTE_CONTROL_WORDS, self.switch("remote-control", remote, Pick::RemoteControl, cx)),
         ];
         // Under the master: whether agents may start helpers. Where the master is off the row is not there (and with it what hangs on the row, in More).
-        card.extend(calm::hang_on(remote, || {
+        card.extend(calm::dependents(remote, || {
             vec![self.calm_says(
                 tr!(START_AGENTS),
                 Some(SharedString::from(caps_words(enabled, levels, each))),
@@ -311,11 +311,11 @@ impl SettingsView {
         let mut more: Vec<Item> = Vec::new();
         // The helpers: bringing a tab forward hangs on the master; where a helper opens, when its tab closes and the two caps hang on the switch of the helpers. The count of the Threads that work at once is
         // the count of every Thread of this computer, a row of its own that no switch shuts.
-        let mut helpers: Vec<Item> = calm::hang_on(remote, || {
+        let mut helpers: Vec<Item> = calm::dependents(remote, || {
             let may_focus = self.config.agents_may_focus;
             vec![self.calm_says(tr!(BRING_FRONT), Some(SharedString::from(focus_words(may_focus))), BRING_FRONT_WORDS, self.switch("agents-may-focus", may_focus, Pick::AgentsMayFocus, cx))]
         });
-        helpers.extend(calm::hang_on(remote && enabled, || {
+        helpers.extend(calm::dependents(remote && enabled, || {
             let helpers_open = orchestration.helpers_open;
             let open = self.segments(
                 "helpers-open",
@@ -375,7 +375,7 @@ impl SettingsView {
         more.push(calm::part_title(tr!(HELPERS_PART), &theme));
         more.extend(helpers);
         // The five lines of the note, each its own switch (`build105`, t4): all on is the note as it always was. While the note is off no line is said, so none is drawn.
-        let lines = calm::hang_on(note_on, || Line::SWITCHED.into_iter().map(|line| self.tell_line_row(line, cx)).collect());
+        let lines = calm::dependents(note_on, || Line::SWITCHED.into_iter().map(|line| self.tell_line_row(line, cx)).collect());
         if !lines.is_empty() {
             more.push(calm::part_title(tr!(NOTE_PART), &theme));
             more.extend(lines);

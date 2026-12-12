@@ -97,7 +97,7 @@ pub const SWITCHES: &[Switch] = &[
         words: "readable colours colors dim dark illegible floor",
         on: |config| config.terminal.terminal_min_contrast,
         pick: Pick::TerminalMinContrast,
-        needs: None,
+        needs: Some(super::hung::PALETTE_IS_FORCED),
         hand: Hand::Made,
     },
     Switch {
@@ -157,7 +157,7 @@ pub const SWITCHES: &[Switch] = &[
         words: "pull bounce scroll edge",
         on: |config| config.terminal.overscroll,
         pick: Pick::Overscroll,
-        needs: None,
+        needs: Some(super::hung::SCROLLING_IS_NOT_SMOOTH),
         hand: Hand::Made,
     },
     Switch {
@@ -267,7 +267,7 @@ pub const SWITCHES: &[Switch] = &[
         words: "blink cursor",
         on: |config| config.terminal.cursor_fade,
         pick: Pick::CursorFade,
-        needs: None,
+        needs: Some(super::hung::CURSOR_DOES_NOT_BLINK),
         hand: Hand::Made,
     },
     Switch {
@@ -367,7 +367,7 @@ pub const SWITCHES: &[Switch] = &[
         words: "colour color editor vim neovim helix head header title band padding pane follow own keep",
         on: |config| config.terminal.match_program_head,
         pick: Pick::MatchProgramHead,
-        needs: None,
+        needs: Some(super::hung::PANE_KEEPS_ITS_COLORS),
         hand: Hand::Made,
     },
     // One switch for each family of looks (b3499), on the Appearance page since b5001: each stands in the card of its mode's strip (`theme_pair.rs`). The palette's own `Enable extended palette` turns the one of the look in use, so both leave their command to it. Each is named in the words
@@ -470,7 +470,7 @@ pub const SWITCHES: &[Switch] = &[
         words: "rim light sheen gradient shine glow bright lighter edge line focus border highlight pane front corner",
         on: |config| config.focus_border_sheen,
         pick: Pick::FocusBorderSheen,
-        needs: None,
+        needs: Some(super::hung::LINE_IS_OFF),
         hand: Hand::Made,
     },
     Switch {
@@ -480,7 +480,7 @@ pub const SWITCHES: &[Switch] = &[
         words: "pane head header buttons tools rest faint dim visible always show hover clear split zoom close menu",
         on: |config| config.pane_buttons_at_rest,
         pick: Pick::PaneButtonsAtRest,
-        needs: None,
+        needs: Some(super::hung::HEAD_IS_NOT_ON_HOVER),
         hand: Hand::Made,
     },
     Switch {
@@ -841,19 +841,38 @@ mod tests {
         }
     }
 
+    // Mended to the new fact (a row that waits on another setting is not drawn, `hung.rs`): the switches that hang under the banners are no longer the only ones that say what stands in their way, so the
+    // test says it of each master: what is blocked is what hangs on a setting that stands the other way, and nothing else.
     #[test]
-    fn what_hangs_under_the_banners_says_so_while_they_are_off_and_nothing_else_does() {
-        let on = Config::default();
-        let off = Config::parse("[notifications]\nenabled = false\n").unwrap();
-        for fact in facts(&on) {
-            assert_eq!(fact.blocked, None, "{}", fact.id);
-        }
-        let blocked: Vec<String> = facts(&off).into_iter().filter(|fact| fact.blocked.is_some()).map(|fact| fact.id).collect();
-        let hangs: Vec<&str> = SWITCHES.iter().filter(|row| row.needs.is_some()).map(|row| row.id).collect();
-        assert_eq!(blocked, hangs);
-        assert!(hangs.contains(&"told-bell") && !hangs.contains(&"notifications"), "Banners is the one they hang under");
-        let note = facts(&off).into_iter().find_map(|fact| fact.blocked).unwrap();
-        assert_eq!(note, "Banners are off");
+    fn what_hangs_on_another_setting_says_so_while_that_setting_stands_the_other_way_and_nothing_else_does() {
+        let start = Config::default();
+        let banners_off = Config::parse("[notifications]\nenabled = false\n").unwrap();
+        let blocked_in = |config: &Config| -> Vec<String> {
+            let mut ids: Vec<String> = facts(config).into_iter().filter(|fact| fact.blocked.is_some()).map(|fact| fact.id).collect();
+            ids.sort();
+            ids
+        };
+        let hanging_on = |words: &str| -> Vec<&str> {
+            SWITCHES.iter().filter(|row| row.needs.as_ref().is_some_and(|needs| needs.words == words)).map(|row| row.id).collect()
+        };
+        let under_banners = hanging_on(BANNERS.words);
+        assert!(under_banners.contains(&"told-bell") && !under_banners.contains(&"notifications"), "Banners is the one they hang under");
+        // At the start the banners are on, and three masters of the Terminal page are off (smooth scrolling, the blink and the program's background), so only what hangs on those is blocked.
+        let at_start = ["cursor-fade", "match-program-head", "overscroll"];
+        assert_eq!(blocked_in(&start), at_start);
+        // With the banners off what hangs under them is blocked too, and still nothing else.
+        let mut both: Vec<String> = at_start.iter().copied().chain(under_banners.iter().copied()).map(str::to_string).collect();
+        both.sort();
+        assert_eq!(blocked_in(&banners_off), both);
+        let note = facts(&banners_off).into_iter().find(|fact| fact.id == "told-bell").and_then(|fact| fact.blocked);
+        assert_eq!(note, Some("Banners are off"));
+        // The master that stands the other way says so for each of the six that a row of the table hangs a switch on.
+        let palette_forced = Config::parse("[terminal]\nforce_palette = true\n").unwrap();
+        assert!(blocked("terminal-min-contrast", &palette_forced).is_some() && blocked("terminal-min-contrast", &start).is_none());
+        let line_off = Config::parse("focus_border = false\n").unwrap();
+        assert!(blocked("focus-border-sheen", &line_off).is_some() && blocked("focus-border-sheen", &start).is_none());
+        let head_always = Config::parse("pane_head = \"always\"\n").unwrap();
+        assert!(blocked("pane-buttons-at-rest", &head_always).is_some() && blocked("pane-buttons-at-rest", &start).is_none());
     }
 
     #[test]

@@ -179,6 +179,8 @@ mod theme_import;
 mod theme_carousel;
 // The settings that only a Mac can keep, and the one line that stands in place of their control on Windows (build177, t6).
 mod mac_only;
+// The rows that hang on another setting and are not drawn while it stands the other way: the one table that the page, the search and the palette go by.
+mod hung;
 // The rows of the Quick Terminal on the Keyboard page: the switch, the key, the screen, the edge and its size, and when it goes away (`quick_terminal.rs`).
 mod quick_terminal_rows;
 // The lines of Settings, Computers taken by hand and let go on another, which puts the computers in the order a person likes (`machine_order`).
@@ -4630,11 +4632,12 @@ impl SettingsView {
     }
 
     /// The searchable entries of a page (`(title, detail, words, group)`) without building any widget tree or control. On Windows the rows that only a Mac
-    /// has are not in it (`mac_only::ABSENT`): their words go with them, so that a search finds nothing of them, as the page draws none.
+    /// has are not in it (`mac_only::ABSENT`): their words go with them, so that a search finds nothing of them, as the page draws none. Nor is a row that hangs on
+    /// a setting that stands the other way (`hung::HUNG`): the page does not draw it then.
     pub(super) fn searchable_of(&self, page: Page) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
         let windows = mac_only::hides_rows();
         let mut rows = self.searchable_plan(page);
-        rows.retain(|(title, ..)| !mac_only::absent_on(windows, page, title));
+        rows.retain(|(title, ..)| !mac_only::absent_on(windows, page, title) && hung::drawn(&self.config, page, title));
         rows
     }
 
@@ -4991,7 +4994,7 @@ impl SettingsView {
                 (tr!("Prefer generated titles"), tr!(terminal_page::TAB_TITLE.0).to_string(), terminal_page::TAB_TITLE.1, None),
                 (
                     tr!("Make hard-to-read colors readable"),
-                    self.min_contrast_words().to_string(),
+                    tr!("Lifts text that blends into its background").to_string(),
                     "contrast readable illegible dim dark colour color floor minimum contrast",
                     None,
                 ),
@@ -5000,7 +5003,7 @@ impl SettingsView {
                 (tr!("Vertical padding"), tr!(terminal_page::PADDING_Y.0).to_string(), terminal_page::PADDING_Y.1, None),
                 terminal_folds::group(tr!("Scrolling")),
                 (tr!("Smooth scrolling"), tr!(terminal_page::SMOOTH_SCROLL.0).to_string(), terminal_page::SMOOTH_SCROLL.1, None),
-                (tr!("Overscroll"), self.overscroll_words().to_string(), terminal_page::OVERSCROLL.1, None),
+                (tr!("Overscroll"), tr!(terminal_page::OVERSCROLL.0).to_string(), terminal_page::OVERSCROLL.1, None),
                 (tr!("Scroll speed"), terminal_page::scroll_speed_words().0.to_string(), terminal_page::scroll_speed_words().1, None),
                 (tr!("Scrollbar"), tr!(terminal_page::SCROLLBAR.0).to_string(), terminal_page::SCROLLBAR.1, None),
                 (
@@ -5098,14 +5101,14 @@ impl SettingsView {
                 (tr!("Cursor"), tr!(terminal_page::CURSOR_SHAPE.0).to_string(), terminal_page::CURSOR_SHAPE.1, None),
                 (tr!("Blink"), tr!(terminal_page::CURSOR_BLINK.0).to_string(), terminal_page::CURSOR_BLINK.1, None),
                 (tr!("Blink interval"), tr!(terminal_page::CURSOR_BLINK_INTERVAL.0).to_string(), terminal_page::CURSOR_BLINK_INTERVAL.1, None),
-                (tr!("Fade"), self.fade_words().to_string(), terminal_page::CURSOR_FADE.1, None),
+                (tr!("Fade"), tr!(terminal_page::CURSOR_FADE.0).to_string(), terminal_page::CURSOR_FADE.1, None),
                 (tr!("Cursor trail"), tr!(terminal_page::CURSOR_TRAIL.0).to_string(), terminal_page::CURSOR_TRAIL.1, None),
                 (tr!("Trail style"), tr!(terminal_page::TRAIL_STYLE.0).to_string(), terminal_page::TRAIL_STYLE.1, None),
                 (tr!("Cursor glow"), tr!(terminal_page::CURSOR_GLOW.0).to_string(), terminal_page::CURSOR_GLOW.1, None),
                 (tr!("Cursor preview"), String::new(), "cursor preview sample trail style shape try press click terminal pane", None),
                 terminal_folds::group(tr!("Pane colors")),
                 (tr!("Match the program's background"), tr!(terminal_page::MATCH_BACKGROUND.0).to_string(), terminal_page::MATCH_BACKGROUND.1, None),
-                (tr!("Match the head"), self.match_head_words().to_string(), terminal_page::MATCH_HEAD.1, None),
+                (tr!("Match the head"), tr!(terminal_page::MATCH_HEAD.0).to_string(), terminal_page::MATCH_HEAD.1, None),
                 (tr!("Padding color"), tr!(terminal_page::PADDING_COLOUR.0).to_string(), terminal_page::PADDING_COLOUR.1, None),
                 (tr!("Use Display P3"), tr!(terminal_page::DISPLAY_P3.0).to_string(), terminal_page::DISPLAY_P3.1, None),
                 terminal_folds::group(tr!("Selection")),
@@ -5117,7 +5120,7 @@ impl SettingsView {
                 (tr!("Pane buttons at rest"), tr!(pane_rows::PANE_BUTTONS_REST_ABOUT).to_string(), pane_rows::PANE_BUTTONS_REST_WORDS, None),
                 (tr!("Terminal anchoring"), tr!(pane_rows::GRID_ANCHOR.0).to_string(), pane_rows::GRID_ANCHOR.1, None),
                 (tr!("Fade panes that are not in front"), pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
-                (tr!("Amount of the fade"), pane_rows::FADE_AMOUNT.0.to_string(), pane_rows::FADE_AMOUNT.1, None),
+                (tr!("Amount of the fade"), tr!(pane_rows::FADE_AMOUNT.0).to_string(), pane_rows::FADE_AMOUNT.1, None),
                 (tr!("Fade panes when the window is in the back"), pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),
                 (tr!("Put-away windows"), tr!(pane_rows::PUT_AWAY.0).to_string(), pane_rows::PUT_AWAY.1, None),
                 terminal_folds::group(tr!("Pane in front")),
@@ -5155,7 +5158,7 @@ impl SettingsView {
                 // The page that opens with the window is the list of the agents and, under it, the card for every agent (`agent_page::everyone`). What is rarely changed is behind the fold, More
                 // (`catalogue_page::more`), which a row says it is in, so that the search opens it on the hit. The frames of one agent's page are listed too (`Item::Within`, with no group: a hit
                 // on one goes to the page of an agent, which has the frame and opens its own fold where the frame is behind it). A row that hangs on a switch is listed only while the switch is on,
-                // as the page draws it (`calm::hang_on`).
+                // as the page draws it (`calm::dependents`).
                 let more = Some(ADVANCED_AGENTS);
                 let mut entries = vec![
                     // The row that stands for the list and the head (a search for an agent or for how it stands finds the page by it).

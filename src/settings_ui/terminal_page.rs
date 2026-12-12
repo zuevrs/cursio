@@ -24,8 +24,6 @@ pub(super) const CURSOR_FADE: (&str, &str) = (
     tr_const!("A blinking cursor fades in and out and does not switch"),
     "cursor fade fades smooth soft blink blinking opacity ease terminal pane in out switch",
 );
-/// The fade's line while the blink is off: the fade does nothing then.
-const CURSOR_FADE_IDLE: &str = tr_const!("Does nothing while Blink is off");
 /// What the cursor trail's row says under its title, and the words a search for it goes by (`build186`, l3).
 pub(super) const CURSOR_TRAIL: (&str, &str) = (
     tr_const!("A cursor that jumps leaves a short trail of fading cells; not where the system is asked for less motion"),
@@ -94,8 +92,6 @@ pub(super) const FORCE_PALETTE: (&str, &str) = (
     tr_const!("Maps 24-bit and 256-color text to the nearest of the theme\u{2019}s 16 colors, then corrects contrast"),
     "force theme palette colors colours text map nearest ansi 16 sixteen rgb truecolor 24-bit 256 extended oklab program programs contrast scheme",
 );
-/// What the minimum contrast's line says while the forced palette is on: it is included then, whatever its own switch says.
-const MIN_CONTRAST_INCLUDED: &str = tr_const!("Included automatically while Force theme palette for text is on");
 
 /// What the Option row says under its title, and the words a search for it goes by (the page and its search read the same ones). The sentence
 /// of Auto, which is what the row has been since b1423, says what it leaves to the layout (`OptionKey::Auto`: a key whose character under Option is
@@ -143,12 +139,11 @@ pub(super) const MATCH_BACKGROUND: (&str, &str) = (
     tr_const!("The band round a program's screen and the head take its color"),
     "match program background colour color editor vim neovim helix emacs band padding border edge pane head whole screen alternate screen paints one colour theme",
 );
-/// The head's own switch (b3174): it says under its title what it is for, and while the first switch is off it says that it does nothing.
+/// The head's own switch (b3174): it says under its title what it is for. It hangs on the first switch and is not drawn while that is off (`hung.rs`).
 pub(super) const MATCH_HEAD: (&str, &str) = (
     tr_const!("The head wears it too; off keeps the head's own color"),
     "match program head header title bar pane colour color editor vim neovim helix band padding follow own keep",
 );
-const MATCH_HEAD_IDLE: &str = tr_const!("Does nothing while Match the program's background is off");
 pub(super) const PADDING_COLOUR: (&str, &str) = (
     tr_const!("Edge cells' colors run on into it; Extend always leaves none out"),
     "padding colour color band border edge extend always background carried cells status line panel pane terminal round screen lone single cell mark checks ghostty",
@@ -168,8 +163,6 @@ pub(super) const DISPLAY_P3: (&str, &str) = (
     tr_const!("Vivid wide-gamut colors; off matches them as sRGB"),
     "display p3 use wide gamut colour color space colorspace srgb profile vivid saturated screen monitor matched match true colour truecolor mac rex",
 );
-/// The overscroll's line while smooth scrolling is off: a pane that moves by whole rows has nothing to pull.
-const OVERSCROLL_IDLE: &str = tr_const!("Does nothing while Smooth scrolling is off");
 
 /// The five steps of `scroll_speed` with the names that the row shows (`config::SCROLL_SPEED_STEPS`).
 const SCROLL_SPEED_CHOICES: [(&str, f32); 5] = config::SCROLL_SPEED_STEPS;
@@ -954,9 +947,9 @@ impl SettingsView {
         let import = tr!("Import");
         let at = items.iter().position(|item| matches!(item, Item::Heading(heading) if *heading == import)).unwrap_or(items.len());
         items.insert(at, self.own_themes_item(window, cx));
-        // The look, the place of the tabs and the size of the window stand first; the rest of the page is behind `More`, in the groups it had.
+        // The look, the place of the tabs and the size of the window stand first; the rest of the page is behind `More`, in the groups it had (a row that hangs on a setting that is off is not drawn: `hung.rs`).
         self.calm_long_page(
-            items,
+            hung::left_in(&self.config, Page::Appearance, items),
             &[tr_const!("Theme"), tr_const!("Tab position"), tr_const!("Interface style"), tr_const!("Interface size"), tr_const!("Compact layout")],
             ADVANCED_APPEARANCE,
             cx,
@@ -1084,12 +1077,7 @@ impl SettingsView {
             Pick::TerminalMinContrast,
             cx,
         );
-        // While the palette is forced the contrast is included by itself: its switch has the look of what does nothing then, and still turns.
-        let min_contrast = if config.terminal.force_palette {
-            Switched { el: min_contrast.el.opacity(controls::DISABLED), flip: min_contrast.flip }
-        } else {
-            min_contrast
-        };
+        // While the palette is forced the contrast is included by itself, so the row is not drawn then (`hung.rs`).
         // Which Option key is Alt: both (Alt), neither (Special), only the left or only the right, or Alt except where the layout puts a plain
         // sign under Option (Auto). The first two are the On and Off that the row had; the file still says them as `true` and `false`.
         let meta = self.segments(
@@ -1154,11 +1142,9 @@ impl SettingsView {
             |on| Pick::ClipboardOsc52(if on { config::ClipboardOsc52::Write } else { config::ClipboardOsc52::Off }),
             cx,
         );
-        // The overscroll is the smooth scroll's: a pane that moves by whole rows has nothing to pull. Its switch has the look of what does
-        // nothing then, and still turns, so that the choice can be made first and the smooth scroll after it (the cursor's fade does the same).
+        // The overscroll is the smooth scroll's: a pane that moves by whole rows has nothing to pull, so the row is not drawn while smooth scrolling is off (`hung.rs`).
         let smooth = self.switch("smooth-scroll", config.terminal.smooth_scroll, Pick::SmoothScroll, cx);
         let pulled = self.switch("overscroll", config.terminal.overscroll, Pick::Overscroll, cx);
-        let pulled = if self.overscroll_matters() { pulled } else { Switched { el: pulled.el.opacity(controls::DISABLED), flip: pulled.flip } };
         let echo = self.switch("remote-echo", config.terminal.remote_echo, Pick::RemoteEcho, cx);
         // What a pane does while its size is dragged: the last line held at the lower edge, the lines that glide, and what a change of width does to the text.
         // `Smooth resizing` is a way of resizing and stands first in the card of the others (it was in the card of the panes, beside `Terminal anchoring`).
@@ -1279,7 +1265,7 @@ impl SettingsView {
             self.row(tr!("Prefer generated titles"), tr!(TAB_TITLE.0), TAB_TITLE.1, generated),
             self.row(
                 tr!("Make hard-to-read colors readable"),
-                self.min_contrast_words(),
+                tr!("Lifts text that blends into its background"),
                 "contrast readable illegible dim dark colour color floor minimum contrast",
                 min_contrast,
             ),
@@ -1288,7 +1274,7 @@ impl SettingsView {
             self.row(tr!("Vertical padding"), tr!(PADDING_Y.0), PADDING_Y.1, room_y_control),
             Item::Heading(tr!("Scrolling")),
             self.row(tr!("Smooth scrolling"), tr!(SMOOTH_SCROLL.0), SMOOTH_SCROLL.1, smooth),
-            self.row(tr!("Overscroll"), self.overscroll_words(), OVERSCROLL.1, pulled),
+            self.row(tr!("Overscroll"), tr!(OVERSCROLL.0), OVERSCROLL.1, pulled),
             self.row(tr!("Scroll speed"), scroll_speed_words().0, scroll_speed_words().1, speed),
             self.row(tr!("Scrollbar"), tr!(SCROLLBAR.0), SCROLLBAR.1, bar),
             self.row(
@@ -1399,9 +1385,10 @@ impl SettingsView {
             },
         ])
         .collect();
-        // The six things a person comes to this page for stand first; the rest of the page is behind folds that have a name and a count each, holding the groups it had (`terminal_folds`).
+        // The six things a person comes to this page for stand first; the rest of the page is behind folds that have a name and a count each, holding the groups it had (`terminal_folds`). A row that hangs
+        // on a setting that is off is not drawn (`hung.rs`), and it is left out before the folds are made, so that the number on a fold is of the rows that are there.
         self.calm_folded_page(
-            all,
+            hung::left_in(&self.config, Page::Terminal, all),
             &[tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select"), tr_const!("Terminal command")],
             cx,
         )
@@ -1446,11 +1433,8 @@ impl SettingsView {
         let moved = shown != config::BLINK_USUAL_MS || terminal.cursor_blink_speed != config::CursorBlinkSpeed::Custom;
         let reset = moved.then(|| Pick::ResetRow(vec![("terminal", "cursor_blink_interval"), ("terminal", "cursor_blink_speed")]));
         let interval = named(self.with_reset("cursor-blink-interval", stepped, reset, cx), || "cursor-blink-interval".to_string());
-        // The fade does nothing while the cursor does not blink, and its switch has the look of what cannot be used then. It still turns, so
-        // that the choice can be made first and the blink after it.
-        let fade_matters = self.fade_matters();
+        // The fade does nothing while the cursor does not blink, so the row is not drawn then (`hung.rs`).
         let fade = self.switch("cursor-fade", terminal.cursor_fade, Pick::CursorFade, cx);
-        let fade = if fade_matters { fade } else { Switched { el: fade.el.opacity(controls::DISABLED), flip: fade.flip } };
         // The trail is its own switch and needs no blink: it is for a cursor that jumps (`build186`, l3).
         let trail = self.switch("cursor-trail", terminal.cursor_trail, Pick::CursorTrail, cx);
         // The glow is its own switch too, and needs no blink: it is the light behind a cursor that is drawn solid (b2511).
@@ -1479,7 +1463,7 @@ impl SettingsView {
             self.row(tr!("Cursor"), tr!(CURSOR_SHAPE.0), CURSOR_SHAPE.1, shape),
             self.row(tr!("Blink"), tr!(CURSOR_BLINK.0), CURSOR_BLINK.1, blink),
             self.row(tr!("Blink interval"), tr!(CURSOR_BLINK_INTERVAL.0), CURSOR_BLINK_INTERVAL.1, interval),
-            self.row(tr!("Fade"), self.fade_words(), CURSOR_FADE.1, fade),
+            self.row(tr!("Fade"), tr!(CURSOR_FADE.0), CURSOR_FADE.1, fade),
             self.row(tr!("Cursor trail"), tr!(CURSOR_TRAIL.0), CURSOR_TRAIL.1, trail),
             words_named(self.row(tr!("Trail style"), tr!(TRAIL_STYLE.0), TRAIL_STYLE.1, style), "settings-words-cursor-trail-style"),
             words_named(self.row(tr!("Cursor glow"), tr!(CURSOR_GLOW.0), CURSOR_GLOW.1, glow), "settings-words-cursor-glow"),
@@ -1492,11 +1476,8 @@ impl SettingsView {
     /// a program that paints its whole screen in one.
     fn ground_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let matched = self.switch("match-program-background", self.config.terminal.match_program_background, Pick::MatchProgramBackground, cx);
-        // The head's own switch is the band's: while the pane does not follow its program at all it has nothing to wear, so its switch has the look of
-        // what does nothing and still turns, so that the choice can be made first and the other after it (the overscroll and the cursor's fade do the same).
+        // The head's own switch is the band's: while the pane does not follow its program at all it has nothing to wear, so the row is not drawn then (`hung.rs`).
         let head = self.switch("match-program-head", self.config.terminal.match_program_head, Pick::MatchProgramHead, cx);
-        let head_matters = self.config.terminal.match_program_background;
-        let head = if head_matters { head } else { Switched { el: head.el.opacity(controls::DISABLED), flip: head.flip } };
         let p3 = self.switch("display-p3", self.config.terminal.display_p3, Pick::DisplayP3, cx);
         let padding = self.segments(
             "padding-colour",
@@ -1512,16 +1493,10 @@ impl SettingsView {
         vec![
             Item::Heading(tr!("Pane colors")),
             self.row(tr!("Match the program's background"), tr!(MATCH_BACKGROUND.0), MATCH_BACKGROUND.1, matched),
-            self.row(tr!("Match the head"), self.match_head_words(), MATCH_HEAD.1, head),
+            self.row(tr!("Match the head"), tr!(MATCH_HEAD.0), MATCH_HEAD.1, head),
             self.row(tr!("Padding color"), tr!(PADDING_COLOUR.0), PADDING_COLOUR.1, padding),
             self.row(tr!("Use Display P3"), tr!(DISPLAY_P3.0), DISPLAY_P3.1, p3),
         ]
-    }
-
-    /// What the head's row says under its title: what it is for, or that it does nothing while the pane does not match its program (the search table
-    /// says the same).
-    pub(super) fn match_head_words(&self) -> &'static str {
-        if self.config.terminal.match_program_background { tr!(MATCH_HEAD.0) } else { tr!(MATCH_HEAD_IDLE) }
     }
 
     /// What the rows of the pane's ground say, for tests and scripts.
@@ -1538,33 +1513,15 @@ impl SettingsView {
         )
     }
 
-    /// What the minimum contrast's row says under its title: what it does, or that it is included while the forced palette is on (the search table
-    /// says the same).
-    pub(super) fn min_contrast_words(&self) -> &'static str {
-        if self.config.terminal.force_palette { tr!(MIN_CONTRAST_INCLUDED) } else { tr!("Lifts text that blends into its background") }
-    }
-
-    /// What the fade row says under its title: what it does, or that it does nothing while the blink is off (the search table says the same).
-    pub(super) fn fade_words(&self) -> &'static str {
-        if self.fade_matters() { tr!(CURSOR_FADE.0) } else { tr!(CURSOR_FADE_IDLE) }
-    }
-
-    /// Whether the fade can show: it is the blink's, and a cursor that never blinks has none.
-    fn fade_matters(&self) -> bool {
-        self.config.terminal.cursor_blink != config::CursorBlink::Off
-    }
-
-    /// What the cursor rows say, for tests and scripts: what is chosen, and whether the fade row has the look of what does nothing. The trail is
-    /// said last, so that every older reading of the line (`fade on`, `(dimmed: the blink is off)`) is still in it as it was (`build186`, l4); the glow follows it for the same reason (b2511), and the look
-    /// of the trail and where the cursor of the sample is, and whether a trail runs in it, follow the glow (b3458).
+    /// What the cursor rows say, for tests and scripts: what is chosen. The trail is said last, so that every older reading of the line (`fade on`) is still in it as it was (`build186`, l4);
+    /// the glow follows it for the same reason (b2511), and the look of the trail and where the cursor of the sample is, and whether a trail runs in it, follow the glow (b3458).
     pub(super) fn describe_cursor(&self, cx: &gpui_kit::App) -> String {
         let terminal = &self.config.terminal;
         format!(
-            "  cursor: shape {}, blink {}, fade {}{}, trail {}, glow {}, style {}, preview {}:{} {}\n",
+            "  cursor: shape {}, blink {}, fade {}, trail {}, glow {}, style {}, preview {}:{} {}\n",
             terminal.cursor_shape.word(),
             terminal.cursor_blink.word(),
             if terminal.cursor_fade { "on" } else { "off" },
-            if self.fade_matters() { "" } else { " (dimmed: the blink is off)" },
             if terminal.cursor_trail { "on" } else { "off" },
             if terminal.cursor_glow { "on" } else { "off" },
             terminal.cursor_trail_style.word(),
@@ -1572,16 +1529,6 @@ impl SettingsView {
             self.trail_demo.at().1,
             if self.trail_demo.running(crate::cursor_kit::clock(cx)) { "running" } else { "idle" },
         )
-    }
-
-    /// What the overscroll row says under its title: what it does, or that it does nothing while smooth scrolling is off (the search table says the same).
-    pub(super) fn overscroll_words(&self) -> &'static str {
-        if self.overscroll_matters() { tr!(OVERSCROLL.0) } else { tr!(OVERSCROLL_IDLE) }
-    }
-
-    /// Whether the overscroll can show: a pane that moves by whole rows is never pulled.
-    fn overscroll_matters(&self) -> bool {
-        self.config.terminal.smooth_scroll
     }
 
     /// What the font rows that change the cell say, for tests and scripts: the width as the file has it and the share it is shown as, and the
@@ -1633,15 +1580,14 @@ impl SettingsView {
         format!("  echo at once on remote panes: {}\n", if self.config.terminal.remote_echo { "on" } else { "off" })
     }
 
-    /// What the scrolling rows say, for tests and scripts: what is chosen, and whether the overscroll row has the look of what does nothing.
+    /// What the scrolling rows say, for tests and scripts: what is chosen.
     pub(super) fn describe_scrolling(&self) -> String {
         let terminal = &self.config.terminal;
         let named = SCROLL_SPEED_CHOICES.iter().find(|(_, step)| *step == config::scroll_speed_step(terminal.scroll_speed));
         format!(
-            "  scrolling: smooth {}, overscroll {}{}, speed {} ({})\n",
+            "  scrolling: smooth {}, overscroll {}, speed {} ({})\n",
             if terminal.smooth_scroll { "on" } else { "off" },
             if terminal.overscroll { "on" } else { "off" },
-            if self.overscroll_matters() { "" } else { " (dimmed: smooth scrolling is off)" },
             named.map_or("?", |(name, _)| *name),
             terminal.scroll_speed,
         )

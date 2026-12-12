@@ -1,6 +1,6 @@
 //! Settings, Terminal, the rows of the line round the pane in front: the switch `Highlight the pane in front` and the arrows of `Opacity of the line`. A press on the switch picks the other state, an
 //! arrow picks the tenth it goes to (from the tenth that the file's number is nearest to) and none at the end of the range, the readout says the percent that the window draws with, the rows
-//! of what the line is made of are dimmed while it is off and still work, and the search finds both rows.
+//! of what the line is made of are not drawn while it is off (`hung.rs`), and the search finds both rows.
 
 use super::keyboard_page::touch;
 use super::*;
@@ -20,17 +20,22 @@ fn the_switch_picks_the_other_state_and_an_arrow_picks_the_tenth_it_goes_to(cx: 
         touch(cx, handle, &view, "focus-border-opacity-up");
         assert_eq!(*picked.borrow(), [Pick::FocusBorder(false), Pick::FocusBorderOpacity(0.9)], "at all of the colour the arrow up has nowhere to go and picks nothing");
     }
+    // Mended to the new fact (a row that waits on a switch that is off is not drawn): with the line off the rows of what it is made of are not drawn, so the switch is the one press of this window, and the
+    // arrows are tried with the line on and the number that the file has.
     {
         let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config { focus_border: false, focus_border_opacity: 0.73, ..Config::default() });
         let (picked, _listening) = listen(cx, &view);
         touch(cx, handle, &view, "focus-border");
+        assert_eq!(*picked.borrow(), [Pick::FocusBorder(true)], "the line is off, so the switch turns it on");
+        let titles = super::hung_rows::row_titles(cx, handle, &view, Page::Terminal);
+        assert!(titles.contains(&"Highlight the pane in front") && !titles.contains(&"Opacity of the line"), "and the row of the opacity is not drawn while it is off: {titles:?}");
+    }
+    {
+        let (_guard, handle, view) = settings_window(cx, Page::Terminal, &Config { focus_border_opacity: 0.73, ..Config::default() });
+        let (picked, _listening) = listen(cx, &view);
         touch(cx, handle, &view, "focus-border-opacity-up");
         touch(cx, handle, &view, "focus-border-opacity-down");
-        assert_eq!(
-            *picked.borrow(),
-            [Pick::FocusBorder(true), Pick::FocusBorderOpacity(0.8), Pick::FocusBorderOpacity(0.6)],
-            "the line is off, so the switch turns it on; 0.73 is nearest to 0.7, a tenth above and below it"
-        );
+        assert_eq!(*picked.borrow(), [Pick::FocusBorderOpacity(0.8), Pick::FocusBorderOpacity(0.6)], "0.73 is nearest to 0.7, a tenth above and below it");
     }
 }
 

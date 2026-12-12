@@ -90,9 +90,14 @@ fn the_notifications_page_without_banners_draws_none_of_the_switches_that_hang_u
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &config);
     let drawn: BTreeSet<String> = built_switches(cx, handle, &view).into_keys().collect();
     for fact in switches::facts(&config) {
+        // Mended to the new fact (a row that waits on another setting is not drawn, `hung.rs`): a switch of another page can be blocked too, by a setting of its own page, and the page that is open here is the
+        // Notifications page, so the others are left to the test of the table (`switches.rs`).
+        if fact.page != "Notifications" {
+            continue;
+        }
         assert_eq!(
             fact.blocked.is_some(),
-            !(drawn.contains(&fact.id) || fact.id.starts_with("notify-grid-") || fact.page != "Notifications"),
+            !(drawn.contains(&fact.id) || fact.id.starts_with("notify-grid-")),
             "{}: the table says a switch is blocked exactly where its page leaves it out",
             fact.id
         );

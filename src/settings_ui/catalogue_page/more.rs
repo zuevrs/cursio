@@ -239,7 +239,7 @@ impl SettingsView {
     }
 
     /// The fold: the page's group of advanced settings, called More. It is one card of rows cut into parts by their titles: the helpers and the lines of the note (`teach_rows`), Undo, what a Thread shows,
-    /// the messages a person sends, how sessions live, and the agents of the person's own. A row that hangs on a switch is not drawn while the switch is off (`calm::hang_on`).
+    /// the messages a person sends, how sessions live, and the agents of the person's own. A row that hangs on a switch is not drawn while the switch is off (`calm::dependents`).
     pub(in crate::settings_ui) fn agents_more(&self, window: &Window, teach: Vec<Item>, cx: &mut Context<Self>) -> Item {
         let config = &self.config;
         let theme = self.theme;

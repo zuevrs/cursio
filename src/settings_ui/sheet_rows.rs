@@ -12,7 +12,7 @@ pub(super) const SURFACE: (&str, &str) = (
 
 /// The row of how far the lines of a sheet run.
 pub(super) const LINES: (&str, &str) = (
-    tr_const!("Between panes only, or on to the top and bottom of the window; it does nothing while the panes are cards"),
+    tr_const!("Between panes only, or on to the top and bottom of the window"),
     "sheet lines line dividers divider between panes top bottom edge window run through end hairline seam",
 );
 
@@ -23,8 +23,8 @@ pub(super) const TONE: (&str, &str) = (
 );
 
 impl SettingsView {
-    /// The part of the Terminal page that is about the surface the panes stand on. The two rows under the choice are about a sheet and do nothing while the panes are cards, so they
-    /// have the look of what cannot be used then; they still work, so that the lines can be chosen first and the sheet after it (the amount of the fade of `pane_rows.rs` is the same).
+    /// The part of the Terminal page that is about the surface the panes stand on. The two rows under the choice are about a sheet and do nothing while the panes are cards, so they are
+    /// not drawn then (`hung.rs`).
     pub(super) fn sheet_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let surface = self.segments(
             "pane-surface",
@@ -33,7 +33,6 @@ impl SettingsView {
             Pick::PaneSurface,
             cx,
         );
-        let on_a_sheet = self.config.pane_surface.is_sheet();
         let lines = self.segments(
             "sheet-lines",
             &[(tr!("Between panes"), SheetLines::BetweenPanes), (tr!("Top to bottom"), SheetLines::TopAndBottom)],
@@ -41,7 +40,6 @@ impl SettingsView {
             Pick::SheetLines,
             cx,
         );
-        let lines = if on_a_sheet { lines } else { lines.opacity(controls::DISABLED) };
         let tone = self.segments(
             "sheet-line-tone",
             &[(tr!("Automatic"), SheetLineTone::Automatic), (tr!("Darker"), SheetLineTone::Darker), (tr!("Lighter"), SheetLineTone::Lighter)],
@@ -49,7 +47,6 @@ impl SettingsView {
             Pick::SheetLineTone,
             cx,
         );
-        let tone = if on_a_sheet { tone } else { tone.opacity(controls::DISABLED) };
         vec![
             Item::Heading(tr!("Pane surface")),
             self.row(tr!("Panes stand on"), tr!(SURFACE.0), SURFACE.1, surface),
@@ -58,15 +55,8 @@ impl SettingsView {
         ]
     }
 
-    /// What the rows of the surface say, for tests and scripts: what is chosen, and whether the two rows under the choice have the look of what does nothing.
+    /// What the rows of the surface say, for tests and scripts: what is chosen.
     pub(super) fn describe_sheet(&self) -> String {
-        // Both pieces of the line end with their newline: `words_test` does not count a literal that ends with one among the English outside `tr!` (a line of a dump for the
-        // scripts is no text that a person reads), and the words of the dimmed form must not be counted either.
-        let mut line = format!("  pane surface: {}, lines {} tone {}\n", self.config.pane_surface.word(), self.config.sheet_lines.word(), self.config.sheet_line_tone.word());
-        if !self.config.pane_surface.is_sheet() {
-            line.truncate(line.len() - 1);
-            line.push_str(" (dimmed: the panes are cards)\n");
-        }
-        line
+        format!("  pane surface: {}, lines {} tone {}\n", self.config.pane_surface.word(), self.config.sheet_lines.word(), self.config.sheet_line_tone.word())
     }
 }
