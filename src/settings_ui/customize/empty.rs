@@ -19,12 +19,12 @@ pub(super) fn say(sort: Sort) -> Say {
     match sort {
         Sort::Skills => Say {
             title: tr!("Teach your agents a skill"),
-            about: tr!("A skill is a folder with a SKILL.md"),
+            about: line_of(Sort::Skills),
             example: super::super::library_page::example_of(store::Kind::Skill),
         },
         Sort::Servers => Say {
             title: tr!("Give your agents more tools"),
-            about: tr!("An MCP server gives an agent more tools"),
+            about: line_of(Sort::Servers),
             example: super::super::library_page::example_of(store::Kind::Server),
         },
         Sort::Rules => Say {
@@ -34,17 +34,17 @@ pub(super) fn say(sort: Sort) -> Say {
         },
         Sort::Commands => Say {
             title: tr!("Prompts you call with a slash"),
-            about: tr!("A command is a saved prompt with blanks"),
+            about: line_of(Sort::Commands),
             example: super::super::library_page::example_of(store::Kind::Prompt),
         },
         Sort::Hooks => Say {
             title: tr!("What happens when an agent acts"),
-            about: tr!("Programs an agent runs when something happens in it"),
+            about: line_of(Sort::Hooks),
             example: "PreToolUse, afterFileEdit, notify",
         },
         Sort::Subagents => Say {
             title: tr!("Subagents an agent can call"),
-            about: tr!("A subagent is a helper an agent calls for one job"),
+            about: line_of(Sort::Subagents),
             example: ".claude/agents/reviewer.md",
         },
         Sort::Plugins => Say {
@@ -53,6 +53,24 @@ pub(super) fn say(sort: Sort) -> Say {
             example: "claude plugin install NAME",
         },
     }
+}
+
+/// What a skill, a command, a server, a hook and a subagent each is, where it lives and who made it, in one plain line with no full stop: said over the empty list of its pill (`say`),
+/// under its list (`customize_foot`) and on the tip of its row on the page of an agent. None for the two kinds that are not things to give or make here: rules and add-ons.
+pub(in crate::settings_ui) fn kind_line(sort: Sort) -> Option<&'static str> {
+    Some(match sort {
+        Sort::Skills => tr!("A skill: a SKILL.md folder that teaches one job; in an agent's folder or the library; yours, the agent's or Cursio's"),
+        Sort::Commands => tr!("A command: a saved prompt with blanks, called with a slash; in an agent's folder or the library; yours or the agent's"),
+        Sort::Servers => tr!("A server: a program that gives an agent more tools; in the agent's settings or the library; yours or Cursio's"),
+        Sort::Hooks => tr!("A program an agent runs when something happens in it; in the agent's settings; yours, a plugin's or Cursio's"),
+        Sort::Subagents => tr!("A subagent: a helper an agent calls for one job; a file in its folder of helpers; yours or a plugin's"),
+        Sort::Rules | Sort::Plugins => return None,
+    })
+}
+
+/// The line of a kind that has one: the empty list of a pill says it for the five kinds.
+fn line_of(sort: Sort) -> &'static str {
+    kind_line(sort).unwrap_or_default()
 }
 
 /// The small picture over the words of an empty list.

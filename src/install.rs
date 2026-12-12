@@ -851,6 +851,14 @@ pub fn change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
     }
 }
 
+/// What `change_for` would come to, said and not done: the lines of a dry run, for the window to show before a click that takes Cursio out.
+pub fn would_change_for(verb: &str, agent: &str) -> (Vec<String>, Option<String>) {
+    match crate::vendors::by_key(key_of_word(agent)).and_then(|v| v.spec().hooks) {
+        Some(hooks) => hooks.install_or_remove(verb, true, true),
+        None => (Vec::new(), Some(format!("{agent} has nothing to {verb}"))),
+    }
+}
+
 /// What the line that says that the hooks are in (`added Cursio's hooks to ...`, `... already has Cursio's hooks`, `installed in ...`) says besides, where the line that is written
 /// for the agent is for panes only: a character in the place of this program or of the server's socket is one that a shell reads by its own rules (`hooks::silent_places`, which
 /// `cursio doctor` reads too). The settings are written all the same and the hooks work in a pane of Cursio, but an agent that is started outside one is told nothing by them, and the
@@ -1062,6 +1070,15 @@ pub fn change_in_folder(verb: &str, agent: &str, folder: &Path) -> (Vec<String>,
             let (lines, problem) = hooks.install_or_remove_in(folder, verb, false, true);
             (if writes_the_hook_line(key) { with_pane_note(verb, false, lines, &silent_places()) } else { lines }, problem)
         }
+        None => (Vec::new(), Some(format!("{key} has nothing to {verb}"))),
+    }
+}
+
+/// What `change_in_folder` would come to, said and not done.
+pub fn would_change_in_folder(verb: &str, agent: &str, folder: &Path) -> (Vec<String>, Option<String>) {
+    let key = key_of_word(agent);
+    match crate::hooks::runs_hook_command(key).and_then(|spec| spec.hooks) {
+        Some(hooks) => hooks.install_or_remove_in(folder, verb, true, true),
         None => (Vec::new(), Some(format!("{key} has nothing to {verb}"))),
     }
 }

@@ -141,6 +141,11 @@ fn a_take_out_that_cannot_remove_the_file_says_why_under_a_row_that_has_nothing_
     let _shut = Shut::the(file.parent().unwrap());
     super::agents_calm::press_into(cx, handle, &view, "agent-page-hooks-take-out");
     cx.run_until_parked();
+    // Mended to the new fact: the first press only looks (and the look can be read in a shut folder), the press after it takes out.
+    drawn(cx, handle);
+    assert!(file.exists(), "a look takes nothing away");
+    super::agents_calm::press_into(cx, handle, &view, "agent-page-hooks-take-out-sure");
+    cx.run_until_parked();
     let (seen, boxes) = (said(cx, &view), drawn(cx, handle));
     assert!(file.exists(), "the file is where it was");
     let failed = failed_under(&seen, &id).unwrap_or_else(|| panic!("the page says what failed: {seen}"));

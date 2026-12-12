@@ -48,6 +48,8 @@ enum Part {
     Missing,
     /// Cursio's, and `current` says what this Cursio puts there.
     Ours { current: bool },
+    /// Cursio's mark and a text that is not what this Cursio puts: a person changed it, and it is left as it is.
+    Edited,
     Foreign,
     Unreadable(String),
 }
@@ -56,9 +58,12 @@ fn part(path: &Path, source: &str) -> Part {
     match read(path) {
         Err(problem) => Part::Unreadable(problem),
         Ok(None) => Part::Missing,
-        Ok(Some(text)) if text == source => Part::Ours { current: true },
-        Ok(Some(text)) if is_ours(&text) => Part::Ours { current: false },
-        Ok(Some(_)) => Part::Foreign,
+        Ok(Some(text)) => match mine(&text, source) {
+            Mine::Current => Part::Ours { current: true },
+            Mine::Older => Part::Ours { current: false },
+            Mine::Edited => Part::Edited,
+            Mine::Not => Part::Foreign,
+        },
     }
 }
 
@@ -73,11 +78,12 @@ fn foreign(path: &Path) -> String {
     format!("{} is somebody else's file, not Cursio's; it is left as it is (move it away, and Cursio puts its own)", path.display())
 }
 
-/// What stops the folder from being read or written: a file that cannot be read, or one that is somebody else's.
+/// What stops the folder from being read or written: a file that cannot be read, one that is somebody else's, or one that a person changed.
 fn problem_of(parts: &[(PathBuf, &'static str, Part)]) -> Option<String> {
     parts.iter().find_map(|(path, _, state)| match state {
         Part::Unreadable(problem) => Some(problem.clone()),
         Part::Foreign => Some(foreign(path)),
+        Part::Edited => Some(edited_words(&path.display().to_string())),
         _ => None,
     })
 }

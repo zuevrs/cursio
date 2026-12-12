@@ -21,9 +21,9 @@ usage: cursio library list [prompts|skills|servers] [--agent NAME] [--json]
        cursio library add skill NAME (--text INSTRUCTIONS | --from FOLDER) [--description TEXT] [--replace]
        cursio library add server NAME [--env NAME[=VALUE]]... [--header NAME[=VALUE]]... [--off] [--replace]
                                       (--url ADDRESS | --command PROGRAM [--arg WORD]... | -- PROGRAM WORD...)
-       cursio library remove prompt|skill|server NAME
+       cursio library remove prompt|skill|server NAME [--dry-run]
        cursio library install|uninstall skill|server [NAME...] [--agent NAME]... [--dry-run] [--json]
-       cursio library import [--agent NAME] [--dry-run] [--json]
+       cursio library import [--agent NAME]... [skill|prompt|server NAME]... [--give AGENT]... [--dry-run] [--json]
 
 One library of prompts, skills and MCP servers, kept in Cursio's state folder, for every agent to use.
   prompts   text with {{variable}} places, inserted into a chat or a terminal from the palette (Insert Prompt...)
@@ -34,7 +34,9 @@ had is left alone and said to be in the way. The first change to an agent's file
 (.cursio-backup); uninstalling the last of Cursio's servers puts a file that has not been touched since back
 as it was. With no --agent, every agent that is here is asked. --dry-run lists the files it would write.
 Without NAME, all of that kind. A secret is never printed: --env NAME with no value takes it from this
-command's environment.
+command's environment. import with no pick only lists what the agents have; a pick (import skill NAME)
+takes in just that, as a copy in the library, and the agent's own folder is not changed; --give AGENT
+links a picked skill into that agent's skills folder as well. --agent says where to look.
 ";
 
 /// What a run said: standard output, standard error, and whether it went wrong.
@@ -81,7 +83,7 @@ impl Opts {
     }
 }
 
-const WITH_VALUE: [&str; 10] = ["--agent", "--description", "--text", "--file", "--from", "--command", "--arg", "--url", "--env", "--header"];
+const WITH_VALUE: [&str; 11] = ["--agent", "--give", "--description", "--text", "--file", "--from", "--command", "--arg", "--url", "--env", "--header"];
 const SWITCHES: [&str; 5] = ["--dry-run", "--json", "--replace", "--off", "--help"];
 
 fn parse(args: &[String]) -> Result<Opts, String> {
@@ -145,7 +147,7 @@ pub fn run_with(library: &Library, folders: &Folders, args: &[String], said: &mu
         "remove" => remove(library, folders, &opts, said),
         "install" => give(library, folders, &opts, false, said),
         "uninstall" => give(library, folders, &opts, true, said),
-        "import" => import(library, folders, &opts, said),
+        "import" => take_in::import(library, folders, &opts, said),
         other => Err((2, format!("unknown verb `{other}` (cursio library --help)"))),
     };
     match result {
@@ -187,6 +189,11 @@ fn agents_of(opts: &Opts) -> Result<Vec<Agent>, (i32, String)> {
     if named.is_empty() {
         return Ok(Agent::all().to_vec());
     }
+    agents_named(named)
+}
+
+/// The agents that words name (a word may name several, with commas), each once, in the order the words gave them; none for no words.
+fn agents_named(named: &[String]) -> Result<Vec<Agent>, (i32, String)> {
     let mut out = Vec::new();
     for word in named.iter().flat_map(|word| word.split(',')) {
         let agent = Agent::parse(word.trim()).map_or_else(
@@ -498,13 +505,77 @@ fn read_text_from(file: &str, stdin: impl std::io::Read) -> Result<String, (i32,
     Ok(text)
 }
 
+/// The files a dry run lists, each once, as a person writes them: what it would write, make or take away, or that it would write nothing.
+fn say_files<'a>(said: &mut Said, files: impl Iterator<Item = &'a std::path::PathBuf>) {
+    let mut shown: Vec<String> = Vec::new();
+    for file in files {
+        let file = crate::install::shown(file);
+        if !shown.contains(&file) {
+            shown.push(file);
+        }
+    }
+    if shown.is_empty() {
+        said.line("nothing would be written");
+        return;
+    }
+    said.line(format!("files it would write, make or take away ({}):", shown.len()));
+    for file in shown {
+        said.line(format!("  {file}"));
+    }
+}
+
+/// `remove --dry-run`: what taking a thing out of the library would take back from each agent that Cursio gave it to, and take away from the library, with the paths. None of it is done.
+fn would_remove(library: &Library, folders: &Folders, kind: Kind, name: &str, said: &mut Said) -> Done {
+    let (lines, files) = match kind {
+        Kind::Prompt => {
+            // A prompt that cannot be read is still a file of the library's own, and can be taken away: only its name has to be one that the library holds.
+            crate::library::check_name(name).map_err(bad)?;
+            if !library.prompt_file(name).is_file() {
+                library.prompt(name).map_err(bad)?;
+            }
+            (Vec::new(), vec![library.prompt_file(name)])
+        }
+        Kind::Skill => {
+            // So is a folder with no SKILL.md that can be read.
+            crate::library::check_name(name).map_err(bad)?;
+            if !library.skill_dir(name).is_dir() {
+                library.skill(name).map_err(bad)?;
+            }
+            let (lines, mut files) = library_skills::would_forget(library, folders, name);
+            files.push(library.skill_dir(name));
+            (lines, files)
+        }
+        Kind::Server => {
+            library.server(name).map_err(bad)?;
+            let (lines, mut files) = library_mcp::would_forget(library, folders, name);
+            files.push(library.servers_file());
+            (lines, files)
+        }
+    };
+    said.line("dry run: nothing is removed");
+    for line in &lines {
+        said.line(format!("{}{}", if line.bad { "! " } else { "" }, line.text));
+    }
+    said.line(format!("would take the {} {name} away from the library", kind.word()));
+    say_files(said, files.iter());
+    // What it says of an agent that it cannot or may not change is said, and the removal goes on, as it does when it is done: the thing leaves the library whatever an agent's file says.
+    Ok(0)
+}
+
 fn remove(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> Done {
     let kind = kind_of(opts, 1)?;
     let name = name_of(opts, 2, kind.word())?;
+    if opts.has("--dry-run") {
+        return would_remove(library, folders, kind, &name, said);
+    }
     match kind {
         Kind::Prompt => library.remove_prompt(&name).map_err(bad)?,
         Kind::Skill => {
-            library.skill(&name).map_err(bad)?;
+            // A folder of the library with no SKILL.md that can be read is still its own to take away.
+            crate::library::check_name(&name).map_err(bad)?;
+            if !library.skill_dir(&name).is_dir() {
+                library.skill(&name).map_err(bad)?;
+            }
             for line in library_skills::forget(library, folders, &name) {
                 said.line(line.text);
             }
@@ -604,23 +675,7 @@ fn give(library: &Library, folders: &Folders, opts: &Opts, remove: bool, said: &
             }
         }
         if dry {
-            let mut files: Vec<String> = Vec::new();
-            for item in &told {
-                for file in &item.files {
-                    let shown = crate::install::shown(file);
-                    if !files.contains(&shown) {
-                        files.push(shown);
-                    }
-                }
-            }
-            if files.is_empty() {
-                said.line("nothing would be written");
-            } else {
-                said.line(format!("files it would write, make or take away ({}):", files.len()));
-                for file in files {
-                    said.line(format!("  {file}"));
-                }
-            }
+            say_files(said, told.iter().flat_map(|item| item.files.iter()));
         }
         if kind == Kind::Skill && !explicit {
             said.line(skill_agents_line());
@@ -629,52 +684,20 @@ fn give(library: &Library, folders: &Folders, opts: &Opts, remove: bool, said: &
     Ok(i32::from(bad))
 }
 
-// ---- import -----------------------------------------------------------------------------------
+// ---- import: `take_in.rs` ----------------------------------------------------------------------
 
-fn import(library: &Library, folders: &Folders, opts: &Opts, said: &mut Said) -> Done {
-    let dry = opts.has("--dry-run");
-    let explicit = !opts.all("--agent").is_empty();
-    let mut report: Vec<Value> = Vec::new();
-    let mut bad = false;
-    for agent in agents_of(opts)? {
-        if !explicit && !folders.here(agent) {
-            continue;
-        }
-        let offer = library_import::scan(agent, folders, library);
-        let lines = if dry { Vec::new() } else { library_import::adopt(library, &offer, &offer.everything()) };
-        bad |= lines.iter().any(|line| line.bad);
-        let mut names: Vec<String> = Vec::new();
-        names.extend(offer.prompts.iter().map(|found| format!("prompt {}", found.prompt.name)));
-        names.extend(offer.skills.iter().filter(|found| !found.ours).map(|found| format!("skill {}", found.name)));
-        names.extend(offer.servers.iter().map(|found| format!("server {}", found.server.name)));
-        if opts.has("--json") {
-            let lines: Vec<Value> = lines.iter().map(|line| json!({ "text": line.text, "bad": line.bad })).collect();
-            report.push(json!({ "agent": agent.word(), "found": names, "notes": offer.notes, "lines": lines }));
-            continue;
-        }
-        said.line(format!("{}: {} found", agent.title(), names.len()));
-        for name in &names {
-            said.line(format!("  {}{name}", if dry { "would take " } else { "" }));
-        }
-        for note in &offer.notes {
-            said.line(format!("  ({note})"));
-        }
-        for line in &lines {
-            said.line(format!("  {}{}", if line.bad { "! " } else { "" }, line.text));
-        }
-    }
-    if opts.has("--json") {
-        said.line(json!({ "dry_run": dry, "agents": report, "ok": !bad }).to_string());
-    } else if dry {
-        said.line("dry run: nothing was taken in, and nothing of the agents' was touched");
-    }
-    Ok(i32::from(bad))
-}
+mod take_in;
 
 // What a path that is not UTF-8 does to the `--json` of a command (b4886).
 #[cfg(test)]
 #[path = "library_cmd_json_path_tests.rs"]
 mod json_path_tests;
+
+#[cfg(test)]
+mod remove_tests;
+
+#[cfg(test)]
+mod take_in_tests;
 
 #[cfg(test)]
 mod tests {
@@ -843,11 +866,16 @@ mod tests {
         std::fs::create_dir_all(folders.claude.join("commands")).unwrap();
         std::fs::write(folders.claude.join("commands/fix.md"), "Fix {{bug}} please").unwrap();
         std::fs::write(folders.cursor.join("mcp.json"), "{\"mcpServers\":{\"files\":{\"command\":\"fs\",\"env\":{\"K\":\"shh-secret\"}}}}").unwrap();
-        let (code, out, _) = run(&library, &folders, "import --dry-run");
+        // Mended to the new fact: a list takes nothing in, and only a pick does.
+        let (code, out, _) = run(&library, &folders, "import");
         assert_eq!(code, 0);
-        assert!(out.contains("would take prompt fix") && out.contains("would take server files") && !out.contains("shh-secret"), "{out}");
+        assert!(out.contains("prompt fix") && out.contains("server files") && out.contains("nothing is taken in until you pick") && !out.contains("shh-secret"), "{out}");
+        assert!(library.prompts().items.is_empty() && library.servers().unwrap().is_empty(), "with no pick nothing is taken in");
+        let (code, out, _) = run(&library, &folders, "import prompt fix server files --dry-run");
+        assert_eq!(code, 0, "{out}");
+        assert!(out.contains("would take prompt fix from Claude Code") && out.contains(&format!("would take server files from {}", Agent::Cursor.title())) && !out.contains("shh-secret"), "{out}");
         assert!(library.prompts().items.is_empty(), "a dry run takes in nothing");
-        let (code, out, _) = run(&library, &folders, "import --agent claude --agent cursor");
+        let (code, out, _) = run(&library, &folders, "import --agent claude --agent cursor prompt fix server files");
         assert_eq!(code, 0, "{out}");
         assert_eq!(library.prompts().items.len(), 1);
         assert_eq!(library.servers().unwrap()[0].env["K"], "shh-secret");

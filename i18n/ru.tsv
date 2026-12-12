@@ -1233,6 +1233,7 @@ Setting up…	Настраиваем…
 Taking out…	Убираем…
 Take out	Убрать
 Hooks and skill	Хуки и навык
+What Take out changes:	Что изменит «Убрать»:
 Its tools from Cursio	Его инструменты от Cursio
 A worker it starts may	Воркер, которого он запускает, может
 {what}, at most	{what} — не больше
@@ -4193,18 +4194,18 @@ Cursio could not remove the link at {at}: {why}.	Cursio не смог убрат
 
 # Settings: src/settings_ui/customize/empty.rs
 Teach your agents a skill	Научите своих агентов навыку
-A skill is a folder with a SKILL.md	Навык — папка с файлом SKILL.md
+A skill: a SKILL.md folder that teaches one job; in an agent's folder or the library; yours, the agent's or Cursio's	Навык — папка с SKILL.md, которая учит одному делу; лежит в папке агента или в библиотеке; ваш, агента или Cursio
 Give your agents more tools	Дайте своим агентам больше инструментов
-An MCP server gives an agent more tools	MCP-сервер даёт агенту новые инструменты
+A server: a program that gives an agent more tools; in the agent's settings or the library; yours or Cursio's	Сервер — программа, которая даёт агенту новые инструменты; записан в настройках агента или в библиотеке; ваш или Cursio
 Rules every session starts with	Правила, с которых начинается каждая сессия
 Agents read AGENTS.md, CLAUDE.md or .cursor/rules first	Агенты сначала читают AGENTS.md, CLAUDE.md или .cursor/rules
 AGENTS.md in this folder	AGENTS.md в этой папке
 Prompts you call with a slash	Промпты, которые вызываются через слэш
-A command is a saved prompt with blanks	Команда — сохранённый промпт с пропусками
+A command: a saved prompt with blanks, called with a slash; in an agent's folder or the library; yours or the agent's	Команда — сохранённый промпт с пропусками, вызывается через слэш; лежит в папке агента или в библиотеке; ваша или агента
 What happens when an agent acts	Что происходит, когда агент действует
-Programs an agent runs when something happens in it	Программы, которые агент запускает, когда в нём что-то происходит
+A program an agent runs when something happens in it; in the agent's settings; yours, a plugin's or Cursio's	Программа, которую агент запускает, когда в нём что-то происходит; записана в настройках агента; ваша, плагина или Cursio
 Subagents an agent can call	Субагенты, которых может вызвать агент
-A subagent is a helper an agent calls for one job	Субагент — помощник, которого агент вызывает для одного дела
+A subagent: a helper an agent calls for one job; a file in its folder of helpers; yours or a plugin's	Субагент — помощник, которого агент вызывает для одного дела; файл в папке помощников агента; ваш или плагина
 Add-ons an agent installs for itself	Дополнения, которые агент устанавливает себе сам
 Packages of skills, commands and servers	Пакеты навыков, команд и серверов
 Documentation	Открыть документацию
@@ -4252,16 +4253,22 @@ A skill needs a folder to copy, or its instructions	Навыку нужна па
 A server needs a program to start, or an address to reach	Серверу нужна программа для запуска или адрес для подключения
 Take the {} {name} back from {}	Забрать {} {name} у агента {}
 Give the {} {name} to {}	Передать {} {name} агенту {}
+Remove the {} {name}	Убрать {} {name}
 A change to look at	Изменение для просмотра
 Look before it is done	Посмотреть до выполнения
 What was done	Что сделано
 It could not be done	Этого не удалось сделать
-Sure?	Уверены?
-Sure? Takes it back too	Уверены? Заберёт и у агентов
 Hide details	Скрыть подробности
 Prompt	Промпт
 Look at what agents have	Посмотреть, что есть у агентов
-Take in what the agents have	Импортировать то, что есть у агентов
+What your agents have	Что есть у ваших агентов
+Nothing to take in: no agent here has a skill, a command or a server of its own.	Взять нечего: ни у одного агента здесь нет своего навыка, команды или сервера.
+Pick what to take in. It is copied into the library, and the agent's own files stay as they are.	Выберите, что взять. Это копируется в библиотеку, а файлы самого агента остаются как были.
+{agent} (has none yet)	{agent} (пока нет ни одного)
+Link the picked skills into	Привязать выбранные навыки к агентам:
+The picked skills will be linked into the skills folder of {agents}.	Выбранные навыки будут привязаны к папке навыков: {agents}.
+Take in	Взять
+Take in from {agent}	Взять у агента {agent}
 
 # Settings: src/settings_ui/login_item.rs
 Needs your approval in System Settings → Login Items	Нужно ваше одобрение в разделе «Системные настройки» → «Объекты входа»
@@ -9853,3 +9860,7 @@ Catalog	Каталог
 Updating the server to this version. Your panes keep running.	Сервер обновляется до этой версии. Ваши панели продолжают работать.
 The server was updated to this version. Your panes kept running.	Сервер обновлён до этой версии. Ваши панели продолжали работать.
 The server could not update itself: {why}. Your panes keep running.	Сервер не смог обновиться сам: {why}. Ваши панели продолжают работать.
+{program} is not found on this Mac	{program} не найден на этом Mac
+Its header is not closed: the second --- line is missing	Заголовок не закрыт: нет второй строки ---
+Did not load	Не загрузилось
+The {noun} {name} did not load	Не загрузилось: {noun} {name}

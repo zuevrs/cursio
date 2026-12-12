@@ -355,6 +355,23 @@ impl Places {
     }
 }
 
+impl Places {
+    /// What `change_hooks(agent, true)` would do, said and not done: the same file in the same place, and nothing written.
+    fn would_take_out_hooks(&self, agent: welcome::Agent) -> (Vec<String>, Option<String>) {
+        if !self.throwaway {
+            return welcome::would_take_out(agent);
+        }
+        match (self.kept_other(agent), Who::try_from(crate::vendors::VendorId::from(agent))) {
+            (Some(folder), _) => crate::install::would_change_in_folder("uninstall", agent.spec().key, folder),
+            (None, Ok(who)) => match plugins::Which::from_word(agent.spec().key) {
+                Some(which) => plugins::command_in("uninstall", which, self.folders.folder(who), true),
+                None => crate::install::would_change_in_folder("uninstall", agent.spec().key, self.folders.folder(who)),
+            },
+            _ => (Vec::new(), None),
+        }
+    }
+}
+
 /// Whether `text`, the file of an agent's hooks after the edit that takes Cursio's hooks out of it, holds nothing but what that edit leaves of a file that was all Cursio's: no text at all,
 /// or an object of JSON whose every value is empty, and the `version` that Cursor's file carries (`{}` is what Claude Code, Codex, Gemini and Droid are left with, and
 /// `{"version": 1}` Cursor). Anything else is somebody's, and so is a text that is no JSON.
@@ -545,6 +562,34 @@ pub(super) fn take_out_hooks(places: &Places, agent: welcome::Agent) -> Vec<Stri
     problem.map(|problem| format!("{}: {problem}", agent.title())).into_iter().collect()
 }
 
+/// What taking Cursio out of an agent would change, said and not done: the link of its skill and its hooks (for pi and OpenCode their extension), each with its path and only as far as it is
+/// Cursio's (what a person made, or changed after Cursio put it there, is not in it). A line each; the one line that says nothing would change where there is nothing.
+pub(super) fn take_out_look(places: &Places, agent: welcome::Agent) -> Vec<String> {
+    if places.trial {
+        return left_alone(agent);
+    }
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(who) = skill_agent(agent) {
+        let plan = library_skills::skills_plan(&places.library, who, &places.folders, &[SKILL.to_string()], true);
+        if plan.changes() {
+            lines.extend(plan.text().into_iter().filter(|line| !line.bad).map(|line| line.text));
+        }
+    }
+    if can_of(agent).hooks {
+        let (said, problem) = places.would_take_out_hooks(agent);
+        // A dry run ends its line by saying that nothing was done: here that is what the page says in its own words.
+        lines.extend(said.into_iter().map(|line| {
+            let line = line.strip_suffix(" (nothing was written)").or_else(|| line.strip_suffix(" (nothing was removed)")).unwrap_or(&line).to_string();
+            if line.starts_with(agent.title()) { line } else { format!("{}: {line}", agent.title()) }
+        }));
+        lines.extend(problem.map(|problem| format!("{}: {problem}", agent.title())));
+    }
+    if lines.is_empty() {
+        lines.push(tr!("Nothing would change.").to_string());
+    }
+    lines
+}
+
 /// What the line under a row asks for when it offers `Install hooks` or `Install extension`: the hooks, or the extension of pi and OpenCode, of this
 /// agent and nothing else. Set up is all that Cursio gives an agent, the skill first, and it puts the hooks in only when the skill is in, so that it
 /// never leaves an agent half set up (`change`); the button of the line says no more than the hooks, so a skill that is in the way (a folder of the
@@ -652,6 +697,11 @@ pub(super) struct SetUp {
     /// its files are the adapters' and not the agent's.
     task: Option<Task<()>>,
     move_tasks: HashMap<welcome::Agent, Task<()>>,
+    /// The agent whose `Take out` was pressed once, with what taking Cursio out would change (`take_out_look`): the press after it does it, and `Cancel` lets it go. Nothing is written by the
+    /// first press, so the lines are what a person reads before they say yes.
+    looking: Option<(welcome::Agent, Vec<String>)>,
+    /// The read of those files, away from the interface's thread.
+    look_task: Option<Task<()>>,
 }
 
 impl SettingsView {
@@ -787,6 +837,39 @@ impl SettingsView {
     /// taught the agents did.
     pub(super) fn setup_change(&mut self, agent: welcome::Agent, on: bool, cx: &mut Context<Self>) {
         self.change_files(agent, if on { Doing::SetUp } else { Doing::TakeOut }, cx);
+    }
+
+    /// `Take out` was pressed: the files that taking Cursio out would change are read (nothing is written) and put under the line, and the press after it, which the line then offers,
+    /// takes out (`setup_take_out_sure`). `Cancel` lets the look go (`setup_take_out_let_go`).
+    pub(super) fn setup_take_out_look(&mut self, agent: welcome::Agent, cx: &mut Context<Self>) {
+        let places = self.setup_places();
+        self.setup.looking = None;
+        self.setup.look_task = Some(cx.spawn(async move |this, cx| {
+            let lines = cx.background_executor().spawn(async move { take_out_look(&places, agent) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.setup.looking = Some((agent, lines));
+                this.setup.look_task = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// The press after the look: Cursio is taken out of the agent, as far as it is Cursio's. What was looked at is let go with it.
+    pub(super) fn setup_take_out_sure(&mut self, agent: welcome::Agent, cx: &mut Context<Self>) {
+        self.setup.looking = None;
+        self.setup_change(agent, false, cx);
+    }
+
+    /// `Cancel` after the look: nothing was changed, and nothing is.
+    pub(super) fn setup_take_out_let_go(&mut self, cx: &mut Context<Self>) {
+        self.setup.looking = None;
+        cx.notify();
+    }
+
+    /// What taking Cursio out of this agent would change, where its `Take out` was pressed and the press after it has not come.
+    pub(super) fn setup_looking(&self, agent: welcome::Agent) -> Option<&[String]> {
+        self.setup.looking.as_ref().filter(|(looked, _)| *looked == agent).map(|(_, lines)| lines.as_slice())
     }
 
     /// `Install hooks` or `Install extension` of the line under a row was pressed: the hooks of the agent, or its extension, are put in and nothing

@@ -501,6 +501,13 @@ fn note_after(library: &Library, skill: &str, on: bool, done: &[Line]) -> Option
 
 /// What would be done to put the skills `names` in the agent's folder, or (with `remove`) take them out of it.
 pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[String], remove: bool) -> Plan {
+    skills_plan_with(library, agent, folders, names, remove, &[])
+}
+
+/// The same for skills that a command is taking into the library itself (`pending`): a dry run says the links they would be given though the library does not
+/// have them yet.
+pub fn skills_plan_with(library: &Library, agent: Agent, folders: &Folders, names: &[String], remove: bool, pending: &[String]) -> Plan {
+    let in_library = |name: &str| pending.iter().any(|each| each == name) || library.skill(name).is_ok();
     let mut plan = Plan { agent, dir: None, make_dir: false, steps: Vec::new(), note: None, library: library.clone() };
     let Some(dir) = folders.skills_dir(agent) else {
         plan.note = Some(format!("no skills for it: {}", agent.no_skills_because().unwrap_or("it has no folder of skills")));
@@ -527,7 +534,7 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
         let covers = !remove
             && agent == Agent::OpenCode
             && matches!(state, State::Installed | State::Not)
-            && library.skill(name).is_ok()
+            && in_library(name)
             && claude_has(library, folders, name);
         let step = if remove {
             match state {
@@ -539,7 +546,7 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
                 }
                 State::Installed => Step::Unlink { skill, link },
             }
-        } else if library.skill(name).is_err() {
+        } else if !in_library(name) {
             Step::Refuse { skill, why: "there is no such skill in the library".to_string(), cause: Refusal::Fault }
         } else {
             match state {
@@ -681,6 +688,21 @@ pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
         out.extend(apply(&plan).into_iter().filter(|line| !line.bad));
     }
     out
+}
+
+/// What `forget` would do, said and not done: the lines of what is taken away from the agents that have the skill, and the paths that it touches.
+/// Nothing is written, not even the note that OpenCode was given a skill.
+pub fn would_forget(library: &Library, folders: &Folders, name: &str) -> (Vec<Line>, Vec<PathBuf>) {
+    let mut lines = Vec::new();
+    let mut files = Vec::new();
+    for agent in Agent::all().iter().copied().filter(|agent| agent.has_skills() && folders.here(*agent)) {
+        let plan = skills_plan(library, agent, folders, &[name.to_string()], true);
+        if plan.changes() {
+            files.extend(plan.touches());
+            lines.extend(plan.text().into_iter().filter(|line| !line.bad));
+        }
+    }
+    (lines, files)
 }
 
 /// The copies of skills of plugins (`place_skill`) in an agent's folder of skills that were made from a folder that `wanted` says yes to: those that say where they were made from (`copy_mark`) and

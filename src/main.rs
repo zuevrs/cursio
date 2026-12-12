@@ -787,13 +787,14 @@ usage: cursio                 open the window
                     [--url ADDRESS] [--command PROGRAM] [--arg WORD] [--env NAME[=VALUE]]
                     [--header NAME[=VALUE]] [--description TEXT] [--off] [--replace]
        cursio library install|uninstall skill|server [NAME...] [--agent NAME] [--dry-run] [--json]
-       cursio library import [--agent NAME] [--dry-run] [--json]
+       cursio library import [--agent NAME]... [skill|prompt|server NAME]... [--give AGENT]... [--dry-run] [--json]
                               one library of prompts, skills and MCP servers for every
                               agent: install gives a skill (a link in the agent's skills
                               folder) or a server (an entry in the agent's own list) to
-                              the agents, and takes back only what it gave; import takes
-                              in what an agent already has; --dry-run says which files it
-                              would write and writes none (cursio library --help)
+                              the agents, and takes back only what it gave; import lists
+                              what an agent already has and takes in only what you pick;
+                              --dry-run says which files it would write and writes none
+                              (cursio library --help)
        cursio sessions [--root DIR] [--product NAME] [--within DAYS] [--limit N] [--json] [--machine NAME]
        cursio sessions --all [--archived] [--within DAYS] [--limit N] [--json] [--machine NAME]
        cursio sessions --find WORDS [--product NAME] [--within DAYS] [--limit N] [--json] [--machine NAME]

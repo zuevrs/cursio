@@ -62,12 +62,23 @@ pub struct Pick {
 }
 
 impl Offer {
-    /// Every pick that adopts all of it, but what is the library's already.
+    /// Every pick that is on offer: all of it but what is the library's already. It is what a person is shown to pick from; nothing
+    /// is taken in until a pick of it is made.
     pub fn everything(&self) -> Vec<Pick> {
         let prompts = self.prompts.iter().map(|found| Pick { kind: Kind::Prompt, name: found.prompt.name.clone() });
         let skills = self.skills.iter().filter(|found| !found.ours).map(|found| Pick { kind: Kind::Skill, name: found.name.clone() });
         let servers = self.servers.iter().map(|found| Pick { kind: Kind::Server, name: found.server.name.clone() });
         prompts.chain(skills).chain(servers).collect()
+    }
+
+    /// Whether the agent has what a pick names: `Some(true)` for a skill that is a link into the library already (it came from there, so there
+    /// is nothing to take in), `Some(false)` for anything else it has, `None` for what it does not have.
+    pub fn holds(&self, pick: &Pick) -> Option<bool> {
+        match pick.kind {
+            Kind::Prompt => self.prompts.iter().any(|found| found.prompt.name == pick.name).then_some(false),
+            Kind::Skill => self.skills.iter().find(|found| found.name == pick.name).map(|found| found.ours),
+            Kind::Server => self.servers.iter().any(|found| found.server.name == pick.name).then_some(false),
+        }
     }
 }
 
@@ -355,6 +366,46 @@ pub fn servers_in(agent: Agent, text: &str) -> Result<(Vec<FoundServer>, Vec<Str
         }
     }
     Ok((found, notes))
+}
+
+/// What `adopt` would do, said and not done: the library is not written, and what it would refuse is a line that is `bad`. A skill is said with
+/// the folder it is copied from, so that a person knows which one of the agent's it is.
+pub fn would_adopt(library: &Library, offer: &Offer, picks: &[Pick]) -> Vec<Line> {
+    picks
+        .iter()
+        .map(|pick| {
+            let label = format!("{} {}", pick.kind.word(), pick.name);
+            match offer.holds(pick) {
+                None => return Line::failed(format!("{label}: {} has no {} called {}", offer.agent.title(), pick.kind.word(), pick.name)),
+                Some(true) => return Line::failed(format!("{label}: is a link into the library already")),
+                Some(false) => {}
+            }
+            if let Some(why) = in_the_way(library, pick) {
+                return Line::failed(format!("{label}: {why}"));
+            }
+            let from = offer.skills.iter().find(|found| pick.kind == Kind::Skill && found.name == pick.name).map(|found| format!(" ({})", crate::install::shown(&found.path)));
+            Line::said(format!("would take {label} from {}{}", offer.agent.title(), from.unwrap_or_default()))
+        })
+        .collect()
+}
+
+/// Why a pick cannot be taken in, when the library has one of that name already.
+pub fn in_the_way(library: &Library, pick: &Pick) -> Option<String> {
+    let there = match pick.kind {
+        Kind::Prompt => library.prompt_file(&pick.name).exists(),
+        Kind::Skill => library.skill_dir(&pick.name).exists(),
+        Kind::Server => library.servers().is_ok_and(|all| all.iter().any(|server| server.name == pick.name)),
+    };
+    there.then(|| format!("there is a {} called {} already", pick.kind.word(), pick.name))
+}
+
+/// The file that taking a pick in writes in the library, for a dry run to list.
+pub fn written_for(library: &Library, pick: &Pick) -> PathBuf {
+    match pick.kind {
+        Kind::Prompt => library.prompt_file(&pick.name),
+        Kind::Skill => library.skill_dir(&pick.name),
+        Kind::Server => library.servers_file(),
+    }
 }
 
 /// Adopts what was picked into the library, and says what became of each. What the library has of that name already is

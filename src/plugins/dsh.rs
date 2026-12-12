@@ -26,6 +26,11 @@ pub fn plugin_is_ours(text: &str) -> bool {
     is_ours(text)
 }
 
+/// Whose a file of the plugin's name is, against the plugin that this Cursio writes: another Cursio's is put right when asked, and one that a person changed is theirs.
+pub(crate) fn whose(text: &str) -> super::Mine {
+    super::mine(text, PLUGIN)
+}
+
 /// dsh's home, the way dsh finds it: the folder `DSH_HOME` names (`~` is the user's home, a folder that is not
 /// absolute is from where this runs), or `~/.dsh`.
 pub fn folder() -> PathBuf {

@@ -261,6 +261,8 @@ fn the_library_servers_are_listed_with_the_agents_that_were_given_them() {
     let home = dir.join("home");
     let world = world(&home, None);
     fs::create_dir_all(of(VendorId::Claude, &home)).unwrap();
+    // MENDED to the new fact: a server whose program is not to be found says so in place of the program's name, so the test has the program that its server starts, as a computer with Node has.
+    let _npx = crate::testkit::programs_first::with(&["npx"]);
     world.library.add_server(crate::library::Server::stdio("docs", "npx", &["-y", "@acme/docs"]), false).unwrap();
     let list = read(&world);
     let docs = named(&list, Kind::Servers, "docs");

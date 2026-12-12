@@ -420,10 +420,28 @@ fn the_set_up_button_writes_the_skill_and_the_hooks_and_turns_the_note_on_and_ta
     assert!(home.join(".claude/skills/cursio/SKILL.md").exists());
     assert!(std::fs::read_to_string(home.join(".claude/settings.json")).unwrap().contains("SessionStart"));
 
-    // Taking Cursio out is in the line of the page: it takes Cursio's skill and hooks away and leaves the person's own hook.
+    // Taking Cursio out is in the line of the page. Mended to the new fact: the first press only says what it would change, with the paths, and writes nothing; Cancel lets the look go;
+    // the press after the look takes Cursio's skill and hooks away and leaves the person's own hook.
     open_panel(cx, handle, &view, "claude-code");
     assert!(drawn(cx, handle).has("agent-page-hooks-take-out"), "Take out is on the page of an agent that Cursio is in");
+    let settings_before = std::fs::read_to_string(home.join(".claude/settings.json")).unwrap();
     press_into(cx, handle, &view, "agent-page-hooks-take-out");
+    cx.run_until_parked();
+    let boxes = drawn(cx, handle);
+    let seen = said(cx, &view);
+    assert!(seen.contains("cursio take out would: ") && seen.contains(".claude/skills/cursio") && seen.contains(".claude/settings.json"), "the paths first: {seen}");
+    assert!(boxes.has("agent-page-hooks-take-out-sure") && boxes.has("agent-page-hooks-take-out-cancel") && !boxes.has("agent-page-hooks-take-out"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(home.join(".claude/skills/cursio/SKILL.md").exists(), "a look changed nothing");
+    assert_eq!(std::fs::read_to_string(home.join(".claude/settings.json")).unwrap(), settings_before, "a look changed nothing");
+    press_into(cx, handle, &view, "agent-page-hooks-take-out-cancel");
+    cx.run_until_parked();
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("agent-page-hooks-take-out") && !boxes.has("agent-page-hooks-take-out-sure") && !said(cx, &view).contains("cursio take out would: "), "Cancel lets the look go");
+    assert!(home.join(".claude/skills/cursio/SKILL.md").exists());
+    press_into(cx, handle, &view, "agent-page-hooks-take-out");
+    cx.run_until_parked();
+    drawn(cx, handle);
+    press_into(cx, handle, &view, "agent-page-hooks-take-out-sure");
     cx.run_until_parked();
     let boxes = drawn(cx, handle);
     assert!(said(cx, &view).contains("agent claude-code: ready; opens as the terminal; set up off\n"), "{}", said(cx, &view));

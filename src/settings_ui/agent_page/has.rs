@@ -115,7 +115,12 @@ impl SettingsView {
         let control = div().flex().items_center().gap(px(controls::SM)).child(value).child(glyph(assets::CHEVRON_RIGHT, controls::ICON, self.theme.text_dim));
         let open: Flip = Rc::new(cx.listener(move |_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::OpenCustomizeFor(kind, vendor))));
         let row = Row { flip: Some(open), detail_name: Some(says_name(kind)), ..self.more_row(tr!(kind.title()), self.more_hint(names_line(names)), control) };
-        self.more_has_door(name, row, Some(names.join(", ")))
+        // The tip says what the kind is, where it lives and who made it, over the whole list of names.
+        let tip = match crate::settings_ui::customize::kind_line(kind) {
+            Some(line) => format!("{line}\n{}", names.join(", ")),
+            None => names.join(", "),
+        };
+        self.more_has_door(name, row, Some(tip))
     }
 
     /// The kinds that the agent can have and has none of yet, as one row: `Nothing yet`, the kinds under it, and the arrow at the right that opens Customize on the first of them (the sheet has the

@@ -140,7 +140,7 @@ cursio actions
 cursio actions --json
 ```
 
-One library of prompts, skills and MCP servers can serve every agent at once (`cursio library`). `install` gives a skill or a server to the agents and takes back only what it gave. A skill is a link in the agent's own skills folder (`~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, `~/.config/opencode/skills`, `~/.omp/agent/skills`, `~/.pi/agent/skills` or `~/.dsh/skills`), a server is an entry in the agent's own list, and `import` takes in what an agent already has.
+One library of prompts, skills and MCP servers can serve every agent at once (`cursio library`). `install` gives a skill or a server to the agents and takes back only what it gave. A skill is a link in the agent's own skills folder (`~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, `~/.config/opencode/skills`, `~/.omp/agent/skills`, `~/.pi/agent/skills` or `~/.dsh/skills`), a server is an entry in the agent's own list, and `import` lists what an agent already has and takes in only what you pick.
 
 ```sh
 cursio library list prompt

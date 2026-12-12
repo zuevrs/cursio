@@ -1,7 +1,7 @@
 //! Tests only: the two agents that load a file of their own, which is Cursio's WHOLE (pi's `extensions/cursio.ts` and OpenCode's
 //! `plugins/cursio.js`, known for Cursio's by `cursio-extension:` in the first three lines), against the states a file at that place can be
 //! found in. Nothing in it is parsed and written again, so the asks are about whose the file is: Cursio's own is replaced and taken away,
-//! and any other is left where it is.
+//! and any other is left where it is, and so is Cursio's own that a person changed after it was put there.
 
 use crate::os_fs::symlink;
 use std::path::PathBuf;
@@ -184,10 +184,10 @@ fn exercise(which: Which, state: Ext) -> (Broken, String) {
 
     let installed = inst1.1.is_none();
     let outcome = if installed { "installed".to_string() } else { format!("refused: {}", inst1.1.clone().unwrap_or_default().replace(&home.display().to_string(), "~")) };
-    let theirs = matches!(state, Ext::Foreign | Ext::MarkerOnFourthLine | Ext::Empty | Ext::Spaces);
+    let theirs = matches!(state, Ext::Foreign | Ext::MarkerOnFourthLine | Ext::Empty | Ext::Spaces | Ext::OursEdited);
     let unreadable = matches!(state, Ext::NotUtf8 | Ext::IsAFolder);
     if theirs || unreadable {
-        // (d), (f): not Cursio's, or not readable: it is where it was, and the three ways of asking say the same
+        // (d), (f): not Cursio's, or Cursio's and changed by a person since, or not readable: it is where it was, and the three ways of asking say the same
         broken.ask("f", !installed, || "install put its extension over a file that is not its own".into());
         broken.ask("f", after1 == start && after3 == start, || "a refused change changed something".into());
         broken.ask("f", matches!(hooked0.0, Hooked::Unreadable(_)), || format!("status says {:?} of a file that install refuses", hooked0.0));
@@ -231,9 +231,6 @@ fn exercise(which: Which, state: Ext) -> (Broken, String) {
         if state == Ext::ReadOnlyOlder {
             // the settings writers refuse a file that is read-only ("make it writable"); this one is Cursio's own whole file and is put over
             broken.note("n-readonly", "d", true, || "an older extension that its owner made read-only was replaced; a settings file in the same state is refused".into());
-        }
-        if state == Ext::OursEdited && bytes1.as_deref() != placed.before.as_deref() {
-            broken.note("n-edit", "d", true, || format!("a file with Cursio's marker and a line of a person's own in it is put back to the plain extension, and taken away whole by uninstall, with no copy kept (status says {:?})", hooked0.0));
         }
         if uninst.1.is_none() {
             // (c) the way back: the file is gone (a link: the link is gone and the target is left where it was)

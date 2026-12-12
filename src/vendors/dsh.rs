@@ -749,15 +749,14 @@ pub(crate) fn dsh_hooked_in(folder: &Path) -> (Hooked, String) {
         Ok(named) => named,
         Err(problem) => return (Hooked::Unreadable(format!("{place} {problem}")), place),
     };
-    let state = match plugin_text.as_deref() {
+    let state = match plugin_text.as_deref().map(plugins::dsh::whose) {
         None if !named => Hooked::No,
         None => Hooked::Partly(1, 2),
-        Some(text) if !plugins::dsh::plugin_is_ours(text) => {
-            Hooked::Unreadable(format!("{} is somebody else's file, not Cursio's", shown(&plugin)))
-        }
+        Some(plugins::Mine::Not) => Hooked::Unreadable(format!("{} is somebody else's file, not Cursio's", shown(&plugin))),
+        Some(plugins::Mine::Edited) => Hooked::Unreadable(plugins::edited_words(&shown(&plugin))),
         Some(_) if !named => Hooked::Partly(1, 2),
-        Some(text) if text == plugins::dsh::PLUGIN => Hooked::Yes,
-        Some(_) => Hooked::Old,
+        Some(plugins::Mine::Current) => Hooked::Yes,
+        Some(plugins::Mine::Older) => Hooked::Old,
     };
     (state, place)
 }
@@ -800,11 +799,12 @@ pub(crate) fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> (Vec<String
     if let Err(problem) = change_keeping_first(patch, true, plugins::dsh::add) {
         return (Vec::new(), Some(problem));
     }
-    let plugin_done = change_keeping_first(plugin, dry, |text| match text {
-        Some(text) if !plugins::dsh::plugin_is_ours(text) => {
+    let plugin_done = change_keeping_first(plugin, dry, |text| match text.map(plugins::dsh::whose) {
+        Some(plugins::Mine::Not) => {
             Err("is somebody else's file, not Cursio's; it is left as it is (move it away, and Cursio puts its own)".into())
         }
-        Some(text) if text == plugins::dsh::PLUGIN => Ok(None),
+        Some(plugins::Mine::Edited) => Err(plugins::EDITED.into()),
+        Some(plugins::Mine::Current) => Ok(None),
         _ => Ok(Some(plugins::dsh::PLUGIN.to_string())),
     });
     let plugin_done = match plugin_done {
@@ -848,6 +848,7 @@ pub(crate) fn dsh_uninstall(patch: &Path, plugin: &Path, dry: bool) -> (Vec<Stri
         Ok(Some(text)) if !plugins::dsh::plugin_is_ours(&text) => {
             format!("{} is somebody else's file, not Cursio's; it is left as it is", shown(plugin))
         }
+        Ok(Some(text)) if plugins::dsh::whose(&text) == plugins::Mine::Edited => plugins::edited_words(&shown(plugin)),
         Ok(Some(_)) if dry => format!("would remove {} (nothing was removed)", shown(plugin)),
         Ok(Some(_)) => match std::fs::remove_file(plugin) {
             Ok(()) => format!("took Cursio's plugin out of {}: the file is gone", shown(plugin)),
@@ -1567,6 +1568,34 @@ mod tests {
         let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
         assert!(problem.is_none() && lines[1].contains("somebody else's file"), "{lines:?}");
         assert_eq!(read(&plugin), "export const name = 'mine'\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn dsh_leaves_a_plugin_that_a_person_changed_alone_and_says_so() {
+        let dir = folder("dsh-edited");
+        let (patch, plugin) = (dir.join("cordis.patch.yml"), dir.join("cursio-status.mjs"));
+        std::fs::write(&patch, DSH_THEIRS).unwrap();
+        let (lines, problem) = dsh_command_in(&dir, "install", false);
+        assert!(problem.is_none(), "{lines:?} {problem:?}");
+        let with_block = read(&patch);
+        let own = format!("{}// a line of my own\n", plugins::dsh::PLUGIN);
+        std::fs::write(&plugin, &own).unwrap();
+        // Status says it, install is refused before anything is written, and the file stays as the person made it.
+        assert!(matches!(dsh_hooked_in(&dir).0, Hooked::Unreadable(why) if why.contains("was changed after Cursio put it there")));
+        assert!(dsh_command_in(&dir, "status", false).1.is_some_and(|problem| problem.contains("was changed after Cursio put it there")));
+        let (lines, problem) = dsh_command_in(&dir, "install", false);
+        assert!(lines.is_empty() && problem.is_some_and(|problem| problem.contains("was changed after Cursio put it there") && !problem.contains("somebody else's")));
+        assert_eq!((read(&plugin), read(&patch)), (own.clone(), with_block));
+        // Uninstalling takes Cursio's block out of the patch file and leaves the plugin, and says why.
+        let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
+        assert!(problem.is_none() && lines[1].contains("was changed after Cursio put it there"), "{lines:?}");
+        assert_eq!(read(&plugin), own);
+        assert_eq!(read(&patch), DSH_THEIRS);
+        // A second uninstall says the same and still leaves it.
+        let (lines, problem) = dsh_command_in(&dir, "uninstall", false);
+        assert!(problem.is_none() && lines[1].contains("was changed after Cursio put it there"), "{lines:?}");
+        assert_eq!(read(&plugin), own);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

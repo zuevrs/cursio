@@ -3,12 +3,13 @@
 //! It reads the store that `cursio library` reads and does what a click asks by running that command's own functions:
 //! a change to an agent's files is first shown as the dry run says it, with the exact files, and is made only when
 //! Apply is pressed, so that what is written is what was read. What is added to the library itself (a folder of
-//! Cursio's own) is made at once, and a remove takes two presses.
+//! Cursio's own) is made at once, and a remove is shown first, as a change to an agent's files is.
 
 use super::*;
 use crate::library::{self as store, Agent as Who, State as Has};
 use crate::library_cmd::{self, Said};
-use crate::{library_mcp, library_skills};
+use crate::{library_import, library_mcp, library_skills};
+use std::collections::BTreeSet;
 use gpui_kit::App;
 use crate::design::{Form, Shaped};
 
@@ -21,6 +22,14 @@ struct PromptRow {
 struct SkillRow {
     name: String,
     chips: Vec<(Who, Has)>,
+}
+
+/// A thing of the library that is there and cannot be read as what it is (a skill folder with no SKILL.md, a prompt that says another name inside than its file's): what it is, its
+/// name, and why. It has the Remove of the other rows, so that it can be taken away.
+struct BrokenRow {
+    kind: store::Kind,
+    name: String,
+    why: String,
 }
 
 /// A server with its secrets left out, and how each agent that is here stands with it.
@@ -43,6 +52,73 @@ fn chip_words(agent: Who, has: &Has) -> String {
 /// The words of all the chips of a row, in the order they are drawn: what the page says of them, for tests.
 fn chip_line(chips: &[(Who, Has)]) -> String {
     chips.iter().map(|(agent, has)| chip_words(*agent, has)).collect::<Vec<_>>().join(" | ")
+}
+
+/// One thing an agent has that can be taken in: whose it is, what kind it is, and the name the library would keep it under.
+struct PickRow {
+    agent: Who,
+    kind: store::Kind,
+    name: String,
+}
+
+/// What the agents have, as a list to pick from. Nothing is taken in by looking at it: a pick is asked for, looked at as a dry run says it, and made only at Apply.
+struct Picks {
+    rows: Vec<PickRow>,
+    /// The rows that are ticked, by their place in `rows`.
+    ticked: BTreeSet<usize>,
+    /// The agents that the ticked skills are linked into as well.
+    give: BTreeSet<Who>,
+    /// The agents that read skills and are here, and whether each has none of its own yet.
+    readers: Vec<(Who, bool)>,
+}
+
+impl Picks {
+    /// Reads what each agent that is here has. It only reads.
+    fn read(library: &store::Library, folders: &store::Folders) -> Picks {
+        let mut picks = Picks { rows: Vec::new(), ticked: BTreeSet::new(), give: BTreeSet::new(), readers: Vec::new() };
+        for agent in Who::all().iter().copied().filter(|agent| folders.here(*agent)) {
+            let offer = library_import::scan(agent, folders, library);
+            if folders.skills_dir(agent).is_some() {
+                picks.readers.push((agent, offer.skills.is_empty()));
+            }
+            picks.rows.extend(offer.everything().into_iter().map(|pick| PickRow { agent, kind: pick.kind, name: pick.name }));
+        }
+        picks
+    }
+
+    /// The agents that have something to pick, in the order of the list of agents.
+    fn agents(&self) -> Vec<Who> {
+        let mut out: Vec<Who> = Vec::new();
+        for row in &self.rows {
+            if !out.contains(&row.agent) {
+                out.push(row.agent);
+            }
+        }
+        out
+    }
+
+    /// Whether a skill of this agent is ticked: only then are the agents to give it to asked.
+    fn skill_ticked(&self, agent: Who) -> bool {
+        self.ticked.iter().any(|at| self.rows.get(*at).is_some_and(|row| row.agent == agent && row.kind == store::Kind::Skill))
+    }
+
+    /// The command that takes in what is ticked of one agent, and links its skills into the agents to give them to; none where nothing of it is ticked.
+    fn take_args(&self, agent: Who) -> Option<Vec<String>> {
+        let rows: Vec<&PickRow> = self.rows.iter().enumerate().filter(|(at, row)| row.agent == agent && self.ticked.contains(at)).map(|(_, row)| row).collect();
+        if rows.is_empty() {
+            return None;
+        }
+        let mut args = vec!["import".to_string(), "--agent".to_string(), agent.word().to_string()];
+        for row in rows {
+            args.extend([row.kind.word().to_string(), row.name.clone()]);
+        }
+        if self.skill_ticked(agent) {
+            for other in self.give.iter().filter(|other| **other != agent) {
+                args.extend(["--give".to_string(), other.word().to_string()]);
+            }
+        }
+        Some(args)
+    }
 }
 
 /// A change to the agents that was asked for, as its dry run said it, waiting for Apply.
@@ -106,6 +182,8 @@ pub(super) struct LibraryPage {
     here: Vec<Who>,
     /// What could not be read of the library or of an agent's file, and why.
     problems: Vec<String>,
+    /// The things of the library that cannot be read as what they are, each with its way to be taken away.
+    broken: Vec<BrokenRow>,
     /// Which form is open, and its fields.
     form: store::Kind,
     name: Entity<Field>,
@@ -114,10 +192,10 @@ pub(super) struct LibraryPage {
     /// What the last change said, line by line, and whether a line is a failure.
     said: Vec<(String, bool)>,
     preview: Option<Preview>,
+    /// What the agents have, while the person picks from it.
+    picks: Option<Picks>,
     /// Whether the lines of the dry run (the exact paths) are shown under the sentence of the preview.
     details: bool,
-    /// The thing whose Remove was pressed once: a second press removes it.
-    sure: Option<(store::Kind, String)>,
     task: Option<gpui_kit::Task<()>>,
     /// The block of the page that a button asked to see (the form, after the Add of a card): the page lays it out under the top
     /// of the window once, and the next frame leaves it where it is.
@@ -131,6 +209,7 @@ struct Snapshot {
     servers: Vec<ServerRow>,
     here: Vec<Who>,
     problems: Vec<String>,
+    broken: Vec<BrokenRow>,
 }
 
 #[cfg(test)]
@@ -159,15 +238,16 @@ impl Snapshot {
     fn read(library: &store::Library, folders: &store::Folders) -> Self {
         let mut problems = Vec::new();
         let here: Vec<Who> = Who::all().iter().copied().filter(|agent| folders.here(*agent)).collect();
+        let mut broken = Vec::new();
         let prompts = library.prompts();
-        problems.extend(prompts.problems);
+        problems.extend(broken_of(store::Kind::Prompt, &library.prompts_dir(), prompts.problems, &mut broken));
         let prompts = prompts
             .items
             .iter()
             .map(|prompt| PromptRow { name: prompt.name.clone() })
             .collect();
         let skills = library.skills();
-        problems.extend(skills.problems);
+        problems.extend(broken_of(store::Kind::Skill, &library.skills_dir(), skills.problems, &mut broken));
         let skills = skills
             .items
             .into_iter()
@@ -199,8 +279,26 @@ impl Snapshot {
                 Vec::new()
             }
         };
-        Self { prompts, skills, servers, here, problems }
+        Self { prompts, skills, servers, here, problems, broken }
     }
+}
+
+/// The problems of one folder of the library, told apart: a thing of it that is there under a name that the library can hold and cannot be read (its problem starts with its path) is a
+/// row to take away, put into `broken`; the rest are returned as the lines of trouble they were.
+fn broken_of(kind: store::Kind, dir: &std::path::Path, problems: Vec<String>, broken: &mut Vec<BrokenRow>) -> Vec<String> {
+    let lead = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
+    let mut rest = Vec::new();
+    for problem in problems {
+        let row = problem.strip_prefix(&lead).and_then(|tail| tail.split_once(": ")).and_then(|(file, why)| {
+            let name = if kind == store::Kind::Prompt { file.strip_suffix(".md")? } else { file };
+            store::check_name(name).ok().map(|()| BrokenRow { kind, name: name.to_string(), why: why.to_string() })
+        });
+        match row {
+            Some(row) => broken.push(row),
+            None => rest.push(problem),
+        }
+    }
+    rest
 }
 
 /// What each field of a form asks for, by the kind of thing the form makes.
@@ -284,6 +382,20 @@ fn form_args(kind: store::Kind, name: &str, first: &str, second: &str) -> Result
     Ok(args)
 }
 
+/// Where a command of this page acts: the person's own library and agents, or a test's home where a test has set one. The choice is made on the window's
+/// thread (a test's home is kept for it), and the folders are read where the work is done.
+fn world_reader() -> impl FnOnce() -> (store::Library, store::Folders) + Send + 'static {
+    #[cfg(test)]
+    let test_home = TEST_LIBRARY_HOME.with(|slot| slot.borrow().clone());
+    move || {
+        #[cfg(test)]
+        if let Some(home) = test_home {
+            return (store::Library::at(home.join("library")), store::Folders::under(&home));
+        }
+        (store::Library::current(), store::Folders::current())
+    }
+}
+
 /// What a run said, as lines to show.
 fn told(said: &Said) -> Vec<(String, bool)> {
     let mut lines: Vec<(String, bool)> =
@@ -301,14 +413,15 @@ impl LibraryPage {
             servers: Vec::new(),
             here: Vec::new(),
             problems: Vec::new(),
+            broken: Vec::new(),
             form: store::Kind::Prompt,
             name: field(name, theme, window, cx),
             first: field(first, theme, window, cx),
             second: field(second, theme, window, cx),
             said: Vec::new(),
             preview: None,
+            picks: None,
             details: false,
-            sure: None,
             task: None,
             bring: std::cell::Cell::new(None),
         }
@@ -330,6 +443,7 @@ impl LibraryPage {
         self.servers = snap.servers;
         self.here = snap.here;
         self.problems = snap.problems;
+        self.broken = snap.broken;
     }
 }
 
@@ -365,7 +479,7 @@ impl SettingsView {
         self.library.said.clear();
         self.library.details = false;
         self.library.preview = None;
-        self.library.sure = None;
+        self.library.picks = None;
         self.library_refresh(cx);
     }
 
@@ -445,7 +559,6 @@ impl SettingsView {
             return;
         }
         self.library.preview = None;
-        self.library.sure = None;
         match form_args(self.library.form, &name, &first, &second) {
             Err(why) => self.library.said = vec![(why, true)],
             Ok(args) => {
@@ -485,18 +598,11 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// Remove takes two presses: the first says what it will do.
+    /// Remove takes two presses: the first shows what it would take back from the agents and away from the library, with the paths, and
+    /// the second (Apply) does it.
     fn library_remove(&mut self, kind: store::Kind, name: &str, cx: &mut Context<Self>) {
-        self.library.preview = None;
-        if self.library.sure.as_ref().is_some_and(|(sure_kind, sure_name)| *sure_kind == kind && sure_name == name) {
-            let args = vec!["remove".to_string(), kind.word().to_string(), name.to_string()];
-            self.library.sure = None;
-            self.library_run(args, cx);
-        } else {
-            self.library.sure = Some((kind, name.to_string()));
-            self.library.said.clear();
-        }
-        cx.notify();
+        let args = vec!["remove".to_string(), kind.word().to_string(), name.to_string()];
+        self.library_ask(tr_f!("Remove the {} {name}", kind_noun(kind.word(), false), name = name), args, cx);
     }
 
     /// A change to the agents' files is asked for: the dry run says what it would do, and it waits for Apply.
@@ -504,15 +610,16 @@ impl SettingsView {
         let mut dry = args.clone();
         dry.push("--dry-run".to_string());
         self.library.said.clear();
-        self.library.sure = None;
         // The look is above the lists, where the click was not: the page is brought to it.
         self.scroll.set_offset(point(px(0.0), px(0.0)));
+        let world = world_reader();
         self.library.task = Some(cx.spawn(async move |this, cx| {
             let (code, said) = cx
                 .background_executor()
                 .spawn(async move {
+                    let (library, folders) = world();
                     let mut said = Said::default();
-                    let code = library_cmd::run_with(&store::Library::current(), &store::Folders::current(), &dry, &mut said);
+                    let code = library_cmd::run_with(&library, &folders, &dry, &mut said);
                     (code, said)
                 })
                 .await;
@@ -534,17 +641,18 @@ impl SettingsView {
     /// The change that was looked at is made, as it was read.
     fn library_apply(&mut self, cx: &mut Context<Self>) {
         let Some(preview) = self.library.preview.take() else { return };
+        self.library.picks = None;
         self.library_run(preview.args, cx);
         cx.notify();
     }
 
     fn library_run(&mut self, args: Vec<String>, cx: &mut Context<Self>) {
+        let world = world_reader();
         self.library.task = Some(cx.spawn(async move |this, cx| {
             let (said, snap) = cx
                 .background_executor()
                 .spawn(async move {
-                    let library = store::Library::current();
-                    let folders = store::Folders::current();
+                    let (library, folders) = world();
                     let mut said = Said::default();
                     library_cmd::run_with(&library, &folders, &args, &mut said);
                     let snap = Snapshot::read(&library, &folders);
@@ -585,6 +693,56 @@ impl SettingsView {
         self.library_ask(title, args, cx);
     }
 
+    /// The agents are read for what they have, and the page shows it as a list to pick from. Nothing is taken in by this.
+    fn library_look(&mut self, cx: &mut Context<Self>) {
+        self.library.said.clear();
+        self.library.preview = None;
+        // The list is above the lists of the library, where the click was not: the page is brought to it.
+        self.scroll.set_offset(point(px(0.0), px(0.0)));
+        let world = world_reader();
+        self.library.task = Some(cx.spawn(async move |this, cx| {
+            let picks = cx
+                .background_executor()
+                .spawn(async move {
+                    let (library, folders) = world();
+                    Picks::read(&library, &folders)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.library.picks = Some(picks);
+                this.library.task = None;
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
+    /// A row of the list is ticked, or let go.
+    fn library_pick(&mut self, at: usize, cx: &mut Context<Self>) {
+        if let Some(picks) = &mut self.library.picks {
+            if !picks.ticked.remove(&at) {
+                picks.ticked.insert(at);
+            }
+        }
+        cx.notify();
+    }
+
+    /// An agent that the ticked skills are linked into as well is chosen, or let go.
+    fn library_pick_give(&mut self, agent: Who, cx: &mut Context<Self>) {
+        if let Some(picks) = &mut self.library.picks {
+            if !picks.give.remove(&agent) {
+                picks.give.insert(agent);
+            }
+        }
+        cx.notify();
+    }
+
+    /// What is ticked of one agent is asked for: the dry run says what it would write, and it waits for Apply.
+    fn library_pick_take(&mut self, agent: Who, cx: &mut Context<Self>) {
+        let Some(args) = self.library.picks.as_ref().and_then(|picks| picks.take_args(agent)) else { return };
+        self.library_ask(tr_f!("Take in from {agent}", agent = agent.title()), args, cx);
+    }
+
     /// What the page says, for tests: the lists with how each agent stands, and the change being looked at.
     pub(super) fn library_describe(&self, cx: &App) -> String {
         if self.page != Page::Customize {
@@ -605,6 +763,9 @@ impl SettingsView {
             out.push_str(&format!("  library server {}: {}\n", row.name, chips(&row.chips)));
             out.push_str(&format!("  library chips {}: {}\n", row.name, chip_line(&row.chips)));
         }
+        for row in &self.library.broken {
+            out.push_str(&format!("  library broken: {} {}: {}\n", row.kind.word(), row.name, row.why));
+        }
         if let Some(preview) = &self.library.preview {
             out.push_str(&format!("  library preview: {} ({})\n", preview.title, if preview.changes { "apply offered" } else { "nothing to apply" }));
             if let Some(sentence) = &preview.sentence {
@@ -613,6 +774,15 @@ impl SettingsView {
             for (line, bad) in &preview.lines {
                 out.push_str(&format!("    {}{line}\n", if *bad { "! " } else { "" }));
             }
+        }
+        if let Some(picks) = &self.library.picks {
+            for (at, row) in picks.rows.iter().enumerate() {
+                out.push_str(&format!("  library pick {} {} {} ticked={}\n", row.agent.word(), row.kind.word(), row.name, picks.ticked.contains(&at)));
+            }
+            for (agent, none) in &picks.readers {
+                out.push_str(&format!("  library reader {}: none={none}\n", agent.word()));
+            }
+            out.push_str(&format!("  library give: {}\n", picks.give.iter().map(|agent| agent.word()).collect::<Vec<_>>().join(", ")));
         }
         for (line, bad) in &self.library.said {
             out.push_str(&format!("  library said: {}{line}\n", if *bad { "! " } else { "" }));
@@ -626,6 +796,14 @@ impl SettingsView {
     /// doors (`customize.rs`), over what it changes.
     pub(super) fn library_look_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items: Vec<Item> = Vec::new();
+        if let (None, Some(picks)) = (&self.library.preview, &self.library.picks) {
+            items.push(Item::Block {
+                label: tr!("What your agents have"),
+                #[cfg(test)]
+                words: "library import pick take in agents have skills commands servers",
+                body: self.library_picks_card(picks, cx).into_any_element(),
+            });
+        }
         if let Some(preview) = &self.library.preview {
             items.push(Item::Block {
                 label: tr!("A change to look at"),
@@ -644,10 +822,56 @@ impl SettingsView {
                 body: self.library_card(if bad { tr!("It could not be done") } else { tr!("Done") }, "", &self.library.said, None, None, cx).into_any_element(),
             });
         }
+        if !self.library.broken.is_empty() {
+            items.push(Item::Block {
+                label: tr!("Did not load"),
+                #[cfg(test)]
+                words: "library broken unreadable skill prompt folder remove",
+                body: self.library_broken_card(cx).into_any_element(),
+            });
+        }
         for problem in &self.library.problems {
             items.push(Item::Trouble(SharedString::from(problem.clone())));
         }
         items
+    }
+
+    /// The things of the library that cannot be read as what they are, each with why and with the Remove of every row of the library: what an agent was given of it is taken back first, as
+    /// it always is, and the paths are looked at before anything is done.
+    fn library_broken_card(&self, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::SM))
+            .p(px(controls::MD))
+            .shaped(Form::Panel)
+            .tone(&theme, Tone::Card)
+            .edge(&theme, Tone::Card)
+            .children(self.library.broken.iter().map(|row| {
+                let id = format!("library-broken-{}-{}", row.kind.word(), row.name);
+                let title = tr_f!("The {noun} {name} did not load", noun = kind_noun(row.kind.word(), false), name = row.name);
+                named(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(controls::MD))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.0))
+                                .child(div().text_size(px(controls::SETTING_TITLE)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
+                                .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(row.why.clone()))),
+                        )
+                        .child(self.library_remove_button(row.kind, &row.name, cx)),
+                    move || id,
+                )
+            }))
     }
 
     /// How an agent stands with a skill or a server of the library, by the last time they were read: none where the agent is not one the library
@@ -662,21 +886,103 @@ impl SettingsView {
     }
 
     pub(super) fn library_remove_button(&self, kind: store::Kind, name: &str, cx: &mut Context<Self>) -> AnyElement {
-        let sure = self.library.sure.as_ref().is_some_and(|(sure_kind, sure_name)| *sure_kind == kind && sure_name == name);
-        // What is said while it waits for the second press: a skill or a server is taken back from the agents too.
-        let label = match (sure, kind) {
-            (false, _) => tr!("Remove"),
-            (true, store::Kind::Prompt) => tr!("Sure?"),
-            (true, _) => tr!("Sure? Takes it back too"),
-        };
         let id = format!("library-remove-{}-{name}", kind.word());
         let own = name.to_string();
         named(
-            controls::destructive_button(SharedString::from(id.clone()), label, sure, self.theme)
+            controls::destructive_button(SharedString::from(id.clone()), tr!("Remove"), false, self.theme)
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.library_remove(kind, &own, cx))),
             move || id,
         )
         .into_any_element()
+    }
+
+    /// What the agents have, to pick from: a chip for each thing, the agents that the picked skills may be linked into as well, and what will be done in a sentence; the exact
+    /// paths are in the dry run that a press on `Take in` shows before anything is written.
+    fn library_picks_card(&self, picks: &Picks, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let mut card = div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(controls::SM))
+            .p(px(controls::MD))
+            .shaped(Form::Panel)
+            .tone(&theme, Tone::Card)
+            .edge(&theme, Tone::Card)
+            .child(div().text_size(px(13.0)).line_height(px(18.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(tr!("What your agents have")));
+        let agents = picks.agents();
+        if agents.is_empty() {
+            card = card.child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text_dim).child(tr!("Nothing to take in: no agent here has a skill, a command or a server of its own.")));
+        } else {
+            card = card.child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text_dim).child(tr!("Pick what to take in. It is copied into the library, and the agent's own files stay as they are.")));
+        }
+        for agent in agents {
+            let chips: Vec<AnyElement> = picks
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| row.agent == agent)
+                .map(|(at, row)| {
+                    let id = format!("library-pick-{}-{}-{}", agent.word(), row.kind.word(), row.name);
+                    let label = format!("{} {}", kind_noun(row.kind.word(), false), row.name);
+                    named(
+                        widgets::chip(SharedString::from(id.clone()), SharedString::from(label), picks.ticked.contains(&at), theme)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.library_pick(at, cx))),
+                        move || id,
+                    )
+                    .into_any_element()
+                })
+                .collect();
+            let ticked = picks.take_args(agent).is_some();
+            let gives: Vec<(Who, bool)> = if picks.skill_ticked(agent) { picks.readers.iter().filter(|(other, _)| *other != agent).copied().collect() } else { Vec::new() };
+            card = card
+                .child(div().text_size(px(12.0)).line_height(px(17.0)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(agent.title())))
+                .child(div().flex().flex_wrap().gap(px(6.0)).children(chips));
+            if !gives.is_empty() {
+                let chosen: Vec<&str> = gives.iter().filter(|(other, _)| picks.give.contains(other)).map(|(other, _)| other.title()).collect();
+                let gives_row: Vec<AnyElement> = gives
+                    .iter()
+                    .map(|&(other, none)| {
+                        let id = format!("library-pick-give-{}", other.word());
+                        let label = if none { tr_f!("{agent} (has none yet)", agent = other.title()) } else { other.title().to_string() };
+                        named(
+                            widgets::chip(SharedString::from(id.clone()), SharedString::from(label), picks.give.contains(&other), theme)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.library_pick_give(other, cx))),
+                            move || id,
+                        )
+                        .into_any_element()
+                    })
+                    .collect();
+                card = card
+                    .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(tr!("Link the picked skills into")))
+                    .child(div().flex().flex_wrap().gap(px(6.0)).children(gives_row));
+                if !chosen.is_empty() {
+                    card = card.child(
+                        div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(tr_f!(
+                            "The picked skills will be linked into the skills folder of {agents}.",
+                            agents = super::customize::join_names(&chosen)
+                        ))),
+                    );
+                }
+            }
+            card = card.child(div().flex().child(named(
+                widgets::button(
+                    SharedString::from(format!("library-pick-take-{}", agent.word())),
+                    tr!("Take in"),
+                    if ticked { Kind::Primary } else { Kind::Secondary },
+                    theme,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.library_pick_take(agent, cx))),
+                move || format!("library-pick-take-{}", agent.word()),
+            )));
+        }
+        card.child(div().flex().child(named(
+            widgets::button("library-pick-cancel", tr!("Close"), Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                this.library.picks = None;
+                cx.notify();
+            })),
+            || "library-pick-cancel".to_string(),
+        )))
     }
 
     /// The card that says what a change would do, or what was done.
@@ -808,7 +1114,7 @@ impl SettingsView {
             .flex()
             .child(named(
                 widgets::button("library-import", tr!("Look at what agents have"), Kind::Secondary, self.theme).on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| this.library_ask(tr!("Take in what the agents have").to_string(), vec!["import".to_string()], cx),
+                    |this, _: &ClickEvent, _, cx| this.library_look(cx),
                 )),
                 || "library-import".to_string(),
             ))
@@ -946,3 +1252,11 @@ mod chip_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "library_page/preview_tests.rs"]
 mod preview_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "library_page/broken_tests.rs"]
+mod broken_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "library_page/pick_tests.rs"]
+mod pick_tests;

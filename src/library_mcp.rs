@@ -1051,6 +1051,23 @@ pub fn forget(library: &Library, folders: &Folders, name: &str) -> Vec<Line> {
     out
 }
 
+/// What `forget` would do, said and not done: the lines of what is taken out of each agent's list, with nothing secret in them, and the files that it touches.
+pub fn would_forget(library: &Library, folders: &Folders, name: &str) -> (Vec<Line>, Vec<PathBuf>) {
+    let mut lines = Vec::new();
+    let mut files = Vec::new();
+    for agent in Agent::all().iter().copied().filter(|agent| folders.here(*agent)) {
+        match servers_plan(library, folders, agent, &[name.to_string()], true) {
+            Ok(plan) if plan.changes() => {
+                files.extend(plan.touches());
+                lines.extend(plan.text(false));
+            }
+            Ok(_) => {}
+            Err(why) => lines.push(Line::failed(why)),
+        }
+    }
+    (lines, files)
+}
+
 mod switch;
 pub use switch::{NoSwitch, ServerSwitch};
 // The press of a switch is the window's; the server that a window on another computer talks to has no use for it.

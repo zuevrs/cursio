@@ -485,6 +485,19 @@ fn clean(line: &str, most: usize) -> String {
     format!("{}\u{2026}", crate::graphemes::head(&line, most - 1).trim_end())
 }
 
+/// What a skill says in place of its description when its header opens with `---` and never closes: it is not described by the dashes that open it.
+fn open_header_words() -> &'static str {
+    tr!("Its header is not closed: the second --- line is missing")
+}
+
+/// Whether a text opens a header with a `---` line and never closes it. The line after the dashes is a `key: value` line, so that a rule of dashes at the top of a note is not taken for a header.
+fn header_is_open(text: &str) -> bool {
+    let text = text.trim_start_matches('\u{feff}');
+    let Some(rest) = text.strip_prefix("---\n").or_else(|| text.strip_prefix("---\r\n")) else { return false };
+    let keyed = rest.lines().next().and_then(|line| line.split_once(':')).is_some_and(|(key, _)| !key.trim().is_empty() && !key.trim().contains(' '));
+    keyed && crate::library::split_matter(text).is_none()
+}
+
 /// What a head says of itself: the name it gives (a skill's `name:`), and one line.
 fn describe(text: &str) -> (Option<String>, String) {
     let text = text.trim_start_matches('\u{feff}');
@@ -586,7 +599,9 @@ fn entry_of(world: &World, here: &[VendorId], found: Found) -> Entry {
         (name, None, clean(&about, MOST_ABOUT))
     } else {
         let (given, about) = describe(&text);
-        (None, given, about)
+        // A skill whose header is never closed says so. Only a head that is the whole file is asked: the close of a long header may be past what is read.
+        let open = found.kind == Kind::Skills && reading == Reading::Read && stat_of(&found.file).0 <= MOST_HEAD as u64 && header_is_open(&text);
+        (None, given, if open { open_header_words().to_string() } else { about })
     };
     let source = source_of(world, found.kind, &found.file, &found.name, &text);
     // What `find_library` found is the library's, whatever its kind (a prompt has no marker in its head to say so).
@@ -639,6 +654,24 @@ fn how_it_runs(entry: &Value, url_key: &str) -> String {
         return Path::new(&program).file_name().map_or(program.clone(), |name| name.to_string_lossy().into_owned());
     }
     ["url", url_key, "serverUrl", "httpUrl"].iter().find_map(|key| entry.get(*key).and_then(Value::as_str)).map(host_of).unwrap_or_default()
+}
+
+/// What a row says of a server whose program is not to be found, where the program's name would be.
+fn missing_words(program: &str) -> String {
+    tr_f!("{program} is not found on this Mac", program = program)
+}
+
+/// Whether the program that a server of the library starts is not to be found: a way from the root that is no program, or a bare name that none of the places that programs are asked for
+/// has (`agents::search_dirs`, which a window from the Dock shares with the folders of the installers and of Node). A way from a folder or from the home is not asked: nothing is known of where it starts.
+fn program_is_missing(command: &str) -> bool {
+    let word = command.trim();
+    if word.is_empty() || word.starts_with('~') {
+        return false;
+    }
+    if Path::new(word).is_absolute() {
+        return crate::os_exec::way_is_no_program(word);
+    }
+    !word.contains(['/', '\\']) && crate::os_exec::find_in(word, &crate::agents::search_dirs()).is_none()
 }
 
 /// A small file's text, or none when the file is not there, or why it cannot be had.
@@ -999,6 +1032,8 @@ fn library_servers(world: &World, here: &[VendorId], out: &mut Vec<Entry>, notes
         } else {
             host_of(&server.url)
         };
+        // A program that is not to be found is said in place of its name: the server cannot start, and the Remove of the library is on the row as on any other.
+        let how = if server.url.is_empty() && program_is_missing(&server.command) { missing_words(&how) } else { how };
         out.push(Entry {
             kind: Kind::Servers,
             name: clean(&server.name, MOST_NAME),
@@ -1192,3 +1227,6 @@ mod grok_servers_tests;
 // What the view says of the hooks of Codex that it was never told to trust.
 #[cfg(test)]
 mod codex_trust_tests;
+// What a row says of a server whose program cannot be found, and of a skill whose header is never closed.
+#[cfg(test)]
+mod broken_things_tests;

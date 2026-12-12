@@ -255,6 +255,14 @@ pub fn take_out(agent: Agent) -> (Vec<String>, Option<String>) {
     change(agent, "uninstall")
 }
 
+/// What `take_out` would change, said and not done.
+pub fn would_take_out(agent: Agent) -> (Vec<String>, Option<String>) {
+    if agent.tells_by_itself() {
+        return (Vec::new(), None);
+    }
+    install::would_change_for("uninstall", agent.word())
+}
+
 fn change(agent: Agent, verb: &str) -> (Vec<String>, Option<String>) {
     if agent.tells_by_itself() {
         return (Vec::new(), Some(tr_f!("{agent} has nothing to set up: it tells Cursio how it is by itself", agent = agent.word())));

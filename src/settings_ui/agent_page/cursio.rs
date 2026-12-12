@@ -165,6 +165,11 @@ impl SettingsView {
             says.insert(0, (words.to_string(), theme.text_dim));
         }
         says.extend(self.setup_said(agent).iter().map(|text| (text.clone(), theme.danger)));
+        // What `Take out` would change, once it was pressed and before the press that does it: the paths, as lines of their own.
+        if let Some(lines) = self.setup_looking(agent) {
+            says.push((tr!("What Take out changes:").to_string(), theme.text_dim));
+            says.extend(lines.iter().map(|text| (text.clone(), theme.text)));
+        }
         let busy = self.setup_busy(agent);
         let word = match busy {
             Some(true) => tr!("Setting up\u{2026}"),
@@ -204,8 +209,14 @@ impl SettingsView {
         if hooks.set_up && !self.head_carries_set_up(row) {
             buttons.push(self.cursio_set_up_button(agent, cx));
         }
-        if hooks.take_out {
-            let mut button = widgets::button("agent-page-hooks-take-out", tr!("Take out"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_change(agent, false, cx)));
+        if hooks.take_out && self.setup_looking(agent).is_some() {
+            // The paths are under the title: the press of this button does what they say, and the other one lets them go.
+            let cancel = widgets::button("agent-page-hooks-take-out-cancel", tr!("Cancel"), Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.setup_take_out_let_go(cx)));
+            buttons.push(named(cancel, || "agent-page-hooks-take-out-cancel".to_string()).into_any_element());
+            let sure = controls::destructive_button("agent-page-hooks-take-out-sure", tr!("Take out"), true, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_take_out_sure(agent, cx)));
+            buttons.push(named(sure, || "agent-page-hooks-take-out-sure".to_string()).into_any_element());
+        } else if hooks.take_out {
+            let mut button = widgets::button("agent-page-hooks-take-out", tr!("Take out"), Kind::Quiet, theme).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.setup_take_out_look(agent, cx)));
             // What it removes is said where it is pressed, and not in a line under the buttons.
             button.interactivity().tooltip(widgets::tip(
                 tr!(rows::TAKE_OUT),
@@ -444,6 +455,9 @@ impl SettingsView {
         if let Some(hooks) = self.cursio_hooks_facts(row) {
             let buttons: Vec<&str> = [(hooks.set_up, tr!("Set up")), (hooks.take_out, tr!("Take out"))].into_iter().filter(|(offered, _)| *offered).map(|(_, label)| label).collect();
             out.push_str(&format!("    cursio hooks: {} | {}\n", hooks.word, if buttons.is_empty() { "none".to_string() } else { buttons.join(", ") }));
+            for line in self.setup_looking(row.agent).unwrap_or_default() {
+                out.push_str(&format!("    cursio take out would: {line}\n"));
+            }
             if let Some(words) = self.hears_through(row) {
                 out.push_str(&format!("    cursio hears: {words}\n"));
             }

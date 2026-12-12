@@ -107,6 +107,43 @@ fn is_ours(text: &str) -> bool {
     text.lines().take(3).any(|line| line.contains(MARK))
 }
 
+/// A file that is at the place of one of Cursio's extensions, against the text that this Cursio puts there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Mine {
+    /// It does not say that it is Cursio's.
+    Not,
+    /// Exactly what this Cursio puts there.
+    Current,
+    /// Cursio's, made by a Cursio of another number (the mark line differs) or the same text with other line ends or a byte order mark: put right when asked.
+    Older,
+    /// This Cursio's mark and a text that is not this Cursio's: somebody changed the file after Cursio put it there. It is theirs now, and it is left as it is.
+    Edited,
+}
+
+/// Whose `text` is, when `source` is the extension that this Cursio would put in its place. A Cursio of another number is told by its mark line, so the number goes
+/// up with every change of an extension's text (`the_text_of_each_extension_has_the_number_it_was_pinned_with`), and a file that was cut short while it was written
+/// (the beginning of the extension, and nothing a person wrote) is an older one, which is put right.
+pub(crate) fn mine(text: &str, source: &str) -> Mine {
+    if text == source {
+        return Mine::Current;
+    }
+    if !is_ours(text) {
+        return Mine::Not;
+    }
+    let plain = |text: &str| text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let mark = |text: &str| text.lines().take(3).find(|line| line.contains(MARK)).map(|line| line.trim().trim_start_matches('\u{feff}').to_string());
+    let (here, there) = (plain(text), plain(source));
+    if here == there || there.starts_with(&here) || mark(text) != mark(source) { Mine::Older } else { Mine::Edited }
+}
+
+/// What is said of a file of Cursio's that a person changed, after the place of the file: it is not somebody else's file, and it is left as it is.
+pub(crate) const EDITED: &str = "was changed after Cursio put it there; it is left as it is (move it away, and Cursio puts its own)";
+
+/// The same with the place of the file in front of it.
+pub(crate) fn edited_words(place: &str) -> String {
+    format!("{place} {EDITED}")
+}
+
 fn read(path: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
@@ -121,7 +158,7 @@ pub fn hooked(which: Which) -> (Hooked, String) {
     hooked_in(which, &which.folder())
 }
 
-/// Replaces an older Cursio extension in `which.folder()` with the current one, leaving any absent or foreign file alone.
+/// Replaces an older Cursio extension in `which.folder()` with the current one, leaving any absent or foreign file alone, and one that a person changed after Cursio put it there.
 pub fn refresh_if_old(which: Which) {
     let folder = which.folder();
     if matches!(hooked_in(which, &folder).0, Hooked::Old) {
@@ -151,9 +188,12 @@ pub(crate) fn hooked_in_form(which: Which, folder: &Path, as_folder: bool) -> (H
     let state = match read(&path) {
         Err(problem) => Hooked::Unreadable(problem),
         Ok(None) => Hooked::No,
-        Ok(Some(text)) if text == which.source() => Hooked::Yes,
-        Ok(Some(text)) if is_ours(&text) => Hooked::Old,
-        Ok(Some(_)) => Hooked::Unreadable(format!("{place} is somebody else's file, not Cursio's")),
+        Ok(Some(text)) => match mine(&text, which.source()) {
+            Mine::Current => Hooked::Yes,
+            Mine::Older => Hooked::Old,
+            Mine::Edited => Hooked::Unreadable(edited_words(&place)),
+            Mine::Not => Hooked::Unreadable(format!("{place} is somebody else's file, not Cursio's")),
+        },
     };
     (state, place)
 }
@@ -188,30 +228,37 @@ fn command_one_file(verb: &str, which: Which, folder: &Path, dry: bool) -> (Vec<
         Ok(text) => text,
         Err(problem) => return (Vec::new(), Some(problem)),
     };
-    let ours = text.as_deref().is_some_and(is_ours);
-    let current = text.as_deref() == Some(which.source());
-    let foreign = || {
-        format!(
+    let found = text.as_deref().map(|text| mine(text, which.source()));
+    let current = found == Some(Mine::Current);
+    // Whose file it is, where it is not Cursio's to change: somebody else's, or Cursio's that a person has changed since.
+    let left_alone = || match found {
+        Some(Mine::Edited) => Some(edited_words(&path.display().to_string())),
+        Some(Mine::Not) => Some(format!(
             "{} is somebody else's file, not Cursio's; it is left as it is (move it away, and Cursio puts its own)",
             path.display()
-        )
+        )),
+        _ => None,
     };
     match verb {
-        "status" => (
-            vec![match (&text, current) {
-                (None, _) => format!("no extension in {place}"),
-                (Some(_), true) => format!("installed in {place}"),
-                (Some(_), false) if ours => format!(
-                    "an older Cursio's extension is in {place}; `cursio hooks install {}` brings it up to date",
-                    which.word()
-                ),
-                (Some(_), false) => return (Vec::new(), Some(foreign())),
-            }],
-            None,
-        ),
+        "status" => {
+            if let Some(problem) = left_alone() {
+                return (Vec::new(), Some(problem));
+            }
+            (
+                vec![match found {
+                    None => format!("no extension in {place}"),
+                    Some(Mine::Current) => format!("installed in {place}"),
+                    _ => format!(
+                        "an older Cursio's extension is in {place}; `cursio hooks install {}` brings it up to date",
+                        which.word()
+                    ),
+                }],
+                None,
+            )
+        }
         "install" => {
-            if text.is_some() && !ours {
-                return (Vec::new(), Some(foreign()));
+            if let Some(problem) = left_alone() {
+                return (Vec::new(), Some(problem));
             }
             if current {
                 return (vec![format!("{place} already has Cursio's extension")], None);
@@ -236,8 +283,8 @@ fn command_one_file(verb: &str, which: Which, folder: &Path, dry: bool) -> (Vec<
             let Some(_) = text else {
                 return (vec![format!("{place} has none of Cursio's: no file")], None);
             };
-            if !ours {
-                return (Vec::new(), Some(foreign()));
+            if let Some(problem) = left_alone() {
+                return (Vec::new(), Some(problem));
             }
             if dry {
                 return (vec![format!("would remove {place} (nothing was removed)")], None);
@@ -265,6 +312,8 @@ fn write(path: &Path, text: &str) -> std::io::Result<()> {
     crate::atomic_file::write(path, text.as_bytes(), crate::atomic_file::Mode::Usual)
 }
 
+#[cfg(test)]
+mod edited_tests;
 #[cfg(test)]
 mod files_tests;
 #[cfg(test)]

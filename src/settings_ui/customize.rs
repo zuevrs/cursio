@@ -24,6 +24,7 @@ use gpui_kit::App;
 use std::time::Instant;
 
 mod empty;
+pub(in crate::settings_ui) use empty::kind_line;
 mod switch;
 mod trust;
 #[cfg(all(test, feature = "offscreen"))]
@@ -411,6 +412,7 @@ impl SettingsView {
             out.push_str("  customize sheet: yes\n");
         }
         out.push_str(&format!("  customize pill: {}\n", state.sort.slug()));
+        out.push_str(&format!("  customize kind: {}\n", kind_line(state.sort).unwrap_or_default()));
         out.push_str(&format!(
             "  customize agent: {}\n",
             state.filter.map(|id| id.spec().key).unwrap_or("all")
@@ -548,7 +550,7 @@ impl SettingsView {
             .child(pills)
             .children(agents)
             .child(controls::settings_card(&theme).child(body))
-            .child(self.customize_foot(sort, cx))
+            .child(self.customize_foot(sort, !rows.is_empty(), cx))
             .when(self.customize.menu, |page| page.child(self.customize_scope_menu(cx)))
     }
 
@@ -1046,7 +1048,7 @@ impl SettingsView {
     }
 
     /// The words under the list: the one rule of what Cursio writes, and where these files are when the tab is on another computer.
-    fn customize_foot(&self, sort: Sort, cx: &mut Context<Self>) -> Div {
+    fn customize_foot(&self, sort: Sort, has_rows: bool, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         // Cursio's own plugins are not an agent's: they have a page of their own in the settings, and the Plugins pill says where.
         let plugins = (sort == Sort::Plugins)
@@ -1059,6 +1061,8 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::XS))
             .children(plugins)
+            // What the kind is, where it lives and who made it: said once for a list that has rows (an empty list says it in its own block).
+            .children(kind_line(sort).filter(|_| has_rows).map(|line| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(line), || "customize-kind-line".to_string())))
             .child(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(tr!(FOOT)))
             .children(computer.map(|line| named(div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_faint).child(SharedString::from(line)), || "customize-computer".to_string())))
     }
@@ -1151,3 +1155,6 @@ mod trust_window_tests;
 // The switch of a server of an agent's own list, on its line and at the end of its closed row.
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_tests;
+// The line that says what a kind of thing is, where it lives and who made it.
+#[cfg(all(test, feature = "offscreen"))]
+mod kind_line_tests;
