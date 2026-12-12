@@ -2922,6 +2922,7 @@ Cursio may not read {shown}, so the agent cannot work there. Allow the folder to
 This turn cannot be undone	Этот ход нельзя отменить
 Undo off	Отмена выключена
 Undo is off for this turn: the folder was slow to read.	Отмена выключена для этого хода: папка читалась слишком медленно.
+Undo is off for this turn because the files could not be kept: {why}	Отмена выключена для этого хода, потому что файлы не удалось сохранить: {why}
 Nothing is needed: the next turn tries again.	Ничего делать не нужно: следующий ход попробует снова.
 Cursio keeps the files as they were before each turn with git, and git is not installed on this computer.	Cursio сохраняет файлы такими, какими они были до каждого хода, с помощью git, а git не установлен на этом компьютере.
 Install git, then open a new Thread.	Установите git, затем откройте новый Тред.

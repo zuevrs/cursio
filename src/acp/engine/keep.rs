@@ -205,6 +205,11 @@ pub(super) struct Keeping {
     /// The snapshot of the start of the turn that goes on, or that was just over, which what the agent asked for its first tool did not wait for and
     /// which goes on all the same (`Late::Kept`). It is the start of that turn when it comes (`overdue_polled`); the turn after it lets go of it (`keep_lets_go_of_overdue`).
     overdue: Option<Overdue>,
+    /// Why the files of the turn that goes on could not be kept at its start, where it is the disk's doing (`disk_why`): said under the turn when it is over, if the agent changed
+    /// files in it (`keep_end`), for a person who changed files has a card to undo them by, and the card is not there.
+    unkept: Option<String>,
+    /// Whether the agent has begun a call that changes files in the turn that goes on (`edit`, `delete`, `move`): where it has not, there is no way back to be missed.
+    edited: bool,
     /// This Thread has asked the first snapshot of a turn's start (fix156 t7): the one that makes the folder's store, which is waited for
     /// `FIRST_WAIT`. The ones after it keep `HOOK_WAIT`. It stays set whatever became of the first (made, lost or stopped): a late one is
     /// cleared away as a ref, but what it read stays in the store.
@@ -339,6 +344,9 @@ impl Engine {
     /// is held.
     pub(super) fn keep_start(&mut self, id: u64, session: String, prompt: Saying, out: &mut Vec<Out>) {
         self.keeping.open = None;
+        // What the turn before could not keep, and what it changed, is of that turn.
+        self.keeping.unkept = None;
+        self.keeping.edited = false;
         // A turn begins when the one before is over and has let go of what it waited for: this is for a turn that was given up inside.
         self.keep_forgets_start();
         // What the turn before did not wait for is let go of too: this turn has a snapshot of its own, and two of one scope at once would number their
@@ -540,6 +548,12 @@ impl Engine {
     /// What a window is told while the end of the turn is kept, and puts a row in the conversation, waits behind the row of that turn: the row
     /// must be right under the footer, and a window puts what it is told at the end of the Thread. None where it was kept.
     pub(super) fn keep_holds_back(&mut self, event: chat::Event) -> Option<chat::Event> {
+        // A call that changes files is what makes the loss of the way back worth a line (`keep_end`).
+        if let chat::Event::ToolBegan { kind, .. } = &event
+            && matches!(kind.as_str(), "edit" | "delete" | "move")
+        {
+            self.keeping.edited = true;
+        }
         match self.keeping.ending.as_mut() {
             Some(ending) if adds_a_row(&event) => {
                 ending.behind.push(event);
@@ -632,6 +646,12 @@ impl Engine {
         if self.keeping.ending.is_some() {
             self.keep_ended(None, out);
         }
+        // The start of this turn could not be kept because of the disk, and the agent changed files in it: nothing says why the card that undoes the turn is not there, so one calm line says it,
+        // under the answer, as the turn ends.
+        let (unkept, edited) = (self.keeping.unkept.take(), std::mem::take(&mut self.keeping.edited));
+        if let (Some(why), true) = (unkept, edited) {
+            self.window(out, chat::Event::Note { text: tr_f!("Undo is off for this turn because the files could not be kept: {why}", why = why), bad: false });
+        }
         let Some(Open { scope, root, limits, start }) = self.keeping.open.take() else {
             // The start of this turn is still being made and what the agent asked for a tool did not wait for it (`Late::Kept`): the end is kept when it comes.
             if let Some(overdue) = self.keeping.overdue.as_mut() {
@@ -679,6 +699,10 @@ impl Engine {
     /// something, its way back (`lost`), and that is one red row besides, which says so and keeps the reason behind its `Details`.
     fn keep_failed(&mut self, error: &checkpoint::Error, lost: bool, out: &mut Vec<Out>) {
         let state = undo_state(error);
+        // A start that could not be kept is told under its turn when the turn is over (`keep_end`); an end that could not be is the red row below.
+        if !lost {
+            self.keeping.unkept = disk_why(error);
+        }
         if lost && !std::mem::replace(&mut self.keeping.lost_said, true) {
             let more = [state.reason.as_str(), state.details.as_str()].into_iter().filter(|line| !line.is_empty()).collect::<Vec<_>>();
             self.window(out, chat::Event::Note { text: format!("{}\n{}", tr!("This turn cannot be undone"), more.join("\n")), bad: true });
@@ -703,6 +727,27 @@ pub(super) fn slow_state() -> chat::Quiet {
         what_to_do: tr!("Nothing is needed: the next turn tries again.").to_string(),
         details: String::new(),
     }
+}
+
+/// Why the files of a turn could not be kept, where it is the disk's doing: git's own words (or the words of a failure of ours, `shadow store: the disk is full`) say that the disk is full,
+/// read-only or closed to the program, and the cause is told in the words that `io_words::why` has for it everywhere. The other reasons that undo is off (no git, a folder that is too big,
+/// no repository, a name that is no word) stand for every turn in the folder, and the footer has them: they are not said under each answer.
+fn disk_why(error: &checkpoint::Error) -> Option<String> {
+    let checkpoint::Error::Git(said) = error else {
+        return None;
+    };
+    let said = said.to_lowercase();
+    let says = |words: &[&str]| words.iter().any(|word| said.contains(word));
+    let kind = if says(&["no space left on device", "disk quota exceeded", "not enough space on the disk", "the disk is full"]) {
+        std::io::ErrorKind::StorageFull
+    } else if says(&["read-only file system", "the disk is read-only"]) {
+        std::io::ErrorKind::ReadOnlyFilesystem
+    } else if says(&["permission denied", "insufficient permission", "permission was denied"]) {
+        std::io::ErrorKind::PermissionDenied
+    } else {
+        return None;
+    };
+    Some(crate::io_words::why(&std::io::Error::from(kind)))
 }
 
 /// What the footer of a chat says when checkpoints cannot be made, as a table: the word, why in one sentence, what a person can do, and
@@ -889,6 +934,8 @@ mod language_tests;
 mod turn_starts_tests;
 #[cfg(test)]
 mod filed_tests;
+#[cfg(test)]
+mod unkept_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
