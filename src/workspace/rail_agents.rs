@@ -31,8 +31,24 @@ impl Workspace {
     }
 
     /// The agents here: every pane that runs one, and every pane that has an
-    /// agent say how it is, in the order of the tabs.
+    /// agent say how it is, in the order of the tabs. A frame that is being
+    /// built reads the panes for it once (`roster_frame`); anything else reads
+    /// them at each ask.
     pub fn agents(&self, cx: &gpui_kit::App) -> Vec<rail::Agent> {
+        #[cfg(test)]
+        super::roster_frame::count_ask(self.roster.is_open());
+        if let Some(roster) = self.roster.kept() {
+            return roster;
+        }
+        let roster = self.read_agents(cx);
+        self.roster.keep(&roster);
+        roster
+    }
+
+    /// The agents as the panes say them now.
+    fn read_agents(&self, cx: &gpui_kit::App) -> Vec<rail::Agent> {
+        #[cfg(test)]
+        super::roster_frame::count_read(self.roster.is_open());
         let mut agents = Vec::new();
         // The panes of the tabs in the order of the tabs, then the parked ones: a parked pane is as much an agent as any (and names its tab as none).
         let walk: Vec<(PaneId, Option<&Tab>)> = self

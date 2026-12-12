@@ -54,6 +54,7 @@ mod recent_path_list;
 mod tab_facts;
 mod rail_agents;
 mod rail_menus;
+mod roster_frame;
 mod send;
 mod schedules;
 mod settings;
@@ -3127,6 +3128,8 @@ pub struct Workspace {
     strip_seen: (f32, usize, bool),
     /// The strip was changed and has not been put on a whole tab yet.
     strip_settling: bool,
+    /// The roster of agents that the frame being built has read from the panes, for the asks that follow it in that frame (`roster_frame.rs`).
+    roster: roster_frame::Frame,
     /// How many frames in a row the strip asked for one more, and that it stops asking at a limit (`strip_passes.rs`).
     strip_pass: strip_passes::Passes,
     /// Whether the Rex-style horizontal thumbnail gallery strip is expanded.
@@ -3950,6 +3953,8 @@ impl Render for Workspace {
         let focused = self.tabs[self.active].focused;
         let layout = self.layout.clone();
         self.look_at_the_panes(focused, window, cx);
+        // From here the frame is built and nothing of what the roster reads is changed by it: the panes are asked for the roster once (`roster_frame.rs`), and the scope ends with this draw.
+        let _roster = self.roster.open();
 
         let mut root = div()
             .size_full()

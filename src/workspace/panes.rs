@@ -190,6 +190,7 @@ impl Workspace {
             locked: project_lock::kept(&state.locked, |root| !this_mac || still_there(root)),
             strip_seen: (0.0, 0, false),
             strip_settling: false,
+            roster: Default::default(),
             strip_pass: Default::default(),
             strip_expanded: false,
             arrived: None,

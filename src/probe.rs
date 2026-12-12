@@ -63,14 +63,37 @@ fn stamp() -> Stamp {
 /// the frame it had, so that the next frame that leaves it out still takes it.
 #[cfg(feature = "offscreen")]
 fn put(seen: &mut BTreeMap<String, Seen>, name: String, mut at: Seen) {
-    if at.7.is_none() {
-        at.7 = seen.get(&name).and_then(|before| before.7);
+    use std::collections::btree_map::Entry;
+    match seen.entry(name) {
+        Entry::Occupied(mut held) => {
+            if at.7.is_none() {
+                at.7 = held.get().7;
+            }
+            *held.get_mut() = at;
+        }
+        // A name that the table does not have is one that the last frame of its window did not paint (`end_frame`): this is its first frame, and its size is what it opened at.
+        Entry::Vacant(room) => {
+            FIRST_SIZES.with(|first| first.borrow_mut().insert(room.key().clone(), (at.2, at.3)));
+            room.insert(at);
+        }
     }
-    // A name that the table does not have is one that the last frame of its window did not paint (`end_frame`): this is its first frame, and its size is what it opened at.
-    if !seen.contains_key(&name) {
-        FIRST_SIZES.with(|first| first.borrow_mut().insert(name.clone(), (at.2, at.3)));
+}
+
+/// Takes out of the table the names that begin with `prefix` and that `takes` says are to go, except those that the window beside painted (`painted_beside`). The names that
+/// begin with a prefix stand together in the table's order, from where the prefix itself would stand, so only that run is looked at: a sweep is made by a Thread for a hundred
+/// prefixes in every frame, and a look at the whole table for each was the larger part of what the table cost.
+#[cfg(feature = "offscreen")]
+fn sweep(seen: &mut BTreeMap<String, Seen>, prefix: &str, takes: impl Fn(&str) -> bool) {
+    use std::ops::Bound;
+    let gone: Vec<String> = seen
+        .range::<str, _>((Bound::Included(prefix), Bound::Unbounded))
+        .take_while(|(name, _)| name.starts_with(prefix))
+        .filter(|(name, at)| takes(name) && !painted_beside(at))
+        .map(|(name, _)| name.clone())
+        .collect();
+    for name in gone {
+        seen.remove(&name);
     }
-    seen.insert(name, at);
 }
 
 #[cfg(feature = "offscreen")]
@@ -501,7 +524,7 @@ fn painted_beside(at: &Seen) -> bool {
 /// be drawn again, or not at all. Where a frame is open the names of the window beside it stay (`painted_beside`), as in `forget`.
 pub fn forget_named(prefix: &str) {
     #[cfg(feature = "offscreen")]
-    with_seen(|seen| seen.retain(|name, at| !name.starts_with(prefix) || painted_beside(at)));
+    with_seen(|seen| sweep(seen, prefix, |_| true));
     #[cfg(not(feature = "offscreen"))]
     let _ = prefix;
 }
@@ -526,9 +549,9 @@ pub fn forget_exact(name: &str) {
 pub fn forget_tabs() {
     #[cfg(feature = "offscreen")]
     with_seen(|seen| {
-        seen.retain(|name, at| {
+        sweep(seen, "tab-", |name| {
             let numbered = name.strip_prefix("tab-").is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()));
-            !(numbered || name.starts_with("tab-disc-") || name.starts_with("tab-more-")) || painted_beside(at)
+            numbered || name.starts_with("tab-disc-") || name.starts_with("tab-more-")
         });
     });
 }
@@ -1018,3 +1041,6 @@ mod motion_lock_order_tests;
 
 #[cfg(test)]
 mod names_in_russian_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod sweep_tests;
