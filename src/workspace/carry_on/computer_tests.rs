@@ -292,7 +292,7 @@ fn an_agent_that_never_said_its_session_is_not_started_and_says_so_in_its_pane(c
     told(cx, handle, &ws, Some(&["omp", "claude"]));
     assert_eq!(started_with(cx, &ws), [None, None], "a new session of an agent is never begun for a person who did not ask for one");
     for screen in screens(cx, &ws) {
-        assert!(screen.contains("no session ID was reported"), "each pane says that the agent was here and which way to its sessions is open: {screen:?}");
+        assert!(screen.contains("No session ID was reported."), "each pane says that the agent was here and which way to its sessions is open: {screen:?}");
     }
     assert_eq!(said_in_front(cx, &ws), None, "nothing came back, so nothing is said of it in the corner");
     assert_eq!(waiting(cx, &ws), 0);

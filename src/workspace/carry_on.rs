@@ -1543,7 +1543,7 @@ mod tests {
             match action {
                 WhatToDo::GuessOnly { label, note } => {
                     assert_eq!(label, product.name());
-                    assert!(note.contains("no session ID was reported"), "{note}");
+                    assert!(note.contains("No session ID was reported."), "{note}");
                     assert!(note.contains("\u{2318}\u{21e7}S"), "{note}");
                 }
                 other => panic!("expected GuessOnly for {product:?}, got {other:?}"),
@@ -1577,7 +1577,7 @@ mod tests {
                 assert_eq!(label, "Codex");
                 assert_eq!(session, "gone-session-99");
                 assert!(note.contains("gone-session-99"), "{note}");
-                assert!(note.contains("the session is gone"), "{note}");
+                assert!(note.contains("The session gone-session-99 is gone."), "{note}");
             }
             other => panic!("expected MissingSession, got {other:?}"),
         }

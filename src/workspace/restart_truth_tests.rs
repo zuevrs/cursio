@@ -117,7 +117,7 @@ fn what_is_not_started_is_a_card_for_a_thread_and_a_line_for_a_screen_or_an_agen
     // A screen, and a Thread whose agent never said its session, keep the one quiet line: there is no card that fits them.
     let screen = SavedAgent { chat: false, ..gone.clone() };
     let action = decided(&screen, false, false);
-    assert!(matches!(carry_on::unstarted_of(&screen, &action), Some(Unstarted::Line(note)) if note.contains("the session is gone")));
+    assert!(matches!(carry_on::unstarted_of(&screen, &action), Some(Unstarted::Line(note)) if note.contains("The session gone-1 is gone.")));
     let silent = thread_of(true, None);
     let action = decided(&silent, true, false);
     assert!(matches!(carry_on::unstarted_of(&silent, &action), Some(Unstarted::Line(_))));
