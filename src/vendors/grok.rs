@@ -497,22 +497,28 @@ fn numbered_line(line: &str) -> Option<(u64, &str)> {
 }
 
 /// What a read gave back, without the numbers of its lines. SEEN on 1.0.89 (the real read of a three-line `notes.txt`): the text of the result is `1→alpha line`, `beta line`, `gamma line` and a line break at the end,
-/// the number and the arrow before the FIRST line only, while `rawOutput.FileContent.raw_output` holds the file as it is. The numbers are the agent's way of citing a line and no part of what a read shows, so a
-/// row of the Thread keeps the lines and leaves them out. Only a text whose first line begins with a number and an arrow is touched, and after it only the lines of a run that carry the numbers that follow (a
-/// file of numbered lines is stripped to its end; the first line that does not carry the next number ends the run, and what follows it is the file's own, even a line that begins with a digit and an arrow); the
-/// rest of the text is kept to the byte, line breaks included.
+/// the number and the arrow before the FIRST line, while `rawOutput.FileContent.raw_output` holds the file as it is. A longer read (SEEN on 1.0.89 as well: a file of thirty lines, and twenty lines from the 220th) has them
+/// before every TENTH line as well (`10→`, `20→`, `230→`), the file's own number of that line. The numbers are the agent's way of citing a line and no part of what a read shows, so a row of the Thread keeps the
+/// lines and leaves them out. Only a text whose first line begins with a number and an arrow is touched, and after it only the lines of a run that carry the numbers that follow (a file of numbered lines is
+/// stripped to its end; the first line that does not carry the next number ends the run, and what follows it is the file's own, even a line that begins with a digit and an arrow) and the lines whose number is a
+/// multiple of ten and is the number that the line has in that place; the rest of the text is kept to the byte, line breaks included.
 fn without_arrows(text: &str) -> Option<String> {
     let mut lines = text.split('\n');
     let (first, rest) = numbered_line(lines.next()?)?;
     let mut next = first.checked_add(1);
     let mut kept = String::with_capacity(text.len());
     kept.push_str(rest);
-    for line in lines {
+    for (after, line) in (1u64..).zip(lines) {
         kept.push('\n');
         match (numbered_line(line), next) {
             (Some((number, rest)), Some(wanted)) if number == wanted => {
                 kept.push_str(rest);
                 next = number.checked_add(1);
+            }
+            // The mark of a tenth line stands among lines that carry none, so it does not go on a run: the next line is the file's own.
+            (Some((number, rest)), _) if number % 10 == 0 && first.checked_add(after) == Some(number) => {
+                kept.push_str(rest);
+                next = None;
             }
             _ => {
                 kept.push_str(line);

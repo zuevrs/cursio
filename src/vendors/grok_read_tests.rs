@@ -1,7 +1,7 @@
-//! What Grok's card leaves out of the answer of a read (b5361): the number and the arrow that the program puts before the first line of the file. The words are the real ones (Grok Build 1.0.89 read a
-//! three-line `notes.txt`: `1→alpha line`, `beta line`, `gamma line`; the whole wire is `traces/grok/grok_read.jsonl`, which `acp::trace_tests` replays and `acp::tests::grok_read_real` reads line by
-//! line); the rest are the hostile cases of a text that is not that. The same read titled its call ``Read `notes.txt` `` (the file in code marks), which `reword_call` says without them: the tests of
-//! that are at the end.
+//! What Grok's card leaves out of the answer of a read (b5361): the number and the arrow that the program puts before the first line of the file, and before every tenth line of a longer read. The words are
+//! the real ones (Grok Build 1.0.89 read a three-line `notes.txt`: `1→alpha line`, `beta line`, `gamma line`; the whole wire is `traces/grok/grok_read.jsonl`, which `acp::trace_tests` replays and
+//! `acp::tests::grok_read_real` reads line by line); the rest are the hostile cases of a text that is not that. The same read titled its call ``Read `notes.txt` `` (the file in code marks), which
+//! `reword_call` says without them: the tests of that are at the end.
 
 use super::{CallWords, Reworded, VendorId};
 use serde_json::{Value, json};
@@ -35,6 +35,46 @@ fn a_file_whose_lines_are_all_numbered_is_stripped_to_its_end_and_a_line_that_on
     assert_eq!(without("1\u{2192}alpha line\nbeta line\n2\u{2192}gamma line\n").as_deref(), Some("alpha line\nbeta line\n2\u{2192}gamma line\n"));
     // A number that came before is not the next one.
     assert_eq!(without("1\u{2192}a\n1\u{2192}the file's own\n").as_deref(), Some("a\n1\u{2192}the file's own\n"));
+}
+
+/// The answer that Grok Build 1.0.89 gives for the lines `from..=to` of a file: the number and the arrow before the first line and before every line whose number is a multiple of ten (SEEN: a read of a file
+/// of thirty lines, `1→`, `10→` (a line with nothing in it) and `20→`; and a read of twenty lines from the 220th, `220→` and `230→`), and the lines as they are, one line break at the end.
+fn seen_read(from: u64, to: u64, line: impl Fn(u64) -> String) -> (String, String) {
+    let marked: String = (from..=to).map(|n| if n == from || n % 10 == 0 { format!("{n}\u{2192}{}\n", line(n)) } else { format!("{}\n", line(n)) }).collect();
+    let plain: String = (from..=to).map(|n| format!("{}\n", line(n))).collect();
+    (marked, plain)
+}
+
+#[test]
+fn a_longer_read_has_the_number_of_every_tenth_line_as_well_and_none_of_them_is_left_in_the_row() {
+    let words = |n: u64| if n == 10 { String::new() } else { format!("## Step {n}") };
+    let (given, want) = seen_read(1, 30, words);
+    assert_eq!(without(&given), Some(want));
+    // A read that begins at the 220th line has the number of that line first, and the tenth line from it is a multiple of ten.
+    let (given, want) = seen_read(220, 239, |n| format!("line {n}"));
+    assert_eq!(without(&given), Some(want));
+    // From a line that is not a multiple of ten the first mark stands at the first line, and the next at the first multiple of ten after it.
+    let (given, want) = seen_read(5, 25, |n| format!("row {n}"));
+    assert_eq!(without(&given), Some(want));
+    // The padding of a number and the lines of a file written on Windows: only the number and the arrow go.
+    assert_eq!(without("1\u{2192}a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh\r\ni\r\n  10\u{2192}j\r\n").as_deref(), Some("a\r\nb\r\nc\r\nd\r\ne\r\nf\r\ng\r\nh\r\ni\r\nj\r\n"));
+}
+
+#[test]
+fn a_line_that_carries_a_multiple_of_ten_in_a_place_that_is_not_its_own_is_the_files_and_the_mark_of_a_tenth_line_does_not_begin_a_run() {
+    // The tenth line of the text is the line after the ninth: a number in any other place, or a number that is no multiple of ten, is the file's own words.
+    let nine = "a\nb\nc\nd\ne\nf\ng\nh\ni";
+    assert_eq!(without(&format!("1\u{2192}{nine}\n10\u{2192}j")).as_deref(), Some(&format!("{nine}\nj")[..]));
+    assert_eq!(without("1\u{2192}a\nb\n10\u{2192}c").as_deref(), Some("a\nb\n10\u{2192}c"), "the third line is no tenth");
+    assert_eq!(without(&format!("1\u{2192}{nine}\n11\u{2192}j")).as_deref(), Some(&format!("{nine}\n11\u{2192}j")[..]), "the tenth line has the number 10");
+    assert_eq!(without(&format!("1\u{2192}{nine}\n20\u{2192}j")).as_deref(), Some(&format!("{nine}\n20\u{2192}j")[..]), "and no other multiple of ten");
+    assert_eq!(without("1\u{2192}a\n20\u{2192}b").as_deref(), Some("a\n20\u{2192}b"));
+    // The mark of a tenth line goes alone: the line after it, with the number that would follow, is the file's own, as any line after a line that broke a run is.
+    assert_eq!(without(&format!("1\u{2192}{nine}\n10\u{2192}j\n11\u{2192}k")).as_deref(), Some(&format!("{nine}\nj\n11\u{2192}k")[..]));
+    // A line of the file that itself begins with a number and an arrow has the mark of its place before it, and keeps its own.
+    assert_eq!(without(&format!("1\u{2192}{nine}\n10\u{2192}10\u{2192}ten")).as_deref(), Some(&format!("{nine}\n10\u{2192}ten")[..]));
+    // The numbers never run past what a number can be.
+    assert_eq!(without("999999999\u{2192}a\nb\nc\nd\ne\nf\ng\nh\ni\n1000000000\u{2192}j").as_deref(), Some("a\nb\nc\nd\ne\nf\ng\nh\ni\n1000000000\u{2192}j"));
 }
 
 #[test]
