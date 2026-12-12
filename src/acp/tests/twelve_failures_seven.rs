@@ -1,4 +1,4 @@
-//! The twelve ways an agent fails, for omp, OpenCode, dsh and pi: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
+//! The twelve ways an agent fails, for omp, OpenCode, dsh, pi and Droid: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
 //! through the engine as a window hears it, and what a Thread must tell and offer of it; what an agent really said on a wire is named where the table takes it (the recordings in `real_signed_out/`, the frames
 //! of the cards' own tests), and what is the shape of a provider's words only (`chat_states/error_shapes/`) is said so. A cell that another file holds is `pinned` to its test. No agent runs.
 
@@ -177,5 +177,30 @@ fn pi_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_on
         "a_pi_that_ends_in_the_middle_of_a_turn_ends_the_turn_with_a_failure",
     );
     matrix.pinned(10, "a record that is cut in the middle", "pi_rpc/hostile_tests.rs", "a_record_that_is_cut_in_the_middle_is_noise_and_the_next_one_is_read");
+    matrix.finish();
+}
+
+// ---- Droid
+
+const DROID: Agent = Agent::of(VendorId::Droid);
+
+#[test]
+fn droid_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_on() {
+    let mut matrix = Matrix::new("Droid");
+    matrix.pinned(
+        1,
+        "not signed in at the start",
+        "tests/real_signed_out.rs",
+        "a_signed_out_droid_asks_to_sign_in_by_the_two_ways_the_agent_drives_and_the_pairing_code_is_in_its_words",
+    );
+    matrix.pinned(
+        2,
+        "the sign-in runs out in a turn (recorded refusal)",
+        "tests/bad_day_wires.rs",
+        "the_refusal_that_a_signed_out_program_really_sent_is_told_as_a_sign_in_when_it_comes_in_the_middle_of_a_turn",
+    );
+    matrix.provider_cells(DROID, ANY, &[IN_MESSAGE, IN_DETAILS]);
+    matrix.cell(8, "a call fails and Droid goes on", || a_tool_fails_and_the_agent_goes_on(DROID));
+    matrix.engine_cells(DROID);
     matrix.finish();
 }
