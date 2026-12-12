@@ -1,5 +1,6 @@
-//! A note whose words stand whole, with ONE plain button at their end: the note that says an instruction file changed (`instruction.rs`, `New Thread`) and the
-//! note that says a session cannot be opened here but a new tab opens it (`new_tab.rs`, `New tab`). The words are set as every note's words are (so that a drag
+//! A note whose words stand whole, with ONE plain button at their end: the note that says an instruction file changed (`instruction.rs`, `New Thread`), the
+//! note that says a session cannot be opened here but a new tab opens it (`new_tab.rs`, `New tab`) and the note that says macOS keeps the folder from the app
+//! (`closed_folder.rs`, `Open System Settings`). The words are set as every note's words are (so that a drag
 //! selects them and they are copied with the rest); nothing of them is behind `Details`, which words of this length would have as any other note's would; a
 //! narrow pane wraps the words to a second line and the button stays at the right.
 

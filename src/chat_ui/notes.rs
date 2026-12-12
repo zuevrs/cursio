@@ -218,6 +218,10 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     if bad && crate::chat::is_new_tab_note(text) && view.read_with(cx, |this, _| this.refused_for(ix).is_some()).unwrap_or(false) {
         return new_tab::row(ix, text, theme, view, cx);
     }
+    // The note that says macOS keeps the folder from the app has the button that opens the pane where the folder is allowed, in a Thread on this Mac (`closed_folder.rs`).
+    if bad && crate::chat::closed_folder::is_kept_by_macos(text) && view.read_with(cx, |this, _| this.agent_is_here()).unwrap_or(false) {
+        return closed_folder::row(ix, text, theme, view, cx);
+    }
     // The change of a setting (`Thinking set to Default.`) is an event of the Thread, drawn as one (`event_rule`), with its short words.
     if !bad && let Some(short) = crate::chat::setting_notes::drawn(text) {
         return event_rule(ix, &short, theme, window, view);
@@ -383,6 +387,7 @@ fn details_toggle(ix: usize, expanded: bool, theme: Theme, view: &WeakEntity<Cha
 }
 
 mod button;
+mod closed_folder;
 mod failure;
 mod instruction;
 mod new_tab;

@@ -988,3 +988,5 @@ mod find_words;
 mod code_lines_picked;
 // A helper at work that said nothing for ten minutes is quiet on its card and its row in the list, and a word of it ends that.
 mod helper_quiet;
+// The note of a folder that macOS keeps from the app has one button that opens the pane of Files & Folders, in a Thread on this Mac and in a window of either language, and no other note has it.
+mod closed_folder_note;

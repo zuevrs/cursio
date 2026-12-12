@@ -1358,6 +1358,8 @@ impl Need {
 pub const MICROPHONE_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone";
 /// The pane where Speech Recognition is switched on: Dictation needs it as well as the microphone.
 pub const SPEECH_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_SpeechRecognition";
+/// The pane of Files & Folders, where the person lets an app into Desktop, Documents, Downloads and the drives: the note of a Thread whose folder macOS keeps from the app opens it.
+pub const FILES_AND_FOLDERS_PANE: &str = "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders";
 /// The pane of the notifications of every app.
 pub const NOTIFICATIONS_PANE: &str = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
 /// The pane of the Sound settings, where the Mac chooses the input that Dictation listens to (the row `Input device` of Dictation opens it).

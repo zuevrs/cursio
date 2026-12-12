@@ -124,7 +124,8 @@ pub(super) fn unreadable_note(shown: &str, error: &std::io::Error, macos: bool) 
         return None;
     }
     Some(if macos && error.raw_os_error() == Some(1) {
-        tr_f!("macOS keeps {shown} from Cursio, so the agent cannot work there. Open System Settings, Privacy & Security, Files & Folders, switch Cursio on, then start a new Thread.", shown = shown)
+        // The words stand in `chat::closed_folder`, where the window knows the note by them and gives it the button that opens the pane.
+        chat::closed_folder::kept_by_macos(shown)
     } else {
         tr_f!("Cursio may not read {shown}, so the agent cannot work there. Allow the folder to be read, then start a new Thread.", shown = shown)
     })
@@ -142,10 +143,12 @@ mod tests {
         assert_eq!(kept.kind(), ErrorKind::PermissionDenied, "the refusal that macOS gives is a refusal of permission");
         let said = unreadable_note("~/Documents/app", &kept, true).expect("words");
         assert!(said.contains("~/Documents/app") && said.contains("Privacy & Security"), "{said}");
+        assert!(chat::closed_folder::is_kept_by_macos(&said), "the window gives this note its button by these words: {said}");
         // The same refusal where no system keeps folders from apps, and the folder's own mode on a Mac: no pane to open.
         for (error, macos) in [(Error::from_raw_os_error(1), false), (Error::from_raw_os_error(13), true), (Error::from_raw_os_error(13), false)] {
             let said = unreadable_note("~/closed", &error, macos).expect("words");
             assert!(said.contains("~/closed") && !said.contains("Privacy"), "{said}");
+            assert!(!chat::closed_folder::is_kept_by_macos(&said), "no button for a refusal that the pane does not mend: {said}");
         }
     }
 

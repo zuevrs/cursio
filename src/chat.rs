@@ -4747,6 +4747,11 @@ pub(crate) mod filed_output;
 #[cfg(test)]
 mod filed_output_tests;
 
+/// The words of the note of a folder that macOS keeps from the app: said by the engine, known again by the window, which gives the note its button.
+pub mod closed_folder;
+#[cfg(test)]
+mod closed_folder_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
