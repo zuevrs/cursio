@@ -1,8 +1,9 @@
 //! The profiles of the config in the menu of the `+` (build150 t2, research31d R10): each is a line of the menu under the closed tabs, and a press opens a Thread
 //! tab that starts the profile's agent with its model, effort and mode. They go on the start line as Cursio's own words (`cursio acp --model M --effort E
 //! --mode D`, `profiles::line_with`): the agent is asked for them once its session is up and before anything is said to it, as a person's own picks in the
-//! Thread's menu would be, and a word that the agent does not offer ends the start with the list that it does offer (the Thread shows that, as it shows any
-//! start that fails), so a profile never starts an agent in a mode that was not asked for. A profile whose agent is not here is a grey line that says so and
+//! Thread's menu would be, and a model or a mode that the agent does not offer ends the start with the list that it does offer (the Thread shows that, as it shows any
+//! start that fails), so a profile never starts an agent in a mode that was not asked for; an effort that it does not offer changes nothing of what it may do, so it is left out
+//! and the agent begins at its own level. A profile whose agent is not here is a grey line that says so and
 //! does nothing; one that names no agent that Cursio knows is not listed at all (Settings, Agents says why).
 //!
 //! The window of another computer lists none: what a Thread there is made of is not known from here (`agent_list_for`, as the list of agents).

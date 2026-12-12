@@ -3,9 +3,10 @@
 //! (`config_edit::Pick::AgentStart`) and a file written by hand is read the same way. A word that is left out is the agent's own choice, as it always was.
 //!
 //! A start that no profile asked for (`Start Thread`, the `+` menu, the default agent) carries the three words through the road that a profile's start already
-//! uses (`profiles::line_with`): they go onto the line as `--model`, `--effort` and `--mode`, the agent is asked for them once its session is up, a word that it
-//! does not offer ends the start with the list of what it does, and the mode is read from the line by `vendors::power` as any mode is, so a helper never starts
-//! with more power than its Manager whatever this table says. A start that has none of them is the line of today.
+//! uses (`profiles::line_with`): they go onto the line as `--model`, `--effort` and `--mode`, the agent is asked for them once its session is up, a model or a mode
+//! that it does not offer ends the start with the list of what it does (an effort that it does not offer is left out and the agent begins at its own level), and the
+//! mode is read from the line by `vendors::power` as any mode is, so a helper never starts with more power than its Manager whatever this table says. A start that
+//! has none of them is the line of today.
 //!
 //! `tools` is not a word of the line: it is what a Thread of this agent is given of Cursio's tools (`View::tools_for`). The agent's own level, where it is set,
 //! is the one that holds in place of the general one (the Tools page, or the file's `chat_tools`); the rule of a project still LOWERS it, never raises it, and

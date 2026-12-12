@@ -1,7 +1,8 @@
 //! A start by a profile (build150 t2, research31d R10): `cursio acp --model M --effort E --mode D` asks the agent for the three once its session is up
-//! and before anything is said to it, as a person's own picks in the Thread's menu would, and a word that the agent does not offer ends the start with
-//! the list that it does offer (a Thread that was asked to be in `plan` and is not in it is not left to its work). The stand-in is the same frames that
-//! `model_start.rs` hears; no agent runs.
+//! and before anything is said to it, as a person's own picks in the Thread's menu would, and a model or a mode that the agent does not offer ends the start
+//! with the list that it does offer (a Thread that was asked to be in `plan` and is not in it is not left to its work). An effort that it does not offer
+//! changes nothing of what it may do, so the effort is left out, the agent begins at its own level and one quiet line says so. The stand-in is the same
+//! frames that `model_start.rs` hears; no agent runs.
 
 use super::*;
 
@@ -94,31 +95,81 @@ fn a_mode_is_the_agents_id_word_for_word_and_neither_its_name_nor_another_case_i
     }
 }
 
+/// Where the Thread was told that it is up (`Hello`, which takes back the quiet notes told before it), and each note it was told that names `word`, with its place among what it was
+/// told and whether it is a red one.
+fn up_and_told_of(talk: &Talk, word: &str) -> (usize, Vec<(usize, String, bool)>) {
+    let hello = talk.chat.iter().position(|event| matches!(event, chat::Event::Hello { ready: true, .. })).expect("the Thread was told that it is up");
+    let said = talk
+        .chat
+        .iter()
+        .enumerate()
+        .filter_map(|(at, event)| match event {
+            chat::Event::Note { text, bad } if text.contains(word) => Some((at, text.clone(), *bad)),
+            _ => None,
+        })
+        .collect();
+    (hello, said)
+}
+
+// MENDED to the new fact: this pin said that an effort that the agent does not offer ends the start with the levels it does offer (exit 1, nothing else sent, an Error told). An effort never
+// changes what the agent may do, so the Thread now begins at the agent's own level: no request for the effort, the mode that was asked still asked, and one quiet line, told after the
+// `Hello`, that says the effort was left out and which levels the agent has.
 #[test]
-fn an_effort_that_the_agent_does_not_offer_refuses_with_the_levels_it_does_and_nothing_else_is_sent() {
+fn an_effort_that_the_agent_does_not_offer_is_left_out_and_the_thread_begins_at_its_own_level_with_one_line_that_says_so() {
     super::super::options::remember_parsed_choices(Some("max".into()), Some("plan".into()));
     let talk = up_with(three());
-    assert_eq!(talk.sent.len(), 2, "no request after the refusal: {:?}", talk.sent);
-    assert_eq!(talk.exit, Some(1));
-    let said = "effort `max` is not offered by Claude Code (offered: low, medium, high)";
-    assert!(talk.screen.contains(said), "screen: {}", talk.screen);
-    assert!(talk.told.iter().any(|t| t.state == Some(AgentState::Error) && t.message.as_deref() == Some(said)), "told: {:?}", talk.told);
+    assert_eq!(talk.exit, None, "the start goes on: {}", talk.screen);
+    assert_eq!(set_of(&talk.sent[2]), ("mode".to_string(), "plan".to_string()), "no request for the effort, and the mode is asked: {:?}", talk.sent);
+    assert_eq!(talk.sent[3]["method"], "session/prompt", "{:?}", talk.sent);
+    assert_eq!(talk.sent.len(), 4, "{:?}", talk.sent);
+    assert!(!talk.told.iter().any(|t| t.state == Some(AgentState::Error)), "told: {:?}", talk.told);
+    let (hello, said) = up_and_told_of(&talk, "`max`");
+    let [(at, text, bad)] = &said[..] else { panic!("one line and no more: {said:?}") };
+    assert!(*at > hello && !*bad, "told after the Hello, and quiet: {:?}", talk.chat);
+    assert!(text.contains("Claude Code") && ["low", "medium", "high"].iter().all(|level| text.contains(level)), "it names the agent and the levels that it has: {text}");
+    assert!(talk.screen.contains(text.as_str()), "the program's own screen says the same line: {}", talk.screen);
 }
 
 #[test]
-fn a_mode_that_the_agent_does_not_offer_refuses_the_same_way_and_so_does_an_agent_that_has_none() {
+fn a_mode_that_the_agent_does_not_offer_refuses_with_the_modes_it_does_and_so_does_an_agent_that_has_none() {
     super::super::options::remember_parsed_choices(None, Some("bypassPermissions".into()));
     let talk = up_with(three());
     assert_eq!(talk.sent.len(), 2, "{:?}", talk.sent);
     assert_eq!(talk.exit, Some(1));
     assert!(talk.screen.contains("mode `bypassPermissions` is not offered by Claude Code (offered: default, plan, acceptEdits)"), "screen: {}", talk.screen);
 
-    // An agent that has no mode (or no effort) at all says that, and does not list nothing.
-    super::super::options::remember_parsed_choices(Some("high".into()), None);
+    // An effort that is left out is no reason to say more: the start that ends says the mode and nothing of the effort, which a Thread that is not up has no line for.
+    super::super::options::remember_parsed_choices(Some("max".into()), Some("bypassPermissions".into()));
+    let talk = up_with(three());
+    assert_eq!((talk.exit, talk.sent.len()), (Some(1), 2), "{:?}", talk.sent);
+    assert!(talk.screen.contains("mode `bypassPermissions` is not offered by Claude Code") && !talk.screen.contains("`max`"), "screen: {}", talk.screen);
+
+    // An agent that has no mode at all says that, and does not list nothing.
+    super::super::options::remember_parsed_choices(None, Some("plan".into()));
     let talk = up_with(vec![select("model", "Model", "model", "sonnet", &[("sonnet", "Sonnet")])]);
     assert_eq!(talk.exit, Some(1));
-    assert!(talk.screen.contains("effort `high` is not offered by Claude Code (it offers no effort)"), "screen: {}", talk.screen);
+    assert!(talk.screen.contains("mode `plan` is not offered by Claude Code (it offers no mode)"), "screen: {}", talk.screen);
     assert_eq!(talk.sent.len(), 2);
+}
+
+// MENDED to the new fact: the second half of the old test of a mode that is not offered said that an agent that has no effort at all ends the start with `(it offers no effort)`. It begins as it is
+// now, with nothing asked of it and one quiet line after the `Hello`.
+#[test]
+fn an_agent_that_has_no_effort_at_all_begins_as_it_is_and_one_line_says_the_effort_was_not_asked_for() {
+    super::super::options::remember_parsed_choices(Some("high".into()), None);
+    let talk = up_with(vec![select("model", "Model", "model", "sonnet", &[("sonnet", "Sonnet")])]);
+    assert_eq!(talk.exit, None, "the start goes on: {}", talk.screen);
+    assert_eq!(talk.sent[2]["method"], "session/prompt", "nothing is asked of an agent that has no effort: {:?}", talk.sent);
+    assert_eq!(talk.sent.len(), 3, "{:?}", talk.sent);
+    assert!(!talk.told.iter().any(|t| t.state == Some(AgentState::Error)), "told: {:?}", talk.told);
+    let (hello, said) = up_and_told_of(&talk, "`high`");
+    let [(at, text, bad)] = &said[..] else { panic!("one line and no more: {said:?}") };
+    assert!(*at > hello && !*bad, "told after the Hello, and quiet: {:?}", talk.chat);
+    assert!(text.contains("Claude Code"), "it names the agent: {text}");
+    assert!(talk.screen.contains(text.as_str()), "the program's own screen says the same line: {}", talk.screen);
+
+    // Said once: what was asked is gone, so the next session of the same process (a resume) has no line of it.
+    assert_eq!(super::super::options::take_parsed_choices(), (None, None));
 }
 
 #[test]

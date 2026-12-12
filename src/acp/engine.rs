@@ -1163,6 +1163,9 @@ pub struct Engine {
     caps: crate::vendors::thread_caps::Run,
     /// Quiet notes about MCP servers that could not start and were left out, emitted once `Hello { ready: true }` has been sent.
     skipped_mcp_notes: Vec<String>,
+    /// The one line that says that the effort a start asked for is not one the agent offers and that it began at its own level (`apply_initial_choice`), emitted once
+    /// `Hello { ready: true }` has been sent: a chat takes back what it was told while it started.
+    effort_note: Option<String>,
     /// The files that the agent reads when a session begins, as they were then, for the note that says one changed (`instructions.rs`).
     instructions: instructions::Watch,
     /// Messages that were promoted (`steer` / `promote_queued_message`) during the current turn in `omp_rpc` or `turn/steer` mode.
@@ -1438,6 +1441,7 @@ impl Engine {
             fork_fallback_note: None,
             caps: crate::vendors::thread_caps::Run::default(),
             skipped_mcp_notes: tools::take_skipped_mcp_notes(),
+            effort_note: None,
             instructions: instructions::Watch::default(),
             steered: Vec::new(),
             agent_turn_id: None,

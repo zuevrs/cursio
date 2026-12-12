@@ -269,12 +269,13 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   --model MODEL       the model it starts with, if the agent offers it (a start
                       that is refused says what the agent does offer)
   --effort LEVEL      the effort it starts with, as the agent words its levels:
-                      asked after the model, refused with the list it offers
+                      asked after the model; one it does not offer is left out,
+                      it starts at its own level and a line says so
   --mode MODE         the mode it starts in (`plan`, `acceptEdits`, as the agent
-                      writes the id), asked after the effort and refused the same
-                      way; what the mode lets it do is part of what a Manager's
-                      worker asks for. A profile (`agent start --profile`) is
-                      these three
+                      writes the id), asked after the effort and refused with
+                      the list it offers; what the mode lets it do is part of
+                      what a Manager's worker asks for. A profile (`agent start
+                      --profile`) is these three
   --side ID=VALUE     a side, a question asked beside a thread: with --fork it is
                       a fork of that session, without it a session of its own (a
                       review by another agent). It only reads: the setting ID

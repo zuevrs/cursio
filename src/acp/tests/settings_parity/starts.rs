@@ -1,6 +1,6 @@
 //! What a new Thread starts with. A Thread that begins asks its agent for nothing of its own: the chips say what the agent's answer to `session/new` said, and the first message is
 //! run by the agent in just that. Where a start names a model, an effort or a mode (a profile's `--model`, `--effort`, `--mode`), the word is one the agent listed, and the Thread asks for
-//! it in the agent's own words before anything is said; a word that the agent does not list ends the start. Which words the Settings page of an agent offers is the window's to hold
+//! it in the agent's own words before anything is said; a model or a mode that the agent does not list ends the start, and an effort that it does not list is left out. Which words the Settings page of an agent offers is the window's to hold
 //! against these lists: a test of the engine does not name the page.
 
 use super::kit::*;

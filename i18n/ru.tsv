@@ -2972,9 +2972,9 @@ Forked, but the agent would not show what was said in the new session: {}	Отв
 The fork failed ({}). Cursio starts a new session with what was said before…	Ответвление не удалось ({}). Cursio начинает новую сессию с тем, что было сказано раньше…
 {who} does not take tools from other programs, so this Thread has none of Cursio's.	{who} не принимает инструменты от других программ, поэтому в этом Треде нет инструментов Cursio.
 Nothing to do: this is how this agent works.	Делать ничего не нужно: так работает этот агент.
-effort `{requested}` is not offered by {} (it offers no effort)	усилие `{requested}` не предлагается {} (усилий он не предлагает)
+{who} offers no effort, so `{requested}` was not asked for	{who} не предлагает усилий, поэтому `{requested}` не запрашивалось
 mode `{requested}` is not offered by {} (it offers no mode)	режим `{requested}` не предлагается {} (режимов он не предлагает)
-effort `{requested}` is not offered by {} (offered: {})	усилие `{requested}` не предлагается {} (предлагается: {})
+{who} does not offer the effort `{requested}` (offered: {offered}), so it started at its own level	{who} не предлагает усилие `{requested}` (предлагается: {offered}), поэтому запущен на своём уровне
 mode `{requested}` is not offered by {} (offered: {})	режим `{requested}` не предлагается {} (предлагается: {})
 {} does not support this	{} этого не поддерживает
 no answer	нет ответа

@@ -4,7 +4,8 @@
 //!
 //! The model, the effort and the mode go on the line of the Thread as Cursio's own options (`cursio acp --model M --effort E --mode D -- AGENT`), which
 //! the agent is asked for once its session is up and before its first prompt, and which a start that fails to get (the agent does not offer it) says with
-//! the list that it does offer. The mode is also what `vendors::power` reads from the line, so a Manager's start by a profile is held to the Manager's own
+//! the list that it does offer, but for the effort: an effort never changes what the agent may do, so one that the agent does not offer is left out, the agent
+//! begins at its own level and the Thread says so in one line. The mode is also what `vendors::power` reads from the line, so a Manager's start by a profile is held to the Manager's own
 //! power by the same rule and the same table as every other start (`server_power`): a profile above its Manager is refused whole, never lowered.
 //!
 //! The cards are the only list of agents: a profile names one and never adds one. An agent that opens only in a Terminal here (no adapter to speak
@@ -103,7 +104,8 @@ pub fn line_with(start: StartLine, card: VendorId, model: Option<&str>, effort: 
 
 /// The line of a start that no profile asked for (`Start Thread`, the `+` menu, the default agent): `start` as it is, and where it is a Thread's and the person said what
 /// the agent starts with (`[agent_start.KEY]`, `config::AgentStart`), the model, the effort and the mode of that table on it, by the road a profile's start takes
-/// (`line_with`): the agent is asked for them once its session is up, a word that it does not offer ends the start with the list of what it does, and the mode is
+/// (`line_with`): the agent is asked for them once its session is up, a model or a mode that it does not offer ends the start with the list of what it does (an effort that it does
+/// not offer is left out and it begins at its own level), and the mode is
 /// read from the line by `vendors::power` as any mode is, so a helper never starts with more power than its Manager whatever the table says. A line that is no
 /// Thread's, and a table with no word for a start, give `start` as it was.
 pub fn line_with_starts(start: StartLine, card: VendorId, starts: Option<&AgentStart>) -> String {

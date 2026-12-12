@@ -1134,6 +1134,12 @@ impl Engine {
         if let Some(words) = self.fork_fallback_note.take() {
             self.window(out, chat::Event::Note { text: words, bad: false });
         }
+        // An effort that the agent does not offer was left out and it began at its own level: one quiet line says so, here and not before the `Hello`, which takes back a quiet note.
+        if let Some(words) = self.effort_note.take() {
+            let shown = self.look.dim(&words);
+            self.note(out, &shown);
+            self.window(out, chat::Event::Note { text: words, bad: false });
+        }
         // Where the agent was begun again on another account, the Thread says so here, above the turn that is the first of the new session.
         self.say_switched(out);
         // And what the chips showed is asked of it, where it offers that (an account that has not the model of the other keeps its own, with no note of a choice made now), as a Thread
@@ -1609,8 +1615,10 @@ impl Engine {
     }
 
     /// What `--effort` or `--mode` asked for (a start by a profile), asked of the agent as a person's own pick is, once its session is up and after the
-    /// model: `what` is the word for it in the refusal, `is_it` says which of the agent's settings it is. A word that the agent does not offer ends the
-    /// start with the list that it does offer, as a model does, and nothing is said to the agent. False when it ended. `exact` is for the word that the
+    /// model: `what` is the word for it in the refusal, `is_it` says which of the agent's settings it is. A mode that the agent does not offer ends the
+    /// start with the list that it does offer, as a model does, and nothing is said to the agent: a Thread that was asked to be in `plan` is not left to its
+    /// work. An effort never changes what the agent may do, so one that it does not offer (a level it does not list, or no effort at all) is left out: the
+    /// agent begins at its own level and `effort_note` says so once the Thread is up. False when the start ended. `exact` is for the word that the
     /// power of a start is read from (the mode): it is the agent's own id word for word, never a name or another case, because `vendors::power` reads
     /// the very same word in its card and a looser match here would start in a mode that the reading did not see.
     pub(super) fn apply_initial_choice(&mut self, requested: Option<String>, what: &str, exact: bool, is_it: impl Fn(&chat::Setting) -> bool, out: &mut Vec<Out>) -> bool {
@@ -1620,10 +1628,11 @@ impl Engine {
         let requested = requested.as_str();
         let Some(setting) = self.settings.iter().find(|setting| is_it(setting)) else {
             // The word for the setting is part of whole sentences, one for each, and never a noun put into one: a language that inflects it needs each whole.
-            let words = match what {
-                "effort" => tr_f!("effort `{requested}` is not offered by {} (it offers no effort)", self.who, requested = requested),
-                _ => tr_f!("mode `{requested}` is not offered by {} (it offers no mode)", self.who, requested = requested),
-            };
+            if what == "effort" {
+                self.effort_note = Some(tr_f!("{who} offers no effort, so `{requested}` was not asked for", who = self.who, requested = requested));
+                return true;
+            }
+            let words = tr_f!("mode `{requested}` is not offered by {} (it offers no mode)", self.who, requested = requested);
             self.fatal(words, out);
             return false;
         };
@@ -1643,10 +1652,16 @@ impl Engine {
             }
             None => {
                 let offered: Vec<&str> = setting.choices.iter().map(|choice| choice.value.as_str()).collect();
-                let words = match what {
-                    "effort" => tr_f!("effort `{requested}` is not offered by {} (offered: {})", self.who, offered.join(", "), requested = requested),
-                    _ => tr_f!("mode `{requested}` is not offered by {} (offered: {})", self.who, offered.join(", "), requested = requested),
-                };
+                if what == "effort" {
+                    self.effort_note = Some(tr_f!(
+                        "{who} does not offer the effort `{requested}` (offered: {offered}), so it started at its own level",
+                        who = self.who,
+                        requested = requested,
+                        offered = offered.join(", ")
+                    ));
+                    return true;
+                }
+                let words = tr_f!("mode `{requested}` is not offered by {} (offered: {})", self.who, offered.join(", "), requested = requested);
                 self.fatal(words, out);
                 false
             }
