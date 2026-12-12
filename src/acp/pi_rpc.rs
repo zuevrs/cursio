@@ -63,6 +63,9 @@ mod turn_tests;
 mod side_tests;
 #[cfg(test)]
 mod door_tests;
+// What a row says of a command of pi's: what it printed and its code, and none of pi's own words round them.
+#[cfg(test)]
+mod command_words_tests;
 
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
@@ -454,16 +457,59 @@ fn tool_call_row(id: &str, name: &str, args: &Value) -> Value {
     update
 }
 
+/// The line that pi's `bash` writes where a command printed nothing. It is no output of the command, and the row has none.
+const NO_OUTPUT: &str = "(no output)";
+
+/// The words that begin the last line of a command that ended with a code, which pi's `bash` writes behind an empty line (`Command exited with code 2`) and fails the call with.
+const EXIT_LINE: &str = "Command exited with code ";
+
+/// The words of a block of a row's content, where the block says words.
+fn block_words(block: &Value) -> Option<&str> {
+    let inner = block.get("content")?;
+    if inner.get("type").and_then(Value::as_str) == Some("text") { inner.get("text").and_then(Value::as_str) } else { None }
+}
+
+/// What came before pi's last line `Command exited with code N`, and N. The line is the last paragraph of the words, and something that is no number is no code.
+fn code_behind(words: &str) -> Option<(&str, i64)> {
+    let (printed, last) = words.rsplit_once("\n\n").unwrap_or(("", words));
+    let code = last.strip_prefix(EXIT_LINE)?.parse().ok()?;
+    Some((printed, code))
+}
+
+/// The words of a command of pi's as the row has them: what the command printed, and not pi's line for no output nor its last line for a code. That line is read only in a call that pi failed (it fails a command
+/// that ends with a code, and a command that went well may print such a line itself), and the code goes where the code of every agent's command goes. The code that was read is given back.
+fn command_said(content: &mut Vec<Value>, failed: bool) -> Option<i64> {
+    let at = content.iter().rposition(|block| block_words(block).is_some())?;
+    let words = block_words(&content[at])?.to_string();
+    let (printed, code) = match failed.then(|| code_behind(&words)).flatten() {
+        Some((printed, code)) => (printed, Some(code)),
+        None => (words.as_str(), None),
+    };
+    if printed.is_empty() || printed == NO_OUTPUT {
+        content.remove(at);
+    } else if printed.len() != words.len() {
+        content[at] = json!({"type": "content", "content": {"type": "text", "text": printed}});
+    }
+    code
+}
+
 /// What a call of a tool came to: completed or failed, what the tool returned as it came, and the words and the diff of it as the row's content.
 fn tool_result_row(id: &str, name: &str, result: &Value, failed: bool) -> Value {
+    let mut content = omp_rpc::tool_content(result);
+    let mut raw = result.clone();
+    if name == "bash"
+        && let Some(code) = command_said(&mut content, failed)
+        && let Some(fields) = raw.as_object_mut()
+    {
+        fields.insert("exitCode".to_string(), json!(code));
+    }
     let mut update = json!({
         "sessionUpdate": "tool_call_update",
         "toolCallId": id,
         "status": if failed { "failed" } else { "completed" },
-        "rawOutput": result,
+        "rawOutput": raw,
         "_meta": {"pi": {"tool": name}},
     });
-    let content = omp_rpc::tool_content(result);
     if !content.is_empty() {
         update["content"] = json!(content);
     }
@@ -1465,7 +1511,11 @@ impl PiRpcBridge {
             }
             "tool_execution_update" => {
                 let Some(id) = word(record, "toolCallId") else { return };
-                let content = record.get("partialResult").map(omp_rpc::tool_content).unwrap_or_default();
+                let mut content = record.get("partialResult").map(omp_rpc::tool_content).unwrap_or_default();
+                // Where a command has printed nothing yet pi's update says its line for no output, which the command did not print.
+                if word(record, "toolName") == Some("bash") {
+                    content.retain(|block| block_words(block) != Some(NO_OUTPUT));
+                }
                 if !content.is_empty() {
                     to.update(&session, json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "status": "in_progress", "content": content}));
                 }
