@@ -46,6 +46,14 @@ pub(crate) fn open_sessions_hint() -> String {
     }
 }
 
+/// How long the window's thread is held at a time by what one pane heard (`Terminal::flush_incoming_within`): a quarter of a frame of 60 Hz, so that the next frame and the keys wait for
+/// a few milliseconds and not for a whole replay.
+const INBOX_SLICE: Duration = Duration::from_millis(4);
+/// How long the window's thread is left alone between two slices of what a pane heard: long enough for a frame to be drawn and a key to be taken.
+const INBOX_REST: Duration = Duration::from_millis(1);
+/// How many events are applied between two looks at the clock: one look costs less than any one of them.
+const INBOX_CHUNK: usize = 32;
+
 pub enum TerminalEvent {
     /// The title or the foreground program changed.
     Title,
@@ -716,18 +724,21 @@ impl Terminal {
         session.register(id, sink.clone());
 
         let pump = cx.spawn(async move |this, cx| {
-            while rx.next().await.is_some() {
+            'pump: while rx.next().await.is_some() {
                 // A burst of output arrives as many small reads. Waiting a
                 // moment folds them into one redraw.
                 cx.background_executor()
                     .timer(Duration::from_millis(3))
                     .await;
                 while rx.try_recv().is_ok() {}
-                if this
-                    .update(cx, |this, cx| this.flush_incoming(cx))
-                    .is_err()
-                {
-                    break;
+                // What came is taken in slices of a few milliseconds, with the window's own work (a frame, a key, what another pane heard) between them: a
+                // saved Thread told again from its first row comes as one burst, and was applied in one go.
+                loop {
+                    match this.update(cx, |this, cx| this.flush_incoming_within(INBOX_SLICE, cx)) {
+                        Ok(true) => cx.background_executor().timer(INBOX_REST).await,
+                        Ok(false) => break,
+                        Err(_) => break 'pump,
+                    }
                 }
             }
         });
@@ -3415,6 +3426,42 @@ impl Terminal {
         }
     }
 
+    /// `flush_incoming` for the pane's pump: what came is applied in order for `budget` at most, and what is left stands at the front of the inbox for the next slice. A saved Thread told
+    /// again from its first row is one burst of tens of thousands of events, and all of them were applied before the window drew or took a key. At least one chunk of events is always
+    /// applied, so that a budget of nothing still makes way. Whether some events are left.
+    fn flush_incoming_within(&mut self, budget: Duration, cx: &mut Context<Self>) -> bool {
+        if !self.light {
+            apply_restored_offset(self.id, &self.term);
+        }
+        let batch = self
+            .inbox
+            .lock()
+            .map(|mut inbox| std::mem::take(&mut *inbox))
+            .unwrap_or_default();
+        if batch.is_empty() {
+            return false;
+        }
+        let began = Instant::now();
+        let mut rest = batch.into_iter();
+        loop {
+            let chunk: Vec<Incoming> = rest.by_ref().take(INBOX_CHUNK).collect();
+            self.handle_events(chunk, cx);
+            if rest.len() == 0 {
+                return false;
+            }
+            if began.elapsed() >= budget {
+                break;
+            }
+        }
+        let left: Vec<Incoming> = rest.collect();
+        if let Ok(mut inbox) = self.inbox.lock() {
+            // What came while the slice ran stands behind what was left of the burst.
+            let later = std::mem::replace(&mut *inbox, left);
+            inbox.extend(later);
+        }
+        true
+    }
+
 }
 
 static LIGHT_OFFSETS: std::sync::Mutex<Vec<(u32, usize)>> = std::sync::Mutex::new(Vec::new());
@@ -3545,6 +3592,11 @@ mod progress_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_chat_notify_tests.rs"]
 mod chat_notify_tests;
+
+/// A burst of events that came at once is applied a slice at a time (`flush_incoming_within`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_slice_tests.rs"]
+mod slice_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_title_tests.rs"]
