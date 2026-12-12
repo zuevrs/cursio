@@ -638,10 +638,11 @@ fn the_files_panel_stands_at_the_left_of_the_panes_with_the_list_alone_at_the_ri
     let files = read(cx, &workspace, |ws| ws.files.drawn.get());
     assert!(files > 0.0, "at 960 the panel at the right still has room: {files}");
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(960.0)), model::WIDTH, "and the list does not give way");
-    // At 700 the Files panel has no room, and the list is still there.
+    // At 700 the Files panel has no room, and the list is still there. Mended to the new fact (the list is at most a third of a small window, `sidebar::most_of`):
+    // it is the third of 700 and not the 240 that it is at rest, and it is that for the panel as for anything else: the panel gives way, and the list does not.
     resize_to(cx, handle, 700.0);
     assert_eq!(read(cx, &workspace, |ws| ws.files.drawn.get()), 0.0);
-    assert_eq!(read(cx, &workspace, |ws| ws.side_width(700.0)), model::WIDTH);
+    assert_eq!(read(cx, &workspace, |ws| ws.side_width(700.0)), 700.0 / 3.0);
     // Under 480 there is no list at either side: the tabs are along the top.
     resize_to(cx, handle, 410.0);
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(410.0)), 0.0);

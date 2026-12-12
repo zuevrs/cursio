@@ -245,6 +245,7 @@ impl Workspace {
             // The keys of a newer layout are put in by the save, from what was read of the file (`State::save_to_in`): a window has none.
             unknown: Default::default(),
             mended: Default::default(),
+            unread: Default::default(),
         }
     }
 

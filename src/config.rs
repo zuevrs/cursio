@@ -9362,6 +9362,10 @@ pub struct State {
     /// written; the window that restores the layout says it once, with what it had to put right itself (`mend`, b490).
     #[serde(skip)]
     pub mended: mend::FileMended,
+    /// Why the file could not be read at all, when it could not (it was damaged, too big, from a newer build, or shut): set by the reading and never written, and the window that
+    /// begins with no tabs because of it says so once (`Workspace::restore`). The file is kept as `NAME.bad` (or stays where it is), so no tab is lost to the next save.
+    #[serde(skip)]
+    pub unread: mend::FileUnread,
 }
 
 /// The keys of a layout file that this build has no field for: a newer build wrote them, and a build that is gone back to finds them where
@@ -9578,48 +9582,52 @@ impl State {
         let meta = match std::fs::metadata(path) {
             Ok(meta) => meta,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return State::default(),
-            Err(_) => {
+            Err(error) => {
                 keep_what_cannot_be_read(path);
-                return State::default();
+                return State::unread_for(crate::io_words::why(&error));
             }
         };
         if meta.len() > STATE_MOST_BYTES {
             move_aside_bad(path);
-            return State::default();
+            return State::unread_for(tr!("the file is too big").to_string());
         }
-        let Ok(bytes) = layout_bytes(path) else {
-            // Held past the wait: a window that began empty would save over the layout that is still in the file (b1625).
-            if let Some(state) = State::known_of(path, synced, said) {
-                return state;
+        let bytes = match layout_bytes(path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                // Held past the wait: a window that began empty would save over the layout that is still in the file (b1625).
+                if let Some(state) = State::known_of(path, synced, said) {
+                    return state;
+                }
+                keep_what_cannot_be_read(path);
+                return State::unread_for(crate::io_words::why(&error));
             }
-            keep_what_cannot_be_read(path);
-            return State::default();
         };
         let Some(text) = layout_text(bytes) else {
             move_aside_bad(path);
-            return State::default();
+            return State::unread_for(tr!(crate::io_words::NOT_TEXT_WORDS).to_string());
         };
         let whole = serde_json::from_str::<State>(&text).ok();
         let read_whole = whole.is_some();
         // A text that stops in the middle of a value (a crash or a full disk cut the write) is closed where it was whole, and the tabs before the cut stay.
         let mut cut = false;
-        let Some(state) = whole
-            .or_else(|| read_what_can_be_read(&text))
-            .or_else(|| {
-                cut = true;
-                mend::close_cut(&text).and_then(|closed| read_what_can_be_read(&closed))
-            })
-            .filter(|state| state.version <= STATE_VERSION)
-        else {
-            move_aside_bad(path);
-            return State::default();
+        let found = whole.or_else(|| read_what_can_be_read(&text)).or_else(|| {
+            cut = true;
+            mend::close_cut(&text).and_then(|closed| read_what_can_be_read(&closed))
+        });
+        let state = match found {
+            Some(state) if state.version <= STATE_VERSION => state,
+            found => {
+                move_aside_bad(path);
+                let why = if found.is_some() { tr!("it was saved by a newer Cursio") } else { tr!("the file is damaged") };
+                return State::unread_for(why.to_string());
+            }
         };
         // A layout that was begun and not saved over once is no loop: a window that was killed, or lost its power, in the first moments after it began leaves the
         // mark behind through no fault of the layout, and a whole layout was moved aside for it. It is the second start in a row that did not get as far as a save
         // that is told to be a loop (`RESTORES_IN_A_ROW`).
         if state.restoring >= RESTORES_IN_A_ROW {
             move_aside_bad(path);
-            return State::default();
+            return State::unread_for(tr!("the last two starts stopped before the tabs were back").to_string());
         }
         if let Ok(section) = serde_json::from_str::<WakeSection>(&text) {
             wake_store()
@@ -9639,6 +9647,11 @@ impl State {
         // What a saved project list holds is brought to the project's own root (copies of a project are not projects).
         state.migrate_projects(crate::procinfo::home().as_deref());
         state
+    }
+
+    /// What a window begins with when its layout file could not be read: no tabs, and the cause, which the window says once (`unread`). The file was kept by the caller.
+    fn unread_for(why: String) -> State {
+        State { unread: mend::FileUnread(Some(why)), ..State::default() }
     }
 
     /// The layout that this process read or wrote last of the file at `path`, for a window that is to have the layout of a file that cannot be
@@ -11317,6 +11330,7 @@ mod tests {
             pane_names: [(4, "api server".to_string())].into(),
             unknown: Default::default(),
             mended: Default::default(),
+            unread: Default::default(),
         };
         let text = serde_json::to_string(&state).unwrap();
         assert_eq!(serde_json::from_str::<State>(&text).unwrap(), state);
@@ -12247,6 +12261,9 @@ pub use pane_sheet::{PaneSurface, SheetLineTone, SheetLines};
 pub mod mend;
 #[cfg(test)]
 mod mend_tests;
+// What a window says when its layout file could not be read at all.
+#[cfg(test)]
+mod unread_tests;
 
 #[cfg(test)]
 mod extended_palette_tests;

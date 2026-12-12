@@ -380,7 +380,7 @@ impl Workspace {
                         look: rail::Look::Idle,
                         unseen: false,
                         limit: false,
-                        said: tr!(crate::chat_ui::start_page::NEW_TAB).to_string(),
+                        said: self.page_name(*id).to_string(),
                     });
                 }
                 // A pane of the Browser kind (`browser_view::pane`) is the globe on the quiet grey of a shell, unless the person marked it (`Mark agent...`): then their picture and colour

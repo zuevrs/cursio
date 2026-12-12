@@ -33,16 +33,31 @@ pub fn clamp_width(width: f32) -> f32 {
 /// that something else made small.
 pub const WINDOW_LEAST: f32 = 480.0;
 
+/// A window under this many points is small: three columns at rest. Its list is at most a third of it (`most_of`), so that the panes keep the rest:
+/// a column of 240 left a window of 586 points (a 140 percent window of 820) 41 percent for the list and a head too short for the name of the agent.
+/// From here a third is the column at rest, so the rule joins the one for a wide window without a step.
+pub const SMALL_WINDOW: f32 = 3.0 * WIDTH;
+
+/// The most of a window `window_width` points wide that the column may take: half of it, and in a small window (`SMALL_WINDOW`) a third, never under
+/// the column's own least (`LEAST`: its head and its foot are made for that much, and the windows the app opens from 560 up are the ones this holds for).
+fn most_of(window_width: f32) -> f32 {
+    if window_width < SMALL_WINDOW {
+        (window_width / 3.0).max(LEAST)
+    } else {
+        window_width * 0.5
+    }
+}
+
 /// How wide the column is in a window this wide, with the tabs in it (`vertical`) or not, and `chosen` the width its edge was
 /// taken to (`None`: it never was): nothing along the top (nor in a window under `WINDOW_LEAST`), else what was chosen, in its
-/// bounds, and never more than half of the window. The column is there at every width from that and whatever panel is open: a
-/// window too narrow for the panes beside it takes the room of the panel at the right first (`fit_docks`), which says so when it is
-/// asked for, and never the room of the tabs.
+/// bounds, and never more than the window leaves it (`most_of`: half of the window, a third of a small one). The column is there at
+/// every width from that and whatever panel is open: a window too narrow for the panes beside it takes the room of the panel at the
+/// right first (`fit_docks`), which says so when it is asked for, and never the room of the tabs.
 pub fn width(window_width: f32, vertical: bool, chosen: Option<f32>) -> f32 {
     if !vertical || window_width < WINDOW_LEAST {
         return 0.0;
     }
-    clamp_width(chosen.unwrap_or(WIDTH)).min(window_width * 0.5)
+    clamp_width(chosen.unwrap_or(WIDTH)).min(most_of(window_width))
 }
 
 /// How much of the column is left clear on each side of a row: 10 points (Rex's own list leaves the same). A tab, a machine and the
@@ -1145,13 +1160,15 @@ mod tests {
             assert_eq!(width(window, false, Some(300.0)), 0.0);
         }
         assert_eq!((width(900.0, true, None), width(1280.0, true, None)), (WIDTH, WIDTH));
-        // What its edge was taken to is kept in the bounds and by half of the window.
+        // What its edge was taken to is kept in the bounds and by half of the window, and in a small window by a third of it. Mended to the new fact (the list is at
+        // most a third of a small window, `most_of`): 500 and 480 were held to half of the window (250 and 240) and 700 to 350; a third there is under the column's least
+        // for the first two, which is the least, and the third of 700 for the last.
         assert_eq!(width(1280.0, true, Some(300.0)), 300.0);
         assert_eq!(width(1280.0, true, Some(900.0)), MOST);
         assert_eq!(width(1280.0, true, Some(10.0)), LEAST);
-        assert_eq!(width(500.0, true, Some(380.0)), 250.0);
-        assert_eq!(width(480.0, true, Some(380.0)), 240.0, "in the narrowest window it is drawn in, the pane is as wide as the column");
-        assert_eq!(width(700.0, true, Some(380.0)), 350.0);
+        assert_eq!(width(500.0, true, Some(380.0)), LEAST);
+        assert_eq!(width(480.0, true, Some(380.0)), LEAST, "in the narrowest window it is drawn in, the pane has more than twice the column");
+        assert_eq!(width(700.0, true, Some(380.0)), 700.0 / 3.0);
     }
 
     /// The numbers, written out: a window of 300 points gave the column 200 and the pane 100 (a name broken letter by letter), one of
@@ -1159,7 +1176,8 @@ mod tests {
     #[test]
     fn a_window_under_480_points_has_no_column_and_one_of_480_has_it() {
         assert_eq!(WINDOW_LEAST, 480.0);
-        assert_eq!(width(480.0, true, None), 240.0);
+        // Mended to the new fact (the list is at most a third of a small window, `most_of`): the narrowest window is small, and a third of it is under the least.
+        assert_eq!(width(480.0, true, None), LEAST);
         for narrow in [479.0, 440.0, 400.0, 300.0, 200.0, 0.0] {
             assert_eq!(width(narrow, true, None), 0.0, "{narrow}");
             assert_eq!(width(narrow, true, Some(380.0)), 0.0, "{narrow}: what was dragged to is kept, not drawn");

@@ -3,7 +3,7 @@
 //! and a name that has room for less than three letters is not drawn, so that the tile stands alone (picture 18 of the study: `C…` at 140 points).
 
 use super::agent_door_tests::{begins_a_thread, window_of};
-use super::pane_view::{header_fit, Buttons, ChipFit, HeaderChips, NAME_CARET, NAME_LETTER};
+use super::pane_view::{header_fit, Buttons, ChipFit, HeaderChips, NAME_BORROW, NAME_CARET, NAME_LETTER};
 use super::popover_kit::spots;
 use super::*;
 use crate::testkit::agent_sheet::test_home::TestHome;
@@ -79,6 +79,27 @@ fn the_name_of_a_door_has_room_for_its_caret_as_well_as_its_words() {
     let (_, plain) = heads()[0];
     assert!(header_fit(210.0, plain).heading_max >= words(plain.heading_chars));
     assert!(header_fit(210.0, plain).heading_max < words(plain.heading_chars) + NAME_CARET);
+}
+
+#[test]
+fn a_name_at_the_edge_of_its_room_takes_some_of_the_quiet_lines_before_it_is_cut() {
+    // A head that stopped giving pieces up at the edge of what it counted for the name drew `Cod…` for `Codex` with most of the head clear: the words of a name are a few
+    // points off the average that a letter is counted at, and the line of the folder and the branch is clear at rest. While the head keeps that line, the name has
+    // `NAME_BORROW` of room beyond what it was counted; a door's name has it beyond its caret.
+    for door in [false, true] {
+        let head = HeaderChips { heading_chars: 5, door, folder_chars: 5, branch_chars: 4, ..Default::default() };
+        let counted = words(head.heading_chars) + if door { NAME_CARET } else { 0.0 };
+        let mut with_a_line = 0;
+        for width in (crate::layout::MIN_PANE as usize)..1400 {
+            let fit = header_fit(width as f32, head);
+            if fit.folder == ChipFit::Hidden && fit.branch == ChipFit::Hidden {
+                continue;
+            }
+            with_a_line += 1;
+            assert!(fit.heading_max >= counted + NAME_BORROW - 0.01, "door {door} at {width}: the name has {} points, counted {counted} and {NAME_BORROW} more: {fit:?}", fit.heading_max);
+        }
+        assert!(with_a_line > 100, "door {door}: the head keeps its line over a good many widths ({with_a_line})");
+    }
 }
 
 /// What the head of the pane `id` draws of its name: the element that is picked up by, and the caret of a door inside it.

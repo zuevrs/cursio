@@ -210,6 +210,7 @@ fn a_state_file_that_is_half_written_loads_what_was_whole_and_says_it_was_mended
         "the third tab was cut after its panes: it comes back with its panes and without its name"
     );
     assert!(loaded.mended.0 > 0, "the window is told that the layout was mended");
+    assert!(loaded.unread.0.is_none(), "and not that it could not be read: it was read as far as it was whole");
     assert!(dir.join("state.json.bad").exists(), "what was cut is kept, as every layout that cannot be read whole is");
     // A whole file is told of nothing.
     state.save_to(&path).unwrap();

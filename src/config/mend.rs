@@ -52,6 +52,17 @@ impl PartialEq for FileMended {
     }
 }
 
+/// Why the layout file could not be read at all, for the window that begins with no tabs because of it: set by the reading, never written, and no difference between two states. The
+/// window says it once (`Workspace::restore`); the file is kept as it was (`NAME.bad`) either way. None where the file was read, or was not there to be read.
+#[derive(Clone, Debug, Default)]
+pub struct FileUnread(pub Option<String>);
+
+impl PartialEq for FileUnread {
+    fn eq(&self, _: &FileUnread) -> bool {
+        true
+    }
+}
+
 /// The tree with the places that name a pane that does not exist or that is kept already taken out. `used` is the panes that the places before this one
 /// kept, and is given the ones this one keeps.
 fn tree(node: &NodeState, exists: &dyn Fn(u32) -> bool, used: &mut HashSet<u32>, mended: &mut Mended) -> Option<NodeState> {

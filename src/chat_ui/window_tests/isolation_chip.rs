@@ -72,18 +72,13 @@ pub(super) fn listen(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<Re
 }
 
 #[gpui_kit::test]
-fn the_chip_stands_in_the_row_between_the_folder_and_the_place_and_says_how_wide_its_words_are(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view, said) = thread_with(cx, Some(a_project(false)));
+fn the_chip_stands_in_the_row_between_the_folder_and_the_place(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view, _said) = thread_with(cx, Some(a_project(false)));
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 700.0);
         let (folder, chip, place, agent) = (at(&boxes, "chat-new-folder"), at(&boxes, "chat-isolation"), at(&boxes, "chat-new-where"), at(&boxes, "chat-new-agent"));
         assert!(folder.0 + folder.2 <= chip.0 + 0.5 && chip.0 + chip.2 <= place.0 + 0.5 && place.0 + place.2 <= agent.0 + 0.5, "folder, chip, place, agent: {folder:?} {chip:?} {place:?} {agent:?}");
         assert!((chip.1 - folder.1).abs() <= 1.5 && chip.3 >= crate::controls::HIT - 0.5, "on the line of the row, and a target of 24 points: {chip:?} {folder:?}");
-        let this_folder = chip.2;
-        // `New worktree` is the longer of the two sayings, so the chip is wider when it is chosen (by a letter's width and a little more).
-        *said.borrow_mut() = Some(a_project(true));
-        let wider = at(&drawn(window, cx, 900.0, 700.0), "chat-isolation").2;
-        assert!(wider > this_folder + 3.0, "the chip says what is chosen: {this_folder} points for This folder, {wider} for New worktree");
     })
     .unwrap();
 }

@@ -32,7 +32,7 @@ impl Workspace {
         }
     }
 
-    /// Whether the pane may be given a name: every pane but the page of a new tab, whose head says `New tab` until something is chosen on it.
+    /// Whether the pane may be given a name: every pane but a page, whose head says `New tab` (`New pane` beside other panes) until something is chosen on it.
     pub(super) fn can_rename_pane(&self, id: PaneId) -> bool {
         self.panes.get(&id).is_some_and(|pane| !pane.page)
     }

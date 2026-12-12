@@ -975,7 +975,8 @@ fn a_split_of_a_thread_opens_the_page_beside_it_with_the_threads_agent_ringed_in
         assert_eq!(ws.tabs[0].root.leaves(), vec![BASE, page], "beside it, at the right");
         assert_eq!(ws.tabs[0].focused, page, "and the keyboard is in it");
         assert_eq!(ws.panes[&page].terminal.read(cx).cwd.as_deref(), Some(home.project().as_path()), "in the folder of the Thread that was split");
-        assert_eq!(ws.head_name(page, cx), "New tab", "the head of the pane says what it is");
+        // Mended to the new fact: the page of a split makes no tab, so its head says `New pane`; the one pane of a tab that is a page still says `New tab`.
+        assert_eq!(ws.head_name(page, cx), "New pane", "the head of the pane says what it is");
     });
     assert_ne!(label_of(cx, &ws, 0), "New tab", "the tab has a Thread in it: it is not a new tab");
     let drawn = spots(cx, handle, "chat-start-");
@@ -984,6 +985,36 @@ fn a_split_of_a_thread_opens_the_page_beside_it_with_the_threads_agent_ringed_in
     for prefix in ["chat-field", "chat-input", "chat-voice"] {
         assert!(!spots(cx, handle, prefix).is_empty(), "{prefix}: the Thread at the left has its field");
     }
+}
+
+#[gpui_kit::test]
+fn a_page_beside_other_panes_is_named_for_the_pane_and_a_page_alone_in_its_tab_for_the_tab(cx: &mut TestAppContext) {
+    use crate::chat_ui::start_page::{NEW_PANE, NEW_TAB};
+    let home = TestHome::new("page-pane-name");
+    let (_guard, handle, ws) = opened(cx, &home);
+    assert_ne!(tr!(NEW_PANE), tr!(NEW_TAB), "the two are two names");
+    // What a page calls itself in the three places that name it: the head of its pane (which is the title of the pane's row in the palette), the badge that the card of the pane in
+    // its tab's stack and the search read, and the title of the page itself (`AgentList::split`, which the page reads each frame).
+    let says = |cx: &mut TestAppContext, pane: PaneId| {
+        cx.update(|cx| {
+            let ws = ws.read(cx);
+            let badge = ws.badges(&[pane], &[]).into_iter().next().map(|badge| badge.said);
+            (ws.head_title(pane, cx), badge, ws.start_list_for(pane, cx).map(|list| list.split))
+        })
+    };
+    // Beside the Thread nothing but the pane is made when a tile is chosen.
+    let beside = split(cx, handle, &ws, Command::SplitRight);
+    assert_eq!(says(cx, beside), (tr!(NEW_PANE).to_string(), Some(tr!(NEW_PANE).to_string()), Some(true)), "the page of a split is a new pane");
+    // A page that is the only pane of its tab is what the tab is: a new tab.
+    let alone = new_tab(cx, handle, &ws);
+    assert_eq!(says(cx, alone), (tr!(NEW_TAB).to_string(), Some(tr!(NEW_TAB).to_string()), Some(false)), "the page of a new tab is a new tab");
+    assert_eq!(label_of(cx, &ws, 1), tr!(NEW_TAB), "and so is the tab, which no split has changed");
+    // A split of that page puts two pages in the tab, and each is a new pane now: the position decides, and not where the page came from.
+    let second = split(cx, handle, &ws, Command::SplitRight);
+    for page in [alone, second] {
+        assert_eq!(says(cx, page).0, tr!(NEW_PANE), "pane {page} has company in its tab");
+    }
+    assert_eq!(label_of(cx, &ws, 1), tr!(NEW_TAB), "while every pane of a tab is a page the tab is still a new tab");
 }
 
 #[gpui_kit::test]

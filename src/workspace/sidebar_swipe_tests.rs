@@ -383,9 +383,10 @@ fn the_width_the_list_was_dragged_to_is_kept_through_a_swipe_and_a_resize(cx: &m
     assert_eq!(column(cx, &workspace, 1000.0), 0.0);
     swipe(cx, handle, AT_THE_EDGE, 150.0, false);
     assert_eq!(column(cx, &workspace, 1000.0), 310.0, "it comes back as wide as it was");
-    // A window made narrower takes what the list may have (never more than half) and the chosen width stays in the window's memory, so a
-    // window made wide again has the list as wide as it was dragged.
-    for (window, drawn) in [(1000.0, 310.0), (560.0, 280.0), (480.0, 240.0), (479.0, 0.0), (700.0, 310.0), (1000.0, 310.0)] {
+    // A window made narrower takes what the list may have (never more than half, and in a small window a third of it, but not under the list's least) and the
+    // chosen width stays in the window's memory, so a window made wide again has the list as wide as it was dragged. Mended to the new fact (the list is at
+    // most a third of a small window, `sidebar::most_of`): 560 and 480 were the half of the window (280 and 240) and 700 gave the whole 310 that was dragged.
+    for (window, drawn) in [(1000.0, 310.0), (560.0, 200.0), (480.0, 200.0), (479.0, 0.0), (700.0, 700.0 / 3.0), (1000.0, 310.0)] {
         resize_to(cx, handle, window);
         assert_eq!(column(cx, &workspace, window), drawn, "{window}");
         assert_eq!(cx.update(|cx| workspace.read(cx).sidebar.width), Some(310.0), "the chosen width is not written by a window made smaller ({window})");

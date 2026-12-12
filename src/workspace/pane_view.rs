@@ -146,7 +146,8 @@ pub(super) struct HeaderFit {
     pub buttons: Buttons,
     /// The badge of a manager, after the name: `Full` (its word), `Icon` (the crown alone) or `Hidden`.
     pub manager: ChipFit,
-    /// The most points the name of the pane may take before it cuts with an ellipsis, so that the close button never goes out.
+    /// The most points the name of the pane may take before it cuts with an ellipsis, so that the close button never goes out: the room it was counted, and where the head
+    /// keeps its quiet line, up to `NAME_BORROW` of the line's room beyond it.
     pub heading_max: f32,
     /// The name of the pane: `Full` (cut with an ellipsis at `heading_max` where it is long) or `Hidden` where what is left of the head holds less
     /// than three of its letters (`NAME_LETTERS_LEAST`): the head is then the tile alone before the buttons, which is what the tile and its tooltip say
@@ -859,7 +860,11 @@ pub(super) fn header_fit_with(width: f32, chips: HeaderChips, plugin_buttons: us
         }
     }
     let room = width - (used(&fit) - heading_w);
-    fit.heading_max = room.clamp(36.0, 340.0);
+    // The quiet line (the folder and the branch) is clear at rest and flexes, so a name that stopped at the edge of its room may take a little of the line's before it is
+    // cut: the words of a name are a few points off the average that a letter is counted at (`NAME_LETTER`), and a head that stopped giving pieces up at that edge drew
+    // `Cod…` for `Codex` with most of the head clear. It takes no more than it lacks of the room it was counted and no more than the line has, so nothing else moves.
+    let borrowed = (heading_w + NAME_BORROW - room).clamp(0.0, line_w(&fit));
+    fit.heading_max = (room + borrowed).clamp(36.0, 340.0);
     // The name is the one thing that never gave way for the others, and it is not drawn where its room holds under three of its letters (or all of them,
     // where it has fewer): what is left of it is one letter and an ellipsis, and the tile says what the pane is by its face. The room is what the draw
     // keeps for the words: the caret of a door, or the little that the next piece is given (`NAME_SLACK`).
@@ -911,6 +916,9 @@ const FIND_WORDS: &str = tr_const!("Find in this Thread");
 pub(super) const NAME_CARET: f32 = 16.0;
 /// What the draw keeps back from the room of a name that is a plain label, so that its words never touch the piece after it.
 const NAME_SLACK: f32 = 7.0;
+/// What a name may take of the quiet line's room beyond the room it was counted (`header_fit_with`): the line is clear at rest and flexes, the words of a name are a few
+/// points off the average that a letter is counted at, and a name is not to be cut for a line that nobody sees while the line has the room to give.
+pub(super) const NAME_BORROW: f32 = 12.0;
 /// What a letter of a name takes (13 points, medium weight), as the fit counts it: the room that the name is given is its letters times this, and a
 /// name is drawn only where its room holds `NAME_LETTERS_LEAST` of them.
 pub(super) const NAME_LETTER: f32 = 7.4;

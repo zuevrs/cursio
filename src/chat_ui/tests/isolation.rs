@@ -1,7 +1,7 @@
 //! The chip that says where the work of a new Thread runs (`isolation`, `design27_new_task_as_a_chip`) as rules and words: when the row over the field has
 //! it, what it says and what the menu behind it tells. The chip and its menu drawn are `window_tests/isolation_chip.rs`.
 
-use crate::chat_ui::isolation::{folder_note, stands, worktree_note};
+use crate::chat_ui::isolation::{folder_note, kept_line, stands, worktree_note};
 use crate::chat_ui::{Isolation, IsolationMaking};
 
 fn project(worktree: bool, base: usize) -> Isolation {
@@ -43,6 +43,16 @@ fn the_notes_of_the_menu_say_where_the_work_ends_up_and_what_the_worktree_is_mad
     assert!(folder_note("alpha").contains("alpha"), "the folder note names the project");
     assert!(worktree_note(Some("main")).contains("main"), "the worktree note names the branch it is made from");
     assert!(!worktree_note(None).contains("main"), "a worktree with no base names none");
+}
+
+#[test]
+fn the_chip_is_the_way_whatever_the_folder_of_the_copies_is_and_the_menu_says_the_folder_in_a_line_of_its_own() {
+    let with = project(true, 0);
+    let mut without = project(true, 0);
+    without.kept_in = None;
+    assert_eq!(with.chip_words(), without.chip_words(), "the place is no part of what the chip says, so a long folder cannot make the chip long");
+    assert!(kept_line(with.kept_in.as_deref()).is_some_and(|line| line.contains("~/code/alpha-worktrees")), "the menu says where the copies go");
+    assert_eq!(kept_line(None), None, "and says nothing where the config names no whole path");
 }
 
 #[test]

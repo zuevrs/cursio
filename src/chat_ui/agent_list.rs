@@ -137,6 +137,9 @@ pub(crate) struct AgentList {
     /// The page has the tile `Browser`, which stands before `Terminal`: the two kinds of tab that are no agent's. Only the page's tiles read it (`start_page::tiles`); the list of the
     /// head's menu has no row for it.
     pub browser: bool,
+    /// The page stands in a pane that shares its tab with other panes (the new pane of a split): choosing on it makes no tab, so it calls itself `New pane` and not `New tab`. Only the page's title
+    /// reads it (`StartPage`); the list of the head's menu does not.
+    pub split: bool,
 }
 
 /// What a choice of a row does: which agent, and whether ⌥ was held for the click.

@@ -318,7 +318,7 @@ pub(super) fn agent_rows_arranged(
         rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, open: 0 });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
-    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false, shell_lit: false, browser: false }
+    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false, shell_lit: false, browser: false, split: false }
 }
 
 impl Workspace {
@@ -599,7 +599,9 @@ impl Workspace {
         let named = self.settings_of_pane(id, cx).default_chat_agent;
         // A Thread that has no agent is the host of the page of a split of a Terminal: its Terminal is the lit tile, and no agent is.
         let lit = if log.agentless { Lit::Shell } else { Lit::Thread(&log.who) };
-        Some(self.start_rows(named.as_deref(), lit))
+        let mut list = self.start_rows(named.as_deref(), lit);
+        list.split = self.is_split_pane(id);
+        Some(list)
     }
 
     /// The tiles of the page of the window that has no tab, which is no Thread yet: the same list, with the agent that a new tab in the start folder would take lit

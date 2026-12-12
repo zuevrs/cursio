@@ -20,11 +20,38 @@ fn the_list_is_as_wide_at_either_edge_and_there_is_none_under_480_points() {
         }
     }
     assert_eq!(width(410.0, true, None), 0.0, "under 480 points the tabs go along the top, whichever side the key says");
-    assert_eq!(width(700.0, true, None), WIDTH);
+    // Mended to the new fact (the list is at most a third of a small window, `most_of`): 700 is under `SMALL_WINDOW`, so its list is the third of it and not the
+    // column at rest, and what a hand chose there (380, which was held to the half of the window, 350) is held to the same third.
+    assert_eq!(width(700.0, true, None), 700.0 / 3.0);
     assert_eq!(width(1440.0, true, None), WIDTH);
-    assert_eq!(width(700.0, true, Some(380.0)), 350.0, "never more than half of the window, at either edge");
+    assert_eq!(width(700.0, true, Some(380.0)), 700.0 / 3.0, "never more than a third of a small window, at either edge");
+    assert_eq!(width(760.0, true, Some(380.0)), 380.0, "and the half of a window that is not small");
     assert_eq!(width(1440.0, true, Some(300.0)), 300.0, "what its edge was taken to, at either edge");
     assert_eq!(width(1440.0, false, None), 0.0, "the tabs along the top have no list for a side to put anywhere");
+}
+
+#[test]
+fn the_list_is_at_most_a_third_of_a_small_window_and_never_under_its_least() {
+    let mut before = 0.0;
+    for window in (WINDOW_LEAST as u32..2000).map(|window| window as f32) {
+        let column = width(window, true, None);
+        if window < SMALL_WINDOW {
+            // A third where a third is not under the column's least (from 600 points), the least under it: the window keeps two thirds of it for its panes.
+            assert!(column <= (window / 3.0).max(LEAST) + 0.001, "{window}: {column} is more than a third of a small window");
+            assert!(column >= LEAST, "{window}: {column} is under the column's least");
+        } else {
+            assert_eq!(column, WIDTH.min(window * 0.5), "{window}: a window that is not small has the column it always had");
+        }
+        assert!(column + 0.001 >= before, "{window}: the column went from {before} to {column} as the window widened");
+        before = column;
+    }
+    // The rule joins the one for a wide window without a step, and what a hand chose in a small window is held to it as well.
+    assert!((width(SMALL_WINDOW - 0.01, true, None) - width(SMALL_WINDOW, true, None)).abs() < 0.01);
+    for window in [600.0, 640.0, 700.0] {
+        assert!(width(window, true, Some(MOST)) <= window / 3.0 + 0.001, "{window}: a wide choice is held to the third");
+    }
+    // A window that has no column has none whatever its size.
+    assert_eq!(width(500.0, false, None), 0.0);
 }
 
 #[test]

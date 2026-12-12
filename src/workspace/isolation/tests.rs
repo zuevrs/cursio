@@ -352,8 +352,10 @@ fn a_task_says_where_it_will_work(cx: &mut TestAppContext) {
         assert_eq!(answer, Ok(()));
         let said = chip(cx, &scene, first).expect("git looked at the folder, and it is a repository");
         assert!(said.worktree && !said.fixed, "nothing said: the chip is on, and it is a chip that can be turned off: {said:?}");
+        // Mended to the new fact: the chip says the way and no more, and where the copy goes is told to the menu, which says it as a dim line under its rows (`kept_line`).
         let words = said.chip_words();
-        assert!(words.starts_with("New worktree") && words.contains("a copy of this project") && words.contains(&holder), "the chip says what is made and where: {words}");
+        assert!(words.starts_with("New worktree") && !words.contains(&holder), "the chip says the way, and the place is not in it: {words}");
+        assert_eq!(said.kept_in.as_deref(), Some(holder.as_str()), "the place is told to the menu");
         assert!(said.note_stands(), "the first Task says in a line of its own that a copy is made: {said:?}");
         // Mended to the new fact (b1474): the window counts the line as said when the Thread has it in a frame (`NoteDrawn`), and no longer at the moment that it decides that the
         // Thread is to say it, so a pane too low for the line is not counted as having said it. The Thread of this scene is not looked at here, and it is told of by hand, as it
@@ -362,7 +364,8 @@ fn a_task_says_where_it_will_work(cx: &mut TestAppContext) {
         assert!(told(cx, &scene), "and the window remembers that it was said, for the layout file");
         let (_, second) = doors::door(cx, &scene, None, None);
         let said = chip(cx, &scene, second).expect("the second Task");
-        assert!(said.worktree && said.chip_words().contains(&holder), "the second Task has the chip as the first has it: {said:?}");
+        // Mended to the new fact: the place is no part of the chip's words, it is what the menu says under its rows.
+        assert!(said.worktree && said.kept_in.as_deref() == Some(holder.as_str()), "the second Task has the chip as the first has it: {said:?}");
         assert!(!said.note_stands(), "and says nothing: the line is said once");
     }
     {

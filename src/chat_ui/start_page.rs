@@ -47,6 +47,8 @@ pub(crate) const KEY_PROBE: &str = "chat-start-key";
 const WORD_PREFIX: &str = "chat-start-word-";
 /// What the page calls itself, and what its tab, its head and the palette call it until a cell is chosen.
 pub(crate) const NEW_TAB: &str = tr_const!("New tab");
+/// What a page calls itself, and what its head and the palette's row of its pane call it, where its pane shares the tab with others (`AgentList::split`): a choice on it makes no tab.
+pub(crate) const NEW_PANE: &str = tr_const!("New pane");
 
 // ---- the numbers of the page ----------------------------------------------------------------------------------------------------
 //
@@ -412,6 +414,8 @@ impl EventEmitter<PageEvent> for StartPage {}
 struct Current {
     tiles: Vec<Tile>,
     form: Form,
+    /// What the title says: `NEW_TAB`, or `NEW_PANE` for the page of a pane that shares its tab.
+    name: &'static str,
 }
 
 impl Current {
@@ -471,13 +475,14 @@ impl StartPage {
 
     /// The tiles as the host gives them now and the form they stand in. None where there is no list or no tile.
     fn current(&self, cx: &App) -> Option<Current> {
-        let tiles = tiles(&(self.sources.tiles)(cx)?);
+        let list = (self.sources.tiles)(cx)?;
+        let tiles = tiles(&list);
         if tiles.is_empty() {
             return None;
         }
         let (pane, tall) = self.measure();
         let form = form_of(pane, tall, self.around, tiles.len());
-        Some(Current { tiles, form })
+        Some(Current { tiles, form, name: if list.split { NEW_PANE } else { NEW_TAB } })
     }
 
     /// The tile that Return starts, and that a letter goes to: the one that the arrows put the ring on, or else the lit one. None where no tile is lit and the arrows have not moved it.
@@ -953,8 +958,9 @@ impl Render for StartPage {
         let grid_w = grid_of(form);
         let grid = div().flex_none().w(px(grid_w)).max_w_full().flex().flex_col().gap(px(GAP_CELLS)).children(rows);
         let wires = Wires { me: &me, at: &self.at, folder: self.stop_handle(FOLDER_CHIP, cx) };
+        let title_words = current.as_ref().map_or(NEW_TAB, |current| current.name);
         let title = named(
-            div().h(px(TITLE_H)).whitespace_nowrap().text_size(px(TITLE)).line_height(px(TITLE_H)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(tr!(NEW_TAB)),
+            div().h(px(TITLE_H)).whitespace_nowrap().text_size(px(TITLE)).line_height(px(TITLE_H)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(tr!(title_words)),
             || "chat-start-title".to_string(),
         );
         // The head stands where it is, whatever the column does: the title, and in the one-line head the chip beside it. The row of the chip under the quiet line is the

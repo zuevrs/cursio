@@ -6823,9 +6823,7 @@ New worktree	Новое рабочее дерево
 Existing branch	Существующая ветка
 In this folder	В этой папке
 Works in a copy of this project; press the chip to use this folder	Работает в копии этого проекта; нажмите на метку, чтобы использовать эту папку
-, in {folder}	, в {folder}
 On {branch}	На {branch}
-{way} (a copy of this project{kept})	{way} (копия этого проекта{kept})
 Works in {project} itself	Работает прямо в {project}
 Its own branch and folder, from {base}	Своя ветка и папка, от {base}
 Its own branch and folder	Своя ветка и папка
@@ -7349,6 +7347,7 @@ What did not fit in this width	Что не поместилось по шири�
 Plugin · {}	Плагин · {}
 # src/chat_ui/start_page.rs
 Needs a sign-in before it can answer	Нужно войти в аккаунт, чтобы он мог отвечать
+New pane	Новая панель
 The last check of it failed	Последняя проверка не удалась
 It is not installed any more	Он больше не установлен
 choose	выбрать
@@ -9065,6 +9064,12 @@ plugins folder	папка плагинов
 Show 1 line	Показать 1 строку
 # b1898 (the line a window says when it mended a saved layout: config::mend::LINE)
 A saved layout named a pane that was missing or in two places. It is mended.	Сохранённая раскладка ссылалась на панель, которой нет, или на одну панель дважды. Раскладка исправлена.
+# the line a window says when the layout of its tabs could not be read at all (config State::unread, workspace/panes.rs)
+Cursio could not read your tabs from last time: {why}	Cursio не смог прочитать ваши вкладки с прошлого раза: {why}
+the file is damaged	файл повреждён
+it was saved by a newer Cursio	его сохранила более новая версия Cursio
+the file is too big	файл слишком большой
+the last two starts stopped before the tabs were back	два последних запуска прервались раньше, чем вкладки вернулись
 # b1898 (the line under the list of Clean up branches: workspace::card::branch_cleanup::left_alone_words)
 left alone: {named}	не тронуты: {named}
 the default branch	ветка по умолчанию

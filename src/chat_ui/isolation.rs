@@ -58,8 +58,9 @@ pub struct Isolation {
     pub branch: usize,
     /// What is being done while the first message waits for the worktree, if it does.
     pub making: Option<Making>,
-    /// The folder that holds the worktrees of this project, as the config says it and written with `~` for the home folder (`~/Projects/app-worktrees`): the chip
-    /// says it, so that a person knows where the copy goes. None where `worktree_dir` is no whole path, which making says in its own words.
+    /// The folder that holds the worktrees of this project, as the config says it and written with `~` for the home folder (`~/Projects/app-worktrees`): the menu says it,
+    /// in a dim line under the rows that make a worktree (`kept_line`), so that a person knows where the copy goes. None where `worktree_dir` is no whole path, which making
+    /// says in its own words.
     pub kept_in: Option<String>,
     /// The Task has no choice to make: `task_worktree = "always"` keeps the worktree on, so the chip is not drawn (the line under the field while it is made is).
     pub fixed: bool,
@@ -134,21 +135,18 @@ impl Isolation {
         }
     }
 
-    /// What the chip says of what is chosen: not the name of the way but what will happen. With a worktree it says that a copy of the project is made and where
-    /// (`New worktree (a copy of this project, in ~/Projects/app-worktrees)`); with the work in the folder it says so.
+    /// What the chip says of what is chosen: the way and no more, so that it stays a few words wide (`New worktree`; `On feature` on a branch that is there already; `In this
+    /// folder` while the work stays). Where the copy goes is a dim line of the menu's rows (`kept_line`), where a person who asks looks for it.
     pub fn chip_words(&self) -> String {
         if !self.worktree {
             return tr!(IN_THIS_FOLDER).to_string();
         }
-        let kept = self.kept_in.as_ref().map(|folder| tr_f!(", in {folder}", folder = folder)).unwrap_or_default();
-        // On a branch that is there already the way is said by the branch, and what is made is the same copy of the project.
-        let way = match (self.existing, self.branch_name()) {
+        // On a branch that is there already the way is said by the branch.
+        match (self.existing, self.branch_name()) {
             (true, Some(branch)) => tr_f!("On {branch}", branch = branch),
             (true, None) => tr!(EXISTING_BRANCH).to_string(),
             (false, _) => tr!(NEW_WORKTREE).to_string(),
-        };
-        // words-allow: the owner asked for what a Task makes to be said in the plain words of a copy of the project, and the chip is where a person looks
-        tr_f!("{way} (a copy of this project{kept})", way = way, kept = kept)
+        }
     }
 
     /// Whether the line under the field says, once, that a copy of the project is made: the first Task, with the worktree chosen and a chip to press. Where the
@@ -181,6 +179,11 @@ pub(super) fn worktree_note(base: Option<&str>) -> String {
 /// The note under `Existing branch` in the menu: what is made, and what archiving does with the branch.
 pub(super) fn existing_note() -> String {
     tr!("Its own folder on that branch; archiving keeps the branch").to_string()
+}
+
+/// The dim second line of the rows that make a worktree: the folder that the worktrees of the project are made in. None where the config names no whole path.
+pub(super) fn kept_line(kept_in: Option<&str>) -> Option<String> {
+    kept_in.map(|folder| tr_f!("In {folder}", folder = folder))
 }
 
 /// The line that the words of the note are set on: the one that the Thread's other 14-point rows are given, so that the height that the room works out for the note is the
@@ -235,21 +238,22 @@ pub const STOPPING_GIT: &str = tr_const!("Stopping: git is let finish first\u{20
 /// The words of that line while a Cancel ends the project's setup.
 pub const STOPPING_SETUP: &str = tr_const!("Stopping the setup\u{2026}");
 
-/// A row of the menu: its words and, in small print under them, what it means. It is drawn in `live` at every frame and named `key`.
-fn row_element(key: &'static str, title: &'static str, note: String, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
-    let note = SharedString::from(note);
+/// A row of the menu: its words and, in small print under them, a line for what it means and, for the ways that make a worktree, a second one for where it goes
+/// (`kept_line`). It is drawn in `live` at every frame and named `key`.
+fn row_element(key: &'static str, title: &'static str, lines: Vec<String>, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
+    let lines: Vec<SharedString> = lines.into_iter().map(SharedString::from).collect();
     move |_, _| {
         let theme = live.get();
         let words = div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).text_color(theme.text).child(title);
-        let small = div().w_full().min_w_0().text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(note.clone());
-        named(div().w_full().min_h(px(MENU_ROW)).py(px(S1)).flex().flex_col().child(words).child(small), move || key.to_string())
+        let small = lines.iter().map(|line| div().w_full().min_w_0().text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.text_dim).child(line.clone()));
+        named(div().w_full().min_h(px(MENU_ROW)).py(px(S1)).flex().flex_col().child(words).children(small), move || key.to_string())
     }
 }
 
-/// A way of the menu: a check where it is the chosen one, and a press asks the window for it.
-fn way_item(view: &WeakEntity<ChatView>, key: &'static str, title: &'static str, note: String, chosen: bool, choice: Choice, live: LiveTheme) -> PopupMenuItem {
+/// A way of the menu: a check where it is the chosen one, and a press asks the window for it. `lines` are the small print under its words.
+fn way_item(view: &WeakEntity<ChatView>, key: &'static str, title: &'static str, lines: Vec<String>, chosen: bool, choice: Choice, live: LiveTheme) -> PopupMenuItem {
     let view = view.clone();
-    crate::controls::menu_item(row_element(key, title, note, live)).checked(chosen).on_click(move |_, _, cx| {
+    crate::controls::menu_item(row_element(key, title, lines, live)).checked(chosen).on_click(move |_, _, cx| {
         let choice = choice.clone();
         view.update(cx, |_, cx| cx.emit(ChatEvent::Isolation(choice))).ok();
     })
@@ -298,12 +302,14 @@ fn branch_item(view: &WeakEntity<ChatView>, at: usize, on: &OnBranch, chosen: bo
 fn menu(isolation: Isolation, live: LiveTheme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |mut menu, _, _| {
         menu = menu.min_w(px(MENU_MIN)).max_w(px(MENU_MAX)).max_h(px(360.0)).scrollable(true);
-        let folder = folder_note(&isolation.project);
-        let worktree = worktree_note(isolation.base_name());
+        let kept = kept_line(isolation.kept_in.as_deref());
+        let folder = vec![folder_note(&isolation.project)];
+        let worktree: Vec<String> = std::iter::once(worktree_note(isolation.base_name())).chain(kept.clone()).collect();
         menu = menu.item(way_item(&view, "chat-isolation-folder", tr!(THIS_FOLDER), folder, !isolation.worktree, Choice::Folder, live.clone()));
         menu = menu.item(way_item(&view, "chat-isolation-worktree", tr!(NEW_WORKTREE), worktree, isolation.worktree && !isolation.existing, Choice::Worktree, live.clone()));
         if !isolation.branches.is_empty() {
-            menu = menu.item(way_item(&view, "chat-isolation-existing", tr!(EXISTING_BRANCH), existing_note(), isolation.existing, Choice::Existing, live.clone()));
+            let existing: Vec<String> = std::iter::once(existing_note()).chain(kept).collect();
+            menu = menu.item(way_item(&view, "chat-isolation-existing", tr!(EXISTING_BRANCH), existing, isolation.existing, Choice::Existing, live.clone()));
         }
         if isolation.existing {
             menu = menu.item(PopupMenuItem::separator());

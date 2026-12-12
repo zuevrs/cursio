@@ -57,6 +57,17 @@ impl Workspace {
         self.panes.get(&self.naming_pane(tab)).is_some_and(|pane| pane.page)
     }
 
+    /// Whether the pane `id` shares its tab with another pane, tiled or floating. A choice on the page of such a pane makes no tab: it only says what that pane is.
+    pub(super) fn is_split_pane(&self, id: PaneId) -> bool {
+        self.tab_of_pane(id).is_some_and(|ix| self.float.panes(&self.tabs[ix]).len() > 1)
+    }
+
+    /// What the page in the pane `id` calls itself, in its title, in the pane's head and in the palette's row of the pane: `New tab` while it is the only pane of its tab, as the tab
+    /// is called, and `New pane` once the tab has others, since nothing is made when a tile is chosen on it but the pane itself. The tab keeps `New tab` (`is_new_tab`).
+    pub(super) fn page_name(&self, id: PaneId) -> &'static str {
+        tr!(if self.is_split_pane(id) { start_page::NEW_PANE } else { start_page::NEW_TAB })
+    }
+
     /// A split of the pane in front (Split right, Split down and Split best fit: the keys, the pane head's menu, the palette): the new pane is the PAGE, and the tile that is lit is the
     /// KIND of the pane that was split. Where that pane holds a Thread, a Thread of the same agent in the same folder is warm under the page and that agent is lit and ringed, so that
     /// Return is a second Thread of it and the Terminal is one tile away; but not an agent that asks to sign in while another can be started (`has_spare_agent`): the Thread that

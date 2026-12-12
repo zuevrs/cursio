@@ -108,6 +108,28 @@ fn a_file_that_was_cut_short_says_so_once_even_when_what_was_read_agrees_with_it
     assert_eq!(told(cx, &view), 1);
 }
 
+/// The notes that the panes of the window carry, as (text, fault, plain).
+fn notes(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<(String, bool, bool)> {
+    cx.update(|cx| view.read(cx).panes.values().filter_map(|pane| pane.note.as_ref()).map(|note| (note.text.clone(), note.bad, note.plain)).collect())
+}
+
+#[gpui_kit::test]
+fn tabs_that_could_not_be_read_are_said_once_with_the_cause_and_as_no_fault(cx: &mut TestAppContext) {
+    let mut state = layout(vec![saved(leaf(1), 1, "first")]);
+    state.unread = mend::FileUnread(Some("the file is damaged".to_string()));
+    let (_guard, _handle, view) = comes_back(cx, state);
+    let said = notes(cx, &view);
+    assert_eq!(said.len(), 1, "one line, in one pane: {said:?}");
+    assert!(said[0].0.contains("the file is damaged"), "the cause is in the line: {}", said[0].0);
+    assert!(!said[0].1 && said[0].2, "a calm line: no mark of a fault, and none of a success");
+}
+
+#[gpui_kit::test]
+fn a_layout_that_was_read_says_nothing_of_a_file_that_could_not_be(cx: &mut TestAppContext) {
+    let (_guard, _handle, view) = comes_back(cx, layout(vec![saved(leaf(1), 1, "first")]));
+    assert!(notes(cx, &view).is_empty(), "nothing was wrong, so nothing is said");
+}
+
 #[gpui_kit::test]
 fn a_window_that_does_not_keep_its_layout_reads_none_and_says_nothing(cx: &mut TestAppContext) {
     let made = window(cx, |window, cx| {

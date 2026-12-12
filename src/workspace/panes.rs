@@ -760,6 +760,15 @@ impl Workspace {
         if mended.count() > 0 {
             self.say_here(tr!(crate::config::mend::LINE).to_string(), false, cx);
         }
+        // The tabs of the last time could not be read at all, and the window that begins with none says why, once: the file is kept beside itself, so it is news and no alarm (no mark),
+        // and it stays long enough for its cause to be read.
+        if let Some(why) = state.unread.0.as_deref() {
+            let line = tr_f!("Cursio could not read your tabs from last time: {why}", why = why);
+            match self.tabs.get(self.active).map(|tab| tab.focused) {
+                Some(id) => self.say_plain_for(id, line, TROUBLED, cx),
+                None => self.notice(line, false, cx),
+            }
+        }
         // A page that was saved unanswered is the page again where its Thread is up already (a program that carried on shows its conversation at once); the others are shown as
         // their Threads come (`chat_changed`).
         for id in self.pending_pages.iter().copied().collect::<Vec<_>>() {
