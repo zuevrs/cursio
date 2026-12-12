@@ -19,7 +19,6 @@ use super::rich::{self, begins_a_helper};
 use super::thread_card;
 use super::*;
 use crate::chat_tools as tools;
-use crate::design::Tone;
 use crate::design::{Form, Lit, Shaped};
 
 /// The width of the room of the mark, before the title: Cursor's slot of the indicator, 20 points.

@@ -18,7 +18,6 @@ use super::*;
 use crate::design::{Lit, Surface, Tone};
 use crate::sidebar::morph::Parts;
 use crate::sidebar::{self as model, Each, Row};
-use crate::design::{Form, Shaped};
 
 /// Where the lines start, from the left edge of the row: under the title, after the room that the mark of the row has.
 const INDENT: f32 = super::card::calm::ROW_INSET + tabs::DISC + super::card::calm::ROW_GAP;
