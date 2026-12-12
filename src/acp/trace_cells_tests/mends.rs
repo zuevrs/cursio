@@ -375,7 +375,8 @@ fn the_step_of_an_opencode_helper_is_said_by_what_it_did_and_not_by_what_its_hel
     let read = ended(OPENCODE_READ_STEP);
     assert!(read.contains("title=\"Read /work/project/README.md\""), "a read says its file, as the agent's own reads do: {read}");
     let other = ended(OPENCODE_OTHER_STEP);
-    assert!(other.contains("title=\"execute\""), "any other call says its tool, as the agent's own calls do: {other}");
+    // Mended to the new fact: this step is a call of the tool that runs code, which is said by the first line of the code it was given (`opencode/code_mode.rs`) and not by the name of the tool; any other call says its tool.
+    assert!(other.contains("title=\"const r1 = await search({ query: \\\"task subagent\\\", limit: 10 });\""), "a call of code says the first line of its code, as the agent's own calls do: {other}");
     for old in ["Read README.md first line: read", "List folder file names: read", "Nested sub-agent reads README: execute"] {
         let said_by_the_helper: Vec<&String> = lines.iter().filter(|line| line.contains(old)).collect();
         assert!(said_by_the_helper.is_empty(), "no row, live line or note says the helper's title and the tool: {said_by_the_helper:?}");

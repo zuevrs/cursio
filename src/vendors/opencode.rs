@@ -436,8 +436,12 @@ impl VendorAcpQuirks for OpenCodeQuirks {
 
     /// OpenCode 2 titles a call that a helper made by the helper's own title, a colon and the tool (`Read README.md first line: read`, SEEN on 2.4.5; `_meta["opencode/child-session"].title` is the helper's
     /// title), so each row of a helper said what the helper was for and none said what the step did. The row is said as the agent's own calls are: a read by its file, any other call by the name of its tool.
-    /// A call that no helper made, and a title that is not the helper's title and the tool, are left as the agent said them.
+    /// A call that no helper made, and a title that is not the helper's title and the tool, are left as the agent said them. A call of the tool that runs code (Code Mode, whose title is the tool's bare name) is
+    /// named by the first line of its code, as a command is named by its own: a helper's call of it too (`code_mode`).
     fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
+        if let Some(code) = code_mode::first_line(call) {
+            return Some(Reworded::titled(code));
+        }
         let helper = call.meta?.get("opencode/child-session")?.get("title")?.as_str()?;
         let tool = call.title.strip_prefix(helper)?.strip_prefix(": ")?.trim();
         if tool.is_empty() {
@@ -846,6 +850,7 @@ mod tests {
 #[cfg(test)]
 mod plugin_tests;
 
+mod code_mode;
 mod here;
 mod provider_retry;
 mod read_words;

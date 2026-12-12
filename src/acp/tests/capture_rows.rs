@@ -25,6 +25,8 @@ mod reopen;
 mod gemini_home;
 // What the Thread says of a command that printed nothing, or that its tool stopped at the time limit, in the words that the agent gives its model.
 mod quiet_commands;
+// What the Thread says of the call that runs a piece of code in place of a command.
+mod code_commands;
 // What the window shows of the calls that an agent never ends, once their turn is over. It reads the Thread through the window's own tree of calls (`ChatLog::tree`), which the build with no window does not have.
 #[cfg(feature = "gui")]
 mod left_at_work;
