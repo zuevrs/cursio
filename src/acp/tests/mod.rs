@@ -181,6 +181,8 @@ mod devin_terminals;
 mod devin_signed_out;
 // The signed-out first message of twelve real programs, frame by frame from `real_signed_out/` (2026-12-08 to 2026-12-11): the card that asks to sign in, with its ways and the agent's own words, for the seven that refuse `session/new`; a Thread that opens ready and a first message that ends as not signed in, for Devin, Claude's adapter and omp; and, for OpenCode, the refusal of its provider with the agent's own sentence.
 mod real_signed_out;
+// Devin's `/logout` run in a Thread (a real run of 2026-12-12): the agent says it stopped with the cause `shutdown` and that it logged out, and the Thread says that it is signed out and how to sign in again.
+mod devin_logout;
 // The bad days that no real run has recorded (a sign-in or a usage cap said in the middle of a turn, a model that is gone, a helper that is not there), said by a stand-in with the frames of the recordings and of the providers' tables: the turn ends once, as the cause it is, and is not sent again.
 mod bad_day_wires;
 // What the Thread tells of the days that a Hermes Agent's provider refused a turn (a model gone, a key refused, a cap reached): the cause that the agent says before its closing sentence, read as any provider's words are.

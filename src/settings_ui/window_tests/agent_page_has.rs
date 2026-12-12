@@ -199,9 +199,10 @@ fn a_row_not_read_yet_ends_in_the_link_to_the_agents_own_screen_where_its_card_h
     // one quiet line names it), and a row with a reason and no link says the reason under its title and has nothing at the right: `Not read yet` beside a reason that says it is said twice.
     assert!(boxes.has("agent-page-unread-plugins-says") && !boxes.has("agent-page-unread-plugins-value"), "{:?}", names(&boxes));
     // Mended to the new fact (2026-12-05): Codex's custom agents are read, so the kind with no link and no reason, which is no row and is named in the one quiet line, was Gemini CLI's subagents. Mended again:
-    // Cursio reads those too, so Gemini CLI has no such kind left and the quiet line is not drawn for it; its plugins are the row with a link.
+    // Cursio reads those too, so Gemini CLI has no such kind left, and its plugins were the row with a link. Mended once more to the new fact: Gemini CLI's `/extensions` is run in the Thread, so its
+    // card no longer sends a person to the screen for plugins; the kind has no link and no reason, is no row, and is named in the one quiet line.
     let boxes = pick_open(cx, handle, &view, "gemini");
-    assert!(!boxes.has("agent-page-unread-subagents") && !boxes.has("agent-page-unread"), "{:?}", names(&boxes));
+    assert!(!boxes.has("agent-page-unread-subagents") && !boxes.has("agent-page-unread-plugins") && boxes.has("agent-page-unread"), "{:?}", names(&boxes));
     // Mended to the new fact: Cursio reads the skills of Hermes Agent now, so the one kind that a card gives a reason for and its own screen has no word for is the MCP servers of dsh.
     let boxes = pick_open(cx, handle, &view, "dsh");
     assert!(boxes.has("agent-page-unread-servers-says") && !boxes.has("agent-page-unread-servers-value") && !boxes.has("agent-page-unread-servers-manage"), "{:?}", names(&boxes));

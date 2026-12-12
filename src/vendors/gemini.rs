@@ -110,12 +110,14 @@ pub fn sign_in_failure_on_screen(screen: &str) -> Option<String> {
     crate::wire::tidy(said.strip_prefix("Message:").unwrap_or(said), FAILURE_CHARS)
 }
 
-/// What Gemini CLI's own screen takes where Settings reaches it too (`own_screen`): `/mcp`, `/extensions`, `/memory`, `/hooks` and `/policies`, which lists what was allowed; it has no word for signing out.
+/// What Gemini CLI's own screen takes where Settings reaches it too (`own_screen`): `/mcp`, `/hooks` and `/policies`, which lists what was allowed; it has no word for signing out. It lists `/extensions`
+/// and `/memory` over its protocol and RUNS them as words in a Thread (SEEN on a real run of 2026-12-12: `/extensions` answered `No extensions installed.` and `/memory` answered `Memory is currently
+/// empty.`, each turn ending `end_turn`), so those two are the Thread's and not doors to its screen.
 const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     sign_out: super::own_screen::SignOut::Unknown,
     servers: super::own_screen::Way::Screen("/mcp"),
-    plugins: super::own_screen::Way::Screen("/extensions"),
-    rules: super::own_screen::Way::Screen("/memory"),
+    plugins: super::own_screen::Way::Thread("/extensions"),
+    rules: super::own_screen::Way::Thread("/memory"),
     hooks: super::own_screen::Way::Screen("/hooks"),
     allowed: super::own_screen::Way::Screen("/policies"),
     tasks: super::own_screen::Way::Screen("/shells"),

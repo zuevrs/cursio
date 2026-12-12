@@ -37,6 +37,8 @@ pub(in crate::settings_ui) fn plan_for(form: &dyn crate::os_shell::Typed, produc
         Way::Acp { line } => Some(Plan::Ask { typed: tab(line, tr!("Press Return in the new tab to sign out.").to_string())? }),
         Way::Line(line) => Some(Plan::Type(tab(line, tr!("Press Return in the new tab to sign out.").to_string())?)),
         Way::Screen(word) => Some(Plan::Type(tab(spec.tui_binary, tr_f!("In the new tab press Return, then type {word}.", word = word))?)),
+        // The agent runs the word as words in a Thread: the person types it there, and there is no screen to open.
+        Way::Thread(_) => None,
     }
 }
 

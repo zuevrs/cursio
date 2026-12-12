@@ -61,6 +61,8 @@ mod total_tokens;
 mod wakeups;
 // Where an MCP server is signed in to, said when a Codex or Claude Code Thread was asked to do it and cannot.
 mod mcp_sign_in;
+// That Devin signed itself out, and how to sign in again, said when its `/logout` ran in a Thread and the turn ended.
+mod logout_note;
 // The plan that an agent saves as a file and asks nothing about (Antigravity's `plan` mode): the end of the turn asks the person to go on with it.
 mod plan_file;
 // A command that the agent put in the background, kept in the roster after its call, its turn and a Stop: what the tray lists with no program of ours to name.
@@ -1123,7 +1125,8 @@ pub struct Engine {
     totals: total_tokens::Totals,
     /// What stood after the command's name in the text that the turn at work began with (`login scratch` for `/mcp login scratch`), empty when it began with words (`mcp_sign_in.rs`).
     turn_args: String,
-    /// The line to say at the end of the turn about where an MCP server is signed in to, when the agent's answer called for it (`mcp_sign_in.rs`).
+    /// The line to say at the end of the turn about signing in, when what the agent said called for it: where an MCP server is signed in to (`mcp_sign_in.rs`), or that the agent signed
+    /// itself out and how to sign in again (`logout_note.rs`).
     sign_in_line: Option<String>,
     /// The way that is gone through at the terminal, while it is.
     signing: Option<Signing>,

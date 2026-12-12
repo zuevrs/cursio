@@ -9,6 +9,9 @@ fn every_word_that_settings_opens_on_a_screen_is_spelled_as_a_screen_spells_it()
     for id in VendorId::ALL {
         let own = id.spec().own_screen;
         let mut words = own.words();
+        if let SignOut::Thread(word) = own.sign_out {
+            words.push(word);
+        }
         words.extend([own.servers, own.plugins, own.rules, own.hooks, own.allowed].into_iter().filter_map(|way| match way {
             Way::Thread(word) => Some(word),
             _ => None,
@@ -61,19 +64,27 @@ fn only_the_kinds_that_have_a_word_on_a_screen_have_a_way() {
     }
 }
 
+// Mended to the new fact (a real run of 2026-12-12: Devin's `/mcp` answered in a Thread as words): Devin moved from the agents whose `/mcp` is a screen word to the ones that run it in the Thread.
 #[test]
 fn an_agent_whose_adapter_runs_a_word_has_no_link_for_it() {
-    // Claude Code, Codex and omp take `/mcp` as words in a Thread: Settings opens nothing for them, and the other six that Customize reads have a screen word for it.
+    // Claude Code, Codex, omp and Devin take `/mcp` as words in a Thread: Settings opens nothing for them, and the other five that Customize reads have a screen word for it.
     let words = |id: VendorId| id.spec().own_screen.servers;
-    for id in [VendorId::Claude, VendorId::Codex, VendorId::Omp] {
+    for id in [VendorId::Claude, VendorId::Codex, VendorId::Omp, VendorId::Devin] {
         assert_eq!(words(id), Way::Thread("/mcp"), "{}", id.spec().display_name);
         assert_eq!(words(id).on_screen(), None);
     }
-    for id in [VendorId::Cursor, VendorId::OpenCode, VendorId::Antigravity, VendorId::Devin, VendorId::Gemini, VendorId::Grok] {
+    for id in [VendorId::Cursor, VendorId::OpenCode, VendorId::Antigravity, VendorId::Gemini, VendorId::Grok] {
         assert!(words(id).on_screen().is_some(), "{} has a word for its servers on its screen", id.spec().display_name);
     }
-    // Claude Code's adapter answers `/plugin` itself, so it has no link for its plugins either.
+    // Claude Code's adapter answers `/plugin` itself, so it has no link for its plugins either; Gemini CLI answers `/extensions` and `/memory` as words (the same real run), so its plugins and rules have none.
     assert_eq!(VendorId::Claude.spec().own_screen.plugins.on_screen(), None);
+    assert_eq!(VendorId::Gemini.spec().own_screen.plugins, Way::Thread("/extensions"));
+    assert_eq!(VendorId::Gemini.spec().own_screen.rules, Way::Thread("/memory"));
+    assert_eq!(VendorId::Gemini.spec().own_screen.plugins.on_screen(), None);
+    assert_eq!(VendorId::Gemini.spec().own_screen.rules.on_screen(), None);
+    // Devin's `/logout` signs it out in the Thread, so no screen word is left for it and the sign-out has no link either.
+    assert_eq!(VendorId::Devin.spec().own_screen.sign_out, SignOut::Thread("/logout"));
+    assert!(!VendorId::Devin.spec().own_screen.words().contains(&"/logout"));
 }
 
 #[test]

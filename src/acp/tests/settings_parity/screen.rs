@@ -4,7 +4,7 @@
 
 use super::kit::*;
 use crate::sessions::Product;
-use crate::vendors::{VendorId, own_screen::Way};
+use crate::vendors::{VendorId, own_screen::{SignOut, Way}};
 
 #[test]
 fn the_button_to_an_agents_own_screen_starts_the_program_that_show_terminal_starts() {
@@ -73,7 +73,9 @@ fn a_level_chosen_in_the_thread_is_the_level_its_screen_starts_with_where_the_pr
 /// Words that a card sends to the agent's own screen although the agent lists the same word over its protocol, so that a Thread would send it to the agent as words. The door stays the
 /// screen's because nothing recorded says that the agent RUNS the word it lists the way Claude Code and Codex run `/mcp`; each needs one real run, and the day a run says it does the
 /// card's door becomes the Thread's and the line goes from here.
-const SCREEN_ALTHOUGH_LISTED: [(VendorId, &str); 4] = [(VendorId::Devin, "/logout"), (VendorId::Devin, "/mcp"), (VendorId::Gemini, "/extensions"), (VendorId::Gemini, "/memory")];
+// Mended to the new fact: a real run of 2026-12-12 ran the four words that stood here (Devin `/logout` and `/mcp`, Gemini CLI `/extensions` and `/memory`) in a Thread as words, each turn ending
+// `end_turn` with no screen, so their cards name them as the Thread's (`Way::Thread`, `SignOut::Thread`) and the table lost all four rows and is empty.
+const SCREEN_ALTHOUGH_LISTED: [(VendorId, &str); 0] = [];
 
 #[test]
 fn a_word_sent_to_the_screen_is_one_the_agent_does_not_list_and_a_word_left_to_the_thread_is_one_it_lists() {
@@ -101,6 +103,13 @@ fn a_word_sent_to_the_screen_is_one_the_agent_does_not_list_and_a_word_left_to_t
                 if !lists(word) {
                     faults.push(format!("{}: the card leaves {word} to the Thread and the agent does not list it", card.display_name));
                 }
+            }
+        }
+        // The word that signs out is held to the same list: a card that leaves it to the Thread says that the agent runs it as words.
+        if let SignOut::Thread(word) = card.own_screen.sign_out {
+            in_thread += 1;
+            if !lists(word) {
+                faults.push(format!("{}: the card leaves {word} to the Thread and the agent does not list it", card.display_name));
             }
         }
     }

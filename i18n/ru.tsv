@@ -2970,6 +2970,9 @@ Signing in to {name}: the page is {address}	Вход в {name}: страница
 Signed in to {name}.	Вход в {name} выполнен.
 omp gave no reason	omp не назвал причину
 Signing in to {name} failed: {why}	Не удалось войти в {name}: {why}
+# src/acp/engine/logout_note.rs
+{name} is signed out. To sign in again, run {command} at the terminal: {what}.	Вход в {name} не выполнен. Чтобы войти снова, выполните {command} в терминале: {what}.
+{name} is signed out. To sign in again, run {command} at the terminal.	Вход в {name} не выполнен. Чтобы войти снова, выполните {command} в терминале.
 # src/acp/engine/session.rs
 {name} needs Bun {minimum} or newer, and this computer has {found}: run `{command}`, then start the Thread again	Для {name} нужен Bun {minimum} или новее, а на этом компьютере {found}: выполните `{command}` и снова начните Тред
 omp ended before it answered. This Thread starts it again with omp acp.	omp завершился, не ответив. Этот Тред запускает его снова командой omp acp.

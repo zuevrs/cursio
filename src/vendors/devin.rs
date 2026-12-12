@@ -450,10 +450,12 @@ const MODE_LOOK: super::mode_look::ModeLook = {
     super::mode_look::ModeLook { modes: &[("accept-edits", EditsOnly), ("smart", Auto), ("ask", ReadOnly), ("plan", Plan), ("bypass", FullAccess)], others: &[] }
 };
 
-/// What Devin's own screen takes where Settings reaches it too (`own_screen`): its screen has `/logout`, `/mcp` and `/hooks`.
+/// What Devin's own screen takes where Settings reaches it too (`own_screen`): its screen has `/hooks`. It lists `/logout` and `/mcp` over its protocol and RUNS them as words in a Thread
+/// (SEEN on a real run of 2026-12-12: `/mcp` answered `No MCP servers are configured.`, and `/logout` made it send `_cognition.ai/agent_stopped` with the cause `shutdown` and say `Logged out.
+/// Use /login to authenticate again.`, the turn ending `end_turn` in both), so those two are the Thread's and not doors to its screen. What the Thread says after `/logout` is `acp/engine/logout_note.rs`.
 const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
-    sign_out: super::own_screen::SignOut::Screen("/logout"),
-    servers: super::own_screen::Way::Screen("/mcp"),
+    sign_out: super::own_screen::SignOut::Thread("/logout"),
+    servers: super::own_screen::Way::Thread("/mcp"),
     plugins: super::own_screen::Way::Unknown,
     rules: super::own_screen::Way::Unknown,
     hooks: super::own_screen::Way::Screen("/hooks"),

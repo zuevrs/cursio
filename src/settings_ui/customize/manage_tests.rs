@@ -27,19 +27,22 @@ fn typed_lines(cx: &mut TestAppContext, view: &Entity<SettingsView>) -> (Rc<RefC
 #[test]
 fn the_word_of_an_agents_screen_is_for_a_row_that_is_the_agents_own_and_for_a_kind_that_its_screen_manages() {
     use crate::vendors::VendorId;
-    // The six agents whose `/mcp` is a door, and the word they have for it.
-    for (agent, word) in [(VendorId::Cursor, "/mcp"), (VendorId::OpenCode, "/mcps"), (VendorId::Antigravity, "/mcp"), (VendorId::Devin, "/mcp"), (VendorId::Gemini, "/mcp"), (VendorId::Grok, "/mcps")] {
+    // Mended to the new fact (a real run of 2026-12-12: Devin's `/mcp` and Gemini CLI's `/extensions` answered in a Thread as words): Devin left the agents whose `/mcp` is a door, and Gemini
+    // CLI left the ones whose plugins are managed on a screen.
+    // The five agents whose `/mcp` is a door, and the word they have for it.
+    for (agent, word) in [(VendorId::Cursor, "/mcp"), (VendorId::OpenCode, "/mcps"), (VendorId::Antigravity, "/mcp"), (VendorId::Gemini, "/mcp"), (VendorId::Grok, "/mcps")] {
         assert_eq!(screen_word_for(agent, Sort::Servers, true), Some(word), "{agent:?}");
         assert_eq!(screen_word_for(agent, Sort::Servers, false), None, "{agent:?}: a row that is not its own has no link on that agent's line");
     }
-    // Claude Code, Codex and omp answer `/mcp` as words in a Thread: nothing to leave for.
-    for agent in [VendorId::Claude, VendorId::Codex, VendorId::Omp] {
+    // Claude Code, Codex, omp and Devin answer `/mcp` as words in a Thread: nothing to leave for.
+    for agent in [VendorId::Claude, VendorId::Codex, VendorId::Omp, VendorId::Devin] {
         assert_eq!(screen_word_for(agent, Sort::Servers, true), None, "{agent:?}");
     }
-    // Plugins: Claude Code answers `/plugin` itself, omp answers `/plugins`; the others install and remove on their screens.
+    // Plugins: Claude Code answers `/plugin` itself, omp answers `/plugins` and Gemini CLI `/extensions`; the others install and remove on their screens.
     assert_eq!(screen_word_for(VendorId::Claude, Sort::Plugins, true), None);
     assert_eq!(screen_word_for(VendorId::Omp, Sort::Plugins, true), None);
-    for (agent, word) in [(VendorId::Cursor, "/plugin"), (VendorId::Codex, "/plugins"), (VendorId::Antigravity, "/plugin"), (VendorId::Gemini, "/extensions"), (VendorId::Grok, "/plugins")] {
+    assert_eq!(screen_word_for(VendorId::Gemini, Sort::Plugins, true), None);
+    for (agent, word) in [(VendorId::Cursor, "/plugin"), (VendorId::Codex, "/plugins"), (VendorId::Antigravity, "/plugin"), (VendorId::Grok, "/plugins")] {
         assert_eq!(screen_word_for(agent, Sort::Plugins, true), Some(word), "{agent:?}");
     }
     // Rules and hooks: Claude Code's `/memory` and `/hooks` are screens.
@@ -56,8 +59,8 @@ fn the_word_of_an_agents_screen_is_for_a_row_that_is_the_agents_own_and_for_a_ki
 #[test]
 fn where_cursio_does_not_read_a_kind_of_an_agent_its_line_ends_in_the_link_to_its_screen_whatever_the_row_is() {
     use crate::vendors::VendorId;
-    // Codex, Gemini CLI and Grok keep their plugins where Cursio does not look, and their own screens list them.
-    for (agent, word) in [(VendorId::Codex, "/plugins"), (VendorId::Gemini, "/extensions"), (VendorId::Grok, "/plugins")] {
+    // Codex and Grok keep their plugins where Cursio does not look, and their own screens list them (Gemini CLI's `/extensions` is answered in a Thread as words, so its line has no link).
+    for (agent, word) in [(VendorId::Codex, "/plugins"), (VendorId::Grok, "/plugins")] {
         assert!(matches!(agent.spec().customize.cell(Sort::Plugins), Cell::Unknown), "{agent:?}: the premise of this test");
         for (source, has) in [(Source::Plugin, false), (Source::Own, false), (Source::Cursio, false), (Source::Plugin, true)] {
             assert_eq!(manage_word(agent, Sort::Plugins, &source, has), Some(word), "{agent:?} {source:?} {has}");

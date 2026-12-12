@@ -39,6 +39,8 @@ pub enum SignOut {
     Line(&'static str),
     /// The word of the agent's screen, typed there (`/logout`).
     Screen(&'static str),
+    /// The agent advertises the word and runs it as words (a real run: Devin's `/logout` signed it out in a Thread), so the person types it in the Thread: Settings has nothing to open.
+    Thread(&'static str),
 }
 
 /// The ways of one agent: how its own screen takes each of the things that Settings reaches too.
