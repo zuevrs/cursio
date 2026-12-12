@@ -1117,11 +1117,11 @@ pub(crate) fn ask_shell_once(shell: &Path, binaries: &[String], wait: Duration) 
     has_of(login_shell_answer(shell, &script, wait), &|text| (parse_answer(text), parse_ways(text)))
 }
 
-/// What a shell's answer is read as: the names of the programs it found, and the ways it gave to some of them.
-type AnswerRead = (HashSet<String>, HashMap<String, PathBuf>);
+/// What reading a shell's words gives: the names it found, and the ways it gave to some of them.
+type ShellRead = (HashSet<String>, HashMap<String, PathBuf>);
 
 /// What a shell's answer, or its silence, says of the programs: what it said is read in either case (the names it found, and the ways it gave to some of them), and the silence is told with it.
-fn has_of(said: Result<String, NoAnswer>, read: &dyn Fn(&str) -> AnswerRead) -> ShellHas {
+fn has_of(said: Result<String, NoAnswer>, read: &dyn Fn(&str) -> ShellRead) -> ShellHas {
     match said {
         Ok(text) => {
             let (found, ways) = read(&text);
