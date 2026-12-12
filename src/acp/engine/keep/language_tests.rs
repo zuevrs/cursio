@@ -15,10 +15,11 @@ fn with_english_the_reasons_of_a_folder_that_is_too_big_are_what_the_code_wrote(
     let many = undo_state(&too_big("more than 50000 files"));
     assert_eq!(many.reason, "This folder has more than 50000 files, which is too many for undo to keep.");
     assert_eq!(many.what_to_do, "Open the Thread in a smaller folder.");
-    assert_eq!(many.details, "To keep more, raise checkpoints_max_files in the config file.");
+    // Mended to the new fact: the window calls it the settings file everywhere (`keep.rs`), and the sentence said the config file.
+    assert_eq!(many.details, "To keep more, raise checkpoints_max_files in the settings file.");
     let much = undo_state(&too_big("more than 2.0 GiB of files"));
     assert_eq!(much.reason, "This folder has more than 2.0 GiB of files, which is too much for undo to keep.");
-    assert_eq!(much.details, "To keep more, raise checkpoints_max_mib in the config file.");
+    assert_eq!(much.details, "To keep more, raise checkpoints_max_mib in the settings file.");
     assert_eq!(many.word, "Undo off");
 }
 
