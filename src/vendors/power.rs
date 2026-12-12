@@ -180,12 +180,21 @@ pub struct PowerTable {
     /// What a start that names NO mode begins in, for an agent that chooses its own mode when it is told none (`Bare`). None for every agent whose
     /// plain start asks for nothing, which is every agent but Claude Code since the adapter 0.101.0.
     pub bare: Option<Bare>,
+    /// The ids of the modes of `mode_power` that only the agent's own screen takes: its Thread's `session/new` lists none of them, so a Thread that is asked to begin in one ends at its
+    /// start with the list of the modes it does offer. The row stays, because a start line that names the mode is read by it (`agy --mode auto`), and the page of settings keeps the mode in
+    /// its menu and says that it is for the terminal (`agent_page::starts`). Empty for every agent whose Thread lists the modes of its card.
+    pub terminal_only: &'static [&'static str],
 }
 
 impl PowerTable {
     /// Whether the card says anything of this agent's power.
     pub fn is_known(&self) -> bool {
         self.floor != Level::Unknown || !self.words.is_empty()
+    }
+
+    /// Whether the mode `id` is one that only the agent's own screen takes (`terminal_only`). The id is compared whole and with its case, as every id of the card is.
+    pub fn is_terminal_only(&self, id: &str) -> bool {
+        self.terminal_only.contains(&id)
     }
 }
 
@@ -221,7 +230,7 @@ impl Bare {
 /// Hermes Agent's, was read on 2026-11-21), so only a test build holds this: the card of the tests and the tests that ask what a card that says nothing means. A card of a new agent that has
 /// read nothing yet takes the `cfg(test)` off and uses it again.
 #[cfg(test)]
-pub const NO_POWER: PowerTable = PowerTable { floor: Level::Unknown, words: &[], mode_power: &[], bare: None };
+pub const NO_POWER: PowerTable = PowerTable { floor: Level::Unknown, words: &[], mode_power: &[], bare: None, terminal_only: &[] };
 
 /// The row of a card for the mode that a Thread says it is in; none for a mode that no row names. The id is compared whole and with its case
 /// (it is a word of the agent, and a near one is not it), and it is only compared, never read.

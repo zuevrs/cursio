@@ -172,6 +172,29 @@ fn a_row_is_a_word_of_the_agent_with_where_it_is_said_and_no_mode_is_named_twice
 }
 
 #[test]
+fn a_mode_that_only_the_agents_own_screen_takes_is_a_row_of_its_card_and_is_named_once() {
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        let mut seen: Vec<&str> = Vec::new();
+        for &id in card.power.terminal_only {
+            assert!(mode_row(card, id).is_some(), "{}: `{id}` is no row of the card, so no start line could carry it", card.key);
+            assert!(!seen.contains(&id), "{}: `{id}` is said twice", card.key);
+            seen.push(id);
+            assert!(card.power.is_terminal_only(id), "{}: {id}", card.key);
+        }
+        // Every row that the card does not say so of is a mode that its Thread takes; the lookup compares the id whole and by its case, as each id of the card is.
+        for row in card.power.mode_power.iter().filter(|row| !seen.contains(&row.id)) {
+            assert!(!card.power.is_terminal_only(row.id), "{}: {}", card.key, row.id);
+        }
+        let others = seen.iter().map(|id| id.to_uppercase()).filter(|id| !seen.contains(&id.as_str())).chain(["".to_string(), "not-a-mode".to_string()]);
+        for id in others {
+            assert!(!card.power.is_terminal_only(&id), "{}: {id:?}", card.key);
+        }
+    }
+    assert!(!NO_POWER.is_terminal_only("auto"), "a card that says nothing says no mode is for the terminal");
+}
+
+#[test]
 fn a_mode_that_no_row_names_is_unknown_and_never_guessed() {
     let claude = VendorId::Claude.spec();
     // `auto` was in this list until fix130 (g1): the adapter 0.99.0 offers it and the card has a row for it now (`claudes_auto_...` below). `manual` is

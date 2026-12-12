@@ -675,6 +675,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
     ],
     mode_power: &[],
     bare: None,
+    terminal_only: &[],
 };
 
 /// How Grok lists its sessions: Cursio reads no file of Grok's, and Grok says what it has when it is asked (ACP `session/list`, which its own `initialize` lists among its session capabilities: `list`, `resume`

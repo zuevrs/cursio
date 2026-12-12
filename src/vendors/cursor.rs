@@ -481,6 +481,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         // the table has always read an id that it does not hold, and never as more than they say.
     ],
     bare: None,
+    terminal_only: &[],
 };
 
 /// What the settings sheet says of Cursor Agent (`agent_sheet`). `approvalMode`, `editor.vimMode`, `display.showThinkingBlocks` and `permissions` are the keys of its own

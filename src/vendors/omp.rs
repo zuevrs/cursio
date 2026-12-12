@@ -426,6 +426,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         },
     ],
     bare: None,
+    terminal_only: &[],
 };
 
 impl VendorSessionStore for OmpSessions {

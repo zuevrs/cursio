@@ -43,6 +43,19 @@ fn its_four_modes_are_in_the_power_table_in_the_words_of_its_page_and_with_the_l
 }
 
 #[test]
+fn the_mode_that_its_thread_did_not_list_is_the_one_that_the_card_says_is_for_its_own_screen() {
+    // `auto` is a word of its `--mode` flag and of its settings file, and the `session/new` of 1.5.11 (2026-11-21) did not list it: the page of settings keeps it in its Mode menu and says so.
+    assert_eq!(card().power.terminal_only, ["auto"]);
+    for row in card().power.mode_power {
+        let listed = row.why.starts_with("SEEN in the `session/new` of 1.5.11 (2026-11-21)");
+        assert_eq!(card().power.is_terminal_only(row.id), !listed, "{}: a mode is for the terminal only when the list of its Thread did not name it: {}", row.id, row.why);
+    }
+    // The row stays as it was: a start line that names the mode is still read at its level.
+    assert_eq!(mode_level(card(), "auto"), Level::Edits);
+    assert_eq!(asked_by("agy --mode auto"), Level::Edits);
+}
+
+#[test]
 fn the_start_words_that_raise_it_are_read_and_a_start_that_names_no_mode_is_read_at_the_mode_it_begins_in() {
     for (line, wanted) in [
         // A start that names no mode begins where its settings say (`auto` where it is available), so each of these asks what `auto` lets it do.

@@ -509,6 +509,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         },
     ],
     bare: None,
+    terminal_only: &[],
 };
 
 /// What the settings sheet says of Codex (`agent_sheet`), and the one card whose page also WRITES its file (`agent_sheet::write`: `Pick` and `Toggle`).

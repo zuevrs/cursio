@@ -311,7 +311,7 @@ fn pi_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
 /// (`chat_options.rs` fixture `pi`; a Thread drops them, `modes_repeat_thinking`), so there is no mode of power to read. Read again on 2026-10-28
 /// (fix120, d2): its help names no flag that raises; `--tools`, `--no-tools` and `--no-builtin-tools` only take
 /// tools away, and a word never lowers.
-const POWER: super::power::PowerTable = super::power::PowerTable { floor: super::power::Level::Full, words: &[], mode_power: &[], bare: None };
+const POWER: super::power::PowerTable = super::power::PowerTable { floor: super::power::Level::Full, words: &[], mode_power: &[], bare: None, terminal_only: &[] };
 
 /// What the settings sheet says of pi (`agent_sheet`). NOT SEEN on a real file (pi is not on the Mac this was built on): `defaultThinkingLevel`
 /// is also a key of omp, its fork, and `defaultModel` is from pi's documentation, from memory; that pi

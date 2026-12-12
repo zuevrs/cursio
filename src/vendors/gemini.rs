@@ -698,6 +698,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         },
     ],
     bare: None,
+    terminal_only: &[],
 };
 
 /// What the settings sheet says of Gemini CLI (`agent_sheet`). The file is real (a real 0.68.0 read `general.enableAutoUpdate` and `general.enableAutoUpdateNotification` from it on 2026-11-21, and its hooks are

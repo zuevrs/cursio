@@ -3032,6 +3032,7 @@ saved in Cursio’s settings	сохранено в настройках Cursio
 Default	По умолчанию
 Unknown	Неизвестно
 Start a Thread of it to list its models	Начните его Тред, чтобы увидеть список его моделей
+{mode} (terminal only)	{mode} (только терминал)
 A model you pick is given to {agent} when a Thread starts, not saved in its file. A Thread that runs keeps what it began with.	Выбранная вами модель передаётся {agent} при запуске Треда и не сохраняется в его файле. Работающий Тред сохраняет то, с чем начал.
 # src/agents_health.rs
 It keeps no list of its sessions that Cursio can read: Cursio shows the Threads it began	Он не ведёт список своих сессий, который может прочитать Cursio: Cursio показывает Треды, которые сам начал

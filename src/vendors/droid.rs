@@ -793,6 +793,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         },
     ],
     bare: None,
+    terminal_only: &[],
 };
 
 /// What kind each of Droid's modes is (`mode_look`), from the agent's own line for each in the older list of modes of its `session/new` (2026-12-10): `normal` "Auto-approves only read operations"

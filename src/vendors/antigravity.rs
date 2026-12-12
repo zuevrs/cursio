@@ -611,6 +611,8 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         way_out: "a start that names no mode may begin in auto, which changes files without asking: name the mode (`--mode plan`)",
         why: "the settings table of its CLI commands page (read on 2026-11-18) says `agentMode` is \"auto\" where it is available (v1.5.7+), and the row `auto` of `mode_power` is Edits; whether `agy acp` begins there too is not known: its `session/new` of 1.5.11 (2026-11-21) lists no `auto` among its modes",
     }),
+    // `auto` is the mode of its `--mode` flag and of its settings file, and its Thread does not list it (the row `auto` of `mode_power`): the page keeps it in the menu and says it is for the terminal.
+    terminal_only: &["auto"],
 };
 
 /// What the settings sheet says of Antigravity (`agent_sheet`): the keys of its settings table that say how a session begins, read from the `settings.json` in its STATE root

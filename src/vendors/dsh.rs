@@ -135,6 +135,7 @@ pub const SPEC: VendorSpec = VendorSpec {
             },
         ],
         bare: None,
+        terminal_only: &[],
     },
     // The package `@deepseek-ai/dsh` of the npm registry (its program is `dsh`, MIT): its `latest` was `0.2.2-rc.5` on 2026-11-21, while 0.1.5-rc.2 was installed (SEEN). Both are release candidates,
     // which `update_version::is_newer` tells apart (`0.1.5-rc.2` is older than `0.2.2-rc.5`, which is not older than itself).

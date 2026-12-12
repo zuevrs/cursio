@@ -826,6 +826,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         }],
         mode_power: &[],
         bare: None,
+        terminal_only: &[],
     },
     // The latest release of the repository `NousResearch/hermes-agent`: its `releases/latest` answered 302 to `.../releases/tag/v0.23.3` (SEEN, 2026-11-21, while 0.23.2 was installed), which
     // `update_version::from_tag` reads as 0.23.3. It is the one request that the app's own check makes, as Codex's and OpenCode's feeds are.

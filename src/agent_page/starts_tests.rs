@@ -6,7 +6,7 @@ use crate::testkit::agent_sheet::test_home::TestHome;
 use crate::agent_sheet::{Facts, Places};
 use crate::config::{AgentStart, StartWord};
 use crate::vendors::VendorId;
-use crate::vendors::power::Level;
+use crate::vendors::power::{Level, mode_row};
 
 /// What the rows say for `vendor` in the home of a test, with what the person's table says and the models that a Thread of the agent listed (value and name).
 fn rows_in(home: &TestHome, vendor: VendorId, table: Option<&AgentStart>, models: &[(&str, &str)]) -> Vec<Row> {
@@ -329,6 +329,32 @@ fn a_mode_that_the_agent_words_as_default_is_the_entry_for_its_own_default_and_a
     let rows = rows_in(&home, VendorId::Gemini, Some(&said(None, None, Some("default"))), &[]);
     let mode = &row(&rows, Part::Mode).controls[0];
     assert_eq!((mode.chip(), mode.lit, &mode.source), ("default", Some(3), &Source::SavedInTable), "a word of the table that the menu has no entry for is added, lit, as it was written: {mode:?}");
+}
+
+#[test]
+fn a_mode_that_only_the_agents_own_screen_takes_stays_in_its_menu_under_its_word_and_says_so() {
+    let home = TestHome::new("starts-terminal-only");
+    let card = VendorId::Antigravity.spec();
+    let rows = rows_in(&home, VendorId::Antigravity, None, &[]);
+    let mode = &row(&rows, Part::Mode).controls[0];
+    assert_eq!(values(mode), [None, Some("accept-edits"), Some("auto"), Some("plan")], "no mode is left out of the menu: {mode:?}");
+    // Each entry says the name of its mode, and the entry of a mode that is for the terminal only says more than that name: the name stays, so that the person knows which mode it is.
+    for choice in mode.choices.iter().filter(|choice| choice.value.is_some()) {
+        let id = choice.value.as_deref().unwrap();
+        let name = mode_row(card, id).expect("an entry of the menu is a row of the card").name;
+        assert!(choice.shown.to_lowercase().contains(name), "{choice:?} says which mode it is");
+        assert_eq!(choice.shown.eq_ignore_ascii_case(name), !card.power.is_terminal_only(id), "{choice:?}: only the entry of a mode that is for the terminal differs from its plain name");
+    }
+    // A word of the table that names it lights that entry, and no second entry is made for the word.
+    let rows = rows_in(&home, VendorId::Antigravity, Some(&said(None, None, Some("auto"))), &[]);
+    let lit = &row(&rows, Part::Mode).controls[0];
+    assert_eq!((lit.lit.and_then(|at| lit.choices[at].value.as_deref()), &lit.source), (Some("auto"), &Source::SavedInTable), "{lit:?}");
+    assert_eq!(lit.choices, mode.choices);
+    // The form of a profile has the same entries, and a profile that holds `auto` lights the same one.
+    let menus = profile_menus(Some(VendorId::Antigravity), &[], [None, None, Some("auto")]);
+    let menu = menus.iter().find(|menu| menu.part == Part::Mode).expect("the form has a Mode menu");
+    assert_eq!(menu.choices, mode.choices);
+    assert_eq!(menu.choices[menu.lit].value.as_deref(), Some("auto"));
 }
 
 #[test]

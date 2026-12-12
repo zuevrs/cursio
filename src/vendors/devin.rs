@@ -668,6 +668,7 @@ pub const SPEC: VendorSpec = VendorSpec {
             },
         ],
         bare: None,
+        terminal_only: &[],
     },
     // A JSON file whose top-level `version` is the newest (SEEN, 2026-11-21): `https://static.devin.ai/cli/current/manifest.json` answered 200 with `{"version":"3000.14.30821","platforms":{...}}`, about 2 KB, the
     // number that was installed. It is read as every manifest is (`Feed::Manifest`); the registry's listing of the same number is not a feed.

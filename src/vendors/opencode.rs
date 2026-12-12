@@ -324,6 +324,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
         },
     ],
     bare: None,
+    terminal_only: &[],
 };
 
 /// How a Stop is typed into OpenCode's own screen: TWO Escapes, 0.4 s apart, each a write of its own. The first Escape only arms it (its

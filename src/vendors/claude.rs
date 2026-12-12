@@ -548,6 +548,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
                   or a profile whose mode is default or plan)",
         why: "claude-agent-acp 0.101.0 (Claude Code 2.1.283): a session that no mode was asked for starts in `auto`, and the row `auto` of `mode_power` is `Edits`: a classifier decides each call, so files change without the person being asked",
     }),
+    terminal_only: &[],
 };
 
 /// What the settings sheet says of Claude Code (`agent_sheet`). `model` and `env` were seen on a real `~/.claude/settings.json`;

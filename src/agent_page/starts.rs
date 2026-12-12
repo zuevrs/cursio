@@ -322,7 +322,9 @@ fn modes_of(card: VendorId) -> Vec<(&'static str, &'static str)> {
     if says_modes(card) { offered_modes(card) } else { Vec::new() }
 }
 
-/// The entries of a Mode menu whose word goes into the table: the agent's own default, and `modes`, each in the words that the card's own page of settings has for it.
+/// The entries of a Mode menu whose word goes into the table: the agent's own default, and `modes`, each in the words that the card's own page of settings has for it. A mode that only
+/// the agent's own screen takes (`PowerTable::terminal_only`: its Thread does not list it, so a Thread asked to begin in it ends at its start) stays in the menu and says so, which is
+/// the one entry whose words are not the card's alone.
 fn mode_choices(card: VendorId, modes: &[(&'static str, &'static str)]) -> Vec<Choice> {
     // The words that the card's own page of settings has for its modes (`Ask`, `Accept edits`) are the ones a person knows them by.
     let sheet_words: Vec<Word> = key_of(card, "mode").map(|key| key.kind.words()).unwrap_or_default();
@@ -334,6 +336,7 @@ fn mode_choices(card: VendorId, modes: &[(&'static str, &'static str)]) -> Vec<C
         if choices.iter().any(|choice| choice.shown.eq_ignore_ascii_case(&shown)) {
             continue;
         }
+        let shown = if card.spec().power.is_terminal_only(id) { tr_f!("{mode} (terminal only)", mode = shown) } else { shown };
         choices.push(Choice { value: Some((*id).to_string()), shown });
     }
     choices
