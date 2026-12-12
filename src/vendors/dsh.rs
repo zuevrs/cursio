@@ -2,6 +2,7 @@
 
 use super::{CallWords, Reworded, StoppedCall, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use super::dsh_helpers;
+use super::dsh_read;
 use super::reword::{Earlier, HelperFrame};
 use super::SettingsSheet;
 use crate::hooks::{Told, Verdict, other_step, text};
@@ -534,6 +535,12 @@ impl VendorAcpQuirks for DshQuirks {
         let at = if nested.is_some() { "/content/0/content/text" } else { "/content/0/text" };
         *update.pointer_mut(at)? = Value::String(said.to_string());
         Some(update)
+    }
+
+    /// The answer of dsh's read tool is wrapped (SEEN on the real wire of `captures/dsh-0.0.1-read.jsonl`): the path and the kind of what was read in tags, then the lines of the file each after its number
+    /// (`1: alpha`), a blank line and `(End of file - total 2 lines)`. The title of the call says the file, so the row keeps the lines of the file (`dsh_read`) and not the agent's own bookkeeping round them.
+    fn read_result_without_numbers(&self, text: &str) -> Option<String> {
+        dsh_read::lines_of_the_file(text)
     }
 }
 

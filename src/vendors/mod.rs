@@ -12,6 +12,7 @@ pub mod droid;
 mod droid_helpers;
 pub mod dsh;
 mod dsh_helpers;
+mod dsh_read;
 pub mod effort_look;
 pub mod first_hour;
 pub(crate) mod sign_in_status;

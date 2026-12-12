@@ -115,6 +115,8 @@ mod unread_asks;
 mod tool_hold;
 mod tool_cancel;
 mod dsh_tool_titles;
+// The answer of dsh's read tool is shown as the lines of the file, without its tags, the numbers of its lines and the note of its end.
+mod dsh_read;
 mod interactions;
 mod interactions_sweep;
 mod quiet_start;
