@@ -748,9 +748,11 @@ fn cursor_of(hand: rail::Hand) -> CursorStyle {
 /// The sliver the rail rests as: a thin tab of glass against the edge, 8 points wide and 126 tall, with ONE dot on it while something waits for the person (an agent that
 /// asks, or one that failed and nobody has seen: `rail::sliver_dot`) and nothing on it otherwise. It says nothing of how many agents there are or of what they do: a finish
 /// is told by a peek (`rail::peek`), and the pointer on it opens the pill. The tab has the pill's corner, and the half of it that lies at the edge is not in the window: what
-/// is seen is flat against the screen, and round inward. It draws nothing that moves, so it asks for no frame.
+/// is seen is flat against the screen, and round inward. It draws nothing that moves, so it asks for no frame. Its glass is the soft glass of a light look (`design::soft_glass`: a grey
+/// of the look's own that the window behind shows through, with a hairline) and the pill's own fill on a dark look; the dot has the pill's fill under it where the tab is not that.
 fn sliver(dot: Option<crate::mark::Status>, side: Side, theme: Theme) -> gpui_kit::Div {
     let r = rail::SLIVER_WIDTH as f32 / 2.0;
+    let glass = design::soft_glass::soft_glass(&theme);
     let tab = div()
         .absolute()
         .top_0()
@@ -760,14 +762,21 @@ fn sliver(dot: Option<crate::mark::Status>, side: Side, theme: Theme) -> gpui_ki
         .items_center()
         .justify_center()
         .shaped(crate::design::Form::Chip)
-        .bg(design::fill(&theme, Tone::Floating));
+        .bg(glass.fill)
+        .when_some(glass.line, |this, line| this.shadow(vec![design::edge_ring(line)]));
     // The room for the dot is what is seen: the half at the edge is not.
     let tab = match side {
         Side::Left => tab.left(px(-r)).pl(px(r)),
         Side::Right => tab.right(px(-r)).pr(px(r)),
     };
     let tab = tab.when_some(dot, |this, status| {
-        this.child(crate::probe::named(widgets::dot(status.colour(theme), rail::SLIVER_DOT as f32), || "rail-sliver-dot".into()))
+        let dot = crate::probe::named(widgets::dot(status.colour(theme), rail::SLIVER_DOT as f32), || "rail-sliver-dot".into());
+        match glass.halo {
+            Some(halo) => this.child(
+                div().size(px(rail::SLIVER_WIDTH as f32)).flex_none().flex().items_center().justify_center().shaped(crate::design::Form::Round).bg(halo).child(dot),
+            ),
+            None => this.child(dot),
+        }
     });
     // The glass is as big as the sliver's window less its margins; the part of the tab that is not seen is cut off. `Pill::render` puts it against the edge and in the middle of the window.
     let seen = div().relative().flex_none().w(px(rail::SLIVER_WIDTH as f32)).h(px(rail::SLIVER_HEIGHT as f32)).overflow_hidden();

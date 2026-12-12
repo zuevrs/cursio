@@ -1364,6 +1364,9 @@ pub mod palette;
 /// the strip that takes hold of it and its colour; the look itself is one flag, as the style of a pane's head is.
 pub mod sheet;
 
+/// The glass of what only waits at the edge of the screen, the rail's tab: the floating fill taken part of the way to the text on a light look, with its hairline and the halo of its mark.
+pub mod soft_glass;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1765,3 +1768,5 @@ mod keyed_edge_tests;
 mod continuous_tests;
 #[cfg(test)]
 mod sheet_tests;
+#[cfg(test)]
+mod soft_glass_tests;
