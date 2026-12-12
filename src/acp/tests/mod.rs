@@ -1407,3 +1407,5 @@ mod ended_then_told;
 mod unspoken_flag;
 // A helper's first prompt has the note of the briefing before the mark of the agent that sent it: the session is titled by the words after both.
 mod title_sender_mark;
+// The recorded wires of the agents made bad by machine, from a seed, and what every Thread must keep to whatever the wire was (`chaos/mod.rs` says how to run and replay it).
+mod chaos;

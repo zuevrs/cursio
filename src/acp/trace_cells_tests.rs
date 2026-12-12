@@ -19,12 +19,12 @@ mod mends;
 mod note_titles;
 
 /// One trace of the corpus: the card that reads it and the file, without the extension.
-struct Cell {
-    vendor: VendorId,
-    trace: &'static str,
+pub(super) struct Cell {
+    pub(super) vendor: VendorId,
+    pub(super) trace: &'static str,
 }
 
-const CELLS: &[Cell] = &[
+pub(super) const CELLS: &[Cell] = &[
     Cell { vendor: VendorId::Droid, trace: "droid/droid_helper" },
     Cell { vendor: VendorId::Hermes, trace: "hermes/hermes_helper" },
     Cell { vendor: VendorId::Gemini, trace: "gemini/gemini_helper" },
@@ -48,7 +48,7 @@ const CELLS: &[Cell] = &[
 
 /// The cells whose recording was made with Cursio's tool server given to the agent (`mcpServers` of its `session/new` names `cursio`): the replay opens the Thread's door for them as the window does, so that what the Thread
 /// does with the agent's leave to call Cursio's own question tool is what it did in the window.
-const DOOR: &[&str] = &["gemini/gemini_question", "gemini/gemini_question_stop"];
+pub(super) const DOOR: &[&str] = &["gemini/gemini_question", "gemini/gemini_question_stop"];
 
 fn traces_dir() -> PathBuf {
     crate::testkit::tree::root().join("src/vendors/traces")

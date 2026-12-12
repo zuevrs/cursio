@@ -338,14 +338,14 @@ fn run_session_trace_case(case: &SessionTraceCase) {
 
 // ---- 2. ACP wire transcript replay table (`acp::Engine` + `acp::dialect`) -----------------------------
 
-struct AcpWireTraceCase {
-    vendor: VendorId,
-    trace_file: &'static str,
+pub(super) struct AcpWireTraceCase {
+    pub(super) vendor: VendorId,
+    pub(super) trace_file: &'static str,
     expected_file: &'static str,
-    prompt: &'static str,
+    pub(super) prompt: &'static str,
 }
 
-const ACP_WIRE_TRACES: &[AcpWireTraceCase] = &[
+pub(super) const ACP_WIRE_TRACES: &[AcpWireTraceCase] = &[
     AcpWireTraceCase {
         vendor: VendorId::Cursor,
         trace_file: "cursor/cursor_read.jsonl",
@@ -624,7 +624,7 @@ fn format_chat_event(event: &chat::Event) -> String {
 /// The recordings in which the agent asked the person to let it call a tool (`session/request_permission`). Their replay HOLDS each request as the card that the window is told, writes it in the
 /// `.expected` file (`Ask what=... title=... offers=[...]`), and then answers it with the first offer that allows once, so that the trace goes on. A replay of any other trace allows every request at once
 /// (`--approve all`) and so shows no card.
-const TRACES_THAT_ASK: [&str; 3] = ["antigravity/antigravity_tools.jsonl", "gemini/gemini_tools.jsonl", "grok/grok_tools.jsonl"];
+pub(super) const TRACES_THAT_ASK: [&str; 3] = ["antigravity/antigravity_tools.jsonl", "gemini/gemini_tools.jsonl", "grok/grok_tools.jsonl"];
 
 /// The recordings in which the agent goes on by itself after the result of the prompt (the turn that Grok begins when a helper ends, the fire of its schedule): the Thread is not ended with the first
 /// turn, as it is for every other trace (`once`), so that what comes after the result is replayed as it is in a Thread that stays open.
