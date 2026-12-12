@@ -59,7 +59,7 @@ impl Ended {
 }
 
 /// The one line of the band: `Claude Code stopped`, with ` (exit code N)` only where the code is known and is not 0, and the cause in a word where the code is the one that a signal leaves
-/// (`Claude Code was killed (exit code 137)`: `signalled`), `Claude Code is not installed` for a program that was not found and `Claude Code did not start in time` for one that was
+/// (`Claude Code crashed (exit code 139)`: `signalled`), `Claude Code is not installed` for a program that was not found and `Claude Code did not start in time` for one that was
 /// given up on. No command line, and no path.
 pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
     let agent = match agent.trim() {
@@ -76,9 +76,16 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
                 let number = crate::acp::exit_words(code);
                 match signalled(code) {
                     Some(Signalled::Interrupted) => tr_f!("{agent} was interrupted (exit code {code})", agent = agent, code = number),
-                    Some(Signalled::Killed) => tr_f!("{agent} was killed (exit code {code})", agent = agent, code = number),
+                    Some(Signalled::Killed) => {
+                        tr_f!("{agent} was stopped by the system, often for lack of memory (exit code {code}). Close other programs and try again", agent = agent, code = number)
+                    }
                     Some(Signalled::ShutDown) => tr_f!("{agent} was shut down (exit code {code})", agent = agent, code = number),
                     Some(Signalled::Crashed) => tr_f!("{agent} crashed (exit code {code})", agent = agent, code = number),
+                    Some(Signalled::BadInstruction) => {
+                        tr_f!("{agent} crashed, often because its program is built for another kind of chip (exit code {code})", agent = agent, code = number)
+                    }
+                    Some(Signalled::MemoryFault) => tr_f!("{agent} crashed on a bad memory access (exit code {code})", agent = agent, code = number),
+                    Some(Signalled::BadSum) => tr_f!("{agent} crashed on a calculation error (exit code {code})", agent = agent, code = number),
                     None => tr_f!("{agent} stopped (exit code {code})", agent = agent, code = number),
                 }
             }
@@ -92,12 +99,20 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
 enum Signalled {
     /// SIGINT: the person's Ctrl-C reached it.
     Interrupted,
-    /// SIGKILL: ended without a word, which the system does to a program that takes all of the memory.
+    /// SIGKILL: ended without a word, which the system does to a program that takes all of the memory. The line says that and what a person can try, for it is the end that a
+    /// person meets most.
     Killed,
     /// SIGTERM: asked to end, by a `kill` or by the computer shutting down.
     ShutDown,
     /// SIGABRT and SIGSEGV: it fell over.
     Crashed,
+    /// SIGILL: the chip met an instruction that it cannot run, as a build for another chip does.
+    BadInstruction,
+    /// SIGBUS: it reached memory that is not there. The signal is 7 on Linux and 10 on macOS, so the codes are 135 and 138; of the other meanings that each has on the other system
+    /// (an emulator trap, a user signal) neither ends a program that a person started.
+    MemoryFault,
+    /// SIGFPE: it did a sum that cannot be done, such as a division by zero.
+    BadSum,
 }
 
 fn signalled(code: i32) -> Option<Signalled> {
@@ -106,6 +121,9 @@ fn signalled(code: i32) -> Option<Signalled> {
         137 => Signalled::Killed,
         143 => Signalled::ShutDown,
         134 | 139 => Signalled::Crashed,
+        132 => Signalled::BadInstruction,
+        135 | 138 => Signalled::MemoryFault,
+        136 => Signalled::BadSum,
         _ => return None,
     })
 }
@@ -916,6 +934,27 @@ mod tests {
         let ordinary = ended_line("Codex", Some(3), Why::Stopped).replace('3', "N");
         for code in [130, 137, 143, 139] {
             assert_ne!(ended_line("Codex", Some(code), Why::Stopped).replace(&code.to_string(), "N"), ordinary, "{code}");
+        }
+    }
+
+    #[test]
+    fn the_codes_that_the_chip_the_memory_and_the_system_end_a_program_with_each_read_as_a_cause_and_not_as_a_plain_stop() {
+        // 128 and the signal: 4 (an instruction that the chip cannot run), 6 (abort), 7 (a bus error on Linux), 8 (a sum that cannot be done), 9 (the system's kill), 10 (a bus error on macOS).
+        let plain = ended_line("Codex", Some(3), Why::Stopped).replace('3', "N");
+        let read = |code: i32| ended_line("Codex", Some(code), Why::Stopped).replace(&code.to_string(), "N");
+        for code in [132, 134, 135, 136, 137, 138] {
+            assert!(signalled(code).is_some(), "{code} names no cause");
+            let line = ended_line("Codex", Some(code), Why::Stopped);
+            assert!(line.contains("Codex") && line.contains(&format!("exit code {code}")), "{code}: the band says whose it is and the code: {line}");
+            assert_ne!(read(code), plain, "{code} reads as a plain stop: {line}");
+        }
+        // Causes that differ read apart, and the two codes of a bus error, one for each system, read alike.
+        assert_eq!(read(135), read(138));
+        let causes = [132, 134, 135, 136, 137];
+        for (at, one) in causes.iter().enumerate() {
+            for other in &causes[at + 1..] {
+                assert_ne!(read(*one), read(*other), "{one} and {other} read alike");
+            }
         }
     }
 

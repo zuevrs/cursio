@@ -193,7 +193,7 @@ pub(crate) fn agent_tile(theme: Theme, title: &str, size: f32, stand: Option<Sta
         Some(Stand::Ready) => Some(theme.ok),
         Some(Stand::OneStep | Stand::SignIn | Stand::Update) => Some(theme.warn),
         Some(Stand::Failed) => Some(theme.danger),
-        Some(Stand::Found | Stand::NotInstalled) | None => None,
+        Some(Stand::Found | Stand::Seen | Stand::NotInstalled) | None => None,
     };
     widgets::brand_tile(size, crate::mark::auto_rgb(title), face, ring, theme)
 }

@@ -166,6 +166,7 @@ impl SettingsView {
         let read = self.catalogue.health_read(vendor)?;
         let said = self.catalogue.checked.get(&entry.id).and_then(|checked| checked.reply.as_ref());
         let found = found_for(read, state, said, self.agent_newer(entry, stand));
+        let found = Found { broken: self.catalogue_run_failed(&entry.id), ..found };
         Some(agents_health::judge(vendor.spec(), &found, crate::os_words::windows_words()))
     }
 

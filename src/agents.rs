@@ -816,9 +816,10 @@ pub fn search_dirs() -> Vec<PathBuf> {
 }
 
 /// The places under a person's home that programs of this kind install to, which a window from the Dock has not on its PATH: the folders of the installers of the agents and of
-/// the tools they need, and where `npm install -g` and the managers of Node put a program (`node_dirs`). `var` says what a variable is, so that a test can hand in its own.
+/// the tools they need, and where `npm install -g` and the managers of Node put a program (`node_dirs`). Where a variable moved bun or cargo to another folder it comes before the usual ones, and
+/// the profiles of nix come after them (`manager_dirs`). `var` says what a variable is, so that a test can hand in its own.
 fn home_dirs(home: &Path, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = [
+    let usual = [
         ".local/bin",
         ".cargo/bin",
         ".bun/bin",
@@ -831,22 +832,40 @@ fn home_dirs(home: &Path, var: &dyn Fn(&str) -> Option<std::ffi::OsString>) -> V
         ".local/share/mise/shims",
         ".factory/bin",
         ".amp/bin",
+        "bin",
     ]
     .iter()
-    .map(|sub| home.join(sub))
-    .collect();
-    for dir in node_dirs::node_tool_dirs(home, var) {
+    .map(|sub| home.join(sub));
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    add_new(&mut dirs, manager_dirs::moved_dirs(var).into_iter().chain(usual));
+    add_new(&mut dirs, node_dirs::node_tool_dirs(home, var));
+    #[cfg(unix)]
+    add_new(&mut dirs, manager_dirs::nix_dirs(home, var));
+    dirs
+}
+
+/// The folders of `more` that `dirs` has not, each once and in their order.
+fn add_new(dirs: &mut Vec<PathBuf>, more: impl IntoIterator<Item = PathBuf>) {
+    for dir in more {
         if !dirs.contains(&dir) {
             dirs.push(dir);
         }
     }
-    dirs
 }
 
 /// The folders of a Mac and of Linux that hold programs and that an app opened from the Dock has none of on its PATH, which launchd gives it (`/usr/bin:/bin:/usr/sbin:/sbin`): Homebrew's
-/// two (Apple Silicon, then Intel) and the system's own.
+/// two (Apple Silicon, then Intel), MacPorts's, the profiles of nix that are the same for every account (the default one of its multi-user install, and the system's own of nix-darwin and
+/// NixOS), and the system's own. MacPorts and nix put their folders on the PATH of a terminal with a startup file of the shell, before `/usr/bin`, and so they stand before it here.
 #[cfg(unix)]
-const SYSTEM_DIRS: [&str; 4] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+const SYSTEM_DIRS: [&str; 7] = [
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/opt/local/bin",
+    "/nix/var/nix/profiles/default/bin",
+    "/run/current-system/sw/bin",
+    "/usr/bin",
+    "/bin",
+];
 
 /// Where a program may be for a process whose PATH is `path`, whose home folder is `home` and whose variables are what `var` says: its PATH, the places under the home (`home_dirs`), on a Mac or
 /// Linux the folders of the system (`SYSTEM_DIRS`), and last the folders that the person's own shell said programs are in (`shell`: `shell_dirs`), in that order. `search_dirs` is this for the
@@ -1353,6 +1372,7 @@ fn parse_answer(text: &str) -> HashSet<String> {
         .collect()
 }
 
+mod manager_dirs;
 mod node_dirs;
 mod remembered;
 #[cfg(all(test, feature = "offscreen"))]
@@ -1407,6 +1427,9 @@ mod login_shell_silence_tests;
 // A pane that is being started is given the last answer of the ask of a slow shell at once, and does not wait for the next.
 #[cfg(test)]
 mod remembered_tests;
+// The places that bun, cargo, nvm, nix and MacPorts keep a program in beyond the usual folders.
+#[cfg(test)]
+mod manager_places_tests;
 
 #[cfg(test)]
 mod tests {

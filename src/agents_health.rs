@@ -306,8 +306,8 @@ impl Place {
 pub struct Found {
     /// Whether its program is on this computer.
     pub here: bool,
-    /// Its program is here and cannot be run, and why, as the first run's asking of it said (`firstrun::Probe::Broken`): `Installed` is then not `Ok`, for a green word over a program that does
-    /// not start was false. None where it ran, or was not asked.
+    /// Its program is here and cannot be run, and why, as the first run's asking of it said (`firstrun::Probe::Broken`) or the page's own asking of its version (`firstrun::runs`, which also says that it
+    /// did not answer in time): `Installed` is then not `Ok`, for a green word over a program that does not start was false. None where it ran, or was not asked.
     pub broken: Option<String>,
     /// The version that its own place says (never what the program prints: it is not run).
     pub version: Option<String>,

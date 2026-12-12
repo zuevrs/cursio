@@ -73,6 +73,10 @@ impl Workspace {
         palette.update(cx, |palette, cx| palette.set_tree(shape, true, cx));
         self.show_palette(palette, window, cx);
         self.look_for_agents(cx);
+        // A window of a Computer lists the agents that it has: it is asked which (once, and again when what it said is old), and the list is made again when it has said.
+        if self.machine.is_some() {
+            self.card_know_askers(cx);
+        }
         self.keep_standings_fresh(cx);
     }
 
@@ -880,9 +884,9 @@ impl Workspace {
     /// window can do, then the tabs, to go to one by name.
     pub(super) fn palette_entries(&self, cx: &gpui_kit::App) -> Vec<Entry> {
         // A row opens the agent in the form that its person chose for it (`agents::opens_in`): the one that a tile of the new tab and a session mean as well. The other form is ⌥↵. The window
-        // of a Computer keeps its rows as they were: what an agent there is made of is not known from here.
+        // of a Computer keeps its rows as they were: what an agent there is made of is not known from here. The agent is started THERE, so the rows are the agents that the Computer said it has (`programs_there`).
         let here = self.machine.is_none();
-        let mut entries: Vec<Entry> = agents::available(&self.candidates, &self.found, here)
+        let mut entries: Vec<Entry> = agents::available(&self.candidates, self.programs_there().unwrap_or(&self.found), here)
             .into_iter()
             .map(|agent| Entry::agent(&if here { agents::opening_in(&self.config, agent) } else { agent }))
             .collect();
@@ -1522,9 +1526,13 @@ impl Workspace {
         if self.palette.is_some() {
             self.close_palette(window, cx);
         }
+        if self.machine.is_some() {
+            // The Computer is asked which programs it has when that is not known, for the next list to be judged by them.
+            self.card_know_askers(cx);
+        }
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
-        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        let state_of = |entry: &catalogue::Entry| self.standing_in_window(entry, &dirs);
         // How much of its plan an agent has left is what the rail and the card read last (nothing is read for this list): only Claude Code
         // and Codex tell, and not for a computer that is not this one, whose agents are not read from here.
         let local = self.machine.is_none();
@@ -1541,10 +1549,19 @@ impl Workspace {
                 row
             })
             .collect();
-        let nothing = no_agent_found_line(AgentKind::Thread, Host::ThisMac);
+        let nothing = no_agent_found_line(AgentKind::Thread, self.machine.as_deref().map_or(Host::ThisMac, Host::Computer));
         let theme = self.theme;
         let palette = cx.new(|cx| Palette::chat_agents(entries, nothing, theme, window, cx).with_tips(tips));
         self.show_palette(palette, window, cx);
+    }
+
+    /// How an agent stands for a Thread of this window: by the programs of this Mac and what Check learned here in a window of this Mac, and in the window of a Computer that has said which programs it has,
+    /// by those: the Thread is started there, and a check made on this Mac says nothing of the agent over there.
+    pub(super) fn standing_in_window(&self, entry: &catalogue::Entry, dirs: &[std::path::PathBuf]) -> catalogue::State {
+        match self.programs_there() {
+            Some(there) => catalogue::probe(entry, &[], there),
+            None => catalogue::standing(entry, dirs, &self.found),
+        }
     }
 
     /// The rows of `New Thread on computer...` (b3539): every computer that a Thread can be started on, the one in front first (it is where a New Thread goes), this Mac next when another computer is in
@@ -1623,6 +1640,10 @@ fn while_on(command: Command, entry: Entry) -> Entry {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "palette_dsh_remote_tests.rs"]
 mod palette_dsh_remote_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "palette_computer_tests.rs"]
+mod palette_computer_tests;
 
 #[cfg(test)]
 mod tests {

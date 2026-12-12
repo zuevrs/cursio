@@ -7654,9 +7654,12 @@ after {took}	спустя {took}
 {agent} is newer than this Cursio knows	Версия {agent} новее, чем знает этот Cursio
 {agent} stopped (exit code {code})	{agent} остановился (код {code})
 {agent} was interrupted (exit code {code})	{agent} прерван (код {code})
-{agent} was killed (exit code {code})	{agent} принудительно завершён (код {code})
+{agent} was stopped by the system, often for lack of memory (exit code {code}). Close other programs and try again	{agent} остановлен системой, часто из-за нехватки памяти (код {code}). Закройте другие программы и попробуйте снова
 {agent} was shut down (exit code {code})	{agent} был остановлен (код {code})
 {agent} crashed (exit code {code})	{agent} аварийно завершился (код {code})
+{agent} crashed, often because its program is built for another kind of chip (exit code {code})	{agent} аварийно завершился, часто из-за того, что его программа собрана для другого типа процессора (код {code})
+{agent} crashed on a bad memory access (exit code {code})	{agent} аварийно завершился из-за неверного обращения к памяти (код {code})
+{agent} crashed on a calculation error (exit code {code})	{agent} аварийно завершился из-за ошибки вычисления (код {code})
 {agent} stopped	{agent} остановился
 waiting for its background service to start	ждём запуска его фоновой службы
 Its folder is gone: {name}	Его папки больше нет: {name}
@@ -7876,6 +7879,7 @@ Needs one step	Нужен один шаг
 Needs sign-in	Нужен вход
 Check failed	Проверка не удалась
 Needs an update	Нужно обновление
+Found	Найден
 Install…	Установить…
 # src/words_running.rs
 Processes	Процессы

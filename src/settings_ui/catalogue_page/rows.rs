@@ -58,13 +58,35 @@ pub(in crate::settings_ui) fn stand_of(state: &State, line: &Line) -> Stand {
     Stand::of(state, matches!(line.setup, Setup::Off | Setup::Part(_)))
 }
 
+/// How the program of an agent stands, from what the look at the disk saw of it, what Check learned while the program was still here, and what it did when it was asked its version
+/// (`firstrun::runs`). Check, where it talked to the program, is the later word and stands over the others. Where it did not, a program that was only seen stands as it was seen, unless it
+/// could not be run or did not answer in time when it was asked its version: that is a failure, and says why.
+pub(in crate::settings_ui) fn state_of_program(seen: Option<&State>, checked: Option<&State>, ran: Option<&Result<(), String>>) -> State {
+    match (seen, checked, ran) {
+        (Some(State::NotFound) | None, _, _) => State::NotFound,
+        (_, Some(checked), _) => checked.clone(),
+        (Some(State::Found), None, Some(Err(why))) => State::Failed(why.clone()),
+        (Some(seen), None, _) => seen.clone(),
+    }
+}
+
+/// Whether the program has been run and ran: when it was asked its version, or when Check talked to it.
+pub(in crate::settings_ui) fn has_run(ran: Option<&Result<(), String>>, checked: bool) -> bool {
+    matches!(ran, Some(Ok(()))) || checked
+}
+
+/// `Found` (the word `Installed`) is true of a program that has run: one that was only seen on the disk, and has not, is `Seen`, which says `Found` and no more. Every other stand is what it was.
+pub(in crate::settings_ui) fn stand_after_run(stand: Stand, has_run: bool) -> Stand {
+    if stand == Stand::Found && !has_run { Stand::Seen } else { stand }
+}
+
 /// The one button an agent has at rest, from how it stands: none where nothing is left to do, and none where there is no way to get the
 /// agent (Grok and dsh have no line to install them by).
 pub(in crate::settings_ui) fn step_of(entry: &Entry, line: &Line, stand: Stand) -> Option<Step> {
     let chat = entry.kind == catalogue::Kind::Acp;
     match stand {
         // A found agent has no button at rest on this page: its sign-in is the Check (`Stand::Found` is the first screen's `Sign in`, where the row has room for one).
-        Stand::Ready | Stand::Found => None,
+        Stand::Ready | Stand::Found | Stand::Seen => None,
         Stand::OneStep => line.follows.map(Step::SetUp),
         Stand::SignIn if chat => Some(Step::SignIn),
         Stand::SignIn => Some(Step::OpenInTab),
@@ -94,7 +116,7 @@ pub(in crate::settings_ui) fn word_of(stand: Stand, working: Option<&'static str
 pub(in crate::settings_ui) fn tone_of(stand: Stand, working: bool, theme: &Theme) -> Hsla {
     match stand {
         _ if working => theme.text_dim,
-        Stand::Ready | Stand::Found => theme.text_dim,
+        Stand::Ready | Stand::Found | Stand::Seen => theme.text_dim,
         Stand::OneStep | Stand::SignIn | Stand::Update => theme.warn,
         Stand::NotInstalled => theme.text_faint,
         Stand::Failed => theme.danger,
@@ -124,8 +146,14 @@ impl SettingsView {
     /// then it needs an update, in the headline and in the dot, and not the green word that the line under it denies (`fix292_pi_card_honest`). It does not
     /// where the newest version is itself one that the card knows not to work (`bad_newest`): an update would give the same version back, so the row says nothing of one and the words under it say why.
     pub(super) fn row_stand(&self, entry: &Entry, state: &State, line: &Line) -> Stand {
-        let stand = stand_of(state, line);
+        let stand = self.run_stand(entry, stand_of(state, line));
         if self.update_for_bad(entry) { stand.when_known_bad() } else { stand }
+    }
+
+    /// `stand_after_run` for the row of this agent: the page runs each program when it is shown (`catalogue_ask_runs`), so the word follows the answer; the agent of the person's own has no card
+    /// to ask it by and stays as it was seen.
+    pub(super) fn run_stand(&self, entry: &Entry, stand: Stand) -> Stand {
+        stand_after_run(stand, self.catalogue_has_run(&entry.id))
     }
 
     /// Whether the version that the look found not to work is one that an update mends: the version is known not to work and the newest one is not (or is not known).

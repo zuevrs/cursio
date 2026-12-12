@@ -111,3 +111,5 @@ mod agents_look_again;
 mod server_log_card;
 // The row `For plugin authors` of the Plugins page opens the page of the docs that names the places a plugin may fill.
 mod plugin_authors_row;
+// What the page says of a program that was found: `Found` until it has run, then `Installed`, `Ready` where Check passed, and why where it could not be run or did not answer.
+mod agent_runs;

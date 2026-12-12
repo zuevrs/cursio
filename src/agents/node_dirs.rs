@@ -37,9 +37,16 @@ pub(super) fn node_tool_dirs(home: &Path, var: &dyn Fn(&str) -> Option<OsString>
     for sub in [".npm-packages/bin", ".yarn/bin", ".config/yarn/global/node_modules/.bin", "Library/pnpm", ".local/share/pnpm"] {
         dirs.push(below(home, sub));
     }
-    // The managers of Node keep each version in a folder of its own, with its own global programs.
-    let nvm = var("NVM_DIR").map(PathBuf::from).filter(|dir| dir.is_absolute()).unwrap_or_else(|| home.join(".nvm"));
-    dirs.extend(versions_in(&below(&nvm, "versions/node"), "bin"));
+    // The managers of Node keep each version in a folder of its own, with its own global programs. nvm keeps them where `NVM_DIR` says, else in `~/.nvm` and in the folder that its install
+    // script picks for a person who has `XDG_CONFIG_HOME` (`$XDG_CONFIG_HOME/nvm`, `~/.config/nvm` for a window from the Dock, which has no such variable).
+    let config = crate::os_paths::xdg_folder(var("XDG_CONFIG_HOME")).unwrap_or_else(|| home.join(".config"));
+    let nvm_roots = match var("NVM_DIR").map(PathBuf::from).filter(|dir| dir.is_absolute()) {
+        Some(moved) => vec![moved],
+        None => vec![home.join(".nvm"), below(&config, "nvm")],
+    };
+    for nvm in nvm_roots {
+        dirs.extend(versions_in(&below(&nvm, "versions/node"), "bin"));
+    }
     for fnm in [".local/share/fnm/node-versions", ".fnm/node-versions", "Library/Application Support/fnm/node-versions"] {
         dirs.extend(versions_in(&below(home, fnm), "installation/bin"));
     }

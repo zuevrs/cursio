@@ -583,6 +583,9 @@ pub(super) struct Heard {
 /// What another computer said of the agents that it can be asked about, and when.
 struct There {
     askers: Vec<asked::Asker>,
+    /// Which of the programs that its chat list needs it has (`Told::found`), where it said: what an agent that is to be started there is judged by. None until it has said, and where its Cursio does
+    /// not tell it; what it said last stays where it could not be asked again.
+    found: Option<std::collections::HashSet<String>>,
     /// Why it could not say, in words for the sessions' panel: it was not reached, or its Cursio is older and does not know the
     /// question (`older`), which is said once, in a line.
     said: Option<String>,
@@ -596,12 +599,12 @@ impl There {
     /// know the question says so, once, for all its agents (`older`), and has none to ask.
     fn of(told: Result<Vec<asked::AskerTold>, String>, known: Vec<asked::Asker>, host: &str, at: Instant) -> There {
         match told {
-            Ok(told) => There { askers: asked::askers_told(&told), said: None, older: false, at },
+            Ok(told) => There { askers: asked::askers_told(&told), found: None, said: None, older: false, at },
             Err(why) if far::is_older(&why) => {
                 let said = tr_f!("Cursio on {host} is older than this one: update it there (Settings, Computers) to see the sessions of its other agents.", host = host);
-                There { askers: Vec::new(), said: Some(said), older: true, at }
+                There { askers: Vec::new(), found: None, said: Some(said), older: true, at }
             }
-            Err(why) => There { askers: known, said: Some(far::explained(&why, host)), older: false, at },
+            Err(why) => There { askers: known, found: None, said: Some(far::explained(&why, host)), older: false, at },
         }
     }
 
@@ -1644,11 +1647,25 @@ impl Workspace {
         self.files.card.there.as_ref().map(|there| there.askers.clone()).unwrap_or_default()
     }
 
+    /// The programs that the Computer of this window said it has, for an agent that is to be started there to be judged by (`catalogue::probe`): none in a window of this Mac, whose own programs are
+    /// `found`, and none until the Computer has said, or where its Cursio does not tell, when the window keeps judging by this Mac's as it did.
+    pub(super) fn programs_there(&self) -> Option<&std::collections::HashSet<String>> {
+        self.machine.as_ref()?;
+        self.files.card.there.as_ref().and_then(|there| there.found.as_ref())
+    }
+
+    /// A test's window on a Computer that has said which programs it has (`None`: it did not say).
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(super) fn told_programs_there(&mut self, found: Option<Vec<String>>) {
+        let found = found.map(|found| found.into_iter().collect());
+        self.files.card.there = Some(There { askers: Vec::new(), found, said: None, older: false, at: Instant::now() });
+    }
+
     /// Whether it is known which agents the computer that the project is on can be asked about. When it is not, or not
     /// lately, it is asked (out of the way of the window, and one asking at a time), and the agents are looked at as soon
     /// as it has said; a computer that cannot be reached, or whose Cursio is older and does not know the question, is
     /// not asked again for a while, and says so in one line.
-    fn card_know_askers(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn card_know_askers(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(far) = self.far.clone() else { return false };
         if self.files.card.there.as_ref().is_some_and(|there| !there.stale()) {
             return true;
@@ -1662,9 +1679,21 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| {
                 this.files.card.rostering = None;
                 // What was known stays when it could not be asked again.
-                let known = this.files.card.there.take().map(|there| there.askers).unwrap_or_default();
-                this.files.card.there = Some(There::of(told.map(|told| told.askers), known, &host, Instant::now()));
+                let before = this.files.card.there.take();
+                let known = before.as_ref().map(|there| there.askers.clone()).unwrap_or_default();
+                let kept = before.and_then(|there| there.found);
+                // Which programs it has: what it said now (none where its Cursio does not tell), or what it said before where it could not be asked.
+                let said = told.as_ref().ok().map(|told| told.found.as_ref().map(|found| found.iter().cloned().collect::<std::collections::HashSet<String>>()));
+                let mut there = There::of(told.map(|told| told.askers), known, &host, Instant::now());
+                there.found = match said {
+                    Some(said) => said,
+                    None if !there.older => kept,
+                    None => None,
+                };
+                this.files.card.there = Some(there);
                 cx.notify();
+                // The one search that is open lists the agents that this Computer has, and not the ones that this Mac has.
+                this.refresh_palette(cx);
                 // Only what is shown is looked at: nothing is asked for a panel that is closed.
                 if this.files.sessions.open {
                     let shown = this.sessions_root();

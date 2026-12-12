@@ -81,6 +81,12 @@ pub(super) struct CataloguePage {
     status_at: Option<std::time::Instant>,
     status_busy: bool,
     _status: Option<Task<()>>,
+    /// Whether the program of each agent that is here runs, by id: `Ok` it ran when it was asked its version (nothing else is asked of it), `Err` why it did not (it could not be run, or it did
+    /// not answer in time). An agent that was not asked has no entry. Asked when the page is shown and again, for the ones that did not run, when it looks again; never twice at once
+    /// (`catalogue_ask_runs`). A program that was only seen says `Found` until it has run, and `Installed` once it did (`rows::row_stand`).
+    ran: HashMap<String, Result<(), String>>,
+    runs_busy: bool,
+    _runs: Option<Task<()>>,
     /// What Check learned, by id; and the ids that are being asked now.
     checked: HashMap<String, catalogue::Checked>,
     checking: HashSet<String>,
@@ -166,6 +172,9 @@ impl CataloguePage {
             status_at: None,
             status_busy: false,
             _status: None,
+            ran: HashMap::new(),
+            runs_busy: false,
+            _runs: None,
             checked: HashMap::new(),
             checking: HashSet::new(),
             queued: VecDeque::new(),
@@ -257,6 +266,7 @@ impl SettingsView {
         self.catalogue.command = false;
         self.catalogue_ask_shell(cx);
         self.catalogue_ask_status(false, cx);
+        self.catalogue_ask_runs(cx);
         self.catalogue_ask_bad(cx);
         self.catalogue_ask_health(cx);
         self.heard_ask(cx);
@@ -316,6 +326,9 @@ impl SettingsView {
         page.status_busy = false;
         page.status_at = None;
         page.statuses.clear();
+        page._runs = None;
+        page.runs_busy = false;
+        page.ran.clear();
         page.seen = agents.iter().map(|(entry, state)| (entry.id.clone(), state.clone())).collect();
         page.checked.clear();
         page.checking.clear();
@@ -381,6 +394,7 @@ impl SettingsView {
         self.catalogue.looked_at = Some(std::time::Instant::now());
         self.catalogue_ask_shell(cx);
         self.catalogue_ask_status(true, cx);
+        self.catalogue_ask_runs(cx);
         self.catalogue_ask_health(cx);
         cx.notify();
     }
@@ -397,11 +411,7 @@ impl SettingsView {
     /// the sign-in (`statuses`): an agent that says it is signed in is ready where it was only found or Check took it for one that wants a sign-in (it lists its ways whether or not the
     /// person is signed in), and one that says it is not wants the sign-in where it was found or ready.
     pub(super) fn catalogue_state(&self, id: &str) -> State {
-        let state = match (self.catalogue.seen.get(id), self.catalogue.checked.get(id)) {
-            (Some(State::NotFound) | None, _) => State::NotFound,
-            (_, Some(checked)) => checked.state.clone(),
-            (Some(seen), None) => seen.clone(),
-        };
+        let state = rows::state_of_program(self.catalogue.seen.get(id), self.catalogue.checked.get(id).map(|checked| &checked.state), self.catalogue.ran.get(id));
         match (&state, self.catalogue.statuses.get(id).copied().flatten()) {
             (State::Found | State::NeedsSignIn, Some(true)) => State::Ready,
             (State::Found | State::Ready, Some(false)) => State::NeedsSignIn,
@@ -481,6 +491,78 @@ impl SettingsView {
     #[cfg(all(test, feature = "offscreen"))]
     pub(super) fn catalogue_told_status(&mut self, said: Vec<(String, Option<bool>)>, cx: &mut Context<Self>) {
         self.catalogue_status_told(said, cx);
+    }
+
+    /// Whether the program of this agent has been run and ran: when it was asked its version, or when Check talked to it. `Installed` is true of such a program, and of one that was only seen the
+    /// page says `Found` (`rows::run_stand`).
+    pub(super) fn catalogue_has_run(&self, id: &str) -> bool {
+        rows::has_run(self.catalogue.ran.get(id), self.catalogue.checked.contains_key(id))
+    }
+
+    /// Why the program of this agent did not run when it was asked its version, where it did not: it could not be run, or it did not answer in time, as a line that starts with a capital. None where
+    /// it ran and where it was not asked, and where Check has answered since: that is the later word, and it stands over this one.
+    pub(super) fn catalogue_run_failed(&self, id: &str) -> Option<String> {
+        match self.catalogue.ran.get(id) {
+            Some(Err(why)) if !self.catalogue.checked.contains_key(id) => Some(crate::thread_states::capitalised(why)),
+            _ => None,
+        }
+    }
+
+    /// Runs each agent that is here and has not run yet (or did not the last time) for its version, and for nothing else: within five seconds each, a few at a time, out of the way of the window
+    /// (`firstrun::runs`), so that a program that hangs holds up nothing but its own answer and the page never waits for one. Never twice at once. A test starts nothing: it hands the page's own
+    /// function the answers (`rows::state_of_program`).
+    pub(super) fn catalogue_ask_runs(&mut self, cx: &mut Context<Self>) {
+        if cfg!(test) {
+            return;
+        }
+        self.catalogue_spawn_runs(cx);
+    }
+
+    fn catalogue_spawn_runs(&mut self, cx: &mut Context<Self>) {
+        if self.catalogue.runs_busy {
+            return;
+        }
+        let dirs = agents::search_dirs();
+        let asks: Vec<(String, Option<&'static [&'static str]>, std::path::PathBuf)> = self
+            .catalogue
+            .merged
+            .entries
+            .iter()
+            .filter(|entry| !entry.own && !self.catalogue_has_run(&entry.id) && self.catalogue.seen.get(&entry.id).is_some_and(|seen| *seen != State::NotFound))
+            .filter_map(|entry| {
+                let spec = crate::vendors::by_name(&entry.name)?.spec();
+                let program = agents::find(spec.tui_binary, &dirs)?;
+                Some((entry.id.clone(), spec.version_args, program))
+            })
+            .collect();
+        if asks.is_empty() {
+            return;
+        }
+        self.catalogue.runs_busy = true;
+        self.catalogue._runs = Some(cx.spawn(async move |this, cx| {
+            let ran = cx
+                .background_executor()
+                .spawn(async move {
+                    crate::firstrun::asked_a_few_at_a_time(asks, |(id, version_args, program)| (id, crate::firstrun::runs(version_args, &program).map(|_| ())))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.catalogue.runs_busy = false;
+                this.catalogue_runs_told(ran, cx);
+            });
+        }));
+    }
+
+    /// What the programs said when they were asked their version arrives: what changed is drawn again.
+    fn catalogue_runs_told(&mut self, ran: Vec<(String, Result<(), String>)>, cx: &mut Context<Self>) {
+        let mut changed = false;
+        for (id, said) in ran {
+            changed |= self.catalogue.ran.insert(id, said.clone()) != Some(said);
+        }
+        if changed {
+            self.agent_page_ask(cx);
+            cx.notify();
+        }
     }
 
     /// Whether the agent is the one a new Thread starts with: the project's own choice where `This project` is chosen.

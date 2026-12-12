@@ -9,7 +9,8 @@
 //! A mark says only what Cursio knows. `Ready` is an agent that is here and that said, or whose files say, that it is signed in (or that none is
 //! needed); `Found` is one that is here and that nothing says anything of: eleven of the thirteen cards have no command that tells it, and not finding
 //! a sign-in is not finding that one is signed out (`firstrun::signed_in_from`), so for them Cursio says `Installed` (the word of `Found`, which says
-//! no more than that the program is here) and the first message of a Thread says the rest.
+//! no more than that the program is here) and the first message of a Thread says the rest. `Installed` is true of a program that ran: one that was only
+//! seen on the disk, and has not been run yet, is `Seen` and says `Found` (the page's alone, `catalogue_state`).
 
 use super::plan::Dot;
 use crate::catalogue::State;
@@ -33,6 +34,9 @@ pub enum Stand {
     /// It is here, but the version of its program is one that its card knows not to work with Cursio (`first_hour::KnownBad`): the page asks for
     /// the update that mends it. Only the page's row says this (`when_known_bad`); the first screen has no look at the version.
     Update,
+    /// It is here, and that is all that Cursio knows: its file was seen and the program has not been run yet, so it is not told as `Found` (`Installed`), which is true of a program that
+    /// ran. The page runs each program for its version when it is shown (`catalogue_ask_runs`) and the word follows the answer; the first screen runs its programs before it draws a dot.
+    Seen,
 }
 
 impl Stand {
@@ -70,6 +74,7 @@ impl Stand {
             Stand::NotInstalled => tr!("Not installed"),
             Stand::Failed => tr!("Check failed"),
             Stand::Update => tr!("Needs an update"),
+            Stand::Seen => tr!("Found"),
         }
     }
 
@@ -90,6 +95,8 @@ impl Stand {
             Stand::NotInstalled => Some(tr!("Install\u{2026}")),
             Stand::Failed => Some(tr!("Check")),
             Stand::Update => Some(tr!("Update")),
+            // Nothing is asked of a person for a program that has only been seen: the run that the page makes decides what it is.
+            Stand::Seen => None,
         }
     }
 }
@@ -174,6 +181,17 @@ mod tests {
         assert_eq!(Dot::NeedsSignIn.stand(), Stand::SignIn);
         assert_eq!(Dot::NotInstalled.stand(), Stand::NotInstalled);
         assert_eq!(Dot::Broken.stand(), Stand::Failed);
+    }
+
+    /// A program that was only seen on the disk has not shown that it runs: its word is not the one of a program that did, nothing is asked of a person for it, a version that is known not to work
+    /// still outranks it, and the first screen, which runs its programs before it draws a dot, never says it.
+    #[test]
+    fn a_program_that_was_only_seen_says_no_more_than_that_it_was_found() {
+        assert_ne!(Stand::Seen.word(), Stand::Found.word());
+        assert_ne!(Stand::Seen.word(), Stand::Ready.word());
+        assert_eq!(Stand::Seen.action(), None);
+        assert_eq!(Stand::Seen.when_known_bad(), Stand::Update);
+        assert!(![Dot::Ready, Dot::Found, Dot::NeedsSignIn, Dot::NotInstalled, Dot::Broken].into_iter().any(|dot| dot.stand() == Stand::Seen));
     }
 
     /// One place for the words: no other file of the first screen or of the page of the agents spells one out, so that a change of a

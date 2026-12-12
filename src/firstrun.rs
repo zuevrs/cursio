@@ -237,20 +237,49 @@ fn version_bound(program: &Path, windows: bool) -> Duration {
 /// What an agent's program says of itself: its version, and whether it is signed in. A program that does not answer in time is
 /// `Silent`, and is not asked anything else; one that cannot be run is `Broken` and is not asked either, for what a program that fell over says to a question is no answer to it.
 pub fn probe(agent: Agent, program: &Path, home: Option<&Path>) -> Probe {
-    // The word that asks for the version is the card's (`version_args`: Grok's reference lists `grok version`); a card that says none is asked with `--version`, as every agent was.
-    let words = agent.spec().version_args.unwrap_or(&["--version"]);
-    let (ran, said) = run_said(program, words, limit(version_bound(program, cfg!(windows))));
-    let (version, runs) = match ran {
-        Ran::TimedOut => return Probe::Silent,
-        Ran::Failed => return Probe::Broken(tr_f!("it could not be run: {}", said)),
-        Ran::Ended { code, .. } if could_not_run(code) => return Probe::Broken(how_it_ended(code)),
-        Ran::Ended { code, first_line } => ((code == Some(0) && !first_line.is_empty()).then_some(first_line), code == Some(0)),
+    let (version, runs) = match ask_version(agent.spec().version_args, program) {
+        Ok(ran) => ran,
+        Err(stopped) => return stopped,
     };
     let signed_in = ask_signed_in(&check_of(agent), program, home);
     // A program that did not end its version with 0 has not shown that it runs, and its status command that ended with 1 is as likely a program that fell over as one that is signed
     // out: it says nothing then, which is not that the person is signed out (a file or a variable that says yes, and a status that ended 0, still do).
     let signed_in = if runs { signed_in } else { signed_in.filter(|signed_in| *signed_in) };
     Probe::Answered { version, signed_in }
+}
+
+/// The first half of `probe`: the program is asked its version, with the word that the card gives for it (`version_args`: Grok's reference lists `grok version`; a card that says none is asked with
+/// `--version`, as every agent was). `Ok` is a program that ran, with the version where it said one and whether it ended with 0; `Err` is `Silent` or `Broken`, the two ends that `probe` goes no further after.
+fn ask_version(version_args: Option<&[&str]>, program: &Path) -> Result<(Option<String>, bool), Probe> {
+    ask_version_within(version_args, program, limit(version_bound(program, cfg!(windows))))
+}
+
+/// `ask_version`, with the time it waits for the answer given.
+fn ask_version_within(version_args: Option<&[&str]>, program: &Path, within: Duration) -> Result<(Option<String>, bool), Probe> {
+    let words = version_args.unwrap_or(&["--version"]);
+    let (ran, said) = run_said(program, words, within);
+    match ran {
+        Ran::TimedOut => Err(Probe::Silent),
+        Ran::Failed => Err(Probe::Broken(tr_f!("it could not be run: {}", said))),
+        Ran::Ended { code, .. } if could_not_run(code) => Err(Probe::Broken(how_it_ended(code))),
+        Ran::Ended { code, first_line } => Ok(((code == Some(0) && !first_line.is_empty()).then_some(first_line), code == Some(0))),
+    }
+}
+
+/// Whether a program that was found runs, and nothing else: the page of the agents asks this of each program that it lists (`catalogue_ask_runs`) so that it says `Installed` only of one that did,
+/// and says why of one that did not. `Ok` is a program that ran, with the version where it said one; `Err` is why it did not, in words that go after a colon: it could not be run (what the
+/// system said of it, `io_words::why_not_run`, or how it ended), or it did not answer in the time that a program is given for its version. Nothing is asked of it but its version, within five seconds.
+pub fn runs(version_args: Option<&[&str]>, program: &Path) -> Result<Option<String>, String> {
+    runs_within(version_args, program, limit(version_bound(program, cfg!(windows))))
+}
+
+/// `runs`, with the time it waits for the answer given: a test that hangs a program does not wait for the real one.
+fn runs_within(version_args: Option<&[&str]>, program: &Path, within: Duration) -> Result<Option<String>, String> {
+    match ask_version_within(version_args, program, within) {
+        Ok((version, _)) => Ok(version),
+        Err(Probe::Broken(why)) => Err(why),
+        Err(_) => Err(tr_f!("it did not answer in {}", crate::elapsed::span(within.as_secs()))),
+    }
 }
 
 /// Whether the way a program ended says that it could not run at all, and not that it ran and said no: the codes of the shell for a program that cannot be run (126) and for one that is not
@@ -676,6 +705,8 @@ mod tests {
     mod broken;
     // A Mac with many agents: a few programs are asked at a time, the agents used lately first.
     mod many_agents;
+    // A program that is asked its version and nothing else, for the page of the agents: it ran, or why it did not.
+    mod runs;
 
     #[test]
     fn one_program_that_has_two_names_has_one_row_on_the_first_screen() {

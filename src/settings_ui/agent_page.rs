@@ -211,7 +211,9 @@ impl SettingsView {
     fn agent_page_found(&self, row: &Listed<'_>, stand: Stand) -> Option<crate::agents_health::Found> {
         let read = self.catalogue.health.get(&row.agent.id())?;
         let said = self.catalogue.checked.get(&row.entry.id).and_then(|checked| checked.reply.as_ref());
-        Some(health::found_for(read, &row.state, said, self.agent_newer(row.entry, stand)))
+        let found = health::found_for(read, &row.state, said, self.agent_newer(row.entry, stand));
+        // A program that could not be run when it was asked its version says why in the line under the head (`Installed` is then not `Ok`, `agents_health::installed`).
+        Some(crate::agents_health::Found { broken: self.catalogue_run_failed(&row.entry.id), ..found })
     }
 
     /// What the read of the picked agent is given, taken before the read goes out of the way of the window.
@@ -564,7 +566,7 @@ impl SettingsView {
         #[cfg(test)]
         self.catalogue.agent_page.rows_own.set(0);
         let row = &lines[at];
-        let stand = self.agent_page_known(row).stand();
+        let stand = self.run_stand(row.entry, self.agent_page_known(row).stand());
         let data = self.agent_page_data(row.agent);
         let working = self.row_working(row.entry, &row.line);
         let step = self.row_step(row.entry, &row.line, stand, working.is_some());
