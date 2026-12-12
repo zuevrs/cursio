@@ -3271,61 +3271,6 @@ mod state_block_tests {
             }
         }
     }
-
-    /// The block in GPUI's test context, in a frame of a size of its own: where the buttons of a failure are drawn.
-    #[cfg(feature = "offscreen")]
-    mod laid_out {
-        use super::*;
-        use gpui_kit::test::TestWindowExt as _;
-        use gpui_kit::{AppContext as _, Context, Render, TestAppContext, WindowOptions};
-        use std::collections::BTreeMap;
-
-        /// A frame of 800 by 300 points with a block of a failure in it, with one button or with two.
-        struct Stage {
-            room: Room,
-            two: bool,
-        }
-
-        impl Render for Stage {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                let theme = Theme::new(crate::theme::Appearance::Dark);
-                let why = Why::said("ssh: connect to host devbox port 22: Connection refused", "Menlo");
-                let way = if self.two { Way::new("state-test-first", "Update there", |_, _, _| {}) } else { Way::retry("state-test-first", |_, _, _| {}) };
-                let block = StateBlock::failed(self.room, "Could not read the files", why, way, &theme).named("state-test-block");
-                let block = if self.two { block.also("state-test-second", RETRY, |_, _, _| {}) } else { block };
-                div().w(px(800.0)).h(px(300.0)).flex().flex_col().child(block)
-            }
-        }
-
-        /// Where the block and its buttons were drawn, as `[x, y, w, h]` by name. The window is drawn until they are all
-        /// there: a test that sweeps the table takes what was drawn away.
-        fn drawn(cx: &mut TestAppContext, room: Room, two: bool) -> BTreeMap<String, [f32; 4]> {
-            let _guard = crate::probe::lock_window();
-            let (handle, _view) = cx.update(|cx| {
-                gpui_kit::init(cx);
-                gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Stage { room, two })).expect("a window")
-            });
-            let wanted: &[&str] = if two { &["state-test-block", "state-test-first", "state-test-second"] } else { &["state-test-block", "state-test-first"] };
-            for _ in 0..8 {
-                crate::probe::forget_named("state-test-");
-                cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-                let seen: BTreeMap<String, [f32; 4]> = crate::probe::all()
-                    .lines()
-                    .filter_map(|line| {
-                        let (name, rest) = line.split_once(": ")?;
-                        let at: Vec<f32> = rest.split_whitespace().filter_map(|number| number.parse().ok()).collect();
-                        (name.starts_with("state-test-") && at.len() == 4).then(|| (name.to_string(), [at[0], at[1], at[2], at[3]]))
-                    })
-                    .collect();
-                if wanted.iter().all(|name| seen.contains_key(*name)) {
-                    crate::probe::forget_named("state-test-");
-                    return seen;
-                }
-            }
-            crate::probe::forget_named("state-test-");
-            panic!("the block of {room:?} was not drawn");
-        }
-    }
 }
 
 #[cfg(test)]
@@ -3573,17 +3518,4 @@ mod hit_laid_out {
         let (_, _, flipped) = run(cx, &[("hit-test-switch", 18.0, 1.0), ("hit-test-switch", 18.0, HIT - 1.0), ("hit-test-switch", 18.0, 12.0)]);
         assert_eq!(flipped, 3, "a press just under the top edge, just over the foot and in the middle of the box");
     }
-}
-
-#[cfg(test)]
-mod stop_tests {
-    use super::*;
-    use gpui_kit::AssetSource as _;
-
-    /// The number that an attribute of the rect says: ` width="12"` is 12.
-    fn number(rect: &str, name: &str) -> f32 {
-        let at = rect.find(&format!(" {name}=\"")).unwrap_or_else(|| panic!("{name} is not in {rect}")) + name.len() + 3;
-        rect[at..].split('"').next().and_then(|number| number.parse().ok()).unwrap_or_else(|| panic!("{name} is not a number in {rect}"))
-    }
-
 }

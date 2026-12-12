@@ -68,20 +68,6 @@ pub struct Eyes {
 impl Eyes {
     /// Looking ahead and open: how the creature stands where it does not move, and where its loop begins.
     pub const AHEAD: Eyes = Eyes { look: 0.0, open: 1.0 };
-
-    /// The word that a test reads of how the eyes stand: `shut` while they blink, `left` and `right` while they look to a side, `ahead` else.
-    #[cfg(test)]
-    pub fn word(self) -> &'static str {
-        if self.open < 0.5 {
-            "shut"
-        } else if self.look <= -0.5 {
-            "left"
-        } else if self.look >= 0.5 {
-            "right"
-        } else {
-            "ahead"
-        }
-    }
 }
 
 /// How the eyes stand `elapsed` into the motion clock (`widgets::clock_elapsed`): the loop goes round every `CREATURE_LOOP`, and between two of its stops the eyes ease from the one to the next.

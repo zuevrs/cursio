@@ -1377,10 +1377,6 @@ mod tests {
         contrast(over(color, on), on)
     }
 
-    fn light(color: Hsla) -> f32 {
-        luminance(color)
-    }
-
     /// How much further from the bar the open tab is than the hovered one, in contrast: a step that the eye finds at a glance.
     const CLEAR_STEP: f32 = OPEN_OVER_HOVER;
 

@@ -4,7 +4,6 @@
 
 use crate::chat_ui::scroller::jump::{FAR_PAGES, Way, page_length, way};
 use crate::chat_ui::scroller::wheel::{Landing, Room, Wheel};
-use crate::design::springs::Glide;
 use std::time::{Duration, Instant};
 
 /// A list with room to go either way for a long time.

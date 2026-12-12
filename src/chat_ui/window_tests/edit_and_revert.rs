@@ -886,11 +886,6 @@ pub(super) fn as_wide_as_the_card(boxes: &Boxes, name: &str, when: &str) {
     );
 }
 
-/// How far the top of the box below is under the bottom of the one above it: nothing where the two dock.
-pub(super) fn gap(above: (f32, f32, f32, f32), below: (f32, f32, f32, f32)) -> f32 {
-    below.1 - (above.1 + above.3)
-}
-
 /// What the agent has said when it is at work with a plan, two agents of its own and two messages that wait for their turn: everything
 /// that may stand over the card at once, short of what asks something of the user.
 pub(super) fn at_work_with_everything_over_the_card() -> Vec<Event> {
@@ -1091,22 +1086,6 @@ fn the_line_that_ends_a_stopped_turn_is_in_sight_at_the_end_of_the_thread_and_no
         terminal.update(cx, |terminal, cx| terminal.hears(&next, cx));
         view.update(cx, |view, cx| view.sync(cx));
         assert!(view.read(cx).end_in_sight(cx), "the last turn was not stopped");
-    })
-    .unwrap();
-}
-
-/// Types an `@` in the field, which opens the list of what can be named, draws the window at this width, lets `then` look at the boxes,
-/// and puts the field back as it was.
-pub(super) fn with_the_offers_open(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, then: impl FnOnce(&Boxes)) {
-    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.add_text("@", window, cx))).unwrap();
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        let boxes = drawn_at(window, cx, width);
-        then(&boxes);
-        view.update(cx, |view, cx| {
-            view.offer_close(cx);
-            view.composer.update(cx, |input, cx| input.set_value("", window, cx));
-        });
     })
     .unwrap();
 }
