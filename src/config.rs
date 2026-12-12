@@ -9043,6 +9043,7 @@ pub const RESTORES_IN_A_ROW: u32 = 2;
 /// The largest layout file `State::load_from` will read: anything past this is moved aside as unreadable. It is the largest that is written too (`write_state_file`), so that
 /// what the next start would set aside is never what was saved.
 pub const STATE_MOST_BYTES: u64 = 4 << 20;
+
 fn is_current_state_version(version: &u32) -> bool {
     *version == 0 || *version == STATE_VERSION
 }

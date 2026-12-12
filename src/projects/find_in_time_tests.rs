@@ -2,7 +2,7 @@
 //! remembered folders compared as the last pass that asked the disk left them, so that no folder that does not answer holds a press.
 
 use super::*;
-use crate::testkit::stuck_disk::{hold_out, until_back};
+use crate::stuck_disk::{hold_out, until_back};
 use std::time::{Duration, Instant};
 
 #[test]

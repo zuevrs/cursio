@@ -668,13 +668,14 @@ impl Recents {
 /// is left out without a word: it is no error to have moved or deleted a project, and it comes back when the folder does.
 ///
 /// The window asks it where it draws or answers a key (the palette, Settings, the folder pickers), so the disk is not asked on its thread: the roots are asked about together on threads of the disk's own and
-/// waited for a blink (`recent_paths::Seen`), a question for each folder that holds some of them. A root whose disk has not answered is what it was said to be the last time, and left out if it never was.
+/// waited for a blink (`disk_seen::Seen`), a question for each folder that holds some of them. A root whose disk has not answered is what it was said to be the last time, and left out if it never was. A share of
+/// Windows is not asked about (`os_fs::is_far`: to ask is to go to the network, with the name of the person), and stays listed as it was remembered.
 pub fn listed(recent: &[PathBuf], scanned: &[PathBuf]) -> Vec<PathBuf> {
     let roots: Vec<&PathBuf> = recent.iter().chain(scanned.iter().filter(|root| !recent.iter().any(|known| crate::os_fs::same_place(known, root)))).collect();
-    let seen = crate::recent_paths::seen::Seen::by_folder(roots.iter().map(|root| (*root).clone()).collect());
+    let seen = crate::disk_seen::Seen::by_folder(roots.iter().map(|root| (*root).clone()).collect());
     let mut all: Vec<PathBuf> = Vec::new();
     for root in roots {
-        if seen.is_dir(root) && !all.iter().any(|known| crate::os_fs::same_place(known, root)) {
+        if (crate::os_fs::is_far(root) || seen.is_dir(root)) && !all.iter().any(|known| crate::os_fs::same_place(known, root)) {
             all.push(root.clone());
         }
     }

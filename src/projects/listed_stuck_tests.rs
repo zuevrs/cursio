@@ -1,7 +1,7 @@
 //! The list of projects is made without the thread that draws the window waiting for a folder on a disk that does not answer (`listed`, `same_folder_in_time`).
 
 use super::*;
-use crate::testkit::stuck_disk::{hold_out, until_back};
+use crate::stuck_disk::{hold_out, until_back};
 use std::time::{Duration, Instant};
 
 #[test]

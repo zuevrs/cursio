@@ -370,6 +370,10 @@ mod start_log;
 // What is asked of a person's folder on the thread that draws the window is asked on a thread of its own and waited for a moment (a share that never answers). The engine's own files ask it too
 // (`os_fs::asked_in_time`), so it is built in every shape of the program.
 mod stuck_disk;
+// What the disk says of the paths that a list is made of (the lists of recent paths, the list of projects), asked together and away from the window's thread: the file is in `recent_paths/`, and the list of projects
+// (`projects::listed`) is built in every shape of the program, so the module is too.
+#[path = "recent_paths/seen.rs"]
+mod disk_seen;
 // A window that is shown and draws nothing: looked at after a wake, a display change and a change to visible, and nudged (b945).
 #[cfg(feature = "gui")]
 mod frame_watch;

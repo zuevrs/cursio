@@ -19,8 +19,8 @@ use std::path::{Component, Path, PathBuf};
 pub mod browse;
 /// The paths that were put into a pane through the list, which it shows first with a clock.
 pub mod chosen;
-/// What the disk says of the paths that the lists are made of, asked together and away from the window's thread.
-pub mod seen;
+/// What the disk says of the paths that the lists are made of, asked together and away from the window's thread (its file is here, and the program declares it at its root: `disk_seen`).
+pub(crate) use crate::disk_seen as seen;
 
 /// The most paths the list has.
 pub const MOST: usize = 30;
