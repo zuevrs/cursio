@@ -1258,7 +1258,8 @@ pub trait VendorAcpQuirks: Send + Sync {
 
     /// The update of a call with the words of its result as a person reads them, where the program writes into them what is for its model, or says them where the engine does not look: the unified Cursor
     /// Agent follows a helper's answer with a `<subagent_meta>` block (its ids and numbers) and a `<subagent_result>` block (how to continue it), Hermes Agent heads a result with the tool's name and the word
-    /// `result` and marks it as a bullet, Gemini CLI wraps the error of a tool of a server in the call and the response that it sent the model, and Grok says the result of a tool of a server in `rawOutput`
+    /// `result` and marks it as a bullet, Gemini CLI wraps the error of a tool of a server in the call and the response that it sent the model and ends the words of a command that went to the background with
+    /// the key of its own screen, and Grok says the result of a tool of a server in `rawOutput`
     /// and leaves the update's content empty, and begins the message of a call of its `use_tool` that failed with a line that names the call. The card of the call would show those marks as lines, or show nothing. `None` where the update has no such shape, as it is for every card's but those, and for any
     /// shape that a recording did not show: such an update is left as the agent said it. Only what the result says is changed: what the engine reads of the frame besides (`rawOutput`, the helper's roster entry)
     /// is as the agent said it.

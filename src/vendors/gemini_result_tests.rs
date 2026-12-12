@@ -1,4 +1,4 @@
-//! What Gemini CLI's card makes of the error of a call of a tool of a server (`result_without_marks`). The frame is the real one (Gemini CLI 0.68.0, the call of Cursio's `pane_list` whose answer failed its schema, frame 5 of
+//! What Gemini CLI's card makes of the error of a call of a tool of a server, and of the words of a command that it moved to the background (`result_without_marks`). The frame of the error is the real one (Gemini CLI 0.68.0, the call of Cursio's `pane_list` whose answer failed its schema, frame 5 of
 //! `traces/gemini/gemini_tools.jsonl`, which `acp::trace_tests` replays): the update that says the call failed has for its text the wrapper that the agent sent its model, the call and its arguments and the response with the error
 //! in it, and the error's message is itself the JSON text of a list of what was wrong. The row says the one line that the first of them holds; the rest are the wrappers that do not parse.
 
@@ -167,5 +167,70 @@ fn an_update_that_has_no_content_to_read_is_left_alone() {
 fn no_other_card_reads_the_wrapper_as_gemini_does() {
     for id in VendorId::ALL {
         assert_eq!(id.spec().acp_quirks.result_without_marks(&failed(REAL)).is_some(), id == VendorId::Gemini, "{}", id.spec().key);
+    }
+}
+
+/// The words that end the call of a command that Gemini CLI moved to the background, as the real run of 0.68.0 gave them (`acp::tests::background_commands`).
+const BACKGROUND: &str = "Command moved to background (PID: 79292). Output hidden. Press Ctrl+B to view.";
+
+fn completed(words: &str) -> Value {
+    json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": "run_shell_command-1",
+        "status": "completed",
+        "content": [{"type": "content", "content": {"type": "text", "text": words}}],
+    })
+}
+
+#[test]
+fn the_words_of_a_command_that_went_to_the_background_lose_the_sentence_that_names_a_key_of_the_agents_screen() {
+    let line = "Command moved to background (PID: 79292). Output hidden.";
+    let mut want = completed(BACKGROUND);
+    want["content"][0]["content"]["text"] = json!(line);
+    // Only the words change: the call and its status are as the agent said them.
+    assert_eq!(made(&completed(BACKGROUND)), Some(want));
+    // The words as a block of text of their own, and in a list of blocks of which one is that.
+    let plain = json!({"status": "completed", "content": [{"type": "text", "text": BACKGROUND}]});
+    assert_eq!(made(&plain).map(|update| update["content"].clone()), Some(json!([{"type": "text", "text": line}])));
+    let mut update = completed("a note first");
+    update["content"].as_array_mut().expect("a list").push(json!({"type": "content", "content": {"type": "text", "text": BACKGROUND}}));
+    let said = made(&update).expect("one block is that");
+    assert_eq!((&said["content"][0]["content"]["text"], &said["content"][1]["content"]["text"]), (&json!("a note first"), &json!(line)));
+}
+
+#[test]
+fn words_that_only_look_like_those_of_a_command_in_the_background_are_what_a_command_printed() {
+    for words in [
+        "Command moved to background (PID: 79292). Output hidden.",
+        "Command moved to background (PID: 79292). Output hidden. Press Ctrl+B to view",
+        "Command moved to background (PID: 79292). Output hidden. Press Ctrl+B to view. Now.",
+        "Command moved to background (PID: 79292). Output hidden. Press Ctrl+B to view.\nthen it printed",
+        "it printed: Command moved to background (PID: 79292). Output hidden. Press Ctrl+B to view.",
+        " Command moved to background (PID: 79292). Output hidden. Press Ctrl+B to view.",
+        "Output hidden. Press Ctrl+B to view.",
+        "Press Ctrl+B to view.",
+        " Press Ctrl+B to view.",
+        "",
+    ] {
+        assert_eq!(made(&completed(words)), None, "{words:?}");
+    }
+    // A call that did not end well says what it says, and a frame with nothing to read is left alone.
+    for status in ["in_progress", "pending"] {
+        let mut update = completed(BACKGROUND);
+        update["status"] = json!(status);
+        assert_eq!(made(&update), None, "a call whose status is {status}");
+    }
+    let mut failed_call = completed(BACKGROUND);
+    failed_call["status"] = json!("failed");
+    assert_eq!(made(&failed_call), None);
+    for update in [json!({"status": "completed"}), json!({"status": "completed", "content": null}), json!({"status": "completed", "content": BACKGROUND}), json!({"status": "completed", "content": [null, 1, BACKGROUND]})] {
+        assert_eq!(made(&update), None, "{update}");
+    }
+}
+
+#[test]
+fn no_other_card_leaves_out_the_sentence_that_gemini_cli_ends_a_command_in_the_background_with() {
+    for id in VendorId::ALL {
+        assert_eq!(id.spec().acp_quirks.result_without_marks(&completed(BACKGROUND)).is_some(), id == VendorId::Gemini, "{}", id.spec().key);
     }
 }

@@ -513,7 +513,14 @@ impl VendorAcpQuirks for GeminiQuirks {
     /// 'pane_list' reported tool error for function call: {"name":"pane_list","args":{}} with response: [{"functionResponse": ...}]`, and the message inside it is the JSON text of a list of what was wrong, each with a
     /// `message` of its own. The row says the first of them (`Invalid input: expected record, received array`) and leaves out the call and what it was given, which the title of the row says. A failed update
     /// whose text does not parse as that wrapper, or lacks a key of it, is left whole (see `tool_error_line`).
+    ///
+    /// The call of a command that Gemini CLI moved to the background ends with words that end in the key of ITS screen, which shows what the command prints (`Command moved to background (PID: 79292). Output
+    /// hidden. Press Ctrl+B to view.`, SEEN on 0.68.0): the row says them without that sentence, as the agent's words for what it did, and the key is no key of this window. Only that sentence, at the end of the words
+    /// that begin so, is left out.
     fn result_without_marks(&self, update: &Value) -> Option<Value> {
+        if text(update, "status") == Some("completed") {
+            return without_the_key_of_its_screen(update);
+        }
         if text(update, "status") != Some("failed") {
             return None;
         }
@@ -535,6 +542,26 @@ impl VendorAcpQuirks for GeminiQuirks {
         let path = title.trim().strip_prefix("Requesting plan approval for:")?.trim();
         (!path.is_empty() && !path.contains('\n')).then(|| (path.to_string(), "Requesting plan approval".to_string()))
     }
+}
+
+/// The sentence that ends the words of a command that Gemini CLI moved to the background, and names a key of its own screen.
+const SCREEN_KEY_SENTENCE: &str = " Press Ctrl+B to view.";
+
+/// The update that ends the call of a command that went to the background, with its words (`Command moved to background (PID: N). Output hidden. Press Ctrl+B to view.`) said without the sentence that names
+/// the key of Gemini CLI's screen; `None` for an update whose words are not of that shape, which are left as they came.
+fn without_the_key_of_its_screen(update: &Value) -> Option<Value> {
+    let mut said = update.clone();
+    let mut mended = false;
+    for block in said.get_mut("content")?.as_array_mut()? {
+        let at = if block.get("content").is_some() { "/content/text" } else { "/text" };
+        let Some(words) = block.pointer_mut(at) else { continue };
+        let Some(kept) = words.as_str().filter(|words| words.starts_with("Command moved to background (PID: ")).and_then(|words| words.strip_suffix(SCREEN_KEY_SENTENCE)).map(str::to_string) else {
+            continue;
+        };
+        *words = Value::String(kept);
+        mended = true;
+    }
+    mended.then_some(said)
 }
 
 /// The one line that the error of a call of a tool of a server holds, where `words` is the wrapper that Gemini CLI says it in: `MCP tool 'NAME' reported tool error for function call: CALL with response: [{"functionResponse":
