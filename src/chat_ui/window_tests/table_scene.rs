@@ -96,12 +96,11 @@ fn scene(cx: &mut TestAppContext, inputs: Inputs) -> (Stage, usize) {
         if inputs.paragraph {
             said.push_str(PARAGRAPH[part]);
         }
-        if said.is_empty() {
-            stage.frames(cx, 25);
-        } else {
+        if !said.is_empty() {
             stage.stream(cx, &said, 72 + part as u64, false);
-            stage.frames(cx, 8);
         }
+        // Every part ends in frames of its own, said or not, so that each run has as many frames to read as the others.
+        stage.frames(cx, 25);
     }
     (stage, from)
 }
@@ -197,7 +196,7 @@ fn the_rows_of_a_thread_at_rest_stand_in_the_same_places_wherever_the_pointer_is
             panic!("with the pointer at {spot} of the list's height the rows were not where they stood with the pointer away: {moved}");
         }
     }
-    // Away again, to a place that is over nothing of the Thread: where they began.
+    // Away again, at the corner of the window: the rows are where they began.
     stage.point(cx, (2.0, 2.0));
     stage.frames(cx, 4);
     let now = stage.rec.frames.last().expect("frames were drawn");
