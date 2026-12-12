@@ -178,6 +178,9 @@ mod real_signed_out;
 mod bad_day_wires;
 // What the Thread tells of the days that a Hermes Agent's provider refused a turn (a model gone, a key refused, a cap reached): the cause that the agent says before its closing sentence, read as any provider's words are.
 mod hermes_failed_days;
+// The twelve ways an agent fails, held against what a Thread tells and offers of each, as one printed table for each of omp, OpenCode, dsh, pi, Droid, Hermes Agent and Antigravity.
+mod twelve_failures_kit;
+mod twelve_failures_seven;
 // A read in the shape that the real Devin made over ACP (a `tool_call` of kind `read` titled `Read file`, three updates, no ask): the card needs no way to read its results, and says the row from the file the call named (b5377).
 mod devin_read_turn;
 // How many Threads may work at once: a turn past the limit waits for room, in its Thread's own queue, and begins when a Thread stops.

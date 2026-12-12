@@ -1,0 +1,81 @@
+//! The twelve ways an agent fails, for omp: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
+//! through the engine as a window hears it, and what a Thread must tell and offer of it; what an agent really said on a wire is named where the table takes it (the recordings in `real_signed_out/`, the frames
+//! of the cards' own tests), and what is the shape of a provider's words only (`chat_states/error_shapes/`) is said so. A cell that another file holds is `pinned` to its test. No agent runs.
+
+use super::twelve_failures_kit::{
+    ANY, Agent, IN_DETAILS, IN_MESSAGE, Matrix, Wire, a_call_fails_and_the_agent_goes_on, a_tool_fails_and_the_agent_goes_on, no_answer,
+};
+use super::*;
+use crate::acp::omp_rpc::{RpcStdoutFrame, format_prompt_error, parse_stdout_frame, prompt_error_data, translate_event_to_acp};
+use crate::thread_states::errors_form::status_in;
+use crate::vendors::VendorId;
+
+// ---- omp
+
+/// omp as a window starts it: over its own protocol.
+const OMP: Agent = Agent { vendor: VendorId::Omp, rpc: true };
+
+/// What the bridge of omp makes of the failed `prompt_result`: the message of the error with the model, the status and whether omp calls it retryable after it, and the status in the data of the failure, where the
+/// provider's words had one (`omp_rpc::format_prompt_error` and `prompt_error_data`, which the bridge itself calls).
+fn omp_prompt_error(said: &str) -> Value {
+    let status = status_in(said).map(u64::from);
+    let mut error = json!({"message": said, "model": "claude-sonnet-4-5"});
+    if let Some(status) = status {
+        error["httpStatus"] = json!(status);
+    }
+    let message = format_prompt_error(Some(&error)).unwrap_or_default();
+    let mut failure = json!({"code": -32603, "message": message});
+    if let Some(data) = prompt_error_data(status) {
+        failure["data"] = data;
+    }
+    failure
+}
+
+const OMP_ERROR: Wire = Wire { name: "omp's prompt error", error: omp_prompt_error, answer: no_answer };
+
+/// The two frames of omp's own that a call of its shell tool that failed is, through the bridge as it translates them for the engine.
+fn omp_call_fails(talk: &mut Talk) {
+    for line in [
+        r#"{"type":"tool_execution_start","toolCallId":"t1","toolName":"bash","args":{"command":"cargo test"}}"#,
+        r#"{"type":"tool_execution_end","toolCallId":"t1","toolName":"bash","result":{"content":[{"type":"text","text":"error: could not compile `app`"}]},"isError":true}"#,
+    ] {
+        let Some(RpcStdoutFrame::Event(event)) = parse_stdout_frame(line) else { panic!("not a frame of omp: {line}") };
+        for message in translate_event_to_acp("s1", &event, 1) {
+            talk.ev(Ev::Agent(message));
+        }
+    }
+}
+
+#[test]
+fn omp_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_on() {
+    let mut matrix = Matrix::new("omp");
+    matrix.pinned(
+        1,
+        "not signed in at the start",
+        "tests/real_signed_out.rs",
+        "a_signed_out_omp_opens_ready_and_its_first_message_ends_as_not_signed_in_with_the_action_that_signs_in",
+    );
+    matrix.provider_cells(OMP, ANY, &[OMP_ERROR, IN_MESSAGE, IN_DETAILS]);
+    matrix.pinned(
+        4,
+        "a rate limit with a wait that omp keeps",
+        "tests/omp_retry_line.rs",
+        "a_429_says_the_provider_is_limiting_and_another_reason_says_it_did_not_answer",
+    );
+    matrix.cell(8, "a call fails and omp goes on (omp's frames)", || a_call_fails_and_the_agent_goes_on(OMP, omp_call_fails));
+    matrix.cell(8, "a call fails and omp goes on (the engine's frames)", || a_tool_fails_and_the_agent_goes_on(OMP));
+    matrix.engine_cells(OMP);
+    matrix.pinned(
+        10,
+        "omp asks by a method that nobody has",
+        "tests/omp_unknown_request.rs",
+        "a_request_by_a_method_this_build_does_not_name_is_cancelled_at_once_and_the_thread_says_so",
+    );
+    matrix.pinned(
+        11,
+        "omp's Bun is older than omp needs",
+        "tests/omp_bun_version.rs",
+        "a_thread_whose_omp_ended_for_an_old_bun_says_the_least_version_the_one_found_and_the_way_once",
+    );
+    matrix.finish();
+}
