@@ -2,6 +2,53 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.12 - 2026-12-12
+
+### In short
+
+- Settings are short pages, one line to a setting, with one search and an Updates page
+- Every agent's plan is one card, and an agent that cannot start says what to do next
+- Files that agents write, patch or delete show their lines, and Undo puts them back
+- Long Threads stay quick, and tabs and Threads come back after a crash
+
+### Agents
+
+- Every agent: the plan comes as one card with the same buttons, and a Thread that cannot start names the agent and the next step, says when the agent is too old for the way Cursio starts it, and has `Copy details`
+- Every agent: `Stop` always ends a turn or a start, a silence that goes on is told after a while, and a Thread that waits says how long it has waited and how to leave the wait
+- Every agent: Cursio offers to install Node.js when an agent needs it and it is missing, and a first download that is still going after a minute is said
+- Claude Code: a first prompt waits while its box asks `Enter to confirm`, and a turn stays open while its adapter says it is working
+- Codex: a pane starts without waiting on a slow login shell, and session titles and file links hold beside East Asian text
+- Gemini CLI: its last words show early with what is starting, a personal Google account that Google refuses no longer asks you to sign in again, the card says why it is still signed out after its own screen, and side questions are offered
+- Grok: a Thread starts on its own agent even when leader mode is on
+- Hermes Agent: a signed-out agent shows as a sign-in with its own line, a helper stays at work after a `Stop` and the Thread says so, a slow start says what it waits for after five seconds, and the change you approved shows on its write rows
+- OpenCode: a start with no model to use says so and offers `Sign in`
+- pi: a Thread can ask several questions at once, ask on the side in a read-only pi, and fork a pi session
+- omp: its background jobs show as rows, and Grok and omp show their limits
+- dsh, Grok, Droid, Devin and Antigravity: the last messages of a session show while its Thread loads back
+
+### Thread
+
+- Files that agents write, patch or delete show their lines on the changes card: a file written whole shows the lines that differ, a patch that moves a file tells it under its new name, two far-apart edits of a long file are two edits, and a failed edit leaves no lines
+- `Reject` takes away a file that a whole write created, an undo refuses to put back a change from a line that was cut short and says which files it leaves outside the project, and every chip that was taken off comes back, one `Undo` for each
+- Find reads `^` and `$` as the start and end of each line and stays cheap in long Threads, and `Copy` gives the words as the window shows them
+- A streamed answer comes at a steady pace, and a message you send goes to the top of the Thread without jumps
+- Links in an answer open in more cases: files with a line, `~/name`, files with a space, a `#` or `%20` in the name, files under `[id]` and `(group)` route folders, a Ruby backtrace, and macOS screenshots named in the words
+- Long Threads stay quick: a Thread forgets the cards it has not drawn for ten minutes, and the message box stays quick in big projects
+- A Thread that did not open says why, whether it is a disk, a folder, git or the server, and offers `Try again`
+- A message sent into a stopped turn goes back to the field, a `Stop` gives back each waiting message once, and unsent words stay when a closed Thread is opened again
+- Wide tables in the Thread keep whole, with soft edges, and clear of the swipe
+
+### The window
+
+- Settings: the pages are short, one line to a setting, with one search; Agents, Accounts, Customize, Tools, Projects, Computers, Automations, Plugins, About, Diagnostics and Permissions are calmer
+- Updates is a page of its own in Settings: it says each update fact once and shows every state, and the session server is updated in place
+- Tabs and Threads come back after a crash, a kill or a power cut
+- Old versions of the agents' adapters are removed, and Storage shows them
+- The app icon you choose shows in Finder and Launchpad, not only in the Dock
+- A double click takes a whole Greek, Hebrew, Arabic or Armenian word, and the keys of Ukrainian and Belarusian letters work with Control
+- Terminal: programs are told when the colours turn dark or light, `Close other tabs` and `Close tabs to the right` show only when they act, a new tab can go to a folder, and Option characters work under the kitty keyboard
+- Notices fade out where they stood, and the wash of the pointer on rows, chips and buttons is easier on the eye
+
 ## 0.1.0-alpha.11 - 2026-12-09
 
 ### In short
