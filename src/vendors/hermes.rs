@@ -341,8 +341,9 @@ impl VendorAcpQuirks for HermesQuirks {
         failed_turn_notice(answer)
     }
 
-    /// Its replay of a write says `✅ write_file completed for ...` and none of the text that was written (the question that held it is not asked again); its database keeps the arguments of the call, and the
-    /// text is read from them by the call's id (`hermes_written`), so a session that is loaded shows the lines of a write as the live Thread did.
+    /// Its replay of a write says `✅ write_file completed for ...` and of a patch `✅ patch completed for ...`, and none of the text that was put in (the question that held it is not asked again); its database keeps the
+    /// arguments of the call, and the text is read from them by the call's id (`hermes_written`: a write's `content`, a patch's `old_string` and `new_string`), so a session that is loaded shows the lines of a write as the
+    /// live Thread did, and a patch as the line that went and the line that came (the database keeps no more of the file than those two strings, so the lines about them are not there).
     fn replayed_change(&self, session: &str, update: &Value) -> Option<Value> {
         super::hermes_written::told_again(session, update)
     }

@@ -154,7 +154,9 @@ fn a_session_of_hermes_that_is_loaded_shows_the_lines_of_a_write_that_its_databa
     let (files, put, took) = change_of(&rig, "T4");
     assert_eq!((put, took), (strings(&["alpha", "beta", "gamma"]), Vec::new()), "the write shows the text that the database keeps for it, every line as a line put in ({files:?})");
     assert!(files.len() == 1 && files[0].ends_with("big.txt"), "{files:?}");
-    // The patch is another tool, whose arguments have not been seen: its row stays as the agent told it.
-    let (_, put, took) = change_of(&rig, "T6");
-    assert!(put.is_empty() && took.is_empty(), "T6: {put:?} {took:?}");
+    // Mended to the new fact (the patch of a loaded Hermes session, `vendors/hermes_written`): this said that the patch's row stays as the agent told it. The database keeps a patch's arguments (`path`,
+    // `old_string`, `new_string`) in the same list as a write's, and the row says the change as the live window did: the line that was taken out and the line that was put in.
+    let (files, put, took) = change_of(&rig, "T6");
+    assert_eq!((put, took), (strings(&["ALPHA"]), strings(&["alpha"])), "the patch shows the line that came out and the one that went in ({files:?})");
+    assert!(files.len() == 1 && files[0].ends_with("big.txt"), "{files:?}");
 }
