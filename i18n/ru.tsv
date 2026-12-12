@@ -1046,7 +1046,7 @@ Match the head	Брать цвет заголовка
 The head wears it too; off keeps the head's own color	Заголовок тоже его носит; если выключено, у заголовка остаётся собственный цвет
 Match program background is off	«Брать фон программы» выключено
 Padding color	Цвет отступов
-Edge cells' colors run on into it; Extend always leaves none out	Цвета крайних ячеек переходят в него; «Продлевать всегда» не пропускает ни одного
+Edge colors run on into the padding; Extend skips a lone cell, Extend always does not	Цвета краёв переходят в отступ; «Продлевать» пропускает одинокую ячейку, «Продлевать всегда» — нет
 Extended dark palette	Расширенная тёмная палитра
 Colors 16 to 255 come from the look in dark themes, not from xterm	Цвета с 16 по 255 берутся из оформления в тёмных темах, а не из xterm
 Extended light palette	Расширенная светлая палитра
@@ -1120,7 +1120,7 @@ Command suggestions	Подсказки команд
 Tab menu	Меню по Tab
 Tab at a prompt lists completions	Tab в приглашении показывает варианты завершения
 Save commands instantly	Сохранять команды сразу
-zsh, in new panes	zsh, в новых панелях
+Each command goes into the history file as it runs; zsh only, in new panes	Каждая команда сразу попадает в файл истории; только zsh, в новых панелях
 Shell integration	Интеграция с оболочкой
 Marks and jumping between prompts need it; applies to new panes	Нужно для меток и переходов между приглашениями; действует для новых панелей
 Mark each command	Отмечать каждую команду
@@ -4384,7 +4384,7 @@ Hold {} for a moment and the first nine tabs show their numbers	Задержит
 Tab icon bounce	Подпрыгивание значка вкладки
 A tab not in front keeps hopping when its agent finishes or asks, until you look	Вкладка, которая не впереди, подпрыгивает, когда её агент заканчивает или спрашивает, пока вы не посмотрите
 Tab icon color	Цвет значка вкладки
-Plain icons have no color to take away	У простых значков нет цвета, который можно убрать
+When a tab icon shows its color; Plain agent icons have none to show	Когда значок вкладки показывает цвет; у простых значков агентов его нет
 Shell icons	Значки оболочек
 Plain is one prompt for every tab with no agent	«Простые» — один значок приглашения для каждой вкладки без агента
 Smart	Умный

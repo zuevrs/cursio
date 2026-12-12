@@ -5041,7 +5041,7 @@ impl SettingsView {
                     "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                     None,
                 ),
-                (tr!("Save commands instantly"), tr!("zsh, in new panes").to_string(), "history zsh inc_append_history write save file at once immediately each command", None),
+                (tr!("Save commands instantly"), tr!("Each command goes into the history file as it runs; zsh only, in new panes").to_string(), "history zsh inc_append_history write save file at once immediately each command", None),
                 (
                     tr!("Shell integration"),
                     tr!("Marks and jumping between prompts need it; applies to new panes").to_string(),

@@ -97,7 +97,7 @@ pub(super) const WORDS_ABOUT: &str = tr_const!("Tabs say in words how their agen
 pub(super) const WORDS_WORDS: &str = "tab words announce announcement capsule says line agent asks waiting working needs you done state attention title name seconds strip not in front";
 pub(super) const COLOUR_ROW: (&str, &str, &str) = (
     tr_const!("Tab icon color"),
-    tr_const!("Plain icons have no color to take away"),
+    tr_const!("When a tab icon shows its color; Plain agent icons have none to show"),
     "tab icon colour color always active panes tabs never grey gray quiet muted when the icon shows its colour agent icons plain brand strip list overview",
 );
 pub(super) const SHELL_ROW: (&str, &str, &str) = (

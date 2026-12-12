@@ -145,7 +145,7 @@ pub(super) const MATCH_HEAD: (&str, &str) = (
     "match program head header title bar pane colour color editor vim neovim helix band padding follow own keep",
 );
 pub(super) const PADDING_COLOUR: (&str, &str) = (
-    tr_const!("Edge cells' colors run on into it; Extend always leaves none out"),
+    tr_const!("Edge colors run on into the padding; Extend skips a lone cell, Extend always does not"),
     "padding colour color band border edge extend always background carried cells status line panel pane terminal round screen lone single cell mark checks ghostty",
 );
 /// The two rows of the extended palette (`extended_palette_dark` and `extended_palette_light`, b3499; the one switch of build118 t3 is the word of both until a file says
@@ -1293,7 +1293,7 @@ impl SettingsView {
             ),
             self.row(
                 tr!("Save commands instantly"),
-                tr!("zsh, in new panes"),
+                tr!("Each command goes into the history file as it runs; zsh only, in new panes"),
                 "history zsh inc_append_history write save file at once immediately each command",
                 at_once,
             ),
