@@ -1002,3 +1002,5 @@ mod paste_big_as_text;
 mod at_open_files;
 // A selection that the mouse drags in the field is made of whole letters when the button is let go, wherever it is let go.
 mod composer_drag_whole_letters;
+// After a message is sent, a turn of the hand moves the rows by what it turned, an answer that grows below moves no row of a reader who went up, and the card that sticks moves none.
+mod send_and_wheel;
