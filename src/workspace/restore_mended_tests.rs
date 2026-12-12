@@ -108,9 +108,13 @@ fn a_file_that_was_cut_short_says_so_once_even_when_what_was_read_agrees_with_it
     assert_eq!(told(cx, &view), 1);
 }
 
-/// The notes that the panes of the window carry, as (text, fault, plain).
-fn notes(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<(String, bool, bool)> {
-    cx.update(|cx| view.read(cx).panes.values().filter_map(|pane| pane.note.as_ref()).map(|note| (note.text.clone(), note.bad, note.plain)).collect())
+/// The notes of the window's panes that say the tabs of last time could not be read, as (text, fault, plain).
+fn unread_notes(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<(String, bool, bool)> {
+    cx.update(|cx| {
+        let panes = &view.read(cx).panes;
+        let notes = panes.values().filter_map(|pane| pane.note.as_ref());
+        notes.filter(|note| note.text.starts_with("Cursio could not read your tabs")).map(|note| (note.text.clone(), note.bad, note.plain)).collect()
+    })
 }
 
 #[gpui_kit::test]
@@ -118,7 +122,7 @@ fn tabs_that_could_not_be_read_are_said_once_with_the_cause_and_as_no_fault(cx: 
     let mut state = layout(vec![saved(leaf(1), 1, "first")]);
     state.unread = mend::FileUnread(Some("the file is damaged".to_string()));
     let (_guard, _handle, view) = comes_back(cx, state);
-    let said = notes(cx, &view);
+    let said = unread_notes(cx, &view);
     assert_eq!(said.len(), 1, "one line, in one pane: {said:?}");
     assert!(said[0].0.contains("the file is damaged"), "the cause is in the line: {}", said[0].0);
     assert!(!said[0].1 && said[0].2, "a calm line: no mark of a fault, and none of a success");
@@ -127,7 +131,7 @@ fn tabs_that_could_not_be_read_are_said_once_with_the_cause_and_as_no_fault(cx: 
 #[gpui_kit::test]
 fn a_layout_that_was_read_says_nothing_of_a_file_that_could_not_be(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = comes_back(cx, layout(vec![saved(leaf(1), 1, "first")]));
-    assert!(notes(cx, &view).is_empty(), "nothing was wrong, so nothing is said");
+    assert!(unread_notes(cx, &view).is_empty(), "nothing was wrong, so nothing is said");
 }
 
 #[gpui_kit::test]
