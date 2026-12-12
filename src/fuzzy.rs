@@ -407,7 +407,7 @@ impl Wanted {
     }
 
     /// The text begins with the letters (not counting spaces).
-    fn is_begun_by(&self, text: &str) -> bool {
+    pub(crate) fn is_begun_by(&self, text: &str) -> bool {
         let mut letters = self.letters.iter();
         let text = crate::fold::form(text);
         let mut chars = text.chars().filter(|ch| !ch.is_whitespace()).map(lower);

@@ -230,8 +230,8 @@ pub struct Theme {
 
     pub term: TermPalette,
 
-    /// The line round the pane that has the keyboard, when there are several: not much brighter than the outline of the
-    /// others, since the header's words and the cursor's shape already say which one it is.
+    /// The line round the pane that has the keyboard, when there are several: as clear on the terminal as the ring of a Thread that finished out of sight
+    /// (`done`), so that the pane that gets the typing is not marked less than a pane that has finished (`pane_line`).
     pub pane_focus: Hsla,
     /// What the picked row of a list (the palette's) is filled with, and what is written on it: a deep colour and light
     /// words, where the accent itself is pale in a dark scheme.
@@ -317,6 +317,7 @@ impl Theme {
         // Deep enough for white to be read on it (5.7 to 1) and for its own words to be read on their tint (the Board's chip of an agent at work,
         // 4.5 to 1): the system blue, 0a84ff, is 3.7. The fill of a picked row is this blue itself, as `pick_of` has it where white is read on the accent.
         let accent: Hsla = rgb(0x0963cb).into();
+        let done: Hsla = hsla(145.0 / 360.0, 0.62, 0.36, 1.0);
         Theme {
             appearance: Appearance::Light,
             scheme: schemes::CURSIO_LIGHT,
@@ -353,7 +354,7 @@ impl Theme {
             // How an agent stands, as a dot: the same orange and the same green, one step deeper (lightness only; 0.54 and 0.42 before), the least that
             // is seen 3 to 1 on the rail's pill, on the quiet tile of a mark, on the pane and on the sidebar (2.1 to 2.9 before).
             waiting: hsla(28.0 / 360.0, 0.95, 0.42, 1.0),
-            done: hsla(145.0 / 360.0, 0.62, 0.36, 1.0),
+            done,
             warn: rgb(0x7c4800).into(),
             ok: rgb(0x156235).into(),
             // What floats is as white as the pane it floats over, and the shadow says it is above: it was a hair under (fdfdfe).
@@ -390,7 +391,7 @@ impl Theme {
                     c(0x8c959f),
                 ],
             },
-            pane_focus: black().opacity(0.22),
+            pane_focus: pane_line(black(), white(), done, 0.22),
             pick: accent,
             on_pick: white(),
             // Worked out in `inked`, from the surfaces, with the quiet words.
@@ -410,6 +411,7 @@ impl Theme {
         let ground = to_hsla(c(0x141414));
         let (text, chip, overlay): (Hsla, Hsla, Hsla) = (rgb(0xf5f5f5).into(), white().opacity(0.08), hsla(0.0, 0.0, 0.13, 1.0));
         let focus = focus_of(text, &[sunken, overlay, raised, ground, over(chip, raised), form_fill_of(ground, raised, text, true)], true);
+        let done: Hsla = hsla(145.0 / 360.0, 0.62, 0.50, 1.0);
         Theme {
             appearance: Appearance::Dark,
             scheme: schemes::CURSIO_DARK,
@@ -441,7 +443,7 @@ impl Theme {
             on_fill: rgb(0x0f0f0f).into(),
             danger: rgb(0xff6b63).into(),
             waiting: hsla(28.0 / 360.0, 0.95, 0.58, 1.0),
-            done: hsla(145.0 / 360.0, 0.62, 0.50, 1.0),
+            done,
             warn: rgb(0xf0b45a).into(),
             ok: rgb(0x62d08c).into(),
             overlay,
@@ -481,7 +483,7 @@ impl Theme {
                     c(0xf2f2f2),
                 ],
             },
-            pane_focus: white().opacity(0.16),
+            pane_focus: pane_line(white(), to_hsla(bg), done, 0.16),
             pick: rgb(0x1d49a3).into(),
             on_pick: white(),
             project: [transparent_black(); PROJECT_COLOURS],
@@ -565,6 +567,7 @@ impl Theme {
             )
         };
         let tint = mix(bg, if dark { black() } else { white() }, 0.5).to_rgb();
+        let ring = readable_on(done, &surfaces, 3.0);
         Theme {
             appearance: scheme.family,
             scheme: scheme.id,
@@ -593,7 +596,7 @@ impl Theme {
             on_fill,
             danger: readable_on(danger, &surfaces, 4.5),
             waiting: readable_on(waiting, &surfaces, 3.0),
-            done: readable_on(done, &surfaces, 3.0),
+            done: ring,
             warn: readable_on(warn, &surfaces, 4.5),
             ok: readable_on(ok, &surfaces, 4.5),
             overlay,
@@ -603,9 +606,9 @@ impl Theme {
             find_match: found(bg, fg, if dark { rgba(0xe0af6860).into() } else { rgba(0xffd60a73).into() }),
             find_current: found(bg, fg, if dark { rgba(0xff9e64c0).into() } else { rgba(0xff9f0acc).into() }),
             term: legible(scheme.term),
-            // As faint as the look wants it, and no fainter than the eye can find on the terminal: it is the one cue of
-            // which pane has the keyboard.
-            pane_focus: firm(fg, &[bg], if dark { 0.14 } else { 0.24 }, 1.5),
+            // As clear on the terminal as the ring of a finished Thread is (`pane_line`): the pane that has the keyboard is marked no less than a
+            // pane that has finished.
+            pane_focus: pane_line(fg, bg, ring, if dark { 0.14 } else { 0.24 }),
             pick: pick_of(accent, dark),
             on_pick: white(),
             project: [transparent_black(); PROJECT_COLOURS],
@@ -972,8 +975,8 @@ impl Theme {
         (0..=25).map(|step| mix(own, self.danger, step as f32 * 0.04)).find(|mark| on.iter().all(|ground| contrast(over(*mark, *ground), *ground) >= 3.0)).unwrap_or(self.danger)
     }
 
-    /// The colour of the line round the pane that has the keyboard, as the person chose it (`focus_border_color`): the theme's own faint line, as it always
-    /// was, its accent or its text colour, or one of the six hues of the scheme's own palette (its red to its cyan, which a scheme makes readable on its own
+    /// The colour of the line round the pane that has the keyboard, as the person chose it (`focus_border_color`): the theme's own line (`pane_focus`), its
+    /// accent or its text colour, or one of the six hues of the scheme's own palette (its red to its cyan, which a scheme makes readable on its own
     /// background).
     pub fn focus_line(&self, choice: crate::config::FocusBorderColor) -> Hsla {
         use crate::config::FocusBorderColor as Choice;
@@ -1156,6 +1159,14 @@ fn firm(color: Hsla, surfaces: &[Hsla], alpha: f32, least: f32) -> Hsla {
         alpha = (alpha + 0.02).min(1.0);
     }
     Hsla { a: alpha, ..color }
+}
+
+/// The line round the pane that has the keyboard, when there are several: `ink` laid on the `pane` with as much of itself as makes it as clear on it as the
+/// ring of a finished Thread is (`done`, `workspace::pane_ring`), and no fainter than `alpha`. The pane that has the typing is marked as strongly as a pane that
+/// finished out of sight: with the faint line it had, the finished pane looked the more chosen of the two. Where the ink itself cannot be as clear as the ring,
+/// the line is all of the ink.
+fn pane_line(ink: Hsla, pane: Hsla, done: Hsla, alpha: f32) -> Hsla {
+    firm(ink, &[pane], alpha, contrast(done, pane).max(1.5))
 }
 
 /// The least that the faintest words (captions, hints, placeholders, the keys at the end of a row) read on any surface they are
@@ -1795,6 +1806,10 @@ mod window_font_tests;
 // What the words of a look in the settings come to once the window reads them (they were asked in the tests of `config`).
 #[cfg(test)]
 mod config_pair_tests;
+
+// `pane_line`: the line round the pane that has the keyboard is as clear as the ring of a finished Thread, in every look.
+#[cfg(test)]
+mod pane_line_tests;
 
 #[cfg(test)]
 mod tests {

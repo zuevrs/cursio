@@ -73,7 +73,7 @@ fn the_one_search_lists_the_sessions_that_cursor_agent_keeps() {
     )
     .unwrap();
 
-    let heard = read_goto_sessions(std::slice::from_ref(&root), &homes, &asked_dir, SESSIONS_EACH, SESSIONS_ALL, now);
+    let heard = read_goto_sessions(std::slice::from_ref(&root), &[], &homes, &asked_dir, SESSIONS_EACH, SESSIONS_ALL, now);
     let ordered: Vec<(Product, &str, &str)> = heard
         .iter()
         .map(|found| (found.past.product, found.past.id.as_str(), found.past.title.as_str()))
@@ -101,7 +101,7 @@ fn the_one_search_lists_the_sessions_that_cursor_agent_keeps() {
     }
 
     // The per-project cap (`SESSIONS_EACH`) is honoured across both stores combined.
-    let capped = read_goto_sessions(std::slice::from_ref(&root), &homes, &asked_dir, 2, SESSIONS_ALL, now);
+    let capped = read_goto_sessions(std::slice::from_ref(&root), &[], &homes, &asked_dir, 2, SESSIONS_ALL, now);
     let capped_ids: Vec<&str> = capped.iter().map(|found| found.past.id.as_str()).collect();
     assert_eq!(capped_ids, ["cursor-new", "claude-1111"]);
 
@@ -156,7 +156,7 @@ fn the_one_search_reads_the_threads_of_a_project_as_the_at_list_does_and_lists_a
     )
     .unwrap();
 
-    let heard = read_goto_sessions(std::slice::from_ref(&root), &homes, &asked_dir, SESSIONS_EACH, SESSIONS_ALL, now);
+    let heard = read_goto_sessions(std::slice::from_ref(&root), &[], &homes, &asked_dir, SESSIONS_EACH, SESSIONS_ALL, now);
     let found: Vec<(Product, String)> = heard.iter().map(|found| (found.past.product, found.past.id.clone())).collect();
     // f7: the one search and the `@` list are one function of `project::threads`, so they say the same Threads in the same order.
     let at_list: Vec<(Product, String)> = crate::project::threads::project_past(&root, &homes, &asked_dir, now).into_iter().map(|past| (past.product, past.id)).collect();

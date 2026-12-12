@@ -64,6 +64,8 @@ mod path_page;
 use path_page::PathPage;
 // `Move pane to tab...` (b5118): the name typed in the list of the other tabs stands last as a row that makes a new tab for the pane.
 mod typed_rows;
+// A command whose name begins with the typed words stands above the door to a row of the settings that they find too.
+mod door_order;
 
 // The palette in the language of the window: the English key of a row, the second match, and the words that stay English (`build302`).
 #[cfg(test)]
@@ -5681,10 +5683,10 @@ fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
         // The tabs that are open, and their panes, are listed for what the words mean of them, not for letters strewn through their names (`build96`, t8); a list
         // narrowed to tabs (`#`), which a person asked for, still finds one that way.
         let reach = if matches!(kind, Kind::Tab | Kind::Pane) { goto::Reach::Meant } else { goto::Reach::Any };
-        let ranked = goto::rank_keyed(query, at.iter().map(|&place| keyed(&entries[place])), most, reach);
-        if let Some(first) = ranked.best.first() {
+        let (ranked, top) = door_order::rank_kind(entries, &at, query, most, reach);
+        if !ranked.best.is_empty() {
             let rows = ranked.best.iter().map(|found| row_for(&entries[at[found.at]], found, query, kind.heading())).collect();
-            groups.push((kind, first.score, rows, ranked.total - ranked.best.len()));
+            groups.push((kind, top, rows, ranked.total - ranked.best.len()));
         }
     }
     let files = goto::rank_paths(query, &one.sources.files, most);
@@ -5805,7 +5807,8 @@ fn within(entries: &[Entry], one: &One, narrow: Narrow, query: &str) -> Vec<Row>
         }
         _ => {
             let at = entries_where(entries, |kind| narrow.wants(kind));
-            goto::rank_keyed(query, at.iter().map(|&place| keyed(&entries[place])), most, goto::Reach::Any)
+            door_order::rank_kind(entries, &at, query, most, goto::Reach::Any)
+                .0
                 .best
                 .iter()
                 .map(|found| row_for(&entries[at[found.at]], found, query, ""))
@@ -8182,3 +8185,6 @@ mod list_place_tests;
 // `Move pane to tab...` (b5118): the command's words, that it has no key and opens a list, and the row that a typed name makes at the foot of the list.
 #[cfg(test)]
 mod move_pane_to_tab_tests;
+// A command whose name begins with the typed words stands above the door to a row of the settings that the same words find: the order of the two and what is left alone.
+#[cfg(test)]
+mod door_order_tests;

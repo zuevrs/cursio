@@ -13,11 +13,12 @@ const FILES_FRESH: Duration = Duration::from_secs(30);
 /// How long the index of the words said in the Threads is believed before the sessions are looked at again (what has not changed is not
 /// read again: `session_index::refresh` goes by the size and time of each file).
 const WORDS_FRESH: Duration = Duration::from_secs(120);
-/// The projects whose sessions are looked through: the one in front and the latest others.
+/// The projects whose sessions are read one project at a time, a few of each: the one in front and the latest others. The sessions of the
+/// rest of the projects that the window lists are looked for among the newest of every folder (`read_goto_sessions`).
 const SESSION_PROJECTS: usize = 8;
-/// How many sessions of a project are read, and how many are kept of all.
+/// How many sessions of a project are read, and how many are kept of all (a typed search lists no more than `fuzzy::NARROWED_MOST` rows).
 const SESSIONS_EACH: usize = 12;
-const SESSIONS_ALL: usize = 60;
+const SESSIONS_ALL: usize = 200;
 /// How many tabs are remembered as visited.
 const VISITED: usize = 64;
 /// How many Threads that were opened from a message may be waiting to begin at once.
@@ -398,6 +399,14 @@ impl Workspace {
                 }
             }
             roots.truncate(SESSION_PROJECTS);
+            // Every project that the window lists, the recent ones and the ones found in the folders that hold code, less those taken out of the list: a session of
+            // any of them is found, not only the sessions of the recent few.
+            let mut listed: Vec<PathBuf> = Vec::new();
+            for root in self.projects.recents.list().iter().chain(self.projects.scanned.iter()) {
+                if !self.config.project_removed(root) && !listed.contains(root) {
+                    listed.push(root.clone());
+                }
+            }
             self.goto.reading_sessions = Some(cx.spawn(async move |this, cx| {
                 let heard = cx
                     .background_executor()
@@ -407,7 +416,7 @@ impl Workspace {
                         };
                         let dir = config::data_dir();
                         let now = sessions::wall_now();
-                        read_goto_sessions(&roots, &homes, &dir, SESSIONS_EACH, SESSIONS_ALL, now)
+                        read_goto_sessions(&roots, &listed, &homes, &dir, SESSIONS_EACH, SESSIONS_ALL, now)
                     })
                     .await;
                 let _ = this.update(cx, |this, cx| {
@@ -573,9 +582,13 @@ fn word_sources(homes: &sessions::Homes, now: SystemTime) -> Vec<session_index::
     sessions::earlier_everywhere(homes, session_index::MOST_THREADS, now).iter().filter_map(session_index::Source::of).collect()
 }
 
-/// Reads the sessions of `roots` (the project in front and the recent ones), up to `each` per project and `all` in all.
+/// Reads the sessions of `roots` (the project in front and the recent ones), up to `each` per project, and then those of the other projects that the
+/// window lists (`listed`): the newest sessions of every folder, each given to the project that holds its folder, so that its row says which project it
+/// is of. A session in a folder that no listed project holds is left out, and so is every session of a project that was taken out of the list (it is
+/// not in `listed`). In all, the newest `all` of them.
 fn read_goto_sessions(
     roots: &[PathBuf],
+    listed: &[PathBuf],
     homes: &sessions::Homes,
     dir: &Path,
     each: usize,
@@ -592,9 +605,33 @@ fn read_goto_sessions(
             }
         }
     }
+    heard.extend(elsewhere(&heard, listed, homes, all, now));
     heard.sort_by_key(|found| std::cmp::Reverse(found.past.at));
     heard.truncate(all);
     heard
+}
+
+/// The newest sessions of every folder that `known` does not have yet, each given to the project of `listed` that holds its folder (the deepest of them, where a
+/// project is kept inside another): what a project that is not among the recent few has is found too, and its row can say whose it is.
+fn elsewhere(known: &[Heard], listed: &[PathBuf], homes: &sessions::Homes, most: usize, now: SystemTime) -> Vec<Heard> {
+    let real = |path: &Path| crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf());
+    // A project whose folder is gone is not listed (`projects::listed`), and none of its sessions is found here.
+    let held: Vec<(&PathBuf, PathBuf)> = listed.iter().filter(|root| root.is_dir()).map(|root| (root, real(root))).collect();
+    if held.is_empty() {
+        return Vec::new();
+    }
+    let mut found: Vec<Heard> = Vec::new();
+    for past in sessions::earlier_everywhere(homes, most, now) {
+        if past.id.is_empty() || known.iter().any(|one| one.past.product == past.product && one.past.id == past.id) {
+            continue;
+        }
+        let folder = real(&past.cwd);
+        let holder = held.iter().filter(|(_, root)| crate::os_fs::is_within(&folder, root)).max_by_key(|(_, root)| root.components().count());
+        if let Some((root, _)) = holder {
+            found.push(Heard { past, root: (*root).clone() });
+        }
+    }
+    found
 }
 
 /// Builds the palette session entries from `heard`: each is called by the name the person gave it (`given`), and says how long ago it
@@ -715,4 +752,8 @@ mod goto_recent_tab_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "goto_time_tests.rs"]
 mod goto_time_tests;
+// A session of any project that the window lists is found, and its row says which project it is of.
+#[cfg(test)]
+#[path = "goto_everywhere_tests.rs"]
+mod goto_everywhere_tests;
 

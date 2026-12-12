@@ -346,7 +346,7 @@ mod tests {
         use crate::theme::{Appearance, Theme, to_hsla};
         for appearance in [Appearance::Dark, Appearance::Light] {
             let theme = Theme::new(appearance);
-            assert_eq!(theme.focus_line(FocusBorderColor::Default), theme.pane_focus, "the default is the line that was always there");
+            assert_eq!(theme.focus_line(FocusBorderColor::Default), theme.pane_focus, "the default is the theme's own line");
             assert_eq!(theme.focus_line(FocusBorderColor::Accent), theme.accent);
             assert_eq!(theme.focus_line(FocusBorderColor::Text), theme.text);
             for colour in FocusBorderColor::ALL {
@@ -354,7 +354,7 @@ mod tests {
                     assert_eq!(theme.focus_line(colour), to_hsla(theme.term.ansi[slot]), "{colour:?} is the scheme's own {slot}");
                 }
             }
-            // The six hues are six colours, and the three plain ones (the faint line, the text, the accent) are not each other and not a hue of the text's own;
+            // The six hues are six colours, and the three plain ones (the theme's own line, the text, the accent) are not each other and not a hue of the text's own;
             // a scheme may well make its accent the same blue as its palette's (the accent is the scheme's choice, the blue is the palette's).
             let colour = |choice: FocusBorderColor| format!("{:?}", theme.focus_line(choice));
             let hues: Vec<String> = FocusBorderColor::ALL.iter().copied().filter(|choice| choice.palette_slot().is_some()).map(colour).collect();
@@ -366,7 +366,7 @@ mod tests {
             assert_ne!(colour(FocusBorderColor::Default), colour(FocusBorderColor::Text));
             assert_ne!(colour(FocusBorderColor::Accent), colour(FocusBorderColor::Text));
             for hue in &hues {
-                assert_ne!(*hue, colour(FocusBorderColor::Default), "a hue is not the faint line");
+                assert_ne!(*hue, colour(FocusBorderColor::Default), "a hue is not the theme's own line");
                 assert_ne!(*hue, colour(FocusBorderColor::Text), "a hue is not the text");
             }
         }
