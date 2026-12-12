@@ -2,6 +2,7 @@
 //! spawned the helper that runs the fire with `subagent_spawned`, whose `description` begins `loop: `. The whole wire (cut to its first fire) is `traces/grok/grok_loop.jsonl`, which `acp::trace_tests`
 //! replays; the rest are the shapes that look like it and are not read.
 
+use super::cursor::kind::{ProgramKind, forced};
 use super::{VendorId, VendorRpcAction};
 use serde_json::{Value, json};
 
@@ -121,11 +122,43 @@ fn words_that_only_look_like_the_words_of_a_fire_are_the_words_of_an_ordinary_he
     }
 }
 
+// Mended to the new fact: Cursor Agent's card says it too where its program is the unified one, which is Grok's own (the next tests); no other agent does, and Cursor Agent does not where its program is not known.
 #[test]
-fn no_other_agent_has_such_a_turn() {
+fn no_other_agent_has_such_a_turn_and_cursor_agent_has_it_only_on_the_program_that_is_groks() {
     for card in VendorId::ALL {
         if card != VendorId::Grok {
             assert!(!is_turn(card, "loop: Say ok. (every 1 minute)"), "{card:?}");
         }
+    }
+    for kind in [ProgramKind::Legacy, ProgramKind::Unknown] {
+        let _is = forced(kind);
+        assert!(!is_turn(VendorId::Cursor, "loop: Say ok. (every 1 minute)"), "{kind:?}");
+    }
+}
+
+#[test]
+fn the_helper_that_runs_a_fire_is_the_loops_turn_for_cursor_agent_where_its_program_is_the_unified_one() {
+    let _is = forced(ProgramKind::Unified);
+    assert!(is_turn(VendorId::Cursor, "loop: Say ok. Report exactly one line: ok. Do no checks, run no co\u{2026} (every 1 minute)"));
+    assert!(is_turn(VendorId::Cursor, "loop: x"));
+    for description in ["", "loop:", "Loop: x", " loop: x", "a loop: x", "general-purpose"] {
+        assert!(!is_turn(VendorId::Cursor, description), "{description:?}");
+    }
+}
+
+#[test]
+fn cursor_agents_card_reads_the_real_notice_of_a_fire_as_grok_reads_it_and_no_other_shape() {
+    let by = |card: VendorId, method: &str, id: Option<&Value>, params: &Value| card.spec().acp_quirks.handle_custom_rpc(method, id, params);
+    assert_eq!(by(VendorId::Cursor, FIRE, None, &real_fire()), Some(VendorRpcAction::TaskFired { session: "grok-sess-1".into() }));
+    let cut = json!({"sessionId": "grok-sess-1", "update": {"sessionUpdate": "scheduled_task_created"}});
+    let no_session = json!({"update": {"sessionUpdate": "scheduled_task_fired"}});
+    for (method, id, params) in [
+        (FIRE, Some(json!(7)), real_fire()),
+        ("x.ai/scheduled_task_fired", None, real_fire()),
+        (FIRE, None, cut),
+        (FIRE, None, no_session),
+    ] {
+        assert_eq!(by(VendorId::Cursor, method, id.as_ref(), &params), by(VendorId::Grok, method, id.as_ref(), &params), "{method:?} {params}");
+        assert_eq!(by(VendorId::Cursor, method, id.as_ref(), &params), None, "{method:?} {params}");
     }
 }

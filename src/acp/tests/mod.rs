@@ -1435,3 +1435,5 @@ mod chaos;
 mod droid_command_marks;
 // The two calls that Hermes Agent makes for its own books: the answer of its search for tools is not a row's output, and the call that writes its list of tasks is no row (`hermes_bookkeeping_rows`).
 mod hermes_bookkeeping_rows;
+// Devin's reconnect: each try is said once, the next word of the agent takes the words back, and the failure after the last try is told as it was (`engine/reconnect.rs`).
+mod devin_reconnect;

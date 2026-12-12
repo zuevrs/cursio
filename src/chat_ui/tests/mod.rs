@@ -351,3 +351,5 @@ mod helper_quiet;
 mod start_idle;
 // What a Thread of a day makes again for each piece of the turn that goes on: the pills over the field and the summary that each frame reads are kept for the rows before the turn while nothing changed among them.
 mod long_thread_summaries;
+// An agent that reaches for its server again: the line and the pill say it in the words of the window, whatever row is at work, until the engine puts the words back (`chat::reconnect`).
+mod live_line_reconnect;

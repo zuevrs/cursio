@@ -874,6 +874,10 @@ impl VendorAcpQuirks for CursorQuirks {
         id: Option<&Value>,
         params: &Value,
     ) -> Option<VendorRpcAction> {
+        // The fire of a task of the program's own schedule is told as Grok's program tells it, which this one is (`scheduled`).
+        if let Some(fire) = super::scheduled::fired(method, id, params) {
+            return Some(fire);
+        }
         let is_request = id.is_some();
         match method {
             "cursor/ask_question" if is_request => {
@@ -1052,6 +1056,24 @@ impl VendorAcpQuirks for CursorQuirks {
     /// the better way. It was not tried against the program (a real Cursor Agent run is the person's word).
     fn helper_asks(&self) -> super::HelperAsks {
         super::HelperAsks::BOTH
+    }
+
+    /// The unified program tells its own prompts as the person's message, as Grok's does (it is Grok's program, `scheduled`): the fires of its `/loop` arrive with no prompt of ours open, as words that begin
+    /// `<system-reminder>`. SEEN on Grok Build 1.0.89; what Cursor Agent says for a fire of its own `/loop` was not recorded (a real run of it is owed). Where the program on this computer is the unified one, the
+    /// person's words in a live Thread are what this window sent and a fire is one quiet note (`scheduled_task_note`). Cursor's own older program is left as it was, as is a program that is not known yet.
+    fn live_user_words_are_ours_only(&self) -> bool {
+        kind::asked().is_unified()
+    }
+
+    /// The fire of a scheduled task as one quiet note, read as Grok's card reads it (`scheduled::note`), where the program is the unified one.
+    fn scheduled_task_note(&self, text: &str) -> Option<String> {
+        super::scheduled::note(text).filter(|_| kind::asked().is_unified())
+    }
+
+    /// The helper that a fire of the schedule runs is the loop's own turn and no work of the person's (`scheduled::is_turn`), where the program is the unified one. The engine asks only about a helper that
+    /// came right after a fire that was told on its session.
+    fn is_scheduled_turn(&self, description: &str) -> bool {
+        super::scheduled::is_turn(description) && kind::asked().is_unified()
     }
 }
 

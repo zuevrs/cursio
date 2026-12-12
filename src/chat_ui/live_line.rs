@@ -42,6 +42,7 @@
 //! over `ROLL` (300 ms). The seconds are no word that rolls: they change where they stand, once a second, in digits of one width.
 
 use super::*;
+use crate::chat::reconnect::Reconnecting;
 use crate::wait_ladder::{Wait, Way, wait_ladder};
 
 /// The room that the line takes under the last row: the air over it and its own box. The line stands `ROOM` points under the top of the box of the row over it (b2492, his A987a): the list
@@ -392,10 +393,10 @@ fn is_between_steps(doing: &str) -> bool {
     doing == tr!(PLANNING)
 }
 
-/// Whether the engine has told words of its own for the turn that are no call's title (`Working.doing`): a stop that is on its way, and the compaction of
-/// the context (`Compacting context...`, or the same with the reason after it). The pill says them, and the line does not call that planning or writing.
+/// Whether the engine has told words of its own for the turn that are no call's title (`Working.doing`): a stop that is on its way, the compaction of
+/// the context (`Compacting context...`, or the same with the reason after it) and an agent that reaches for its server again (`chat::reconnect`). The pill says them, and the line does not call that planning or writing.
 fn engine_speaks(told: Option<&str>) -> bool {
-    told.is_some_and(|words| words == crate::chat::CANCELLING || words.starts_with("Compacting context"))
+    told.is_some_and(|words| words == crate::chat::CANCELLING || words.starts_with("Compacting context") || Reconnecting::read(words).is_some())
 }
 
 /// The call that goes on, in the words of its row (`Running python3 report.py`, `Reading src/main.rs`, and the agent's own verb where its title
@@ -488,6 +489,10 @@ pub(super) fn pill_words(log: &crate::chat::ChatLog) -> Option<String> {
     if told.as_deref() == Some(crate::chat::CANCELLING) {
         return told;
     }
+    // An agent that reaches for its server again is said so in the words of this window, whatever call is still going, as the line says it (`facts`).
+    if let Some(reconnecting) = told.as_deref().and_then(Reconnecting::read) {
+        return Some(reconnecting.said());
+    }
     call_words_in(&log.items, Some(log)).or(told)
 }
 
@@ -558,6 +563,9 @@ pub(super) struct Facts {
     /// The engine says that the agent has said nothing for this many seconds, more than it may while nothing else is waited for (`ChatLog::silent`, `Event::Silent`): the line says so in place of its own
     /// notice of a quiet agent and has `Keep waiting` and `Open in Terminal` beside the Stop. Never of a start.
     pub silent: Option<u64>,
+    /// The engine says that the agent reaches for its server again (`chat::reconnect`), and `doing` has the words of that: the line says them even where a row says the work, as it says a retry, for no
+    /// row can tell the person that the agent has lost its connection. Never of a start.
+    pub reconnects: bool,
 }
 
 /// What a Stop did to the turn that the line is of (b2055).
@@ -673,12 +681,17 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     let (helpers, only_helpers) = helpers_at_work(&log.items);
     // The words of a turn between its calls give way to what the engine itself says of it (`engine_speaks`): the pill says that, and the line says `Working`.
     let told = log.working.as_ref().and_then(|working| working.doing.as_deref());
-    let doing = waiting_words(&helpers)
-        .filter(|_| only_helpers)
-        .or_else(|| doing_in(&log.items, Some(log)).filter(|words| !(is_between_steps(words) && engine_speaks(told))))
-        // A thought that says it waits for the person is titled with that wait (`Waiting for your response`), which the notice that comes after `WAITS_FROM` says in full words
-        // and with what to do: its title is not said beside `Thinking` too, so that a narrow pane keeps its room for the notice.
-        .map(|words| untitled_while_waiting(words, waits));
+    // The agent reaches for its server again (`chat::reconnect`): the line says so in the words of this window, in the place of what the agent did before it lost its connection.
+    let reconnecting = told.and_then(Reconnecting::read);
+    let doing = match reconnecting {
+        Some(reconnecting) => Some(reconnecting.said()),
+        None => waiting_words(&helpers)
+            .filter(|_| only_helpers)
+            .or_else(|| doing_in(&log.items, Some(log)).filter(|words| !(is_between_steps(words) && engine_speaks(told))))
+            // A thought that says it waits for the person is titled with that wait (`Waiting for your response`), which the notice that comes after `WAITS_FROM` says in full words
+            // and with what to do: its title is not said beside `Thinking` too, so that a narrow pane keeps its room for the notice.
+            .map(|words| untitled_while_waiting(words, waits)),
+    };
     // The agent's own text is the last word and nothing else has words: the line is silent and keeps its room (`Facts::writes`, b2493). The engine's own words (a stop that is on its
     // way, a compaction) are the pill's, and the line then says `Working` as it did.
     let writes = doing.is_none() && writing(&log.items) && !engine_speaks(told);
@@ -711,6 +724,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
             }
             silent.for_how_long().as_secs()
         }),
+        reconnects: reconnecting.is_some(),
     })
 }
 
@@ -777,6 +791,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         helpers: 0,
         stream: false,
         silent: None,
+        reconnects: false,
     })
 }
 
@@ -1007,9 +1022,16 @@ impl Live {
                 let (quiet, waits) = if not_stopped.is_some() || stopping { (None, None) } else { (quiet, waits) };
                 // A row of the Thread that is at work says the work by its own shimmer (`Facts::carried`), and the agent's own text says it by streaming
                 // (`Facts::writes`, b2493): the line keeps quiet, and speaks only where no row can: the first moments of the work, the gap between two calls, and
-                // a wait, a Stop (just pressed, or not heard), a silence or a retry, which are no row's words. The row of a call still goes on while a Stop is on its
+                // a wait, a Stop (just pressed, or not heard), a silence, a retry or a reconnect, which are no row's words. The row of a call still goes on while a Stop is on its
                 // way, and it says the work that the person has just ended.
-                by_row = (facts.carried || facts.writes) && !facts.start && !stopping && tries.is_none() && quiet.is_none() && waits.is_none() && not_stopped.is_none();
+                by_row = (facts.carried || facts.writes)
+                    && !facts.start
+                    && !stopping
+                    && tries.is_none()
+                    && !facts.reconnects
+                    && quiet.is_none()
+                    && waits.is_none()
+                    && not_stopped.is_none();
                 // A notice that no row can say, when it is due in a stretch of work that the line has kept quiet in, is told in its frame and fades in as it comes: it waits
                 // for no 300 ms, which are there to keep a line from flashing at the first moments of a turn.
                 let at_once = at_once || (self.kept && (quiet.is_some() || waits.is_some() || not_stopped.is_some()));

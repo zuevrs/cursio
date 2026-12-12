@@ -3066,6 +3066,8 @@ The Browser is not on Windows yet: it comes in a later build	Браузера в
 The browser you chose is not there: {}	Выбранного вами браузера нет: {}
 {NOT_FOUND}. Install Google Chrome ({CHROME_PAGE}), Chromium, Brave or Edge, or choose one in Settings, Tools, Browser; CURSIO_BROWSER=/path/to/it also says which to run	{NOT_FOUND}. Установите Google Chrome ({CHROME_PAGE}), Chromium, Brave или Edge либо выберите браузер в разделе «Настройки, Инструменты, Браузер»; CURSIO_BROWSER=/path/to/it тоже указывает, какой запускать
 {}. Choose another in Settings, Tools, Browser, or take the choice out there so that Cursio finds one by itself	{}. Выберите другой в разделе «Настройки, Инструменты, Браузер» или снимите там выбор, чтобы Cursio нашёл браузер сам
+# src/chat/reconnect.rs
+Reconnecting, attempt {number} of {of}…	Переподключение, попытка {number} из {of}…
 # src/chat/thread_file.rs
 it is too large to be a Thread	он слишком велик для Треда
 it is not JSON ({place})	это не JSON ({place})

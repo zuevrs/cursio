@@ -6,6 +6,7 @@
 use super::dialect_helpers::thread_of;
 use super::*;
 use crate::vendors::VendorId;
+use crate::vendors::cursor::kind::{ProgramKind, forced};
 
 /// What the real helper was called: `loop: `, the first words of the task as far as the program cut them, and how often it runs.
 const LOOP_WORDS: &str = "loop: Say ok. Report exactly one line: ok. Do no checks, run no co\u{2026} (every 1 minute)";
@@ -212,14 +213,44 @@ fn the_end_of_a_helper_that_never_began_comes_to_nothing_and_leaves_the_fire_hel
     assert_eq!(counted(&talk), 0);
 }
 
+// Mended to the new fact: Cursor Agent's card says which helper is a fire's too, where its program is the unified one (Grok's own), so this test keeps its Cursor Agent for the programs that are not.
 #[test]
 fn a_thread_of_another_agent_keeps_the_row_of_every_helper_whatever_it_is_called() {
+    for kind in [ProgramKind::Legacy, ProgramKind::Unknown] {
+        let _is = forced(kind);
+        let mut talk = Talk::new(thread_of(VendorId::Cursor));
+        talk.up();
+        talk.heard();
+        talk.hears(fire("s1", "s2"));
+        talk.hears(spawn("s1", "s2", LOOP_WORDS));
+        let heard = talk.heard();
+        assert_eq!(roster(&heard), Some(vec!["s2".to_string()]), "{kind:?}: only a card that says which helper is a fire's hides it: {heard:?}");
+        assert_eq!(counted(&talk), 1, "{kind:?}");
+    }
+}
+
+/// A Thread of Cursor Agent that is up in its session `s1` and has nothing to do. Which program it runs is what the test says (`forced`): no real agent runs.
+fn cursor() -> Talk {
     let mut talk = Talk::new(thread_of(VendorId::Cursor));
     talk.up();
     talk.heard();
+    talk
+}
+
+#[test]
+fn under_the_updated_program_of_cursor_agent_the_helper_of_a_fire_has_no_row_and_no_count_as_under_grok() {
+    let _is = forced(ProgramKind::Unified);
+    let mut talk = cursor();
     talk.hears(fire("s1", "s2"));
     talk.hears(spawn("s1", "s2", LOOP_WORDS));
+    talk.hears(progress("s1", "s2"));
+    talk.hears(end("s1", "s2"));
     let heard = talk.heard();
-    assert_eq!(roster(&heard), Some(vec!["s2".to_string()]), "only Grok's card says which helper is a fire's: {heard:?}");
-    assert_eq!(counted(&talk), 1);
+    assert_eq!(roster(&heard), None, "no row for it, running or over: {heard:?}");
+    assert_eq!(counted(&talk), 0, "and it is none of the helpers that the pane counts");
+    // The same words with no fire before them are an ordinary helper's, as they are under Grok.
+    let mut talk = cursor();
+    talk.hears(spawn("s1", "s2", LOOP_WORDS));
+    let heard = talk.heard();
+    assert_eq!(roster(&heard), Some(vec!["s2".to_string()]), "{heard:?}");
 }

@@ -557,6 +557,8 @@ pub mod restart_words;
 mod restart_words_tests;
 // The session that a line names for itself: `opencode --session ID`, `codex resume ID`.
 pub mod restart_session;
+// How the fire of a task of an agent's own schedule is read, by the cards of the two agents that run the one program that tells it (Grok Build and Cursor Agent).
+mod scheduled;
 use std::path::{Path, PathBuf};
 
 /// Every first-class coding-agent vendor Cursio knows, in the order shown on the Settings Agents page.

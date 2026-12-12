@@ -4809,6 +4809,9 @@ pub mod closed_folder;
 #[cfg(test)]
 mod closed_folder_tests;
 
+/// The words of an agent that reaches for its server again: what the engine tells with `Working`, read back by a window, which says it in its own language.
+pub mod reconnect;
+
 #[cfg(test)]
 mod tests {
     use super::*;

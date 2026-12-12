@@ -85,6 +85,8 @@ mod overtaken;
 mod gone_files;
 // The waits that have a clock and a way out: an agent at work that says nothing, and a Stop that the agent does not answer (`watches_waits`).
 mod waits;
+// What the live line says while an agent reaches for its server again, and what it goes back to.
+mod reconnect;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1303,6 +1305,8 @@ pub struct Engine {
     restarting: Option<Duration>,
     /// The watch of the waits of a Thread that a window shows: the silence of an agent at work, and a Stop that is not answered (`waits.rs`).
     guard: waits::Guard,
+    /// The words of a reconnect that the live line says now, and what it said before them (`reconnect.rs`).
+    reconnect: reconnect::Reconnect,
 }
 
 /// A sign-in that is run at the terminal: what it is called, and what the engine was at when it began (which is what it is
@@ -1504,6 +1508,7 @@ impl Engine {
             unheard: unheard::Unheard::default(),
             restarting: None,
             guard: waits::Guard::default(),
+            reconnect: reconnect::Reconnect::default(),
         };
         // The card of the agent says which words stand in front of a title and name no kind (`kindless_title_words`, b782).
         let kindless = engine.vendor().map_or(&[][..], |card| card.acp_quirks.kindless_title_words());
@@ -1705,6 +1710,8 @@ impl Engine {
         self.since = self.now;
         // The silence of the agent is counted for each turn from its first moment, and is gone with it (`waits.rs`).
         self.silence_phase();
+        // The words of a reconnect are of the turn that they were said in (`reconnect.rs`).
+        self.reconnect_forgets();
     }
 
     // ---- writing
@@ -1969,6 +1976,8 @@ impl Engine {
         if !self.chat.on {
             return;
         }
+        // The agent said or did something, so what it said of reaching for its server is over (`reconnect.rs`).
+        self.reconnect_over(out);
         if self.replaying {
             self.replayed += 1;
         }

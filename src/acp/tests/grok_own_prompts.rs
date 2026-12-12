@@ -13,6 +13,7 @@ use super::dialect_helpers::{ends_turn, say, thread_of};
 use super::grok_dialect::{hello, session};
 use super::*;
 use crate::vendors::VendorId;
+use crate::vendors::cursor::kind::{ProgramKind, forced};
 
 /// The internal prompt of `/goal` as the live run told it, cut: its beginning, the sentence that says nobody sees it, and a marker for the other 14,700 characters. ASSUMED: the words between the two.
 fn plan_writer() -> String {
@@ -33,6 +34,15 @@ fn up_grok() -> Talk {
     talk.ev(Ev::Start);
     talk.hears(hello(1));
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": session()}));
+    talk.heard();
+    talk
+}
+
+/// A Thread of Cursor Agent that is up and idle. Which program it runs is what the test says (`forced`): no real agent runs.
+fn up_cursor() -> Talk {
+    let mut talk = Talk::new(thread_of(VendorId::Cursor));
+    up_with(&mut talk, json!({}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
     talk.heard();
     talk
 }
@@ -186,9 +196,43 @@ fn another_agents_words_in_the_voice_of_the_person_are_drawn_as_they_were() {
 }
 
 #[test]
+fn a_fire_of_a_scheduled_task_under_cursor_agents_updated_program_is_one_quiet_note_as_under_grok() {
+    let _is = forced(ProgramKind::Unified);
+    let mut talk = up_cursor();
+    talk.update(own_prompt(FIRE));
+    talk.update(said("ok"));
+    let told = talk.heard();
+    assert_eq!(notes_in(&told), ["Scheduled task ran (every 1 minute)"], "{told:?}");
+    assert!(people_in(&told).is_empty(), "{told:?}");
+    // The next fire is its own note, in the same words, and the first is not told again.
+    talk.update(own_prompt(LATER_FIRE));
+    talk.update(said("ok"));
+    let later = talk.heard();
+    assert_eq!(notes_in(&later), ["Scheduled task ran (every 1 minute)"], "{later:?}");
+    assert!(people_in(&later).is_empty(), "{later:?}");
+}
+
+#[test]
+fn where_the_program_of_cursor_agent_is_its_own_older_one_or_not_known_the_same_words_are_drawn_as_they_were() {
+    for kind in [ProgramKind::Legacy, ProgramKind::Unknown] {
+        let _is = forced(kind);
+        let mut talk = up_cursor();
+        talk.update(own_prompt(FIRE));
+        talk.update(said("ok"));
+        let told = talk.heard();
+        assert_eq!(people_in(&told), [FIRE], "{kind:?}: {told:?}");
+        assert!(notes_in(&told).is_empty(), "{kind:?}: {told:?}");
+    }
+}
+
+#[test]
 fn the_card_that_names_a_fire_reads_the_lines_of_a_scheduled_task_and_no_other_text() {
     let grok = VendorId::Grok.spec().acp_quirks;
+    let cursor = VendorId::Cursor.spec().acp_quirks;
     assert!(grok.live_user_words_are_ours_only());
+    // Cursor Agent's card reads the same lines with the same function where its program is the unified one, which is Grok's own.
+    let unified = forced(ProgramKind::Unified);
+    assert!(cursor.live_user_words_are_ours_only());
     for (text, note) in [
         (FIRE, Some("Scheduled task ran (every 1 minute)")),
         (LATER_FIRE, Some("Scheduled task ran (every 1 minute)")),
@@ -204,8 +248,11 @@ fn the_card_that_names_a_fire_reads_the_lines_of_a_scheduled_task_and_no_other_t
         ("", None),
     ] {
         assert_eq!(grok.scheduled_task_note(text).as_deref(), note, "{text:?}");
+        assert_eq!(cursor.scheduled_task_note(text).as_deref(), note, "cursor: {text:?}");
     }
-    // The flag is Grok's: no other card asks for it and none words a fire.
+    drop(unified);
+    // Mended to the new fact: the flag was Grok's alone, and it is Cursor Agent's too where its program is the unified one (above). Where no program is known, which is read as Cursor Agent's own older one,
+    // no other card asks for it and none words a fire.
     for vendor in VendorId::ALL {
         let card = vendor.spec().acp_quirks;
         assert_eq!(card.live_user_words_are_ours_only(), vendor == VendorId::Grok, "{}", vendor.spec().key);

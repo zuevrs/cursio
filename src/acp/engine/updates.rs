@@ -61,6 +61,8 @@ impl Engine {
                 "$/cancel_request" => self.request_withdrawn(&params, out),
                 // An agent that says it stopped in the middle of a turn that the person began with its sign-out (`logout_note.rs`).
                 super::logout_note::STOPPED => self.learn_stopped(&params),
+                // An agent that tries again to reach its server says so once for each try (`reconnect.rs`).
+                super::reconnect::RETRY => self.learn_retry(&params, out),
                 _ => {
                     if let Some(action) = crate::vendors::handle_custom_rpc(self.vendor(), &method, None, &params) {
                         self.handle_vendor_rpc_action(None, &params, action, out);
