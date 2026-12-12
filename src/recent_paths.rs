@@ -19,6 +19,8 @@ use std::path::{Component, Path, PathBuf};
 pub mod browse;
 /// The paths that were put into a pane through the list, which it shows first with a clock.
 pub mod chosen;
+/// What the disk says of the paths that the lists are made of, asked together and away from the window's thread.
+pub mod seen;
 
 /// The most paths the list has.
 pub const MOST: usize = 30;
@@ -96,6 +98,17 @@ pub fn recent(sources: &Sources, exists: &dyn Fn(&Path) -> bool) -> Vec<PathBuf>
         found.take(lexical(folder));
     }
     found.list
+}
+
+/// Every path that `recent` could ask the disk about for `sources`, in the order it asks, when none of them is there. The window asks the disk about all of them together, away from its own thread (`seen::Seen`), and
+/// then makes the list with `recent` from what the disk said: a path that `recent` asks about for the answers that were given is always one of these.
+pub fn candidates(sources: &Sources) -> Vec<PathBuf> {
+    let asked = std::cell::RefCell::new(Vec::new());
+    recent(sources, &|path| {
+        asked.borrow_mut().push(path.to_path_buf());
+        false
+    });
+    asked.into_inner()
 }
 
 /// What is typed for a path of the list: its whole path, quoted for the shell (a name with a blank, a quote or a letter that is not ASCII is kept
@@ -286,3 +299,5 @@ mod cd_spelling_tests;
 mod browse_tests;
 #[cfg(test)]
 mod chosen_tests;
+#[cfg(test)]
+mod seen_tests;

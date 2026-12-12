@@ -9,6 +9,7 @@
 //! (`recent_paths::cd_input`), where `Insert recent path...` only types a path and sends nothing.
 
 use super::*;
+use crate::recent_paths::seen::Seen;
 use crate::recent_paths::{self, Sources as Looked};
 
 /// What the list says when it has nothing in it.
@@ -63,10 +64,18 @@ impl Workspace {
     /// The paths that were put into a pane through the list before, newest first, that are still there. None where `terminal.recent_paths` is off (it is the switch of keeping a record of paths) and in
     /// a window of another computer.
     pub(super) fn used_paths(&self) -> Vec<PathBuf> {
+        let kept = self.used_kept();
+        let seen = Seen::of(kept.clone());
+        kept.into_iter().filter(|path| seen.exists(path)).collect()
+    }
+
+    /// The paths that were put into a pane through the list before, newest first, as they are kept and whether or not they are still there: the disk is asked about them by whoever lists them (`recent_paths::seen`), and never
+    /// by the thread of the window alone. None where `terminal.recent_paths` is off and in a window of another computer.
+    fn used_kept(&self) -> Vec<PathBuf> {
         if self.machine.is_some() || !self.config.terminal.recent_paths {
             return Vec::new();
         }
-        self.inserted_paths.listed().into_iter().filter(|path| path.exists()).collect()
+        self.inserted_paths.listed()
     }
 
     /// A row that has a clock was taken out (Command-Delete): the path is no more among those that were put into a pane before, and the list is made again where it stands, with what is typed and
@@ -92,17 +101,22 @@ impl Workspace {
         // The record of the commands is read only while `terminal.recent_paths` is on: off, the list is the folders the panes are in now.
         let runs = if self.config.terminal.recent_paths { self.history.own().runs() } else { std::sync::Arc::default() };
         let home = crate::procinfo::home();
-        let there = |path: &Path| path.exists();
-        let found = recent_paths::recent(&Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() }, &there);
+        let sources = Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() };
+        // What the disk says of every path that the list could be made of is asked once, together, away from this thread (`recent_paths::seen`): a mount that does not answer must not hold the opening of the list.
+        let kept = self.used_kept();
+        let mut asked = recent_paths::candidates(&sources);
+        asked.extend(kept.iter().cloned());
+        let seen = Seen::of(asked);
+        let found = recent_paths::recent(&sources, &|path: &Path| seen.exists(path));
         // The paths that were put into a pane through the list come first, with a clock; the paths that the panes and the commands name follow, those among the first left out.
-        let used = self.used_paths();
+        let used: Vec<PathBuf> = kept.into_iter().filter(|path| seen.exists(path)).collect();
         let mut entries: Vec<Entry> =
-            used.iter().map(|path| Entry::used_path(path, &recent_paths::shown_folder(path, home.as_deref()), path.is_dir())).collect();
+            used.iter().map(|path| Entry::used_path(path, &recent_paths::shown_folder(path, home.as_deref()), seen.is_dir(path))).collect();
         entries.extend(
             found
                 .iter()
                 .filter(|path| !used.contains(path))
-                .map(|path| Entry::recent_path(path, &recent_paths::shown_folder(path, home.as_deref()), path.is_dir())),
+                .map(|path| Entry::recent_path(path, &recent_paths::shown_folder(path, home.as_deref()), seen.is_dir(path))),
         );
         (entries, tr!(NOTHING).to_string())
     }
@@ -179,8 +193,10 @@ impl Workspace {
         let panes = self.pane_folders(cx);
         let runs = self.history.own().runs();
         let home = crate::procinfo::home();
-        let there = |path: &Path| path.is_dir();
-        let found = recent_paths::recent(&Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() }, &there);
+        let sources = Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() };
+        // The disk is asked once, together, away from this thread (`recent_paths::seen`).
+        let seen = Seen::of(recent_paths::candidates(&sources));
+        let found = recent_paths::recent(&sources, &|path: &Path| seen.is_dir(path));
         found
             .into_iter()
             .map(|path| {

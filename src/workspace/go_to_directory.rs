@@ -5,6 +5,7 @@
 //! comes late says why.
 
 use super::*;
+use crate::recent_paths::seen::Seen;
 use crate::recent_paths::{self, Sources as Looked};
 
 /// What the list says when it has nothing in it.
@@ -70,11 +71,13 @@ impl Workspace {
         let panes = self.pane_folders(cx);
         let runs = self.history.own().runs();
         let home = crate::procinfo::home();
-        let there = |path: &Path| path.exists();
-        let found = recent_paths::recent(&Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() }, &there);
+        let sources = Looked { panes: &panes, runs: runs.as_slice(), home: home.as_deref() };
+        // The disk is asked once, together, away from this thread (`recent_paths::seen`): a mount that does not answer must not hold the opening of the list.
+        let seen = Seen::of(recent_paths::candidates(&sources));
+        let found = recent_paths::recent(&sources, &|path: &Path| seen.exists(path));
         let entries = found
             .iter()
-            .filter(|path| path.is_dir() && Some(path.as_path()) != here.as_deref())
+            .filter(|path| seen.is_dir(path) && Some(path.as_path()) != here.as_deref())
             .map(|path| Entry::folder_to_go_to(path, &recent_paths::shown_folder(path, home.as_deref())))
             .collect();
         (entries, nothing())
