@@ -165,3 +165,58 @@ fn the_level_is_one_word_to_a_line_so_that_a_short_room_drops_it_whole_and_never
     let none = Facts { level: None, turns: 0, ..one };
     assert_eq!(carried::shown(&none), "Carried over from Alpha");
 }
+
+/// The note that a switch leaves is kept in English, which the card and the files of a session know it by; a window that speaks another language draws it, and the level on the
+/// card, in its own words. An English window draws the note as it was kept.
+#[test]
+fn the_note_and_the_card_of_a_switch_are_said_in_the_language_of_the_window_and_kept_in_english() {
+    use crate::i18n::Lang;
+    let kept = "Continued with Codex \u{b7} Summary";
+    let facts = carried::facts_of(&switched(), 7).expect("the card");
+    assert_eq!(carried::note_shown(kept), None, "an English window draws the note as it was kept");
+    assert_eq!(carried::words(&facts), "Carried over from Claude Code: 3 turns \u{b7} Summary");
+
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
+    for level in ["Everything", "Summary", "Plan"] {
+        let said = carried::note_shown(&format!("{CONTINUED}Codex \u{b7} {level}")).expect("the note of a switch is said in the window's words");
+        assert_eq!(said, format!("{} \u{b7} {}", tr_f!("Continued with {agent}", agent = "Codex"), tr!(level)));
+        assert_ne!(said, format!("{CONTINUED}Codex \u{b7} {level}"), "the table has the words of the note and of {level}");
+    }
+    // The card reads the level back from the note, which keeps the English word, and says it in the window's words.
+    assert_eq!(facts.level.as_deref(), Some("Summary"));
+    assert!(carried::words(&facts).ends_with(&format!(" \u{b7} {}", tr!("Summary"))));
+    assert_ne!(carried::words(&facts), "Carried over from Claude Code: 3 turns \u{b7} Summary");
+    assert!(carried::shown(&facts).ends_with(&tr!("Summary").replace(' ', "\u{a0}")));
+    // What is none of the levels is said as it was kept: an older note ended with a sentence of its own, and a note may have no level at all.
+    let older = carried::note_shown("Continued with Codex \u{b7} the brief is in the card above").expect("the note");
+    assert!(older.ends_with(" \u{b7} the brief is in the card above"), "{older}");
+    assert_eq!(carried::note_shown("Continued with Codex"), Some(tr_f!("Continued with {agent}", agent = "Codex")));
+    // A note of another kind is not drawn by it.
+    assert_eq!(carried::note_shown("Reconnected"), None);
+}
+
+/// The door of a hand-off and the note of a fork say what goes along in the window's words; the words that the brief keeps for the agent stay English in every window.
+#[test]
+fn the_levels_of_a_hand_off_are_said_in_the_language_of_the_window_where_the_window_shows_them() {
+    use crate::handoff::{HandoffMode, door_note};
+    use crate::i18n::Lang;
+    for mode in HandoffMode::ALL {
+        assert_eq!(door_note(mode, true), mode.note(), "an English window says what the brief says");
+    }
+    let far = door_note(HandoffMode::SummaryAndDiff, false);
+    assert!(far.starts_with(HandoffMode::SummaryAndDiff.note()) && far.contains("not read"), "{far}");
+
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
+    for mode in HandoffMode::ALL {
+        assert_ne!(tr!(mode.word()), mode.word(), "{mode:?}: the switch of the door has a word of its own");
+        assert_ne!(tr!(mode.label()), mode.label(), "{mode:?}: the note of a fork has a word of its own");
+        assert_ne!(door_note(mode, true), mode.note(), "{mode:?}: what the level carries is said in the window's words");
+        assert_eq!(door_note(mode, true), tr!(mode.note()));
+    }
+    let far = door_note(HandoffMode::SummaryAndDiff, false);
+    assert!(far.starts_with(tr!(HandoffMode::SummaryAndDiff.note())), "{far}");
+    assert!(!far.contains("not read"), "the sentence about another computer is said in the window's words too: {far}");
+    // What the brief says of the level is for the agent, and the language of the window is none of its business.
+    assert_eq!(HandoffMode::ALL.map(HandoffMode::label), ["Full Context", "Summary + Git Diff", "Plan & To-dos Only"]);
+    assert_eq!(HandoffMode::ALL.map(HandoffMode::word), ["Everything", "Summary", "Plan"]);
+}

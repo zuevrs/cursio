@@ -234,6 +234,9 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     if !bad && let Some(line) = model_line::row(ix, text, theme, view, window, cx) {
         return line;
     }
+    // The note of a switch is kept in English (`Continued with Codex · Summary`) and is drawn in the language of the window (`carried::note_shown`).
+    let spoken = if bad { None } else { super::carried::note_shown(text) };
+    let text = spoken.as_deref().unwrap_or(text);
     // What the note said besides its line is shut, until `Details` is pressed.
     let (expanded, room, seen) = view
         .read_with(cx, |this, _| (this.is_open(&format!("note-{ix}"), false), this.note_room.get(), this.note_room.clone()))

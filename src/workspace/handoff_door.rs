@@ -85,7 +85,7 @@ fn level_row(mode: HandoffMode, choose: impl Fn(HandoffMode, &mut Window, &mut g
     let mut track = controls::segmented(theme).w(px(INNER));
     for (ix, level) in HandoffMode::ALL.into_iter().enumerate() {
         let choose = choose.clone();
-        let segment = controls::segment(("handoff-door-mode", ix), level.word(), level == mode, theme)
+        let segment = controls::segment(("handoff-door-mode", ix), tr!(level.word()), level == mode, theme)
             .flex_1()
             .justify_center()
             .on_click(move |_, window, cx| choose(level, window, cx));

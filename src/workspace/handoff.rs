@@ -282,7 +282,7 @@ impl Workspace {
         let told = if mode == HandoffMode::Full {
             tr_f!("Forked {} into a new tab from turn {}", source.product.name(), ix + 1)
         } else {
-            tr_f!("Forked {} into a new tab from turn {}, with {}", source.product.name(), ix + 1, mode.label())
+            tr_f!("Forked {} into a new tab from turn {}, with {}", source.product.name(), ix + 1, tr!(mode.label()))
         };
         cx.emit(WorkspaceEvent::Tell(told));
     }

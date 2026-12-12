@@ -75,9 +75,38 @@ pub(crate) fn cards_of(items: &[Item]) -> Vec<String> {
 pub(super) fn words(facts: &Facts) -> String {
     let mut out = lead(facts);
     if let Some(level) = &facts.level {
-        out.push_str(&format!(" \u{b7} {level}"));
+        out.push_str(&format!(" \u{b7} {}", level_shown(level)));
     }
     out
+}
+
+/// A level of what a switch carried, as the window words it. The note keeps the English word that `HandoffMode::word` wrote (the card reads it back from the note, whatever the
+/// language was when the note was written), and the window says that word in its own language. A tail of a note that is none of the three (an older note said
+/// `the brief is in the card above`) is said as it was kept.
+fn level_shown(level: &str) -> String {
+    match handoff::HandoffMode::ALL.into_iter().find(|mode| mode.word() == level) {
+        Some(mode) => tr!(mode.word()).to_string(),
+        None => level.to_string(),
+    }
+}
+
+/// The note of a switch as the window draws it where the window does not speak English. The Thread keeps the note in English (`Continued with Codex · Summary`, `CONTINUED`: the
+/// card and the files of a session know it by those words), and a Russian window said that line in English among Russian words. None for an English window, which draws the note
+/// as it was kept, and for a note that is not the note of a switch.
+pub(crate) fn note_shown(text: &str) -> Option<String> {
+    if crate::i18n::english() {
+        return None;
+    }
+    let rest = text.strip_prefix(CONTINUED)?;
+    let (agent, level) = match rest.rsplit_once(" \u{b7} ") {
+        Some((agent, level)) => (agent, Some(level.trim()).filter(|level| !level.is_empty())),
+        None => (rest, None),
+    };
+    let mut out = tr_f!("Continued with {agent}", agent = agent);
+    if let Some(level) = level {
+        out.push_str(&format!(" \u{b7} {}", level_shown(level)));
+    }
+    Some(out)
 }
 
 /// What the card says before the level: where the work came from and how many turns of it there were.
@@ -95,7 +124,7 @@ fn lead(facts: &Facts) -> String {
 pub(super) fn shown(facts: &Facts) -> String {
     let mut out = lead(facts);
     if let Some(level) = &facts.level {
-        out.push_str(&format!(" \u{b7}\u{a0}{}", level.replace(' ', "\u{a0}")));
+        out.push_str(&format!(" \u{b7}\u{a0}{}", level_shown(level).replace(' ', "\u{a0}")));
     }
     out
 }

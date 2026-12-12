@@ -5386,6 +5386,14 @@ Hand off to	Передать
 What goes along	Что передаётся вместе
 No agent session here to hand off	Здесь нет сессии агента для передачи
 There is no other agent here to hand this session to	Здесь нет другого агента, которому можно передать эту сессию
+# src/handoff.rs
+Full Context	Весь контекст
+Summary + Git Diff	Сводка и git diff
+Plan & To-dos Only	Только план и список дел
+The goal, what was asked, the files, the plan and where it stopped	Цель, что просили, файлы, план и где остановились
+The goal, the plan and where it stopped, with the uncommitted changes as a git diff	Цель, план и где остановились, а незакоммиченные изменения как git diff
+The goal, the plan and the to-dos, and nothing of what was said	Цель, план и список дел, без того, что было сказано
+{note}; its git changes are not read on another computer, so the brief says to run git diff	{note}; изменения git на другом компьютере не читаются, поэтому в сводке сказано выполнить git diff
 # src/workspace/isolation.rs
 This folder is not a git repository, so there is no worktree to make.	Эта папка не репозиторий git, поэтому создавать рабочее дерево не из чего.
 {why} This Thread works in the folder itself.	{why} Этот Тред работает прямо в папке.
@@ -6676,6 +6684,7 @@ File	Файл
 {size} MB	{size} МБ
 # src/chat_ui/carried.rs
 Carried over from {}	Перенесено из {}
+Continued with {agent}	Продолжено с {agent}
 {n} turn	{n} ход	{n} хода	{n} ходов
 Open the brief	Открыть сводку
 # src/chat_ui/code_blocks.rs

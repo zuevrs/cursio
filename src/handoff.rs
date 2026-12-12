@@ -123,30 +123,31 @@ impl HandoffMode {
         }
     }
 
-    /// What the pill of the mode says.
+    /// What the pill of the mode says (the brief keeps these words as they are; a window that speaks another language says them by `tr!(mode.label())`).
     pub fn label(self) -> &'static str {
         match self {
-            HandoffMode::Full => "Full Context",
-            HandoffMode::SummaryAndDiff => "Summary + Git Diff",
-            HandoffMode::PlanOnly => "Plan & To-dos Only",
+            HandoffMode::Full => tr_const!("Full Context"),
+            HandoffMode::SummaryAndDiff => tr_const!("Summary + Git Diff"),
+            HandoffMode::PlanOnly => tr_const!("Plan & To-dos Only"),
         }
     }
 
-    /// What goes along, for the tip of the pill.
+    /// What goes along, for the tip of the pill (`tr!(mode.note())` says it in the language of the window).
     pub fn note(self) -> &'static str {
         match self {
-            HandoffMode::Full => "The goal, what was asked, the files, the plan and where it stopped",
-            HandoffMode::SummaryAndDiff => "The goal, the plan and where it stopped, with the uncommitted changes as a git diff",
-            HandoffMode::PlanOnly => "The goal, the plan and the to-dos, and nothing of what was said",
+            HandoffMode::Full => tr_const!("The goal, what was asked, the files, the plan and where it stopped"),
+            HandoffMode::SummaryAndDiff => tr_const!("The goal, the plan and where it stopped, with the uncommitted changes as a git diff"),
+            HandoffMode::PlanOnly => tr_const!("The goal, the plan and the to-dos, and nothing of what was said"),
         }
     }
 
-    /// The word that names the mode in the door of a hand-off, in its three-part switch: shorter than `label`, which the brief keeps.
+    /// The word that names the mode in the door of a hand-off, in its three-part switch: shorter than `label`, which the brief keeps. The note of a switch keeps it in English
+    /// (`Continued with Codex · Everything`); the window says it by `tr!(mode.word())`.
     pub fn word(self) -> &'static str {
         match self {
-            HandoffMode::Full => "Everything",
-            HandoffMode::SummaryAndDiff => "Summary",
-            HandoffMode::PlanOnly => "Plan",
+            HandoffMode::Full => tr_const!("Everything"),
+            HandoffMode::SummaryAndDiff => tr_const!("Summary"),
+            HandoffMode::PlanOnly => tr_const!("Plan"),
         }
     }
 
@@ -161,9 +162,9 @@ impl HandoffMode {
 /// will say of them (`changes_block`): git here would be asked about the wrong folder.
 pub fn door_note(mode: HandoffMode, local: bool) -> String {
     if mode.carries_diff() && !local {
-        format!("{}; its git changes are not read on another computer, so the brief says to run git diff", mode.note())
+        tr_f!("{note}; its git changes are not read on another computer, so the brief says to run git diff", note = tr!(mode.note()))
     } else {
-        mode.note().to_string()
+        tr!(mode.note()).to_string()
     }
 }
 
