@@ -68,7 +68,7 @@ fn a_mode_and_a_program_are_told_in_words() {
     let keys = given(FILE).keys;
     let modes = crate::keymap::modes::Modes::of(&keys);
     let mode = modes.named("panes").expect("the file defines it");
-    assert_eq!(crate::settings_ui::keyboard_page::mode_words(mode), "H Focus the pane on the left, L Focus the pane on the right. Esc leaves it");
+    assert_eq!(crate::settings_ui::keyboard_page::mode_words(mode), "H Focus pane left, L Focus pane right. Esc leaves it");
     let scripts = crate::keymap::scripts::Scripts::of(&keys);
     let script = scripts.iter().next().expect("the file has a program");
     let said = crate::settings_ui::keyboard_page::script_words(script);

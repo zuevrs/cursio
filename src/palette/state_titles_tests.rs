@@ -1,5 +1,5 @@
-//! The titles of the commands that turn a setting on or off say the state they go to (build104, t2): `Enable translucent window`, then
-//! `Disable translucent window`, and no title starts with `Toggle`. What was picked under an old title is still the pick of the same command, and
+//! The titles of the commands that turn a setting on or off say the state they go to (build104, t2): `Enable prompt bar`, then
+//! `Disable prompt bar`, and no title starts with `Toggle`. What was picked under an old title is still the pick of the same command, and
 //! the words of the old titles still find the rows (a person types them by habit; `scale_gui.sh` of the e2e suite types `toggle compact`).
 use super::*;
 
@@ -16,7 +16,7 @@ fn no_title_of_a_command_starts_with_toggle_in_either_state() {
 #[test]
 fn a_switch_names_the_state_it_goes_to_in_each_state() {
     for (command, off, on) in [
-        (Command::ToggleGlass, "Enable translucent window", "Disable translucent window"),
+        (Command::ToggleGlass, "Interface style: Glass", "Interface style: Classic"),
         (Command::TogglePromptBar, "Enable prompt bar", "Disable prompt bar"),
         (Command::ToggleSecureKeyboardEntry, "Enable secure keyboard entry", "Disable secure keyboard entry"),
         (Command::ToggleDensity, "Use compact rows", "Use comfortable rows"),
@@ -54,11 +54,11 @@ fn a_pick_under_an_old_toggle_title_is_the_pick_of_the_command_that_has_the_new_
         ["cmd:Toggle translucent window", "cmd:Toggle compact rows", "cmd:Toggle prompt bar", "cmd:Toggle secure keyboard entry"].map(String::from).to_vec();
     assert_eq!(
         goto::Recent::new(&saved, &titles).list(),
-        ["cmd:Enable translucent window", "cmd:Use compact rows", "cmd:Enable prompt bar", "cmd:Enable secure keyboard entry"],
+        ["cmd:Interface style: Glass", "cmd:Use compact rows", "cmd:Enable prompt bar", "cmd:Enable secure keyboard entry"],
         "the order of what was picked is kept"
     );
     // The key a pick is kept by is the title of the command, not the one its row wears while the setting is on.
-    assert_eq!(Choice::Command(Command::ToggleGlass).key(), Some("cmd:Enable translucent window".to_string()));
+    assert_eq!(Choice::Command(Command::ToggleGlass).key(), Some("cmd:Interface style: Glass".to_string()));
 }
 
 #[test]

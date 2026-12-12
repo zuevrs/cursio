@@ -336,7 +336,7 @@ Beside it the server keeps `workflows.json`: the runs that agents keep with `cur
 
 ### Customize view
 
-The top bar and the head of a pane show a few buttons and keep the rest in a menu. The one menu that dresses the window is Customize view: a right press on the free part of the bar, the `+` menu's last line, the View menu, the palette (`Customize view`) and the Settings row `Buttons` (two buttons, one for each list) open it. It has `Change Theme...` (the picker of looks), `Color scheme`, `Tab style` (Top, Bottom, Left, Right, and under a line `Hides when not in use`), `Pane style` (Comfortable, Compact), `Interface style` (System, Light, Dark, Glass, Classic, and the size of the text) and, under a line, `Tab buttons` and `Pane buttons`. A list of buttons has a tick for each button that is drawn; a press on a line hides or shows that one button at once and the list stays; the last line before the note is `Reset`, which takes the key out of the file, and that is the calm set again. A right press on a button of the bar or of a head has one line, `Hide this button`.
+The top bar and the head of a pane show a few buttons and keep the rest in a menu. The one menu that dresses the window is Customize view: a right press on the free part of the bar, the `+` menu's last line, the View menu, the palette (`Customize view`) and the Settings row `Buttons` (two buttons, one for each list) open it. It has `Change Theme...` (the picker of looks), `Color scheme`, `Tab list` (Top, Bottom, Left, Right, and under a line `Hides when not in use`), `Pane style` (Comfortable, Compact), `Interface style` (System, Light, Dark, Glass, Classic, and the size of the text) and, under a line, `Tab buttons` and `Pane buttons`. A list of buttons has a tick for each button that is drawn; a press on a line hides or shows that one button at once and the list stays; the last line before the note is `Reset`, which takes the key out of the file, and that is the calm set again. A right press on a button of the bar or of a head has one line, `Hide this button`.
 
 What is not drawn is not lost. The bar's `...` menu starts with a line for each button that the bar does not draw (hidden by you, or without room), with its key; the pane's menu always has the lines for splitting, zooming, floating a pane, Find and the switch between a Thread and the agent's screen. The mark, the name, the folder and the close button stay on every pane, and the list says so. In a window that a script drives (`CURSIO_SCRIPT`) and in the tests a key that is not set means that nothing is hidden, so that a script keeps the buttons it clicked; `CURSIO_CHROME=calm` asks such a window for the calm set.
 
@@ -546,7 +546,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Move tab right | ⌃⇧. or ⌃⇧Page Down |
 | Move tab up, move tab down (along the list of tabs at the side, where a tab has a row above and a row under it; along the top the two keys above are the moves) | ⌃⌥↑ and ⌃⌥↓ |
 | Show only what the agents do in the tab list (the funnel of the list; it does something only where the list stands at the side) | ⌥⌘I |
-| Show the board | ⇧⌘\\ |
+| Show the Board | ⇧⌘\\ |
 | Minimize | ⌘M |
 | Hide other apps | ⌥⌘H |
 | Full screen | ⌃⌘F |
@@ -563,10 +563,10 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Split along the longer side (a terminal pane) | ⌘Enter |
 | Next pane | ⌘] |
 | Previous pane | ⌘[ |
-| Split pane left | ⇧⌘← |
-| Pane left, right, up, down | ⌥⌘ and an arrow |
-| Resize the pane to the left, right, up, down | ⌃⌘←, ⌃⌘→, ⌃⌘↑, ⌃⌘↓ |
-| Move the pane to the left, right, up, down | ⌥⇧⌘←, ⌥⇧⌘→, ⌥⇧⌘↑, ⌥⇧⌘↓ |
+| Split left | ⇧⌘← |
+| Focus pane left, right, up, down | ⌥⌘ and an arrow |
+| Resize pane left, right, up, down | ⌃⌘←, ⌃⌘→, ⌃⌘↑, ⌃⌘↓ |
+| Move pane left, right, up, down | ⌥⇧⌘←, ⌥⇧⌘→, ⌥⇧⌘↑, ⌥⇧⌘↓ |
 | Equalize panes | ⌃⌘= |
 | Zoom pane | ⇧⌘Enter |
 | Float pane (the pane pops out of the split as a float; the same key puts it back, and the palette says `Dock pane` then) | ⌃⌘P or ⌥⌘Enter |
@@ -605,7 +605,7 @@ Every key below can be changed in Settings, Keyboard (`⌘,`): press a key to re
 | Ask Agent | ⇧⌘A |
 | Archive the session of the pane in front (the palette has Archive session and Unarchive session; in a Terminal pane the key is Copy mode's, below) | ⇧⌘E |
 | Install the update that waits once nothing is running or waiting for you and you have been away a few minutes (where the window can install it itself: a Windows build that runs from the setup's folders) | ⌥⇧⌘U |
-| Next pane that needs you in this window (the most pressing first, and among equals the nearest after the tab in front) | ⌘J |
+| Next waiting pane in this window (the most pressing first, and among equals the nearest after the tab in front) | ⌘J |
 | Next unviewed file (opens the next file of the Changes list that is not viewed) | ⌥⌘V |
 | Back and Forward, over the tabs and the files you have been in, as the pages of a browser (⌘[ and ⌘] stay Previous and Next pane) | ⌥⌘[ and ⌥⌘] |
 | Ask on the side (a question in a read-only fork of the Thread's session; the guide says more) | ⌘; |
@@ -681,15 +681,15 @@ The scroll keys, W, Z and ⇧Z are for the usual view of a change; the kit's vie
 
 - Show Cursio, and hide it again: ⌃⌥C (`[hotkey]`, `key`).
 - Dictation key (hold it, speak, let go): ⌃⌥V (`[voice]`, `key`).
-- Answer agents (the card of the agent that waits most): ⌃⌥I (`[rail]`, `key`).
+- Answer the waiting agent (the card of the agent that waits most): ⌃⌥I (`[rail]`, `key`).
 - The card of the first to the ninth mark of the rail: ⌃⌥1 to ⌃⌥9 (`[rail]`, `tile_keys`, on).
 - Point at the screen: ⌃⌥P (`[region]`, `key`).
-- Next agent that waits (goes to the tab of that agent; press again for the next one): none until you set one (`next_waiting`).
+- Go to the waiting agent (goes to the tab of that agent; press again for the next one): none until you set one (`next_waiting`).
 - Quick Entry (the bar over whatever you are doing): ⌃⌥Q (`[quick_entry]`, `key`).
 - Capture the window in front (of any app; a Mac only): ⌃⌥W, off until the capture is switched on in Settings, macOS permissions (`[capture]`, `key`).
 - Show Quick Terminal (a Mac only): none until you set one (`[quick_terminal]`, `key`).
 
-On Windows the keys of Show Cursio, Answer agents and Quick Entry are empty until the switch `Keys that work from any app` in Settings, Keyboard is on (it puts the three back, and each can still be set or emptied on its own row), because a keyboard with an AltGr key sends Ctrl+Alt for the letters it types.
+On Windows the keys of Show Cursio, Answer the waiting agent and Quick Entry are empty until the switch `Keys that work from any app` in Settings, Keyboard is on (it puts the three back, and each can still be set or emptied on its own row), because a keyboard with an AltGr key sends Ctrl+Alt for the letters it types.
 
 **The ids of the commands** (the names that `[keys]` takes; `emoji-and-symbols`, `quote-selection`, `add-to-prompt` and `context-menu` are shown on the page and are not changed there)
 
@@ -705,7 +705,7 @@ A key is written as GPUI writes it, the modifiers in the order `ctrl`, `alt`, `c
 
 **Set shortcut** (the palette): the lit row of a command whose key can be changed has a quiet `Set shortcut` chip, and ⌘↵ (Ctrl+Enter on a PC) does what it does: the chip becomes a box that says `Press the keys…`, and the next press is the command's key (Esc leaves it, a key that the system keeps or that another command has is refused and the box says why). The list then closes (its scrim would cover the line), and the line at the foot of the window says `Remapped New tab to ⌘T` with Undo, which writes what `[keys]` had before; the Keyboard page says the same under the row of a command that was given a key there, with Undo beside its keys until the next edit.
 
-Every other command that the palette lists, bar `Answer agents` and `Point at the screen` (each has a row of its own on the page, for a key that works from any app), has an id too, its name as words joined by hyphens (`hide-tab-list`, `check-for-updates`, `toggle-density`), a row on the Keyboard page under `More commands`, and no key until you give it one: `hide-tab-list = "alt-cmd-j"` in `[keys]` runs that command from any pane of the window, as its row of the palette does. Where a command's name would be read as one of the entries that type a key or leave a key mode, its id begins `palette-`. The `Change keybinding…` of a command's row in the palette goes to its row, and the settings search does not list these rows.
+Every other command that the palette lists, bar `Answer the waiting agent` and `Point at the screen` (each has a row of its own on the page, for a key that works from any app), has an id too, its name as words joined by hyphens (`hide-tab-list`, `check-for-updates`, `toggle-density`), a row on the Keyboard page under `More commands`, and no key until you give it one: `hide-tab-list = "alt-cmd-j"` in `[keys]` runs that command from any pane of the window, as its row of the palette does. Where a command's name would be read as one of the entries that type a key or leave a key mode, its id begins `palette-`. The `Change keybinding…` of a command's row in the palette goes to its row, and the settings search does not list these rows.
 
 **Recently used tabs** (the palette's `Recently used tabs, newest first`, id `recent-tabs`, and `Recently used tabs, oldest first`, id `recent-tabs-oldest`, no key until you give one on the Keyboard page or with `Change keybinding…`): the open tabs listed by when they were in front, the one in front first, with the row of the tab that was in front before it lit. Given a key with a modifier (`recent-tabs = ["ctrl-tab"]`, with `recent-agents = []` so that the two do not share it), pressing it opens the list, pressing it again with the modifier still held goes on down the list, and letting the modifier go brings the lit tab to the front; Escape leaves the list where it was. The oldest first row is the same list from its other end: it opens with the tab that has been out of front the longest lit and its key goes up the list (`recent-tabs-oldest = ["ctrl-shift-tab"]` with `least-recent-agents = []`). Opened from the palette it is a list like the others: Return takes the lit row. It is listed with two tabs or more. Control-Tab and Control-Shift-Tab open the list of the agents (`recent-agents` and `least-recent-agents`), so these two rows have no key until you take those keys from the agents' rows and give them here.
 

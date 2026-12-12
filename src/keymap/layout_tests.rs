@@ -269,7 +269,7 @@ fn every_twin_is_what_one_key_arrives_as_when_a_person_holds_the_modifiers_of_th
 /// Mended to the new fact (b3537): Open diagnostics is `cmd-shift-,`, and the key of the comma with Shift arrives as `cmd-;` on a Turkish Q and on a German keyboard
 /// too, so Ask on the side keeps that press there and Open diagnostics has no key on those two keyboards (the palette's row still runs it).
 /// Mended to the new fact (b3561): Open the branch picker is `alt-cmd-.`, which is what the key of the equals sign arrives as under Option and Command on a Turkish Q keyboard, the twin of
-/// `alt-cmd-=` (Zoom in the interface). The picker keeps that press there, and Zoom in the interface is left with `alt-cmd-+`, which a Turkish Q keyboard has with Shift as before.
+/// `alt-cmd-=` (Interface size: bigger). The picker keeps that press there, and Interface size: bigger is left with `alt-cmd-+`, which a Turkish Q keyboard has with Shift as before.
 const TAKEN: [(&str, &str, &str); 5] = [
     ("French AZERTY", "cmd-shift-'", "cmd-4"),
     ("Turkish Q", "cmd-shift-\\", "cmd-;"),

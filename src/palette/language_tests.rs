@@ -1,14 +1,14 @@
 //! The palette and the one search in the language of the window (`build302`): a row is shown in the words of the window and keeps the English
 //! text of its code as its key, a person who types English words finds a row that a Russian window shows in Russian, and what scripts, the
 //! config, the recents and the shell know a row by does not follow the language. With Russian forced the tests read the real `i18n/ru.tsv`,
-//! so the rows they name are the ones that are in it (`Bigger text` and `Smaller text` with their lists of words, `Connect to {name}`, `Switch to {name}` and counted nouns).
+//! so the rows they name are the ones that are in it (`Text size: bigger` and `Text size: smaller` with their lists of words, `Connect to {name}`, `Switch to {name}` and counted nouns).
 
 use super::*;
 use crate::i18n::{self, Lang};
 use crate::words_test::{Literal, is_test_file, literals, root, without_test_items};
 
-const BIGGER: &str = "cmd:Bigger text";
-const SMALLER: &str = "cmd:Smaller text";
+const BIGGER: &str = "cmd:Text size: bigger";
+const SMALLER: &str = "cmd:Text size: smaller";
 
 /// The rows the ranker is given: three commands that the table has words for, the first two with a word in common in their English lists (`zoom`)
 /// and in their Russian ones.
@@ -30,7 +30,7 @@ fn sorted(mut keys: Vec<String>) -> Vec<String> {
 fn with_english_a_row_is_what_its_code_wrote_and_nothing_is_added_to_find_it_by() {
     assert_eq!(i18n::lang(), Lang::En);
     let bigger = Entry::command(Command::Bigger);
-    assert_eq!(bigger.title, "Bigger text");
+    assert_eq!(bigger.title, "Text size: bigger");
     assert_eq!(bigger.keywords, "zoom in font larger increase", "the list as it is written, and not once more after itself");
     assert_eq!(english_title(&bigger), "", "the shown title is the English one: no second title is held up to the query");
     assert_eq!(found_by("zoom in font larger increase"), "zoom in font larger increase");
@@ -47,15 +47,15 @@ fn with_russian_a_row_shows_the_words_of_its_row_and_keeps_its_english_title_as_
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let bigger = Entry::command(Command::Bigger);
     assert_eq!(bigger.title, "Увеличить текст");
-    assert_eq!(Command::Bigger.title(), "Bigger text", "the title of the code is the key: the recents, the renamed commands and the tests know a row by it");
+    assert_eq!(Command::Bigger.title(), "Text size: bigger", "the title of the code is the key: the recents, the renamed commands and the tests know a row by it");
     assert_eq!(bigger.choice.key().as_deref(), Some(BIGGER), "what a person chose last is remembered by the English title in any language");
-    assert_eq!(english_title(&bigger), "Bigger text");
+    assert_eq!(english_title(&bigger), "Text size: bigger");
     assert_eq!(
         bigger.keywords, "увеличить масштаб шрифт крупнее больше zoom in font larger increase",
         "the words of the table, and the English list after them where the two differ"
     );
 
-    // Mended to the new fact: `Smaller text` and its list of words have their rows now, so the rule that a list the table has no words for is shown as it is,
+    // Mended to the new fact: `Text size: smaller` and its list of words have their rows now, so the rule that a list the table has no words for is shown as it is,
     // and not said twice, is asked of a made-up list.
     let smaller = Entry::command(Command::Smaller);
     assert_eq!((smaller.title.as_str(), smaller.keywords.as_str()), ("Уменьшить текст", "уменьшить шрифт масштаб меньше zoom out font decrease"));
@@ -73,7 +73,7 @@ fn with_russian_english_words_find_the_row_by_its_english_title_and_its_english_
     // The words of the English list, which stay in the row's words beside the Russian ones.
     assert_eq!(found(&rows, "larger"), [BIGGER]);
     assert_eq!(sorted(found(&rows, "zoom")), [BIGGER, SMALLER]);
-    // The title as it is shown, and a Russian word of the list. Mended to the new fact: the list of `Smaller text` has its Russian words now, and `масштаб` is one of them.
+    // The title as it is shown, and a Russian word of the list. Mended to the new fact: the list of `Text size: smaller` has its Russian words now, and `масштаб` is one of them.
     assert_eq!(found(&rows, "увеличить")[0], BIGGER);
     assert_eq!(sorted(found(&rows, "масштаб")), [BIGGER, SMALLER]);
     // A row that the table has nothing for is found as it always was.

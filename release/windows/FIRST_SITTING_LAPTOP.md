@@ -154,7 +154,7 @@ echo # Notes> notes.md
    Thread of Codex opens, answers and changes the tab's state, and that a session can be handed over to it. A real Codex answer, its
    sign-in and its usage are not on this laptop: do it on another PC.
 8. **Tray icon, keys from any app, open at login** (only if this build has them; one that has not says "Not available on Windows" on Show
-   Cursio, Answer agents and Next agent that waits and has no tray or login rows: write that down) [W18 W19]. `changed:` everything but
+   Cursio, Answer the waiting agent and Go to the waiting agent and has no tray or login rows: write that down) [W18 W19]. `changed:` everything but
    the login row. The login row [W20], "Open Cursio at login", is `not on this laptop`: it writes
    `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`, a key that stays after Cursio quits and starts a program at every sign-in, and
    nothing like that is put on this company PC. Leave it OFF, write "row there, left off", and do it on another PC. The tray icon and the

@@ -256,7 +256,7 @@ pub enum Command {
     /// The switch of the menu bar's "Over Full-Screen Apps": Cursio, and the rail with it, may be shown over an app that
     /// has the whole screen, at the price of its Dock icon.
     RailOverFullScreen,
-    /// The whole interface a step bigger or smaller, or as big as it was; the text of the panes keeps its own size (Bigger Text).
+    /// The whole interface a step bigger or smaller, or as big as it was; the text of the panes keeps its own size (Text Size: Bigger).
     ZoomInterfaceIn,
     ZoomInterfaceOut,
     ZoomInterfaceReset,
@@ -629,7 +629,7 @@ pub enum Command {
     /// line's and the Keyboard page's, and it has none of its own here.
     Minimize,
     /// The line `Zoom` of the Mac's Window menu: the window fills the screen (on Windows `zoom_window` maximizes, and the caption button or a double
-    /// press on the bar brings it back). It is `Zoom window` here, as `Zoom pane` and `Zoom in the interface` are rows of their own. Listed only where
+    /// press on the bar brings it back). It is `Zoom window` here, as `Zoom pane` and `Interface size: bigger` are rows of their own. Listed only where
     /// there is no menu bar. It has no key of its own.
     ZoomWindow,
     /// The line `Next Computer` of the Mac's Window menu: the window goes on to the next computer of the list, as the menu's line asks the shell. Listed
@@ -1403,10 +1403,10 @@ impl Command {
             Command::AskAgent => tr_const!("Ask agent"),
             Command::NextPane => tr_const!("Next pane"),
             Command::PreviousPane => tr_const!("Previous pane"),
-            Command::NextAttention => tr_const!("Next pane that needs you in this window"),
+            Command::NextAttention => tr_const!("Next waiting pane in this window"),
             Command::NextAgent => tr_const!("Next agent"),
             Command::PreviousAgent => tr_const!("Previous agent"),
-            Command::AnswerAgents => tr_const!("Answer agents"),
+            Command::AnswerAgents => tr_const!("Answer the waiting agent"),
             Command::PointAtScreen => tr_const!("Point at the screen"),
             Command::EqualizePanes => tr_const!("Equalize panes"),
             Command::ToggleAppearance => tr_const!("Switch light or dark"),
@@ -1414,10 +1414,10 @@ impl Command {
             Command::ImportThemeFile => tr_const!("Import theme file\u{2026}"),
             Command::ChangeLightTheme => tr_const!("Change light theme\u{2026}"),
             Command::ChangeDarkTheme => tr_const!("Change dark theme\u{2026}"),
-            Command::ToggleGlass => tr_const!("Enable translucent window"),
-            Command::Bigger => tr_const!("Bigger text"),
-            Command::Smaller => tr_const!("Smaller text"),
-            Command::ActualSize => tr_const!("Actual text size"),
+            Command::ToggleGlass => tr_const!("Interface style: Glass"),
+            Command::Bigger => tr_const!("Text size: bigger"),
+            Command::Smaller => tr_const!("Text size: smaller"),
+            Command::ActualSize => tr_const!("Text size: actual"),
             Command::ClearScreen => tr_const!("Clear screen"),
             Command::Find => tr_const!("Find"),
             Command::FindNext => tr_const!("Find next"),
@@ -1431,13 +1431,13 @@ impl Command {
             Command::Projects => tr_const!("Go to a project"),
             Command::OpenSettings => tr_const!("Open settings"),
             Command::OpenWelcome => SET_UP_AGENTS,
-            Command::AddComputer => tr_const!("Add another computer"),
+            Command::AddComputer => tr_const!("Add a computer"),
             Command::ToolsForAgents => tr_const!("Open tools for agents"),
-            Command::BringInAgents => tr_const!("Bring in my agents"),
-            Command::TakeCursioOut => tr_const!("Take Cursio out of my agents"),
+            Command::BringInAgents => tr_const!("Set up agents in Settings"),
+            Command::TakeCursioOut => tr_const!("Take Cursio out of agents"),
             Command::Quit => crate::os_words::title_of("quit", tr_const!("Quit Cursio")),
             Command::QuitAndEnd => crate::os_words::title_of("quit-and-end-sessions", tr_const!("Quit and end all panes")),
-            Command::ShowAllTabs => tr_const!("Show the board"),
+            Command::ShowAllTabs => tr_const!("Show the Board"),
             Command::VerticalTabs => tr_const!("Switch to vertical tabs"),
             Command::HorizontalTabs => tr_const!("Switch to horizontal tabs"),
             Command::GoToSession => tr_const!("Go to a session"),
@@ -1447,11 +1447,11 @@ impl Command {
             Command::Push => tr_const!("Push"),
             Command::CreatePullRequest => tr_const!("Create pull request\u{2026}"),
             Command::StageAll => tr_const!("Stage all"),
-            Command::NextWaiting => tr_const!("Next agent that waits, on any computer"),
+            Command::NextWaiting => tr_const!("Go to the waiting agent on any computer"),
             Command::RailOverFullScreen => tr_const!("Show the rail over full-screen apps"),
-            Command::ZoomInterfaceIn => tr_const!("Zoom in the interface"),
-            Command::ZoomInterfaceOut => tr_const!("Zoom out the interface"),
-            Command::ZoomInterfaceReset => tr_const!("Reset the interface zoom"),
+            Command::ZoomInterfaceIn => tr_const!("Interface size: bigger"),
+            Command::ZoomInterfaceOut => tr_const!("Interface size: smaller"),
+            Command::ZoomInterfaceReset => tr_const!("Interface size: actual"),
             Command::ToggleDensity => tr_const!("Use compact rows"),
             Command::PreviousPrompt => tr_const!("Go to the previous prompt"),
             Command::NextPrompt => tr_const!("Go to the next prompt"),
@@ -1467,9 +1467,9 @@ impl Command {
             Command::StacktraceLens => tr_const!("Show stack trace"),
             Command::ReportProblem => tr_const!("Report a problem\u{2026}"),
             Command::ForwardPort => tr_const!("Forward a port\u{2026}"),
-            Command::UpdateThere => tr_const!("Update Cursio there"),
-            Command::SendFile => tr_const!("Send a file there\u{2026}"),
-            Command::FetchFile => tr_const!("Fetch a file from there\u{2026}"),
+            Command::UpdateThere => tr_const!("Update Cursio on this computer"),
+            Command::SendFile => tr_const!("Send file to this computer\u{2026}"),
+            Command::FetchFile => tr_const!("Fetch file from this computer\u{2026}"),
             Command::InsertPrompt => tr_const!("Insert prompt\u{2026}"),
             Command::InsertRecentPath => tr_const!("Insert recent path\u{2026}"),
             Command::GoToRecentDirectory => tr_const!("Go to recent folder\u{2026}"),
@@ -1586,7 +1586,7 @@ impl Command {
             Command::ArchiveSession => tr_const!("Archive session"),
             Command::UnarchiveSession => tr_const!("Unarchive session"),
             Command::InstallUpdateWhenIdle => tr_const!("Install update when idle"),
-            Command::SplitBestFit => tr_const!("Split pane best fit"),
+            Command::SplitBestFit => tr_const!("Split best fit"),
             Command::CopySettingsPath => tr_const!("Copy settings file path"),
             Command::CheckForUpdates => tr_const!("Check for updates"),
             Command::ToggleListModel => tr_const!("Show model under Threads"),
@@ -1621,9 +1621,9 @@ impl Command {
             Command::SearchInFiles => tr_const!("Search in files"),
             Command::NextSearchResult => tr_const!("Next search result"),
             Command::PreviousSearchResult => tr_const!("Previous search result"),
-            Command::OpenGallery => tr_const!("Show the pictures of this Thread"),
-            Command::SplitLeft => tr_const!("Split pane left"),
-            Command::SplitUp => tr_const!("Split pane up"),
+            Command::OpenGallery => tr_const!("Show Thread pictures"),
+            Command::SplitLeft => tr_const!("Split left"),
+            Command::SplitUp => tr_const!("Split up"),
             Command::RevealPaneHead => tr_const!("Reveal pane head"),
             Command::ZenMode => tr_const!("Enter Zen mode"),
             Command::CopyMode => tr_const!("Copy mode"),
@@ -1722,12 +1722,12 @@ impl Command {
     }
 
     /// What a command that turns a setting on or off is called while the setting is ON, in the language of the window. `title` is what it
-    /// says while the setting is off, and a title says the state the command goes TO (`Enable translucent window`, then `Disable translucent
+    /// says while the setting is off, and a title says the state the command goes TO (`Interface style: Glass`, then `Interface style: Classic
     /// window`), so that a person reading the list needs no check mark to know what a press does (build104, t2). None for a command that has
     /// no two states. It is what a row shows, not a key: the key of the row stays the `title`.
     pub fn title_while_on(self) -> Option<&'static str> {
         Some(match self {
-            Command::ToggleGlass => tr!("Disable translucent window"),
+            Command::ToggleGlass => tr!("Interface style: Classic"),
             Command::ToggleDensity => tr!("Use comfortable rows"),
             Command::TogglePaneStyle => tr!("Use comfortable pane heads"),
             Command::ToggleExtendedPalette => tr!("Disable extended palette"),
@@ -2410,7 +2410,7 @@ impl Command {
             Command::ToolsForAgents => {
                 tr_const!("mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode")
             }
-            Command::BringInAgents => tr_const!("set up setup install add connect hooks skill status extension all every agents found signed in cursio"),
+            Command::BringInAgents => tr_const!("set up setup install add connect hooks skill status extension all every agents found signed in cursio bring in my"),
             Command::TakeCursioOut => tr_const!("remove uninstall undo leave hooks skill link tools status line all every agents cursio"),
             Command::Quit => tr_const!("exit close window detach keep running"),
             Command::QuitAndEnd => tr_const!("exit kill sessions panes stop everything shutdown quitandendallsessions"),
@@ -2429,7 +2429,7 @@ impl Command {
             Command::CreatePullRequest => tr_const!("git pr pull request github gh review merge draft open ship publish"),
             Command::StageAll => tr_const!("git stage add all files changes index next commit everything"),
             Command::NextWaiting => {
-                tr_const!("jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer go for")
+                tr_const!("jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer go for that on any")
             }
             Command::RailOverFullScreen => {
                 tr_const!("rail agents pill over full screen fullscreen apps spaces every space desktop dock icon menu bar only accessory show float above")
@@ -6721,8 +6721,8 @@ mod tests {
     #[test]
     fn the_commands_of_the_looks_are_there_to_be_found() {
         assert!(Command::ALL.contains(&Command::ChangeTheme) && Command::ALL.contains(&Command::ToggleGlass));
-        // build104 t2: a title says the state the command goes to, so the switch is `Enable translucent window` while it is off.
-        assert_eq!(Command::ToggleGlass.title(), "Enable translucent window");
+        // build104 t2: a title says the state the command goes to, so the switch is `Interface style: Glass` while the window is classic.
+        assert_eq!(Command::ToggleGlass.title(), "Interface style: Glass");
         for word in ["theme", "colour", "color", "scheme", "dark", "light"] {
             assert!(Command::ChangeTheme.keywords().split(' ').any(|keyword| keyword == word), "{word}");
         }
@@ -6732,8 +6732,8 @@ mod tests {
         // The title is what is typed, so it comes before the command that has "theme" among its other words.
         assert_eq!(first("theme").as_deref(), Some("Change theme\u{2026}"));
         assert_eq!(first("scheme").as_deref(), Some("Change theme\u{2026}"));
-        assert_eq!(first("translucent").as_deref(), Some("Enable translucent window"));
-        assert_eq!(first("blur").as_deref(), Some("Enable translucent window"));
+        assert_eq!(first("translucent").as_deref(), Some("Interface style: Glass"));
+        assert_eq!(first("blur").as_deref(), Some("Interface style: Glass"));
     }
 
     #[test]
@@ -6814,7 +6814,7 @@ mod tests {
         finds("panes", "Quit and end all panes");
         // machine -> computer
         for query in ["machine", "computer"] {
-            finds(query, "Add another computer");
+            finds(query, "Add a computer");
         }
         // and what is typed in the window's own words is a title and ranks as one (Thread has its capital: fix6_thread_capital)
         assert_eq!(scheme_titles(&entries, "new thread").first().map(String::as_str), Some("New Thread"));
@@ -6838,11 +6838,11 @@ mod tests {
         let entries: Vec<Entry> = Command::ALL.iter().copied().map(Entry::command).collect();
         // A word of the quieter fields is found by what it begins: the search does not look for two words there.
         for query in ["next agent that waits", "waits for you", "longest", "jump"] {
-            assert!(scheme_titles(&entries, query).iter().any(|title| title == "Next agent that waits, on any computer"), "{query}");
+            assert!(scheme_titles(&entries, query).iter().any(|title| title == "Go to the waiting agent on any computer"), "{query}");
         }
         assert_eq!(
             scheme_titles(&entries, "next agent that waits").first().map(String::as_str),
-            Some("Next agent that waits, on any computer")
+            Some("Go to the waiting agent on any computer")
         );
     }
 
@@ -7201,7 +7201,7 @@ mod tests {
             command_trailing(Command::NewTab, &Show::Nothing),
             Trailing::Command { show: Show::Nothing, keys: Some(_), chevron: false }
         ));
-        // Rename tab, Open settings and New Thread have a row written with a key, and the palette shows it; Split pane best fit is the one that is left without (⌘↵ splits the row that is lit).
+        // Rename tab, Open settings and New Thread have a row written with a key, and the palette shows it; Split best fit is the one that is left without (⌘↵ splits the row that is lit).
         for command in [Command::RenameTab, Command::OpenSettings, Command::NewChat] {
             assert!(
                 matches!(command_trailing(command, &Show::Nothing), Trailing::Command { show: Show::Nothing, keys: Some(_), chevron: false }),

@@ -80,8 +80,8 @@ fn set_with_nothing_after_it_lists_every_switch_and_the_commands_written_by_hand
     assert_eq!(rows.len(), switches::facts(&config).len() + 3, "a row for each switch, and the glass, the secure keyboard and the theme");
     let titles = titles(&rows);
     // Mended to the NEW fact (fix163, t1): build104 t2 landed on main after this test was written, and a hand-written command says the state it goes TO
-    // (`Enable translucent window` while the glass is off), so it was never `Toggle translucent window` on this tree; what is held is the same.
-    assert!(titles.contains(&"Enable translucent window".to_string()), "the words of the ones written by hand are theirs: {titles:?}");
+    // (`Interface style: Glass` while the glass is off), so it was never `Toggle translucent window` on this tree; what is held is the same.
+    assert!(titles.contains(&"Interface style: Glass".to_string()), "the words of the ones written by hand are theirs: {titles:?}");
     assert!(!titles.iter().any(|title| title == "New tab" || title == "Split right"));
     assert!(rows.iter().all(|row| row.group.is_empty()), "one flat list: a narrowed list has no headings");
 }

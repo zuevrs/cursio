@@ -26,7 +26,7 @@ fn the_texts_say_the_update_from_the_window_in_the_words_of_its_card_and_hold_to
     // The words of the card: its buttons, its state when the file is whole, and what it says is not replaced. A word that the card changes fails here and says which texts to mend.
     let card = read("src/workspace/update_window.rs");
     let said_by_the_card = strings_of(&card);
-    for word in ["Update", "Restart to update", "Update and end the panes", "Not now", "Downloaded and checked. ", "Downloading.", "Checking the new build."] {
+    for word in ["Update", "Restart to update", "Update and end the panes", "Not now", "Downloaded and checked. ", "Downloading", "Checking the new build"] {
         assert!(said_by_the_card.iter().any(|said| said.starts_with(word)), "the card of the update from the window does not say `{word}` any more: mend the texts that name it");
     }
     assert!(card.contains("When a release says so, run the setup again."), "the card does not say what to do when a release changes the launcher or the small program");

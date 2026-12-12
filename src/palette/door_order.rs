@@ -1,6 +1,6 @@
 //! Where a door to a row of the settings stands among the commands that the same words find (`Choice::SettingRow`, b3180).
 //!
-//! A row of the keyboard page is called `Next agent that waits`, and the command that does it is `Next agent that waits, on any computer`. Typed whole, the row's title is all of the
+//! A row of a settings page can be called by words that a command's name only begins with (a door `Go to the waiting` and the command `Go to the waiting agent on any computer`). Typed whole, the row's title is all of the
 //! words and the command's only begins with them, so the ranker put the door first, and Return on it opened Settings when the person had asked for the command. A command whose
 //! name begins with every word typed now stands above the doors that the same words found, and the door is the next line.
 

@@ -126,7 +126,8 @@ fn what_curl_says_is_in_lower_case_words_with_no_number_where_it_has_a_name() {
     assert_eq!(curl_words(Some(28)), "no answer in time");
     assert_eq!(curl_words(Some(60)), "the secure connection failed");
     assert_eq!(curl_words(Some(56)), "the connection was lost");
-    assert_eq!(curl_words(None), "curl was stopped");
+    // MENDED to the new fact: a request that was stopped says so and names no program.
+    assert_eq!(curl_words(None), "the request was stopped");
     // MENDED to the new fact: a code that has no words says that the request failed and no number: the code is in the line of the log (`transport::failed_line`), not in the window.
     assert_eq!(curl_words(Some(99)), "the request failed", "a code that has no words says so, and its number is for the log");
     for code in 0..=100 {
@@ -188,7 +189,8 @@ fn a_flood_is_no_answer_and_says_so() {
     let program = stage_windows::flood(&dir, "curl", b'a', 200_000);
     let (answer, why) = ask_why(program.as_os_str(), REPO);
     assert_eq!(answer, Answer::Nothing);
-    assert_eq!(why.as_deref(), Some("GitHub sent more than a page head is"));
+    // MENDED to the new fact: an answer that is too long says that, in words that name no page head.
+    assert_eq!(why.as_deref(), Some("GitHub\u{2019}s answer was too long"));
 }
 
 #[test]

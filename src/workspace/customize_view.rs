@@ -35,7 +35,7 @@ impl Level {
         match self {
             Level::Top => tr!("Customize view"),
             Level::ColorScheme => tr!("Color scheme"),
-            Level::TabStyle => tr!("Tab style"),
+            Level::TabStyle => tr!("Tab list"),
             Level::PaneStyle => tr!("Pane style"),
             Level::InterfaceStyle => tr!("Interface style"),
             Level::TabButtons => tr!("Tab buttons"),
@@ -246,9 +246,9 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             Line::new("customize-interface-dark", tr!("Dark"), Do::Appearance(ThemeChoice::Dark)).ticked(facts.theme == ThemeChoice::Dark),
             Line { rule: true, ..Line::new("customize-interface-glass", tr!("Glass"), Do::Glass(InterfaceStyle::Glass)).ticked(facts.style == InterfaceStyle::Glass) },
             Line::new("customize-interface-classic", tr!("Classic"), Do::Glass(InterfaceStyle::Classic)).ticked(facts.style == InterfaceStyle::Classic),
-            Line { rule: true, ..Line::new("customize-interface-bigger", tr!("Bigger text"), Do::Text(TextSize::Bigger)).with_keys("bigger-text") },
-            Line::new("customize-interface-smaller", tr!("Smaller text"), Do::Text(TextSize::Smaller)).with_keys("smaller-text"),
-            Line::new("customize-interface-actual", tr!("Actual size"), Do::Text(TextSize::Actual)),
+            Line { rule: true, ..Line::new("customize-interface-bigger", tr!("Text size: bigger"), Do::Text(TextSize::Bigger)).with_keys("bigger-text") },
+            Line::new("customize-interface-smaller", tr!("Text size: smaller"), Do::Text(TextSize::Smaller)).with_keys("smaller-text"),
+            Line::new("customize-interface-actual", tr!("Text size: actual"), Do::Text(TextSize::Actual)),
         ],
         Level::TabButtons | Level::PaneButtons => {
             let place = if level == Level::TabButtons { Place::Bar } else { Place::Pane };

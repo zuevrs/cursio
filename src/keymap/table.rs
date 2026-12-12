@@ -195,11 +195,11 @@ pub static ROWS: &[Row] = &[
     row("split-right", tr_const!("Split right"), Group::Panes, || Box::new(SplitRight), &[at(WORKSPACE, &["cmd-d"])]),
     row("split-down", tr_const!("Split down"), Group::Panes, || Box::new(SplitDown), &[at(WORKSPACE, &["cmd-shift-d"])]),
     // Command-Return splits along the longer side of a terminal pane. It is bound for a terminal only: a Thread's field sends with it, and in the palette it splits the row that is lit.
-    row("split-best-fit", tr_const!("Split pane best fit"), Group::Panes, || Box::new(SplitBestFit), &[at(TERMINAL, &["cmd-enter"])]),
+    row("split-best-fit", tr_const!("Split best fit"), Group::Panes, || Box::new(SplitBestFit), &[at(TERMINAL, &["cmd-enter"])]),
     // Rex's `pane.split.left` has Command-Shift-Left. Its pair, `pane.split.up`, has Command-Shift-Up, which a Terminal pane takes for `Select last output`: two places
     // that can both be pressed may not share a chord (`edit::overlap`), so Split up is a place for a key and has none until a person gives it one.
-    row("split-left", tr_const!("Split pane left"), Group::Panes, || Box::new(SplitLeft), &[at(WORKSPACE, &["cmd-shift-left"])]),
-    row("split-up", tr_const!("Split pane up"), Group::Panes, || Box::new(SplitUp), &[at(WORKSPACE, &[])]),
+    row("split-left", tr_const!("Split left"), Group::Panes, || Box::new(SplitLeft), &[at(WORKSPACE, &["cmd-shift-left"])]),
+    row("split-up", tr_const!("Split up"), Group::Panes, || Box::new(SplitUp), &[at(WORKSPACE, &[])]),
     // The agents of the window by the keys of Cursor's: Option-Down and Option-Up walk them one by one in the order of the tabs. Where the keyboard types the arrow is the field's, and
     // the key goes on to it (`workspace/agent_walk.rs`).
     row("next-agent", tr_const!("Next agent"), Group::GoTo, || Box::new(NextAgent), &[at(WORKSPACE, &["alt-down"])]),
@@ -222,16 +222,16 @@ pub static ROWS: &[Row] = &[
     // twin is never given a chord that another binding of the context has, so a default `cmd-'` would take `cmd-4` away from that keyboard (`layout_tests::TAKEN`). A person on another keyboard gives it the chord.
     row("go-to-recent-tab", tr_const!("Go to recent tab"), Group::Tabs, || Box::new(GoToRecentTab), &[at(WORKSPACE, &[])]),
     // The Board, on the key that a browser has for all its tabs at once; the id is what a person's keymap names, so it stays.
-    row("show-all-tabs", tr_const!("Show the board"), Group::Tabs, || Box::new(ShowAllTabs), &[at(WORKSPACE, &["cmd-shift-\\"])]),
+    row("show-all-tabs", tr_const!("Show the Board"), Group::Tabs, || Box::new(ShowAllTabs), &[at(WORKSPACE, &["cmd-shift-\\"])]),
     // The funnel of the tab list (Rex Beta's `Show Activity` has Control-I, b2515). Command-I is the Thread's Italic, so the Mac has Option-Command-I; a PC's Control-I is the program's in a pane, so it has
     // Control-Shift-I (`windows.rs`). The key does something where the list stands at the side, and nothing else.
     row("toggle-activity", tr_const!("Show agents only"), Group::Tabs, || Box::new(ToggleActivityFilter), &[at(WORKSPACE, &["alt-cmd-i"])]),
     row("next-pane", tr_const!("Next pane"), Group::Panes, || Box::new(FocusNextPane), &[at(WORKSPACE, &["cmd-]"])]),
     row("previous-pane", tr_const!("Previous pane"), Group::Panes, || Box::new(FocusPreviousPane), &[at(WORKSPACE, &["cmd-["])]),
-    row("focus-pane-left", tr_const!("Focus the pane on the left"), Group::Panes, || Box::new(FocusPaneLeft), &[at(WORKSPACE, &["alt-cmd-left"])]),
-    row("focus-pane-right", tr_const!("Focus the pane on the right"), Group::Panes, || Box::new(FocusPaneRight), &[at(WORKSPACE, &["alt-cmd-right"])]),
-    row("focus-pane-up", tr_const!("Focus the pane above"), Group::Panes, || Box::new(FocusPaneUp), &[at(WORKSPACE, &["alt-cmd-up"])]),
-    row("focus-pane-down", tr_const!("Focus the pane below"), Group::Panes, || Box::new(FocusPaneDown), &[at(WORKSPACE, &["alt-cmd-down"])]),
+    row("focus-pane-left", tr_const!("Focus pane left"), Group::Panes, || Box::new(FocusPaneLeft), &[at(WORKSPACE, &["alt-cmd-left"])]),
+    row("focus-pane-right", tr_const!("Focus pane right"), Group::Panes, || Box::new(FocusPaneRight), &[at(WORKSPACE, &["alt-cmd-right"])]),
+    row("focus-pane-up", tr_const!("Focus pane up"), Group::Panes, || Box::new(FocusPaneUp), &[at(WORKSPACE, &["alt-cmd-up"])]),
+    row("focus-pane-down", tr_const!("Focus pane down"), Group::Panes, || Box::new(FocusPaneDown), &[at(WORKSPACE, &["alt-cmd-down"])]),
     row("equalize-panes", tr_const!("Equalize panes"), Group::Panes, || Box::new(EqualizePanes), &[at(WORKSPACE, &["ctrl-cmd-="])]),
     // Park the pane with the keyboard, and fan the parked ones (Tern's keys): the cards of the hand are walked by the arrows.
     // Rename Tab had a menu line and no key (Tern: the same Shift-Cmd-R, which is free here).
@@ -248,29 +248,29 @@ pub static ROWS: &[Row] = &[
     row("move-tab-up", tr_const!("Move tab up"), Group::Tabs, || Box::new(MoveTabUp), &[at(WORKSPACE, &["ctrl-alt-up"])]),
     row("move-tab-down", tr_const!("Move tab down"), Group::Tabs, || Box::new(MoveTabDown), &[at(WORKSPACE, &["ctrl-alt-down"])]),
     // The divider of the pane with the keyboard a step the way of the arrow, and the pane itself against its neighbour (`pane_keys.rs`).
-    row("resize-pane-left", tr_const!("Resize the pane to the left"), Group::Panes, || Box::new(ResizePaneLeft), &[at(WORKSPACE, &["ctrl-cmd-left"])]),
-    row("resize-pane-right", tr_const!("Resize the pane to the right"), Group::Panes, || Box::new(ResizePaneRight), &[at(WORKSPACE, &["ctrl-cmd-right"])]),
-    row("resize-pane-up", tr_const!("Resize the pane upward"), Group::Panes, || Box::new(ResizePaneUp), &[at(WORKSPACE, &["ctrl-cmd-up"])]),
-    row("resize-pane-down", tr_const!("Resize the pane downward"), Group::Panes, || Box::new(ResizePaneDown), &[at(WORKSPACE, &["ctrl-cmd-down"])]),
-    row("move-pane-left", tr_const!("Move the pane to the left"), Group::Panes, || Box::new(MovePaneLeft), &[at(WORKSPACE, &["alt-cmd-shift-left"])]),
-    row("move-pane-right", tr_const!("Move the pane to the right"), Group::Panes, || Box::new(MovePaneRight), &[at(WORKSPACE, &["alt-cmd-shift-right"])]),
-    row("move-pane-up", tr_const!("Move the pane up"), Group::Panes, || Box::new(MovePaneUp), &[at(WORKSPACE, &["alt-cmd-shift-up"])]),
-    row("move-pane-down", tr_const!("Move the pane down"), Group::Panes, || Box::new(MovePaneDown), &[at(WORKSPACE, &["alt-cmd-shift-down"])]),
+    row("resize-pane-left", tr_const!("Resize pane left"), Group::Panes, || Box::new(ResizePaneLeft), &[at(WORKSPACE, &["ctrl-cmd-left"])]),
+    row("resize-pane-right", tr_const!("Resize pane right"), Group::Panes, || Box::new(ResizePaneRight), &[at(WORKSPACE, &["ctrl-cmd-right"])]),
+    row("resize-pane-up", tr_const!("Resize pane up"), Group::Panes, || Box::new(ResizePaneUp), &[at(WORKSPACE, &["ctrl-cmd-up"])]),
+    row("resize-pane-down", tr_const!("Resize pane down"), Group::Panes, || Box::new(ResizePaneDown), &[at(WORKSPACE, &["ctrl-cmd-down"])]),
+    row("move-pane-left", tr_const!("Move pane left"), Group::Panes, || Box::new(MovePaneLeft), &[at(WORKSPACE, &["alt-cmd-shift-left"])]),
+    row("move-pane-right", tr_const!("Move pane right"), Group::Panes, || Box::new(MovePaneRight), &[at(WORKSPACE, &["alt-cmd-shift-right"])]),
+    row("move-pane-up", tr_const!("Move pane up"), Group::Panes, || Box::new(MovePaneUp), &[at(WORKSPACE, &["alt-cmd-shift-up"])]),
+    row("move-pane-down", tr_const!("Move pane down"), Group::Panes, || Box::new(MovePaneDown), &[at(WORKSPACE, &["alt-cmd-shift-down"])]),
     // GPUI names the Return key "enter"; the task's "cmd-shift-return" is this one.
     row("zoom-pane", tr_const!("Zoom pane"), Group::Panes, || Box::new(ZoomPane), &[at(WORKSPACE, &["cmd-shift-enter"])]),
     // Option-Command-Shift-T draws the head of every pane whole for a few seconds (`workspace/glance.rs`): the same chord as Option-Command-B (the top bar's) with Shift.
     row("glance-at-heads", tr_const!("Show the pane heads for a few seconds"), Group::Panes, || Box::new(GlanceAtHeads), &[at(WORKSPACE, &["alt-cmd-shift-t"])]),
-    Row { quiet: false, ..row("next-attention", tr_const!("Next pane that needs you in this window"), Group::GoTo, || Box::new(NextAttention), &[at(WORKSPACE, &["cmd-j"])]) },
+    Row { quiet: false, ..row("next-attention", tr_const!("Next waiting pane in this window"), Group::GoTo, || Box::new(NextAttention), &[at(WORKSPACE, &["cmd-j"])]) },
     row("next-computer", tr_const!("Next computer"), Group::GoTo, || Box::new(NextMachine), &[at(WORKSPACE, &["ctrl-cmd-]"])]),
     row("previous-computer", tr_const!("Previous computer"), Group::GoTo, || Box::new(PreviousMachine), &[at(WORKSPACE, &["ctrl-cmd-["])]),
     // Looks.
-    Row { hint: 1, ..row("bigger-text", tr_const!("Bigger text"), Group::Look, || Box::new(IncreaseFontSize), &[at(WORKSPACE, &["cmd-=", "cmd-+"])]) },
-    row("smaller-text", tr_const!("Smaller text"), Group::Look, || Box::new(DecreaseFontSize), &[at(WORKSPACE, &["cmd--"])]),
-    row("actual-text-size", tr_const!("Actual text size"), Group::Look, || Box::new(ResetFontSize), &[at(WORKSPACE, &["cmd-0"])]),
+    Row { hint: 1, ..row("bigger-text", tr_const!("Text size: bigger"), Group::Look, || Box::new(IncreaseFontSize), &[at(WORKSPACE, &["cmd-=", "cmd-+"])]) },
+    row("smaller-text", tr_const!("Text size: smaller"), Group::Look, || Box::new(DecreaseFontSize), &[at(WORKSPACE, &["cmd--"])]),
+    row("actual-text-size", tr_const!("Text size: actual"), Group::Look, || Box::new(ResetFontSize), &[at(WORKSPACE, &["cmd-0"])]),
     // The same three with Option are the interface's size: Command alone is the text of the panes.
-    Row { hint: 1, ..row("bigger-interface", tr_const!("Zoom in the interface"), Group::Look, || Box::new(IncreaseUiScale), &[at(WORKSPACE, &["alt-cmd-=", "alt-cmd-+"])]) },
-    row("smaller-interface", tr_const!("Zoom out the interface"), Group::Look, || Box::new(DecreaseUiScale), &[at(WORKSPACE, &["alt-cmd--"])]),
-    row("reset-interface", tr_const!("Reset the interface zoom"), Group::Look, || Box::new(ResetUiScale), &[at(WORKSPACE, &["alt-cmd-0"])]),
+    Row { hint: 1, ..row("bigger-interface", tr_const!("Interface size: bigger"), Group::Look, || Box::new(IncreaseUiScale), &[at(WORKSPACE, &["alt-cmd-=", "alt-cmd-+"])]) },
+    row("smaller-interface", tr_const!("Interface size: smaller"), Group::Look, || Box::new(DecreaseUiScale), &[at(WORKSPACE, &["alt-cmd--"])]),
+    row("reset-interface", tr_const!("Interface size: actual"), Group::Look, || Box::new(ResetUiScale), &[at(WORKSPACE, &["alt-cmd-0"])]),
     row("toggle-appearance", tr_const!("Switch light or dark"), Group::Look, || Box::new(ToggleAppearance), &[at(WORKSPACE, &["cmd-shift-l"])]),
     // Zen mode: one view over the whole window and the chrome put away; the same chord leaves it, and Escape twice does too (`workspace/zen.rs`). The palette row says which a press does now.
     row("zen-mode", tr_const!("Enter Zen mode"), Group::Look, || Box::new(ZenMode), &[at(WORKSPACE, &["ctrl-cmd-z"])]),
@@ -350,7 +350,7 @@ pub static ROWS: &[Row] = &[
     row("go-to-line", tr_const!("Go to line"), Group::GoTo, || Box::new(GoToLine), &[at(PEEK_CONTEXT, &["ctrl-g"])]),
     Row { rebindable: false, ..row("context-menu", tr_const!("Open the context menu"), Group::App, || Box::new(ContextMenu), &[at(WORKSPACE, &["shift-f10", "menu"])]) },
     // Shift-Command-' shows the pictures of the Thread in front side by side in one sheet, the newest first (`chat_ui/gallery.rs`): a picture that scrolled out of sight is a press from view.
-    row("open-gallery", tr_const!("Show the pictures of this Thread"), Group::App, || Box::new(OpenGallery), &[at(WORKSPACE, &["cmd-shift-'"])]),
+    row("open-gallery", tr_const!("Show Thread pictures"), Group::App, || Box::new(OpenGallery), &[at(WORKSPACE, &["cmd-shift-'"])]),
     // Float pane (Tern's picture in picture key): the pane pops out of the split as a float, and the same key puts a float back (the palette and the menus say `Dock pane` then).
     // Option-Command-Return floats a pane as well, the key that a terminal app gives a pane over the layout; Control-Command-P stays the first chord.
     row("pop-out-pane", tr_const!("Float pane"), Group::Panes, || Box::new(PopOutPane), &[at(WORKSPACE, &["ctrl-cmd-p", "alt-cmd-enter"])]),

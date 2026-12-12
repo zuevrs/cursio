@@ -125,7 +125,8 @@ fn the_line_that_follows_an_archive_in_the_list_names_the_funnels_switch_and_the
     archive(cx, handle, &view, &list, &[1]);
     settle(cx, handle);
     let said = cx.update(|cx| view.read(cx).notice_report());
-    assert_eq!(said, "window notice: \"Archived, not deleted: Show archived in the funnel lists it again.\", button \"Undo\"\n", "{said}");
+    // MENDED to the new fact: the control is called the filter, as its tooltip and its header call it.
+    assert_eq!(said, "window notice: \"Archived, not deleted: Show archived in the filter lists it again.\", button \"Undo\"\n", "{said}");
     assert!(!said.contains("foot"), "the list has no foot, and the line does not send a reader to one: {said}");
     // The words are true: the funnel's menu has the switch they name, and it lists the session again.
     press_the_switch(cx, handle);

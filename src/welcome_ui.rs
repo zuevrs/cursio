@@ -924,7 +924,7 @@ impl WelcomeView {
                 .gap(px(controls::MD))
                 .cursor_pointer()
                 .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
-                .tooltip(widgets::tip_with(tr!("Only your agents' own settings change").to_string(), tr!("You can undo it any time in Settings, Agents.").to_string(), theme))
+                .tooltip(widgets::tip_with(tr!("Only your agents' own settings change").to_string(), tr!("Undo it any time in Settings, Agents.").to_string(), theme))
                 .child(switch)
                 // The words may take a second line: in a narrow window, and in Russian, and the switch stays where it is.
                 .child(div().flex_1().min_w_0().text_size(px(13.5)).line_height(px(19.0)).text_color(theme.text).child(no_widow(tr!(plan::SWITCH_WORDS)))),
@@ -985,7 +985,7 @@ impl Render for WelcomeView {
         let readiness = plan::readiness(&self.rows);
         let settled = !self.asking;
         let on_folders = self.folders.on_page();
-        let title = tr!("Welcome to Cursio");
+        let title = tr!("Set up agents");
 
         // The body is the marks and what went wrong, and only it scrolls, when the card is lower than it is (a low window, large text, more agents than a row of the card holds, a dozen failures).
         // What Continue gives stands under it and is never scrolled out of the first view: ONE line or ONE switch with its sentence, whichever way things stand. The foot with Continue is under that.

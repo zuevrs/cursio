@@ -30,7 +30,7 @@ const WORDS_LONG: usize = 90;
 pub(crate) const NOTICES: &str = tr_const!("Notices");
 
 /// What the list says when there is nothing in it.
-const NOTHING: &str = tr_const!("Nothing to tell.");
+const NOTHING: &str = tr_const!("No notices");
 
 /// What the window keeps of the notices: the list, whether its card is open, the keyboard it holds while it is, which rows are open, and what each
 /// Thread has said of its tool servers so far (so that the words of the notice are of everything said, and a fact told again changes nothing).

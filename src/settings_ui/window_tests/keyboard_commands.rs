@@ -42,7 +42,7 @@ fn an_entry_is_told_by_the_commands_that_run_and_the_one_that_is_none_is_not_amo
     let first = entries.get(0).expect("the first entry");
     assert_eq!(first.name, "A pane on the right");
     let said = first.says();
-    let (split, focus) = ("Split right", "Focus the pane on the right");
+    let (split, focus) = ("Split right", "Focus pane right");
     assert!(said.find(split).zip(said.find(focus)).is_some_and(|(a, b)| a < b), "{said}");
     let second = entries.get(1).expect("the second entry still has a command that works");
     assert!(second.says().contains("Next tab") && !second.says().contains("no-such-command"), "{}", second.says());

@@ -107,9 +107,9 @@ fn title_of(cx: &mut TestAppContext, workspace: &Entity<Workspace>, command: Com
 fn the_rows_of_the_switches_say_what_a_press_goes_to_and_turn_over_with_the_state(cx: &mut TestAppContext) {
     let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     // Translucent window: off, then on.
-    assert_eq!(title_of(cx, &workspace, Command::ToggleGlass), ("Enable translucent window".to_string(), Show::Nothing));
+    assert_eq!(title_of(cx, &workspace, Command::ToggleGlass), ("Interface style: Glass".to_string(), Show::Nothing));
     workspace.update(cx, |ws, _| ws.look.glass = true);
-    assert_eq!(title_of(cx, &workspace, Command::ToggleGlass), ("Disable translucent window".to_string(), Show::On));
+    assert_eq!(title_of(cx, &workspace, Command::ToggleGlass), ("Interface style: Classic".to_string(), Show::On));
     // Secure Keyboard Entry: the file says.
     assert_eq!(title_of(cx, &workspace, Command::ToggleSecureKeyboardEntry).0, "Enable secure keyboard entry");
     workspace.update(cx, |ws, cx| ws.apply_config(&Config { secure_keyboard_entry: true, ..Config::default() }, cx));

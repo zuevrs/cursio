@@ -74,5 +74,5 @@ fn the_key_of_show_the_board_opens_the_board_and_puts_it_away_as_the_door_does(c
     assert!(!open(cx, &opened), "and the door what the key opened");
     // What went with the stack icon is the button; the key and the palette line stay where they were.
     assert_eq!(Command::ShowAllTabs.shortcut(), Some("⇧⌘\\"));
-    assert_eq!(Command::ShowAllTabs.title(), "Show the board");
+    assert_eq!(Command::ShowAllTabs.title(), "Show the Board");
 }

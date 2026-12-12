@@ -132,7 +132,7 @@ fn the_modes_of_a_file_are_read_as_chords_and_commands() {
     assert_eq!(panes.keys.len(), 3);
     let mut lines = panes.lines();
     lines.sort();
-    assert_eq!(lines, ["H Focus the pane on the left", "L Focus the pane on the right", "Q Leave key mode"]);
+    assert_eq!(lines, ["H Focus pane left", "L Focus pane right", "Q Leave key mode"]);
     let does_of = |word: &str| panes.keys.iter().find(|(held, _)| *held == chord(word)).map(|(_, does)| does.clone());
     assert_eq!(does_of("h"), Some(Does::Row(row_of("focus-pane-left").unwrap())));
     assert_eq!(does_of("q"), Some(Does::Leave));
@@ -197,8 +197,8 @@ fn heard(mode: &modes::Mode, word: &str, place: Place) -> String {
 fn a_mode_hears_its_keys_in_the_panes_and_passes_the_rest() {
     let modes = Modes::of(&file(PANES));
     let panes = modes.named("panes").unwrap();
-    assert_eq!(heard(panes, "h", Place::Free), "do Focus the pane on the left");
-    assert_eq!(heard(panes, "l", Place::Free), "do Focus the pane on the right");
+    assert_eq!(heard(panes, "h", Place::Free), "do Focus pane left");
+    assert_eq!(heard(panes, "l", Place::Free), "do Focus pane right");
     assert_eq!(heard(panes, "q", Place::Free), "do Leave key mode");
     assert_eq!(heard(panes, "x", Place::Free), "pass", "a key the mode has not is nobody's: it goes on");
     assert_eq!(heard(panes, "cmd-h", Place::Free), "pass", "the same letter with Command is another chord");
@@ -213,7 +213,7 @@ fn a_mode_never_hears_a_field_and_hears_an_agents_input_only_when_it_says_so() {
     let (panes, loud) = (modes.named("panes").unwrap(), modes.named("loud").unwrap());
     assert_eq!(heard(panes, "h", Place::AgentInput), "pass", "the agent keeps its key");
     assert_eq!(heard(panes, "escape", Place::AgentInput), "pass", "and its Escape: the chip is the way out there");
-    assert_eq!(heard(loud, "h", Place::AgentInput), "do Focus the pane on the left");
+    assert_eq!(heard(loud, "h", Place::AgentInput), "do Focus pane left");
     for mode in [panes, loud] {
         assert_eq!(heard(mode, "h", Place::Text), "pass", "a field or a sheet is never the mode's");
         assert_eq!(heard(mode, "escape", Place::Text), "pass");

@@ -13,7 +13,7 @@
 //!   tab makes its first one there;
 //! * `Choose folder…` is the chooser of this Mac, and a Computer's window has no such line (its folders are its own, and are listed from what it told);
 //! * a Computer, pressed in the row over the field of an empty Thread (`newroom`), where the Thread has begun already, is gone to as the palette's `Switch to` goes to it, and the tab
-//!   that was made for nothing yet goes, so that no empty tab is left behind; `Add another computer` is the Computers page of Settings.
+//!   that was made for nothing yet goes, so that no empty tab is left behind; `Add a computer` is the Computers page of Settings.
 
 use super::agent_switch::{agent_for_new_thread, as_asked, said_something, said_under_a_page};
 use super::*;
@@ -88,12 +88,12 @@ pub(super) enum PlaceLine {
     Machine { name: String, words: String, ticked: bool, mac: bool },
     /// The hairline before the way to a Computer that the list does not have.
     Rule,
-    /// `Add another computer`: the Computers page of Settings.
+    /// `Add a computer`: the Computers page of Settings.
     Add,
 }
 
 /// The list of places: This Mac first (`mac` is its name for `OpenMachine` and the words that say it), each Computer the person has in the order they left them in, a hairline and
-/// `Add another computer`. The line of the place the work runs at is ticked: This Mac where `here` is none, else the Computer that is named.
+/// `Add a computer`. The line of the place the work runs at is ticked: This Mac where `here` is none, else the Computer that is named.
 pub(super) fn place_lines(mac: (&str, &str), computers: &[String], here: Option<&str>) -> Vec<PlaceLine> {
     let mut lines = vec![PlaceLine::Machine { name: mac.0.to_string(), words: mac.1.to_string(), ticked: here.is_none(), mac: true }];
     for name in computers {
@@ -182,7 +182,7 @@ fn place_row(ix: usize, words: &str, mac: bool, theme: Theme, inner: f32) -> Any
     .into_any_element()
 }
 
-/// The last line of the list of places: a plus and `Add another computer`, in the quiet ink.
+/// The last line of the list of places: a plus and `Add a computer`, in the quiet ink.
 fn add_row(theme: Theme, inner: f32) -> AnyElement {
     probe::named(
         div()
@@ -194,7 +194,7 @@ fn add_row(theme: Theme, inner: f32) -> AnyElement {
             .text_size(px(12.5))
             .text_color(theme.text_dim)
             .child(picture(assets::PLUS, theme))
-            .child(div().flex_1().min_w_0().truncate().child(tr!("Add another computer"))),
+            .child(div().flex_1().min_w_0().truncate().child(tr!("Add a computer"))),
         || "chat-new-where-add".to_string(),
     )
     .into_any_element()
@@ -232,7 +232,7 @@ fn folder_menu(menu: PopupMenu, lines: &[FolderLine], me: &WeakEntity<Workspace>
     menu
 }
 
-/// The list of places as the items of a menu of the library, `width` wide: a Computer or This Mac is gone to, `Add another computer` opens the page of Settings that adds one.
+/// The list of places as the items of a menu of the library, `width` wide: a Computer or This Mac is gone to, `Add a computer` opens the page of Settings that adds one.
 fn place_menu(menu: PopupMenu, lines: &[PlaceLine], me: &WeakEntity<Workspace>, pane: Option<PaneId>, theme: Theme, width: f32) -> PopupMenu {
     let inner = width - AROUND;
     let mut menu = menu.min_w(px(width)).max_w(px(width)).scrollable(true);
@@ -439,7 +439,7 @@ impl Workspace {
         }
     }
 
-    /// `Add another computer`: the list goes, and the Computers page of Settings opens.
+    /// `Add a computer`: the list goes, and the Computers page of Settings opens.
     fn picked_place_add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_tab_menu(window, cx);
         cx.emit(WorkspaceEvent::AddComputer);

@@ -46,7 +46,7 @@ pub(crate) fn has_a_row_written(command: Command) -> bool {
     ROWS.iter().any(|row| row.id == id || row.words == command.title())
 }
 
-/// The four commands that a key of the whole system runs as well (`Answer agents`, `Point at the screen`, `Show Quick Terminal` and `Quick entry`): Settings, Keyboard has a row of the same name for
+/// The four commands that a key of the whole system runs as well (`Answer the waiting agent`, `Point at the screen`, `Show Quick Terminal` and `Quick entry`): Settings, Keyboard has a row of the same name for
 /// each, whose key works from any app. A row made for one would be a second row of one name on the page, and a search or a link that goes to the name would light both (`Quick entry` was
 /// spelled `Quick Entry` by the palette until the one case of a name, and the two rows differed by a capital only).
 pub(crate) fn has_a_system_key_row(command: Command) -> bool {

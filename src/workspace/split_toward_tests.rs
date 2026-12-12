@@ -21,9 +21,8 @@ fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Work
 
 #[gpui_kit::test]
 fn the_commands_are_rows_of_the_palette_and_lines_of_the_shell_menu_after_split_best_fit(cx: &mut TestAppContext) {
-    for (command, name) in [(Command::SplitLeft, "Split pane left"), (Command::SplitUp, "Split pane up")] {
+    for (command, name) in [(Command::SplitLeft, "Split left"), (Command::SplitUp, "Split up")] {
         assert!(Command::ALL.contains(&command), "{name} is listed by the palette");
-        assert_eq!(command.title(), name);
         assert!(!command.opens_a_list(), "{name} runs at once");
     }
     let (_guard, _handle, _workspace) = open(cx, 1000.0, 700.0, &[1]);

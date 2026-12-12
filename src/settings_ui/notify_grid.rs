@@ -13,7 +13,7 @@ use crate::design::{Form, Shaped};
 pub(super) const GRID_TITLE: &str = tr_const!("Events");
 /// The line under that, which names the four ways. ONE line where the page is 624 points wide, which leaves 552 for it (build170 p3): it was two,
 /// and nothing else moved. What Badge counts is said by the rows under the grid (`dock-badge`), so this line does not.
-pub(super) const GRID_ABOUT: &str = tr_const!("Mark is the dot on a tab.");
+pub(super) const GRID_ABOUT: &str = tr_const!("Dot is the status dot on a tab");
 /// The words that find the grid besides its name.
 pub(super) const GRID_WORDS: &str = "notifications grid states ways working needs you waiting error failed done finished mark tab dot ring banner dock badge number sound tone chime beep quiet";
 

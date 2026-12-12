@@ -72,19 +72,20 @@ fn a_pick_on_the_page_wears_the_style_and_asks_for_one_pick_of_it(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn toggle_glass_is_the_same_move_and_keeps_its_old_title_and_words(cx: &mut TestAppContext) {
+fn toggle_glass_is_the_same_move_and_is_still_found_by_its_old_words(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, quiet_workspace);
     let (heard, _listening) = listen(cx, &workspace);
     let title = |cx: &mut TestAppContext| workspace.read_with(cx, |ws, _| ws.command_entry(Command::ToggleGlass, &[]).title);
-    assert_eq!(title(cx), "Enable translucent window", "a script that types `translucent` still reaches it");
+    // Mended to the NEW fact: the switch says the style it goes to, `Interface style: Glass` while the window is classic, and `translucent` is one of its words still.
+    assert_eq!(title(cx), "Interface style: Glass", "a script that types `translucent` still reaches it");
     assert!(Command::ToggleGlass.keywords().split(' ').any(|word| word == "translucent"));
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToggleGlass, window, cx))).unwrap();
     cx.run_until_parked();
-    assert_eq!(title(cx), "Disable translucent window");
+    assert_eq!(title(cx), "Interface style: Classic");
     handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.run_command(Command::ToggleGlass, window, cx))).unwrap();
     cx.run_until_parked();
     assert_eq!(*heard.borrow(), [Pick::InterfaceStyle(InterfaceStyle::Glass), Pick::InterfaceStyle(InterfaceStyle::Classic)]);
-    assert_eq!(title(cx), "Enable translucent window");
+    assert_eq!(title(cx), "Interface style: Glass");
     assert!(told(cx, &workspace).contains("\ninterface style: classic\n"), "{}", told(cx, &workspace));
 }
 

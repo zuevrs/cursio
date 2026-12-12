@@ -89,7 +89,7 @@ const DOUBLE: Duration = Duration::from_millis(250);
 pub(super) const MARKS_FOR: Duration = Duration::from_secs(3);
 /// What the window and the banner say when a session is put away from the list: that it is not gone, and where it is. The past rows have no foot, and the switch `Show archived` of the
 /// funnel is where they are listed again (`funnel_lines_in_list`, his A904, way C; b3077: the line went on sending a reader to a foot that the rows had not had since).
-const ARCHIVED: &str = tr_const!("Archived, not deleted: Show archived in the funnel lists it again.");
+const ARCHIVED: &str = tr_const!("Archived, not deleted: Show archived in the filter lists it again.");
 
 // ---- the pure part: which rows, in which order ---------------------------------------------------------------------------
 

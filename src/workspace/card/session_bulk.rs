@@ -50,8 +50,8 @@ pub(super) fn all_news(items: &[Item], arranged: &Arranged, marks: &Marks) -> Ve
 pub(super) fn archived_words(count: usize) -> String {
     tr_n!(
         count,
-        "Archived {n} session, not deleted: Show archived in the funnel lists it again.",
-        "Archived {n} sessions, not deleted: Show archived in the funnel lists them again."
+        "Archived {n} session, not deleted: Show archived in the filter lists it again.",
+        "Archived {n} sessions, not deleted: Show archived in the filter lists them again."
     )
 }
 

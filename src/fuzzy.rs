@@ -913,7 +913,7 @@ pub(crate) const RENAMED: &[(&str, &str)] = &[
     ("cmd:Quit and End All Sessions", "cmd:Quit and end all panes"),
     ("cmd:New task", "cmd:New task\u{2026}"),
     // The four switches that a title now says the state of (build104, t2): a pick under the old `Toggle` is a pick of the same command.
-    ("cmd:Toggle translucent window", "cmd:Enable translucent window"),
+    ("cmd:Toggle translucent window", "cmd:Interface style: Glass"),
     ("cmd:Toggle compact rows", "cmd:Use compact rows"),
     ("cmd:Toggle prompt bar", "cmd:Enable prompt bar"),
     ("cmd:Toggle secure keyboard entry", "cmd:Enable secure keyboard entry"),

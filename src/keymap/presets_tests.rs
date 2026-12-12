@@ -244,7 +244,7 @@ fn tmux_is_told_in_words_with_the_prefix_first() {
     assert_eq!(lines.first().map(String::as_str), Some("The prefix becomes \u{2303}B: a terminal pane no longer gets that key unless it is pressed twice"));
     assert!(lines.iter().any(|line| line == "New tab gets \u{2303}B C"), "{lines:?}");
     assert!(lines.iter().any(|line| line == "Split right gets \u{2303}B %"), "{lines:?}");
-    assert!(lines.iter().any(|line| line == "Focus the pane on the left gets \u{2303}B \u{2190}"), "{lines:?}");
+    assert!(lines.iter().any(|line| line == "Focus pane left gets \u{2303}B \u{2190}"), "{lines:?}");
     assert!(plan.summary().starts_with(&format!("The prefix becomes \u{2303}B; {} commands change; ", TMUX.rows.len())), "{}", plan.summary());
     assert_eq!(plan.prefix_after, Chord::parse("ctrl-b"));
 }

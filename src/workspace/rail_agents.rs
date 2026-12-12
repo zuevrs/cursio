@@ -475,7 +475,7 @@ impl Workspace {
                             said: if password {
                                 tr_f!("Shell \u{b7} {}", crate::reason::told(rail::Look::Waiting.word(), Some(crate::reason::Reason::Password), 80))
                             } else if pane.attention && !marked {
-                                tr!("Shell \u{b7} wants you").to_string()
+                                tr!("Shell \u{b7} needs you").to_string()
                             } else {
                                 tr!("Shell").to_string()
                             },

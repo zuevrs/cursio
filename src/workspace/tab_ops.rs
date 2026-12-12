@@ -303,7 +303,7 @@ impl Workspace {
         self.split_with(axis, None, window, cx);
     }
 
-    /// `Split pane best fit` (`build132`, b648; Rex's command of the name): splits the pane that has the keyboard on the side that has more room, to
+    /// `Split best fit` (`build132`, b648; Rex's `Split Pane Best Fit`): splits the pane that has the keyboard on the side that has more room, to
     /// the right when the pane is at least as wide as it is tall and down when it is taller (`best_fit`). It is `split` with the side that the shape
     /// chooses, so every rule of Split right and Split down stays theirs: the folder of the new pane, the keyboard going to it, a zoomed tab
     /// showing all its panes again, and a float's split being the split of the pane it floats over.
@@ -318,7 +318,7 @@ impl Workspace {
         self.split(axis, window, cx);
     }
 
-    /// `Split pane left` (`axis` is columns) and `Split pane up` (rows), Rex's `pane.split.left` and `pane.split.up`: Split right or Split down, and the new pane is then taken to the
+    /// `Split left` (`axis` is columns) and `Split up` (rows), Rex's `pane.split.left` and `pane.split.up`: Split right or Split down, and the new pane is then taken to the
     /// other side of the pane that was split, so that every rule of those two stays theirs (the folder of the new pane, the keyboard going to it, a zoomed tab showing all its
     /// panes again, a float's split being the split of the pane it floats over, the page of a new Thread). The two trade places and no share moves: each half is what it was.
     pub(super) fn split_before(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
@@ -533,7 +533,7 @@ impl Workspace {
         let tab_id = self.tabs[ix].id;
         let doomed: Vec<PaneId> = self.float.panes(&self.tabs[ix]).into_iter().filter(|pane| *pane != keep).collect();
         if doomed.is_empty() {
-            self.say_here(tr!("There is no other pane to close").to_string(), true, cx);
+            self.say_here(tr!("No other pane to close").to_string(), true, cx);
             return;
         }
         let busy = self.busy_in(&doomed, cx);
@@ -1090,7 +1090,7 @@ impl Workspace {
         let doomed: Vec<u64> =
             tabs::to_close(&order, &flags, kept, after_only).into_iter().map(|ix| self.tabs[ix].id).collect();
         if doomed.is_empty() {
-            self.say_here(tr!("There is no tab to close").to_string(), true, cx);
+            self.say_here(tr!("No tab to close").to_string(), true, cx);
             return;
         }
         let panes: Vec<PaneId> = doomed

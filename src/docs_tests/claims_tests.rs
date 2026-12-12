@@ -40,7 +40,7 @@ const WORDS: &[(&str, &str)] = &[
     ("Report a problem\u{2026}", "src/palette.rs"),
     ("Point at the screen", "src/palette.rs"),
     ("Set up my agents so Cursio can tell me when one needs me", "src/welcome/plan.rs"),
-    ("Welcome to Cursio", "src/welcome_ui.rs"),
+    ("Set up agents", "src/welcome_ui.rs"),
     ("Pick a folder to start in", "src/welcome_ui/folders_page.rs"),
     // MENDED to the new fact (his b6167): the word is a step of the row `Update automatically`, whose steps are made in the ladder of `update_levels.rs`, and no row of the page of its own.
     ("Look for updates", "src/workspace/update_levels.rs"),

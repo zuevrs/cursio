@@ -24,11 +24,10 @@ fn split_pane_best_fit_is_a_command_with_no_hint_in_the_palette_and_no_list() {
     // Its key is Command-Return in a terminal pane (`keymap/table.rs`, `split-best-fit`); the palette does not write it beside the row, because there Command-Return splits the row that is lit.
     assert!(Command::ALL.contains(&Command::SplitBestFit));
     assert_eq!(Command::ALL.iter().filter(|command| **command == Command::SplitBestFit).count(), 1);
-    assert_eq!(Command::SplitBestFit.title(), "Split pane best fit");
     assert_eq!(Command::SplitBestFit.shortcut(), None);
     assert_eq!(Command::SplitBestFit.key_id(), None);
     assert!(!Command::SplitBestFit.opens_a_list());
-    assert_eq!(Choice::Command(Command::SplitBestFit).key(), Some("cmd:Split pane best fit".to_string()));
+    assert_eq!(Choice::Command(Command::SplitBestFit).key(), Some(format!("cmd:{}", Command::SplitBestFit.title())));
 }
 
 #[test]

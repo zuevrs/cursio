@@ -2477,13 +2477,13 @@ impl Shell {
                     Err(error) => {
                         eprintln!("cursio: the shortcut {} is not available: {error}", key.describe());
                         self.waiting_problem =
-                            Some(tr_f!("Next waiting agent: {} is not available: {error}", key.describe(), error = error));
+                            Some(tr_f!("Go to the waiting agent: {} is not available: {error}", key.describe(), error = error));
                     }
                 },
                 Err(error) => {
                     eprintln!("cursio: next_waiting: {error}");
                     self.waiting_problem =
-                        Some(tr_f!("Next waiting agent: the shortcut in the settings is not valid: {error}", error = error));
+                        Some(tr_f!("Go to the waiting agent: the shortcut in the settings is not valid: {error}", error = error));
                 }
             }
         }
@@ -4397,7 +4397,7 @@ impl Shell {
         }
         // The picture is for a pane: there is to be one.
         if !for_bar && self.workspace().is_none() {
-            self.region_refused(tr!("There is no pane to show the picture to").to_string(), false, window, cx);
+            self.region_refused(tr!("No pane to show the picture to").to_string(), false, window, cx);
             return;
         }
         let mode = if region::may_record() { RegionMode::Frame } else { RegionMode::Access };

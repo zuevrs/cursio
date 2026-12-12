@@ -784,7 +784,7 @@ pub(super) fn closes_some(order: &[usize], pinned: &[bool], keep: usize) -> (boo
 }
 
 /// The two lines that close other tabs stay in the menu where they would close none, and are not pressed, as the lines that move the tab are not where it has no place to go (`move_lines`):
-/// a line that looked alive and answered `There is no tab to close` (`close_tabs_but`) made a person press it to learn that.
+/// a line that looked alive and answered `No tab to close` (`close_tabs_but`) made a person press it to learn that.
 pub(super) fn with_close_lines_set(
     mut lines: Vec<(&'static str, &'static str, TabDo, bool)>,
     others: bool,

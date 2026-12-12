@@ -5,8 +5,8 @@ cmd:Pop out pane	cmd:Float pane
 cmd:Return pane to split	cmd:Dock pane
 cmd:Copy diagnostics	cmd:Copy recent events
 cmd:Copy debug info	cmd:Copy diagnostics report
-cmd:Next pane that needs you	cmd:Next pane that needs you in this window
-cmd:Go to the next agent that waits for you	cmd:Next agent that waits, on any computer
+cmd:Next pane that needs you	cmd:Next waiting pane in this window
+cmd:Go to the next agent that waits for you	cmd:Go to the waiting agent on any computer
 cmd:Add a Thread agent...	cmd:Add an agent…
 cmd:Settings: open plugins page	cmd:Open plugins
 cmd:Usage and limits	cmd:Open usage and limits
@@ -23,3 +23,24 @@ cmd:Copy the last output	cmd:Copy last output
 cmd:Select output under the pointer	cmd:Select hovered output
 cmd:Tab list: agents only	cmd:Show agents only
 cmd:Tab list: every tab	cmd:Show every tab
+cmd:Split pane left	cmd:Split left
+cmd:Split pane up	cmd:Split up
+cmd:Split pane best fit	cmd:Split best fit
+cmd:Show the pictures of this Thread	cmd:Show Thread pictures
+cmd:Bigger text	cmd:Text size: bigger
+cmd:Smaller text	cmd:Text size: smaller
+cmd:Actual text size	cmd:Text size: actual
+cmd:Zoom in the interface	cmd:Interface size: bigger
+cmd:Zoom out the interface	cmd:Interface size: smaller
+cmd:Reset the interface zoom	cmd:Interface size: actual
+cmd:Next pane that needs you in this window	cmd:Next waiting pane in this window
+cmd:Next agent that waits, on any computer	cmd:Go to the waiting agent on any computer
+cmd:Answer agents	cmd:Answer the waiting agent
+cmd:Show the board	cmd:Show the Board
+cmd:Enable translucent window	cmd:Interface style: Glass
+cmd:Bring in my agents	cmd:Set up agents in Settings
+cmd:Take Cursio out of my agents	cmd:Take Cursio out of agents
+cmd:Add another computer	cmd:Add a computer
+cmd:Update Cursio there	cmd:Update Cursio on this computer
+cmd:Send a file there…	cmd:Send file to this computer…
+cmd:Fetch a file from there…	cmd:Fetch file from this computer…

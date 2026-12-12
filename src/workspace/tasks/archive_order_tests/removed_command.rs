@@ -42,7 +42,7 @@ fn a_command_that_does_not_end_well_is_told_in_the_line_of_the_archive_and_the_t
     assert!(!task.exists(), "a command that is broken does not keep the task");
     let told = window.told.borrow().last().cloned().unwrap_or_default();
     assert!(
-        told.starts_with("fix was archived, and its branch cursio/fix with it: it was merged. Your command before it went did not end well (exit 3: ") && told.contains("What it said is in "),
+        told.starts_with("fix was archived, and its branch cursio/fix with it: it was merged. Your command before the Worktree was removed failed (exit 3: ") && told.contains("Its output is in "),
         "{told}"
     );
 }
@@ -81,5 +81,5 @@ fn remove_worktree_runs_the_command_too_and_a_command_that_does_not_end_well_is_
     config_says(cx, &window, "exit 3");
     let said = remove(cx, &again).unwrap_or_default();
     assert!(!again.exists(), "a command that is broken does not keep the worktree");
-    assert!(said.starts_with("Worktree removed. Your command before it went did not end well (exit 3: ") && said.contains("What it said is in "), "{said}");
+    assert!(said.starts_with("Worktree removed. Your command before the Worktree was removed failed (exit 3: ") && said.contains("Its output is in "), "{said}");
 }

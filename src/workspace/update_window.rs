@@ -137,15 +137,15 @@ impl Phase {
     /// The sentence of the card in this phase, in the person's words (Pane, Tab and Thread, not the words of the machinery).
     pub(super) fn sentence(&self) -> String {
         match self {
-            Phase::File => tr!("Downloading.").to_string(),
-            Phase::Open => tr!("Opening the download.").to_string(),
-            Phase::Check => tr!("Checking the new build.").to_string(),
+            Phase::File => tr!("Downloading").to_string(),
+            Phase::Open => tr!("Opening the download").to_string(),
+            Phase::Check => tr!("Checking the new build").to_string(),
             Phase::Ready(Language::Same) => tr!("Downloaded and checked. Restart to update opens the new build; your panes and agents keep running.").to_string(),
             Phase::Ready(Language::Another { .. }) => {
                 tr!("Downloaded and checked. Your panes cannot go on in this build; Update and end the panes closes them.")
                     .to_string()
             }
-            Phase::Leaving => tr!("Starting the new build.").to_string(),
+            Phase::Leaving => tr!("Starting the new build").to_string(),
             Phase::Failed(words) => update_failed_words(words),
         }
     }
@@ -525,13 +525,13 @@ pub(super) enum Quiet {
 }
 
 /// What the card says while `Restart when idle` waits and a question of an agent is what holds it.
-pub(super) const WAIT_ASKED: &str = tr_const!("Waiting for your answer to an agent. Cursio restarts when none is waiting for you.");
+pub(super) const WAIT_ASKED: &str = tr_const!("Cursio restarts when you have answered your agents\u{2019} questions.");
 /// The same while a turn is what holds it.
-pub(super) const WAIT_WORKS: &str = tr_const!("Waiting for the agents at work to stop. Cursio restarts when none is working.");
+pub(super) const WAIT_WORKS: &str = tr_const!("Cursio restarts when the agents at work have stopped.");
 /// The same where no agent holds it but something else of the window does (the palette's wait, which also waits for the person to be away).
-pub(super) const WAIT_QUIET: &str = tr_const!("Waiting for a quiet moment. Cursio restarts when nothing is running and you have been away for a few minutes.");
+pub(super) const WAIT_QUIET: &str = tr_const!("Cursio restarts when nothing is running and you have been away for a few minutes.");
 /// The same for the instant between the last agent stopping and the next look.
-pub(super) const WAIT_NEXT: &str = tr_const!("No agent is at work. Cursio restarts in a moment.");
+pub(super) const WAIT_NEXT: &str = tr_const!("Cursio restarts in a moment.");
 
 /// What the card says it waits for, from what the agents hold back now. A question comes before a turn: it is the one wait that only the person can end.
 pub(super) fn wait_words(agents: Busy, quiet: Quiet) -> &'static str {

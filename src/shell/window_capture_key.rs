@@ -76,7 +76,7 @@ impl Shell {
             return;
         }
         if self.workspace().is_none() {
-            self.capture_says(tr!("There is no pane to put the picture in").to_string(), true, window, cx);
+            self.capture_says(tr!("No pane to put the picture in").to_string(), true, window, cx);
             return;
         }
         self.capture.taking = Some(Instant::now());

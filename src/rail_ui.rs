@@ -1828,8 +1828,8 @@ fn screen_view(lines: &[String], mono: SharedString, theme: Theme) -> gpui_kit::
 /// as the other heads of the card are; it was `WAITING FOR YOU` in capitals.
 fn waiting_head(place: Option<(usize, usize)>, others: usize) -> String {
     match place {
-        Some((nth, of)) => tr_f!("Waiting for you \u{b7} {nth} of {of}", nth = nth, of = of),
-        None => tr_f!("Waiting for you \u{b7} {others}", others = others),
+        Some((nth, of)) => tr_f!("Needs you \u{b7} {nth} of {of}", nth = nth, of = of),
+        None => tr_f!("Needs you \u{b7} {others}", others = others),
     }
 }
 

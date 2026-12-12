@@ -171,7 +171,7 @@ fn the_interface_zoom_keys_ask_the_shell_for_the_next_step_the_one_before_and_th
     assert_eq!(
         *told.borrow(),
         [format!("setting UiScale({up})"), format!("setting UiScale({down})"), format!("setting UiScale({whole})")],
-        "Interface Bigger, Smaller and Actual Size ask the shell, which writes the size and every window takes it up"
+        "Interface Size: Bigger, Smaller and Actual ask the shell, which writes the size and every window takes it up"
     );
 }
 

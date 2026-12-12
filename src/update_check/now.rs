@@ -107,8 +107,8 @@ pub fn is_in_the_rows(sentence: &str) -> bool {
 
 // The reasons that a look which got no answer can give (`curl_words`, `head_words`, `TOO_MUCH`), each as the sentence has it: lower case and no full stop, for it goes after a colon. The English is also
 // the key of the table of another language (`reason_shown`), so a window that speaks one says them in its own words.
-const STOPPED: &str = tr_const!("curl was stopped");
-const BAD_ADDRESS: &str = tr_const!("the address is not one curl can use");
+const STOPPED: &str = tr_const!("the request was stopped");
+const BAD_ADDRESS: &str = tr_const!("the address is not valid");
 const NO_ADDRESS: &str = tr_const!("the address of GitHub could not be found");
 pub(super) const NO_PROXY_ADDRESS: &str = tr_const!("the address of the proxy could not be found");
 const REFUSED: &str = tr_const!("the connection was refused");
@@ -117,13 +117,13 @@ const AN_ERROR: &str = tr_const!("it answered with an error");
 const NOT_WRITTEN: &str = tr_const!("the file could not be written");
 const TOO_SLOW: &str = tr_const!("no answer in time");
 const NOT_SECURE: &str = tr_const!("the secure connection failed");
-const TOO_MANY_TURNS: &str = tr_const!("it was sent round too many times");
-const TOO_BIG: &str = tr_const!("the file is bigger than Cursio takes");
+const TOO_MANY_TURNS: &str = tr_const!("it was redirected too many times");
+const TOO_BIG: &str = tr_const!("the file is too big");
 pub(super) const NO_ANSWER: &str = tr_const!("the answer from GitHub could not be read");
 const MOVED: &str = tr_const!("GitHub sent it somewhere else");
 const NO_PAGE: &str = tr_const!("GitHub has no such page for it");
 /// What a look says when what came back is more than the head of a page can be.
-pub(super) const TOO_MUCH: &str = tr_const!("GitHub sent more than a page head is");
+pub(super) const TOO_MUCH: &str = tr_const!("GitHub’s answer was too long");
 /// What a code of curl that has no words of its own says (the code is in the log, `transport::failed_line`, and not in the window).
 const FAILED: &str = tr_const!("the request failed");
 /// How the reason that carries a number begins: a status of GitHub that is none of the three above.

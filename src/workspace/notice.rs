@@ -585,7 +585,7 @@ impl Workspace {
     }
 
     /// What failed, and why: the line stays until the person puts it away (a click on it, or its X), where `notice(.., true)` goes after seven seconds. For a failure that
-    /// has a reason worth reading, not for a request that cannot be done here (`There is no tab to close`).
+    /// has a reason worth reading, not for a request that cannot be done here (`No tab to close`).
     pub fn notice_error(&mut self, text: impl AsRef<str>, cx: &mut Context<Self>) {
         self.notice_at(text, Level::Error, cx);
     }

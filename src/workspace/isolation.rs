@@ -474,13 +474,13 @@ impl Workspace {
         // A setup that did not end well is no reason to undo the task: it is there, and what the setup said is kept.
         let mut told: Vec<String> = Vec::new();
         if let worktree::Setup::Failed { command, why, log } = &made.setup {
-            told.push(tr_f!("The setup of {} did not end well ({command}: {why}). What it said is in {}.", plan.name, log.display(), command = command, why = why));
+            told.push(tr_f!("The setup of {} failed ({command}: {why}). Its output is in {}.", plan.name, log.display(), command = command, why = why));
         } else if let Some(note) = made.notes.first() {
             told.push(note.clone());
         }
         // The command that the person gave for a new Worktree is told in the same line, where it did not end well.
         if let worktree::Setup::Failed { command, why, log } = &made.own {
-            told.push(tr_f!("Your command for a new Worktree did not end well ({command}: {why}). What it said is in {log}.", command = command, why = why, log = log.display()));
+            told.push(tr_f!("Your command for a new Worktree failed ({command}: {why}). Its output is in {log}.", command = command, why = why, log = log.display()));
         }
         if !told.is_empty() {
             cx.emit(WorkspaceEvent::Tell(told.join(" ")));

@@ -331,7 +331,7 @@ impl Readiness {
     }
 }
 
-/// The line of an agent that has to sign in first, and where to go next: `Claude Code needs sign-in. You can sign in from Settings, Agents.`, in the language of the window
+/// The line of an agent that has to sign in first, and where to go next: `Claude Code needs sign-in. Sign in from Settings, Agents.`, in the language of the window
 /// (`Stand::SignIn` in a sentence, as above). Settings, Agents has the agent's own `Sign in`, which opens its screen in a tab, where it signs the person in. The window asks
 /// `sign_in_line_of`, which names one or several; this is the one-agent form that the tests say it by.
 #[cfg(test)]
@@ -345,7 +345,7 @@ pub fn sign_in_line_of(agents: &[Agent]) -> String {
         [one] => tr_f!("{name} needs sign-in", name = one.title()),
         _ => tr_f!("{names} need sign-in", names = names(agents)),
     };
-    format!("{first}. {}", tr!("You can sign in from Settings, Agents."))
+    format!("{first}. {}", tr!("Sign in from Settings, Agents."))
 }
 
 /// The line of agents that are here and cannot be run, and where to go next: `Claude Code could not be run. Hover a mark to see why.` One agent or several, as a language has them;
@@ -437,13 +437,13 @@ pub fn names(agents: &[Agent]) -> String {
 pub fn told(done: &[Agent], failed: &[Agent]) -> Option<String> {
     match (done.is_empty(), failed.is_empty()) {
         (true, true) => None,
-        (false, true) => Some(tr_f!("Cursio is set up for {done}. You can undo it in Settings, Agents.", done = names(done))),
+        (false, true) => Some(tr_f!("Cursio is set up for {done}. Undo it in Settings, Agents.", done = names(done))),
         (false, false) => Some(tr_f!(
-            "Cursio is set up for {done}. {failed} could not be set up: you can try again in Settings, Agents.",
+            "Cursio is set up for {done}. {failed} could not be set up: try again in Settings, Agents.",
             done = names(done),
             failed = names(failed)
         )),
-        (true, false) => Some(tr_f!("{failed} could not be set up: you can try again in Settings, Agents.", failed = names(failed))),
+        (true, false) => Some(tr_f!("{failed} could not be set up: try again in Settings, Agents.", failed = names(failed))),
     }
 }
 

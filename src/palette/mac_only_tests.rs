@@ -36,7 +36,7 @@ fn no_row_of_the_palette_that_windows_lists_names_a_dock_a_menu_bar_or_the_mac()
 #[test]
 fn the_commands_that_only_a_mac_can_do_are_these_and_windows_lists_every_other_row() {
     let only: Vec<Command> = Command::ALL.iter().copied().filter(|command| command.only_on_a_mac()).collect();
-    // Mended to the NEW fact (build266): four rows are a Mac's alone, and not six. The two rows of the glass (`Enable translucent window`, `Change interface style...`) came off
+    // Mended to the NEW fact (build266): four rows are a Mac's alone, and not six. The two rows of the glass (`Interface style: Glass`, `Change interface style...`) came off
     // the list once Windows could wear the glass (`build213`); they are held back on a Windows that cannot (`needs_the_glass`, counted by the test below).
     // Mended to the NEW fact (b3544): five. Quick Look is the Mac's own panel, so its row is not offered on Windows.
     // Mended to the NEW fact (the Quick Terminal): nine. The panel is a window of the system's own kind that floats over every app, so its four lines are not offered on Windows.
@@ -100,7 +100,7 @@ fn the_switch_rows_of_windows_leave_out_those_that_only_a_mac_has_and_a_mac_has_
     }
 }
 
-/// The two rows of the glass (`Enable translucent window` and `Change interface style...`) do something only where the window can let the desktop through: a Mac, and a Windows
+/// The two rows of the glass (`Interface style: Glass` and `Change interface style...`) do something only where the window can let the desktop through: a Mac, and a Windows
 /// from the build that blurs what is behind a window (`theme::glass_supported`). Where it cannot, a pick of the style is kept and nothing is seen (the window says `asked for,
 /// which this build cannot show`), so the palette does not offer the rows; where it can, the rows are the same as on a Mac. They were left out of every Windows, with the four
 /// rows that only a Mac can do, after Windows could wear the glass and the row of the style in Settings came to it (`build213`).

@@ -8,20 +8,19 @@
 # are said as those pages are titled in Russian, so a row that names one changes when the page's title does.
 
 # The Welcome screen, as it is drawn
-Welcome to Cursio	Добро пожаловать в Cursio
 Continue	Продолжить
 Looking for your agents	Ищем ваших агентов
 No agent found on this Mac	На этом Mac не найден ни один агент
 Set up my agents so Cursio can tell me when one needs me	Настроить моих агентов, чтобы Cursio сообщал мне, когда кому-то из них нужна моя помощь
 Only your agents' own settings change	Меняются только собственные настройки агентов
-You can undo it any time in Settings, Agents.	Отменить можно в любой момент в Настройках, на странице «Агенты».
+Undo it any time in Settings, Agents.	Отменить можно в любой момент в Настройках, на странице «Агенты».
 could not be set up	не удалось настроить
 
 # What the first screen says about its dots and where to go next (src/welcome/plan.rs, src/welcome_ui.rs); the badge of the bar's menu button
 Setup failed	Не удалось настроить
 {ready} or {found}	{ready} или {found}
 Settings, Agents shows how to install one.	В Настройках, на странице «Агенты», показано, как установить агента.
-You can sign in from Settings, Agents.	Войти можно в Настройках, на странице «Агенты».
+Sign in from Settings, Agents.	Войти можно в Настройках, на странице «Агенты».
 {names} need sign-in	{names}: нужно войти
 {names} could not be set up: {cause}.	Не удалось настроить: {names}. Причина: {cause}.
 Continue tries again, then goes on.	«Продолжить» попробует ещё раз и пойдёт дальше.
@@ -42,9 +41,9 @@ The Threads of {names} need Node.js: get it at {url}, then start Cursio again.	�
 The Thread of {agent} needs Bun, which was not found: install it, then start Cursio again.	Для Треда {agent} нужен Bun, но его не нашли: установите его и снова запустите Cursio.
 
 # What is said when Continue is over
-Cursio is set up for {done}. You can undo it in Settings, Agents.	Cursio настроен для: {done}. Отменить можно в Настройках, на странице «Агенты».
-Cursio is set up for {done}. {failed} could not be set up: you can try again in Settings, Agents.	Cursio настроен для: {done}. Не удалось настроить: {failed}. Повторить можно в Настройках, на странице «Агенты».
-{failed} could not be set up: you can try again in Settings, Agents.	Не удалось настроить: {failed}. Повторить можно в Настройках, на странице «Агенты».
+Cursio is set up for {done}. Undo it in Settings, Agents.	Cursio настроен для: {done}. Отменить можно в Настройках, на странице «Агенты».
+Cursio is set up for {done}. {failed} could not be set up: try again in Settings, Agents.	Cursio настроен для: {done}. Не удалось настроить: {failed}. Повторить можно в Настройках, на странице «Агенты».
+{failed} could not be set up: try again in Settings, Agents.	Не удалось настроить: {failed}. Повторить можно в Настройках, на странице «Агенты».
 {title} could not be set up: {cause}.	Не удалось настроить {title}: {cause}.
 its settings could not be written	не удалось записать его настройки
 this window keeps its data in a folder of its own, so it leaves the folders of the agents as they are	это окно хранит свои данные в собственной папке, поэтому не трогает папки агентов
@@ -60,7 +59,7 @@ no	нет
 # The palette and the one search: rows that prove the layer there (a title, the words a row is found by, a name in a sentence, two counted nouns).
 # A row is found by its English title and its English words as well as by these (src/palette/search_words.rs), so a row here never repeats them.
 # The rest of the palette is asked for in the same way and gets its Russian with the Russian pass.
-Bigger text	Увеличить текст
+Text size: bigger	Увеличить текст
 zoom in font larger increase	увеличить масштаб шрифт крупнее больше
 Connect to {name}	Подключиться к {name}
 {n} result	{n} результат	{n} результата	{n} результатов
@@ -441,7 +440,7 @@ Font size is now {size} points	Размер шрифта теперь {size} п�
 No monospaced fonts were found on this computer	На этом компьютере не найдено моноширинных шрифтов
 Off the list; what runs there carries on	Убран из списка; то, что там запущено, продолжает работать
 Opacity	Непрозрачность
-Pop Out Pane	Вынести панель в окно
+Float Pane	Сделать панель плавающей
 Remove {name}	Убрать {name}
 Remove {name} from the list? What runs there carries on.	Убрать {name} из списка? То, что там запущено, продолжит работать.
 Select active pane highlight opacity…	Выберите непрозрачность выделения активной панели…
@@ -858,9 +857,10 @@ Goes to the tab of that agent; press again for the next one	Переходит �
 Ctrl+Alt+C shows Cursio, Ctrl+Alt+I answers agents and Ctrl+Alt+Q opens quick entry. They start off: on some keyboards AltGr types a letter, and Windows reads it as Ctrl+Alt	Ctrl+Alt+C показывает Cursio, Ctrl+Alt+I отвечает агентам, а Ctrl+Alt+Q открывает «Быстрый ввод». Сначала они выключены: на некоторых клавиатурах AltGr печатает букву, а Windows читает это как Ctrl+Alt
 Show Cursio	Показать Cursio
 Dictation key	Клавиша диктовки
-Answer agents	Ответить агентам
+Answer the waiting agent	Ответить ждущему агенту
 Point at the screen	Указать на экран
-Next waiting agent	Следующий ждущий агент
+Go to the waiting agent	Перейти к ждущему агенту
+Go to the waiting agent on any computer	Перейти к ждущему агенту на любом компьютере
 Capture the window in front	Снимок окна впереди
 Off	Выкл.
 # Settings: the Dictation page and the Projects page (src/settings_ui.rs, your_projects.rs, your_projects_remove.rs)
@@ -1865,7 +1865,7 @@ A line from 1 to {count}	Строка от 1 до {count}
 # src/workspace/card/preview/remote_link.rs
 Copied the remote URL	URL удалённого репозитория скопирован
 # src/workspace/card/session_bulk.rs
-Archived {n} session, not deleted: Show archived in the funnel lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
+Archived {n} session, not deleted: Show archived in the filter lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
 Stopped {n} background command.	Остановлена {n} фоновая команда.	Остановлены {n} фоновые команды.	Остановлено {n} фоновых команд.
 Marked {n} session as read	Отмечено как прочитанное: {n} сессия	Отмечено как прочитанное: {n} сессии	Отмечено как прочитанное: {n} сессий
 # src/workspace/card/session_facts.rs
@@ -1917,7 +1917,7 @@ No pull request	Нет пулл-реквеста
 Copy branch	Копировать ветку
 Copy pull request link	Копировать ссылку на пулл-реквест
 # src/workspace/card/session_rows.rs
-Archived, not deleted: Show archived in the funnel lists it again.	Заархивировано, не удалено: «Показать архивные» в фильтре покажет её снова.
+Archived, not deleted: Show archived in the filter lists it again.	Заархивировано, не удалено: «Показать архивные» в фильтре покажет её снова.
 Show {count} more	Показать ещё {count}
 More ({count})	Ещё ({count})
 This pane has no session yet to put away	В этой панели ещё нет сессии, которую можно архивировать
@@ -2019,7 +2019,7 @@ Go to folder types a cd, so it needs a shell at its prompt: this pane has a prog
 {agent} was started without the hand-off brief: this shell cannot take a message of several lines as its first one	{agent} запущен без сводки передачи: эта оболочка не принимает многострочное сообщение первым
 # src/workspace/isolation.rs
 , on {branch}	, в ветке {branch}
-Your command for a new Worktree did not end well ({command}: {why}). What it said is in {log}.	Ваша команда для нового рабочего дерева завершилась неудачно ({command}: {why}). Что она сообщила — в {log}.
+Your command for a new Worktree failed ({command}: {why}). Its output is in {log}.	Ваша команда для нового рабочего дерева завершилась с ошибкой ({command}: {why}). Её вывод — в {log}.
 # src/workspace/limit_near.rs
 5-hour limit	Лимит на 5 часов
 Weekly limit	Недельный лимит
@@ -2075,7 +2075,6 @@ That selection has more words than Cursio takes from another program, so nothing
 That selection hides something in its words, so nothing was opened.	Выделенный текст что-то скрывает, поэтому ничего не открыто.
 Nothing that Cursio can attach was handed over, so nothing was opened.	Cursio не передали ничего, что можно прикрепить, поэтому ничего не открыто.
 # src/workspace/page_pickers.rs
-Add another computer	Добавить ещё один компьютер
 There is no agent to start in that folder	Для этой папки нет агента, которого можно запустить
 # src/workspace/palette.rs
 No computer is known	Нет известных компьютеров
@@ -2193,7 +2192,7 @@ No project matches	Нет подходящих проектов
 Show the tabs of one project	Показать вкладки одного проекта
 Filter or create…	Фильтр или создание…
 # src/workspace/tab_ops.rs
-There is no other pane to close	Нет другой панели, которую можно закрыть
+No other pane to close	Нет другой панели, которую можно закрыть
 Reopened {title} (as a new Thread: nothing was said in it)	{title} открыт снова (как новый Тред: в нём ничего не говорилось)
 Reopened {title} (still running)	{title} открыт снова (программы ещё работают)
 Reopened {title} (some of its programs had ended)	{title} открыт снова (часть программ уже завершилась)
@@ -2204,7 +2203,7 @@ All of it is in {base}. {branch} is kept: it was there before the task.	Всё �
 Its changes could not be checked, so uncommitted files in it may be lost.	Не удалось проверить изменения в нём, поэтому незакоммиченные файлы могут быть потеряны.
 # src/workspace/tasks.rs
 {why}: look at it again	{why}: посмотрите ещё раз
-Your command before it went did not end well ({command}: {why}). What it said is in {log}.	Ваша команда, запускаемая перед удалением, завершилась неудачно ({command}: {why}). Что она сообщила — в {log}.
+Your command before the Worktree was removed failed ({command}: {why}). Its output is in {log}.	Ваша команда перед удалением рабочего дерева завершилась с ошибкой ({command}: {why}). Её вывод — в {log}.
 # src/workspace/text_hits.rs
 No search results to go through yet: search the text of the files first	Пока нет результатов поиска, по которым можно переходить: сначала найдите текст в файлах
 # src/workspace/thread_export.rs
@@ -2222,7 +2221,7 @@ Show Thread	Показать Тред
 {shown} is a project now	{shown} теперь проект
 # src/workspace/update_notice.rs
 Update in its own screen	Обновите в его собственном экране
-Looked {ago}	Проверено {ago}
+Checked {ago}	Проверено {ago}
 # src/workspace/update_window.rs
 Updates are off	Обновления выключены
 This window cannot install an update by itself	Это окно не может само установить обновление
@@ -2262,14 +2261,14 @@ New Terminal	Новый терминал
 New Thread on Computer…	Новый Тред на компьютере…
 Split Right	Разделить вправо
 Split Down	Разделить вниз
-Split Best Fit	Разделить оптимально
+Split Best Fit	Разделить по длинной стороне
 Split Left	Разделить влево
 Split Up	Разделить вверх
 Zoom Pane	Развернуть панель
 Close Pane	Закрыть панель
 Close Tab	Закрыть вкладку
 Close Window	Закрыть окно
-Reopen Closed Tab	Открыть закрытую вкладку снова
+Reopen Closed Tab	Вернуть закрытую вкладку
 Rename Tab…	Переименовать вкладку…
 Pin Tab	Закрепить вкладку
 Move Tab Left	Переместить вкладку влево
@@ -2301,12 +2300,12 @@ Go to a Tab…	Перейти к вкладке…
 Go to a Session…	Перейти к сессии…
 Notices	Оповещения
 Show Thread Pictures	Показать картинки Треда
-Bigger	Крупнее
-Smaller	Мельче
-Actual Size	Реальный размер
-Interface Bigger	Интерфейс крупнее
-Interface Smaller	Интерфейс мельче
-Interface Actual Size	Интерфейс: реальный размер
+Text Size: Bigger	Увеличить текст
+Text Size: Smaller	Уменьшить текст
+Text Size: Actual	Обычный размер текста
+Interface Size: Bigger	Увеличить масштаб интерфейса
+Interface Size: Smaller	Уменьшить масштаб интерфейса
+Interface Size: Actual	Сбросить масштаб интерфейса
 Equalize Panes	Выровнять панели
 Light or Dark	Светлая или тёмная
 Window	Окно
@@ -2323,7 +2322,7 @@ Go to Recent Pane	Перейти к недавней панели
 Go to Recent Pane in Tab	Перейти к недавней панели во вкладке
 Focus Back in Window	Вернуть фокус в окне
 Focus Back in Tab	Вернуть фокус во вкладке
-Next Pane That Needs You in This Window	Следующая панель этого окна, которая ждёт вас
+Next Waiting Pane in This Window	Следующая ждущая панель в окне
 Next Computer	Следующий компьютер
 Previous Computer	Предыдущий компьютер
 Help	Справка
@@ -2331,7 +2330,7 @@ Welcome and Setup…	Приветствие и настройка…
 Cursio Guide	Руководство по Cursio
 Open Settings File	Открыть файл настроек
 Release Notes	Примечания к выпуску
-Copy Version Info	Скопировать сведения о версии
+Copy Version Info	Копировать сведения о версии
 # src/catalogue.rs
 The Thread runs through an adapter that npx fetches, and uses the sign-in Claude Code already has.	Тред работает через адаптер, который загружает npx, и использует вход, который уже есть у Claude Code.
 The Thread runs through an adapter that npx fetches, and uses the sign-in Codex already has.	Тред работает через адаптер, который загружает npx, и использует вход, который уже есть у Codex.
@@ -2542,7 +2541,7 @@ Not sent to {machine}: {why}	Не отправлено на {machine}: {why}
 # src/shell/window_capture_key.rs
 Window capture is for the Mac	Снимок окна доступен только на Mac
 That pane is on another computer: it cannot read a picture from this Mac	Эта панель на другом компьютере: она не может прочитать картинку с этого Mac
-There is no pane to put the picture in	Нет панели, в которую можно поместить картинку
+No pane to put the picture in	Нет панели, в которую можно поместить картинку
 {said}; {note}	{said}; {note}
 # src/shell.rs
 the swap of Control and Command	обмен Control и Command
@@ -2566,14 +2565,14 @@ Pointing at the screen: {} is not available: {error}	Указание на эк�
 Pointing at the screen: the shortcut in the settings is not valid: {error}	Указание на экран: сочетание клавиш в настройках недопустимо: {error}
 Capture the window in front: {key} is not available: {error}	Снимок окна на переднем плане: {key} недоступно: {error}
 Capture the window in front: the shortcut in the settings is not valid: {error}	Снимок окна на переднем плане: сочетание клавиш в настройках недопустимо: {error}
-Next waiting agent: {} is not available: {error}	Следующий ждущий агент: {} недоступно: {error}
-Next waiting agent: the shortcut in the settings is not valid: {error}	Следующий ждущий агент: сочетание клавиш в настройках недопустимо: {error}
+Go to the waiting agent: {} is not available: {error}	Перейти к ждущему агенту: {} недоступно: {error}
+Go to the waiting agent: the shortcut in the settings is not valid: {error}	Перейти к ждущему агенту: сочетание клавиш в настройках недопустимо: {error}
 Over full-screen apps: on. The Dock icon is gone; Cursio is in the menu bar	Поверх полноэкранных приложений: включено. Значка в Dock больше нет; Cursio — в строке меню
 Over full-screen apps: off. Cursio stays in the menu bar	Поверх полноэкранных приложений: выключено. Cursio остаётся в строке меню
 Over full-screen apps: off. The Dock icon is back	Поверх полноэкранных приложений: выключено. Значок в Dock снова на месте
 The last picture is still being taken: try again in a moment	Прошлая картинка ещё снимается: повторите через мгновение
 Pointing at the screen is for the Mac	Указание на экран доступно только на Mac
-There is no pane to show the picture to	Нет панели, которой можно показать картинку
+No pane to show the picture to	Нет панели, которой можно показать картинку
 The frame could not be drawn over the screen	Не удалось нарисовать рамку поверх экрана
 The picture could not be taken: {why}	Не удалось сделать снимок: {why}
 There was no pane to show the picture to	Не было панели, которой можно показать картинку
@@ -2760,10 +2759,10 @@ Put what needs you first	Сначала то, что ждёт вас
 on {machine}	на {machine}
 Not sent to {}{on}: {why}	Не отправлено в {}{on}: {why}
 Not sent to {}{on}: {why}. Will try again.	Не отправлено в {}{on}: {why}. Будет ещё одна попытка.
-Unmarking “{rest}”	Снимаю отметку «{rest}»
-Unmarking “{rest}” for {title}	Снимаю отметку «{rest}» для {title}
-Marking “{rest}”	Отмечаю «{rest}»
-Marking “{rest}” for {title}	Отмечаю «{rest}» для {title}
+Unmarking “{rest}”	Снятие отметки «{rest}»
+Unmarking “{rest}” for {title}	Снятие отметки «{rest}» для {title}
+Marking “{rest}”	Отметка «{rest}»
+Marking “{rest}” for {title}	Отметка «{rest}» для {title}
 Sending the answers	Отправка ответов
 Sending the answers to {title}	Отправка ответов для {title}
 Going on to the next question	Переход к следующему вопросу
@@ -2798,8 +2797,8 @@ Set it up, and it says when it works or is done	Настройте его, и о
 Start it again, and it says how it is, and shows its subagents	Запустите его снова, и он сообщит, как дела, и покажет своих субагентов
 {percent}% left	осталось {percent}%
 You	Вы
-Waiting for you · {nth} of {of}	Ждёт вас · {nth} из {of}
-Waiting for you · {others}	Ждёт вас · {others}
+Needs you · {nth} of {of}	Ждёт вас · {nth} из {of}
+Needs you · {others}	Ждёт вас · {others}
 +{left} more	+ещё {left}
 Unpin	Открепить
 Pin	Закрепить
@@ -3579,8 +3578,8 @@ Unmute tab	Снять заглушение вкладки
 mute tab unmute silence quiet banner sound bell dock notification notifications speak	заглушить вкладку снять заглушение тишина тихо баннер звук колокольчик док уведомление уведомления озвучка
 Reconnecting (try {tries})	Переподключение (попытка {tries})
 # src/workspace/diagnostics_copy.rs
-Copy Recent Events	Скопировать последние события
-Copy recent events	Скопировать последние события
+Copy Recent Events	Копировать последние события
+Copy recent events	Копировать последние события
 Copied the recent events	Последние события скопированы
 copy diagnostics diagnose what happened typing keys keyboard focus events log issue bug report paste clipboard cursio	скопировать диагностика диагноз что случилось печать клавиши нажатия клавиатура фокус события журнал проблема ошибка отчёт вставить буфер обмена cursio
 # src/workspace/roster_card.rs and src/family.rs: the roster chip in the head of a Terminal Manager, and the doors Beside and To tab
@@ -3813,7 +3812,7 @@ Set update channel…	Выбрать канал обновлений…
 set update channel stable preview beta pre-release release version cursio	выбрать канал обновлений стабильный предпросмотр бета пререлиз релиз версия
 Set update automation…	Настроить автоматизацию обновлений…
 set update automation automatic automatically auto download install look check manual cursio	настроить автоматизация обновлений автоматически авто загрузка скачать установить проверять проверка вручную
-Copy diagnostics report	Скопировать отчёт диагностики
+Copy diagnostics report	Копировать отчёт диагностики
 copy debug info diagnostics report issue clipboard paste doctor health hooks plugins cursio	скопировать отладка сведения диагностика отчёт проблема буфер обмена вставить доктор состояние хуки плагины
 Select update channel…	Выбор канала обновлений…
 Channel	Канал
@@ -4150,7 +4149,7 @@ Ask	Спрашивать
 # Settings: src/settings_ui/command_row.rs
 Command line	Командная строка
 Repair	Починить
-Copy the command	Скопировать команду
+Copy the command	Копировать команду
 Looking at your shell…	Смотрим вашу оболочку…
 Lets any terminal run cursio: a link in {}. You removed it, so Cursio does not put it back by itself	Позволяет запускать cursio из любого терминала: ссылка в {}. Вы её убрали, поэтому Cursio сам её не возвращает
 Lets any terminal run cursio: a link in {}	Позволяет запускать cursio из любого терминала: ссылка в {}
@@ -4264,11 +4263,11 @@ Not available on Windows	Недоступно в Windows
 A {kind} has no key here	{kind}: здесь клавиши нет
 
 # Settings: src/settings_ui/notify_grid.rs
-Mark	Метка
+Dot	Точка
 Banner	Баннер
 Badge	Значок
 Sound	Звук
-Mark is the dot on a tab.	Метка — точка на вкладке.
+Dot is the status dot on a tab	Точка — отметка состояния на вкладке
 
 # Settings: src/settings_ui/page_leads.rs
 Theme, tabs, size, icons and style.	Тема, вкладки, размер, значки и стиль.
@@ -4834,7 +4833,7 @@ No changes	Нет изменений
 Not in a git repository	Не в репозитории git
 What you change shows here, to review and commit	Здесь видно, что вы изменили: можно проверить и закоммитить
 Undo works without it. Run git init in this folder to start one	Отмена работает и без репозитория. Выполните git init в этой папке, чтобы завести его
-Your agents' sessions show here, to open again	Здесь появятся сессии ваших агентов, чтобы открыть их снова
+Your agents' sessions show here, to open again	Здесь появятся сессии агентов, чтобы открыть их снова
 Retry	Повторить попытку
 Load	Загрузить
 Couldn’t load {names} sessions	Не удалось загрузить сессии: {names}
@@ -5226,7 +5225,6 @@ No Thread is waiting at a limit	Ни один Тред не ждёт из-за �
 {words} A new Thread began; the earlier messages are still in its screen.	{words} Начался новый Тред; прежние сообщения остались на его экране.
 {words} The screen may open empty; the Thread still has its messages.	{words} Экран может открыться пустым; сообщения Треда никуда не делись.
 # src/workspace/customize_view.rs
-Tab style	Стиль вкладок
 Tab buttons	Кнопки вкладок
 Pane buttons	Кнопки панелей
 ‹  Customize view	‹  Настройка вида
@@ -5388,7 +5386,7 @@ This folder is not a git repository, so there is no worktree to make.	Эта п�
 Running the setup: {command}	Выполняется настройка: {command}
 Stopped. {problem}	Остановлено. {problem}
 Stopped: nothing was made.	Остановлено: ничего не создано.
-The setup of {} did not end well ({command}: {why}). What it said is in {}.	Настройка {} закончилась неудачно ({command}: {why}). Что она сообщила, записано в {}.
+The setup of {} failed ({command}: {why}). Its output is in {}.	Настройка {} не удалась ({command}: {why}). Её вывод — в {}.
 {who} cannot be started again here	{who} здесь нельзя запустить заново
 The worktree {} is made, and {who} could not be started in it	Рабочее дерево {} создано, но {who} не удалось запустить в нём
 # src/workspace/isolation/doors.rs
@@ -5457,7 +5455,7 @@ Nothing to go forward to	Вперёд идти некуда
 # src/workspace/notice.rs
 Remove worktree	Удалить рабочее дерево
 # src/workspace/notices_list.rs
-Nothing to tell.	Сообщать нечего.
+No notices	Оповещений нет
 {name} is now on {now}	{name}: теперь версия {now}
 {name} is still on {still}: the update did not take	{name}: всё ещё версия {still}, обновление не сработало
 The version of {name} could not be read after its update	Не удалось прочитать версию {name} после обновления
@@ -5564,7 +5562,7 @@ Nothing you type here is sent.	Всё, что вы набираете здесь
 Terminal ended	Терминал завершён
 Terminal failed	Терминал завершился с ошибкой
 # src/workspace/pane_view.rs
-Your next message wakes it.	Ваше следующее сообщение разбудит его.
+Your next message wakes it.	Следующее сообщение разбудит его.
 Services…	Службы…
 Wake this Thread	Разбудить этот Тред
 # The person's own Sleep of a Thread, the line of the pane's menu and the two lines of the palette, and the tip of the chip of a Thread that sleeps (src/workspace/asleep.rs, asleep_watch.rs, pane_view.rs)
@@ -5587,11 +5585,11 @@ Not now: nothing has been said in it yet	Не сейчас: в нём ещё н�
 It cannot sleep: its agent may not come back with what was said	Он не может уснуть: его агент может вернуться без того, что было сказано
 It cannot sleep: its agent did not say that it comes back	Он не может уснуть: его агент не сообщил, что умеет возвращаться
 Not now: you are writing in it	Не сейчас: вы пишете в нём
-It had been quiet for as long as Settings says. Your next message wakes it.	В нём было тихо столько, сколько указано в Настройках. Ваше следующее сообщение разбудит его.
-Many were idle, and it had been quiet the longest. Your next message wakes it.	Простаивающих было много, а в нём было тихо дольше всех. Ваше следующее сообщение разбудит его.
-It is a worker that finished and was read. Your next message wakes it.	Это воркер, который закончил работу и чей итог прочитан. Ваше следующее сообщение разбудит его.
-You put it to sleep. Your next message wakes it.	Вы его усыпили. Ваше следующее сообщение разбудит его.
-The computer was short of memory. Your next message wakes it.	Компьютеру не хватало памяти. Ваше следующее сообщение разбудит его.
+It had been quiet for as long as Settings says. Your next message wakes it.	В нём было тихо столько, сколько указано в Настройках. Следующее сообщение разбудит его.
+Many were idle, and it had been quiet the longest. Your next message wakes it.	Простаивающих было много, а в нём было тихо дольше всех. Следующее сообщение разбудит его.
+It is a worker that finished and was read. Your next message wakes it.	Это воркер, который закончил работу и чей итог прочитан. Следующее сообщение разбудит его.
+You put it to sleep. Your next message wakes it.	Вы его усыпили. Следующее сообщение разбудит его.
+The computer was short of memory. Your next message wakes it.	Компьютеру не хватало памяти. Следующее сообщение разбудит его.
 Go to {name}	Перейти к {name}
 Set up {}	Настроить {}
 Restart it to see its state	Перезапустите его, чтобы увидеть состояние
@@ -5664,7 +5662,7 @@ Exit submodule	Выйти из подмодуля
 Back to the change of the submodule	Назад к изменению подмодуля
 Renamed from	Переименован из
 Shift-click picks the lines between, {keys} copies them	Shift-клик выбирает строки между ними, {keys} копирует их
-Copy the picked lines	Скопировать выбранные строки
+Copy the picked lines	Копировать выбранные строки
 Their text, a line to a line, as the file has it	Их текст, строка к строке, как в файле
 Copied {n} line	Скопирована {n} строка	Скопированы {n} строки	Скопировано {n} строк
 Click a line to comment	Нажмите на строку, чтобы прокомментировать
@@ -5833,7 +5831,7 @@ Kept as the prompt {name}: Insert Prompt finds it.	Сохранено как п�
 Parked · {place}	Отложено · {place}
 Parked	Отложено
 Shell · {}	Оболочка · {}
-Shell · wants you	Оболочка · ждёт вас
+Shell · needs you	Оболочка · ждёт вас
 it could not be asked	его не удалось спросить
 Set up. {} says how it is from its next start	Настроено. {} скажет, как именно, со следующего запуска
 {name} is not among the computers of the settings any more	{name} больше нет среди компьютеров в настройках
@@ -5857,7 +5855,7 @@ No recent paths yet	Недавних путей пока нет
 # src/workspace/restart.rs
 This Cursio server was started by an older app. Quit Cursio with “Quit and End All Panes” and open it again to restart a shell.	Этот сервер Cursio запущен более старым приложением. Завершите Cursio командой «Завершить, остановив все панели» и откройте снова, чтобы перезапустить оболочку.
 This Computer is not connected now. Try again when it is back.	Этот Компьютер сейчас не подключён. Повторите, когда он вернётся.
-{program} is running in this pane. Restart the shell again to confirm	В этой панели работает {program}. Перезапустите оболочку ещё раз для подтверждения
+{program} is running in this pane. Restart the shell again to confirm	В этой панели работает {program}. Перезапустите оболочку ещё раз, чтобы подтвердить
 # src/workspace/schedules_view.rs
 {n} automation	{n} автоматизация	{n} автоматизации	{n} автоматизаций
 {n} failed	сбоев: {n}	сбоев: {n}	сбоев: {n}
@@ -6034,21 +6032,21 @@ Make Manager and add	Сделать Менеджером и добавить
 # src/workspace/tab_mute.rs
 Muted: no banner, sound or Dock number	Заглушено: ни баннера, ни звука, ни числа в Dock
 # src/workspace/tab_ops.rs
-Close pinned tab? Close it again to confirm	Закрыть закреплённую вкладку? Закройте её ещё раз для подтверждения
-Close locked tab? Close it again to confirm	Закрыть заблокированную вкладку? Закройте её ещё раз для подтверждения
-{n} agent it started is waiting for your answer. Close it again to confirm	{n} запущенный им агент ждёт вашего ответа. Закройте её ещё раз для подтверждения	{n} запущенных им агента ждут вашего ответа. Закройте её ещё раз для подтверждения	{n} запущенных им агентов ждут вашего ответа. Закройте её ещё раз для подтверждения
-{n} agent it started is still working. Close it again to confirm	{n} запущенный им агент ещё работает. Закройте её ещё раз для подтверждения	{n} запущенных им агента ещё работают. Закройте её ещё раз для подтверждения	{n} запущенных им агентов ещё работают. Закройте её ещё раз для подтверждения
-{who} is waiting for your answer. Close it again to confirm	{who} ждёт вашего ответа. Закройте её ещё раз для подтверждения
-{who} is working. Close it again to confirm	{who} работает. Закройте её ещё раз для подтверждения
-{n} agent is waiting for your answer. Close it again to confirm	{n} агент ждёт вашего ответа. Закройте её ещё раз для подтверждения	{n} агента ждут вашего ответа. Закройте её ещё раз для подтверждения	{n} агентов ждут вашего ответа. Закройте её ещё раз для подтверждения
-{n} agent is working. Close it again to confirm	{n} агент работает. Закройте её ещё раз для подтверждения	{n} агента работают. Закройте её ещё раз для подтверждения	{n} агентов работают. Закройте её ещё раз для подтверждения
+Close pinned tab? Close it again to confirm	Закрыть закреплённую вкладку? Закройте ещё раз, чтобы подтвердить
+Close locked tab? Close it again to confirm	Закрыть заблокированную вкладку? Закройте ещё раз, чтобы подтвердить
+{n} agent it started is waiting for your answer. Close it again to confirm	{n} запущенный им агент ждёт вашего ответа. Закройте ещё раз, чтобы подтвердить	{n} запущенных им агента ждут вашего ответа. Закройте ещё раз, чтобы подтвердить	{n} запущенных им агентов ждут вашего ответа. Закройте ещё раз, чтобы подтвердить
+{n} agent it started is still working. Close it again to confirm	{n} запущенный им агент ещё работает. Закройте ещё раз, чтобы подтвердить	{n} запущенных им агента ещё работают. Закройте ещё раз, чтобы подтвердить	{n} запущенных им агентов ещё работают. Закройте ещё раз, чтобы подтвердить
+{who} is waiting for your answer. Close it again to confirm	{who} ждёт вашего ответа. Закройте ещё раз, чтобы подтвердить
+{who} is working. Close it again to confirm	{who} работает. Закройте ещё раз, чтобы подтвердить
+{n} agent is waiting for your answer. Close it again to confirm	{n} агент ждёт вашего ответа. Закройте ещё раз, чтобы подтвердить	{n} агента ждут вашего ответа. Закройте ещё раз, чтобы подтвердить	{n} агентов ждут вашего ответа. Закройте ещё раз, чтобы подтвердить
+{n} agent is working. Close it again to confirm	{n} агент работает. Закройте ещё раз, чтобы подтвердить	{n} агента работают. Закройте ещё раз, чтобы подтвердить	{n} агентов работают. Закройте ещё раз, чтобы подтвердить
 The session server is not available: panes end with this window and are not brought back	Сервер сессий недоступен: панели закроются вместе с этим окном и не вернутся
 The session server is not available ({why}): panes end with this window and are not brought back	Сервер сессий недоступен ({why}): панели закроются вместе с этим окном и не вернутся
 Kept with {name}: it stays among that project's tabs	Остаётся с {name}: вкладка будет среди вкладок этого проекта
 This tab is not in a project: there is nothing to keep it with	Эта вкладка не в проекте: оставлять её не с чем
 This tab is not kept with a project	Эта вкладка не привязана к проекту
 Let go: it goes with the project its shell is in	Отпущена: она идёт с тем проектом, в котором её оболочка
-There is no tab to close	Нет вкладки, которую можно закрыть
+No tab to close	Нет вкладки, которую можно закрыть
 This tab is not in a project: there are no tabs of it to close	Эта вкладка не в проекте: закрывать вкладки проекта нечего
 The tabs of {name} are pinned: there is none to close	Вкладки {name} закреплены: закрывать нечего
 All the tabs are of {name}: closing them would leave none	Все вкладки принадлежат {name}: закрыв их, не останется ни одной
@@ -6138,7 +6136,7 @@ Thread copied as markdown	Тред скопирован как markdown
 {n} update	{n} обновление	{n} обновления	{n} обновлений
 {} {} is out	{} {}: вышла новая версия
 Update opens the download page.	«Обновить» откроет страницу загрузки.
-Nothing restarts until you say so.	Ничего не перезапускается, пока вы не скажете.
+Update downloads it. You restart when you choose.	«Обновить» скачает новую версию. Перезапуск — когда вы решите.
 Cursio starts it by itself when you are away and nothing is running or waiting for you.	Cursio запустит её сам, когда вас нет на месте и ничего не работает и не ждёт вас.
 Update runs `{line}`.	«Обновить» запускает `{line}`.
 `{line}` will {words}.	`{line}` по словам самого агента: «{words}».
@@ -6175,20 +6173,18 @@ The launcher and the small program that starts Cursio stay as they are. When a r
 The old Cursio stays in Cursio's own folder until the next update, for a way back.	Старый Cursio остаётся в собственной папке Cursio до следующего обновления — на случай, если понадобится вернуться.
 Restart to update	Перезапустить для обновления
 Restart when idle	Перезапустить при простое
-Waiting for your answer to an agent. Cursio restarts when none is waiting for you.	Жду вашего ответа агенту. Cursio перезапустится, когда ни один не ждёт вас.
-Waiting for the agents at work to stop. Cursio restarts when none is working.	Жду, пока агенты закончат работу. Cursio перезапустится, когда ни один не работает.
-Waiting for a quiet moment. Cursio restarts when nothing is running and you have been away for a few minutes.	Жду тихого момента. Cursio перезапустится, когда ничего не работает, а вы отойдёте на несколько минут.
-No agent is at work. Cursio restarts in a moment.	Ни один агент не работает. Cursio сейчас перезапустится.
+Cursio restarts when you have answered your agents’ questions.	Cursio перезапустится, когда вы ответите на вопросы агентов.
+Cursio restarts when the agents at work have stopped.	Cursio перезапустится, когда агенты закончат работу.
+Cursio restarts when nothing is running and you have been away for a few minutes.	Cursio перезапустится, когда ничего не работает, а вы отошли на несколько минут.
+Cursio restarts in a moment.	Cursio сейчас перезапустится.
 The update stopped: {why}	Обновление остановлено: {why}
 Press Update to try again	Нажмите «Обновить», чтобы повторить
-Downloading.	Скачиваем.
-Opening the download.	Открываем загрузку.
-Checking the new build.	Проверяем новую сборку.
+Opening the download	Открываем загрузку
+Checking the new build	Проверяем новую сборку
 Downloaded and checked. Your panes cannot go on in this build; Update and end the panes closes them.	Скачано и проверено. Панели не смогут продолжить в этой сборке; «Обновить и завершить панели» закроет их.
 Downloaded and checked. Restart to update opens the new build; your panes and agents keep running.	Скачано и проверено. «Перезапустить для обновления» откроет новую сборку; ваши панели и агенты продолжат работать.
 The download matches the checksums that this release signed.	Скачанный файл совпадает с контрольными суммами, которые подписал этот релиз.
 This release is not signed, so only its own checksum was checked.	Этот релиз не подписан, поэтому проверена только его собственная контрольная сумма.
-Starting the new build.	Запускаем новую сборку.
 downloading	скачивание
 opening	открытие
 checking	проверка
@@ -7309,7 +7305,7 @@ Thought	Размышлял
 pane {pane}	панель {pane}
 Open {who}	Открыть {who}
 New	Новое
-Copy the answer	Скопировать ответ
+Copy the answer	Копировать ответ
 Worked for {}	Работал {}
 Message is too long to display	Сообщение слишком длинное для показа
 Steered	Направлено
@@ -7714,19 +7710,18 @@ Could not reach GitHub	Не удалось связаться с GitHub
 No network: Cursio could not reach GitHub	Нет сети: Cursio не удалось связаться с GitHub
 {version} is out	Вышла версия {version}
 Cursio is up to date ({installed})	Установлена последняя версия Cursio ({installed})
-curl was stopped	curl был остановлен
-the address is not one curl can use	curl не может использовать этот адрес
+the request was stopped	запрос был остановлен
+the address is not valid	некорректный адрес
 the address of GitHub could not be found	адрес GitHub не найден
 the address of the proxy could not be found	адрес прокси не найден
 it answered with an error	сервер ответил ошибкой
 the file could not be written	файл не удалось записать
 the secure connection failed	не удалось установить защищённое соединение
-it was sent round too many times	запрос слишком много раз перенаправляли
-the file is bigger than Cursio takes	файл больше, чем принимает Cursio
+it was redirected too many times	слишком много перенаправлений
 the answer from GitHub could not be read	не удалось прочитать ответ GitHub
 GitHub sent it somewhere else	GitHub отправил запрос по другому адресу
 GitHub has no such page for it	у GitHub нет такой страницы
-GitHub sent more than a page head is	GitHub прислал больше, чем бывает в заголовке страницы
+GitHub’s answer was too long	ответ GitHub слишком длинный
 the request failed	запрос не удался
 no answer in time	нет ответа вовремя
 direct	напрямую
@@ -7982,14 +7977,14 @@ Scroll the Thread up a page	Прокрутить Тред на страницу 
 Scroll the Thread down a page	Прокрутить Тред на страницу вниз
 Go to the start of the Thread	Перейти к началу Треда
 Select last output	Выделить последний вывод
-Copy last output	Скопировать последний вывод
+Copy last output	Копировать последний вывод
 Select hovered output	Выделить вывод под указателем
 Emoji and symbols	Эмодзи и символы
 New Thread on computer	Новый Тред на компьютере
 Pin tab	Закрепить вкладку
-Split pane best fit	Разделить панель по длинной стороне
-Split pane left	Разделить панель влево
-Split pane up	Разделить панель вверх
+Split best fit	Разделить по длинной стороне
+Split left	Разделить влево
+Split up	Разделить вверх
 Next agent	Следующий агент
 Previous agent	Предыдущий агент
 Next tab	Следующая вкладка
@@ -7998,14 +7993,9 @@ Recent agents	Недавние агенты
 Recent agents, from the one used longest ago	Недавние агенты, начиная с давно использованного
 Recently used tabs, newest first	Недавно использованные вкладки, сначала новые
 Recently used tabs, oldest first	Недавно использованные вкладки, сначала старые
-Show the board	Показать доску
 Next pane	Следующая панель
 Previous pane	Предыдущая панель
-Focus the pane on the left	Фокус на панель слева
-Focus the pane on the right	Фокус на панель справа
-Focus the pane above	Фокус на панель сверху
 # src/keymap/table.rs
-Focus the pane below	Фокус на панель снизу
 Equalize panes	Выровнять панели
 Rename tab	Переименовать вкладку
 Hard reload	Полная перезагрузка
@@ -8015,31 +8005,23 @@ Move tab left	Переместить вкладку влево
 Move tab right	Переместить вкладку вправо
 Move tab up	Переместить вкладку вверх
 Move tab down	Переместить вкладку вниз
-Resize the pane to the left	Изменить размер панели влево
-Resize the pane to the right	Изменить размер панели вправо
-Resize the pane upward	Изменить размер панели вверх
-Resize the pane downward	Изменить размер панели вниз
-Move the pane to the left	Переместить панель влево
-Move the pane to the right	Переместить панель вправо
-Move the pane up	Переместить панель вверх
-Move the pane down	Переместить панель вниз
 Show the pane heads for a few seconds	Показать заголовки панелей на несколько секунд
-Next pane that needs you in this window	Следующая панель этого окна, которая ждёт вас
+Next waiting pane in this window	Следующая ждущая панель в окне
 Next computer	Следующий компьютер
 Previous computer	Предыдущий компьютер
-Smaller text	Уменьшить текст
-Actual text size	Обычный размер текста
-Zoom in the interface	Увеличить масштаб интерфейса
-Zoom out the interface	Уменьшить масштаб интерфейса
-Reset the interface zoom	Сбросить масштаб интерфейса
-Switch light or dark	Переключить светлый или тёмный режим
+Text size: smaller	Уменьшить текст
+Text size: actual	Сбросить размер текста
+Interface size: bigger	Увеличить масштаб интерфейса
+Interface size: smaller	Уменьшить масштаб интерфейса
+Interface size: actual	Сбросить масштаб интерфейса
+Switch light or dark	Переключить тему
 Enter Zen mode	Перейти в режим Zen
 Enter full screen	Перейти в полноэкранный режим
 Close window	Закрыть окно
 Show the bar for a few seconds	Показать верхнюю панель на несколько секунд
 Command palette	Палитра команд
 Quote the selection	Процитировать выделенное
-Copy link to this Thread	Скопировать ссылку на этот Тред
+Copy link to this Thread	Копировать ссылку на этот Тред
 Open settings	Открыть настройки
 Open diagnostics	Открыть диагностику
 Open usage and limits	Открыть использование и лимиты
@@ -8062,7 +8044,7 @@ Show what changed	Показать изменения
 Open the branch picker	Открыть выбор ветки
 Go to line	Перейти к строке
 Open the context menu	Открыть контекстное меню
-Show the pictures of this Thread	Показать картинки этого Треда
+Show Thread pictures	Показать картинки Треда
 Float pane	Сделать панель плавающей
 Next unviewed file	Следующий непросмотренный файл
 Go to tab 1	Перейти к вкладке 1
@@ -8081,7 +8063,7 @@ Redo the last archive	Повторить последнюю архивацию
 Quick Look the links on the screen	Посмотреть ссылки на экране в Quick Look
 Open a link on the screen	Открыть ссылку на экране
 Archive session	Архивировать сессию
-Install update when idle	Установить обновление, когда Cursio простаивает
+Install update when idle	Обновить, когда Cursio простаивает
 Go to recent pane	Перейти к недавней панели
 Go to recent pane in tab	Перейти к недавней панели во вкладке
 Focus back in window	Вернуть фокус в окне
@@ -8205,13 +8187,13 @@ Keep tab with project	Оставить вкладку с проектом
 Let tab go of project	Отпустить вкладку от проекта
 Close other tabs	Закрыть остальные вкладки
 Close tabs to the right	Закрыть вкладки справа
-Reopen closed tab…	Открыть закрытую вкладку снова…
+Reopen closed tab…	Вернуть закрытую вкладку…
 Close all tabs of this project	Закрыть все вкладки этого проекта
 Mark this agent	Отметить этого агента
 Import theme file…	Импортировать файл темы…
 Change light theme…	Сменить светлую тему…
 Change dark theme…	Сменить тёмную тему…
-Enable translucent window	Включить полупрозрачное окно
+Interface style: Glass	Стиль интерфейса: стеклянный
 Archived sessions	Архивные сессии
 Open tools for agents	Открыть инструменты для агентов
 Switch to vertical tabs	Перейти на вертикальные вкладки
@@ -8219,7 +8201,6 @@ Switch to horizontal tabs	Перейти на горизонтальные вк�
 Archive task	Архивировать задачу
 Commit…	Сделать коммит…
 Stage all	Добавить всё в индекс
-Next agent that waits, on any computer	Следующий агент, который ждёт, на любом компьютере
 Show the rail over full-screen apps	Показывать боковую полосу поверх полноэкранных приложений
 Use compact rows	Использовать компактные строки
 Fold or unfold long output	Свернуть или развернуть длинный вывод
@@ -8229,9 +8210,6 @@ Format JSON output	Форматировать вывод JSON
 Show stack trace	Показать трассу стека
 Report a problem…	Сообщить о проблеме…
 Forward a port…	Пробросить порт…
-Update Cursio there	Обновить Cursio там
-Send a file there…	Отправить туда файл…
-Fetch a file from there…	Получить оттуда файл…
 Insert prompt…	Вставить промпт…
 Insert recent path…	Вставить недавний путь…
 Go to recent folder…	Перейти в недавнюю папку…
@@ -8256,7 +8234,7 @@ Design gallery	Галерея дизайна
 Quick entry	Быстрый ввод
 Make this agent a manager	Сделать этого агента менеджером
 Unmark this manager	Снять отметку с этого менеджера
-Brief this manager	Проинструктировать этого менеджера
+Brief this manager	Дать менеджеру задание
 Open plugins	Открыть плагины
 Customize: skills	Настройка: навыки
 Customize: MCP	Настройка: MCP
@@ -8292,12 +8270,12 @@ Clean up branches	Очистить ветки
 Session note	Заметка к сессии
 Show more lines	Показать больше строк
 Fold other projects	Свернуть остальные проекты
-Copy pane number	Скопировать номер панели
+Copy pane number	Копировать номер панели
 Open file at revision…	Открыть файл на ревизии…
 Clear build output of this Worktree	Очистить результаты сборки в этом Рабочем дереве
 Change keybinding…	Изменить сочетание клавиш…
-Copy version info	Скопировать сведения о версии
-Use compact pane heads	Использовать компактные заголовки панелей
+Copy version info	Копировать сведения о версии
+Use compact pane heads	Компактные заголовки панелей
 Change option key behavior	Изменить поведение клавиши Option
 Change cursor blink interval…	Изменить интервал мигания курсора…
 Enable extended palette	Включить расширенную палитру
@@ -8314,7 +8292,7 @@ Let the tab list close	Дать списку вкладок закрыться
 Open a link on the screen…	Открыть ссылку на экране…
 Open SSH config file	Открыть файл конфигурации SSH
 Unarchive session	Вернуть сессию из архива
-Copy settings file path	Скопировать путь к файлу настроек
+Copy settings file path	Копировать путь к файлу настроек
 Show model under Threads	Показывать модель под Тредами
 Use color file icons	Использовать цветные значки файлов
 Minimize floating pane	Свернуть плавающую панель
@@ -8336,14 +8314,14 @@ Go to folder…	Перейти в папку…
 Show git blame	Показать git blame
 Change notification position…	Изменить расположение уведомлений…
 Change Terminal font style…	Изменить начертание шрифта терминала…
-Disable translucent window	Выключить полупрозрачное окно
+Interface style: Classic	Стиль интерфейса: классический
 Use comfortable rows	Использовать просторные строки
 Use comfortable pane heads	Использовать просторные заголовки панелей
 Disable extended palette	Выключить расширенную палитру
 Disable idle processes in activity	Выключить показ простаивающих процессов в активности
 Disable each process in tabs	Выключить показ каждого процесса во вкладках
 Hide model under Threads	Скрыть модель под Тредами
-Use calm file icons	Использовать спокойные значки файлов
+Use calm file icons	Спокойные значки файлов
 Hide activity in tabs	Скрыть активность во вкладках
 Put the tab list on the left	Поместить список вкладок слева
 Always show the toolbar	Всегда показывать панель инструментов
@@ -8427,7 +8405,7 @@ git commit message amend staged changes save checkpoint write ship	коммит 
 git push publish upload remote origin branch upstream ship send	отправить опубликовать загрузить удалённый репозиторий ветка отправка
 git pr pull request github gh review merge draft open ship publish	пулл-реквест пр ревью слияние черновик открыть опубликовать
 git stage add all files changes index next commit everything	индекс добавить все файлы изменения следующий коммит всё
-jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer go for	перейти следующий агент ожидание ждёт спрашивает вопрос разрешение завершён готово сбой ошибка дольше всего сначала старые входящие по кругу ждёт вас каждый компьютер
+jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer go for that on any	перейти следующий агент ожидание ждёт спрашивает вопрос разрешение завершён готово сбой ошибка дольше всего сначала старые входящие по кругу ждёт вас каждый компьютер
 rail agents pill over full screen fullscreen apps spaces every space desktop dock icon menu bar only accessory show float above	боковая полоса агенты таблетка поверх полный экран приложения рабочие столы каждый стол значок dock строка меню только показывать плавать над
 ui scale size bigger larger magnify increase interface chrome zoom bars rows not the text of the panes	масштаб интерфейса размер больше крупнее увеличить интерфейс панели строки не текст панелей
 ui scale size smaller shrink decrease interface chrome zoom bars rows not the text of the panes	масштаб интерфейса размер меньше мельче уменьшить интерфейс строки не текст панелей
@@ -8925,10 +8903,11 @@ Removing Cursio…	Удаляем Cursio…
 Cursio is out of {n} agent.	Cursio убран из {n} агента.	Cursio убран из всех {n} агентов.	Cursio убран из всех {n} агентов.
 Cursio is out of {out} of the {all} agents; the rest are below.	Cursio убран из {out} из {all} агентов; остальные ниже.
 Bring in my agents	Подключить моих агентов
-Take Cursio out of my agents	Убрать Cursio из моих агентов
+Take Cursio out of agents	Убрать Cursio из агентов
 Bring in agents	Подключить агентов
 Puts Cursio's status and skill into each agent that is here. It lists them first.	Добавляет статус и навык Cursio каждому найденному агенту. Сначала показывает список.
 This window keeps its data in a folder of its own, so it leaves the folders of your agents as they are. Nothing is put in here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов. Здесь ничего не добавляется.
+Set up agents in Settings	Настроить агентов в настройках
 Bring in…	Подключить…
 Bring in	Подключить
 left alone: {why}	не тронут: {why}
@@ -8943,7 +8922,7 @@ for {agents}	для {agents}
 Cursio is in {with} of the {all} agents; the rest are below.	Cursio подключён к {with} из {all} агентов; остальные ниже.
 it still lacks {what}	у него не хватает: {what}
 extension	расширение
-set up setup install add connect hooks skill status extension all every agents found signed in cursio	настроить установить добавить подключить хуки навык статус расширение все каждый агенты найденные вход cursio
+set up setup install add connect hooks skill status extension all every agents found signed in cursio bring in my	настроить установить добавить подключить хуки навык статус расширение все каждый агенты найденные вход cursio
 remove uninstall undo leave hooks skill link tools status line all every agents cursio	убрать удалить отменить хуки навык ссылка инструменты строка состояния все каждый агенты cursio
 Every step is done.	Все шаги выполнены.
 {n} step could not be done.	{n} шаг не удалось выполнить.	{n} шага не удалось выполнить.	{n} шагов не удалось выполнить.
@@ -9502,7 +9481,7 @@ Project is now called {name}	Проект теперь называется {nam
 Server: {state}	Сервер: {state}
 Server: not started	Сервер не запущен
 Trust and Connect	Доверять и подключиться
-Copy Fingerprint	Скопировать отпечаток
+Copy Fingerprint	Копировать отпечаток
 ssh has not met this computer before. Trust it only if this is the fingerprint you expect.	ssh ещё не встречал этот компьютер. Доверяйте ему, только если это тот отпечаток, которого вы ждёте.
 Nothing named {name}	Ничего с именем {name}
 You don't have permission to view this folder	У вас нет прав на просмотр этой папки
@@ -9710,12 +9689,12 @@ Fetches and checks a newer Cursio; Cursio never installs or replaces itself	Ск
 Fetches and checks a newer Cursio; Update opens it beside this version	Скачивает и проверяет новую версию; «Обновить» откроет её рядом с этой
 Fetches and checks a newer Cursio; Update puts it in place of this one	Скачивает и проверяет новую версию; «Обновить» поставит её вместо этой
 When you are away and nothing runs; a version that ends the panes asks first	Когда вас нет и ничего не идёт; версия, что завершит панели, спросит
-Copy version	Скопировать версию
+Copy version	Копировать версию
 The libraries under the window write to the log from this level on	Библиотеки под окном пишут в журнал начиная с этого уровня
 Issue report	Отчёт о проблеме
 Where these settings are kept; paste the path into an editor	Где хранятся эти настройки; путь можно вставить в редактор
 Server folder	Папка сервера
-Copy diagnostics	Скопировать диагностику
+Copy diagnostics	Копировать диагностику
 Out of your agents, off this Mac, panes ended, app to the Trash; it asks first	Из агентов, с этого Mac, панели завершены, приложение в Корзину; сначала спросит
 Startup, new tabs and sleep.	Запуск, новые вкладки и сон.
 Which Cursio runs, and where to find help.	Какой Cursio запущен и где искать помощь.

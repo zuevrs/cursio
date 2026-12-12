@@ -64,6 +64,6 @@ fn a_command_that_does_not_end_well_is_told_with_its_log_and_the_thread_goes_on_
     let folder = folder.expect("the new Thread has a folder");
     assert!(pane != 78 && folder.starts_with(&tasks) && folder.join(".git").exists(), "the worktree is made and the Thread is in it: {}", folder.display());
     let words = said.borrow().join("\n");
-    assert!(words.contains("Your command for a new Worktree did not end well (exit 3: ") && words.contains("What it said is in "), "{words}");
+    assert!(words.contains("Your command for a new Worktree failed (exit 3: ") && words.contains("Its output is in "), "{words}");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -86,7 +86,7 @@ On a PC? There is a first build for 64-bit Windows 11, and the runs that are wri
   <img alt="The Board with a Manager. Claude Code, which leads the release, has three workers under it: Codex needs you, Antigravity is done and pi is at work. OpenCode works in a tab of its own." src="docs/readme/family-light.png" width="820">
 </picture>
 
-- *Show the board* in the palette (⇧⌘\\) puts every tab that has an agent on one screen, in lanes by how it stands: Needs you, Working, Review and Done.
+- *Show the Board* in the palette (⇧⌘\\) puts every tab that has an agent on one screen, in lanes by how it stands: Needs you, Working, Review and Done.
 - Mark an agent as a Manager and it starts workers, who do not have to be of its own kind.
 - The Board keeps the whole family on one card and tells you when a worker asks something, and you answer on the card.
 

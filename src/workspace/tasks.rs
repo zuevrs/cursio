@@ -613,7 +613,7 @@ fn closing_in(tabs: &[(u64, bool, Vec<PaneId>)], inside: &HashSet<PaneId>) -> Cl
 fn removal_command_words(ran: &worktree::Setup) -> Option<String> {
     match ran {
         worktree::Setup::Failed { command, why, log } => {
-            Some(tr_f!("Your command before it went did not end well ({command}: {why}). What it said is in {log}.", command = command, why = why, log = log.display()))
+            Some(tr_f!("Your command before the Worktree was removed failed ({command}: {why}). Its output is in {log}.", command = command, why = why, log = log.display()))
         }
         worktree::Setup::Nothing | worktree::Setup::Done { .. } | worktree::Setup::Stopped { .. } => None,
     }

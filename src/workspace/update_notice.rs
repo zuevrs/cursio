@@ -349,7 +349,7 @@ impl Newer {
         // of the update say it, and the headline names the new one.
         match &self.action {
             Action::OpenPage(_) => tr!("Update opens the download page.").to_string(),
-            Action::InWindow => tr!("Nothing restarts until you say so.").to_string(),
+            Action::InWindow => tr!("Update downloads it. You restart when you choose.").to_string(),
             Action::RunLine { line, .. } => tr_f!("Update runs `{line}`.", line = line),
             Action::TypeLine { line, words, .. } => tr_f!("`{line}` will {words}.", line = line, words = words),
             Action::Told { .. } => tr!("Update it in its own screen.").to_string(),
@@ -1298,7 +1298,7 @@ impl Workspace {
                     let (at, of) = batch.place();
                     Some(tr_f!("Updating {at} of {of}", at = at, of = of))
                 }
-                None => self.update.looked.map(|at| tr_f!("Looked {ago}", ago = crate::elapsed::ago(update_check::now().saturating_sub(at)))),
+                None => self.update.looked.map(|at| tr_f!("Checked {ago}", ago = crate::elapsed::ago(update_check::now().saturating_sub(at)))),
             };
             // While `Update all` goes the line has the quiet spinner before it (a still dot where nothing moves): the head says that it goes once, here, and not again at its right end.
             let going_all = self.update.batch.is_some();

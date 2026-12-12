@@ -99,7 +99,7 @@ impl Way {
     /// What the column is called on the page.
     pub fn title(self) -> &'static str {
         match self {
-            Way::Mark => tr_const!("Mark"),
+            Way::Mark => tr_const!("Dot"),
             Way::Banner => tr_const!("Banner"),
             Way::Badge => tr_const!("Badge"),
             Way::Sound => tr_const!("Sound"),
