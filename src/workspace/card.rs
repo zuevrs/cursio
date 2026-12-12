@@ -36,6 +36,8 @@ mod session_hidden;
 // Several rows of the list chosen at once, and the bar that does one thing to all of them (b3713).
 mod session_select;
 mod session_rows;
+// The words typed in the panel look through every project, as the one search does: what they find in the others' folders joins the rows and says whose it is (`session_wide`).
+mod session_wide;
 // The list in groups (`Group by` in its funnel): what a group is made of and in which order they stand (`session_groups`), and how the window draws, folds and keeps them (`session_group_rows`).
 mod session_group_rows;
 mod session_groups;
@@ -181,6 +183,9 @@ pub(super) struct Card {
     /// The sessions of the project that are over, as they were last read.
     earlier: Option<Earlier>,
     reading: Option<Task<()>>,
+    /// The sessions of every folder, read while words are typed in the panel so that they find the ones of other projects too (`session_wide`), and the read that is under way.
+    wide: Option<session_wide::Wide>,
+    wide_reading: Option<Task<()>>,
     digesting: Option<Task<()>>,
     /// What the agents of the chat list said they had in the project, when asked over ACP (see `asked`): what is kept of
     /// their answers is read when the sessions are shown, and the agents that are due are asked in the background.
@@ -1414,6 +1419,7 @@ impl Workspace {
             let sessions_root = self.sessions_root().unwrap_or_else(|| root.clone());
             self.card_read_marks(cx);
             self.card_read_earlier(&sessions_root, cx);
+            self.card_read_wide(&sessions_root, cx);
             self.card_read_prs(&sessions_root, cx);
             self.card_hear_agents(&sessions_root, cx);
             // What runs is read for the body in the list of tabs too: it draws no group `Running` (his A904), but a session that runs and that no pane holds is no row of its
@@ -2139,11 +2145,15 @@ impl Workspace {
     }
 
     /// The sessions of the project that are over: what was read of them, less the ones that are at work in a pane
-    /// of this window (`sessions_at_work`).
+    /// of this window (`sessions_at_work`). While words are typed that look through every project, the sessions that they find in the others' folders are among them (`session_wide`).
     fn earlier_now(&self, root: &Path, cx: &gpui_kit::App) -> Option<Vec<&sessions::Past>> {
         let earlier = self.files.card.earlier.as_ref().filter(|earlier| earlier.root == root && earlier.all == self.session_all())?;
         let at_work = self.sessions_at_work(cx);
-        Some(earlier.list.iter().filter(|past| !at_work.contains(&past.id.as_str())).collect())
+        let mut rows: Vec<&sessions::Past> = earlier.list.iter().filter(|past| !at_work.contains(&past.id.as_str())).collect();
+        if let Some(wide) = self.wide_sessions(root, cx) {
+            rows.extend(session_wide::beyond(&earlier.list, &wide.list, &at_work));
+        }
+        Some(rows)
     }
 
     /// The ids of the sessions that are at work in a pane of this window: the one each pane that has not ended is in (what its agent said, or what

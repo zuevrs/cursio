@@ -133,6 +133,7 @@ impl Workspace {
             root: root.to_path_buf(),
             all_folders: false,
             earlier_id: glimpse.id,
+            wide_id: None,
             heard_id: None,
             askers,
             at_work,

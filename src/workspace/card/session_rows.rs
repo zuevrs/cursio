@@ -187,6 +187,8 @@ pub(super) struct SessionsCache {
     pub(super) root: PathBuf,
     pub(super) all_folders: bool,
     pub(super) earlier_id: u64,
+    /// The read of every folder that the rows were made with, while the words typed look through every project (`session_wide`): the rows are made again when it comes, and when the words are taken back.
+    pub(super) wide_id: Option<u64>,
     pub(super) heard_id: Option<u64>,
     pub(super) askers: Vec<String>,
     pub(super) at_work: Vec<String>,
@@ -1251,6 +1253,7 @@ impl Workspace {
         at_work.extend(self.running_ids(root, cx));
         at_work.sort();
         let filter = self.session_filter(cx);
+        let wide_id = self.wide_sessions(root, cx).map(|wide| wide.id);
         let marks_version = card.marks_version;
         let prs_version = card.prs.version;
 
@@ -1260,6 +1263,7 @@ impl Workspace {
                 && cached.root == root
                 && cached.all_folders == all_folders
                 && cached.earlier_id == earlier.id
+                && cached.wide_id == wide_id
                 && cached.heard_id == heard_id
                 && cached.askers == askers
                 && cached.at_work == at_work
@@ -1283,6 +1287,7 @@ impl Workspace {
                     root: root.to_path_buf(),
                     all_folders,
                     earlier_id: earlier.id,
+                    wide_id,
                     heard_id,
                     askers,
                     at_work,
@@ -1312,6 +1317,7 @@ impl Workspace {
             root: root.to_path_buf(),
             all_folders,
             earlier_id: earlier.id,
+            wide_id,
             heard_id,
             askers,
             at_work,
@@ -1841,7 +1847,14 @@ impl Workspace {
         // The end of the row (b3720): the state of the pull request of the branch it ran on, then where, then when: `Open · fix-loader · 3m`. Each is said only where its switch is
         // on (`Show`). In the list of every folder the folder has the place of the time, as it always had, unless its switch puts the folder under the title.
         let folder = self.config.project_label(&item.cwd);
-        let (place, when) = if self.session_all() && !show.has(Piece::Folder) { (Some(folder.as_str()), "") } else { (copy.as_deref(), when.as_str()) };
+        let (place, when) = if self.session_all() && !show.has(Piece::Folder) {
+            (Some(folder.as_str()), "")
+        } else if !show.has(Piece::Folder) && self.session_of_another(&item.cwd) {
+            // A session that the words typed found in another project says which one, before when, as a session that was in a copy says the copy (`session_wide`).
+            (Some(folder.as_str()), when.as_str())
+        } else {
+            (copy.as_deref(), when.as_str())
+        };
         let meta = session_show::end_words(show, item.pr.map(session_prs::state_word).map(|word| tr!(word)), place, when);
         // What a click does: from the file, the agent's own screen; from an agent's answer, a Thread (or the agent's own screen, where it has
         // one here). Which of the two is asked when the click is made (`session_default_go`): a screen is a fact of the disk, and a row is drawn
@@ -3263,6 +3276,11 @@ mod session_more_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_keep_tests.rs"]
 mod session_keep_tests;
+
+// The words typed in the panel look through every project: the sessions they find in the others' folders join the rows and say which project they were in (`session_wide.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_wide_tests.rs"]
+mod session_wide_tests;
 
 // A session that a tab carries (the Thread was continued there with another agent) is no earlier one while the tab is open (his A1156c).
 #[cfg(all(test, feature = "offscreen"))]
