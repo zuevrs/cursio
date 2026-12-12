@@ -29,6 +29,19 @@ impl SettingsView {
         head_word(stand, working, self.agent_page_data(row.agent).map(|data| &data.status))
     }
 
+    /// The word that each line of the list shows, by the key of its card: what `agent_list_line` draws, for the tests (the word is text in a box, which a window test cannot read).
+    #[cfg(test)]
+    pub(in crate::settings_ui) fn agent_list_words(&self) -> Vec<(&'static str, String)> {
+        self.agent_page_lines()
+            .iter()
+            .map(|row| {
+                let stand = self.row_stand(row.entry, &row.state, &row.line);
+                let working = self.row_working(row.entry, &row.line);
+                (row.agent.spec().key, self.agent_page_word(row, stand, working).to_string())
+            })
+            .collect()
+    }
+
     /// The door to Customize: the quiet button at the end of the card of the list.
     fn agent_page_customize(&self, cx: &mut Context<Self>) -> AnyElement {
         named(
