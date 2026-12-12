@@ -11,6 +11,11 @@ mod ask_cells;
 mod auth;
 // Google's refusal of a personal account on Gemini CLI, which comes under the code of a want of sign-in: the Thread ends once with Google's words and asks nobody to sign in again.
 mod account_refused;
+// The twelve ways that an agent fails, one table for each agent, and what the Thread tells of each.
+mod twelve_failures;
+// A program that a signal ends is told to the engine with the code that a shell shows for it.
+#[cfg(unix)]
+mod signal_end;
 mod cursor_pairs;
 mod cursor_unified_sign_in;
 mod cursor_unified_helper;

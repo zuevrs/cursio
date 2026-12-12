@@ -427,7 +427,8 @@ mod unix {
         {
             let (ended, link, readers_done) = (ended.clone(), link.clone(), readers_done.clone());
             std::thread::spawn(move || {
-                let status = child.wait().ok().and_then(|status| status.code());
+                // The code of a program that a signal ended is 128 and the signal, as `cli` tells it (a held adapter that is killed is ended in the same words as one that was started for the Thread).
+                let status = child.wait().ok().map(crate::pty::exit_code);
                 let at = Instant::now();
                 // Its last words are passed on first, then its end.
                 while readers_done.load(Ordering::Acquire) < 2 && at.elapsed() < LAST_WORDS {

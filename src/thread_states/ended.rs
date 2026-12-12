@@ -58,9 +58,9 @@ impl Ended {
     }
 }
 
-/// The one line of the band: `Claude Code stopped`, with ` (exit code N)` only where the code is known and is not 0,
-/// `Claude Code is not installed` for a program that was not found and `Claude Code did not start in time` for one that was given up on. No command line,
-/// and no path.
+/// The one line of the band: `Claude Code stopped`, with ` (exit code N)` only where the code is known and is not 0, and the cause in a word where the code is the one that a signal leaves
+/// (`Claude Code was killed (exit code 137)`: `signalled`), `Claude Code is not installed` for a program that was not found and `Claude Code did not start in time` for one that was
+/// given up on. No command line, and no path.
 pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
     let agent = match agent.trim() {
         "" => tr!("The agent"),
@@ -72,10 +72,42 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
         Why::NotReady(reason) => adapter_words::line(agent, reason),
         Why::Refused | Why::NotStarted => tr_f!("{agent} did not start", agent = agent),
         Why::Stopped => match code.filter(|code| *code != 0) {
-            Some(code) => tr_f!("{agent} stopped (exit code {code})", agent = agent, code = crate::acp::exit_words(code)),
+            Some(code) => {
+                let number = crate::acp::exit_words(code);
+                match signalled(code) {
+                    Some(Signalled::Interrupted) => tr_f!("{agent} was interrupted (exit code {code})", agent = agent, code = number),
+                    Some(Signalled::Killed) => tr_f!("{agent} was killed (exit code {code})", agent = agent, code = number),
+                    Some(Signalled::ShutDown) => tr_f!("{agent} was shut down (exit code {code})", agent = agent, code = number),
+                    Some(Signalled::Crashed) => tr_f!("{agent} crashed (exit code {code})", agent = agent, code = number),
+                    None => tr_f!("{agent} stopped (exit code {code})", agent = agent, code = number),
+                }
+            }
             None => tr_f!("{agent} stopped", agent = agent),
         },
     }
+}
+
+/// How a program ended that the number of its exit code says: the code that a shell gives to a program that a signal ended is 128 and the number of the signal, and a program that handles
+/// its own Ctrl-C ends with the same. The cause in a word is what a person can use where `exit code 137` is not (`ended_line`); any other code says nothing of the cause.
+enum Signalled {
+    /// SIGINT: the person's Ctrl-C reached it.
+    Interrupted,
+    /// SIGKILL: ended without a word, which the system does to a program that takes all of the memory.
+    Killed,
+    /// SIGTERM: asked to end, by a `kill` or by the computer shutting down.
+    ShutDown,
+    /// SIGABRT and SIGSEGV: it fell over.
+    Crashed,
+}
+
+fn signalled(code: i32) -> Option<Signalled> {
+    Some(match code {
+        130 => Signalled::Interrupted,
+        137 => Signalled::Killed,
+        143 => Signalled::ShutDown,
+        134 | 139 => Signalled::Crashed,
+        _ => return None,
+    })
 }
 
 /// The line of the band of a start that the agent refused (`Why::Refused`): our own sentence for what it said where the table of causes knows it (Devin's `No allowed model available` says that
@@ -853,7 +885,6 @@ mod tests {
             ("Claude Code", None, Why::Stopped, "Claude Code stopped"),
             ("Claude Code", Some(0), Why::Stopped, "Claude Code stopped"),
             ("Claude Code", Some(3), Why::Stopped, "Claude Code stopped (exit code 3)"),
-            ("Codex", Some(137), Why::Stopped, "Codex stopped (exit code 137)"),
             ("omp", Some(-1), Why::Stopped, "omp stopped (exit code -1)"),
             (" Claude Code ", Some(1), Why::Stopped, "Claude Code stopped (exit code 1)"),
             ("", None, Why::Stopped, "The agent stopped"),
@@ -867,6 +898,24 @@ mod tests {
         ];
         for (agent, code, why, line) in table {
             assert_eq!(ended_line(agent, code, why), line, "{agent:?} {code:?} {why:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_codes_that_a_signal_leaves_name_a_cause_of_the_end() {
+        // A shell gives 128 and the number of the signal: 2 (Ctrl-C), 6 (abort), 9 (kill), 11 (segmentation fault), 15 (terminate).
+        assert!(matches!(signalled(130), Some(Signalled::Interrupted)));
+        assert!(matches!(signalled(137), Some(Signalled::Killed)));
+        assert!(matches!(signalled(143), Some(Signalled::ShutDown)));
+        assert!(matches!(signalled(134), Some(Signalled::Crashed)) && matches!(signalled(139), Some(Signalled::Crashed)));
+        // Any other code, among them the ones that mean a command that is not there (127) or not to be run (126), says nothing of a cause.
+        for code in [-1, 0, 1, 2, 3, 126, 127, 128, 129, 131, 255] {
+            assert!(signalled(code).is_none(), "{code}");
+        }
+        // The line of such a code is not the line of a code that says no cause: the number is the only thing that they share.
+        let ordinary = ended_line("Codex", Some(3), Why::Stopped).replace('3', "N");
+        for code in [130, 137, 143, 139] {
+            assert_ne!(ended_line("Codex", Some(code), Why::Stopped).replace(&code.to_string(), "N"), ordinary, "{code}");
         }
     }
 

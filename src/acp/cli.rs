@@ -1052,7 +1052,9 @@ pub(super) fn start_agent_logged(
             let stdin = child.stdin.take().expect("piped");
             let from_agent = child.stdout.take().expect("piped");
             let errors = child.stderr.take().expect("piped");
-            let wait: Box<dyn FnOnce() -> Option<i32> + Send> = Box::new(move || child.wait().ok().and_then(|status| status.code()));
+            // A program that a signal ended (the system's kill for want of memory, a Stop from outside) left no code of its own: it is told as a shell tells it, 128 and the signal, so
+            // that the Thread names what happened to it and not only that it stopped (`thread_states::ended`).
+            let wait: Box<dyn FnOnce() -> Option<i32> + Send> = Box::new(move || child.wait().ok().map(crate::pty::exit_code));
             (None, (pid, Box::new(stdin), Box::new(from_agent), Box::new(errors), wait), held)
         }
     };

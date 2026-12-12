@@ -13,7 +13,18 @@ use gpui_kit::TestAppContext;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const AGENTS: [VendorId; 7] = [VendorId::Omp, VendorId::Claude, VendorId::Codex, VendorId::Cursor, VendorId::OpenCode, VendorId::Dsh, VendorId::Pi];
+const AGENTS: [VendorId; 10] = [
+    VendorId::Omp,
+    VendorId::Claude,
+    VendorId::Codex,
+    VendorId::Cursor,
+    VendorId::OpenCode,
+    VendorId::Dsh,
+    VendorId::Pi,
+    VendorId::Gemini,
+    VendorId::Grok,
+    VendorId::Devin,
+];
 
 /// What the engine says of a start that was given up on, for an agent whose card has no words of its own for it.
 const QUESTION: &str = "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?";
