@@ -6,7 +6,8 @@
 //! (`synthetic_reason`: its reminders, and the line that tells the model about the person's computer, which has neither) and nobody typed them. A line has no time, so a row of the preview has none. The
 //! folder is found by the session's id alone (a session's id is the name of its folder, whichever project's folder it is under), and only the END of the file is read, as for the agents whose files Cursio reads.
 //!
-//! A session that is kept as a database under `agent-host/` instead (the unified program's way, `session_picks_unified`) has no such folder, and no preview.
+//! A session that the unified program (Grok's 2.x line) wrote is kept under `agent-host/` instead and has no such folder: its words are in a transcript of the program's own (`unified_tail`), which `GrokAsked::tail`
+//! reads where this one finds nothing.
 
 use crate::chat::PreviewRow;
 use crate::sessions::Product;

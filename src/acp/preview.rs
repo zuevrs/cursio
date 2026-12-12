@@ -4,7 +4,7 @@
 //! started, and tells the window them as rows (`chat::Event::Preview`): the Thread shows what was said at once, in about a tenth of a second,
 //! while the agent comes up and replays the session behind them. When the agent is up, its replay takes the rows' place whole (`ChatLog::end_preview`).
 //! It is for the agents whose record Cursio reads (`sessions::tail::has_preview`: their files, the databases of OpenCode, Hermes Agent and Devin where they have made one and `sqlite3` is, and the files of Gemini CLI, Grok,
-//! Droid and Antigravity where the folder of them is); for the
+//! Droid, Antigravity and the unified program of Cursor Agent where the folder of them is); for the
 //! others, for a record that is empty, not there or cannot be read, and for an agent that will not replay the session (it can only go on from it,
 //! `Gate::withdraw`) nothing is told and no error is said.
 

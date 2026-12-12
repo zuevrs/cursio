@@ -161,7 +161,8 @@ fn a_last_line_that_is_half_written_is_dropped_and_a_whole_one_with_no_end_is_ke
 #[test]
 fn a_file_with_nothing_said_in_it_is_no_preview_and_no_error() {
     let scratch = Scratch::new("tail-none");
-    // A home with no database of OpenCode's in it: its card reads a database where there is one (`opencode_tail`), and a person's own home is not looked at here.
+    // A home with no database of OpenCode's in it and no folder of transcripts of the unified program (`unified_tail`, which the cards of Cursor Agent and Grok read): their cards read what is there,
+    // and a person's own home is not looked at here.
     let _home = crate::procinfo::pin_home_in_test(scratch.path().to_path_buf());
     let empty = put(&scratch, "empty.jsonl", &[], "");
     assert!(last_exchanges(Product::Claude, &empty, EXCHANGES).is_empty(), "an empty file");

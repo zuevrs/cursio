@@ -224,9 +224,9 @@ fn where_the_program_has_made_no_folder_of_chats_gemini_has_no_preview_and_the_o
     assert!(!can_read());
     assert!(!has_preview(Product::Gemini));
     assert!(preview_here(Product::Gemini, &none, A).is_empty());
-    // Mended to the new fact (b5936): the card of dsh reads its own log wherever the computer is, so dsh is among the agents that have a preview; the pin put it with Cursor Agent, which has none.
+    // Mended to the new fact (b5936): the card of dsh reads its own log wherever the computer is, so dsh is among the agents that have a preview; the pin put it with Cursor Agent, which has none in a home that has made no folder of transcripts.
     for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::Dsh] {
         assert!(has_preview(product), "{}", product.key());
     }
-    assert!(!has_preview(Product::Cursor), "Cursor Agent has no record that Cursio reads");
+    assert!(!has_preview(Product::Cursor), "Cursor Agent reads the folder of transcripts of the unified program (`unified_tail`), and this home has not made one");
 }

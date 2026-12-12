@@ -34,6 +34,8 @@ mod devin_exit;
 mod devin_tail;
 mod droid_tail;
 mod grok_tail;
+// The transcripts of the unified program (`cursor-agent` and `grok` of the 2.x line), read from their end for the preview of a Thread that goes back to one of its sessions.
+mod unified_tail;
 mod antigravity_tail;
 pub mod omp;
 pub mod opencode;
@@ -2173,8 +2175,8 @@ pub trait VendorAskedStore: Send + Sync {
     }
 
     /// Whether this card can read the last things said in a session from the agent's own record on THIS computer (OpenCode, Hermes Agent and Devin: their databases, through the `sqlite3` program, which a Mac has and Windows has not, and only where
-    /// the agent has made one; Gemini CLI, Grok, Droid and Antigravity: their files of the session; dsh: its log): what `sessions::tail::has_preview` asks. Cursor Agent says what it has only when asked, and keeps nothing that
-    /// Cursio reads for this, so for it the Thread shows what it showed before.
+    /// the agent has made one; Gemini CLI, Grok, Droid and Antigravity: their files of the session; dsh: its log; Cursor Agent and Grok where the unified program has made its folder of transcripts): what
+    /// `sessions::tail::has_preview` asks. Cursor Agent's own older program keeps nothing that Cursio reads for this, so for it the Thread shows what it showed before.
     fn reads_tail(&self) -> bool {
         false
     }

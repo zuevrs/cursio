@@ -1,12 +1,13 @@
 //! The last things that were said in a session, read from the agent's own file the moment a Thread is asked to go back to it
 //! (build89, `s2`), so that the Thread can show them at once while the agent is still starting and has not yet told the rest.
 //!
-//! Twelve agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), OpenCode, which
+//! Thirteen agents have one. Four have a session file that Cursio reads (`Product::keeps_files`: Claude Code, Codex, omp and pi), OpenCode, which
 //! keeps no file, has its database read through `sqlite3` by its card (`opencode_tail`, where that program is) and Hermes Agent the same (`vendors::hermes_tail`),
 //! Gemini CLI has its chat file of the folder read by its card (`gemini_sessions::tail_in`), and dsh has its log read by its card as the replay of the
 //! session reads it (`acp::dsh_history::tail_rows`). Four more are read by their cards from a record that each program keeps for its own session: Grok its
 //! `chat_history.jsonl` (`vendors::grok_tail`), Droid its `<id>.jsonl` (`vendors::droid_tail`), Antigravity the transcript of its conversation, which its own documents name for tools to
-//! read (`vendors::antigravity_tail`), and Devin its `sessions.db` through `sqlite3` (`vendors::devin_tail`). Only Cursor Agent has nothing to read (it says what it has when asked), and
+//! read (`vendors::antigravity_tail`), and Devin its `sessions.db` through `sqlite3` (`vendors::devin_tail`). The unified program, which `cursor-agent` and Grok's 2.x line both are, keeps the words of a session as a
+//! transcript of its own, and the card of either reads it where the program has made the folder (`vendors::unified_tail`). Cursor's older program has nothing to read (it says what it has when asked), and
 //! the Thread shows what it showed before.
 //! What is read from a file is the END of it, whatever its length (`TAIL_BYTES`), and only the words of the person and of the agent: no tool call
 //! and no output of one, no picture, no thought. The last line of a file that an agent is still writing, or that it was killed in the middle of
@@ -43,7 +44,7 @@ const MOST_ROW: usize = 6_000;
 const MOST_TEXT: usize = 24 * 1024;
 
 /// Whether this agent's record is read for a preview here: its session file (Claude Code, Codex, omp and pi), or what its card reads (the databases of OpenCode, Hermes Agent and Devin, on a computer that has
-/// one and a `sqlite3`, Gemini CLI's chat files, Grok's and Droid's session files and Antigravity's transcripts, on a computer that has the folder they are kept in, and dsh's log).
+/// one and a `sqlite3`, Gemini CLI's chat files, Grok's and Droid's session files, Antigravity's transcripts and the unified program's (Cursor Agent's and Grok's), on a computer that has the folder they are kept in, and dsh's log).
 pub fn has_preview(product: Product) -> bool {
     matches!(product, Product::Claude | Product::Codex | Product::Omp | Product::Pi) || card_reads(product)
 }

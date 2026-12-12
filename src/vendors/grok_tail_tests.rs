@@ -214,7 +214,7 @@ fn where_the_program_has_a_folder_of_sessions_grok_has_a_preview_and_where_it_ha
     assert_eq!(rows.last(), Some(&row(false, "Here is the test.")));
     assert!(rows.len() <= EXCHANGES * 2);
     assert!(preview_here(Product::Grok, &home.person, OTHER).is_empty());
-    // The same words as the preview of a session that is no Grok's: Cursor Agent has no record that Cursio reads.
+    // Cursor Agent reads the folder of transcripts of the same program (`unified_tail`), which this home has not made: it has no preview here either.
     assert!(!has_preview(Product::Cursor));
 
     let none = place("grok-tail-none");

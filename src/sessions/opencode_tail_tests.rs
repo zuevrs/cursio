@@ -345,8 +345,8 @@ fn opencode_has_a_preview_where_there_is_a_database_and_a_program_that_reads_it_
     for product in [Product::Claude, Product::Codex, Product::Omp, Product::Pi, Product::Dsh] {
         assert!(crate::sessions::tail::has_preview(product), "{}", product.key());
     }
-    // Cursor Agent has no record that Cursio reads; dsh is read by its card and is held above.
-    assert!(!crate::sessions::tail::has_preview(Product::Cursor), "Cursor Agent has no record that Cursio reads");
+    // Cursor Agent reads the folder of transcripts of the unified program (`unified_tail`), which this home has not made; dsh is read by its card and is held above.
+    assert!(!crate::sessions::tail::has_preview(Product::Cursor), "no folder of transcripts of the unified program is in this home");
     assert!(crate::sessions::tail::preview_here(Product::Cursor, Path::new("/work"), "ses_x").is_empty());
     // Mended to the new fact (b5936, rule 8): Gemini CLI is read by its card where this computer has the folder of its chats (`gemini_sessions::tail_in`), so it is held to that and to nothing else here.
     assert_eq!(crate::sessions::tail::has_preview(Product::Gemini), crate::vendors::gemini_sessions::can_read());

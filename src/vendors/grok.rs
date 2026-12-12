@@ -687,7 +687,7 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 /// How Grok lists its sessions: Cursio reads no file of Grok's, and Grok says what it has when it is asked (ACP `session/list`, which its own `initialize` lists among its session capabilities: `list`, `resume`
 /// and `close`, and no `fork` (SEEN on 1.0.89), and whose answer `asked` keeps). The shape of that answer was SEEN too, with one session in it: `{sessions: [{sessionId, cwd, title, updatedAt, _meta}]}`;
 /// `acp/tests/grok_real_wire.rs` gives it to `acp::list` and to `asked`. The one file of a session that is read is the END of its `chat_history.jsonl`, for the preview that a Thread that goes back to it shows
-/// before the program is up (`grok_tail`: SEEN on 2026-12-11); the list of sessions is still what Grok says.
+/// before the program is up (`grok_tail`: SEEN on 2026-12-11), or, for a session that the 2.x program wrote, the END of its transcript (`unified_tail`: SEEN on 2026-12-12); the list of sessions is still what Grok says.
 pub struct GrokAsked;
 
 pub static ASKED: GrokAsked = GrokAsked;
@@ -702,11 +702,13 @@ impl super::VendorAskedStore for GrokAsked {
     }
 
     fn reads_tail(&self) -> bool {
-        super::grok_tail::can_read()
+        super::grok_tail::can_read() || super::unified_tail::can_read()
     }
 
+    /// The session's id says which program wrote it: the older program's folder of sessions has it, or the 2.x program's folder of transcripts does, and the other has no folder of that name.
     fn tail(&self, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
-        super::grok_tail::tail_rows(id, exchanges)
+        let rows = super::grok_tail::tail_rows(id, exchanges);
+        if rows.is_empty() { super::unified_tail::tail_rows(id, exchanges) } else { rows }
     }
 }
 

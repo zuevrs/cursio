@@ -526,6 +526,16 @@ impl VendorAskedStore for CursorSessions {
     fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool {
         crate::asked::has_content(dir, who, cwd, id)
     }
+
+    /// The unified program keeps the words of each session as a file of lines (`unified_tail`: SEEN on 2026-12-12), and the preview of a Thread that goes back to one is read from its end. Cursor's own older program
+    /// keeps its words in a store that nothing here opens, so on a computer that has only that one the folder is not there, and the Thread shows what it showed before.
+    fn reads_tail(&self) -> bool {
+        super::unified_tail::can_read()
+    }
+
+    fn tail(&self, id: &str, exchanges: usize) -> Vec<crate::chat::PreviewRow> {
+        super::unified_tail::tail_rows(id, exchanges)
+    }
 }
 
 impl VendorHooks for CursorHooks {
