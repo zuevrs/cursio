@@ -515,7 +515,7 @@ pub fn omp_folder_for(folder: Option<&Path>) -> PathBuf {
     }
     omp_folder_from(
         &crate::procinfo::home().unwrap_or_default(),
-        |variable| std::env::var_os(variable),
+        |variable| crate::moved_homes::var_os(variable),
         crate::accounts::active_env_for(Product::Omp, folder).map(|(_, dir)| dir),
     )
 }

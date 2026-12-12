@@ -115,8 +115,10 @@ impl Workspace {
             return;
         }
         let entries: Vec<(String, Archiving)> = keys.iter().map(|key| (key.clone(), self.files.card.marks.archiving(key))).collect();
+        // What the agents of the open Threads among them left going in the background ends with them, on purpose (`session_stop.rs`).
+        let stopped = self.stop_background_of(&keys, cx);
         self.mark_sessions(keys.into_iter().map(|key| (key, Edit::Archive(true))).collect(), cx);
-        let said = archived_words(entries.len());
+        let said = super::session_stop::with_stopped(&archived_words(entries.len()), stopped);
         let pressed: Vec<Pressed<'_>> = entries.iter().map(|(key, before)| Pressed { key, before: *before }).collect();
         if again {
             self.files.card.archived_lately.pressed_again(&pressed, widgets::now());

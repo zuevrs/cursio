@@ -67,7 +67,7 @@ impl Which {
     /// freedesktop way of it puts them (each card says which of these it obeys).
     pub fn folder(self) -> PathBuf {
         let extension = self.extension();
-        let given = |variable: &str| std::env::var_os(variable).filter(|path| !path.is_empty()).map(PathBuf::from);
+        let given = |variable: &str| crate::moved_homes::var_os(variable).filter(|path| !path.is_empty()).map(PathBuf::from);
         let home = procinfo::home().unwrap_or_default();
         extension
             .folder_var

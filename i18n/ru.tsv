@@ -1903,6 +1903,7 @@ A line from 1 to {count}	Строка от 1 до {count}
 Copied the remote URL	URL удалённого репозитория скопирован
 # src/workspace/card/session_bulk.rs
 Archived {n} session, not deleted: Show archived in the funnel lists it again.	Заархивирована {n} сессия, не удалена: «Показать архивные» в фильтре покажет её снова.	Заархивировано {n} сессии, не удалены: «Показать архивные» в фильтре покажет их снова.	Заархивировано {n} сессий, не удалены: «Показать архивные» в фильтре покажет их снова.
+Stopped {n} background command.	Остановлена {n} фоновая команда.	Остановлены {n} фоновые команды.	Остановлено {n} фоновых команд.
 Marked {n} session as read	Отмечено как прочитанное: {n} сессия	Отмечено как прочитанное: {n} сессии	Отмечено как прочитанное: {n} сессий
 # src/workspace/card/session_facts.rs
 In {folder}	В {folder}
@@ -6207,6 +6208,11 @@ Update and end the panes	Обновить и завершить панели
 The launcher and the small program that starts Cursio stay as they are. When a release says so, run the setup again.	Лаунчер и небольшая программа, запускающая Cursio, остаются как есть. Когда релиз об этом сообщит, запустите установку снова.
 The old Cursio stays in Cursio's own folder until the next update, for a way back.	Старый Cursio остаётся в собственной папке Cursio до следующего обновления — на случай, если понадобится вернуться.
 Restart to update	Перезапустить для обновления
+Restart when idle	Перезапустить при простое
+Waiting for your answer to an agent. Cursio restarts when none is waiting for you.	Жду вашего ответа агенту. Cursio перезапустится, когда ни один не ждёт вас.
+Waiting for the agents at work to stop. Cursio restarts when none is working.	Жду, пока агенты закончат работу. Cursio перезапустится, когда ни один не работает.
+Waiting for a quiet moment. Cursio restarts when nothing is running and you have been away for a few minutes.	Жду тихого момента. Cursio перезапустится, когда ничего не работает, а вы отойдёте на несколько минут.
+No agent is at work. Cursio restarts in a moment.	Ни один агент не работает. Cursio сейчас перезапустится.
 The update stopped: {why}	Обновление остановлено: {why}
 Press Update to try again	Нажмите «Обновить», чтобы повторить
 Downloading.	Скачиваем.
@@ -7670,6 +7676,9 @@ The proxy on your network blocked the connection	Прокси в вашей се
 The disk is full	Диск заполнен
 Free some space, then try again	Освободите место и повторите
 New Thread with summary	Новый Тред со сводкой
+The certificate has expired or is not yet valid	Срок действия сертификата истёк или ещё не начался
+Check the date and time of this Mac in System Settings, General, Date & Time	Проверьте дату и время на этом Mac: Системные настройки, Основные, Дата и время
+Check the date and time of the computer this Thread runs on	Проверьте дату и время на компьютере, где работает этот Тред
 # src/chrome_buttons.rs
 Find	Найти
 Split down	Разделить вниз
@@ -7682,6 +7691,7 @@ Thread agent	Агент Треда
 No {which} found on {on}	Не найдено: {which} ({on})
 {found}: Settings, Agents says where to get one	{found}: в настройках, на странице «Агенты», сказано, где его взять
 Settings, Agents says where to get one	В настройках, на странице «Агенты», сказано, где его взять
+Taking longer than expected	Это занимает больше времени, чем ожидалось
 # src/controls/limits_card.rs
 {plan} plan	План {plan}
 Asking {name}…	Спрашиваем {name}…

@@ -860,11 +860,13 @@ impl Workspace {
         let before = self.files.card.marks.archiving(key);
         self.mark_session(key, Edit::Archive(archive), cx);
         if archive {
-            let said = tr!(ARCHIVED);
-            self.notice_offering(said, notice::Action::UndoArchive { key: key.to_string(), before }, cx);
+            // What the agent of its open Thread left going in the background ends with it, on purpose (`session_stop.rs`); the line says how many.
+            let stopped = self.stop_background_of(&[key.to_string()], cx);
+            let said = super::session_stop::with_stopped(tr!(ARCHIVED), stopped);
+            self.notice_offering(&said, notice::Action::UndoArchive { key: key.to_string(), before }, cx);
             // The key that takes it back (Command-Z, `undo_last_archive`) has it for seven seconds, two more than the line.
             self.files.card.archived_lately.pressed(session_archive_history::Pressed { key, before }, widgets::now());
-            cx.emit(WorkspaceEvent::Tell(said.to_string()));
+            cx.emit(WorkspaceEvent::Tell(said));
         }
     }
 
@@ -1542,7 +1544,10 @@ impl Workspace {
         let card = &self.files.card;
         let Some(cached) = self.cached_sessions(root, cx) else {
             card.sessions_rows_drawn.set(0);
-            let looking = state_block(Phase::Loading, Room::Panel, tr!("Reading sessions\u{2026}"), &theme).named("state-sessions-loading");
+            // A read that stands still (a disk that does not answer) says so after a while and has `Try again`, which lets it go and asks once more.
+            let again = || Way::retry("sessions-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.card_again(cx)));
+            let watch = card.reading_watch.as_ref().filter(|_| card.reading.is_some());
+            let looking = waiting_block(watch, Room::Panel, tr!("Reading sessions\u{2026}"), again, &theme).named("state-sessions-loading");
             return (list.child(looking), std::rc::Rc::new(Vec::new()));
         };
         // Nothing tells the panel that a Task made or archived a copy: the entries that git keeps for the copies are looked at once for this frame, and the words kept for the rows go when they differ.
@@ -3072,6 +3077,10 @@ mod ask_archive_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "archive_open_session_tests.rs"]
 mod archive_open_session_tests;
+// What Archive does to the background commands of a Thread: asked to end with the session, counted in the line, and no other Thread touched (`session_stop.rs`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "archive_stops_commands_tests.rs"]
+mod archive_stops_commands_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "escape_layers_tests.rs"]

@@ -780,7 +780,8 @@ pub fn no_screen_words(who: &str, local: bool) -> Option<String> {
 }
 
 /// A failure as the Thread of `who` says it where `local` says whether the Thread is on this computer: where it wants a sign-in and the agent has no screen to do it in (`action_here` makes its button the page of the agent in Settings,
-/// or the retry that every line has on another computer), the card carries what to do and why as a note of its own (`no_screen_words`), so that its one button is not left to be guessed at (b4743). The line stays the title it was: a
+/// or the retry that every line has on another computer), the card carries what to do and why as a note of its own (`no_screen_words`), so that its one button is not left to be guessed at (b4743). A certificate that is out of its dates carries a note too: it sends
+/// the person to the clock (`errors_form::clock_note`). The line stays the title it was: a
 /// sentence put on the end of it ran on with no stop and was cut off by the head, which has one line. Every other failure is as it was.
 pub fn plain_here(plain: Plain, who: &str, local: bool) -> Plain {
     // A failure of the road to the servers of an agent that has servers of its own to name says which servers and whose side it is (`reach`).
@@ -793,6 +794,12 @@ pub fn plain_here(plain: Plain, who: &str, local: bool) -> Plain {
         && let Some(why) = no_screen_words(who, local)
     {
         plain.note = Some(why);
+    }
+    // A certificate that has run out or has not begun is what a clock that is wrong makes of every one: the card says where to look (`errors_form::clock_note`).
+    if plain.note.is_none()
+        && let Some(note) = super::errors_form::clock_note(&plain.details, local)
+    {
+        plain.note = Some(note);
     }
     plain
 }

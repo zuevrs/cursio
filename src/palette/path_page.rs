@@ -23,6 +23,8 @@ pub(super) struct PathPage {
     looked: Option<(String, Look)>,
     /// The text whose folder is being read now, and the read itself: it is let go of when the text moves on, and what it finds then lands on nothing.
     reading: Option<(String, gpui_kit::Task<()>)>,
+    /// When that read began: a folder that takes longer than `controls::SLOW_AFTER` to answer is said to (`path_wait_block`).
+    watch: Option<controls::SlowWatch>,
 }
 
 impl Entry {
@@ -46,13 +48,13 @@ impl Entry {
 impl Palette {
     /// Lets the list browse: `home` is what `~` is, and `used` the paths that were put into a pane through it before.
     pub fn browsing(mut self, home: Option<PathBuf>, used: Vec<PathBuf>) -> Self {
-        self.paths = Some(PathPage { home, used, opens_tab: false, looked: None, reading: None });
+        self.paths = Some(PathPage { home, used, opens_tab: false, looked: None, reading: None, watch: None });
         self
     }
 
     /// Lets the list browse for folders to open in a new tab (`Go to folder in new tab...`): `home` is what `~` is, a path typed in the field is looked into for its folders alone, and no row has a clock.
     pub fn browsing_folders(mut self, home: Option<PathBuf>) -> Self {
-        self.paths = Some(PathPage { home, used: Vec::new(), opens_tab: true, looked: None, reading: None });
+        self.paths = Some(PathPage { home, used: Vec::new(), opens_tab: true, looked: None, reading: None, watch: None });
         self
     }
 
@@ -88,6 +90,17 @@ impl Palette {
             this.update(cx, |palette, cx| palette.path_looked(asked, look, cx)).ok();
         });
         page.reading = Some((typed, read));
+        page.watch = Some(controls::SlowWatch::begin(cx));
+    }
+
+    /// `Try again` of a folder that takes too long to answer: the read that stands still is let go of, and the folder of what is typed is asked for once more.
+    fn path_read_again(&mut self, cx: &mut Context<Self>) {
+        if let Some(page) = self.paths.as_mut() {
+            page.reading = None;
+            page.watch = None;
+        }
+        self.look_in_paths(cx);
+        cx.notify();
     }
 
     /// The folder of `typed` was read: the rows are made of the look, and the light is on the first of them, as it is on a list after a key. A look of text that was left behind is nothing.
@@ -159,6 +172,28 @@ impl Palette {
             Trouble::Denied => tr!("You don't have permission to view this folder").to_string(),
             Trouble::Failed => tr!("The files did not load").to_string(),
         })
+    }
+
+    /// The watch of the read that the list waits for at `query` when it has no look of that text to show and none before it: the rows of an earlier look stay on the list while a folder is
+    /// read, and only a text that has none says that it reads.
+    fn path_watch(&self, query: &str) -> Option<&controls::SlowWatch> {
+        let page = self.paths.as_ref()?;
+        matches!(self.shown_look(query), Some(None)).then_some(page.watch.as_ref()).flatten()
+    }
+
+    /// Whether the folder of `query` has been read for longer than it should (`controls::SLOW_AFTER`): the list says so and has `Try again`.
+    pub(super) fn path_is_slow(&self, query: &str) -> bool {
+        self.path_watch(query).is_some_and(controls::SlowWatch::is_slow)
+    }
+
+    /// The block that stands in the list while the folder of `query` is read and there is nothing to list yet: the spinner and `Reading...`, and once the read is slow the line that says so
+    /// and `Try again`. None when the list has something to show or does not wait for a folder.
+    pub(super) fn path_wait_block(&self, query: &str, cx: &mut Context<Self>) -> Option<controls::StateBlock> {
+        if !matches!(self.shown_look(query), Some(None)) {
+            return None;
+        }
+        let again = || controls::Way::retry("palette-path-again", cx.listener(|this, _: &ClickEvent, _, cx| this.path_read_again(cx)));
+        Some(controls::waiting_block(self.path_watch(query), controls::Room::Page, tr!("Reading\u{2026}"), again, &self.theme))
     }
 
     /// Whether a typed path is looked into now (the foot says what Tab does then).

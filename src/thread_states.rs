@@ -712,7 +712,8 @@ pub struct Plain {
     pub also: Option<Action>,
     pub details: String,
     /// A sentence of Cursio's own that the card sets under the line, for what the line cannot carry: why the one thing it would offer is not there (`plain_here`: dsh
-    /// has no screen to sign in on, b4743). It is a sentence of its own, never the end of the line, which is the title of the card and is read as one. None for every failure that `plain_error_for` tells.
+    /// has no screen to sign in on, b4743), or where to look when the cause is the clock of the computer (a certificate that is out of its dates). It is a sentence of its own, never the end of the
+    /// line, which is the title of the card and is read as one. None for every failure that `plain_error_for` tells.
     pub note: Option<String>,
 }
 

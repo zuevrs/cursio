@@ -2462,7 +2462,7 @@ impl VendorSpec {
             let rel = self.mcp_config_rel?;
             let base = self
                 .config_env_var
-                .and_then(std::env::var_os)
+                .and_then(crate::moved_homes::var_os)
                 .filter(|path| !path.is_empty())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| crate::procinfo::home().unwrap_or_default());

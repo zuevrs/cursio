@@ -42,6 +42,9 @@ pub(crate) mod say {
     pub const OPEN_ITS_SCREEN: &str = tr_const!("Open its own screen to pick one or sign in");
     pub const NEW_THREAD: &str = tr_const!("New Thread");
     pub const NEW_THREAD_WITH_SUMMARY: &str = tr_const!("New Thread with summary");
+    pub const OUT_OF_DATE: &str = tr_const!("The certificate has expired or is not yet valid");
+    pub const CHECK_CLOCK: &str = tr_const!("Check the date and time of this Mac in System Settings, General, Date & Time");
+    pub const CHECK_CLOCK_THERE: &str = tr_const!("Check the date and time of the computer this Thread runs on");
 }
 
 /// How much of a text is read: what comes after this many bytes is not looked at.
@@ -778,6 +781,7 @@ pub(crate) const ROWS: &[Row] = &[
             "host_key_verification_failed",
             "remote_host_identification_has_changed",
             "cert_has_expired",
+            "cert_not_yet_valid",
         ],
         ..NONE
     },
@@ -840,6 +844,42 @@ pub(crate) const ROWS: &[Row] = &[
 /// The cause of a text: the first row that it is in, and `Unknown` where no row says it.
 pub(crate) fn cause_of(parts: &Parts) -> Cause {
     ROWS.iter().find(|row| row.is_in(parts)).map_or(Cause::Unknown, |row| row.cause)
+}
+
+/// How each library says that a certificate is out of its dates, whether it ran out or has not begun: OpenSSL, curl, Python and Go (`certificate has expired`, and Go's one sentence for both,
+/// `expired or is not yet valid`), Node (`CERT_HAS_EXPIRED`, `CERT_NOT_YET_VALID`), rustls (`invalid peer certificate: Expired` and `NotValidYet`, and their forms with a context), the system's own
+/// (`The certificate for this server has expired`). A certificate that is not trusted (an issuer that nobody knows, one that signed itself), that is for another name or that was revoked says
+/// none of these, and the clock has nothing to do with it.
+const OUT_OF_DATE: &[&str] = &[
+    "certificate_has_expired",
+    "certificate_is_expired",
+    "certificate_expired",
+    "certificate_expiredcontext",
+    "cert_has_expired",
+    "certificate_for_this_server_has_expired",
+    "certificate_is_not_yet_valid",
+    "certificate_not_yet_valid",
+    "certificate_notvalidyet",
+    "certificate_notvalidyetcontext",
+    "cert_not_yet_valid",
+    "certificate_for_this_server_is_not_yet_valid",
+];
+
+/// Whether a certificate was not accepted for its dates. A computer whose clock is wrong (after a sleep, with a dead battery, in a virtual machine that was restored) meets every certificate that
+/// there is as one that has run out or has not begun, so this is the one refusal of a certificate that the date and time of the computer can mend.
+pub(crate) fn is_out_of_date(parts: &Parts) -> bool {
+    cause_of(parts) == Cause::NotVerified && OUT_OF_DATE.iter().any(|phrase| parts.says(phrase))
+}
+
+/// The note that the card of a failure sets under its line where a certificate was out of its dates (`is_out_of_date`): what the dates say and where to look, which is the clock of the computer that
+/// the agent runs on (`local`: this Mac, in the place of System Settings that has it; otherwise the computer that the Thread is on, which this window cannot name a page of). None for every other
+/// refusal of a certificate, and for every other failure.
+pub(crate) fn clock_note(said: &str, local: bool) -> Option<String> {
+    if !is_out_of_date(&parts_of(said)) {
+        return None;
+    }
+    let step = if local { tr!(say::CHECK_CLOCK) } else { tr!(say::CHECK_CLOCK_THERE) };
+    Some(crate::io_words::with_next(tr!(say::OUT_OF_DATE), step))
 }
 
 /// Whether the words say nothing that a person could use: all of them, or the first sentence of the first line once the name of a code and its brackets

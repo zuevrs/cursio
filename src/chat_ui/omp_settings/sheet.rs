@@ -1471,14 +1471,16 @@ fn local_runner() -> (Arc<dyn Runner + Send + Sync>, Option<PathBuf>) {
     if let Some(runner) = STAND_IN.with(|cell| cell.borrow().clone()) {
         return (runner, None);
     }
-    let given = std::env::var_os("OMP_CODING_AGENT_DIR")
-        .filter(|value| !value.is_empty())
-        .or_else(|| std::env::var_os(PROFILE_VARIABLE).filter(|value| !value.is_empty()))
-        .or_else(|| std::env::var_os("PI_CONFIG_DIR").filter(|value| !value.is_empty()));
+    // A folder that the person moved omp's to with a variable of their shell is given to omp's `config` as their terminal would give it: this window may have none of the variables itself (`moved_homes`).
+    let moved = |name: &'static str| crate::moved_homes::var_os(name).filter(|value| !value.is_empty()).map(|value| (name, value));
+    let given = moved("OMP_CODING_AGENT_DIR").or_else(|| moved(PROFILE_VARIABLE)).or_else(|| moved("PI_CONFIG_DIR"));
     let account = if given.is_none() { crate::accounts::active_env(Product::Omp) } else { None };
     let mut env = Vec::new();
     if let Some((variable, dir)) = &account {
         env.push((variable.to_string(), dir.to_string_lossy().into_owned()));
+    }
+    if let Some((variable, way)) = given.filter(|(variable, _)| std::env::var_os(variable).is_none()) {
+        env.push((variable.to_string(), way.to_string_lossy().into_owned()));
     }
     let default = crate::procinfo::home().unwrap_or_default().join(".omp").join("agent");
     let folder = crate::vendors::omp::omp_folder();

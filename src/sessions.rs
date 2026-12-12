@@ -828,7 +828,7 @@ impl Homes {
     /// one; everywhere else, and for no folder, it is the one in use.
     pub fn here_for(folder: Option<&Path>) -> Option<Homes> {
         let home = crate::procinfo::home()?;
-        let env = |name: &str| std::env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
+        let env = |name: &str| crate::moved_homes::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from);
         let env_of = |spec: &crate::vendors::VendorSpec| spec.config_env_vars.iter().find_map(|name| env(name));
         let active_home = |product: Product| {
             crate::accounts::active_env_for(product, folder)

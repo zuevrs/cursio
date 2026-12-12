@@ -520,6 +520,8 @@ pub(super) struct Notice {
     /// The wait that `Install update when idle` began (`update_window.rs`, b3538): a look every few seconds for the moment that no agent of the window is at work, and the new build is
     /// started then. Held for as long as the wait goes on, so that it is also the flag that says it does; let go of when the build is on its way, the update stopped or the look was turned off.
     pub(super) when_idle: Option<Task<()>>,
+    /// What that wait waits for: everything (the palette's `Install update when idle`) or the agents alone (`Restart when idle` of the card). Read only while `when_idle` is set.
+    pub(super) idle_for: super::update_window::Quiet,
     /// Whether `Later` was pressed on a card that spoke of Cursio's own update from the window: the start that the switch makes by itself (`update_auto`) is held back until the next launch of this build.
     /// In memory only, so that the next launch is as it was, and the switch alone decides again. A press of `Update` and `Install update when idle` are the person's own words and are not held.
     pub(super) later: bool,
@@ -564,6 +566,7 @@ impl Default for Notice {
             in_sight: true,
             sight: None,
             when_idle: None,
+            idle_for: Default::default(),
             later: false,
         }
     }
@@ -1453,13 +1456,38 @@ impl Workspace {
             [one] => self.update_choice(one),
             _ => None,
         };
-        let later = probe::named(
-            widgets::button("update-card-later", choice.map_or(tr!("Later"), |choice| choice.put_away()), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                cx.stop_propagation();
-                this.update_later(cx);
-            })),
-            || "update-card-later".to_string(),
-        );
+        // `Restart when idle`: where the new build is there and the panes can stay, the person may ask for the start to wait until no agent is at work or asks them something. While it waits the card says
+        // what for, and `Cancel` takes the place of `Later`, as a card that was put away would leave a wait that nothing shows. With no agent at work or asking there is nothing to wait for (`Restart
+        // to update` is the same thing then), so the button is offered only where one is.
+        let restart = choice == Some(super::update_window::Choice::Restart);
+        let waiting = restart && self.update.when_idle.is_some();
+        let agents = if restart { self.update_agents_busy(cx) } else { super::update_window::Busy::default() };
+        let idle_button = (restart && !waiting && !agents.idle()).then(|| {
+            probe::named(
+                widgets::button("update-card-idle", tr!("Restart when idle"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.update_restart_when_idle(cx);
+                })),
+                || "update-card-idle".to_string(),
+            )
+        });
+        let later = if waiting {
+            probe::named(
+                widgets::button("update-card-cancel", tr!("Cancel"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.update_idle_cancel(cx);
+                })),
+                || "update-card-cancel".to_string(),
+            )
+        } else {
+            probe::named(
+                widgets::button("update-card-later", choice.map_or(tr!("Later"), |choice| choice.put_away()), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.update_later(cx);
+                })),
+                || "update-card-later".to_string(),
+            )
+        };
         // One thing has its own button (an agent whose card has no line has none), several have `Review`, which opens the list. It is the one filled action of the card (his A949e): `Later`
         // is a quiet word beside it.
         let rows = self.update_rows();
@@ -1493,10 +1521,16 @@ impl Workspace {
                 || "update-card-review".to_string(),
             )),
         };
-        let buttons: Vec<gpui_kit::AnyElement> = std::iter::once(later.into_any_element()).chain(second.map(|button| button.into_any_element())).collect();
-        // `Not now` and `Update and end the panes` do not fit one row of a card 320 wide (the window test measured 307 points for 288): the first stands over the second, both at the right.
-        let foot = if choice == Some(super::update_window::Choice::EndPanes) { anatomy::foot_column(buttons) } else { anatomy::foot(buttons) };
+        // `Not now` and `Update and end the panes` do not fit one row of a card 320 wide (the window test measured 307 points for 288): the first stands over the second, both at the right. Three
+        // buttons (`Later`, `Restart when idle` and `Restart to update`) are wider still, and stand the same way.
+        let stacked = choice == Some(super::update_window::Choice::EndPanes) || idle_button.is_some();
+        let buttons: Vec<gpui_kit::AnyElement> =
+            std::iter::once(later.into_any_element()).chain(idle_button.map(|button| button.into_any_element())).chain(second.map(|button| button.into_any_element())).collect();
+        let foot = if stacked { anatomy::foot_column(buttons) } else { anatomy::foot(buttons) };
         let mut lines = vec![anatomy::sub(theme.text_dim).child(SharedString::from(self.update_card_detail(&card)))];
+        if waiting {
+            lines.push(anatomy::sub(theme.text_dim).child(SharedString::from(super::update_window::wait_words(agents, self.update.idle_for))));
+        }
         lines.extend(self.update_inside_note(&card).map(|note| anatomy::sub(theme.text_faint).child(SharedString::from(note))));
         Some(controls::mount(
             probe::named(

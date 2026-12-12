@@ -247,6 +247,39 @@ fn a_folder_that_does_not_answer_holds_no_key_of_the_list_and_what_was_typed_sta
 }
 
 #[gpui_kit::test]
+fn a_folder_that_keeps_not_answering_says_so_after_fifteen_seconds_and_try_again_asks_for_it_once_more(cx: &mut TestAppContext) {
+    use super::popover_kit::click;
+    use crate::controls::{RETRY, SLOW_AFTER, TAKING_LONGER};
+    use crate::testkit::steps::wait;
+    use std::time::Duration;
+    let tree = tree("insert-path-slow");
+    let (_guard, handle, workspace) = fresh(cx);
+    open_the_list(cx, handle, &workspace);
+    // The reader of the folder never returns, as a mount that does not answer would not.
+    let _stalled = crate::read_later::stood::hold();
+    let before = crate::read_later::stood::asked();
+    type_in_the_field(cx, handle, &workspace, &way(&tree, "al"));
+    let asked = crate::read_later::stood::asked();
+    assert!(asked > before, "the folder was asked for");
+    let told = said(cx, &workspace);
+    assert!(told.contains("nothing: Reading") && !told.contains(TAKING_LONGER), "a read that has only begun does not say that it is slow: {told}");
+    // Time goes by, to a little short of the end of the wait: it still says that it reads, and nothing asks again by itself.
+    wait(cx, SLOW_AFTER - Duration::from_secs(2));
+    let told = said(cx, &workspace);
+    assert!(told.contains("nothing: Reading") && !told.contains(TAKING_LONGER), "it is not slow before its time: {told}");
+    // Its time is up: the list says so, and has the button that asks again, which asks for the folder once more.
+    wait(cx, Duration::from_secs(3));
+    let told = said(cx, &workspace);
+    assert!(told.contains(&format!("hint: {TAKING_LONGER}")) && told.contains(&format!("button: {RETRY}")), "a read that is slow says so: {told}");
+    assert_eq!(crate::read_later::stood::asked(), asked, "and has not asked again by itself");
+    click(cx, handle, "", "palette-path-again");
+    settle(cx, handle);
+    assert!(crate::read_later::stood::asked() > asked, "Try again asks for the folder once more");
+    let told = said(cx, &workspace);
+    assert!(told.contains("nothing: Reading") && !told.contains(TAKING_LONGER), "and the new read begins as one does: {told}");
+}
+
+#[gpui_kit::test]
 fn a_window_of_another_computer_does_not_browse_this_macs_disk(cx: &mut TestAppContext) {
     let tree = tree("insert-path-remote");
     let (_guard, handle, workspace) = open(cx, &[&[1]]);

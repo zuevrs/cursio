@@ -6481,6 +6481,9 @@ fn pane_chat_and_env(spec: &Spawn, standalone: bool) -> (Option<crate::chat::Tok
         .flatten();
     if let Some(token) = &chat {
         extra.push((crate::chat::PANE_VARIABLE, token.reveal().to_string()));
+        // The agent of a Thread is given the folders that the person moved their agents' files to where this process has none of the variables (a window that was opened from the Dock): what a terminal's
+        // shell would have given it, so that the sessions it writes are where the lists of the window read them. The shell of any other pane reads the person's startup files itself.
+        extra.extend(crate::moved_homes::moved_for(crate::moved_homes::START_PATIENCE).into_iter().map(|(name, way)| (name, way.to_string_lossy().into_owned())));
     }
     // The own screen of Claude Code is given tool search turned on, as the adapter of a Thread is (`forced_effort::tool_search_for_pane`, b5366); the engine of a chat does that for its adapter.
     if chat.is_none() {
@@ -8291,6 +8294,11 @@ mod start_line_tests;
 #[cfg(test)]
 #[path = "server_tool_search_tests.rs"]
 mod tool_search_tests;
+
+/// The pane of a Thread is given the folders that the person moved their agents' files to, which the shell exports and this process has not.
+#[cfg(test)]
+#[path = "server_moved_homes_tests.rs"]
+mod moved_homes_tests;
 
 /// Keys that were held for a busy pane are pressed when it is idle, by the thread that finds it so, without that thread asking for the pane's lock a second time.
 #[cfg(test)]

@@ -1027,7 +1027,7 @@ pub fn codex(report: &Value) -> Verdict {
 /// it, and it names a hook by where its file is; the default `~/.codex` it
 /// takes as it is, a link or not.
 pub fn codex_folder() -> PathBuf {
-    let given = std::env::var_os("CODEX_HOME").is_some_and(|path| !path.is_empty());
+    let given = crate::moved_homes::var_os("CODEX_HOME").is_some_and(|path| !path.is_empty());
     named_folder(agent_folder("CODEX_HOME", ".codex"), given)
 }
 

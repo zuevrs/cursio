@@ -77,6 +77,37 @@ fn a_panel_that_was_open_before_shows_its_last_list_in_the_first_frame(cx: &mut 
     assert_eq!(listed(cx, &view), 4, "the list of the last read is what the panel draws");
 }
 
+#[gpui_kit::test]
+fn a_list_of_sessions_that_is_slow_to_read_says_so_after_fifteen_seconds_and_try_again_reads_it_once_more(cx: &mut TestAppContext) {
+    use crate::controls::SLOW_AFTER;
+    use crate::testkit::steps::wait;
+    let (_guard, handle, view) = panel(cx, 380.0, many("slow", 3));
+    // The disk does not answer: what the panel asks of it never returns, and the panel has no list to show meanwhile.
+    let _stalled = crate::read_later::stood::hold();
+    let asked = crate::read_later::stood::asked();
+    cx.update(|cx| {
+        view.update(cx, |ws, cx| {
+            ws.files.card.earlier = None;
+            ws.card_read_earlier(&PathBuf::from(ROOT), cx);
+            cx.notify();
+        })
+    });
+    settle(cx, handle);
+    assert_eq!(crate::read_later::stood::asked(), asked + 1, "the sessions were asked for once");
+    assert!(drawn(cx, handle, "state-sessions-loading").iter().any(|name| name == "state-sessions-loading"), "the panel says that it reads");
+    assert!(drawn(cx, handle, "state-sessions-loading-hint").is_empty() && drawn(cx, handle, "sessions-try-again").is_empty(), "and has no more to say at first");
+    // The time is up: the block says so, and has the button that asks again; nothing is asked again by itself.
+    wait(cx, SLOW_AFTER);
+    settle(cx, handle);
+    assert_eq!(drawn(cx, handle, "state-sessions-loading-hint"), ["state-sessions-loading-hint"], "it says that it takes longer than expected");
+    assert_eq!(drawn(cx, handle, "sessions-try-again"), ["sessions-try-again"], "and has Try again");
+    assert_eq!(crate::read_later::stood::asked(), asked + 1, "nothing was asked again by itself");
+    click(cx, handle, "", "sessions-try-again");
+    settle(cx, handle);
+    assert_eq!(crate::read_later::stood::asked(), asked + 2, "Try again lets the read that stands still go and asks for the sessions once more");
+    assert!(drawn(cx, handle, "sessions-try-again").is_empty(), "the new read has only begun");
+}
+
 // ---- s4
 use super::session_archive_tests::read_again;
 use crate::workspace::popover_kit::click;

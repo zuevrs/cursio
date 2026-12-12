@@ -506,6 +506,44 @@ impl Busy {
     fn with(self, other: Busy) -> Busy {
         Busy { working: self.working || other.working, asking: self.asking || other.asking, running: self.running || other.running, touched: self.touched || other.touched }
     }
+
+    /// What the agents hold back and nothing else: a turn, and a question that waits for the person.
+    pub(super) fn agents_only(self) -> Busy {
+        Busy { working: self.working, asking: self.asking, ..Busy::default() }
+    }
+}
+
+/// What a wait for a quiet moment waits for (`Notice::idle_for`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Quiet {
+    /// Everything that could cut something in half (`Busy`), the person's own keys and clicks too: what `Install update when idle` of the palette waits for.
+    #[default]
+    Everything,
+    /// The agents alone: no turn at work and no question that waits for the person, in any pane. `Restart when idle` of the card waits for this: the person pressed it at the window, so their own keys
+    /// and clicks and a server that an agent left running do not hold the start back, as they do not cut a turn in half (the agents and the panes stay where they are: `Language::Same`).
+    Agents,
+}
+
+/// What the card says while `Restart when idle` waits and a question of an agent is what holds it.
+pub(super) const WAIT_ASKED: &str = tr_const!("Waiting for your answer to an agent. Cursio restarts when none is waiting for you.");
+/// The same while a turn is what holds it.
+pub(super) const WAIT_WORKS: &str = tr_const!("Waiting for the agents at work to stop. Cursio restarts when none is working.");
+/// The same where no agent holds it but something else of the window does (the palette's wait, which also waits for the person to be away).
+pub(super) const WAIT_QUIET: &str = tr_const!("Waiting for a quiet moment. Cursio restarts when nothing is running and you have been away for a few minutes.");
+/// The same for the instant between the last agent stopping and the next look.
+pub(super) const WAIT_NEXT: &str = tr_const!("No agent is at work. Cursio restarts in a moment.");
+
+/// What the card says it waits for, from what the agents hold back now. A question comes before a turn: it is the one wait that only the person can end.
+pub(super) fn wait_words(agents: Busy, quiet: Quiet) -> &'static str {
+    if agents.asking {
+        tr!(WAIT_ASKED)
+    } else if agents.working {
+        tr!(WAIT_WORKS)
+    } else if quiet == Quiet::Everything {
+        tr!(WAIT_QUIET)
+    } else {
+        tr!(WAIT_NEXT)
+    }
 }
 
 /// What one pane that is not over holds back, from what the pane says of itself without a look at its processes: the facts of a Thread's log (`asleep_watch::from_log`: the turn, the question, the
@@ -552,8 +590,14 @@ impl Workspace {
         // Only the start of the new build is held back (`Busy`): opening the file beside the build that runs ends no turn and no pane, so it is looked at only where the start is the next step.
         let ready = matches!(phase, Some(Phase::Ready(Language::Same)));
         let busy = if ready { self.update_busy(cx) } else { Busy::default() };
-        // The step is told whether the window can be seen: where the person said to go at a quiet moment, it is taken to be out of sight at that moment.
-        let go = may_go(switch, self.update.in_sight, asked, !busy.idle());
+        // The step is told whether the window can be seen: where the person said to go at a quiet moment, it is taken to be out of sight at that moment. What the card's `Restart when idle` asked
+        // waits for the agents alone (`Quiet::Agents`); what the switch asks is held back by everything, as it was.
+        let go = if asked && self.update.idle_for == Quiet::Agents {
+            let agents = if ready { self.update_agents_busy(cx) } else { Busy::default() };
+            may_go(switch, self.update.in_sight, false, !busy.idle()) || may_go(false, self.update.in_sight, true, !agents.idle())
+        } else {
+            may_go(switch, self.update.in_sight, asked, !busy.idle())
+        };
         let step = auto_step(phase.as_ref(), whole, !go);
         match step {
             Auto::Wait => {}
@@ -584,6 +628,21 @@ impl Workspace {
             if thread.is_some() && busy.idle() && self.runs_for(*id, cx) {
                 busy.running = true;
             }
+        }
+        busy
+    }
+
+    /// What the agents of the window hold back now: `update_busy` without the person's last key or click and without the look at what runs in a Thread's processes, so it is cheap enough for the card to
+    /// ask at every frame it is drawn.
+    pub(super) fn update_agents_busy(&self, cx: &gpui_kit::App) -> Busy {
+        let mut busy = Busy::default();
+        for pane in self.panes.values() {
+            let terminal = pane.terminal.read(cx);
+            if terminal.exited.is_some() || terminal.lost {
+                continue;
+            }
+            let thread = terminal.chat().map(from_log);
+            busy = busy.with(pane_busy(thread.as_ref(), terminal.status.as_ref().map(|status| status.state)).agents_only());
         }
         busy
     }
@@ -651,6 +710,7 @@ impl Workspace {
             None | Some(Phase::Failed(_)) => self.update_inside_begin(&row, cx),
             Some(Phase::File | Phase::Open | Phase::Check | Phase::Ready(Language::Same)) => {}
         }
+        self.update.idle_for = Quiet::Everything;
         self.update_idle_watch(cx);
         self.update_auto(cx);
         match self.update.inside_of(&row).map(|inside| inside.phase.clone()) {
@@ -662,6 +722,22 @@ impl Workspace {
             }
             _ => tr!("The update installs once nothing is running and you have been away a few minutes"),
         }
+    }
+
+    /// `Restart when idle` on the card of a build that is ready: it is started as soon as no agent of the window is at work or asks the person something, and the card says what it waits for
+    /// (`wait_words`) and has `Cancel`. The wait is held by the window, so a window that is closed ends it.
+    pub(super) fn update_restart_when_idle(&mut self, cx: &mut Context<Self>) {
+        self.update.idle_for = Quiet::Agents;
+        self.update_idle_watch(cx);
+        self.update_auto(cx);
+        cx.notify();
+    }
+
+    /// `Cancel` on the card while it waits: the look stops, and the card has its buttons again.
+    pub(super) fn update_idle_cancel(&mut self, cx: &mut Context<Self>) {
+        self.update.when_idle = None;
+        self.update.idle_for = Quiet::Everything;
+        cx.notify();
     }
 
     /// Looks again every few seconds for the end of the work that `Install update when idle` waits for. `update_auto` lets go of this task when there is nothing more to wait for.

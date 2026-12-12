@@ -1640,6 +1640,9 @@ mod update_idle_window_tests;
 // What holds the update that goes by itself back: a turn, a question, a command, a queued message and the person at the keys.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_busy_tests;
+// `Restart when idle` on the card of an update that is ready: it waits for the agents alone, says what for, and can be cancelled.
+#[cfg(all(test, feature = "offscreen"))]
+mod update_restart_idle_window_tests;
 // What a pane's menu says for the link or the path under the right button: Show in Finder, Preview (b3453).
 #[cfg(all(test, feature = "offscreen"))]
 mod menus_link_tests;

@@ -32,7 +32,7 @@ use crate::vendors::gemini::gemini_command_at;
 use crate::vendors::grok::grok_command_at;
 
 pub(crate) fn agent_folder(variable: &str, default: &str) -> PathBuf {
-    agent_folder_in(std::env::var_os(variable), procinfo::home(), default)
+    agent_folder_in(crate::moved_homes::var_os(variable), procinfo::home(), default)
 }
 
 /// `agent_folder` with the environment given: what the variable says (none, or empty, is no word), and the home.

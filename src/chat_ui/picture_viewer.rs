@@ -302,6 +302,8 @@ pub struct PictureViewer {
     /// Set while the sheet is for drawing on the picture (`PictureViewer::for_marking`): a drag draws and does not pan.
     marking: Option<markup::Pen>,
     _reading: gpui_kit::Task<()>,
+    /// When the read began: a file that takes longer than `controls::SLOW_AFTER` to be read is said to, with a button that asks again (`read_again`).
+    watch: crate::controls::SlowWatch,
 }
 
 impl EventEmitter<gpui_kit::DismissEvent> for PictureViewer {}
@@ -315,22 +317,33 @@ impl gpui_kit::Focusable for PictureViewer {
 impl PictureViewer {
     /// A viewer of this picture, reading it now. The sheet takes the keyboard when it is first drawn (`render_sheet` of the window).
     pub fn new(picture: ThreadPicture, theme: Theme, back_to: Option<FocusHandle>, cx: &mut Context<Self>) -> Self {
+        let reading = Self::read(picture.clone(), cx);
+        let watch = crate::controls::SlowWatch::begin(cx);
+        PictureViewer { picture, theme, focus: cx.focus_handle(), back_to, load: Load::Reading, place: Place::FIT, glide: None, drag: None, seen: Rc::new(Cell::new(Seen::default())), marking: None, _reading: reading, watch }
+    }
+
+    /// The read of the picture, off the thread that draws: what it finds is what the sheet shows.
+    fn read(picture: ThreadPicture, cx: &mut Context<Self>) -> gpui_kit::Task<()> {
         let svg = cx.svg_renderer();
-        let reading = {
-            let picture = picture.clone();
-            cx.spawn(async move |this, cx| {
-                let read = cx.background_executor().spawn(async move { prepare(&picture, svg) }).await;
-                this.update(cx, |this, cx| {
-                    this.load = match read {
-                        Ok((image, pixels, animated)) => Load::Ready { image, pixels, animated },
-                        Err(words) => Load::Failed(words),
-                    };
-                    cx.notify();
-                })
-                .ok();
+        cx.spawn(async move |this, cx| {
+            let read = cx.background_executor().spawn(async move { prepare(&picture, svg) }).await;
+            this.update(cx, |this, cx| {
+                this.load = match read {
+                    Ok((image, pixels, animated)) => Load::Ready { image, pixels, animated },
+                    Err(words) => Load::Failed(words),
+                };
+                cx.notify();
             })
-        };
-        PictureViewer { picture, theme, focus: cx.focus_handle(), back_to, load: Load::Reading, place: Place::FIT, glide: None, drag: None, seen: Rc::new(Cell::new(Seen::default())), marking: None, _reading: reading }
+            .ok();
+        })
+    }
+
+    /// `Try again` of a file that takes too long to read (a disk that does not answer): the read that stands still is let go of and the file is asked for once more.
+    fn read_again(&mut self, cx: &mut Context<Self>) {
+        self._reading = Self::read(self.picture.clone(), cx);
+        self.watch = crate::controls::SlowWatch::begin(cx);
+        self.load = Load::Reading;
+        cx.notify();
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -505,6 +518,7 @@ impl PictureViewer {
     /// What a script reads of the sheet: the picture's size, how it is zoomed and where it is.
     pub fn describe(&self) -> String {
         match (&self.load, self.frame()) {
+            (Load::Reading, _) if self.watch.is_slow() => format!("picture viewer: reading, {}\n", crate::controls::TAKING_LONGER.to_lowercase()),
             (Load::Reading, _) => "picture viewer: reading\n".to_string(),
             (Load::Failed(words), _) => format!("picture viewer: failed, {words}\n"),
             (Load::Ready { pixels, animated, .. }, Some(frame)) => {
@@ -645,7 +659,12 @@ impl Render for PictureViewer {
             .child(close_button);
 
         let body: AnyElement = match &self.load {
-            Load::Reading => centred(tr!("Reading\u{2026}"), theme),
+            Load::Reading => {
+                // A file that stands still says so after a while and has `Try again`, which asks for it once more.
+                let again = || crate::controls::Way::retry("viewer-read-again", cx.listener(|this, _: &ClickEvent, _, cx| this.read_again(cx)));
+                let block = crate::controls::waiting_block(Some(&self.watch), crate::controls::Room::Page, tr!("Reading\u{2026}"), again, &theme);
+                div().size_full().flex().items_center().justify_center().child(block).into_any_element()
+            }
             Load::Failed(words) => {
                 let again = match &self.picture.of {
                     Of::File(path) if crate::links::is_picture_file(path) => {
@@ -794,11 +813,6 @@ impl Render for PictureViewer {
             || "viewer".to_string(),
         )
     }
-}
-
-/// Words in the middle of the area, quiet.
-fn centred(words: &'static str, theme: Theme) -> AnyElement {
-    div().size_full().flex().items_center().justify_center().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(words).into_any_element()
 }
 
 #[cfg(test)]

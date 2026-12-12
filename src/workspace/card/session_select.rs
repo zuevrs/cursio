@@ -180,7 +180,9 @@ impl Workspace {
         self.mark_sessions(keys.iter().map(|key| (key.clone(), Edit::Archive(archive))).collect(), cx);
         self.files.card.chosen_rows.clear();
         if archive {
-            let said = super::session_bulk::archived_words(keys.len());
+            // What the agents of the open Threads among them left going in the background ends with them, on purpose (`session_stop.rs`).
+            let stopped = self.stop_background_of(&keys, cx);
+            let said = super::session_stop::with_stopped(&super::session_bulk::archived_words(keys.len()), stopped);
             cx.emit(WorkspaceEvent::Tell(said));
         }
         cx.notify();

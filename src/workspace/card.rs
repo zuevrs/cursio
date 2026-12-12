@@ -9,7 +9,7 @@
 
 use super::peek::{Peek, Review};
 use super::*;
-use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
+use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block, waiting_block};
 use crate::design::{self, Surface as _, Tone};
 use crate::{asked, diff, family, gitops, limits, sessions};
 use std::collections::BTreeMap;
@@ -51,6 +51,8 @@ mod session_presence;
 mod progress_ring;
 // A run of the Sessions list put away, or marked read, with one press: `Archive older sessions`, `Archive all` and `Mark all as read` (b3703, b3704).
 mod session_bulk;
+// What Archive does to the background commands of a Thread, and the words that say how many it stopped.
+mod session_stop;
 // `Copy session as markdown`: what an earlier session said, read from the file of its agent, put on the clipboard as the document of a Thread (b3702).
 mod session_markdown;
 mod session_stands;
@@ -185,6 +187,8 @@ pub(super) struct Card {
     /// The sessions of the project that are over, as they were last read.
     earlier: Option<Earlier>,
     reading: Option<Task<()>>,
+    /// When that read began, and the timer that has the list drawn again when it has gone on for `controls::SLOW_AFTER` (a disk that does not answer): the list then says so and has `Try again`.
+    reading_watch: Option<crate::controls::SlowWatch>,
     /// The sessions of every folder, read while words are typed in the panel so that they find the ones of other projects too (`session_wide`), and the read that is under way.
     wide: Option<session_wide::Wide>,
     wide_reading: Option<Task<()>>,
@@ -503,6 +507,7 @@ impl Card {
         // replaces the test rows with a disk read of `/tmp/...`.
         let at = Instant::now() + Duration::from_secs(3600);
         self.reading = None;
+        self.reading_watch = None;
         self.hearing = None;
         self.limiting = None;
         // A list that is set by hand was cut where it is longer than the cap, as a read says it (`card_read_earlier_within`); it is kept whole, for the tests that page through it.
@@ -1456,8 +1461,11 @@ impl Workspace {
         }
     }
 
-    /// The button of a trouble in reading the earlier sessions: read them again now, not when they are due.
+    /// The button of a trouble in reading the earlier sessions, and of a read that takes too long: read them again now, not when they are due. A read that is still going (it never ends
+    /// where a disk does not answer) is let go of, so that it asks once more and does not wait for it.
     pub(super) fn card_again(&mut self, cx: &mut Context<Self>) {
+        self.files.card.reading = None;
+        self.files.card.reading_watch = None;
         self.files.card.earlier = None;
         self.card_follow(cx);
         cx.notify();
@@ -1550,6 +1558,7 @@ impl Workspace {
             && far.is_none()
             && !all
             && !self.files.card.earlier.as_ref().is_some_and(|earlier| earlier.root == root && earlier.all == all);
+        self.files.card.reading_watch = Some(crate::controls::SlowWatch::begin(cx));
         self.files.card.reading = Some(cx.spawn(async move |this, cx| {
             if first {
                 let asked = root.clone();
@@ -1573,17 +1582,17 @@ impl Workspace {
                 }
             }
             let asked = root.clone();
-            let read = cx
-                .background_executor()
-                .spawn(async move {
-                    let began = Instant::now();
-                    let read = earlier_in(far.as_ref(), &asked, all);
-                    crate::start_log::note("sessions_scan_ms", began.elapsed().as_millis());
-                    read
-                })
-                .await;
+            // Off the window's thread, as a folder that may not answer is read (`read_later`): a disk that stands still holds this read and nothing else.
+            let read = crate::read_later::off_the_window(cx.background_executor(), move || {
+                let began = Instant::now();
+                let read = earlier_in(far.as_ref(), &asked, all);
+                crate::start_log::note("sessions_scan_ms", began.elapsed().as_millis());
+                read
+            })
+            .await;
             let _ = this.update(cx, |this, cx| {
                 this.files.card.reading = None;
+                this.files.card.reading_watch = None;
                 crate::start_log::note("sessions_read", read.as_ref().map_or(0, |(list, _)| list.len()));
                 this.earlier_arrived(root, all, read, cx);
             });

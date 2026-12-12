@@ -181,7 +181,9 @@ fn mode_to_hold(folder: Option<&str>) -> Option<String> {
     if !crate::procinfo::home_is_pinned_in_test() {
         return None;
     }
-    let (dir, config) = match environment("CLAUDE_CONFIG_DIR").filter(|dir| !dir.is_empty()) {
+    // A folder that the person moved Claude Code's to with a variable of their shell is the one its settings are in, whether or not this process has the variable (`moved_homes`).
+    let moved = environment("CLAUDE_CONFIG_DIR").or_else(|| crate::moved_homes::from_the_shell("CLAUDE_CONFIG_DIR").and_then(|way| way.into_string().ok()));
+    let (dir, config) = match moved.filter(|dir| !dir.is_empty()) {
         Some(dir) => (PathBuf::from(&dir), PathBuf::from(&dir).join(".claude.json")),
         None => {
             let home = crate::procinfo::home()?;

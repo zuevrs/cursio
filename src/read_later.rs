@@ -8,6 +8,7 @@ use gpui_kit::BackgroundExecutor;
 pub(crate) async fn off_the_window<T: Send + 'static>(executor: &BackgroundExecutor, read: impl FnOnce() -> T + Send + 'static) -> T {
     #[cfg(test)]
     if stood::holds() {
+        stood::note_ask();
         return std::future::pending::<T>().await;
     }
     executor.spawn(async move { read() }).await
@@ -21,6 +22,17 @@ pub(crate) mod stood {
 
     thread_local! {
         static HELD: Cell<u32> = const { Cell::new(0) };
+        static ASKED: Cell<u32> = const { Cell::new(0) };
+    }
+
+    /// A read was asked for while the reads stood still.
+    pub(crate) fn note_ask() {
+        ASKED.with(|asked| asked.set(asked.get() + 1));
+    }
+
+    /// How many reads were asked for, on this thread, while the reads stood still: a window that asks again is one read more.
+    pub(crate) fn asked() -> u32 {
+        ASKED.with(Cell::get)
     }
 
     /// Whether the reads that are asked for now stand still.

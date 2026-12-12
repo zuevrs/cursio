@@ -236,6 +236,8 @@ mod tray;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use tray::ChipBack;
 mod tray_view;
+// What putting a Thread away does to the background commands that its agent left going.
+mod archive_stop;
 mod view_swap;
 // What the arrow up of a new Thread brings back from the project's earlier sessions: read from the agent's own files (`sessions::earlier_prompts`).
 mod recall_earlier;

@@ -4794,6 +4794,10 @@ impl Palette {
         // A path typed in the list of recent paths that found nothing says why, as the window draws it.
         if let Some(words) = self.path_words(&self.query(cx)) {
             out.push_str(&format!("  nothing: {words}\n"));
+            // A folder that is slow to answer says so, with the button that asks again, as the window draws it.
+            if self.path_is_slow(&self.query(cx)) {
+                out.push_str(&format!("  hint: {}\n  button: {}\n", tr!(controls::TAKING_LONGER), tr!(controls::RETRY)));
+            }
         }
         if self.entries.is_empty()
             && let Some(nothing) = self.past.as_ref().map(|past| &past.nothing).or(self.note.as_ref())
@@ -6417,6 +6421,8 @@ impl Render for Palette {
         let shown = any;
         // Why there is nothing: no commands at all, or none like the query; and what to try.
         let (nothing, try_this) = self.empty_words(cx);
+        // A folder that is read, with nothing before it to list: the block of a read, which says so when the folder takes too long.
+        let reading_folder = self.path_wait_block(&self.query(cx), cx);
         // The button of a list that has nothing at all in it: the one thing to do from there.
         let way = self.way.clone().filter(|_| empty && self.entries.is_empty());
         let past = self.past.is_some();
@@ -6594,8 +6600,9 @@ impl Render for Palette {
                     )
                     .children(prefixes)
                     .child(design::divider(&theme, Tone::Floating))
-                    .when(empty, |card| {
-                        card.child(
+                    .when(empty, |card| match reading_folder {
+                        Some(reading) => card.child(reading.named("state-palette-empty")),
+                        None => card.child(
                             controls::state_block(controls::Phase::Empty, controls::Room::Page, nothing, &theme)
                                 .icon(assets::SEARCH)
                                 .when_some(try_this, |block, words| block.hint(words))
@@ -6610,7 +6617,7 @@ impl Render for Palette {
                                     )
                                 })
                                 .named("state-palette-empty"),
-                        )
+                        ),
                     })
                     .when(shown, |card| card.child(list))
                     .child(design::divider(&theme, Tone::Floating))

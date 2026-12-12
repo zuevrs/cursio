@@ -2608,6 +2608,10 @@ pub enum Room {
     Page,
 }
 
+// A read that can stand still: after a while its block says so and has `Try again` (`StateBlock::slow`).
+mod slow_read;
+pub use slow_read::{SLOW_AFTER, SlowWatch, TAKING_LONGER, waiting_block};
+
 /// What the button of a failure says when all there is to do is ask again. It is the English key of its words, which `Way::retry` asks for.
 pub const RETRY: &str = tr_const!("Try again");
 
@@ -2732,6 +2736,8 @@ pub fn said_words(text: &str, mono: SharedString, size: f32, line: f32, color: H
 enum Body {
     Empty { icon: Option<&'static str>, hint: Option<SharedString>, example: Option<(SharedString, SharedString)>, action: Option<Way> },
     Loading,
+    /// A read that has gone on longer than it should (`StateBlock::slow`): the spinner and the sentence as a read has them, the line that says so, and the button that asks again.
+    Slow { hint: SharedString, way: Way },
     Failed {
         why: Why,
         /// What else is worth knowing, under the reason, in a quiet line of its own.
@@ -2796,7 +2802,16 @@ impl StateBlock {
     pub fn hint(mut self, line: impl Into<SharedString>) -> Self {
         match &mut self.body {
             Body::Empty { hint, .. } | Body::Failed { hint, .. } => *hint = Some(line.into()),
-            Body::Loading => {}
+            Body::Loading | Body::Slow { .. } => {}
+        }
+        self
+    }
+
+    /// A place that is being read and has gone on longer than it should: the line that says so under its sentence, and the button that asks again. Only a place that is being read
+    /// takes it; a place calls `waiting_block`, which knows when the time is up.
+    pub fn slow(mut self, line: impl Into<SharedString>, way: Way) -> Self {
+        if matches!(self.body, Body::Loading) {
+            self.body = Body::Slow { hint: line.into(), way };
         }
         self
     }
@@ -2891,24 +2906,27 @@ impl RenderOnce for StateBlock {
         // block reads as a title and what it is about. What a block says quietly (the second line of a failure, an example) is the smaller line.
         let describe = |text: SharedString| div().text_size(px(STATE_TEXT)).line_height(px(STATE_LEADING)).text_color(theme.text_dim).child(text);
         let quiet = |text: SharedString| div().text_size(px(STATE_QUIET)).line_height(px(16.0)).text_color(theme.text_faint).child(text);
+        // What stands over the words of a place that is being read: a spinner, and for a window that asks for less motion three dots.
+        let waiting = || -> AnyElement {
+            if widgets::moves() {
+                // look-allow: the state block and its spinner take `STATE_ICON`, set in one place above
+                widgets::spinner(size, theme.text_faint, "state-block-wait")
+            } else {
+                div()
+                    .flex_none()
+                    .h(px(size))
+                    .flex()
+                    .items_center()
+                    .text_size(px(12.0))
+                    .text_color(theme.text_faint)
+                    .child("...")
+                    .into_any_element()
+            }
+        };
         let Parts { picture, why, hint, example, first, second, copy } =
             match self.body {
-                Body::Loading if widgets::moves() => {
-                    // look-allow: the state block and its spinner take `STATE_ICON`, set in one place above
-                    Parts { picture: Some(widgets::spinner(size, theme.text_faint, "state-block-wait")), ..Parts::default() }
-                }
-                Body::Loading => {
-                    let dots = div()
-                        .flex_none()
-                        .h(px(size))
-                        .flex()
-                        .items_center()
-                        .text_size(px(12.0))
-                        .text_color(theme.text_faint)
-                        .child("...")
-                        .into_any_element();
-                    Parts { picture: Some(dots), ..Parts::default() }
-                }
+                Body::Loading => Parts { picture: Some(waiting()), ..Parts::default() },
+                Body::Slow { hint, way } => Parts { picture: Some(waiting()), hint: Some(describe(hint)), first: Some(way), ..Parts::default() },
                 Body::Empty { icon, hint, example, action } => Parts {
                     // look-allow: the state block and its picture take `STATE_ICON`, set in one place above
                     picture: icon.map(|icon| glyph(icon, size, theme.text_faint).into_any_element()),

@@ -88,6 +88,8 @@ mod io_words;
 mod error_line;
 #[cfg(test)]
 mod error_line_tests;
+// The folders that a person moved their agents' files to with a variable of their shell: asked of the login shell, once (`moved_homes.rs`).
+mod moved_homes;
 mod os_paths;
 mod os_fs;
 mod os_shell;
@@ -1003,6 +1005,8 @@ fn main() {
             }
             // `--resume FILE` is the server that takes the place of another build of itself with the panes running (`server_swap`): the file is what the old one handed over.
             let resume = args.iter().position(|word| word.as_str() == "--resume").and_then(|at| args.get(at + 1)).map(std::path::PathBuf::from);
+            // The server hands its Threads the folders that the person moved their agents' files to, so it asks the login shell for them as it starts.
+            moved_homes::begin();
             let ran = match resume {
                 Some(file) => server::run_daemon_resumed(&file),
                 None => server::run_daemon(),
@@ -1342,6 +1346,10 @@ fn run_app() {
     // Windows: the taskbar is told what the program is before the first window is made, so that the pinned icon and the window are one.
     #[cfg(windows)]
     os_identity::set();
+    // The folders that the person moved their agents' files to are asked of the login shell now, off this thread, so that the lists that read them have the answer when they look. A scripted run asks nobody.
+    if std::env::var_os("CURSIO_SCRIPT").is_none() {
+        moved_homes::begin();
+    }
     app::run();
 }
 
