@@ -1,7 +1,8 @@
-//! The twelve ways an agent fails, for omp, OpenCode, dsh, pi and Droid: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
+//! The twelve ways an agent fails, for omp, OpenCode, dsh, pi, Droid and Hermes Agent: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
 //! through the engine as a window hears it, and what a Thread must tell and offer of it; what an agent really said on a wire is named where the table takes it (the recordings in `real_signed_out/`, the frames
 //! of the cards' own tests), and what is the shape of a provider's words only (`chat_states/error_shapes/`) is said so. A cell that another file holds is `pinned` to its test. No agent runs.
 
+use super::hermes_failed_days::CLOSING as HERMES_CLOSING;
 use super::twelve_failures_kit::{
     ANY, Agent, IN_DETAILS, IN_MESSAGE, Matrix, Wire, a_call_fails_and_the_agent_goes_on, a_tool_fails_and_the_agent_goes_on, no_answer,
 };
@@ -202,5 +203,50 @@ fn droid_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way
     matrix.provider_cells(DROID, ANY, &[IN_MESSAGE, IN_DETAILS]);
     matrix.cell(8, "a call fails and Droid goes on", || a_tool_fails_and_the_agent_goes_on(DROID));
     matrix.engine_cells(DROID);
+    matrix.finish();
+}
+
+// ---- Hermes Agent
+
+const HERMES: Agent = Agent::of(VendorId::Hermes);
+
+/// What Hermes Agent fails a turn with when its provider refused the request (SEEN on 2026-12-12, `hermes_failed_days.rs`): the protocol's own `Internal error` with the code's name as its details, which says
+/// nothing of why.
+fn hermes_failed_turn(_said: &str) -> Value {
+    json!({"code": -32603, "message": "Internal error", "data": {"details": "admitted_turn_failed"}})
+}
+
+/// The answer that Hermes Agent says before it: the cause, and its own closing sentence as the last line.
+fn hermes_answer(said: &str) -> Option<String> {
+    Some(format!("{said}\n\n{HERMES_CLOSING}"))
+}
+
+const HERMES_FAILED_TURN: Wire = Wire { name: "Hermes's answer, then the failed turn", error: hermes_failed_turn, answer: hermes_answer };
+
+#[test]
+fn hermes_agent_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_on() {
+    let mut matrix = Matrix::new("Hermes Agent");
+    matrix.pinned(
+        1,
+        "not signed in at the start",
+        "tests/real_signed_out.rs",
+        "a_hermes_agent_that_was_never_set_up_asks_to_run_its_setup_from_the_frames_it_really_sent",
+    );
+    matrix.pinned(
+        2,
+        "a key that was refused, a model that is gone and a cap, as the agent said them (SEEN)",
+        "tests/hermes_failed_days.rs",
+        "a_day_that_the_provider_refused_the_turn_ends_it_once_as_the_cause_that_the_agent_said_and_is_not_sent_again",
+    );
+    matrix.pinned(
+        2,
+        "the failure copy that ends a turn well",
+        "tests/bad_day_wires.rs",
+        "the_sentences_of_the_failure_copy_of_hermes_end_the_turn_once_as_a_failure_and_are_not_sent_again",
+    );
+    // Only three causes were seen on a wire; the words of the other causes are a provider's, said in the same place.
+    matrix.provider_cells(HERMES, ANY, &[HERMES_FAILED_TURN]);
+    matrix.cell(8, "a call fails and Hermes Agent goes on", || a_tool_fails_and_the_agent_goes_on(HERMES));
+    matrix.engine_cells(HERMES);
     matrix.finish();
 }
