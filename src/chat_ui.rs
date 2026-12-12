@@ -1534,6 +1534,12 @@ pub struct ChatView {
     /// When the words of the field last changed: a Backspace on the empty field that comes at once after the one that emptied it is the repeat of that held key, and does not
     /// take a chip off the row (`take_back_chip`).
     last_typed: Option<Instant>,
+    /// Whether the words that the field holds are there because the person asked for them as they are (⇧⌘V, or a press on the chip that shows its words in the field): a field is folded over a chip
+    /// when it holds `paste_chip::FIELD_FOLD_BYTES` or more (`fold_big_field`), and not these. It is let go of when the field is under that size again.
+    field_as_text: bool,
+    /// Whether the words of a field of that size could not be folded (the file was refused or could not be written, or the same words are a chip already): they stay in the field and are
+    /// not tried again at every frame, until the field is under that size again.
+    fold_refused: bool,
     /// Pictures that were not attached because the agent takes none (see `Event::Takes`): each is offered as a path instead, as a pill
     /// over the field, until it is taken, or the message is sent.
     path_offers: Vec<String>,
@@ -2369,6 +2375,8 @@ impl ChatView {
             edit_session: None,
             dictation: None,
             last_typed: None,
+            field_as_text: false,
+            fold_refused: false,
             path_offers: Vec::new(),
             states,
             index: None,

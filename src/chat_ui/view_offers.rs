@@ -249,6 +249,8 @@ impl ChatView {
     pub(super) fn paste_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         // Read first and at once, so that the flag of ⇧⌘V never waits for a paste that is not this one.
         let as_text = paste_chip::taken_as_text();
+        // The words that it brings are the person's to keep in the field, whatever their number (`fold_big_field`).
+        self.field_as_text |= as_text;
         // A pasted address over selected words is a link, here and on another computer alike.
         if !as_text && self.paste_link(window, cx) {
             return true;

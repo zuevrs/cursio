@@ -326,6 +326,8 @@ impl ChatView {
         self.letters_by_hand = false;
         // The key of the access menu is a wish for the chip of this frame only (`field_keys`).
         self.serve_key_asks();
+        // A field that holds as many words as it would cost the frame to lay out is a chip over a file, before the frame lays them out (`fold_big_field`).
+        self.fold_big_field(window, cx);
         // Controls that only some rows have are made again by the rows that are drawn now, and are not known where they were.
         forget_named("chat-unqueue-");
         forget_named("chat-send-now-");

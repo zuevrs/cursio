@@ -45,6 +45,11 @@ pub(super) fn big_words() -> String {
     tr_f!("Too large for the field: kept as a file. {} again pastes it as text", crate::keymap::live::chord_or("\u{21e7}\u{2318}V", "ctrl-shift-v"))
 }
 
+/// How many bytes of words the field may hold before they are folded over a chip as a long paste is. The field lays out each byte of its words for as long as they are there (some sixty bytes of
+/// layout for each, and more where they were typed key by key: 400 KB held about 25 MB, and 20 to 40 KB typed held 150 to 210 bytes for each), which a paste never costs it. A paste is a chip from
+/// `MOST_CHARS`; this is for the words that come into the field some other way: a draft that comes back, a message that is taken back, a burst of keys, a dictation.
+pub(super) const FIELD_FOLD_BYTES: usize = 100 * 1024;
+
 /// What the chip of the `number`th pasted text of a message is called, counting from 1: `Pasted text`, `Pasted text 2`, `Pasted text 3`;
 /// pictures say `Pasted image 2` the same way.
 pub(super) fn name_of(number: usize) -> String {
@@ -329,6 +334,40 @@ impl ChatView {
         Some(kept)
     }
 
+    /// The words of the field when there are as many as `FIELD_FOLD_BYTES`: they are kept as a file under ONE chip, as a long paste is, and the field is emptied, before the frame lays them out.
+    /// It is asked at the start of every frame of the Thread, so it asks the field for the number of its bytes, which it keeps, and copies nothing below that size. It leaves the words in
+    /// the field where the person asked for them as they are (`field_as_text`), where the Thread is on another computer (which cannot be given a file of this one), where a message is
+    /// being changed (`edit_session`: its words are that message's), and where they could not be kept (`fold_refused`: a line says why, once).
+    pub(super) fn fold_big_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let size = self.composer.read(cx).text().len();
+        if size < FIELD_FOLD_BYTES {
+            self.field_as_text = false;
+            self.fold_refused = false;
+            return;
+        }
+        if self.field_as_text || self.fold_refused || !self.local || self.edit_session.is_some() {
+            return;
+        }
+        let words = self.composer.read(cx).value().to_string();
+        let held: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
+        let Some(kept) = self.fold(words, &held, cx) else {
+            self.fold_refused = true;
+            return;
+        };
+        let Some(path) = kept.path.to_str().map(str::to_string) else {
+            self.fold_refused = true;
+            return;
+        };
+        self.files.push(Attached { path, size: kept.size, lines: kept.lines, pill: None });
+        self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+        // The words that were in the field are freed now, and the window asks the allocator for their pages a little after (`field_freed`).
+        super::field_freed::emptied(size);
+        self.empty = true;
+        self.draft_edited = true;
+        self.draft_save_now(cx);
+        cx.notify();
+    }
+
     /// The words of a kept paste, as they were pasted. None, with a line, where the file cannot be read any more.
     fn read_paste(&mut self, path: &str, cx: &mut Context<Self>) -> Option<String> {
         match std::fs::read_to_string(path) {
@@ -346,6 +385,8 @@ impl ChatView {
     pub(super) fn show_paste(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(path) = self.files.get(at).map(|file| file.path.clone()) else { return };
         let Some(words) = self.read_paste(&path, cx) else { return };
+        // The person asked to see the words: a field of this size is not folded again for as long as it holds them (`fold_big_field`).
+        self.field_as_text = true;
         self.composer.update(cx, |input, cx| {
             input.insert(words, window, cx);
             input.focus(window, cx);
