@@ -27,6 +27,10 @@ mod gemini_home;
 mod quiet_commands;
 // What the Thread says of the call that runs a piece of code in place of a command.
 mod code_commands;
+// The database that Hermes Agent would have kept of a recording's session, which its second start is told the text of a write or a patch from.
+mod hermes_home;
+// The commands of a session that is loaded again, on the real wires of two agents.
+mod loaded_commands;
 // What the window shows of the calls that an agent never ends, once their turn is over. It reads the Thread through the window's own tree of calls (`ChatLog::tree`), which the build with no window does not have.
 #[cfg(feature = "gui")]
 mod left_at_work;
@@ -85,6 +89,7 @@ const CASES: &[Case] = &[
     Case { name: "antigravity-2026-12-10-image", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
     Case { name: "antigravity-2026-12-10-image-8302", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
     Case { name: "antigravity-2026-12-11-edit", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "antigravity-2026-12-12-commands", vendor: VendorId::Antigravity, no_row: &[], at_work: &[], known: &[] },
     Case { name: "claude-2026-12-10-history", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
     Case { name: "claude-2026-12-10-image", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
     Case { name: "claude-2026-12-10-permission", vendor: VendorId::Claude, no_row: &[], at_work: &[], known: &[] },
@@ -124,6 +129,7 @@ const CASES: &[Case] = &[
     Case { name: "devin-2026-12-11-question", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
     Case { name: "devin-2026-12-11-question-8759", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
     Case { name: "devin-2026-12-11-search", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "devin-2026-12-12-commands", vendor: VendorId::Devin, no_row: &[], at_work: &[], known: &[] },
     Case { name: "devin-3000.14-background-command-cancel", vendor: VendorId::Devin, no_row: &[], at_work: &[
         ("T1", "a command that this agent leaves running after its turn and after a Stop (`vendors::background`): the roster keeps the job, the call's row is over with its turn (the window reads it stopped), and a late word of the agent still ends it"),
     ], known: &[] },
@@ -144,6 +150,7 @@ const CASES: &[Case] = &[
     Case { name: "droid-2026-12-10-plan", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-2026-12-11-edit", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-2026-12-11-edit-898b", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "droid-2026-12-12-commands", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "dsh-0.0.1-command", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
     Case { name: "dsh-0.0.1-edit", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
     Case { name: "dsh-0.0.1-edit-3bc8", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
@@ -154,6 +161,7 @@ const CASES: &[Case] = &[
     Case { name: "dsh-0.0.1-read", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
     Case { name: "dsh-0.0.1-search", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
     Case { name: "dsh-0.0.1-two-tools", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "dsh-2026-12-12-commands", vendor: VendorId::Dsh, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-background-command-cancel", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-edit-permission", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-0.68.0-read-and-denied-helper", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
@@ -164,6 +172,7 @@ const CASES: &[Case] = &[
     Case { name: "gemini-2026-12-11-image-e974", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-2026-12-11-plan", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "gemini-2026-12-11-search", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "gemini-2026-12-12-calls", vendor: VendorId::Gemini, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-background-command-cancel", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-helper-and-read", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-1206-list-write-read-plan-run", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
@@ -173,6 +182,7 @@ const CASES: &[Case] = &[
     Case { name: "grok-2026-12-11-edit", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-2026-12-11-history", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "grok-2026-12-11-image", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "grok-2026-12-12-commands", vendor: VendorId::Grok, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-background-command-cancel", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-delegate-task", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
         // The wire's `completed` of `delegate_task` is only the receipt of the launch (`"status": "dispatched", "mode": "background"`: the result comes later as a message of its own), and the card holds such a call for its helper by the turn (`holds_helpers_by_turn`).
@@ -186,7 +196,6 @@ const CASES: &[Case] = &[
     Case { name: "hermes-0.23.2-execute-code-and-read", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-failed-commands", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-0.23.2-search-run-read-write", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
-        ("T5", "history", "its row shows the change that the person was asked about while the Thread is live; a session that is loaded has no question to take it from"),
         ("T6", "history", "the question about the write of the protected file: its row, with the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
         ("T7", "history", "the same for the question that the agent words about the protected file"),
     ] },
@@ -196,17 +205,30 @@ const CASES: &[Case] = &[
     ] },
     Case { name: "hermes-0.23.2-tool-search", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-1.0.0-edit", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
-        ("T4", "history", "its row shows the change that the person was asked about (T5) while the Thread is live, though the write names the file by a short path and the question by a whole one; a session that is loaded has no question to take it from, and takes the text from the agent's own database instead (`edits_told.rs` runs that with a database; this table's replay has none)"),
-        ("T6", "history", "the same for the patch (asked about in T7); what the database keeps of a patch call has not been seen, so its loaded row stays bare"),
+        ("T4", "history", "its row shows the change that the person was asked about (T5) while the Thread is live, though the write names the file by a short path and the question by a whole one: the lines that differ in a file of 300 lines, with the lines about them; a session that is loaded takes the text from the agent's own database (`hermes_home` makes one for this replay), which keeps the new text of a write and not the old, so the row has the first lines of the file"),
+        ("T6", "history", "the same for the patch (asked about in T7): the database keeps the two strings of a patch, so the loaded row has the line that went and the line that came, and not the lines about them that the question's diff had"),
         ("T5", "history", "the question about the write: its row, with the whole file as the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
         ("T7", "history", "the same for the question about the patch"),
     ] },
     Case { name: "hermes-1.0.0-history", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
-        ("T3", "history", "its row shows the change that the person was asked about (T4) while the Thread is live; a session that is loaded has no question to take it from, and takes the text from the agent's own database instead (this table's replay has none)"),
+        ("T3", "history", "its row shows the change that the person was asked about (T4) while the Thread is live, with the file by the whole path that the question names; a session that is loaded takes the text from the agent's own database (`hermes_home` makes one for this replay), which has the file as the model named it (`notes.txt`)"),
         ("T4", "history", "the question about the write: its row, with the whole file as the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
     ] },
     Case { name: "hermes-1.0.0-image", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-1.0.0-plan", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "hermes-2026-12-12-commands", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "hermes-2026-12-12-gone", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
+    Case {
+        name: "hermes-2026-12-12-writes",
+        vendor: VendorId::Hermes,
+        no_row: &[],
+        at_work: &[],
+        known: &[(
+            "T3",
+            "history",
+            "the database keeps the two strings of a patch and not the file, so the loaded row shows the line that went and the line that came, and not the lines about them that the live approval's diff had (`hermes_written`)",
+        )],
+    },
     Case { name: "opencode-1.19.5-background-command", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
     Case { name: "opencode-1.19.5-long-command", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[] },
     Case { name: "opencode-2.x-think-read-other", vendor: VendorId::OpenCode, no_row: &[], at_work: &[], known: &[
@@ -817,11 +839,23 @@ fn history_problems_of(cases: &[Case], steps: impl Fn(&Case) -> Vec<Step>) -> Ve
         let wire = wire_calls(&steps);
         let mut live = Rig::new(case.vendor, None);
         live.run(&steps);
-        let mut back = Rig::new(case.vendor, Some(main_session(&steps)));
-        back.run(&as_history(&steps));
+        // Hermes Agent tells the text of a write or a patch of a loaded session from its own database, which a recording has not: the one it would have is made (`hermes_home`), where there is a `sqlite3` to make it.
+        let (session, history) = (main_session(&steps), as_history(&steps));
+        if case.vendor == VendorId::Hermes && hermes_home::needs_a_database(&steps) && !crate::vendors::session_picks_read::has_sqlite3() {
+            continue;
+        }
+        let _database = (case.vendor == VendorId::Hermes).then(|| hermes_home::state_home(&steps, &history, &session)).flatten();
+        let mut back = Rig::new(case.vendor, Some(session));
+        back.run(&history);
         let (live_rows, back_rows) = (rows_of(&live.log), rows_of(&back.log));
         for call in wire.iter().filter(|call| ended(&call.status)) {
             if case.known.iter().any(|(known_call, rule, _)| *known_call == call.id && *rule == "history") {
+                // A fault that is listed and is no more is taken out of the list (`Case::known`), as the other rules do.
+                if let (Some(told), Some(loaded)) = (row_for(&live_rows, &call.id), row_for(&back_rows, &call.id)) {
+                    if !call.asked && head_of(told) == head_of(loaded) && body_of(told) == body_of(loaded) {
+                        wrong.push(format!("{} {} is the same live and in history now: it leaves the known faults", case.name, call.id));
+                    }
+                }
                 continue;
             }
             let (Some(told), Some(loaded)) = (row_for(&live_rows, &call.id), row_for(&back_rows, &call.id)) else {

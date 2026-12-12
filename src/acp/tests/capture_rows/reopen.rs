@@ -6,7 +6,8 @@
 //! - nothing of what the agent told is left over: every answer of the recording finds the request that the Thread made (`reopen-left`);
 //! - the Thread is up again (`reopen-up`) and shows no fault (`reopen-fault`);
 //! - its rows are what the wire of the second start says of each call (the rules of `problems_of`);
-//! - every row that the first start showed is there again, and the person's first words are shown once (`history`).
+//! - every row that the first start showed is there again with the same title and the same lines (`details`: what the call printed, the file it changed, the lines that went and came),
+//!   and the person's first words are shown once (`history`).
 //!
 //! A second start has no case of its own. What only it shows, and the Thread gets wrong today, is written in `REOPEN_KNOWN` under the name of the case, with the codes of `Case::known`
 //! (the call, or `session` for what is of the whole Thread) and leaves the table with the mend.
@@ -21,7 +22,40 @@ type KnownLine = (&'static str, &'static str, &'static str);
 
 /// What the second start of a case gets wrong today: the name of the case, and its lines as those of `Case::known`.
 const REOPEN_KNOWN: &[(&str, &[KnownLine])] = &[
+    (
+        "claude-2026-12-10-history",
+        &[(
+            "T3",
+            "details",
+            "the adapter tells a write that its session is loaded again as one call whose diff has no `diffPatch`: the loaded row has the lines of the file and not the line number that the live row has from the patch (`claude.rs`)",
+        )],
+    ),
+    (
+        "devin-2026-12-11-history",
+        &[(
+            "T2",
+            "details",
+            "the live read ends with the count that the agent gives of the file (`2 lines`) and the same call told again by `session/load` has no content at all: the count is in no frame of the loaded wire, so the loaded row says nothing (`devin.rs`)",
+        )],
+    ),
     ("dsh-0.0.1-history", &[("session", "history", "dsh tells nothing of the past in `session/load` (its answer is all it says): what was said is read from dsh's own log of the session (`dsh_history`), which this replay has not")]),
+    ("dsh-2026-12-12-commands", &[("session", "history", "dsh tells nothing of the past in its answer to `session/resume` either: what was said is read from dsh's own log of the session (`dsh_history`), which this replay has not")]),
+    (
+        "hermes-1.0.0-history",
+        &[(
+            "T3",
+            "details",
+            "the agent's database keeps the arguments of a write as the model gave them, with the file as `notes.txt`, where the live row has the whole path of the approval's diff (`hermes_written`)",
+        )],
+    ),
+    (
+        "hermes-2026-12-12-writes",
+        &[(
+            "T3",
+            "details",
+            "the database keeps the two strings of a patch and not the file, so the loaded row shows the line that went and the line that came, and not the lines about them that the live approval's diff had (`hermes_written`)",
+        )],
+    ),
 ];
 
 fn reopen_known(name: &str) -> &'static [KnownLine] {
@@ -62,6 +96,13 @@ fn of_session(rule: &'static str, words: String) -> (String, &'static str, Strin
     ("session".to_string(), rule, words)
 }
 
+/// Where two rows that are the same call say it differently, in a few words: how many lines each has and the first line that is not the same in both.
+fn how_they_differ(first: &[chat::Detail], second: &[chat::Detail]) -> String {
+    let at = first.iter().zip(second).position(|(one, other)| one != other).unwrap_or(first.len().min(second.len()));
+    let line = |lines: &[chat::Detail]| lines.get(at).map_or("nothing".to_string(), |line| crate::graphemes::head(&format!("{line:?}"), 90).to_string());
+    format!("{} lines in the first start and {} in the second, and at line {} the first says {} and the second {}", first.len(), second.len(), at + 1, line(first), line(second))
+}
+
 /// What is wrong with the Thread that went back to the session of a recording, as `problems_of` says it: the call (`session` for what is of the whole Thread), the rule and the words.
 /// `first` and `wire` are the first start, `live` the Thread that ran it, `second` the second start and `back` the Thread that ran that.
 fn reopen_checks(case: &Case, session: &str, first: &[Step], wire: &[WireCall], live: &Rig, second: &[Step], back: &Rig) -> Vec<(String, &'static str, String)> {
@@ -93,17 +134,24 @@ fn reopen_checks(case: &Case, session: &str, first: &[Step], wire: &[WireCall], 
     // Its rows are what the wire of the second start says of each call.
     let reopened = Case { name: case.name, vendor: case.vendor, no_row: case.no_row, at_work: case.at_work, known: &[] };
     found.extend(problems_of(&wire_calls(second), &back.log, &reopened));
-    // Every row that the first start showed is there again, found by what it is and what it says (the ids of two files are of their own), each of the second start's used once.
+    // Every row that the first start showed is there again, found by what it is and what it says (the ids of two files are of their own), each of the second start's used once. A row of the
+    // same kind and title with other lines is the same call told differently, and the lines it lacks or adds are a fault of their own (`details`): the second start has the call's words as the
+    // first one had them, or `REOPEN_KNOWN` says why not.
     let (live_rows, back_rows) = (rows_of(&live.log), rows_of(&back.log));
-    let mut left: Vec<(String, String)> = back_rows.iter().map(|row| (row.kind.to_string(), row.title.to_string())).collect();
+    let mut left: Vec<&chat::Tool> = back_rows.clone();
     for call in wire.iter().filter(|call| call.ours && !call.asked && ended(&call.status) && CORE.contains(&call.kind.as_str())) {
         let Some(row) = row_for(&live_rows, &call.id) else { continue };
-        let shown = (row.kind.to_string(), row.title.to_string());
-        match left.iter().position(|had| *had == shown) {
+        let alike = |had: &&chat::Tool| had.kind == row.kind && had.title == row.title;
+        let at = left.iter().position(|had| alike(had) && had.details == row.details).or_else(|| left.iter().position(alike));
+        match at {
             Some(at) => {
-                left.remove(at);
+                let back_row = left.remove(at);
+                if back_row.details != row.details {
+                    let words = format!("the row of {} ({} {:?}) is not the same call told again: {}", call.id, row.kind, row.title, how_they_differ(&row.details, &back_row.details));
+                    found.push((call.id.clone(), "details", words));
+                }
             }
-            None => found.push(of_session("history", format!("the row of {} ({} {:?}) that the first start showed is not among the rows of the second", call.id, shown.0, shown.1))),
+            None => found.push(of_session("history", format!("the row of {} ({} {:?}) that the first start showed is not among the rows of the second", call.id, row.kind, row.title))),
         }
     }
     // And the person's first words are shown once. A first prompt that went with Cursio's note (a recording of an agent that is told it with the first message) is shown as the words after the note: the replay of a session leaves the note out.
@@ -134,11 +182,18 @@ pub(super) fn reopen_problems_of(cases: &[Case], steps: impl Fn(&Case) -> Vec<St
         // Gemini CLI tells a call that its session is loaded again by its tool's name, and its chat file of the session holds the rest: a recording has no such file, so the one it would have is made (`gemini_home`).
         let chat_home = (case.vendor == VendorId::Gemini).then(|| super::gemini_home::chat_home(&first, &second, &session)).flatten();
         let _home = chat_home.as_ref().map(|home| crate::vendors::forced_effort::pin_environment_in_test(&[("GEMINI_CLI_HOME", home.person.as_str())]));
+        // Hermes Agent tells a write or a patch that its session is loaded again with words only, and its database holds the text: a recording has none, so the one it would have is made (`hermes_home`).
+        // Where this computer has no `sqlite3` to make it, the second start of such a recording cannot be held to the first.
+        if case.vendor == VendorId::Hermes && super::hermes_home::needs_a_database(&first) && !crate::vendors::session_picks_read::has_sqlite3() {
+            continue;
+        }
+        let _database = (case.vendor == VendorId::Hermes).then(|| super::hermes_home::state_home(&first, &second, &session)).flatten();
         let mut back = Rig::new(case.vendor, Some(session.clone()));
         back.run(&second);
         let found = reopen_checks(case, &session, &first, &wire, &live, &second, &back);
         let known = Case { name: case.name, vendor: case.vendor, no_row: case.no_row, at_work: case.at_work, known: reopen_known(case.name) };
         wrong.extend(unknown_of(&known, &found).into_iter().map(|line| format!("(second start) {line}")));
+        wrong.extend(mended_of(&known, &found).into_iter().map(|line| format!("(second start) {line}")));
     }
     wrong
 }
