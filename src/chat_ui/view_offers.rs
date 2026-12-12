@@ -480,12 +480,16 @@ impl ChatView {
                 self.want_agents(&root, &who, cx);
                 let terminal = (lowered.is_empty() || "terminal".starts_with(&lowered)) && self.mentions.terminal.as_ref().is_some_and(|source| source(cx, 1).is_some());
                 let ready = self.indexed_for.as_ref() == Some(&root) || self.indexed_near_for.as_ref() == Some(&root);
-                let files: &[String] = match &self.index {
-                    Some(index) if ready => index.as_slice(),
+                // A root that is too wide to be walked (`disk::too_wide_to_index`) offers the entries of the one folder that the typed path has reached, in the place of the files of a walk.
+                let wide = crate::disk::too_wide_to_index(&root, &crate::os_paths::home_dir()).then(|| self.wide_entries(&root, &word.typed));
+                let files: &[String] = match (&wide, &self.index) {
+                    (Some((files, _)), _) => files.as_slice(),
+                    (None, Some(index)) if ready => index.as_slice(),
                     _ => &[],
                 };
-                let folders: &[String] = match &self.mentions.folders {
-                    Some(list) if ready => list.as_slice(),
+                let folders: &[String] = match (&wide, &self.mentions.folders) {
+                    (Some((_, folders)), _) => folders.as_slice(),
+                    (None, Some(list)) if ready => list.as_slice(),
                     _ => &[],
                 };
                 let symbols: &[chat_offer::Symbol] = match &self.mentions.symbols {
@@ -505,7 +509,10 @@ impl ChatView {
                 // The files that the Thread worked on last stand before the others that go with what is typed (`recent_files`).
                 let recent = self.recent_files(&root, cx);
                 // What the last key's words went with is kept for this key's (`file_find::Narrowing`), for these lists and no others.
-                if ready {
+                if let Some((files, folders)) = &wide {
+                    self.found_files.borrow_mut().is_for(files);
+                    self.found_folders.borrow_mut().is_for(folders);
+                } else if ready {
                     if let Some(list) = &self.index {
                         self.found_files.borrow_mut().is_for(list);
                     }
@@ -519,6 +526,10 @@ impl ChatView {
                     let keep = chat_offer::Keep { files: Some(&self.found_files), folders: Some(&self.found_folders) };
                     chat_offer::mentions_kept(&chat_offer::Sources { files, folders, symbols, git, terminal, history, agents, recent: &recent }, &word.typed, OFFERS_MOST, keep)
                 };
+                // Nothing typed at such a root offers its folders as well, after its files: the entries of one folder are all that there is, and a folder is the way to what is in it.
+                if !alone && word.typed.trim().is_empty() && wide.is_some() {
+                    rows.extend(chat_offer::wide_root_folders(folders, OFFERS_MOST.saturating_sub(rows.len())));
+                }
                 // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`). Eight rows are
                 // shown, so an empty `@` would show files only: where the project has Threads a row among the hints says they are there.
                 self.want_threads(&root, cx);
@@ -583,8 +594,8 @@ impl ChatView {
         if self.indexed_for.as_deref() == Some(root) && self.indexed_at.is_some_and(|at| at.elapsed() < INDEX_FRESH.max(self.index_took * 8)) {
             return;
         }
-        // The home, or a folder that holds it, is no project: a walk of it reads all that the person keeps and asks leave for their Documents, Desktop and Downloads, so no file
-        // of it is offered (the files of a folder inside it are, as ever).
+        // The home, or a folder that holds it, is no project: a walk of it reads all that the person keeps and asks leave for their Documents, Desktop and Downloads, so it is not walked. What
+        // is offered there is what one folder has (`wide_entries`), and the person goes one folder deeper by typing its name and a `/`.
         if crate::disk::too_wide_to_index(root, &crate::os_paths::home_dir()) {
             self.index = Some(Arc::new(Vec::new()));
             self.mentions.folders = Some(Arc::new(Vec::new()));
@@ -664,6 +675,23 @@ impl ChatView {
             .ok();
         })
         .detach();
+    }
+
+    /// The files and folders that an `@` names at a root that is too wide to be walked (`want_index`): those of the one folder that the typed path has reached (`chat_offer::folder_reached`), by
+    /// their paths from the root. They are read within a blink (`stuck_disk`) and kept for the next key while the folder is the same and the read is not older than `INDEX_FRESH` (as a walk is, a
+    /// file that is made meanwhile is offered after that), so that typing on in a folder asks the disk nothing; a folder that does not answer offers nothing for now, and is asked again at the next key.
+    fn wide_entries(&mut self, root: &Path, typed: &str) -> (Arc<Vec<String>>, Arc<Vec<String>>) {
+        let folder = chat_offer::folder_reached(typed);
+        if let Some(kept) = self.mentions.wide.as_ref().filter(|kept| kept.root == root && kept.folder == folder && kept.read_at.elapsed() < INDEX_FRESH) {
+            return (kept.files.clone(), kept.folders.clone());
+        }
+        let (asked_root, asked) = (root.to_path_buf(), folder.to_string());
+        let Some(read) = crate::stuck_disk::looked("mentions-one-level", &root.join(folder), move || crate::disk::entries_one_level(&asked_root, &asked)) else {
+            return (Arc::default(), Arc::default());
+        };
+        let (files, folders) = read.map_or_else(|| (Arc::default(), Arc::default()), |(files, folders)| (Arc::new(files), Arc::new(folders)));
+        self.mentions.wide = Some(context::WideEntries { root: root.to_path_buf(), folder: folder.to_string(), files: files.clone(), folders: folders.clone(), read_at: Instant::now() });
+        (files, folders)
     }
 
     /// The files and folders of a whole walk of `root` are the ones that this Thread offers from now on.

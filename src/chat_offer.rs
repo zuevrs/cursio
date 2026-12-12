@@ -1697,6 +1697,19 @@ fn nearest_to_the_root(list: &[String], most: usize) -> Vec<&String> {
     keyed.into_iter().map(|(_, _, path)| path).collect()
 }
 
+/// The folder that what was typed after an `@` has reached, from the root: all of it up to its last `/` (`Documents/Reports/` for `Documents/Reports/q`), and none while there is no `/`. What
+/// follows the word `folder:` is the path there (`folder:Documents/` has reached `Documents/`).
+pub fn folder_reached(typed: &str) -> &str {
+    let path = after(typed, "folder:").unwrap_or(typed);
+    path.rfind('/').map_or("", |slash| &path[..=slash])
+}
+
+/// What an empty `@` offers besides the files where the root is too wide to be walked (`disk::entries_one_level`): its folders, the nearest first. The folders of a project are offered for what is
+/// typed, since its files are many; at such a root the entries of one folder are all there is, and a folder is the way to the next.
+pub fn wide_root_folders(folders: &[String], most: usize) -> Vec<Offer> {
+    folders_kept(folders, "", most, None)
+}
+
 /// The folders that the files of a project are in, each once, shortest first: every folder on the way to a file is one.
 pub fn folders_of(files: &[String]) -> Vec<String> {
     // The folders are pieces of the paths themselves, taken as they are and not copied until each is known once: three hundred thousand files make a million and a half pieces, and a copy of each was
@@ -1765,6 +1778,9 @@ mod dsh_screen_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod text_folding_tests;
+// What an `@` offers at a root that is too wide to be walked: one folder's entries, and one folder deeper for each name typed.
+#[cfg(test)]
+mod wide_root_tests;
 #[cfg(test)]
 mod big_list_tests;
 #[cfg(test)]

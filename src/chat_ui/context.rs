@@ -256,6 +256,17 @@ pub struct Mentions {
     pub agenting: bool,
     /// Where they are read from, when it is not the agent's own folders: a test gives it.
     pub subagents_source: Option<SubagentsSource>,
+    /// What an `@` names at a root that is too wide to be walked: the entries of the one folder that the typed path has reached, kept for the next key.
+    pub wide: Option<WideEntries>,
+}
+
+/// The entries of one folder of a root that is too wide to be walked (`disk::entries_one_level`), and for which root and which folder of it they were read, and when.
+pub struct WideEntries {
+    pub root: PathBuf,
+    pub folder: String,
+    pub files: Arc<Vec<String>>,
+    pub folders: Arc<Vec<String>>,
+    pub read_at: std::time::Instant,
 }
 
 /// What a read of the subagents that an agent keeps as files was for (the folder and the agent) and the skills it found there.

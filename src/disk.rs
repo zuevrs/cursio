@@ -628,6 +628,30 @@ pub(crate) fn too_wide_to_index(root: &Path, home: &Path) -> bool {
     home.starts_with(root)
 }
 
+/// What an `@` names at a root that is too wide to be walked (`too_wide_to_index`): the entries of ONE folder of it, as `(files, folders)`, each by its path from the root. `dir` is that folder's
+/// path from the root as the person typed it: nothing for the root itself, else its folders each followed by a `/` (`Documents/Reports/`), so that one folder deeper is one more name and a `/`. One
+/// read of one folder in the order of the Files panel (`list`: what the ignore files leave out is left out), and never a walk. None for a folder that cannot be read, that is no folder, or that is not
+/// in the root (a `..`, a whole path or a doubled `/` in `dir` leaves it, or is no name that the person typed).
+pub(crate) fn entries_one_level(root: &Path, dir: &str) -> Option<(Vec<String>, Vec<String>)> {
+    if dir.contains("//") || !Path::new(dir).components().all(|part| matches!(part, std::path::Component::Normal(_))) {
+        return None;
+    }
+    let listing = list(&root.join(dir));
+    if listing.shut.is_some() {
+        return None;
+    }
+    let (mut files, mut folders) = (Vec::new(), Vec::new());
+    for entry in listing.entries {
+        let named = format!("{dir}{}", entry.name);
+        if entry.dir {
+            folders.push(named);
+        } else {
+            files.push(named);
+        }
+    }
+    Some((files, folders))
+}
+
 /// Every file of a project, by its path from the root, as `git` would list
 /// them (what the ignore files leave out is not there), in the order of the
 /// names.
