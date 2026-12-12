@@ -66,16 +66,16 @@ fn the_name_of_a_row_finds_it_and_return_hands_the_page_and_the_row_on(cx: &mut 
     let o = open(cx);
     press(cx, &o, "cmd-p");
     let rest = palette_says(cx, &o);
-    // MENDED to the new fact: the row that this walks is `Terminal anchoring`, no switch's row. It was `Ligatures`, which is the row of the switch `font-ligatures` (`rows_of_switches.tsv`)
-    // and so has its command for the one line, as `a_switch_has_one_line_and_the_other_rows_have_their_doors_in_the_list_of_set` says of a switch.
-    assert!(!rest.contains("Terminal anchoring"), "nothing typed lists no row of the settings: {rest}");
-    type_words(cx, &o, "terminal anchoring");
+    // MENDED to the new fact: the row that this walks is `Scrollback lines`, no switch's row (the row it walked, `Terminal anchoring`, is no longer drawn). It was `Ligatures`, which is the row of the switch
+    // `font-ligatures` (`rows_of_switches.tsv`) and so has its command for the one line, as `a_switch_has_one_line_and_the_other_rows_have_their_doors_in_the_list_of_set` says of a switch.
+    assert!(!rest.contains("Scrollback lines"), "nothing typed lists no row of the settings: {rest}");
+    type_words(cx, &o, "scrollback lines");
     let said = palette_says(cx, &o);
-    assert!(said.contains("> Terminal anchoring"), "the row is the one the keys are on: {said}");
+    assert!(said.contains("> Scrollback lines"), "the row is the one the keys are on: {said}");
     assert!(said.contains("[Terminal"), "and says the page it is on: {said}");
     assert!(!said.contains("narrowed"), "no prefix narrowed it: {said}");
     press(cx, &o, "enter");
-    assert_eq!(*o.heard.borrow(), [(Page::Terminal, "Terminal anchoring", None)]);
+    assert_eq!(*o.heard.borrow(), [(Page::Terminal, "Scrollback lines", None)]);
     assert!(cx.update(|cx| o.view.read(cx).palette.is_none()), "the list is gone");
 }
 
@@ -87,7 +87,8 @@ fn a_row_behind_a_fold_hands_the_fold_on_with_it(cx: &mut TestAppContext) {
     let said = palette_says(cx, &o);
     assert!(said.contains("narrowed: Settings") && said.contains("> History file"), "{said}");
     press(cx, &o, "enter");
-    assert_eq!(*o.heard.borrow(), [(Page::Terminal, "History file", Some("terminal"))]);
+    // MENDED to the fact the split of the Terminal folds made: the fold of this row is named `terminal-history`, not `terminal`.
+    assert_eq!(*o.heard.borrow(), [(Page::Terminal, "History file", Some("terminal-history"))]);
 }
 
 #[gpui_kit::test]

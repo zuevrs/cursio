@@ -72,15 +72,7 @@ pub(super) const RECENT_PATHS: (&str, &str) = (
     "recent recently used paths insert path folders files commands history list palette cd vim",
 );
 
-/// What the three rows of a pane's size being dragged say under their titles, and the words a search for each goes by (`resize_look`).
-pub(super) const RESIZE_ANCHOR: (&str, &str) = (
-    tr_const!("The last line stays at the lower edge while a pane's height changes"),
-    "resize resizing anchor anchors bottom last line lower edge pane height divider drag history jump smooth terminal resize-anchors-bottom",
-);
-pub(super) const RESIZE_SLIDE: (&str, &str) = (
-    tr_const!("Lines glide to their new places where a change of height moves them, instead of jumping"),
-    "resize resizing slide slides rows lines glide animate animation motion smooth jump divider drag height terminal resize-slides-rows",
-);
+/// What the row of a pane's width being dragged says under its title, and the words a search for it goes by (`resize_look`).
 pub(super) const RESIZE_REWRAP: (&str, &str) = (
     tr_const!("When a pane's width changes: wrap at once, or dissolve into the new lines as you drag"),
     "resize resizing rewrap re-wrap wrap reflow width fade cross-fade crossfade dissolve transition divider drag window edge smooth text terminal resize-rewrap",
@@ -244,13 +236,6 @@ pub(super) const SCROLLBAR: (&str, &str) = (
     "scrollbar scroll bar thumb history track always never hide show automatic fade overlay terminal pane scrolling",
 );
 
-/// What the card of the output lenses says ONCE, under its heading, for its three rows: the door of a lens is its command in the palette, a lens starts only when it is asked for,
-/// and off hides the door and does nothing more. The three rows said it one by one, the same sentence under each title (his A1163d, "the same thing twice"); they have their titles only now.
-pub(super) const LENSES_ABOUT: &str = tr_const!("Each lens has a palette command; off removes it.");
-/// The words a search for each of the three rows of the output lenses goes by. The card's line is not searched, so the words of the sentence it replaced (palette, command, hide, show) stay with each row.
-pub(super) const LENS_JSON: &str = "output lens json format formatting pretty print raw object array api response command block more list line palette command hide show terminal";
-pub(super) const LENS_FRAMES: &str = "output lens stack trace stacktrace frames fold unfold panic exception error backtrace library runtime command block more list line palette command hide show terminal";
-pub(super) const LENS_LONG: &str = "output lens long output fold unfold flood lines screens command block more list line palette command hide show terminal";
 /// What the search is matched against for the row `Interface style`, beside its title: the page's row and the search's table share it.
 pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic translucent window blur transparent frosted vibrancy desktop see through contrast text solid look panels sidebar controls";
 /// What the search is matched against for the row `Tab list` (`tabs_hide`), beside its title. The row took the place of two, `Sidebar swipe` (build118 t4) and `Auto-hide the tab list` (build124 t2, fix434), so the
@@ -1090,7 +1075,6 @@ impl SettingsView {
         let secure_auto = self.switch("auto-secure-input", config.auto_secure_input, Pick::AutoSecureInput, cx);
         let suggest = self.switch("suggest", config.terminal.suggest, Pick::Suggest, cx);
         let tab_menu = self.switch("tab-menu", config.terminal.tab_menu, Pick::TabMenu, cx);
-        let at_once = self.switch("history-at-once", config.terminal.history_at_once, Pick::HistoryAtOnce, cx);
         let kept = self.switch("scrollback-saved", config.terminal.scrollback_saved > 0, Pick::ScrollbackSaved, cx);
         let taped = self.switch("pane-tape", config.terminal.pane_tape, Pick::PaneTape, cx);
         let recents = self.switch("recent-paths", config.terminal.recent_paths, Pick::RecentPaths, cx);
@@ -1124,9 +1108,6 @@ impl SettingsView {
             Pick::WebLinks,
             cx,
         );
-        let lens_json = self.switch("lens-json", config.terminal.lens_json, Pick::LensJson, cx);
-        let lens_frames = self.switch("lens-stacktrace", config.terminal.lens_stacktrace, Pick::LensStacktrace, cx);
-        let lens_long = self.switch("lens-long", config.terminal.lens_long, Pick::LensLong, cx);
         let programs_copy = self.switch_for(
             "clipboard-osc52",
             "clipboard-osc52".to_string(),
@@ -1138,11 +1119,7 @@ impl SettingsView {
         let smooth = self.switch("smooth-scroll", config.terminal.smooth_scroll, Pick::SmoothScroll, cx);
         let pulled = self.switch("overscroll", config.terminal.overscroll, Pick::Overscroll, cx);
         let echo = self.switch("remote-echo", config.terminal.remote_echo, Pick::RemoteEcho, cx);
-        // What a pane does while its size is dragged: the last line held at the lower edge, the lines that glide, and what a change of width does to the text.
-        // `Smooth resizing` is a way of resizing and stands first in the card of the others (it was in the card of the panes, beside `Terminal anchoring`).
-        let smooth_resize = self.switch("smooth-resize", config.terminal.smooth_resize, Pick::SmoothResize, cx);
-        let anchored = self.switch("resize-anchors", config.terminal.resize_anchors_bottom, Pick::ResizeAnchorsBottom, cx);
-        let slides = self.switch("resize-slides", config.terminal.resize_slides_rows, Pick::ResizeSlidesRows, cx);
+        // What a change of a pane's width does to its text while the width is dragged.
         let rewrap = self.segments(
             "resize-rewrap",
             &[(tr!("Off"), config::ResizeRewrap::Off), (tr!("Cross-fade"), config::ResizeRewrap::CrossFade)],
@@ -1278,9 +1255,6 @@ impl SettingsView {
                 scrollback,
             ),
             Item::Heading(tr!("Resizing")),
-            self.row(tr!("Smooth resizing"), tr!(pane_rows::SMOOTH_RESIZE.0), pane_rows::SMOOTH_RESIZE.1, smooth_resize),
-            self.row(tr!("Anchor to bottom"), tr!(RESIZE_ANCHOR.0), RESIZE_ANCHOR.1, anchored),
-            self.row(tr!("Slide lines"), tr!(RESIZE_SLIDE.0), RESIZE_SLIDE.1, slides),
             self.row(tr!("Re-wrap while resizing"), tr!(RESIZE_REWRAP.0), RESIZE_REWRAP.1, rewrap),
             Item::Heading(tr!("Commands")),
             // The `cursio` command on the PATH, which a terminal outside Cursio and the panes inside it run (`command_row`).
@@ -1296,12 +1270,6 @@ impl SettingsView {
                 tr!("Tab at a prompt lists completions"),
                 "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                 tab_menu,
-            ),
-            self.row(
-                tr!("Save commands instantly"),
-                tr!("Each command goes into the history file as it runs; zsh only, in new panes"),
-                "history zsh inc_append_history write save file at once immediately each command",
-                at_once,
             ),
             self.row(
                 tr!("Shell integration"),
@@ -1322,11 +1290,6 @@ impl SettingsView {
                 folded,
             ),
             self.row(tr!("Instant remote echo"), tr!(REMOTE_ECHO.0), REMOTE_ECHO.1, echo),
-            Item::Heading(tr!("Output lenses")),
-            Item::About(tr!(LENSES_ABOUT)),
-            self.row(tr!("Format JSON"), "", LENS_JSON, lens_json),
-            self.row(tr!("Fold stack frames"), "", LENS_FRAMES, lens_frames),
-            self.row(tr!("Fold long output"), "", LENS_LONG, lens_long),
             // A command that ends is told of where the notifications are set: the time it has to run and how it is told are there, once.
             self.pointer(
                 tr!("Long commands"),
@@ -1545,28 +1508,14 @@ impl SettingsView {
         format!("  pane room: padding {:.0} pt, vertical {:.0} pt\n", self.config.terminal.room_x().round(), self.config.terminal.room_y().round())
     }
 
-    /// What the three rows about a pane whose size is dragged say, for tests and scripts.
+    /// What the row about a pane whose width is dragged says, for tests and scripts.
     pub(super) fn describe_resize(&self) -> String {
-        let terminal = &self.config.terminal;
-        let word = |on: bool| if on { "on" } else { "off" };
-        format!(
-            "  pane resize: last line held {}, lines slide {}, re-wrap {}\n",
-            word(terminal.resize_anchors_bottom),
-            word(terminal.resize_slides_rows),
-            terminal.resize_rewrap.word()
-        )
+        format!("  pane resize: re-wrap {}\n", self.config.terminal.resize_rewrap.word())
     }
 
     /// What the Scrollbar row says, for tests and scripts.
     pub(super) fn describe_scrollbar(&self) -> String {
         format!("  scrollbar: {}\n", self.config.terminal.scrollbar.word())
-    }
-
-    /// What the three rows of the output lenses say, for tests and scripts: whether each lens has its door.
-    pub(super) fn describe_lenses(&self) -> String {
-        let doors = config::LensDoors::of(&self.config.terminal);
-        let word = |on: bool| if on { "on" } else { "off" };
-        format!("  output lenses: json {}, stack frames {}, long output {}\n", word(doors.json), word(doors.stacktrace), word(doors.long))
     }
 
     /// What the row of the echo at once says, for tests and scripts.

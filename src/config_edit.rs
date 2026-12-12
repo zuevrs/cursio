@@ -232,8 +232,6 @@ pub enum Pick {
     CopyOnSelect(bool),
     OptionAsMeta(bool),
     VisualBell(bool),
-    /// zsh writes each command to its history file as it is run.
-    HistoryAtOnce(bool),
     /// The rest of a command is shown, in grey, after what is typed.
     Suggest(bool),
     /// Tab at a zsh prompt opens a list of what the line can be completed with.
@@ -394,10 +392,6 @@ pub enum Pick {
     RecentPaths(bool),
     /// Whether the session server keeps a tape of each pane that an agent is in (`terminal.pane_tape`).
     PaneTape(bool),
-    /// Whether the last line of a shell's screen stays against the lower edge while a pane's height is dragged (`terminal.resize_anchors_bottom`).
-    ResizeAnchorsBottom(bool),
-    /// Whether the lines glide to their new places where a change of height moves them on the screen (`terminal.resize_slides_rows`).
-    ResizeSlidesRows(bool),
     /// What a change of width does to the text (`terminal.resize_rewrap`): both words are written, `cross-fade` too, so that a file that says it stays as it says.
     ResizeRewrap(config::ResizeRewrap),
     /// Whether the prompt of a command that has run is folded to one line (`terminal.transient_prompts`).
@@ -478,12 +472,6 @@ pub enum Pick {
     TerminalPaddingY(f32),
     /// The room round the text of a pane back to the usual one: the two keys and the older `terminal.padding` are taken out of the file.
     TerminalPaddingReset,
-    /// Whether a command block that printed JSON has the line that formats it (`terminal.lens_json`).
-    LensJson(bool),
-    /// Whether a command block that printed a stack trace has the line that folds its frames (`terminal.lens_stacktrace`).
-    LensStacktrace(bool),
-    /// Whether a long output has the line, and the palette's command, that fold it (`terminal.lens_long`).
-    LensLong(bool),
     /// When the bar over a pane's history is drawn (`terminal.scrollbar`).
     TerminalScrollbar(config::ScrollbarSetting),
     /// Whether the padding and the head of a pane take the colour of a program that paints its whole screen in one
@@ -604,12 +592,8 @@ pub enum Pick {
     ExtendedPaletteLight(bool),
     /// Whether the window is drawn in the screen's own wide gamut, Display P3, or matched as sRGB (`terminal.display_p3`: on unless the file says off; a Mac's).
     DisplayP3(bool),
-    /// Whether a program is told the size of its pane only once it has stood still (`terminal.smooth_resize`, b3500: off unless the file says on).
-    SmoothResize(bool),
     /// Whether an Option-click at a prompt takes the cursor of the line to the cell (`terminal.alt_click_moves_cursor`, b3631: on unless the file says off).
     AltClickMovesCursor(bool),
-    /// Where the text of a pane stands in it: under the spare height or over it (`terminal.grid_anchor`, b3505: `top` unless the file says otherwise).
-    GridAnchor(config::GridAnchor),
     /// What a click on a link that opens another program does (`terminal.app_links`: `ask` unless the file says otherwise).
     AppLinks(config::AppLinks),
     /// Where a web link that a click in a pane opens goes (`terminal.web_links`: `system` unless the file says otherwise).
@@ -947,7 +931,6 @@ impl Pick {
             Pick::CopyOnSelect(on) => one("terminal", "copy_on_select", Setting::Bool(*on)),
             Pick::OptionAsMeta(on) => one("terminal", "option_as_meta", Setting::Bool(*on)),
             Pick::VisualBell(on) => one("terminal", "visual_bell", Setting::Bool(*on)),
-            Pick::HistoryAtOnce(on) => one("terminal", "history_at_once", Setting::Bool(*on)),
             Pick::Suggest(on) => one("terminal", "suggest", Setting::Bool(*on)),
             Pick::TabMenu(on) => one("terminal", "tab_menu", Setting::Bool(*on)),
             Pick::HistoryFile(path) => one("terminal", "history_file", Setting::Text(path.clone())),
@@ -1193,8 +1176,6 @@ impl Pick {
             Pick::CommandBlocks(on) => one("terminal", "command_blocks", Setting::Bool(*on)),
             Pick::RecentPaths(on) => one("terminal", "recent_paths", Setting::Bool(*on)),
             Pick::PaneTape(on) => one("terminal", "pane_tape", Setting::Bool(*on)),
-            Pick::ResizeAnchorsBottom(on) => one("terminal", "resize_anchors_bottom", Setting::Bool(*on)),
-            Pick::ResizeSlidesRows(on) => one("terminal", "resize_slides_rows", Setting::Bool(*on)),
             Pick::ResizeRewrap(how) => one("terminal", "resize_rewrap", Setting::Text(how.word().to_string())),
             Pick::TransientPrompts(on) => one("terminal", "transient_prompts", Setting::Bool(*on)),
             Pick::ClipboardOsc52(setting) => one(
@@ -1254,9 +1235,6 @@ impl Pick {
             Pick::TerminalPaddingY(room) if room.fract() == 0.0 => one("terminal", "padding_y", Setting::Int(*room as i64)),
             Pick::TerminalPaddingY(room) => one("terminal", "padding_y", Setting::Float(tidy(*room))),
             Pick::TerminalPaddingReset => Vec::from(["padding_x", "padding_y", "padding"].map(|key| Change::Unset { table: "terminal", key })),
-            Pick::LensJson(on) => one("terminal", "lens_json", Setting::Bool(*on)),
-            Pick::LensStacktrace(on) => one("terminal", "lens_stacktrace", Setting::Bool(*on)),
-            Pick::LensLong(on) => one("terminal", "lens_long", Setting::Bool(*on)),
             Pick::TerminalScrollbar(how) => one("terminal", "scrollbar", Setting::Text(how.word().to_string())),
             Pick::MatchProgramBackground(on) => one("terminal", "match_program_background", Setting::Bool(*on)),
             Pick::MatchProgramHead(on) => one("terminal", "match_program_head", Setting::Bool(*on)),
@@ -1328,9 +1306,7 @@ impl Pick {
             Pick::ExtendedPaletteDark(on) => one("terminal", "extended_palette_dark", Setting::Bool(*on)),
             Pick::ExtendedPaletteLight(on) => one("terminal", "extended_palette_light", Setting::Bool(*on)),
             Pick::DisplayP3(on) => one("terminal", "display_p3", Setting::Bool(*on)),
-            Pick::SmoothResize(on) => one("terminal", "smooth_resize", Setting::Bool(*on)),
             Pick::AltClickMovesCursor(on) => one("terminal", "alt_click_moves_cursor", Setting::Bool(*on)),
-            Pick::GridAnchor(anchor) => one("terminal", "grid_anchor", Setting::Text(anchor.word().to_string())),
             Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),
             Pick::WebLinks(how) => one("terminal", "web_links", Setting::Text(how.word().to_string())),
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),
@@ -2758,7 +2734,6 @@ mod tests {
             Pick::VisualBell(false),
             Pick::Suggest(false),
             Pick::TabMenu(false),
-            Pick::HistoryAtOnce(false),
             Pick::HistoryFile("~/.cache/zsh/history".to_string()),
             Pick::Notifications(false),
             Pick::RailShow(RailShow::Always),

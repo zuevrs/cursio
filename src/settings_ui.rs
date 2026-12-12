@@ -2224,7 +2224,6 @@ impl SettingsView {
             + &self.describe_remote_echo()
             + &self.describe_cells()
             + &self.describe_room()
-            + &self.describe_lenses()
             + &self.describe_scrollbar()
             + &self.describe_resize()
             + &self.describe_ground()
@@ -5039,9 +5038,6 @@ impl SettingsView {
                     None,
                 ),
                 terminal_folds::group(tr!("Resizing")),
-                (tr!("Smooth resizing"), tr!(pane_rows::SMOOTH_RESIZE.0).to_string(), pane_rows::SMOOTH_RESIZE.1, None),
-                (tr!("Anchor to bottom"), tr!(terminal_page::RESIZE_ANCHOR.0).to_string(), terminal_page::RESIZE_ANCHOR.1, None),
-                (tr!("Slide lines"), tr!(terminal_page::RESIZE_SLIDE.0).to_string(), terminal_page::RESIZE_SLIDE.1, None),
                 (tr!("Re-wrap while resizing"), tr!(terminal_page::RESIZE_REWRAP.0).to_string(), terminal_page::RESIZE_REWRAP.1, None),
                 terminal_folds::group(tr!("Commands")),
                 (
@@ -5062,7 +5058,6 @@ impl SettingsView {
                     "tab complete completion menu list flags subcommands options folders warp zsh fish arrows enter escape",
                     None,
                 ),
-                (tr!("Save commands instantly"), tr!("Each command goes into the history file as it runs; zsh only, in new panes").to_string(), "history zsh inc_append_history write save file at once immediately each command", None),
                 (
                     tr!("Shell integration"),
                     tr!("Marks and jumping between prompts need it; applies to new panes").to_string(),
@@ -5082,10 +5077,6 @@ impl SettingsView {
                     None,
                 ),
                 (tr!("Instant remote echo"), tr!(terminal_page::REMOTE_ECHO.0).to_string(), terminal_page::REMOTE_ECHO.1, None),
-                terminal_folds::group(tr!("Output lenses")),
-                (tr!("Format JSON"), String::new(), terminal_page::LENS_JSON, None),
-                (tr!("Fold stack frames"), String::new(), terminal_page::LENS_FRAMES, None),
-                (tr!("Fold long output"), String::new(), terminal_page::LENS_LONG, None),
                 terminal_folds::group(tr!("Terminal font")),
                 (
                     tr!("Font"),
@@ -5145,7 +5136,6 @@ impl SettingsView {
                 terminal_folds::group(tr!("Panes")),
                 (tr!("Keep panes even"), pane_rows::AUTOBALANCE.0.to_string(), pane_rows::AUTOBALANCE.1, None),
                 (tr!("Buttons at rest"), tr!(pane_rows::PANE_BUTTONS_REST_ABOUT).to_string(), pane_rows::PANE_BUTTONS_REST_WORDS, None),
-                (tr!("Terminal anchoring"), tr!(pane_rows::GRID_ANCHOR.0).to_string(), pane_rows::GRID_ANCHOR.1, None),
                 (tr!("Fade inactive panes"), pane_rows::FADE.0.to_string(), pane_rows::FADE.1, None),
                 (tr!("Fade amount"), tr!(pane_rows::FADE_AMOUNT.0).to_string(), pane_rows::FADE_AMOUNT.1, None),
                 (tr!("Fade inactive window"), pane_rows::FADE_WINDOW.0.to_string(), pane_rows::FADE_WINDOW.1, None),

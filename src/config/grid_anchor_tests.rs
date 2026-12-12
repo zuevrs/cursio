@@ -1,9 +1,8 @@
 //! The key `[terminal] grid_anchor` (b3505, experimental): `top` until the file says another (the spare height of a pane is under its last row, as it always was), the two words are read in any
-//! case and are what the settings write, a word that is neither is `top` and the rest of the file is kept, and the template names the key at its default in the table it belongs to. The
+//! case, a word that is neither is `top` and the rest of the file is kept, and the template names the key at its default in the table it belongs to. The
 //! reference's line for it is held in `reference_tests.rs`.
 
 use super::*;
-use crate::config_edit::{Pick, apply};
 
 #[test]
 fn a_file_that_says_nothing_leaves_the_spare_height_under_the_last_row() {
@@ -32,15 +31,6 @@ fn a_word_that_is_no_anchor_is_top_and_the_rest_of_the_file_is_kept() {
         let config = Config::parse(&text).unwrap_or_else(|why| panic!("grid_anchor = {said}: the file is read: {why:?}"));
         let kept = (config.terminal.scrollback, config.terminal.copy_on_select, config.terminal.grid_anchor);
         assert_eq!(kept, (777, true, GridAnchor::Top), "grid_anchor = {said}");
-    }
-}
-
-#[test]
-fn the_settings_write_the_word_and_it_reads_back_as_the_anchor() {
-    for anchor in [GridAnchor::Top, GridAnchor::Bottom] {
-        let written = apply("", &Pick::GridAnchor(anchor).changes()).unwrap();
-        assert!(written.contains(&format!("grid_anchor = \"{}\"", anchor.word())), "{written}");
-        assert_eq!(Config::parse(&written).unwrap().terminal.grid_anchor, anchor, "{written}");
     }
 }
 

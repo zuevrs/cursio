@@ -15,13 +15,9 @@ overscroll	Overscroll
 remote-echo	Instant remote echo
 suggest	Command suggestions
 tab-menu	Tab menu
-history-at-once	Save commands instantly
 shell-integration	Shell integration
 command-blocks	Mark each command
 transient-prompts	Fold old prompts
-lens-json	Format JSON
-lens-stacktrace	Fold stack frames
-lens-long	Fold long output
 cursor-fade	Fade
 cursor-trail	Cursor trail
 cursor-glow	Cursor glow
@@ -30,14 +26,11 @@ font-ligatures	Ligatures
 scrollback-saved	Save pane history
 pane-tape	Record agent panes
 recent-paths	Show recent paths
-resize-anchors	Anchor to bottom
-resize-slides	Slide lines
 match-program-background	Match program background
 match-program-head	Match the head
 extended-palette-dark	Extended dark palette
 extended-palette-light	Extended light palette
 display-p3	Use Display P3
-smooth-resize	Smooth resizing
 alt-click-moves-cursor	Option-click moves cursor
 selection-round	Round selection corners
 selection-reverse	Reversed selection

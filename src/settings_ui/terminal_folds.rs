@@ -38,7 +38,7 @@ pub(super) static FOLDS: [Fold; 10] = [
     Fold { id: KEYS_ID, title: tr_const!("Keys"), groups: &[tr_const!("Keyboard")], own: keys },
     Fold { id: DISPLAY_ID, title: tr_const!("Display"), groups: &[tr_const!("Display")], own: display },
     Fold { id: SCROLLING_ID, title: tr_const!("Scrolling and resizing"), groups: &[tr_const!("Scrolling"), tr_const!("Resizing")], own: scrolling },
-    Fold { id: COMMANDS_ID, title: tr_const!("Commands"), groups: &[tr_const!("Commands"), tr_const!("Output lenses")], own: commands },
+    Fold { id: COMMANDS_ID, title: tr_const!("Commands"), groups: &[tr_const!("Commands")], own: commands },
     Fold {
         id: FONT_ID,
         title: tr_const!("Font"),
@@ -87,9 +87,6 @@ fn scrolling(to: &mut Config, from: &Config) {
     to.smooth_scroll = from.smooth_scroll;
     to.overscroll = from.overscroll;
     to.scrollbar = from.scrollbar;
-    to.smooth_resize = from.smooth_resize;
-    to.resize_anchors_bottom = from.resize_anchors_bottom;
-    to.resize_slides_rows = from.resize_slides_rows;
     to.resize_rewrap = from.resize_rewrap;
 }
 
@@ -97,14 +94,10 @@ fn commands(to: &mut Config, from: &Config) {
     let (to, from) = (&mut to.terminal, &from.terminal);
     to.suggest = from.suggest;
     to.tab_menu = from.tab_menu;
-    to.history_at_once = from.history_at_once;
     to.shell_integration = from.shell_integration;
     to.command_blocks = from.command_blocks;
     to.transient_prompts = from.transient_prompts;
     to.remote_echo = from.remote_echo;
-    to.lens_json = from.lens_json;
-    to.lens_stacktrace = from.lens_stacktrace;
-    to.lens_long = from.lens_long;
 }
 
 fn font(to: &mut Config, from: &Config) {
@@ -148,9 +141,8 @@ fn colors(to: &mut Config, from: &Config) {
     to.selection_reverse = from.selection_reverse;
 }
 
-fn panes(to: &mut Config, from: &Config) {
-    to.terminal.grid_anchor = from.terminal.grid_anchor;
-}
+/// The settings of the panes that the fold holds are not in `[terminal]` (a pane's own are another table of the file, and are read where the page asks what is set, `advanced_set`).
+fn panes(_to: &mut Config, _from: &Config) {}
 
 fn history(to: &mut Config, from: &Config) {
     let (to, from) = (&mut to.terminal, &from.terminal);
@@ -282,15 +274,15 @@ mod tests {
         assert_eq!(one(|c| c.terminal.alt_click_moves_cursor = !c.terminal.alt_click_moves_cursor), [KEYS_ID]);
         assert_eq!(one(|c| c.terminal.padding_x = Some(9.0)), [DISPLAY_ID]);
         assert_eq!(one(|c| c.terminal.smooth_scroll = !c.terminal.smooth_scroll), [SCROLLING_ID]);
-        assert_eq!(one(|c| c.terminal.smooth_resize = !c.terminal.smooth_resize), [SCROLLING_ID]);
-        assert_eq!(one(|c| c.terminal.lens_json = !c.terminal.lens_json), [COMMANDS_ID]);
+        assert_eq!(one(|c| c.terminal.resize_rewrap = config::ResizeRewrap::Off), [SCROLLING_ID]);
         assert_eq!(one(|c| c.terminal.suggest = !c.terminal.suggest), [COMMANDS_ID]);
         assert_eq!(one(|c| c.font.line_height = 1.4), [FONT_ID]);
         assert_eq!(one(|c| c.font.code_size = 120.0), [FONT_ID]);
         assert_eq!(one(|c| c.terminal.cursor_trail = !c.terminal.cursor_trail), [CURSOR_ID]);
         assert_eq!(one(|c| c.terminal.selection_reverse = !c.terminal.selection_reverse), [COLORS_ID]);
         assert_eq!(one(|c| c.terminal.display_p3 = !c.terminal.display_p3), [COLORS_ID]);
-        assert_eq!(folds_set(&Config::parse("[terminal]\ngrid_anchor = \"bottom\"\n").unwrap()), [PANES_ID]);
+        // A setting that no row shows any more still works from the file, and opens no fold.
+        assert!(folds_set(&Config::parse("[terminal]\ngrid_anchor = \"bottom\"\nlens_json = false\nsmooth_resize = true\nhistory_at_once = false\n").unwrap()).is_empty());
         assert_eq!(one(|c| c.terminal.history_file = "~/.cache/zsh/history".into()), [HISTORY_ID]);
         assert_eq!(one(|c| c.terminal.pane_tape = !c.terminal.pane_tape), [HISTORY_ID]);
         // The first card stands outside every fold, and a path of spaces is no path.
@@ -327,7 +319,7 @@ mod tests {
                 row(tr!("Smooth scrolling")),
                 row(tr!("Scrollback lines")),
                 group(tr!("Resizing")),
-                row(tr!("Smooth resizing")),
+                row(tr!("Re-wrap while resizing")),
                 row(tr!("Terminal command")),
             ],
             &[tr_const!("Copy on select"), tr_const!("Scrollback lines"), tr_const!("Terminal command")],
@@ -341,7 +333,7 @@ mod tests {
                 (tr!("Terminal command"), None),
                 (tr!("Flash copied text"), Some(PASTING_ID)),
                 (tr!("Smooth scrolling"), Some(SCROLLING_ID)),
-                (tr!("Smooth resizing"), Some(SCROLLING_ID)),
+                (tr!("Re-wrap while resizing"), Some(SCROLLING_ID)),
             ]
         );
     }

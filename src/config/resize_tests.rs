@@ -65,8 +65,6 @@ fn each_setting_writes_one_key_under_terminal_and_nothing_else_moves() {
     for start in [TEMPLATE, "theme = \"dark\"\n\n[terminal]\nscrollback = 500\nsmooth_scroll = true\n"] {
         let before = Config::parse(start).unwrap();
         let cases = [
-            (Pick::ResizeAnchorsBottom(false), "resize_anchors_bottom", Pick::ResizeAnchorsBottom(true)),
-            (Pick::ResizeSlidesRows(true), "resize_slides_rows", Pick::ResizeSlidesRows(false)),
             (Pick::ResizeRewrap(ResizeRewrap::Off), "resize_rewrap", Pick::ResizeRewrap(ResizeRewrap::CrossFade)),
         ];
         for (pick, key, back) in cases {

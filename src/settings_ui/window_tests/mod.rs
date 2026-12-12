@@ -516,7 +516,6 @@ mod remote_control;
 mod font_cells;
 mod pane_room;
 mod line_height_row;
-mod lens_rows;
 mod scrollbar;
 mod ground_rows;
 mod selection_ui_rows;
@@ -911,14 +910,10 @@ mod your_projects_setup_rows;
 mod account_project_row;
 // The three rows of how the panes stand, under the rows of the panes on the Terminal page: the surface (cards or a sheet), how far the lines of a sheet run and their tone (b3440).
 mod sheet_rows;
-// The three rows of the card `Resizing` after `Scrollback lines`: the last line held at the lower edge, lines that slide, and the re-wrap.
+// The row `Re-wrap while resizing` of the Terminal page: a choice of two words, what a press picks, and how the search finds it.
 mod resize_rows;
 // The row `Use Display P3` of the Terminal page (b3498): a Mac's switch, on until the file says `display_p3 = false`; a press picks the other end, and a Windows page has no row for it.
 mod display_p3_row;
-// The row `Smooth resizing` of the Terminal page (b3500): off until the file says `smooth_resize = true`, and a press picks the other end.
-mod smooth_resize_row;
-// The row `Terminal anchoring` of the Terminal page (b3505, experimental): `top` until the file says `grid_anchor = "bottom"`, and a press picks the other end.
-mod grid_anchor_row;
 // The row `Import theme` of the Appearance page: a button for the file panel, and what a file that is chosen comes to (b3521).
 mod theme_import_row;
 // The red line that says a change could not be made: under the head of the page and above its rows.

@@ -110,7 +110,6 @@ fn every_key_that_settings_writes_is_a_setting_by_id() {
         Pick::VisualBell(false),
         Pick::Suggest(false),
         Pick::TabMenu(false),
-        Pick::HistoryAtOnce(false),
         Pick::HistoryFile("~/.cache/zsh/history".to_string()),
         Pick::Notifications(false),
         Pick::Scrollback(5000),

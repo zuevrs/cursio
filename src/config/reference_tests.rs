@@ -40,8 +40,8 @@ const LINES: &[(&str, &str, &[&str])] = &[
     ("selection_round", "| `[terminal]` |", &["`selection_round` (off unless asked for)", "outline of the whole selection", "square where one line lies on another"]),
     ("selection_bg", "| `[terminal]` |", &["`selection_bg` and `selection_fg`", "`\"#rrggbb\"`", "1.5 to 1", "2.5 to 1", "beside its field"]),
     ("display_p3", "| `[terminal]` |", &["`display_p3` (on unless turned off; a Mac only)", "wide Display P3 gamut", "sRGB", "`Use Display P3`", "`Disable Display P3`"]),
-    ("smooth_resize", "| `[terminal]` |", &["`smooth_resize` (off unless asked for)", "stood still", "`Smooth resizing`", "`Disable smooth resizing`"]),
-    ("grid_anchor", "| `[terminal]` |", &["`grid_anchor` (`top` unless", "experimental", "above the first row", "`Terminal anchoring`"]),
+    ("smooth_resize", "| `[terminal]` |", &["`smooth_resize` (off unless asked for)", "stood still", "no row for this key any more"]),
+    ("grid_anchor", "| `[terminal]` |", &["`grid_anchor` (`top` unless", "experimental", "above the first row", "no row for this key any more"]),
     ("selection_reverse", "| `[terminal]` |", &["`selection_reverse` (off unless asked for)", "reverse video", "kept for its part", "has the look's own selection"]),
     ("alt_click_moves_cursor", "| `[terminal]` |", &["`alt_click_moves_cursor` (on unless turned off)", "arrow keys", "half a second", "`Option-click moves cursor`", "`Disable moving the cursor by a click`"]),
 ];

@@ -744,10 +744,6 @@ Fade inactive window	Приглушать неактивное окно
 Focus follows mouse	Фокус следует за мышью
 Buttons at rest	Кнопки в покое
 On keeps them in sight, faint, until the pointer comes	Если включено, они остаются на виду бледными, пока не придёт указатель
-Smooth resizing	Плавное изменение размера
-The text follows a drag at once; the program is told when it stops	Текст следует за перетаскиванием сразу; программе сообщают, когда оно закончится
-Terminal anchoring	Привязка терминала
-Experimental: where the spare height of a pane goes, under the last row or above the first	Экспериментально: куда уходит лишняя высота панели — под последнюю строку или над первую
 Keep panes even	Выравнивать размеры панелей
 # Settings: the Notifications page (src/settings_ui.rs, notify_grid.rs, tone_rows.rs, banner.rs)
 Banners	Баннеры
@@ -1114,18 +1110,12 @@ Scrollback lines	Строк в истории прокрутки
 From the next start	Со следующего запуска
 Resizing	Изменение размера
 Scrolling and resizing	Прокрутка и размер
-Anchor to bottom	Прижимать к низу
-The last line stays at the lower edge while a pane's height changes	Последняя строка остаётся у нижнего края, пока меняется высота панели
-Slide lines	Сдвигать строки
-Lines glide to their new places where a change of height moves them, instead of jumping	Строки плавно переезжают на новые места, куда их двигает изменение высоты, вместо прыжка
 Re-wrap while resizing	Переносить строки заново при изменении размера
 When a pane's width changes: wrap at once, or dissolve into the new lines as you drag	Когда меняется ширина панели: переносится сразу или растворяется в новых строках, пока вы тянете
 Commands	Команды
 Command suggestions	Подсказки команд
 Tab menu	Меню по Tab
 Tab at a prompt lists completions	Tab в приглашении показывает варианты завершения
-Save commands instantly	Сохранять команды сразу
-Each command goes into the history file as it runs; zsh only, in new panes	Каждая команда сразу попадает в файл истории; только zsh, в новых панелях
 Shell integration	Интеграция с оболочкой
 Marks and jumping between prompts need it; applies to new panes	Нужно для меток и переходов между приглашениями; действует для новых панелей
 Mark each command	Отмечать каждую команду
@@ -1134,11 +1124,6 @@ Fold old prompts	Сворачивать старые приглашения
 A prompt of several lines shrinks to one once its command has run	Приглашение из нескольких строк сжимается до одной, когда его команда выполнена
 Instant remote echo	Мгновенное эхо в удалённых панелях
 Shows what you type at once when a computer is slow to answer	Показывает набираемое сразу, когда компьютер медленно отвечает
-Output lenses	Линзы вывода
-Format JSON	Форматировать JSON
-Fold stack frames	Сворачивать кадры стека
-Fold long output	Сворачивать длинный вывод
-Each lens has a palette command; off removes it.	У каждой линзы есть команда в палитре; выключение убирает её.
 Set on the Notifications page	Задаётся на странице «Уведомления»
 Open Notifications	Открыть уведомления
 History file	Файл истории
@@ -4550,13 +4535,9 @@ overscroll	прокрутку за край
 echo at once on remote panes	немедленное эхо на удалённых панелях
 command suggestions	подсказки команд
 tab menu	меню вкладки
-saving each command at once	немедленное сохранение каждой команды
 shell integration	интеграцию с оболочкой
 command marks	метки команд
 folding of old prompts	сворачивание старых приглашений
-JSON formatting	форматирование JSON
-folding of stack frames	сворачивание кадров стека
-folding of long output	сворачивание длинного вывода
 cursor fade	затухание курсора
 cursor trail	след курсора
 cursor glow	свечение курсора
@@ -4565,13 +4546,10 @@ font ligatures	лигатуры шрифта
 history on disk	историю на диске
 tape of agent panes	запись панелей с агентами
 recently used paths	недавно использованные пути
-last line anchoring while resizing	удержание последней строки при изменении размера
-line sliding while resizing	сдвиг строк при изменении размера
 matching of the program's background	подстройку под фон программы
 matching of the program's background by the head	подстройку под фон программы по шапке
 extended palette in dark themes	расширенную палитру в тёмных темах
 extended palette in light themes	расширенную палитру в светлых темах
-smooth resizing	плавное изменение размера
 moving the cursor by a click	перемещение курсора щелчком
 round selection corners	скруглённые углы выделения
 reversed selection	инвертированное выделение

@@ -108,6 +108,15 @@ pub(super) fn terminal_more_is_set(config: &crate::config::Config) -> bool {
         terminal.extended_palette_dark = start.terminal.extended_palette_dark;
         terminal.extended_palette_light = start.terminal.extended_palette_light;
         terminal.swap_ctrl_cmd = start.terminal.swap_ctrl_cmd;
+        // What the file may still say and no row shows any more: it keeps its effect, and it is no setting that a fold could open.
+        terminal.smooth_resize = start.terminal.smooth_resize;
+        terminal.resize_anchors_bottom = start.terminal.resize_anchors_bottom;
+        terminal.resize_slides_rows = start.terminal.resize_slides_rows;
+        terminal.grid_anchor = start.terminal.grid_anchor;
+        terminal.history_at_once = start.terminal.history_at_once;
+        terminal.lens_json = start.terminal.lens_json;
+        terminal.lens_stacktrace = start.terminal.lens_stacktrace;
+        terminal.lens_long = start.terminal.lens_long;
         font.family = start.font.family.clone();
         font.family_named = start.font.family_named;
         font.size = start.font.size;

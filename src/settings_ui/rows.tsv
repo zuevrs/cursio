@@ -153,21 +153,14 @@ terminal	terminal-scrolling	Overscroll
 terminal	terminal-scrolling	Scroll speed
 terminal	terminal-scrolling	Scrollbar	scroll bar, scroller, overlay scroll, show scroll
 terminal	-	Scrollback lines	history, buffer, lines kept, scroll history, memory
-terminal	terminal-scrolling	Smooth resizing
-terminal	terminal-scrolling	Anchor to bottom
-terminal	terminal-scrolling	Slide lines
 terminal	terminal-scrolling	Re-wrap while resizing
 terminal	terminal-commands	Command line
 terminal	terminal-commands	Command suggestions
 terminal	terminal-commands	Tab menu
-terminal	terminal-commands	Save commands instantly
 terminal	terminal-commands	Shell integration
 terminal	terminal-commands	Mark each command
 terminal	terminal-commands	Fold old prompts
 terminal	terminal-commands	Instant remote echo
-terminal	terminal-commands	Format JSON
-terminal	terminal-commands	Fold stack frames
-terminal	terminal-commands	Fold long output
 terminal	terminal-history	History file
 terminal	-	Font	typeface, monospace, font family, terminal font
 terminal	-	Font size	text size, zoom, bigger, smaller
@@ -195,7 +188,6 @@ terminal	terminal-colors	Reversed selection
 terminal	terminal-colors	Selection colors
 terminal	terminal-panes	Keep panes even
 terminal	terminal-panes	Buttons at rest
-terminal	terminal-panes	Terminal anchoring
 terminal	terminal-panes	Fade inactive panes
 terminal	terminal-panes	Fade amount
 terminal	terminal-panes	Fade inactive window

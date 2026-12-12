@@ -3,7 +3,6 @@
 # Only a label that makes a name is here (a row's title, a choice's word, a heading); a sentence does not. A row that was given a shorter name (a name is three words at most, `settings_ui/calm.rs`) is
 # called by the name it had.
 Activity in tabs	Show activity in tabs
-Anchor to bottom	Anchor the last line while resizing
 App links	Links that open apps
 Back and forward	Show back and forward buttons
 Buttons at rest	Pane buttons at rest
@@ -40,14 +39,12 @@ Pane colors	Pane colours
 Programs in Activity	Idle processes in activity
 Record agent panes	Keep a tape of each agent pane
 Rim light	Rim light on the line
-Save commands instantly	Save each command at once
 Save pane history	Keep each pane’s history on disk
 Selection colors	Selection colours
 Sheet line tone	Tone of the lines
 Sheet lines	Lines of a sheet
 Shell integration	Let shells say where commands are
 Show recent paths	Show recently used paths
-Slide lines	Slide lines while resizing
 Tab behavior	Tab behaviour
 Tab icon color	Tab icon colour
 Use color file icons	Use colour file icons

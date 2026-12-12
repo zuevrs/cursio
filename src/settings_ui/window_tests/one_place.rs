@@ -303,8 +303,6 @@ fn the_rows() -> Vec<(Page, &'static str, &'static str, &'static str, &'static s
         (Page::Terminal, "Fold old prompts", "shrinks", "transient-prompts", "terminal", "transient_prompts", Setting::Bool(true)),
         (Page::Terminal, "Show recent paths", "vim", "recent-paths", "terminal", "recent_paths", Setting::Bool(false)),
         (Page::Terminal, "Record agent panes", "replay", "pane-tape", "terminal", "pane_tape", Setting::Bool(false)),
-        (Page::Terminal, "Anchor to bottom", "divider", "resize-anchors", "terminal", "resize_anchors_bottom", Setting::Bool(false)),
-        (Page::Terminal, "Slide lines", "glide", "resize-slides", "terminal", "resize_slides_rows", Setting::Bool(true)),
         (Page::Notifications, "Exit code", "exit", "notify-commands", "terminal", "notify_commands", Setting::Bool(true)),
     ]
 }

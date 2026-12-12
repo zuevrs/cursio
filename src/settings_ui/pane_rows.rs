@@ -3,7 +3,7 @@
 //! cursor's and the scrolling's rows do (`terminal_page.rs`).
 
 use super::*;
-use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, GridAnchor, PutAwayAt, fade_step, line_opacity_of, line_opacity_step};
+use crate::config::{FADE_STEPS, FadeInactive, FocusBorderAnimation, FocusBorderColor, FocusBorderStrength, PutAwayAt, fade_step, line_opacity_of, line_opacity_step};
 
 /// What the row of autobalance says under its title, and the words a search for it goes by.
 pub(super) const AUTOBALANCE: (&str, &str) = (
@@ -92,18 +92,6 @@ pub(super) const FOCUS_MOUSE: (&str, &str) = (
     "focus follows mouse pointer hover cursor over pane keyboard click without sloppy focus move",
 );
 
-/// The row `Smooth resizing` (`smooth_resize`, b3500): what it says under its title, and the words a search for it goes by.
-pub(super) const SMOOTH_RESIZE: (&str, &str) = (
-    tr_const!("The text follows a drag at once; the program is told when it stops"),
-    "smooth resizing resize reflow text follow drag divider window edge program told size once stops redraw flicker settle winch terminal pane smoothly",
-);
-
-/// The row `Terminal anchoring` (`grid_anchor`, b3505): what it says under its title, and the words a search for it goes by.
-pub(super) const GRID_ANCHOR: (&str, &str) = (
-    tr_const!("Experimental: where the spare height of a pane goes, under the last row or above the first"),
-    "terminal anchoring anchor grid pin text top bottom pane spare height row foot experimental experiment resize",
-);
-
 impl SettingsView {
     /// The part of the Terminal page that is about the panes of a tab.
     pub(super) fn pane_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -151,14 +139,6 @@ impl SettingsView {
         let rest = self.switch("pane-buttons-at-rest", self.config.pane_buttons_at_rest, Pick::PaneButtonsAtRest, cx);
         // What is said of the line (its colour, thickness, opacity, movement and rim light) is not drawn while the line is off (`hung.rs`).
         let follows = self.switch("focus-follows-mouse", self.config.focus_follows_mouse, Pick::FocusFollowsMouse, cx);
-        // Named by the English words, as every choice is (`segments_said`): a window in Russian drew `terminal-anchor-0` and `-1` here, and a script presses by the name.
-        let anchor = self.segments_said(
-            "terminal-anchor",
-            &[(tr_const!("Top"), GridAnchor::Top), (tr_const!("Bottom"), GridAnchor::Bottom)],
-            self.config.terminal.grid_anchor,
-            Pick::GridAnchor,
-            cx,
-        );
         // The corner of the strip of the windows that are put away (`put_away_at`): four words, so a list under a chip, as every choice of more than three words is.
         let put_away = self.segments(
             "put-away-at",
@@ -171,7 +151,6 @@ impl SettingsView {
             Item::Heading(tr!("Panes")),
             self.row(tr!("Keep panes even"), tr!(AUTOBALANCE.0), AUTOBALANCE.1, autobalance),
             self.row(tr!("Buttons at rest"), tr!(PANE_BUTTONS_REST_ABOUT), PANE_BUTTONS_REST_WORDS, rest),
-            self.row(tr!("Terminal anchoring"), tr!(GRID_ANCHOR.0), GRID_ANCHOR.1, anchor),
             self.row(tr!("Fade inactive panes"), tr!(FADE.0), FADE.1, fade),
             self.row(tr!("Fade amount"), tr!(FADE_AMOUNT.0), FADE_AMOUNT.1, amount),
             self.row(tr!("Fade inactive window"), tr!(FADE_WINDOW.0), FADE_WINDOW.1, window),
@@ -192,7 +171,7 @@ impl SettingsView {
     pub(super) fn describe_panes(&self) -> String {
         let on = |yes: bool| if yes { "on" } else { "off" };
         format!(
-            "  panes: autobalance {}, fade {} amount {:.1} window {}, line {} {} {}, focus follows mouse {}, smooth resizing {}, anchor {}\n",
+            "  panes: autobalance {}, fade {} amount {:.1} window {}, line {} {} {}, focus follows mouse {}\n",
             on(self.config.autobalance_panes),
             self.config.fade_inactive.word(),
             fade_step(self.config.fade_amount),
@@ -201,8 +180,6 @@ impl SettingsView {
             self.config.focus_border_strength.word(),
             self.config.focus_border_animation.word(),
             on(self.config.focus_follows_mouse),
-            on(self.config.terminal.smooth_resize),
-            self.config.terminal.grid_anchor.word(),
         ) + &format!(
             "  focus line: {}, opacity {}%\n",
             on(self.config.focus_border),
