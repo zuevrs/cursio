@@ -147,11 +147,16 @@ impl Ask {
         // The call is read where it stands: a copy of it would copy every place and every word of its input again.
         let null = Value::Null;
         let call = params.get("toolCall").unwrap_or(&null);
+        // What the call had said in words before the request: the words that the request adds to a call that had begun are the reason for the question, and no print of the call.
+        let before = text(call, "toolCallId").and_then(|id| transcript.content_said(id));
         let draws = if text(call, "toolCallId").is_some() {
             transcript.tool_call(call)
         } else {
             Vec::new()
         };
+        if let (Some(id), Some(before)) = (text(call, "toolCallId"), before) {
+            transcript.set_aside_asked_words(id, before);
+        }
         if let Some(id) = text(call, "toolCallId") {
             transcript.keep_asked_change(id);
         }

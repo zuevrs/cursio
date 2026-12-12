@@ -174,6 +174,9 @@ pub struct Tool {
     tail_told: Vec<Detail>,
     /// Whether its diff was already shown, to ask for a permission.
     diff_shown: bool,
+    /// The words that the agent's request for leave to make the call put in `content` after the call had begun: the reason that it asks for (Cursor Agent: `Not in allowlist: sleep`). They are
+    /// for the card that asks and are no print of the call, so the row leaves them out while no later telling has said other content (`Tool::told_content`, `Transcript::set_aside_asked_words`).
+    asked_words: Option<Vec<Value>>,
     ended: bool,
     /// Whether the person's Stop ended this call (`Transcript::cancel_all_but`) and not the agent's own word. What a command that was stopped says as it goes (what it printed, how it ended)
     /// comes after the Stop, and is told once, with the row left stopped (`stop_word_told`): the row has those words, as a session that is loaded has them.
@@ -480,6 +483,15 @@ impl Tool {
         !matches!(self.status.as_str(), "" | "pending")
     }
 
+    /// The content of the call as its row reads it: what the call said, and not the words that a request for leave put there as its reason (`asked_words`) while nothing was said after them. A command
+    /// that was asked about and printed `hello` says `hello` on its row, and says nothing where it printed nothing.
+    fn told_content(&self) -> &[Value] {
+        match &self.asked_words {
+            Some(asked) if *asked == self.content => &[],
+            _ => &self.content,
+        }
+    }
+
     /// The last lines of what the command has printed so far, when they are other than the ones that a window was last told (`fix186` t3, b765): a command
     /// that is at work says them as it goes, so that the Thread's shut row can show a build move without being opened. They are read as the end of the call
     /// is (`dialect::shown_of`: what is fenced is said without its fence) and bounded as the row bounds them (`chat::tail_of`). Nothing for a call that is not
@@ -491,7 +503,7 @@ impl Tool {
         if !self.live && self.streamed_output.trim().is_empty() {
             return None;
         }
-        let (content, output): (&[Value], Option<&Value>) = if self.live { (&self.content, self.output.as_ref()) } else { (&[], None) };
+        let (content, output): (&[Value], Option<&Value>) = if self.live { (self.told_content(), self.output.as_ref()) } else { (&[], None) };
         let mut shown = dialect::shown_of(content, output, self.input.as_ref(), &self.status);
         // What the call streamed is its output where its content shows no words: a block that names the call's terminal (`{"type": "terminal"}`, Codex's adapter) says nothing that a row can show.
         if details_of(&shown.content, false).is_empty() && !self.streamed_output.trim().is_empty() {
@@ -2257,7 +2269,7 @@ impl Transcript {
             } else if after_stop {
                 tool.stop_word_told = true;
             }
-            let mut shown = dialect::shown_of(&tool.content, tool.output.as_ref(), tool.input.as_ref(), &tool.status);
+            let mut shown = dialect::shown_of(tool.told_content(), tool.output.as_ref(), tool.input.as_ref(), &tool.status);
             // A call that failed made no change. The diff that the call was first told with is the change that was asked for, and an agent that says only `failed` in its last telling, with no
             // content, leaves it where it was: a card at the end of the turn that counted it would list a file that is as it was, and `Undo all` would be asked to put back what never came.
             if !parent_ok {
@@ -2625,6 +2637,29 @@ impl Transcript {
             if self.asked_changes.len() < MOST_TOOLS || self.asked_changes.contains_key(&file) {
                 self.asked_changes.insert(file, changes);
             }
+        }
+    }
+
+    /// What the call `id` has said in `content`, as the hash of its words (0 where it has said none) and the key that it is kept under: read before a request for leave is told as the call (`set_aside_asked_words`).
+    /// None for a call that nothing has said yet.
+    pub(super) fn content_said(&self, id: &str) -> Option<(String, u64)> {
+        let key = self.live_id(id);
+        self.tools.get(&key).map(|tool| (key, tool.said.content))
+    }
+
+    /// A request for leave that was told as the call `id` (`Ask::of`) has said words that the call had not said before: the reason that the agent asks for, which Cursor Agent puts in the `content` of the
+    /// request (`Not in allowlist: sleep`) and ends the call with a `rawOutput` that holds what the command printed. They are for the card that asks and no print of the call, and a row that took them for
+    /// its output would show the reason where the command's own lines are (`Tool::told_content`). `before` is what `content_said` gave before the request was told. Only a request that came to a call that had
+    /// begun and that adds words and nothing else (a diff is the change that the call goes on to make, and stays) is set aside; a call that the request itself began is left as it was.
+    pub(super) fn set_aside_asked_words(&mut self, id: &str, before: (String, u64)) {
+        let key = self.live_id(id);
+        if key != before.0 {
+            return;
+        }
+        let Some(tool) = self.tools.get_mut(&key) else { return };
+        let only_words = !tool.content.is_empty() && tool.content.iter().all(|block| text(block, "type") == Some("content"));
+        if tool.said.content != before.1 && only_words {
+            tool.asked_words = Some(tool.content.clone());
         }
     }
 

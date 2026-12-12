@@ -32,6 +32,8 @@ mod corpus;
 mod goal_helper;
 // What the Thread says of a command that an agent ran: the lines it printed and its code, without the words that the agent writes round them.
 mod commands_told;
+// What the row of a call says of what it printed or of how it failed, where its agent put words round them or its reason for asking where the print goes.
+mod failed_words;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
