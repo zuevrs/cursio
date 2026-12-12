@@ -643,6 +643,8 @@ impl SettingsView {
         let words_least = row.words_least.filter(|_| told);
         let wrap = self.rows_wrap.get() || self.rows_in_column.get() || words_least.is_some();
         let (title, flip, pointed) = (row.title, row.flip.clone(), row.pointed.clone());
+        // A row whose whole line is a press (a switch's) is lit as one thing, its switch inside, and so stands in from the card by the room of a lit row.
+        let room = if flip.is_some() { Lit::Row.room() } else { row.room };
         let (dim, mark) = match row.differs {
             project_scope::Differs::Never => (self.in_project(), None),
             project_scope::Differs::May => (false, None),
@@ -697,7 +699,7 @@ impl SettingsView {
             .when(!wrap && !tall, |line| line.h(px(row_height(told))))
             .when(wrap || tall, |line| line.min_h(px(row_height(told))).py(px(controls::XS)))
             .when(wrap, |line| line.flex_wrap().gap_y(px(controls::XS)))
-            .px(px(controls::MD - row.room))
+            .px(px(controls::MD - room))
             .flex()
             .items_center()
             .gap(px(controls::MD))
@@ -729,6 +731,7 @@ impl SettingsView {
             )
             .child(
                 div()
+                    .when(flip.is_some(), controls::own_press)
                     .when(!tall, |control| control.flex_none())
                     .when(tall, |control| control.max_w_full().min_w_0())
                     .flex()
@@ -740,10 +743,19 @@ impl SettingsView {
                     }),
             );
         match flip {
-            Some(flip) => line
-                .id(SharedString::from(format!("settings-row-{title}")))
-                .cursor_pointer()
-                .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
+            Some(flip) => div()
+                .w_full()
+                .flex_none()
+                .px(px(room))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("settings-row-{title}")))
+                        .w_full()
+                        .cursor_pointer()
+                        .lit(&theme, Lit::Row)
+                        .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
+                        .child(line),
+                )
                 .into_any_element(),
             None => match pointed {
                 Some(pointed) => line
