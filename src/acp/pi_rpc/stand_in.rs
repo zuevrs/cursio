@@ -17,6 +17,14 @@ pub(super) fn model(provider: &str, id: &str, name: &str, reasoning: bool) -> Va
 /// The id of the session that the stand-in is in after a `clone`: pi makes one of its own.
 pub(super) const CLONED: &str = "c10e0000-1111-4222-8333-444444444444";
 
+/// The id of the session that the stand-in is in after a `fork`: not the one that `clone` makes, so that a test sees which of the two pi was asked.
+pub(super) const FORKED: &str = "f0e50000-1111-4222-8333-444444444444";
+
+/// The `entryId` that `get_fork_messages` gives the message of the person that stands `at`-th in its list (from 0): eight hex digits as pi's are, and told apart by their place.
+pub(super) fn entry_of(at: usize) -> String {
+    format!("{:08x}", 0xa8815d42_u32 + at as u32)
+}
+
 /// What a `get_commands` of pi answers: an extension's command, a prompt template and a skill.
 pub(super) fn commands() -> Vec<Value> {
     vec![
@@ -55,6 +63,10 @@ pub(super) struct StandIn {
     pub auto_compaction: bool,
     /// What `get_session_stats` gives where a test sets it; else a full answer.
     pub stats: Option<Value>,
+    /// The messages of the person that pi compacted away: they are no longer in `get_messages` and are still on the branch, so `get_fork_messages` lists them before the others.
+    pub compacted_away: Vec<String>,
+    /// The commands that an extension cancels: pi answers them with `cancelled: true` and does nothing.
+    pub cancels: HashSet<String>,
 }
 
 impl StandIn {
@@ -79,7 +91,17 @@ impl StandIn {
             message_count: 0,
             auto_compaction: true,
             stats: None,
+            compacted_away: Vec::new(),
+            cancels: HashSet::new(),
         }
+    }
+
+    /// The messages of the person on the branch that `get_fork_messages` lists, in order: those that were compacted away, then those of the history that have words, each with its place in the
+    /// history where it has one.
+    fn people(&self) -> Vec<(Option<usize>, String)> {
+        let away = self.compacted_away.iter().map(|text| (None, text.clone()));
+        let kept = self.history.iter().enumerate().filter_map(|(at, message)| people_words(message).map(|text| (Some(at), text)));
+        away.chain(kept).collect()
     }
 
     fn state(&self) -> Value {
@@ -179,6 +201,29 @@ impl StandIn {
                 self.session = CLONED.to_string();
                 Some(json!({"cancelled": false}))
             }
+            // The messages of the person on the branch, each with the id that `fork` takes and its exact words.
+            "get_fork_messages" => {
+                let people: Vec<Value> = self.people().into_iter().enumerate().map(|(at, (_, text))| json!({"entryId": entry_of(at), "text": text})).collect();
+                Some(json!({"messages": people}))
+            }
+            // `fork` goes before a message of the person: pi makes a session of what came before that message and goes to it (a new id, the old file kept) and gives the words of the message back,
+            // for the person to say again or change. An id that names no message is refused, and an extension may cancel it.
+            "fork" => {
+                let entry = command["entryId"].as_str().unwrap_or_default().to_string();
+                match self.people().into_iter().enumerate().find(|(at, _)| entry_of(*at) == entry) {
+                    None => {
+                        response["success"] = json!(false);
+                        response["error"] = json!("Invalid entry ID for forking");
+                        None
+                    }
+                    Some(_) if self.cancels.contains("fork") => Some(json!({"cancelled": true})),
+                    Some((_, (place, text))) => {
+                        self.history.truncate(place.unwrap_or(0));
+                        self.session = FORKED.to_string();
+                        Some(json!({"cancelled": false, "text": text}))
+                    }
+                }
+            }
             "steer" => {
                 self.held.push(command["message"].as_str().unwrap_or_default().to_string());
                 None
@@ -246,6 +291,13 @@ impl Rig {
     pub(super) fn forking(source: &str) -> Rig {
         let command: Vec<String> = ["pi", "--mode", "rpc"].iter().map(|word| word.to_string()).collect();
         let talk = Talk::new(Options { command: command.clone(), fork: Some(source.to_string()), ..chatty() });
+        Rig { talk, bridge: PiRpcBridge::for_command(&command), pi: StandIn::new(), command, served: 0, wrote: Vec::new(), said: Vec::new() }
+    }
+
+    /// A Thread that is begun as a fork of the session `source` at the answer that `point` names (`--fork-point`), over `pi --mode rpc`.
+    pub(super) fn forking_at(source: &str, point: ForkPoint) -> Rig {
+        let command: Vec<String> = ["pi", "--mode", "rpc"].iter().map(|word| word.to_string()).collect();
+        let talk = Talk::new(Options { command: command.clone(), fork: Some(source.to_string()), fork_at: Some(point), ..chatty() });
         Rig { talk, bridge: PiRpcBridge::for_command(&command), pi: StandIn::new(), command, served: 0, wrote: Vec::new(), said: Vec::new() }
     }
 

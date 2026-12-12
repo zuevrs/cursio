@@ -197,12 +197,16 @@ pub const SPEC: VendorSpec = VendorSpec {
         resume_words: &["pi", "--session"],
         format: Some(crate::sessions::SessionFormat::Omp),
         // `pi --fork <path|id>` makes a session of the one that is named and goes on in it (`pi --help`), and a Thread of it forks over its own protocol: the bridge answers `session/fork` with
-        // pi's `clone` (`acp::pi_rpc`), so the row of a session that is over has a Fork on its screen and a Thread has one where it says it can.
+        // pi's `clone` (`acp::pi_rpc`), or with its `fork` where the request names the answer to fork at, so the row of a session that is over has a Fork on its screen and a Thread has one where
+        // it says it can.
         fork: super::session_facts::ForkOnScreen::ResumeFlag(&["--fork", "{id}"]),
         native_source: Some(crate::library::NativeSource::Pi),
         wire: "pi",
         in_a_thread: super::session_facts::InAThread::Never,
-        fork_at_a_message: false,
+        // Seen on a real pi (2026-12-12): its RPC `get_fork_messages` lists the messages of the PERSON on the branch, each with an 8-digit `entryId` and its exact words, and `fork` at one of them
+        // makes a NEW session (a new id and file; the one it left is kept as it was) of what was said BEFORE that message: a turn in it does not know a word of what came after. So the bridge finds
+        // the answer that the Thread names in what was said and forks before the message of the person that follows it (`acp::pi_rpc`, `place`), and where none follows it keeps the whole branch.
+        fork_at_a_message: true,
     },
     mcp_install: true,
     extension: Some(super::extension::Extension {

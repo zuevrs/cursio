@@ -27,7 +27,8 @@
 //! `export_html`, `get_session_stats` and `set_auto_compaction`, `_session/steering` (Send now) is `steer`, a Stop is `abort` once (after a `clear_queue` where pi holds a queue, and with
 //! `abort_retry` in a wait for a retry), `session/new` is `get_state`, `get_available_models`, `get_available_thinking_levels` and `get_commands` (and `new_session` where a session was open
 //! already), `session/load` is `switch_session` where the session is another and `get_messages` for what was said in it, `session/fork` is `clone` of the session pi is in (after a `switch_session` where it is another),
-//! `session/set_config_option` is `set_model` or `set_thinking_level`,
+//! or, where the request names the answer that the fork is made at (`_meta.jetbrains.air.fork`), `get_messages` and `get_fork_messages` and then `fork` at the message of the person
+//! that follows that answer, `session/set_config_option` is `set_model` or `set_thinking_level`,
 //! and the answer to a dialog is `extension_ui_response`.
 
 use super::omp_rpc::{self, ExtensionUiRequest};
@@ -66,12 +67,22 @@ mod door_tests;
 // What a row says of a command of pi's: what it printed and its code, and none of pi's own words round them.
 #[cfg(test)]
 mod command_words_tests;
+// A fork at the answer that the Thread names: pi's `get_fork_messages` and `fork`.
+#[cfg(test)]
+mod fork_at_tests;
 
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
 
 /// What a Thread is told when it is asked to go to a session by its id that no file of pi's names: pi opens a session in a running program by its file.
 pub const NO_SUCH_SESSION: &str = "pi has no session by that name in its folder of sessions";
+
+/// What a Thread is told when it asks to fork a session at an answer that the session does not hold, or at one that pi has no message of the person to fork before: nothing is forked, and the
+/// Thread stays where it was.
+const NO_SUCH_MESSAGE: &str = "pi has no message like that one in this session to fork at";
+
+/// What a Thread is told when the request names the answer to fork at in words that cannot be read: it is no fork of the whole session, which would keep what the person cut away.
+const UNREADABLE_POINT: &str = "the message to fork at is not named in words that pi's bridge can read";
 
 /// The most commands that are waited for at once: a pi that answers none cannot make the table grow without end.
 const MOST_ASKED: usize = 512;
@@ -125,6 +136,12 @@ enum Asked {
     Quiet,
     /// `clone`: pi makes a session of the one it is in, the whole branch it is on, and goes to it (`session/fork`): the session open that waits goes on with its answer.
     Fork,
+    /// `get_messages`, asked to place a fork at an answer (`Cut`): what was said on the branch, not the replay of a load.
+    CutSaid,
+    /// `get_fork_messages`, asked to place a fork at an answer: the messages of the person on the branch, each with the `entryId` that `fork` takes.
+    CutPeople,
+    /// `fork` before a message of the person: pi makes a session of what came before that message and goes to it, as `clone` does of the whole branch.
+    ForkCut,
 }
 
 /// Why `get_state` was asked.
@@ -155,6 +172,32 @@ struct Opening {
     forking: bool,
     /// The `clone` of a fork was asked; a fork of a session that is not the one pi is in goes to that session first (`switch_session`).
     cloned: bool,
+    /// The answer that the fork is made at, where the request names one: pi forks before a message of the person, so the message that follows the answer is looked for first.
+    cut: Option<Cut>,
+}
+
+/// The answer of the agent that `session/fork` names to fork at (`_meta.jetbrains.air.fork`, `acp::ForkPoint`): the fingerprint of its words, which of the answers with those very words it
+/// is, and what pi has said of the branch the session is on so far, from which the fork is placed.
+#[derive(Debug)]
+struct Cut {
+    fingerprint: String,
+    occurrence: usize,
+    /// `get_messages`: what was said on the branch, in order.
+    said: Option<Vec<Value>>,
+    /// `get_fork_messages`: the messages of the person on the branch, in order, each with the `entryId` that `fork` takes and its exact words.
+    people: Option<Vec<Value>>,
+}
+
+/// What pi is asked to do for a fork at an answer.
+#[derive(Debug, PartialEq, Eq)]
+enum Placed {
+    /// `fork` before the message of the person that follows the answer, which this `entryId` names: pi keeps everything that came before it, the answer and what the agent did after it in
+    /// the same turn.
+    Before(String),
+    /// No message of the person follows the answer: the branch ends there, and the whole of it is the fork (`clone`).
+    Whole,
+    /// The answer is not on the branch, or the message that follows it is not one that pi lists: nothing is forked.
+    Nowhere,
 }
 
 /// The turn that the engine began and waits to have answered.
@@ -569,6 +612,54 @@ fn replay(messages: &[Value], session: &str, to: &mut Outs) {
     }
 }
 
+/// The words of a message of the person in what pi says of a branch (`get_messages`), as `get_fork_messages` gives them: the text blocks of its content, none where it has no words.
+fn people_words(message: &Value) -> Option<String> {
+    if message.get("role").and_then(Value::as_str) != Some("user") {
+        return None;
+    }
+    said_in(message.get("content"))
+}
+
+/// Where a fork at an answer is made, from what pi says of the branch: `said` is `get_messages` and `people` is `get_fork_messages`. The answer is told by the SHA-256 of its words and by which of the
+/// answers with those very words it is, from the first, as the Thread counts them. pi forks BEFORE a message of the person, and the answer that the Thread names is the last that the fork keeps, so the
+/// fork is made before the first message of the person that follows that answer; where none follows, the answer ends the branch and the whole of it is kept. The answers are told as `replay` tells them to
+/// the Thread (the text blocks of one message of the agent make one answer). The message of the person is found in pi's list by its words and by how many messages with the same words come after it, so that a
+/// branch that pi compacted, whose `get_messages` holds fewer messages than the list to fork at, is read right too; an answer that is not on the branch, or a message that the list has not, is no place to fork.
+fn place(said: &[Value], people: &[Value], fingerprint: &str, occurrence: usize) -> Placed {
+    let answers: Vec<usize> = said
+        .iter()
+        .enumerate()
+        .filter(|(_, message)| message.get("role").and_then(Value::as_str) == Some("assistant"))
+        .filter(|(_, message)| said_in(message.get("content")).is_some_and(|words| crate::chat_restart::fork_at::fingerprint(&words) == fingerprint))
+        .map(|(at, _)| at)
+        .collect();
+    let Some(&answer) = occurrence.checked_sub(1).and_then(|nth| answers.get(nth)) else { return Placed::Nowhere };
+    let Some((next, words)) = said.iter().enumerate().skip(answer + 1).find_map(|(at, message)| people_words(message).map(|words| (at, words))) else { return Placed::Whole };
+    let words = words.trim();
+    // The messages of the person with these very words that come after this one, and those in pi's list that have them: the message is as far from the end of the one as of the other.
+    let later = said.iter().skip(next + 1).filter_map(people_words).filter(|other| other.trim() == words).count();
+    let same: Vec<&Value> = people.iter().filter(|entry| word(entry, "text") == Some(words)).collect();
+    match same.len().checked_sub(later + 1).and_then(|at| same.get(at)).and_then(|entry| word(entry, "entryId")) {
+        Some(entry) => Placed::Before(entry.to_string()),
+        None => Placed::Nowhere,
+    }
+}
+
+/// The answer that a `session/fork` names to fork at (`_meta.jetbrains.air.fork`): the SHA-256 of its words (`sha256:` and 64 hex digits) and which of the answers with those words it is. None where the
+/// request names none, which is a fork of the whole session; an error where it names one in words that cannot be read, for a fork of the whole session is what a person who cut the Thread at an
+/// answer must never be given.
+fn cut_of(params: &Value) -> Result<Option<Cut>, &'static str> {
+    let Some(point) = params.pointer("/_meta/jetbrains/air/fork").filter(|point| !point.is_null()) else { return Ok(None) };
+    let fingerprint = word(point, "messageFingerprint").map(|text| text.strip_prefix("sha256:").unwrap_or(text).to_ascii_lowercase());
+    let occurrence = point.get("messageOccurrence").and_then(Value::as_u64).filter(|nth| *nth > 0).and_then(|nth| usize::try_from(nth).ok());
+    match (fingerprint, occurrence) {
+        (Some(fingerprint), Some(occurrence)) if fingerprint.len() == 64 && fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit()) => {
+            Ok(Some(Cut { fingerprint, occurrence, said: None, people: None }))
+        }
+        _ => Err(UNREADABLE_POINT),
+    }
+}
+
 /// The bridge between the engine of a Thread and `pi --mode rpc`: the engine speaks JSON-RPC (ACP) to it, and it speaks pi's records. It holds what a turn needs to be ended once and
 /// at the right time: whether pi is at work, whether it stops, retries or compacts, and what became of the model's last call.
 pub struct PiRpcBridge {
@@ -775,7 +866,10 @@ impl PiRpcBridge {
                 self.keep_cwd(params);
                 self.keep_door(params);
                 let source = word(params, "sessionId").unwrap_or_default().to_string();
-                self.fork(id, source, to);
+                match cut_of(params) {
+                    Ok(cut) => self.fork(id, source, cut, to),
+                    Err(words) => to.refuse(id, failed(-32602, words)),
+                }
             }
             "session/prompt" => self.prompt(id, params, to),
             STEER_METHOD => self.steer(id, params, to),
@@ -826,6 +920,7 @@ impl PiRpcBridge {
             failed: None,
             forking: false,
             cloned: false,
+            cut: None,
         });
         match go_to.filter(|target| !target.is_empty()) {
             Some(target) if target != self.session && Some(&target) != self.started_in.as_ref() => {
@@ -852,8 +947,9 @@ impl PiRpcBridge {
 
     /// A session to make of another (`session/fork`): pi's `clone` makes one of the session that it is in and goes to it, so a session that is another is gone to first. What the engine is
     /// answered is what a session that begins is (its id, and the options for the model and the level), because the session that was made is the one that the Thread goes on in; a Thread that
-    /// is a fork goes back to it for what was said in it (`session/load`), and a side does not. The session that was forked is left as it was: pi writes the new one in a file of its own.
-    fn fork(&mut self, id: Value, source: String, to: &mut Outs) {
+    /// is a fork goes back to it for what was said in it (`session/load`), and a side does not. The session that was forked is left as it was: pi writes the new one in a file of its own. Where the request
+    /// names the answer to fork at (`cut`), pi's `fork` makes the session in place of `clone`, from what came before the message of the person that follows that answer (`fork_now`).
+    fn fork(&mut self, id: Value, source: String, cut: Option<Cut>, to: &mut Outs) {
         if let Some(old) = self.opening.take() {
             to.refuse(old.id, failed(INTERNAL_ERROR, "another session was asked for before this one was ready"));
         }
@@ -868,10 +964,11 @@ impl PiRpcBridge {
             failed: None,
             forking: true,
             cloned: false,
+            cut,
         });
         let here = source.is_empty() || source == self.session || Some(&source) == self.started_in.as_ref();
         if here {
-            self.clone_now(to);
+            self.fork_now(to);
             return;
         }
         match file_of(&source) {
@@ -887,12 +984,70 @@ impl PiRpcBridge {
         }
     }
 
-    /// pi is in the session that is forked: it is asked to make one of it.
-    fn clone_now(&mut self, to: &mut Outs) {
+    /// pi is in the session that is forked: it is asked to make one of it, the whole branch (`clone`), or, where the answer to fork at is named, it is asked what was said on the branch and which messages of the
+    /// person it lists, and the fork is placed when both are in (`place_cut`).
+    fn fork_now(&mut self, to: &mut Outs) {
+        let mut cutting = false;
         if let Some(opening) = self.opening.as_mut() {
             opening.cloned = true;
+            cutting = opening.cut.is_some();
         }
-        self.ask(Asked::Fork, json!({"type": "clone"}), to);
+        if cutting {
+            self.ask(Asked::CutSaid, json!({"type": "get_messages"}), to);
+            self.ask(Asked::CutPeople, json!({"type": "get_fork_messages"}), to);
+        } else {
+            self.ask(Asked::Fork, json!({"type": "clone"}), to);
+        }
+    }
+
+    /// What pi said of the branch is in, both of the two things: the fork is made before the message of the person that follows the answer, or of the whole branch where none follows, or it is refused
+    /// where the answer is not on the branch.
+    fn place_cut(&mut self, to: &mut Outs) {
+        let placed = match self.opening.as_ref().and_then(|opening| opening.cut.as_ref()) {
+            Some(Cut { said: Some(said), people: Some(people), fingerprint, occurrence }) => place(said, people, fingerprint, *occurrence),
+            _ => return,
+        };
+        match placed {
+            Placed::Before(entry) => self.ask(Asked::ForkCut, json!({"type": "fork", "entryId": entry}), to),
+            Placed::Whole => self.ask(Asked::Fork, json!({"type": "clone"}), to),
+            Placed::Nowhere => self.refuse_opening(failed(-32602, NO_SUCH_MESSAGE), to),
+        }
+    }
+
+    /// The session that waits to be opened is refused, and the Thread stays where it was.
+    fn refuse_opening(&mut self, failure: Failure, to: &mut Outs) {
+        if let Some(opening) = self.opening.take() {
+            to.refuse(opening.id, failure);
+        }
+    }
+
+    /// What pi answered to the `clone` or the `fork` that makes the session of a fork: it is refused in pi's own words where pi refused, and in `refusal` where an extension cancelled it, and the Thread
+    /// stays where it was; else pi is in the session that it made, and its id is what `get_state` says now.
+    fn fork_answered(&mut self, ok: bool, data: &Value, why: String, refusal: &str, to: &mut Outs) {
+        let cancelled = data.get("cancelled").and_then(Value::as_bool).unwrap_or(false);
+        if !ok || cancelled {
+            self.refuse_opening(failed(INTERNAL_ERROR, if ok { refusal.to_string() } else { why }), to);
+            return;
+        }
+        self.session.clear();
+        self.read_session(to);
+    }
+
+    /// What pi said of the branch to place a fork at an answer: `said` is `get_messages`, and else `get_fork_messages`. The fork is placed when both are in, and refused in pi's own words where pi refused.
+    fn cut_told(&mut self, ok: bool, why: String, data: &Value, said: bool, to: &mut Outs) {
+        if !ok {
+            self.refuse_opening(failed(INTERNAL_ERROR, why), to);
+            return;
+        }
+        let messages = data.get("messages").and_then(Value::as_array).cloned().unwrap_or_default();
+        if let Some(cut) = self.opening.as_mut().and_then(|opening| opening.cut.as_mut()) {
+            if said {
+                cut.said = Some(messages);
+            } else {
+                cut.people = Some(messages);
+            }
+        }
+        self.place_cut(to);
     }
 
     /// What the engine needs to open a session: pi's state (the session's id, the model, the level), the models it can use and the levels the model takes, its commands, and for a load
@@ -1236,24 +1391,15 @@ impl PiRpcBridge {
                 }
                 // A fork goes on from the session it went to: pi makes one of it.
                 if self.opening.as_ref().is_some_and(|opening| opening.forking && !opening.cloned) {
-                    self.clone_now(to);
+                    self.fork_now(to);
                     return;
                 }
                 self.read_session(to);
             }
-            Asked::Fork => {
-                let cancelled = data.get("cancelled").and_then(Value::as_bool).unwrap_or(false);
-                if !ok || cancelled {
-                    if let Some(opening) = self.opening.take() {
-                        let words = if ok { "pi did not make a session of that one".to_string() } else { why };
-                        to.refuse(opening.id, failed(INTERNAL_ERROR, words));
-                    }
-                    return;
-                }
-                // pi is in the session that it made: its id is what `get_state` says now.
-                self.session.clear();
-                self.read_session(to);
-            }
+            Asked::Fork => self.fork_answered(ok, &data, why, "pi did not make a session of that one", to),
+            Asked::CutSaid => self.cut_told(ok, why, &data, true, to),
+            Asked::CutPeople => self.cut_told(ok, why, &data, false, to),
+            Asked::ForkCut => self.fork_answered(ok, &data, why, "pi did not fork at that message", to),
             Asked::Stats => {
                 if ok && let Some(update) = self.usage_update(&data) {
                     to.update(&session, update);
