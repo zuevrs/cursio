@@ -404,7 +404,8 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact once more (a first message from a home that has no key): a fifteenth, `says_signed_out`, which reads dsh's own sentence about a missing key as a sign-in that was never made; the pin said `quirks: 14`.
     // Mended to the new fact once more (a Stop that leaves a helper at work): a sixteenth and a seventeenth, `stop_leaves_helpers` and the note under such a Stop (`stop_leaves_helpers_note`); the pin said `quirks: 15`.
     // Mended to the new fact once more (the preview that stands until the replay): an eighteenth, `replays_local_history`, which says that the Thread tells the session from dsh's own log; the pin said `quirks: 17`.
-    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 18"), "{dsh}");
+    // Mended to the new fact once more (the read of a file that dsh wraps in tags and numbers): a nineteenth, `read_result_without_numbers`, which says the lines of the file and none of the tags; the pin said `quirks: 18`.
+    assert!(dsh.contains("tools: http") && dsh.contains("wake: resume") && dsh.contains("quirks: 19"), "{dsh}");
     // And its second line says which route a build begins its Threads on, and what the other one does that this one does not: the only card that says one.
     assert!(dsh.contains("| route: acp (sdk: takes the message into the turn) | send now:"), "{dsh}");
     assert_eq!(text.matches("| route: ").count(), 1, "no other card has a second way in: {text}");
