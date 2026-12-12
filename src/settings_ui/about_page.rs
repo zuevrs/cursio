@@ -14,6 +14,7 @@ use crate::update_check::official::{self, Verdict};
 use crate::update_check::signed::{self, Trust};
 use crate::update_check::{self, Record};
 use crate::welcome::stand::Stand;
+use crate::workspace::update_told::Told;
 use gpui_kit::ClipboardItem;
 
 /// What the row `Update automatically` says under its title while its step is `Look for updates`: what is asked, of whom and when (once a day at the start, and when a person presses `Check now`). The
@@ -380,6 +381,9 @@ pub(super) struct About {
     /// The card `Server log` under the row `Server` (`about_server_log.rs`): closed whenever the page is read, and it reads nothing until `Show` is pressed. The page keeps what it holds
     /// when it is read again.
     pub(super) log: ServerLog,
+    /// What the window last told the page of the update that it brings in beside itself (`SettingsView::update_inside`): the stage of it and whether a start by itself waits, so that the row of Cursio says
+    /// what the card of the window says and carries `Restart` and `Later` where the new build is in place. The page keeps it when it is read again.
+    pub(super) inside: Told,
 }
 
 impl About {
@@ -413,6 +417,7 @@ impl About {
             ending: false,
             end_failed: None,
             log: ServerLog::default(),
+            inside: Told::default(),
         };
         if !on || !update_check::agents_half_runs(repo.is_some(), update_check::own_run()) {
             return none(installed);
@@ -430,7 +435,7 @@ impl About {
         let stamp = std::env::current_exe().ok().and_then(|exe| official::stamp(&installed, &exe));
         // A build that is told no repository (a build of the source) has no release to be checked against, as one that holds no key has none.
         let official = official::standing(&record, &installed, stamp.as_deref(), on, repo.is_some() && signed::this_build_key().is_some());
-        About { installed, newer, agents, looks, newest_bad, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default() }
+        About { installed, newer, agents, looks, newest_bad, path_copied: false, version_copied: false, checked: None, checking: false, answered: record.answered, standing, trust, official, told: None, said: Vec::new(), server: None, turn: Turn::Rest, turns: false, panes: 0, ending: false, end_failed: None, log: ServerLog::default(), inside: Told::default() }
     }
 
     /// `5 minutes ago`: how long since the look last had an answer, from the file of the check; none where the file names none (a look that never ran, a switch that is off, a
@@ -458,6 +463,7 @@ impl About {
             panes: self.panes,
             end_failed: self.end_failed.clone(),
             log: self.log.clone(),
+            inside: self.inside.clone(),
             ..About::read(config)
         }
     }
@@ -636,6 +642,15 @@ impl SettingsView {
         }
         self.about.told = Some(standing);
         cx.notify();
+    }
+
+    /// The window tells how the update that it brings in beside itself stands (`workspace/update_told.rs`), whenever that changes: the row of Cursio says the stage of the window's card and carries its buttons.
+    /// A page that is told what it knows already changes nothing, so the window may tell it as often as it likes.
+    pub(crate) fn update_inside(&mut self, told: Told, cx: &mut Context<Self>) {
+        if self.about.inside != told {
+            self.about.inside = told;
+            cx.notify();
+        }
     }
 
     /// The window tells what the updates of agents that it follows say now (b918): a row that has one says its words in place of the versions, the

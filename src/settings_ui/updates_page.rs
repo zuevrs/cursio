@@ -18,6 +18,7 @@ use super::about_page::{
 };
 use super::*;
 use crate::workspace::update_levels::Level;
+use crate::workspace::update_told::{Act, Stage};
 use crate::session::Turn;
 use crate::update_check::download::Standing;
 use crate::update_check::follow::Said;
@@ -44,6 +45,10 @@ const LOOK_OFF: &str = tr_const!("Off: nothing is asked, so nothing is listed he
 /// What finds the row besides its name: the words of the three switches that it took the place of (`LOOK_WORDS`, `DOWNLOAD_WORDS`, `INSTALL_WORDS`).
 const AUTOMATIC_WORDS: &str = "update updates automatically automatic auto step level";
 const CHANNEL_NAME: &str = tr_const!("Update channel");
+/// What the row of Cursio says under its name while the update from the window is at a stage that has no version to say (the stages of the window's own card, `workspace/update_told.rs`).
+const READY_HINT: &str = tr_const!("Restart opens the new build; your panes and agents keep running");
+const ASKS_HINT: &str = tr_const!("Restart asks first: your panes cannot go on in the new build");
+const STARTING_HINT: &str = tr_const!("Starting the new build");
 
 /// The room that the reason of a row that failed keeps for itself: with the word and two buttons beside it (`Retry` or `Update`, and `Copy details`) the reason is cut in the narrowest window, where
 /// the whole of it is what `Copy details` copies; where the line is too short for even this much the buttons stand under the reason. It was 360, for three buttons, and the buttons were on a
@@ -196,13 +201,51 @@ impl SettingsView {
         self.updates_button(format!("updates-copy-{key}"), tr!("Copy details"), Kind::Quiet, cx, move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(words.clone())))
     }
 
+    /// The stage of the update from the window, where the window told one and it is of the newest version that the page names (a stage of another version is news of something else).
+    fn inside_stage(&self, newest: &str) -> Option<&Stage> {
+        self.about.inside.stage.as_ref().filter(|(version, _)| version == newest).map(|(_, stage)| stage)
+    }
+
+    /// The buttons of the row of Cursio at a stage of the update from the window: `Restart` where the new build is in place, with `Later` while the window would start it by itself (which `Later` holds back until
+    /// the next launch), `Retry` where it stopped, and none while a step goes on. Each only asks the window (`SettingsEvent::UpdateFromWindow`), which does what the buttons of its card do.
+    fn updates_inside_buttons(&self, stage: &Stage, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut buttons = Vec::new();
+        match stage {
+            Stage::Ready | Stage::Asks => {
+                // A build that speaks another language is never started by itself, so there `Later` would hold nothing.
+                if *stage == Stage::Ready && self.about.inside.by_itself {
+                    buttons.push(self.updates_button("updates-later-cursio", tr!("Later"), Kind::Quiet, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateFromWindow(Act::Later))));
+                }
+                buttons.push(self.updates_button("updates-restart-cursio", tr!("Restart"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateFromWindow(Act::Restart))));
+            }
+            Stage::Stopped(words) => {
+                buttons.push(self.updates_button("updates-retry-cursio", tr!("Retry"), Kind::Secondary, cx, |_, _, cx| cx.emit(SettingsEvent::UpdateFromWindow(Act::Update))));
+                buttons.push(self.updates_copy_button("cursio", words.clone(), cx));
+            }
+            Stage::Downloading | Stage::Installing | Stage::Starting => {}
+        }
+        buttons
+    }
+
     /// How Cursio stands: the word of its row and the one line under its name (the versions, or where the download of the newer one stands). A look that found nothing newer says the version that
     /// runs, and one that could not reach GitHub says so.
     pub(super) fn cursio_state(&self) -> (Says, String) {
         let installed = version_word(&self.about.installed).to_string();
         match self.about_newer() {
             Some((newest, _)) => {
+                // The update that this window brings in beside itself, once it was begun, says how far it has got in the stages of the window's own card (`Stage`), in place of what the download says.
+                let stage = self.inside_stage(newest).cloned();
                 let newest = version_word(newest).to_string();
+                if let Some(stage) = stage {
+                    return match stage {
+                        Stage::Downloading => (Says::Updating, tr_f!("Downloading {version}", version = newest)),
+                        Stage::Installing => (Says::Updating, tr_f!("Installing {version}", version = newest)),
+                        Stage::Ready => (Says::Ready, tr!(READY_HINT).to_string()),
+                        Stage::Asks => (Says::Ready, tr!(ASKS_HINT).to_string()),
+                        Stage::Starting => (Says::Updating, tr!(STARTING_HINT).to_string()),
+                        Stage::Stopped(words) => (Says::Failed, tr_f!("The update stopped: {why}", why = words)),
+                    };
+                }
                 let standing = self.about.download().clone();
                 match &standing {
                     Standing::Nothing => (Says::Available, format!("{installed} \u{2192} {newest}")),
@@ -227,7 +270,10 @@ impl SettingsView {
     fn updates_cursio(&self, cx: &mut Context<Self>) -> Thing {
         let (says, hint) = self.cursio_state();
         let mut buttons = Vec::new();
-        if let Some((_, url)) = self.about_newer().cloned() {
+        let inside = self.about_newer().and_then(|(newest, _)| self.inside_stage(newest)).cloned();
+        if let Some(stage) = inside {
+            buttons = self.updates_inside_buttons(&stage, cx);
+        } else if let Some((_, url)) = self.about_newer().cloned() {
             let standing = self.about.download().clone();
             let whole = standing.file().map(Path::to_path_buf);
             // The page has ONE filled button, its own act: `Update` until the file is whole, and then the file's `Show in Finder` (the lines are

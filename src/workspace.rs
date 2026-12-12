@@ -146,6 +146,8 @@ mod kids_beside;
 mod update_notice;
 // The update that a window on Windows makes of itself: the new build comes in beside the one that runs, and `Restart to update` starts it (build238, item 4).
 mod update_window;
+// What the window tells the Updates page of Settings about the update from the window, and what a press on that page asks of it (his b6165).
+pub(crate) mod update_told;
 mod pane_keys;
 mod glide;
 mod drop_preview;
@@ -174,6 +176,10 @@ mod moved_keys;
 // Two lines of the palette in this window's own words, `Refresh sessions` and `Copy diagnostics report`, and the ladder of steps that `Set update automation...` lists (his b4163).
 mod palette_words;
 pub(crate) mod update_levels;
+// What the two resets of the Diagnostics page do in a window: the panels' widths, and the answers that were kept (his b6168).
+mod resets;
+#[cfg(all(test, feature = "offscreen"))]
+mod resets_tests;
 // The ladder of the update steps: where the switches stand on it, what a pick writes, what is read back (his b4163).
 #[cfg(test)]
 mod update_levels_tests;
@@ -338,6 +344,9 @@ mod update_window_tests;
 // The update that goes by itself (`install_updates`, b3517): what it begins, what it waits for and what it leaves alone.
 #[cfg(all(test, feature = "offscreen"))]
 mod update_auto_window_tests;
+// What the page is told of the update from the window, and a press on its row of Cursio (his b6165).
+#[cfg(all(test, feature = "offscreen"))]
+mod update_told_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_agents_tests;
 // A newer Droid, Devin CLI, Hermes Agent and dsh get their row, one test for each kind of feed (`Text`, `Manifest`, `GithubTag`, `Npm`).

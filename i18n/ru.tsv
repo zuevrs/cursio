@@ -1435,6 +1435,12 @@ Everything else	Всё остальное
 Agent adapters	Адаптеры агентов
 Downloaded updates	Скачанные обновления
 Remove old versions	Удалить старые версии
+Reset window sizes	Сбросить размеры окон
+Windows and side panels go back to their first sizes; tabs and settings stay	Окна и боковые панели вернутся к первым размерам; вкладки и настройки останутся
+Forget saved answers	Забыть сохранённые ответы
+Trusted links and keys that run a program ask again; settings stay	Доверенные ссылки и клавиши запуска программ снова спросят; настройки останутся
+Sure? Reset them	Уверены? Сбросить
+Sure? Forget them	Уверены? Забыть
 Calculating total size…	Считаем общий размер…
 The copies of folders that Undo All goes back to	Копии папок, к которым возвращает отмена всех изменений
 Pictures that were pasted into a Thread, that an agent gave, or that a capture took	Картинки, вставленные в Тред, присланные агентом или снятые при захвате
@@ -9685,6 +9691,11 @@ Up to date	Актуальная версия
 Downloaded	Скачано
 Ready to restart	Готово к перезапуску
 Downloading {version}	Скачиваем {version}
+Installing {version}	Устанавливаем {version}
+Restart	Перезапустить
+Restart opens the new build; your panes and agents keep running	«Перезапустить» откроет новую сборку; ваши панели и агенты продолжат работать
+Restart asks first: your panes cannot go on in the new build	Сначала «Перезапустить» спросит: ваши панели не смогут продолжить в новой сборке
+Starting the new build	Запускаем новую сборку
 The newest, {newest}, is known not to work yet	Новейшая, {newest}, пока заведомо не работает
 # Settings: the calm Agents, Tools and Accounts pages (src/settings_ui/agent_page/, teach_page.rs, tools_page.rs, subscriptions_page.rs, accounts_page.rs)
 A Thread started with no project works in a folder made for it, not in your home.	Тред без проекта работает в отдельной папке, а не в вашей домашней.

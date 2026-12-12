@@ -154,3 +154,15 @@ fn the_list_of_trusted_kinds_has_a_least_of_room_a_person_will_not_reach() {
     assert_eq!(trusted().len(), 64);
     assert!(!trust("one-more"), "a list that is full takes no more");
 }
+
+#[test]
+fn forgetting_all_empties_the_list_so_that_every_kind_asks_again_and_says_whether_there_was_any() {
+    reset();
+    assert!(!forget_all(), "an empty list has nothing to forget");
+    assert!(trust("vscode") && trust("slack"));
+    assert!(forget_all());
+    assert!(trusted().is_empty());
+    assert_eq!(door_of(AppLinks::Ask, &[], "slack://x"), Door::Ask, "and it asks again");
+    assert!(!forget_all(), "once");
+    assert!(trust("vscode"), "a kind can be trusted again after that");
+}

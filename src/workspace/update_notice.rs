@@ -1020,7 +1020,7 @@ impl Workspace {
     }
 
     /// The card is over for the versions it spoke of: put away, and kept as shown. The mark stays.
-    fn update_card_done(&mut self) {
+    pub(super) fn update_card_done(&mut self) {
         let card = std::mem::take(&mut self.update.card);
         self.update.mark_shown(&card);
     }

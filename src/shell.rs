@@ -52,6 +52,8 @@ mod quick_terminal;
 mod quick_terminal_tests;
 mod point_words;
 mod door;
+// What the two resets of the Diagnostics page do in the shell: the sizes of the windows, and the answers that were kept (his b6168).
+mod resets;
 pub(crate) mod launch;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_cover_tests;
@@ -590,6 +592,8 @@ impl Shell {
                 this.refresh_rail(window, cx);
                 this.follow_secure_input(window, cx);
                 this.far_tabs_changed(&source, cx);
+                // The Updates page of the settings window says how the update from this window stands.
+                this.tell_the_update(&source, cx);
                 // A number that counts what works, what failed or what finished is counted again as a tab says something new.
                 if this.dock_follows_the_tabs() {
                     this.refresh_attention(window, cx);
@@ -1635,6 +1639,8 @@ impl Shell {
             }
             // The kinds of link that are trusted are this Mac's: its window writes the layout file with the list as it is.
             SettingsEvent::TrustedLinksChanged => self.local().update(cx, |workspace, cx| workspace.links_changed(cx)),
+            SettingsEvent::ResetWindowSizes => self.reset_window_sizes(window, cx),
+            SettingsEvent::ForgetSavedAnswers => self.forget_saved_answers(cx),
             SettingsEvent::Import => {
                 self.show_in_main(from_sheet, window, cx);
                 self.open_import(None, window, cx);
@@ -1652,6 +1658,15 @@ impl Shell {
             SettingsEvent::CheckForUpdates => self.check_for_updates(cx),
             // The agents that have an `Update` go one after the other, as the window's own list sends them; the page of the updates says how each goes, so nothing comes forward.
             SettingsEvent::UpdateAll => self.local().update(cx, |workspace, cx| workspace.update_all_agents(cx)),
+            SettingsEvent::UpdateFromWindow(act) => {
+                // The row of Cursio on the Updates page asks for what a button of the window's card does. Where `Restart` meets a build that speaks another language the card asks before any pane
+                // ends, and the card is in the first window, which comes forward to show it; every other press is seen on the page itself.
+                let act = *act;
+                if act == crate::workspace::update_told::Act::Restart {
+                    self.show_in_main(from_sheet, window, cx);
+                }
+                self.local().update(cx, |workspace, cx| workspace.update_from_settings(act, window, cx));
+            }
             // The switch of the days of the Used block: the window in front keeps it with its layout.
             SettingsEvent::UsageMonth(month) => {
                 let month = *month;

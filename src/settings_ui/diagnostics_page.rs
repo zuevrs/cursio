@@ -46,6 +46,10 @@ const WEB_ABOUT: &str = tr_const!("What the browser pane keeps: its cookies, its
 const ADAPTERS_ABOUT: &str = tr_const!("What Cursio runs to talk to your agents; only the newest version of each is needed");
 const UPDATES_ABOUT: &str = tr_const!("What an update left on the disk after it was downloaded");
 const OTHER_ABOUT: &str = tr_const!("The state of the window, the logs and the library");
+const RESET_SIZES_TITLE: &str = tr_const!("Reset window sizes");
+const RESET_SIZES_ABOUT: &str = tr_const!("Windows and side panels go back to their first sizes; tabs and settings stay");
+const FORGET_TITLE: &str = tr_const!("Forget saved answers");
+const FORGET_ABOUT: &str = tr_const!("Trusted links and keys that run a program ask again; settings stay");
 
 /// The words of the rows about the agents. The NAMES of the agents are not here: a row of an agent is found by its own name (its title, and its key in `agent_words`), so that three
 /// letters that are the name of one agent (`omp`) do not bring up the rows of every other (`search_ranking`).
@@ -67,6 +71,8 @@ const WEB_WORDS: &str = "storage disk space web pages browser cookies sites cach
 const ADAPTERS_WORDS: &str = "storage disk space agent adapters adapter claude codex pi versions old remove clean cleanup free size big diagnostics";
 const UPDATES_WORDS: &str = "storage disk space updates update downloaded download installer size big diagnostics";
 const OTHER_WORDS: &str = "storage disk space everything else state logs library settings size diagnostics";
+const RESET_SIZES_WORDS: &str = "reset window sizes size width panel panels sidebar list settings window default first original restore diagnostics";
+const FORGET_WORDS: &str = "forget saved answers answer trusted links always open kind key keys run program ask again remembered allowed reset diagnostics";
 
 /// What the page keeps: the last look, the plugins as the plugin doctor tells them, and whether the report was copied since the page was opened.
 #[derive(Default)]
@@ -85,6 +91,10 @@ pub(super) struct Diagnostics {
     counting: Option<Task<()>>,
     /// What the live cards keep (`diagnostics_live`): which are open, what the GPU said last, and the console.
     pub(super) live: super::diagnostics_live::Live,
+    /// The reset whose button was pressed once and waits for the second press: a press on the other one moves the question to it, and a look at the computer (the page opened, `Check again`) drops it.
+    pub(super) asked: Option<Reset>,
+    /// The resets that were done since the page was last looked at: their buttons say `Done`.
+    pub(super) done: Vec<Reset>,
 }
 
 /// How the count of the folder that Cursio keeps stands: out (it is made in the background), or in.
@@ -100,6 +110,15 @@ pub(super) enum Ink {
     Quiet,
     Good,
     Care,
+}
+
+/// The two resets behind `More` (his b6168): the one that a button asks the window for, once it was asked twice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Reset {
+    /// `Reset window sizes`: the windows and the panels go back to the sizes they begin with.
+    Sizes,
+    /// `Forget saved answers`: the yes that was kept for a kind of link and for a key that runs a program is asked for again.
+    Answers,
 }
 
 /// The control at the right of a row.
@@ -121,6 +140,8 @@ enum Control {
     Again,
     /// `Copy diagnostics`, once there is a look to copy.
     Copy { ready: bool },
+    /// The button of one of the two resets: it asks first and does what it says when it is pressed again (`diagnostics_reset`).
+    Reset(Reset),
 }
 
 /// One row, before it is built: what the page says and what the search is given.
@@ -250,6 +271,9 @@ impl SettingsView {
     /// page knew stays until the new look is in. A test is not given a look (it would ask the real session server): it says what the look found (`diagnostics_found`).
     pub(super) fn diagnostics_look(&mut self, cx: &mut Context<Self>) {
         self.diagnostics.copied = false;
+        // A question that was left open, and what was done, belong to the page as it was: the page begins again.
+        self.diagnostics.asked = None;
+        self.diagnostics.done.clear();
         self.diagnostics_plugins_changed();
         if cfg!(test) {
             return;
@@ -321,6 +345,25 @@ impl SettingsView {
     /// `Show folder` on the folder that Cursio keeps: the folder is shown where the system shows folders.
     fn diagnostics_show_data(&mut self) {
         crate::files::open(&crate::config::data_dir(), crate::files::Open::Show);
+    }
+
+    /// A press on `Reset window sizes` or on `Forget saved answers`: the first asks (and a press on the other one moves the question to it), the second tells the window to do it. What was done says `Done` on its
+    /// button until the page is looked at again.
+    fn diagnostics_reset(&mut self, which: Reset, cx: &mut Context<Self>) {
+        if self.diagnostics.asked != Some(which) {
+            self.diagnostics.asked = Some(which);
+            cx.notify();
+            return;
+        }
+        self.diagnostics.asked = None;
+        if !self.diagnostics.done.contains(&which) {
+            self.diagnostics.done.push(which);
+        }
+        cx.emit(match which {
+            Reset::Sizes => SettingsEvent::ResetWindowSizes,
+            Reset::Answers => SettingsEvent::ForgetSavedAnswers,
+        });
+        cx.notify();
     }
 
     /// `Remove old versions` on the adapters: the versions that no program runs from and that are not the newest of their agent are taken away on a thread of their own (a few hundred
@@ -461,6 +504,9 @@ impl SettingsView {
         }
         more.push(row(tr!(LEVEL_TITLE), Some((tr!(LEVEL_ABOUT).to_string(), Ink::Quiet)), LEVEL_WORDS, Control::Level));
         more.extend(kinds);
+        // The two resets: each says in its one line what comes back and what stays, and its button asks once.
+        more.push(row(tr!(RESET_SIZES_TITLE), Some((tr!(RESET_SIZES_ABOUT).to_string(), Ink::Quiet)), RESET_SIZES_WORDS, Control::Reset(Reset::Sizes)));
+        more.push(row(tr!(FORGET_TITLE), Some((tr!(FORGET_ABOUT).to_string(), Ink::Quiet)), FORGET_WORDS, Control::Reset(Reset::Answers)));
         more.push(Part::ServerLog);
         // What is happening to the window now: four cards, each closed until a person opens it.
         let (live_heading, live_about) = Self::live_heading();
@@ -545,6 +591,20 @@ impl SettingsView {
                 || "diagnostics-copy-report".to_string(),
             )
             .into_any_element(),
+            Control::Reset(which) => {
+                let (id, first, second) = match which {
+                    Reset::Sizes => ("diagnostics-reset-sizes", tr!("Reset"), tr!("Sure? Reset them")),
+                    Reset::Answers => ("diagnostics-forget-answers", tr!("Forget"), tr!("Sure? Forget them")),
+                };
+                let asked = self.diagnostics.asked == Some(which);
+                // The button that asks is the one that is red, and it is filled in its second press (as the reset of the browser's profile is); once it was done it says so in a plain one.
+                let button = if !asked && self.diagnostics.done.contains(&which) {
+                    widgets::button(id, tr!("Done"), Kind::Secondary, theme)
+                } else {
+                    controls::destructive_button(id, if asked { second } else { first }, asked, theme)
+                };
+                named(button.on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.diagnostics_reset(which, cx))), move || id.to_string()).into_any_element()
+            }
         }
     }
 

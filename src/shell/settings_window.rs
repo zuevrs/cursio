@@ -89,6 +89,16 @@ impl Shell {
         open.handle.update(cx, |_, window, cx| view.update(cx, |view, cx| then(view, window, cx))).ok()
     }
 
+    /// The Updates page of the settings window is told how the update from this window stands (`workspace/update_told.rs`), whenever the window says that something changed. The page keeps what it was told
+    /// and draws only a change, so a window that changes all the time costs it a comparison; nothing is asked while the settings window is not open, which is told it when it opens (`make_settings`).
+    pub(super) fn tell_the_update(&self, source: &Entity<Workspace>, cx: &mut Context<Self>) {
+        if self.settings_window.is_none() {
+            return;
+        }
+        let told = source.read(cx).update_told();
+        self.in_settings_window(cx, |settings, _, cx| settings.update_inside(told, cx));
+    }
+
     /// Opens the settings window (or brings the open one forward) and asks its view for one thing: the page, the row or the key that a door of the window names.
     pub(super) fn show_in_settings(&mut self, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut SettingsView, &mut Window, &mut Context<SettingsView>)) {
         self.open_settings(window, cx);
@@ -190,6 +200,8 @@ impl Shell {
             let workspace = local.read(cx);
             (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_holder(), workspace.server_turn(), workspace.panes_running(cx))
         };
+        // How the update from this window stands (`workspace/update_told.rs`), for the row of Cursio on the Updates page.
+        let inside = local.read(cx).update_told();
         let config = self.config.clone();
         let trouble = self.problems();
         let (plugins, hosted, progress) = {
@@ -229,6 +241,7 @@ impl Shell {
             view.set_server_turn(turn.0, turn.1, cx);
             // How many panes run: where a server outlives the window the same row says that `Quit` leaves them and what `Quit and End All Panes` does (b2275).
             view.set_panes_running(running, cx);
+            view.update_inside(inside, cx);
             // The place on the page, the words of the search, the folds and `This project` as they were left: after the project in front is known, before the view is drawn.
             if let Some(kept) = &kept {
                 view.restore(kept, window, cx);

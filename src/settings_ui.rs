@@ -330,6 +330,13 @@ pub enum SettingsEvent {
     /// `Open Thread` under an automation whose last run failed: the window shows that run's panes as a tab, as the history of the bar does (`Shell::open_run`); the first window
     /// comes forward and the settings window stays open.
     OpenRun(u64),
+    /// A button of the row of Cursio on the Updates page asked for what a button of the window's own card does (`Restart`, `Later`, and `Retry` after a stop): the window does it as the card's button does it
+    /// (`Workspace::update_from_settings`). Where `Restart` meets a build that speaks another language the first window comes forward, for the card that asks is there.
+    UpdateFromWindow(crate::workspace::update_told::Act),
+    /// `Reset window sizes` on the Diagnostics page was pressed twice: the windows and the panels go back to the sizes they begin with (`Shell::reset_window_sizes`).
+    ResetWindowSizes,
+    /// `Forget saved answers` was pressed twice: the yes that was kept for a kind of link and for a key that runs a program is taken back (`Workspace::forget_saved_answers`).
+    ForgetSavedAnswers,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).

@@ -174,6 +174,16 @@ pub fn forget(scheme: &str) -> bool {
     })
 }
 
+/// Takes every kind of link off the list: `Forget saved answers` on the Diagnostics page. Whether there was any.
+pub fn forget_all() -> bool {
+    TRUSTED.with(|list| {
+        let mut list = list.borrow_mut();
+        let had = !list.is_empty();
+        list.clear();
+        had
+    })
+}
+
 /// Takes the list that a saved window carries (`State::trusted_link_schemes`): what is fit, once each, at most `MOST_TRUSTED`. Only the first
 /// call of a run does anything (`LOADED`), so the list is the first window's and a later window cannot bring back what was removed.
 pub fn restore(saved: &[String]) {

@@ -75,6 +75,13 @@ impl Here {
         self.allowed.drain(..over);
         true
     }
+
+    /// Takes back every yes (`Forget saved answers`): each line asks again at its next run. True when there was one.
+    pub(super) fn forget_all(&mut self) -> bool {
+        let had = !self.allowed.is_empty();
+        self.allowed.clear();
+        had
+    }
 }
 
 impl Workspace {
