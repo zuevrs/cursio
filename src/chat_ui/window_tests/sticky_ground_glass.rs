@@ -8,7 +8,7 @@
 //! The test platform draws no picture, so what a person sees is read from what the window painted (`Window::painted_quads`), laid one over
 //! another the way the screen does it. Where the pane is see-through, a point of the air over the card, of the four between the card and the
 //! drawer, and of a corner that a rounded box leaves bare must be bare: nothing of the Thread's own on it, so that the pane's own colour is what
-//! shows. A row of the list that would be drawn there is cut where the stand ends instead (`cursor::below_stand`). Where the card of the pane is
+//! shows. A row of the list that would be drawn there is cut where the stand ends instead (`cursor::shown_rows`). Where the card of the pane is
 //! SOLID nothing changes: the stand is one solid quad of the pane's colour, as it always was, and that is pinned too. Only fills are read: the
 //! fade inside the card (a gradient of its own) is the card's look and is not what this is about.
 

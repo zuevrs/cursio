@@ -195,11 +195,14 @@ const BAR_WIDTH: f32 = 6.0;
 pub struct Foot {
     /// The pane's own colour, solid, where the pane has one: the band is `ZONE` points of it at the foot and `FADE` points over them that go from clear
     /// to it, drawn over the rows (the soft edges at the top and at the foot of the list, `soft_edge`, are `FADE_TOP` and `FADE` points of it). None where the pane is see-through (the glass, and every plain look: nothing of the Thread's own can be painted in the
-    /// colour of such a pane), where whoever draws the rows cuts them `rise` points over the foot, as the rows are cut under what sticks at the top.
+    /// colour of such a pane), where the list is cut `rise` points over the foot, as it is cut under what sticks at the top (`stand`).
     pub ground: Option<Hsla>,
-    /// How far over the foot the rows are cut where there is no ground to fade into: set in each frame, `ZONE` once the way back is wholly up and nothing
+    /// How far over the foot the list is cut where there is no ground to fade into: set in each frame, `ZONE` once the way back is wholly up and nothing
     /// before it comes.
     pub rise: Rc<Cell<f32>>,
+    /// Where the foot of what sticks to the top of the list is in this frame, in the window's own measure (none while nothing sticks): where there is no ground, the list is
+    /// cut from there down. It is told by whoever draws the stand, while the window is prepared.
+    pub stand: super::cursor::Foot,
 }
 
 /// The entity-owned scrolling state of a `MessageScroller`: GPUI's virtual-list bookkeeping and nothing else. The messages stay with the
@@ -1424,6 +1427,12 @@ impl RenderOnce for MessageScroller {
         .min_h_0()
         .pt(self.padding.0)
         .pb(self.padding.1);
+        // Where the pane has no ground to paint, the rows are cut at the foot (`rise`) and under what sticks at the top (`stand`): once, round the whole list, and not in each row,
+        // which a renderer that keeps the rows as they were painted and only moves them in the frames that scroll would not keep at the pane's edge (`cursor::trimmed`).
+        let list = match self.foot.as_ref().filter(|foot| foot.ground.is_none()) {
+            Some(foot) => super::cursor::trimmed(list.into_any_element(), &foot.stand, &foot.rise),
+            None => list.into_any_element(),
+        };
 
         let padded = Padded { list: list_state.clone(), padding: self.padding.0 + self.padding.1, hand: hand.clone(), touch: touch.clone() };
         // The band is on where motion is wanted; a run of the tests that measures the hand alone holds it still (`band_still`).

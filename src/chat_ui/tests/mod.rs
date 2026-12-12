@@ -353,3 +353,5 @@ mod start_idle;
 mod long_thread_summaries;
 // An agent that reaches for its server again: the line and the pill say it in the words of the window, whatever row is at work, until the engine puts the words back (`chat::reconnect`).
 mod live_line_reconnect;
+// What of the list is painted where the pane is see-through: its own box less what is under the card that sticks and over the ground of the way back, decided once for the whole list.
+mod list_cut;

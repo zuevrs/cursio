@@ -92,9 +92,9 @@ fn cut(text: &str, at: usize) -> (&str, &str) {
 
 /// A window of a Thread that is told by hand what an agent tells it, and that writes down what each frame drew.
 pub(super) struct Stage {
-    handle: AnyWindowHandle,
+    pub(super) handle: AnyWindowHandle,
     terminal: Entity<Terminal>,
-    view: Entity<ChatView>,
+    pub(super) view: Entity<ChatView>,
     pub(super) rec: Recorder,
     _wanting: Wanting,
     _clock: crate::widgets::TestStepClockGuard,
@@ -222,6 +222,16 @@ impl Stage {
         let (x, y, w, h, ..) = crate::probe::drawn_of("chat-transcript").expect("the list was drawn");
         let at = (x + w / 2.0, y + h / 2.0);
         cx.update_window(self.handle, |_, window, cx| window.dispatch_event(Wheel::Pixels(by).event(at), cx)).expect("the window is open");
+        self.frame(cx);
+    }
+
+    /// The pointer moves to a point of the window (in points) and rests there: a frame is drawn.
+    pub(super) fn point(&mut self, cx: &mut TestAppContext, at: (f32, f32)) {
+        cx.update_window(self.handle, |_, window, cx| {
+            let moved = gpui_kit::MouseMoveEvent { position: gpui_kit::point(px(at.0), px(at.1)), pressed_button: None, modifiers: gpui_kit::Modifiers::none() };
+            window.dispatch_event(gpui_kit::PlatformInput::MouseMove(moved), cx);
+        })
+        .expect("the window is open");
         self.frame(cx);
     }
 

@@ -633,7 +633,7 @@ pub(super) const STAND_FADE: f32 = 16.0;
 
 /// The soft foot of the stand, for a pane that is solid and a card that is pinned: the pane's own ground at the stand's edge, clear `STAND_FADE` points below it. It hangs under the stand,
 /// over the rows, and takes no pointer (it has no hitbox, as the soft edges of the list have none). Where the pane is see-through there is none: a ground that is not the pane's own
-/// would show as a band, and the rows are cut at the foot of the stand instead (`below_stand`).
+/// would show as a band, and the rows are cut at the foot of the stand instead (`shown_rows`).
 pub(super) fn soft_foot(ground: gpui_kit::Hsla) -> AnyElement {
     named(
         div().absolute().left_0().right_0().bottom(px(-STAND_FADE)).h(px(STAND_FADE)).bg(gpui_kit::linear_gradient(
@@ -646,82 +646,46 @@ pub(super) fn soft_foot(ground: gpui_kit::Hsla) -> AnyElement {
     .into_any_element()
 }
 
-/// A row of the list that is painted only from the foot of the stand down. The stand stands on the pane's own ground where the pane is solid:
-/// the list scrolls under all of it and nothing of the answer shows in the air over the card (T2-8). Where the pane is see-through
-/// (`Theme::pane_is_see_through`: the glass lets the desktop through, and a card that is a part of itself, as in every plain look, lets the
-/// window under it through) that ground cannot be one, a solid fill shows as a square at the corners of the card and in the air round it
-/// (`fix39_sticky_ground_glass`, `fix50_sticky_ground_light`), so there the stand has none and the rows are cut at its foot: only what is
-/// painted changes, a row is laid out where it was, and what sticks is made of the same rows as before.
-pub(super) fn below_stand(row: AnyElement, foot: &Foot) -> AnyElement {
-    BelowStand { row, foot: foot.clone() }.into_any_element()
+/// What of the list is painted. The stand stands on the pane's own ground where the pane is solid: the list scrolls under all of it and nothing of the answer shows in the air
+/// over the card. Where the pane is see-through (`Theme::pane_is_see_through`: the glass lets the desktop through, and a card that is a part of itself, as in every plain look,
+/// lets the window under it through) no ground can be painted, a solid fill shows as a square at the corners of the card and in the air round it, so what must not show is cut away
+/// and not covered: the rows from the foot of the stand up (`stand`, in the window's own measure, none while nothing sticks), and the `rise` points over the foot of the list where
+/// the way back to the latest stands on clear ground. `shown` is the list's own box. Only what is painted changes: every row is laid out where it was.
+///
+/// The box never turns over: where the stand reaches lower than the ground begins, nothing of the list is left.
+pub(super) fn shown_rows(shown: gpui_kit::Bounds<Pixels>, stand: Option<Pixels>, rise: Pixels) -> gpui_kit::Bounds<Pixels> {
+    let bottom = if rise > px(0.0) { (shown.bottom() - rise).max(shown.top()) } else { shown.bottom() };
+    let top = match stand {
+        Some(foot) if foot > shown.top() => foot.min(bottom),
+        _ => shown.top(),
+    };
+    gpui_kit::Bounds::from_corners(point(shown.left(), top), point(shown.right(), bottom))
 }
 
-struct BelowStand {
-    row: AnyElement,
-    foot: Foot,
+/// The list, painted inside `shown_rows`: one cut for the whole list, made where the list is painted, and none in any of its rows. A cut that a row makes for itself is made in the
+/// frame that paints that row. Where the window keeps the rows of a long list as they were painted and only moves them in the frames that scroll (the GPUI Fast renderer holds
+/// them in a layer that reaches a long way past the pane), such a cut is not at the pane's edge at all: a row painted into the layer is cut at the layer's own far edge, and a
+/// cut that was made at the edge goes on with the row when the row is moved. The paint of the list itself is where its frame meets the window, and the mask there is the pane's
+/// whatever the renderer does with the rows, so the way back and the card that sticks have the same edge in every frame.
+pub(super) fn trimmed(list: AnyElement, stand: &Foot, rise: &std::rc::Rc<std::cell::Cell<f32>>) -> AnyElement {
+    Trimmed { list, stand: stand.clone(), rise: rise.clone() }.into_any_element()
 }
 
-impl IntoElement for BelowStand {
-    type Element = BelowStand;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
-impl gpui_kit::Element for BelowStand {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<gpui_kit::ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, window: &mut Window, cx: &mut App) -> (gpui_kit::LayoutId, ()) {
-        (self.row.request_layout(window, cx), ())
-    }
-
-    fn prepaint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, _bounds: gpui_kit::Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
-        self.row.prepaint(window, cx);
-    }
-
-    fn paint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, _bounds: gpui_kit::Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
-        let shown = window.content_mask().bounds;
-        match self.foot.get() {
-            Some(foot) if foot > shown.top() => {
-                let cut = gpui_kit::Bounds::from_corners(point(shown.left(), foot.min(shown.bottom())), shown.bottom_right());
-                window.with_content_mask(Some(gpui_kit::ContentMask { bounds: cut }), |window| self.row.paint(window, cx));
-            }
-            _ => self.row.paint(window, cx),
-        }
-    }
-}
-
-/// A row of the list that is painted only down to `rise` points over the foot of the list. Where the pane is see-through (`Theme::pane_is_see_through`)
-/// and the way back to the latest is up, the rows end above the clear ground that it stands on, as they begin under the foot of the stand at the top
-/// (`below_stand`): the ground cannot be painted there, so the rows are cut instead of faded. Only what is painted changes, a row is laid out where it was.
-pub(super) fn above_foot(row: AnyElement, rise: &std::rc::Rc<std::cell::Cell<f32>>) -> AnyElement {
-    AboveFoot { row, rise: rise.clone() }.into_any_element()
-}
-
-struct AboveFoot {
-    row: AnyElement,
+struct Trimmed {
+    list: AnyElement,
+    stand: Foot,
     rise: std::rc::Rc<std::cell::Cell<f32>>,
 }
 
-impl IntoElement for AboveFoot {
-    type Element = AboveFoot;
+impl IntoElement for Trimmed {
+    type Element = Trimmed;
 
     fn into_element(self) -> Self::Element {
         self
     }
 }
 
-impl gpui_kit::Element for AboveFoot {
+impl gpui_kit::Element for Trimmed {
     type RequestLayoutState = ();
     type PrepaintState = ();
 
@@ -734,21 +698,21 @@ impl gpui_kit::Element for AboveFoot {
     }
 
     fn request_layout(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, window: &mut Window, cx: &mut App) -> (gpui_kit::LayoutId, ()) {
-        (self.row.request_layout(window, cx), ())
+        (self.list.request_layout(window, cx), ())
     }
 
     fn prepaint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, _bounds: gpui_kit::Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
-        self.row.prepaint(window, cx);
+        self.list.prepaint(window, cx);
     }
 
-    fn paint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, _bounds: gpui_kit::Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
-        let shown = window.content_mask().bounds;
-        let rise = px(self.rise.get());
-        if rise > px(0.0) {
-            let cut = gpui_kit::Bounds::from_corners(point(shown.left(), shown.top()), point(shown.right(), (shown.bottom() - rise).max(shown.top())));
-            window.with_content_mask(Some(gpui_kit::ContentMask { bounds: cut }), |window| self.row.paint(window, cx));
+    fn paint(&mut self, _id: Option<&gpui_kit::GlobalElementId>, _inspector_id: Option<&gpui_kit::InspectorElementId>, bounds: gpui_kit::Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+        // The list's own box where it can be seen: the box of this element is the list's, and what is outside the mask is not seen whatever it is cut to.
+        let shown = bounds.intersect(&window.content_mask().bounds);
+        let kept = shown_rows(shown, self.stand.get(), px(self.rise.get()));
+        if kept == shown {
+            self.list.paint(window, cx);
         } else {
-            self.row.paint(window, cx);
+            window.with_content_mask(Some(gpui_kit::ContentMask { bounds: kept }), |window| self.list.paint(window, cx));
         }
     }
 }

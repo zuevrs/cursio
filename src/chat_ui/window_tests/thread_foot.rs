@@ -2,7 +2,7 @@
 //! the field's own edge, with the pill lying on the last words that passed under it. Now the foot lets go of them over bare ground that the pill stands on:
 //! in the pane's own colour where the pane has one that is solid (a soft band, the rows going out over it), and where the pane is see-through (the glass, and
 //! every plain look, whose card is not wholly its own) the rows are cut over the foot, as they are cut under what sticks at the top
-//! (`cursor::below_stand`), for nothing of the Thread's own can be painted in the colour of such a pane.
+//! (`cursor::shown_rows`), for nothing of the Thread's own can be painted in the colour of such a pane.
 
 use super::scroll_scan::*;
 use super::*;

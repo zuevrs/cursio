@@ -590,7 +590,7 @@ impl ChatView {
         let has_todos = todos_room > 0.0;
         // How far the column stands from the Thread's edge: 16 where there is room, 8 in a Small pane (`narrow::margin`), for the rows, the sticky head and the field alike.
         let margin = self.column_margin();
-        // Where the foot of what sticks to the top is drawn in this frame, for the rows to be cut at where the pane is see-through (`cursor::below_stand`).
+        // Where the foot of what sticks to the top is drawn in this frame, for the list to be cut at where the pane is see-through (`cursor::shown_rows`).
         let foot = cursor::Foot::default();
         // How far the strip on the field's top edge lifts the way back to the latest over where it stands without one: told below, once the strip is known, and read when the
         // pill is drawn, which is after this.
@@ -671,27 +671,25 @@ impl ChatView {
                     None => (div().into_any_element(), false),
                 }
             };
-            let foot = foot.clone();
+            let stand = foot.clone();
             let row_marks = marks.clone();
             let moves = widgets::moves();
             // While the way back to the latest is up, the foot of the list lets go of the rows over clear ground that the way back stands on: a soft band of the
-            // pane's colour where the pane is solid, and rows cut above that ground (`cursor::above_foot`, as `below_stand` cuts them under the stand) where it
-            // is see-through, for nothing of the Thread's own can be painted in the colour of such a pane.
+            // pane's colour where the pane is solid, and the list cut above that ground where it is see-through, for nothing of the Thread's own can be painted in
+            // the colour of such a pane. The list is cut once, as a whole, at the same place as under the stand at the top (`cursor::trimmed`), and no row is cut for itself.
             let see_through = theme.pane_is_see_through();
             let rise: std::rc::Rc<std::cell::Cell<f32>> = Default::default();
-            let rows_rise = rise.clone();
             MessageScroller::new("chat-list", self.list.clone(), move |at, window, cx| {
                 // The last row takes the height that a bar took from the foot of the list in this very frame from its room, so that no row moves (see `rest`).
                 // A row that cannot be made is caught here: the Thread says so in a card and the window goes on (`undrawable::guard_row`).
                 let (row, ends) = undrawable::guard_row(&guard, cx, |cx| row_at(at, window, cx));
-                let row = rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 });
-                if see_through { cursor::above_foot(cursor::below_stand(row, &foot), &rows_rise) } else { row }
+                rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 })
             })
             .jump_button(self.pill_in_this_frame(cx))
             // A reader whom a small turn of the wheel left a few points short of the end is taken back to it once his hand is still (`takes_the_end_back`).
             .with_idle_relatch()
             .with_hold(holds)
-            .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), rise })
+            .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), rise, stand })
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.
             .with_row_style(StyleRefinement::default().pb(px(0.0)).pl(px(margin)).pr(px(margin)))
@@ -1708,7 +1706,7 @@ impl ChatView {
                                     // the answer must not show in the air over the card (T2-8). Where the pane is see-through (the glass lets the
                                     // desktop through, and a card that is only a part of itself, as in every plain look, lets the window under it
                                     // through) a solid ground would show as a square round the card: there the stand has no fill and the rows are
-                                    // cut at its foot instead (`cursor::below_stand`), which hides the same rows and leaves the pane as it is.
+                                    // cut at its foot instead (`cursor::shown_rows`), which hides the same rows and leaves the pane as it is.
                                     .when(sticky.is_some() || todos.is_some(), |this| {
                                         // A card that is pinned has the rows pass under it, and over a solid pane they come out from under its foot through a short fade of the pane's own colour; the
                                         // drawer of to-dos alone has the first rows below it, and nothing passes under it.

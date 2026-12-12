@@ -624,7 +624,7 @@ impl Sticky {
 
 /// What it holds, painted only from `foot` real points under its own top downward: the rows of the list that scroll under the folders that stick are laid out where they are and not painted
 /// there. The panel is a see-through fill in the glass, so a ground laid over the rows would show as a block; the rows are cut instead (as the Thread cuts its rows at the foot of its sticky
-/// card, `chat_ui::cursor::below_stand`).
+/// card, `chat_ui::cursor::shown_rows`).
 struct CutAbove {
     child: AnyElement,
     foot: f32,
