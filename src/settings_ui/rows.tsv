@@ -229,22 +229,20 @@ agents	-	Files
 agents	-	Program and models
 agents	-	Default agent	preferred, new thread, primary, main agent
 agents	-	Start note	note at the start of a session
-agents	-	Agents name tabs	titles, tab names, auto title, rename tabs, generated, agents name their tabs
+agents	-	Agent tab names	titles, tab names, auto title, rename tabs, generated, agents name their tabs
 agents	-	Agents control Cursio	mcp, tools, remote control, panes access, automation, let agents control cursio
-agents	-	Helpers	subagents, nested, spawn, delegate, agents may start agents
+agents	-	Workers	helpers, subagents, nested, spawn, delegate, start agents
 agents	-	Custom instructions	system prompt, rules, preamble, always tell, guidelines
 agents	agents	Bring tab forward	let agents bring a tab to the front
 agents	agents	Workers open	helper tabs, where helpers open, new tabs, subagent tabs
 agents	agents	Close finished workers
-agents	agents	Levels down
-agents	agents	Agents each
+agents	agents	Worker depth
+agents	agents	Workers per agent
 agents	agents	Threads at once	threads working at once
 agents	agents	Keep checkpoints	keep a checkpoint at each turn
-agents	agents	Checkpoint limits
 agents	agents	Commit and pull request asks
 agents	agents	Search Threads	search the words of threads
 agents	agents	Thread detail	what a thread shows
-agents	agents	Retry failed turns	retry when the server fails
 agents	agents	Idle tabs sleep	let idle tabs sleep
 agents	agents	Switching agents	when i switch agent, carry
 agents	agents	Send with	enter, return, cmd enter, send key, newline, submit
@@ -268,17 +266,12 @@ agents	agents	Scratch folder	folder for a thread with no project
 agents	agents	Status bar	show the status bar in a thread
 agents	agents	Check spelling	check spelling while typing
 agents	agents	Add an agent…
-agents	agents	Programs to follow
+agents	agents	Extra agent programs
 agents	agents	Agents in the palette
 agents	agents	Profiles	accounts, work, personal, multiple accounts, switch account
 agents	agents	Find an agent	add agent, registry, install agent, browse, catalogue
 agents	agents	Bring in agents	bring in my agents, set up all agents, put cursio into every agent
 agents	agents	Take Cursio out	take cursio out of all my agents
-agents	agents	Where it is	tell it where it is, in the note
-agents	agents	How to act	tell it how to act
-agents	agents	About plugins	tell it about plugins
-agents	agents	About pictures	tell it about pictures
-agents	agents	Who is writing	tell it who is writing
 rail	-	Show	auto hide, edge, always, never, rail visibility
 rail	-	Side	left, right, edge, dock, which side
 rail	-	Position	middle, drag, move, reset, center
@@ -288,14 +281,14 @@ rail	rail-more	Tile keys
 rail	rail-more	Trackpad taps
 rail	rail-more	Peeks
 tools	-	What agents may do	permissions, access, level, mcp, allow, read only
-tools	-	Threads in Cursio and each agent
+tools	-	Tools per agent
 tools	-	Browser	web, chromium, built in browser, page, internet
 tools	-	Open browser panel	show browser, side panel, web view, panel, preview
 tools	tools	Search engine	google, duckduckgo, address bar, default search, bing
 tools	tools	Default zoom
 tools	tools	Browsers found
 tools	tools	Browser profile
-tools	tools	Try it now
+tools	tools	Try pointing
 tools	tools	Claude Code limits	show claude code's limits
 tools	tools	Thread briefing	tell a thread’s agent where it runs
 computers	-	Your computers	ssh, remote, servers, hosts, machines, boxes

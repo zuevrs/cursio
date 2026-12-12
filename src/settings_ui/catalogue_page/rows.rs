@@ -7,7 +7,7 @@ use super::*;
 use crate::welcome::stand::Stand;
 
 /// The one sentence that the page opens with: the first screen's own words, without its promise of a way back.
-pub(in crate::settings_ui) const SENTENCE: &str = tr_const!("How Cursio works with each agent.");
+pub(in crate::settings_ui) const SENTENCE: &str = tr_const!("The agents Cursio found, and what each one needs.");
 
 /// What the tooltips of `Set up` and `Take out` say on the page of an agent, and the sentence at its foot that sends to Computers: each is said in one place, which the tests of the words read.
 pub(in crate::settings_ui) const SET_UP_TIP: &str = tr_const!("Lets the agent tell Cursio when it works or waits, and teaches it about Cursio. Applies to new sessions");

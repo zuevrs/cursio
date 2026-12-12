@@ -10,7 +10,6 @@
 
 use super::*;
 use crate::config::{HelpersClose, HelpersOpen};
-use crate::hint::Line;
 use crate::library::{Agent as Who, Folders, Library, State as Has};
 use crate::library_cmd::{self, Said};
 use crate::library_skills;
@@ -24,12 +23,12 @@ pub(super) const TELL_AGENTS: &str = tr_const!("Start note");
 /// when a session STARTS (`hooks::session_start_note_reply`: a start, a resume or a cleared context), so a session that goes on is not
 /// told again: the last sentence says which sessions a change reaches (Rex: "Changes apply to new agent sessions").
 pub(super) const TELL_AGENTS_ABOUT: &str = tr_const!("Tells an agent where it is and what it can do. Applies to new sessions.");
-/// What the row of the note says under its title. The five lines of the note are not drawn while it is off (`calm::dependents`), so the row has one sentence for both.
+/// What the row of the note says under its title: one sentence, whether the note is on or off. The lines that the note is made of are kept by their keys in the file (`tell_where` and the four others); the page has no row for them.
 pub(super) fn tell_agents_words() -> String {
     tr!(TELL_AGENTS_ABOUT).to_string()
 }
 /// Title of the switch that asks agents to name their own tab (`agents_name_tabs`, `build105`).
-pub(super) const NAME_TABS: &str = tr_const!("Agents name tabs");
+pub(super) const NAME_TABS: &str = tr_const!("Agent tab names");
 /// What a search finds that switch by.
 pub(super) const NAME_TABS_WORDS: &str = "name names naming tab tabs title label rename agents cursio name agents_name_tabs";
 /// Title of the master switch of remote control (`remote_control`, `build105`, t6), and what a search finds it by.
@@ -38,21 +37,21 @@ pub(super) const REMOTE_CONTROL: &str = tr_const!("Agents control Cursio");
 // switch that covers a Thread's tools, and the words test keeps a lower-case `thread` out of the window, so no `words-allow` marker is spent on it.
 pub(super) const REMOTE_CONTROL_WORDS: &str =
     "remote control master switch agents programs allow shut off cap limit focus start tools Thread remote_control";
-/// The row of the switch that lets agents start helpers, and what a search finds it by, and the row of the one that lets them bring a tab forward.
-pub(super) const START_AGENTS: &str = tr_const!("Helpers");
-pub(super) const START_AGENTS_WORDS: &str = "teach orchestration subagents workers spawn start agents allow cap limit off on";
+/// The row of the switch that lets agents start workers, and what a search finds it by (the older word `helpers` too), and the row of the one that lets them bring a tab forward.
+pub(super) const START_AGENTS: &str = tr_const!("Workers");
+pub(super) const START_AGENTS_WORDS: &str = "teach orchestration subagents workers helpers spawn start agents allow cap limit off on";
 pub(super) const BRING_FRONT: &str = tr_const!("Bring tab forward");
 pub(super) const BRING_FRONT_WORDS: &str = "teach tab tabs focus front go note move allow agents bring may_focus";
-/// The two caps on agents that start agents: the rows of the stepper of the levels down and of the agents each, and what a search finds them by.
-pub(super) const LEVELS_DOWN: &str = tr_const!("Levels down");
-pub(super) const LEVELS_DOWN_ABOUT: &str = tr_const!("One is an agent and the agents it started");
-pub(super) const LEVELS_DOWN_WORDS: &str = "teach orchestration depth levels nested grandchildren cap limit";
-pub(super) const AGENTS_EACH: &str = tr_const!("Agents each");
-pub(super) const AGENTS_EACH_ABOUT: &str = tr_const!("How many an agent may have at work at once; finished ones are not counted");
-pub(super) const AGENTS_EACH_WORDS: &str = "teach orchestration children each at once cap limit";
-/// The titles of the two parts of the fold More that this file fills: what hangs on the helpers, and the lines of the note.
-const HELPERS_PART: &str = tr_const!("Helpers");
-const NOTE_PART: &str = tr_const!("Note lines");
+/// The two caps on workers: the rows of the stepper of the depth (how many levels of workers start workers) and of the workers one agent runs, and what a search finds them by (the older
+/// titles `Levels down` and `Agents each` too).
+pub(super) const LEVELS_DOWN: &str = tr_const!("Worker depth");
+pub(super) const LEVELS_DOWN_ABOUT: &str = tr_const!("How deep workers can start workers; 1 means they can't");
+pub(super) const LEVELS_DOWN_WORDS: &str = "teach orchestration depth levels down nested grandchildren cap limit";
+pub(super) const AGENTS_EACH: &str = tr_const!("Workers per agent");
+pub(super) const AGENTS_EACH_ABOUT: &str = tr_const!("How many workers one agent can run at once; finished ones don't count");
+pub(super) const AGENTS_EACH_WORDS: &str = "teach orchestration children agents each at once cap limit";
+/// The title of the part of the fold More that this file fills: what hangs on the workers.
+const HELPERS_PART: &str = tr_const!("Workers");
 /// How far the steppers go: the levels down, and the agents each.
 const LEVELS: (u32, u32) = (1, 3);
 const EACH: (u32, u32) = (1, 12);
@@ -62,7 +61,7 @@ const WORKING: (u32, u32) = (1, 16);
 /// what a person reads.
 pub(super) const WORK_LIMIT_WORDS: &str = "teach threads working work at once limit most concurrent concurrency parallel queue wait max working";
 
-/// The title of the row of the limit on how many Threads work at once, which is no part of the cap on what one agent starts (`Agents each`).
+/// The title of the row of the limit on how many Threads work at once, which is no part of the cap on what one agent starts (`Workers per agent`).
 pub(super) const WORK_LIMIT: &str = tr_const!("Threads at once");
 pub(super) fn work_limit_title() -> &'static str {
     tr!(WORK_LIMIT)
@@ -78,11 +77,11 @@ fn work_limit_shown(working: Option<u32>) -> String {
     working.map_or_else(|| tr!("Off").to_string(), |most| most.to_string())
 }
 
-/// Title of the choice of where a helper opens (`helpers_open`), and what a search finds it by.
+/// Title of the choice of where a worker opens (`helpers_open`), and what a search finds it by.
 pub(super) const HELPERS_OPEN: &str = tr_const!("Workers open");
 pub(super) const HELPERS_OPEN_WORDS: &str = "teach orchestration workers helpers open tab tabs beside manager panes split place where helpers_open";
 
-/// What the row of `Helpers open` says under its title for each choice: the first sentence of the one that is chosen, in the words of the page.
+/// What the row of `Workers open` says under its title for each choice: the first sentence of the one that is chosen, in the words of the page.
 pub(super) fn helpers_open_words(open: HelpersOpen) -> &'static str {
     match open {
         HelpersOpen::Tab => tr!("Each worker is a tab of its own, listed under its Manager's row"),
@@ -90,7 +89,7 @@ pub(super) fn helpers_open_words(open: HelpersOpen) -> &'static str {
     }
 }
 
-/// Title of the choice of how long the tab of a finished helper stays (`helpers_close`), and what a search finds it by.
+/// Title of the choice of how long the tab of a finished worker stays (`helpers_close`), and what a search finds it by.
 pub(super) const HELPERS_CLOSE: &str = tr_const!("Close finished workers");
 pub(super) const HELPERS_CLOSE_WORDS: &str = "teach orchestration workers helpers close closes closed finished done tab tabs after minutes hour never pinned";
 
@@ -178,114 +177,50 @@ fn number_word(number: u32) -> String {
     WORDS.get(number as usize).map_or_else(|| number.to_string(), |word| (*word).to_string())
 }
 
-/// The two caps in a line, as the row of the switch says them: `Each agent may have up to six agents at work, one level down`. The number
-/// counts the agents at work, and not the ones that are finished (fix92, t1: it said `start`, when every one that was started kept its place).
+/// The two caps in a line, as the row of the switch says them: `Each agent can run up to six workers, one level down`. The number
+/// counts the workers at work, and not the ones that are finished (fix92, t1: it said `start`, when every one that was started kept its place).
 pub(super) fn caps_words(enabled: bool, levels: u32, each: u32) -> String {
     if !enabled {
-        return tr!("Agents may not start other agents").to_string();
+        return tr!("Agents can't start workers").to_string();
     }
-    let agents = tr_n!(each, "{words} agent", "{words} agents", words = number_word(each));
+    let workers = tr_n!(each, "{words} worker", "{words} workers", words = number_word(each));
     let level = tr_n!(levels, "{words} level", "{words} levels", words = number_word(levels));
-    tr_f!("Each agent may have up to {agents} at work, {level} down", agents = agents, level = level)
+    tr_f!("Each agent can run up to {workers}, {level} down", workers = workers, level = level)
 }
 
-/// What the row of the master switch says of it, with the switch on and off. While it is off the rows that hang on it (`Helpers`, `Bring tab forward`) are not drawn.
+/// What the row of the master switch says of it, with the switch on and off. While it is off the rows that hang on it (`Workers`, `Bring tab forward`) are not drawn.
 pub(super) fn remote_control_words(on: bool) -> &'static str {
     if on {
-        tr!("Agents may start helpers, bring a tab forward and use Cursio's tools in a Thread")
+        tr!("Agents can start workers, bring a tab forward and use Cursio's tools in a Thread")
     } else {
-        tr!("No agent can start helpers, bring a tab forward or use Cursio's tools")
+        tr!("No agent can start workers, bring a tab forward or use Cursio's tools")
     }
 }
 
 /// What the row of the switch for naming tabs says of it: what agents are asked, with the switch on and off. A name that a person typed is
-/// said in both, since it is what a person wants to know before turning this on.
+/// said in both, since it is what a person wants to know before turning this on. The switch shows which of the two stands, so the words do not say `On` or `Off`.
 pub(super) fn name_tabs_words(on: bool) -> &'static str {
     if on {
-        tr!("On: agents are asked to name their tab in two to four words. A name that you typed stays.")
+        tr!("Agents are asked to name their tab in two to four words; a name you typed stays")
     } else {
-        tr!("Off: agents leave the names of your tabs alone. A name that you typed always stays.")
+        tr!("Agents leave your tab names alone; a name you typed always stays")
     }
 }
 
-/// What the row of one line of the note says (`build105`, t4): its title, what the line tells the agent, the name the switch has for a
-/// script, and the words a search finds the row by.
-pub(super) struct TellLineWords {
-    pub title: &'static str,
-    pub about: &'static str,
-    pub probe: &'static str,
-    pub search: &'static str,
-}
-
-/// The five lines, as their rows say them: each is told from the agent's side, as the note does.
-pub(super) fn tell_line_words(line: Line) -> TellLineWords {
-    match line {
-        Line::Where => TellLineWords {
-            title: tr!("Where it is"),
-            about: tr!("That it is in a Cursio pane, with other agents in the tab"),
-            probe: "tell-where",
-            search: "tell agents note line where pane tab location tell_where",
-        },
-        Line::Act => TellLineWords {
-            title: tr!("How to act"),
-            about: tr!("When it may start other agents, and the commands for it"),
-            probe: "tell-act",
-            search: "tell agents note line act how start message worker helper worktree commands tell_act",
-        },
-        Line::Plugins => TellLineWords {
-            title: tr!("About plugins"),
-            about: tr!("How to write a Cursio plugin"),
-            probe: "tell-plugins",
-            search: "tell agents note line plugins plugin rust guide tell_plugins",
-        },
-        Line::Pictures => TellLineWords {
-            title: tr!("About pictures"),
-            about: tr!("That a question it asks can show a picture"),
-            probe: "tell-pictures",
-            search: "tell agents note line pictures picture image question card tell_pictures",
-        },
-        Line::Sender => TellLineWords {
-            title: tr!("Who is writing"),
-            about: tr!("That text from another agent is not your word"),
-            probe: "tell-sender",
-            search: "tell agents note line sender another agent text permission mark tell_sender",
-        },
-        // The sixth line has its own switch, above (`NAME_TABS`).
-        Line::Name => TellLineWords { title: tr!(NAME_TABS), about: "", probe: "agents-name-tabs", search: "agents_name_tabs" },
-    }
-}
-
-/// The words under the row of a line: what it tells. The lines are drawn only while the note is on (`calm::dependents`).
-pub(super) fn tell_line_about(line: Line) -> &'static str {
-    tell_line_words(line).about
-}
-
-/// What a press on the switch of a line picks: its own key and nothing else.
-fn tell_line_pick(line: Line) -> fn(bool) -> Pick {
-    match line {
-        Line::Where => |on| Pick::TellLine(Line::Where, on),
-        Line::Act => |on| Pick::TellLine(Line::Act, on),
-        Line::Plugins => |on| Pick::TellLine(Line::Plugins, on),
-        Line::Pictures => |on| Pick::TellLine(Line::Pictures, on),
-        Line::Sender => |on| Pick::TellLine(Line::Sender, on),
-        Line::Name => Pick::AgentsNameTabs,
-    }
-}
-
-/// What the row of the switch for bringing a tab to the front says of it: what an agent can do with a tab, with the switch on and off.
+/// What the row of the switch for bringing a tab to the front says of it: what an agent can do with a tab, with the switch on and off (the switch shows which, so no `On` or `Off`).
 pub(super) fn focus_words(on: bool) -> &'static str {
     if on {
-        tr!("On: an agent can bring a tab to the front when it asks to.")
+        tr!("An agent can bring a tab to the front when it asks")
     } else {
-        tr!("Off: an agent can open a tab, and you get a note with a Go button; it never moves you.")
+        tr!("An agent can open a tab and leave you a Go button; it never moves you")
     }
 }
 
 impl SettingsView {
     /// The rows of the Agents page for this, in two lists. The first is the rows of the group of the page for every agent (`everyone`), what holds for all of them and is changed now and then: the
-    /// switch of the note that an agent is told at the start of a session, whether agents name their tabs, whether they may control Cursio and, under that master, whether they may start helpers.
-    /// The second is the parts of the fold More that are about this: the helpers (where one opens and when its tab closes, how many an agent may start, the Threads that work at once, bringing a tab
-    /// forward) and the five lines of the note. A row that hangs on a switch is drawn only while the switch is on (`calm::dependents`): no row is dimmed.
+    /// switch of the note that an agent is told at the start of a session, whether agents name their tabs, whether they may control Cursio and, under that master, whether they may start workers.
+    /// The second is the part of the fold More that is about this: the workers (where one opens and when its tab closes, how many an agent may start, the Threads that work at once, bringing a tab
+    /// forward). A row that hangs on a switch is drawn only while the switch is on (`calm::dependents`): no row is dimmed.
     pub(super) fn teach_rows(&self, cx: &mut Context<Self>) -> (Vec<Item>, Vec<Item>) {
         let theme = self.theme;
         let orchestration = &self.config.orchestration;
@@ -299,7 +234,7 @@ impl SettingsView {
             self.calm_says(tr!(NAME_TABS), told(name_tabs_words(name_tabs)), NAME_TABS_WORDS, self.switch("agents-name-tabs", name_tabs, Pick::AgentsNameTabs, cx)),
             self.calm_says(tr!(REMOTE_CONTROL), told(remote_control_words(remote)), REMOTE_CONTROL_WORDS, self.switch("remote-control", remote, Pick::RemoteControl, cx)),
         ];
-        // Under the master: whether agents may start helpers. Where the master is off the row is not there (and with it what hangs on the row, in More).
+        // Under the master: whether agents may start workers. Where the master is off the row is not there (and with it what hangs on the row, in More).
         card.extend(calm::dependents(remote, || {
             vec![self.calm_says(
                 tr!(START_AGENTS),
@@ -309,7 +244,7 @@ impl SettingsView {
             )]
         }));
         let mut more: Vec<Item> = Vec::new();
-        // The helpers: bringing a tab forward hangs on the master; where a helper opens, when its tab closes and the two caps hang on the switch of the helpers. The count of the Threads that work at once is
+        // The workers: bringing a tab forward hangs on the master; where a worker opens, when its tab closes and the two caps hang on the switch of the workers. The count of the Threads that work at once is
         // the count of every Thread of this computer, a row of its own that no switch shuts.
         let mut helpers: Vec<Item> = calm::dependents(remote, || {
             let may_focus = self.config.agents_may_focus;
@@ -374,20 +309,7 @@ impl SettingsView {
         helpers.push(self.calm_says(tr!(WORK_LIMIT), told(work_limit_about()), WORK_LIMIT_WORDS, working_stepper));
         more.push(calm::part_title(tr!(HELPERS_PART), &theme));
         more.extend(helpers);
-        // The five lines of the note, each its own switch (`build105`, t4): all on is the note as it always was. While the note is off no line is said, so none is drawn.
-        let lines = calm::dependents(note_on, || Line::SWITCHED.into_iter().map(|line| self.tell_line_row(line, cx)).collect());
-        if !lines.is_empty() {
-            more.push(calm::part_title(tr!(NOTE_PART), &theme));
-            more.extend(lines);
-        }
         (card, more)
-    }
-
-    /// The row of one of the five lines of the note: a switch that says what the line tells. It is drawn only while the note is on.
-    fn tell_line_row(&self, line: Line, cx: &mut Context<Self>) -> Item {
-        let words = tell_line_words(line);
-        let switch = self.switch(words.probe, self.config.tells(line), tell_line_pick(line), cx);
-        self.calm_says(words.title, Some(SharedString::from(tell_line_about(line))), words.search, switch)
     }
 
     /// What the page says of the note at the start of a session and of the tabs that agents bring forward, for tests.
@@ -453,20 +375,21 @@ mod tests {
 
     #[test]
     fn the_caps_are_said_in_words_and_off_says_so() {
-        // Mended to the new fact (fix92, t1): the number counts the agents at work, so it says `at work` where it said `start`.
-        assert_eq!(caps_words(true, 1, 6), "Each agent may have up to six agents at work, one level down");
-        assert_eq!(caps_words(true, 2, 1), "Each agent may have up to one agent at work, two levels down");
-        assert_eq!(caps_words(true, 3, 12), "Each agent may have up to twelve agents at work, three levels down");
-        assert_eq!(caps_words(true, 1, 13), "Each agent may have up to 13 agents at work, one level down");
-        assert_eq!(caps_words(false, 1, 6), "Agents may not start other agents");
+        // Mended to the new fact: the agents that an agent starts are workers (`worker_word`), and the sentence says what one agent can run.
+        assert_eq!(caps_words(true, 1, 6), "Each agent can run up to six workers, one level down");
+        assert_eq!(caps_words(true, 2, 1), "Each agent can run up to one worker, two levels down");
+        assert_eq!(caps_words(true, 3, 12), "Each agent can run up to twelve workers, three levels down");
+        assert_eq!(caps_words(true, 1, 13), "Each agent can run up to 13 workers, one level down");
+        assert_eq!(caps_words(false, 1, 6), "Agents can't start workers");
         // The steppers stay inside what the server can be asked for.
         assert!(LEVELS.0 >= 1 && EACH.0 >= 1 && LEVELS.1 >= LEVELS.0 && EACH.1 >= EACH.0);
     }
 
     #[test]
     fn the_row_for_tabs_that_agents_bring_forward_says_what_each_state_lets_an_agent_do() {
-        assert_eq!(focus_words(false), "Off: an agent can open a tab, and you get a note with a Go button; it never moves you.");
-        assert_eq!(focus_words(true), "On: an agent can bring a tab to the front when it asks to.");
+        // Mended to the new fact: the switch shows `On` and `Off`, so the words no longer begin with them.
+        assert_eq!(focus_words(false), "An agent can open a tab and leave you a Go button; it never moves you");
+        assert_eq!(focus_words(true), "An agent can bring a tab to the front when it asks");
     }
 
     #[test]

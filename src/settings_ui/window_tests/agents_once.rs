@@ -11,7 +11,7 @@ use crate::catalogue::State;
 use crate::welcome::Agent;
 
 /// The rows of the card of the page for every agent, and the words that the person writes for them, by their titles.
-const EVERY_AGENT: [&str; 6] = ["Default agent", "Start note", "Agents name tabs", "Agents control Cursio", "Helpers", "Custom instructions"];
+const EVERY_AGENT: [&str; 6] = ["Default agent", "Start note", "Agent tab names", "Agents control Cursio", "Workers", "Custom instructions"];
 
 /// What holds for every agent and is rarely changed: it stands in the fold More of the page for every agent (what hangs on the helpers, and the agents of the person's own), by title.
 const EVERY_AGENT_IN_MORE: [&str; 5] = ["Bring tab forward", "Workers open", "Close finished workers", "Profiles", "Find an agent"];

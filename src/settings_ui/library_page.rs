@@ -740,7 +740,7 @@ impl SettingsView {
     /// What is ticked of one agent is asked for: the dry run says what it would write, and it waits for Apply.
     fn library_pick_take(&mut self, agent: Who, cx: &mut Context<Self>) {
         let Some(args) = self.library.picks.as_ref().and_then(|picks| picks.take_args(agent)) else { return };
-        self.library_ask(tr_f!("Take in from {agent}", agent = agent.title()), args, cx);
+        self.library_ask(tr_f!("Import from {agent}", agent = agent.title()), args, cx);
     }
 
     /// What the page says, for tests: the lists with how each agent stands, and the change being looked at.
@@ -897,7 +897,7 @@ impl SettingsView {
     }
 
     /// What the agents have, to pick from: a chip for each thing, the agents that the picked skills may be linked into as well, and what will be done in a sentence; the exact
-    /// paths are in the dry run that a press on `Take in` shows before anything is written.
+    /// paths are in the dry run that a press on `Import` shows before anything is written.
     fn library_picks_card(&self, picks: &Picks, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let mut card = div()
@@ -912,9 +912,9 @@ impl SettingsView {
             .child(div().text_size(px(13.0)).line_height(px(18.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(tr!("What your agents have")));
         let agents = picks.agents();
         if agents.is_empty() {
-            card = card.child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text_dim).child(tr!("Nothing to take in: no agent here has a skill, a command or a server of its own.")));
+            card = card.child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text_dim).child(tr!("Nothing to import: no agent here has a skill, a command or a server of its own.")));
         } else {
-            card = card.child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text_dim).child(tr!("Pick what to take in. It is copied into the library, and the agent's own files stay as they are.")));
+            card = card.child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text_dim).child(tr!("Pick what to import. It is copied into the library, and the agent's own files stay as they are.")));
         }
         for agent in agents {
             let chips: Vec<AnyElement> = picks
@@ -968,7 +968,7 @@ impl SettingsView {
             card = card.child(div().flex().child(named(
                 widgets::button(
                     SharedString::from(format!("library-pick-take-{}", agent.word())),
-                    tr!("Take in"),
+                    tr!("Import"),
                     if ticked { Kind::Primary } else { Kind::Secondary },
                     theme,
                 )
@@ -1113,7 +1113,7 @@ impl SettingsView {
             .flex_none()
             .flex()
             .child(named(
-                widgets::button("library-import", tr!("Look at what agents have"), Kind::Secondary, self.theme).on_click(cx.listener(
+                widgets::button("library-import", tr!("Import from agents"), Kind::Secondary, self.theme).on_click(cx.listener(
                     |this, _: &ClickEvent, _, cx| this.library_look(cx),
                 )),
                 || "library-import".to_string(),

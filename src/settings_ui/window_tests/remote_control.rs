@@ -34,16 +34,16 @@ fn the_master_switch_is_a_row_of_the_card_above_the_one_it_covers_and_on_to_begi
     let (words, flips) = master.expect("the master's row is there");
     let at = |title: &str| titles.iter().position(|one| *one == title).unwrap_or_else(|| panic!("no row {title:?} in {titles:?}"));
     assert!(at(REMOTE_CONTROL) < at(START_AGENTS), "the master, then what it covers: {titles:?}");
-    assert_eq!(words.as_deref(), Some("Agents may start helpers, bring a tab forward and use Cursio's tools in a Thread"));
+    assert_eq!(words.as_deref(), Some("Agents can start workers, bring a tab forward and use Cursio's tools in a Thread"));
     assert!(flips, "it is a switch");
     assert!(said(cx, &view).contains("remote control: on"), "{}", said(cx, &view));
-    // What hangs on it is there while it is on, with its own words: the switch for helpers in the card and the tab that an agent brings forward in More.
+    // What hangs on it is there while it is on, with its own words: the switch for workers in the card and the tab that an agent brings forward in More.
     let (_, start) = row_in_page(cx, handle, &view, START_AGENTS);
-    let (start_words, start_flips) = start.expect("the row of the helpers is there while the master is on");
-    assert!(start_flips && start_words.is_some_and(|words| words.starts_with("Each agent may have up to")));
+    let (start_words, start_flips) = start.expect("the row of the workers is there while the master is on");
+    assert!(start_flips && start_words.is_some_and(|words| words.starts_with("Each agent can run up to")));
     let (_, focus) = row_in_page(cx, handle, &view, BRING_FRONT);
     let (focus_words, focus_flips) = focus.expect("the row of the tab that an agent brings forward is there while the master is on");
-    assert!(focus_flips && focus_words.is_some_and(|words| words.starts_with("Off: an agent can open a tab")));
+    assert!(focus_flips && focus_words.is_some_and(|words| words.starts_with("An agent can open a tab")));
     // A press turns it off and says only its own key.
     let boxes = page_down_to(cx, handle, &view, "remote-control");
     let body = boxes.at("settings-body");
@@ -61,8 +61,8 @@ fn with_the_master_off_it_says_what_it_shuts_and_what_hangs_on_it_is_not_drawn(c
     let (picked, _listening) = listen(cx, &view);
     let (titles, master) = row_in_page(cx, handle, &view, REMOTE_CONTROL);
     let (words, flips) = master.expect("the master's row is there");
-    assert!(flips && words.as_deref() == Some("No agent can start helpers, bring a tab forward or use Cursio's tools"), "{words:?}");
-    for title in [START_AGENTS, BRING_FRONT, "Workers open", "Close finished workers", "Levels down", "Agents each"] {
+    assert!(flips && words.as_deref() == Some("No agent can start workers, bring a tab forward or use Cursio's tools"), "{words:?}");
+    for title in [START_AGENTS, BRING_FRONT, "Workers open", "Close finished workers", "Worker depth", "Workers per agent"] {
         assert!(!titles.contains(&title), "{title}: a row that hangs on the master is not drawn while it is off: {titles:?}");
     }
     assert!(said(cx, &view).contains("remote control: off") && said(cx, &view).contains("agents may focus: off"), "{}", said(cx, &view));

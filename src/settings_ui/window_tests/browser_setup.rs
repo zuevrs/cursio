@@ -75,7 +75,7 @@ fn the_row_is_the_first_of_the_browsers_card_on_the_page_when_there_is_something
     let titles: Vec<_> = cx.update(|cx| view.read(cx).tools_searchable().into_iter().map(|(title, _, _, group)| (title, group)).collect());
     let at = |title: &str| titles.iter().position(|(one, _)| *one == title).unwrap_or_else(|| panic!("{title}: {titles:?}"));
     assert_eq!(titles[at("Browser")].1, None, "the search says it is on the page itself");
-    assert!(at("Browser") < at("Try it now"), "and it stands before the line of More: {titles:?}");
+    assert!(at("Browser") < at("Try pointing"), "and it stands before the line of More: {titles:?}");
 
     // Where the browser cannot run yet it is a sentence and nothing to press, still on the page.
     stands(cx, handle, &view, Standing::NotOnThisSystemYet);

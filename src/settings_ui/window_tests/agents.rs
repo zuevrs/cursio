@@ -89,7 +89,6 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // (`tools-set-*` was a segment too; the calm Tools page, build6_settings_pages2, makes each of the three a row of its own that is far
     // taller than 24, so it needs no excuse.)
     // Words and values that are shown, not pressed.
-    ("checkpoints-max-*", "a value that is shown (it is set in the config file), not a control"),
     // MENDED to the new fact (b2751): the block `Custom instructions` of the fold `More` draws how many of its letters the text area holds as one line of words;
     // its `Use` and `Reset` and the text area itself are held to the rule.
     ("custom-instructions-count", "the line under the text area that says how many of the 4,000 letters it holds (b2751): words, not a control"),

@@ -26,7 +26,8 @@ impl Line {
     /// The lines in the order the note says them.
     pub const IN_ORDER: [Line; 6] = [Line::Where, Line::Act, Line::Plugins, Line::Pictures, Line::Sender, Line::Name];
 
-    /// The five that have a switch of their own (the sixth has `agents_name_tabs`).
+    /// The five that have a key of their own (the sixth has `agents_name_tabs`). No row of Settings writes them any more: they are set in the file.
+    #[cfg(test)]
     pub const SWITCHED: [Line; 5] = [Line::Where, Line::Act, Line::Plugins, Line::Pictures, Line::Sender];
 
     /// The facts of the briefing that this line's switch keeps.
@@ -43,6 +44,7 @@ impl Line {
     }
 
     /// The key of the config that keeps it.
+    #[cfg(test)]
     pub fn key(self) -> &'static str {
         match self {
             Line::Where => "tell_where",

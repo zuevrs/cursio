@@ -4196,10 +4196,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.block_title(
-                tr!("Programs that are agents"),
-                tr!("Programs Cursio follows as agents, besides those it knows"),
-            ))
+            .child(self.block_title(tr!(catalogue_page::more::PROGRAMS), tr!("Cursio watches these like the agents it knows")))
             .when(!listed.is_empty(), |column| column.child(div().flex().flex_wrap().gap(px(6.0)).children(chips)))
             .child(div().flex().items_center().gap(px(8.0)).child(field).child(named(
                 widgets::button("add-program", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
@@ -4264,7 +4261,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(10.0))
-            .child(self.block_title(tr!("Programs for the palette"), ""))
+            .child(self.block_title(tr!(catalogue_page::more::PALETTE_AGENTS), ""))
             .when(!listed.is_empty(), |column| column.child(self.list_card(listed)))
             .child(div().flex().items_center().gap(px(8.0)).child(name).child(command).child(named(
                 widgets::button("add-agent", tr!("Add"), if ready { Kind::Primary } else { Kind::Secondary }, theme)
@@ -5173,8 +5170,8 @@ impl SettingsView {
             Page::Agents => {
                 let orchestration = &self.config.orchestration;
                 let limits = crate::checkpoint::Limits::from_config(&self.config);
-                let (files, size, one) = crate::chat_checkpoint::limit_words(&limits);
-                let (remote, note_on) = (self.config.remote_control, self.config.tell_agents);
+                let (files, size, _) = crate::chat_checkpoint::limit_words(&limits);
+                let remote = self.config.remote_control;
                 // The page that opens with the window is the list of the agents and, under it, the card for every agent (`agent_page::everyone`). What is rarely changed is behind the fold, More
                 // (`catalogue_page::more`), which a row says it is in, so that the search opens it on the hit. The frames of one agent's page are listed too (`Item::Within`, with no group: a hit
                 // on one goes to the page of an agent, which has the frame and opens its own fold where the frame is behind it). A row that hangs on a switch is listed only while the switch is on,
@@ -5206,8 +5203,8 @@ impl SettingsView {
                 }
                 // What the person tells every agent besides, in their own words: under the card.
                 entries.push((tr!(instructions_row::CUSTOM_INSTRUCTIONS), String::new(), instructions_row::CUSTOM_INSTRUCTIONS_WORDS, None));
-                // Behind the fold, first the helpers (bringing a tab forward hangs on the master; where a worker opens, when its tab closes and the two caps hang on the switch of the helpers; the
-                // count of the Threads that work at once hangs on nothing), then the lines of the note (while the note is on) and Undo.
+                // Behind the fold, first the workers (bringing a tab forward hangs on the master; where a worker opens, when its tab closes and the two caps hang on the switch of the workers; the
+                // count of the Threads that work at once hangs on nothing), then Undo.
                 if remote {
                     entries.push((tr!(teach_page::BRING_FRONT), teach_page::focus_words(self.config.agents_may_focus).to_string(), teach_page::BRING_FRONT_WORDS, more));
                 }
@@ -5220,28 +5217,11 @@ impl SettingsView {
                     ]);
                 }
                 entries.push((teach_page::work_limit_title(), teach_page::work_limit_about().to_string(), teach_page::WORK_LIMIT_WORDS, more));
-                if note_on {
-                    for line in crate::hint::Line::SWITCHED {
-                        let words = teach_page::tell_line_words(line);
-                        entries.push((words.title, teach_page::tell_line_about(line).to_string(), words.search, more));
-                    }
-                }
                 entries.extend([
-                    (
-                        tr!(checkpoints_page::CHECKPOINTS),
-                        tr!(checkpoints_page::CHECKPOINTS_ABOUT).to_string(),
-                        "checkpoint checkpoints undo turn snapshot git back restore revert thread chat",
-                        more,
-                    ),
-                    (
-                        tr!(checkpoints_page::CHECKPOINT_LIMITS),
-                        checkpoints_page::limits_words(&files, &size, &one),
-                        "checkpoint limits files megabytes mib size too big large",
-                        more,
-                    ),
+                    (tr!(checkpoints_page::CHECKPOINTS), checkpoints_page::checkpoints_about(&files, &size), checkpoints_page::CHECKPOINTS_WORDS, more),
                     // Mended to the new fact (the calm More): the fold is cut into parts, and the rows stand in the order the page draws them: the Thread (what it shows, its width, its text and its diff, the
                     // computer's windows, the status bar, the tips and the visuals), the messages (the commit asks, how a message is sent, the next step, the sticky lines, the spelling), the sessions
-                    // (retry, sleep, what a switch carries, the scratch folder, compacting, resuming, the update lines and the fence) and the search of Threads.
+                    // (sleep, what a switch carries, the scratch folder, compacting, resuming, the update lines and the fence) and the search of Threads.
                     (tr!(catalogue_page::more::THREAD_SHOWS), catalogue_page::more::thread_shows_says(self.config.thread_shows()).to_string(), catalogue_page::more::THREAD_SHOWS_WORDS, more),
                     (tr!(catalogue_page::more::THREAD_WIDTH), tr!(catalogue_page::more::THREAD_WIDTH_ABOUT).to_string(), catalogue_page::more::THREAD_WIDTH_WORDS, more),
                     (tr!(catalogue_page::more::WRAP_CODE), tr!(catalogue_page::more::WRAP_CODE_ABOUT).to_string(), catalogue_page::more::WRAP_CODE_WORDS, more),
@@ -5259,7 +5239,6 @@ impl SettingsView {
                     (tr!(catalogue_page::more::STICKY_PROMPT), tr!(catalogue_page::more::STICKY_PROMPT_ABOUT).to_string(), catalogue_page::more::STICKY_PROMPT_WORDS, more),
                     (tr!(catalogue_page::more::STICKY_TODOS), tr!(catalogue_page::more::STICKY_TODOS_ABOUT).to_string(), catalogue_page::more::STICKY_TODOS_WORDS, more),
                     (tr!(catalogue_page::more::SPELL_CHECK), tr!(catalogue_page::more::SPELL_CHECK_ABOUT).to_string(), catalogue_page::more::SPELL_CHECK_WORDS, more),
-                    (catalogue_page::more::RETRY_TURNS, catalogue_page::more::RETRY_TURNS_ABOUT.to_string(), catalogue_page::more::RETRY_TURNS_WORDS, more),
                     (catalogue_page::more::LET_SLEEP, catalogue_page::more::LET_SLEEP_ABOUT.to_string(), catalogue_page::more::LET_SLEEP_WORDS, more),
                     (catalogue_page::more::SWITCH_CARRIES, catalogue_page::more::SWITCH_CARRIES_ABOUT.to_string(), catalogue_page::more::SWITCH_CARRIES_WORDS, more),
                     (tr!(catalogue_page::more::SCRATCH_THREADS), tr!(catalogue_page::more::SCRATCH_THREADS_ABOUT).to_string(), catalogue_page::more::SCRATCH_THREADS_WORDS, more),

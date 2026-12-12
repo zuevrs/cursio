@@ -110,16 +110,6 @@ fn the_five_lines_of_the_note_are_on_until_the_person_turns_one_off() {
 }
 
 #[test]
-fn a_switch_of_a_line_is_a_key_at_the_top_that_the_settings_write() {
-    use crate::hint::Line;
-    a_flat_switch_is_written_at_the_top("tell_where", |on| Pick::TellLine(Line::Where, on), |config| config.tell_where);
-    a_flat_switch_is_written_at_the_top("tell_act", |on| Pick::TellLine(Line::Act, on), |config| config.tell_act);
-    a_flat_switch_is_written_at_the_top("tell_plugins", |on| Pick::TellLine(Line::Plugins, on), |config| config.tell_plugins);
-    a_flat_switch_is_written_at_the_top("tell_pictures", |on| Pick::TellLine(Line::Pictures, on), |config| config.tell_pictures);
-    a_flat_switch_is_written_at_the_top("tell_sender", |on| Pick::TellLine(Line::Sender, on), |config| config.tell_sender);
-}
-
-#[test]
 fn the_note_is_put_together_from_the_switches_and_all_on_is_todays_note_byte_for_byte() {
     use crate::hint::{Kept, Line};
     let on = Config { tell_agents: true, ..Config::default() };

@@ -491,7 +491,6 @@ mod plugin_fields;
 mod secure_limits;
 mod search_threads_switch;
 mod notify_buttons;
-mod retry_turns_switch;
 mod thread_sleep_row;
 mod keep_awake_row;
 // The row `Language` of General: three words, one quiet line, the key `language` (his A1062f).
@@ -513,7 +512,6 @@ mod lit_rows_walk;
 mod doors_to_a_row;
 mod lit_row_light;
 mod agents_told;
-mod tell_lines_shut;
 mod remote_control;
 mod font_cells;
 mod pane_room;

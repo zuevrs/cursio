@@ -1,4 +1,4 @@
-//! Settings, Agents: the row `Threads working at once`, behind More, beside `Agents each` and not under it (`max_working_threads`): off until a person asks for a number; the
+//! Settings, Agents: the row `Threads working at once`, behind More, beside `Workers per agent` and not under it (`max_working_threads`): off until a person asks for a number; the
 //! plus writes one, the minus at one takes the key out; More opens by itself for a file that says a number; a search finds the row by what a person would type.
 
 use super::cursor_rows::into_view;
@@ -73,7 +73,7 @@ fn the_row_stands_right_after_the_cap_on_what_one_agent_starts_and_says_in_one_s
         panic!("the page has More");
     };
     let titles: Vec<&str> = more.items.iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect();
-    let each = titles.iter().position(|title| *title == "Agents each").expect("the cap on what one agent starts");
+    let each = titles.iter().position(|title| *title == "Workers per agent").expect("the cap on what one agent starts");
     assert_eq!(titles.iter().position(|title| *title == "Threads at once"), Some(each + 1), "one row, beside the cap and not under it: {titles:?}");
     let Some(Item::Row(row)) = more.items.iter().find(|item| matches!(item, Item::Row(row) if row.title == "Threads at once")) else { unreachable!() };
     let help = row.detail.as_ref().map(|detail| detail.0.to_string()).unwrap_or_default();

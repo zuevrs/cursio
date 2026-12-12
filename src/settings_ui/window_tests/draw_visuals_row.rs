@@ -4,7 +4,7 @@
 
 use super::*;
 
-/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (see `retry_turns_switch.rs`).
+/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (see `agents_told.rs`).
 fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));

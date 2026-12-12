@@ -1,5 +1,5 @@
 //! The list of tools says "helpers" and "the cap on agents each", never the older "child panes" and "orchestration caps" (b318, fix95 p3): the window
-//! calls an agent that another started a helper, and the setting that limits how many one may have at work is called Agents each. What does not
+//! calls an agent that another started a helper, and the setting that limits how many one may have at work is called Workers per agent. What does not
 //! change is the machinery: the names of the tools and of their arguments, and the key `child_panes` in the answer of `pane_whoami`.
 
 use super::*;

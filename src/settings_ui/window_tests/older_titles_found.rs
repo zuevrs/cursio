@@ -23,6 +23,10 @@ const OLDER: &[(&str, &str)] = &[
     ("Tell it where it is", "Start note"),
     ("Tell the agent where it runs", "Thread briefing"),
     ("Tell a Thread\u{2019}s agent where it runs", "Thread briefing"),
+    // The helpers are workers, and the two caps are named for them.
+    ("Helpers", "Workers"),
+    ("Levels down", "Worker depth"),
+    ("Agents each", "Workers per agent"),
 ];
 
 /// The title of a hit (`page/title`) without its page.

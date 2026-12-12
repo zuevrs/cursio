@@ -24,7 +24,7 @@ fn what_is_ticked_of_one_agent_is_the_command_that_takes_it_in_and_only_a_skill_
         &[("claude", store::Kind::Skill, "pdf"), ("claude", store::Kind::Server, "docs"), ("codex", store::Kind::Skill, "tidy")],
         &[("claude", false), ("codex", false), ("cursor", true)],
     );
-    assert_eq!(picks.take_args(agent("claude")), None, "nothing ticked, nothing to take in");
+    assert_eq!(picks.take_args(agent("claude")), None, "nothing ticked, nothing to import");
     picks.ticked.insert(1);
     picks.give.insert(agent("cursor"));
     assert_eq!(picks.take_args(agent("claude")).unwrap(), ["import", "--agent", "claude", "server", "docs"], "a server is not a link: no give goes with it");
@@ -68,7 +68,7 @@ fn the_list_is_read_on_a_press_and_a_pick_is_looked_at_before_anything_is_writte
     cx.background_executor.run_until_parked();
     drawn(cx, handle);
     let seen = said(cx, &view);
-    assert!(seen.contains("library preview: Take in from Claude Code (apply offered)"), "{seen}");
+    assert!(seen.contains("library preview: Import from Claude Code (apply offered)"), "{seen}");
     assert!(seen.contains("would take skill pdf from Claude Code") && seen.contains("Codex: would link "), "what is copied and what is linked where, before it is done: {seen}");
     assert!(!stand.home().join("library").exists() && !stand.home().join(".codex/skills/pdf").exists(), "the look wrote nothing");
 

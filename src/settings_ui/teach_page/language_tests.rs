@@ -3,7 +3,7 @@
 //! scheme with the files of looks behind it): a counted noun is asked for in the form its count takes (and a number that the code said in words is a digit in Russian, which
 //! its noun agrees with), a sentence with a name in it is one sentence of the table with the name put in, a text kept in a `const` is found by its English text where it is
 //! asked for, and what scripts, the config and the probes know a thing by does not follow the language. With Russian forced the tests read the real `i18n/ru.tsv`, so the rows
-//! they name are the ones that are in it (`{words} agent`, `{words} level`, the sentence of the two caps, `The file of the look {name} is already gone.`, the name of the master's row
+//! they name are the ones that are in it (`{words} worker`, `{words} level`, the sentence of the two caps, `The file of the look {name} is already gone.`, the name of the master's row
 //! and the card of the font of the Terminal).
 //!
 //! The two lints at the end are the group's: no name that a machine reads is put behind the language, and every text that a `const` of these files keeps as a key is asked
@@ -17,16 +17,16 @@ use crate::words_test::{Literal, literals, root, without_test_items};
 
 #[test]
 fn a_counted_noun_is_asked_for_in_the_form_its_count_takes_and_a_number_said_in_words_is_a_digit_in_russian() {
-    assert_eq!(caps_words(true, 1, 1), "Each agent may have up to one agent at work, one level down");
-    assert_eq!(caps_words(true, 3, 6), "Each agent may have up to six agents at work, three levels down");
-    assert_eq!(caps_words(true, 3, 40), "Each agent may have up to 40 agents at work, three levels down", "a large number is a number in English too");
+    assert_eq!(caps_words(true, 1, 1), "Each agent can run up to one worker, one level down");
+    assert_eq!(caps_words(true, 3, 6), "Each agent can run up to six workers, three levels down");
+    assert_eq!(caps_words(true, 3, 40), "Each agent can run up to 40 workers, three levels down", "a large number is a number in English too");
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     // The count stands after `до` and after `на`, and each noun has the forms of the case it is in: 1 and 21, 2 to 4 and 22, and the rest.
-    assert_eq!(caps_words(true, 1, 1), "Каждый агент может держать в работе до 1 агента, на 1 уровень вниз");
-    assert_eq!(caps_words(true, 2, 6), "Каждый агент может держать в работе до 6 агентов, на 2 уровня вниз");
-    assert_eq!(caps_words(true, 5, 21), "Каждый агент может держать в работе до 21 агента, на 5 уровней вниз");
-    assert_eq!(caps_words(true, 4, 22), "Каждый агент может держать в работе до 22 агентов, на 4 уровня вниз");
+    assert_eq!(caps_words(true, 1, 1), "Каждый агент может запускать до 1 воркера, на 1 уровень вниз");
+    assert_eq!(caps_words(true, 2, 6), "Каждый агент может запускать до 6 воркеров, на 2 уровня вниз");
+    assert_eq!(caps_words(true, 5, 21), "Каждый агент может запускать до 21 воркера, на 5 уровней вниз");
+    assert_eq!(caps_words(true, 4, 22), "Каждый агент может запускать до 22 воркеров, на 4 уровня вниз");
     assert_eq!(number_word(6), "6", "the number is a digit where the window does not say it in words");
 }
 
@@ -44,10 +44,10 @@ fn a_sentence_with_a_name_in_it_is_one_sentence_of_the_table_and_the_name_is_put
 fn a_text_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for() {
     // Mended to the new fact (rule 8): a row that hangs on a switch is no longer said as `Off while remote control is off`, it is not drawn (`calm::dependents`), so the words of the
     // master's row are what is asked for in the table here.
-    assert_eq!(remote_control_words(false), "No agent can start helpers, bring a tab forward or use Cursio's tools");
+    assert_eq!(remote_control_words(false), "No agent can start workers, bring a tab forward or use Cursio's tools");
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    assert_eq!(remote_control_words(false), "Ни один агент не может запускать помощников, выводить вкладку вперёд или получать инструменты Cursio");
+    assert_eq!(remote_control_words(false), "Ни один агент не может запускать воркеров, выводить вкладку вперёд или получать инструменты Cursio");
     assert_eq!(REMOTE_CONTROL, "Agents control Cursio", "the const is the key and does not move");
 }
 

@@ -13,7 +13,7 @@ use super::Page;
 pub(super) const BARE_ROWS: &[(Page, &str, &[&str])] = &[
     (Page::Terminal, tr_const!("Terminal font"), &[tr_const!("Line height"), tr_const!("Ligatures")]),
     // The calm Tools page (build6_settings_pages2) has no headings, so its two cards here are gone: "What they can do" is the three rows of
-    // `What agents may do` and "Try it now" stands under the pointer row of `More`, which says what it is about.
+    // `What agents may do` and "Try pointing" stands under the pointer row of `More`, which says what it is about.
 ];
 
 /// The card that the row `title` of `page` stands in, if its title is a bare word.

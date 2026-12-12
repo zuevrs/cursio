@@ -1,10 +1,9 @@
-//! The switches of the pack "agents you can name and hear" (`build105`) on the Agents page, in the card of the page for every agent and behind More (the five lines of the note): each is off
-//! until the file says otherwise, says in its row what it does and what off is, and a press picks its own key. The fold opens by itself for a line that is off (`tests/agents_told.rs`). The
-//! walk of the whole pack is one script (`$RUN/agents_told_gui.sh`).
+//! The switch of the pack "agents you can name and hear" (`build105`) on the Agents page, in the card of the page for every agent: it is off until the file says otherwise, says in its row what it
+//! does and what off is, and a press picks its own key. The five lines of the note have no row (the page keeps the note as one switch); the helpers below are the other tests' too.
 
 use super::*;
 
-/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again (see `retry_turns_switch.rs`).
+/// The page taken down to a control that is under the fold, as a script would scroll, and drawn again.
 pub(super) fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) -> Drawn {
     let first = drawn(cx, handle);
     let (body, at) = (first.at("settings-body"), first.at(name));
@@ -36,14 +35,6 @@ pub(super) fn rows_of_more(cx: &mut TestAppContext, handle: AnyWindowHandle, vie
     .expect("the window is open")
 }
 
-/// The titles of the rows of the card of the page for every agent, in their order: the rows that stand on the page itself and not behind More.
-pub(super) fn rows_of_card(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) -> Vec<&'static str> {
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |view, cx| view.items(Page::Agents, window, cx).iter().filter_map(|item| if let Item::Row(row) = item { Some(row.title) } else { None }).collect())
-    })
-    .expect("the window is open")
-}
-
 #[gpui_kit::test]
 fn the_switch_for_naming_tabs_is_off_to_begin_with_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
@@ -64,63 +55,4 @@ fn the_switch_for_naming_tabs_is_off_to_begin_with_and_a_press_picks_its_key(cx:
     assert!(said(cx, &view).contains("agents name tabs: on"), "{}", said(cx, &view));
     click(cx, handle, "agents-name-tabs");
     assert_eq!(*picked.borrow(), [Pick::AgentsNameTabs(true), Pick::AgentsNameTabs(false)]);
-}
-
-// ---- t4: the five lines of the note ---------------------------------------------------------------------------------------------------
-
-#[gpui_kit::test]
-fn the_five_lines_of_the_note_have_a_row_each_under_the_note_and_say_what_the_line_tells(cx: &mut TestAppContext) {
-    use crate::hint::Line;
-    use crate::settings_ui::teach_page::tell_line_words;
-    // Mended to the NEW fact: the five rows hang on the note and are drawn only while it is on. They are a part of More of their own, one after another in the order of the lines of the note.
-    let on = Config { tell_agents: true, ..Config::default() };
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &on);
-    let (titles, words) = rows_of_more(cx, handle, &view, "Where it is");
-    assert!(rows_of_card(cx, handle, &view).contains(&"Start note"), "the row of the note is there");
-    let rows: Vec<&str> = Line::SWITCHED.iter().map(|line| tell_line_words(*line).title).collect();
-    let at = titles.iter().position(|title| *title == rows[0]).expect("the first line of the note has its row");
-    assert_eq!(&titles[at..at + 5], rows.as_slice(), "the five rows are one after another, in the order of the lines of the note: {titles:?}");
-    // The note is on: the row says what the line tells and no more.
-    assert_eq!(words.as_deref(), Some("That it is in a Cursio pane, with other agents in the tab"));
-    drop(_guard);
-
-    // The note is off: no line of it is said, so none has a row.
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
-    let (titles, _) = rows_of_more(cx, handle, &view, "Where it is");
-    assert!(rows.iter().all(|row| !titles.contains(row)), "with the note off none of its five lines has a row: {titles:?}");
-}
-
-#[gpui_kit::test]
-fn a_press_on_the_switch_of_a_line_picks_that_lines_key_and_nothing_else(cx: &mut TestAppContext) {
-    use crate::hint::Line;
-    use crate::settings_ui::teach_page::tell_line_words;
-    // Mended to the NEW fact (fix405): the switches of the five lines are shut while the note is off (`tell_lines_shut` says so), so the keys are
-    // picked with the note on, which is when a press on a line means anything.
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config { tell_agents: true, ..Config::default() });
-    let (picked, _listening) = listen(cx, &view);
-    super::agents_calm::open_more(cx, handle, &view);
-    let body = drawn(cx, handle).at("settings-body");
-    let mut expected = Vec::new();
-    for line in Line::SWITCHED {
-        let name = tell_line_words(line).probe;
-        let boxes = page_down_to(cx, handle, &view, name);
-        let switch = boxes.at(name);
-        assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "{name} is in the page's window: {body:?} {switch:?}");
-        click(cx, handle, name);
-        expected.push(Pick::TellLine(line, false));
-        assert_eq!(*picked.borrow(), expected, "a press on {name} picks its key and no other");
-    }
-}
-
-#[gpui_kit::test]
-fn a_line_that_the_file_turned_off_shows_its_switch_off_and_a_press_turns_it_on(cx: &mut TestAppContext) {
-    use crate::hint::Line;
-    let off = Config { tell_agents: true, tell_pictures: false, ..Config::default() };
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &off);
-    let (picked, _listening) = listen(cx, &view);
-    // The fold opens by itself for a line that is off (`more_is_set`); `open_more` presses nothing when it is open already.
-    super::agents_calm::open_more(cx, handle, &view);
-    page_down_to(cx, handle, &view, "tell-pictures");
-    click(cx, handle, "tell-pictures");
-    assert_eq!(*picked.borrow(), [Pick::TellLine(Line::Pictures, true)]);
 }

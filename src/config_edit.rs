@@ -443,9 +443,6 @@ pub enum Pick {
     NotifyLimitReset(bool),
     /// Whether the tone of the Sound cells stays quiet while a Focus of the Mac is on (`notifications.focus_mute`: on unless the file says not).
     NotifyFocusMute(bool),
-    /// Whether a Thread sends a turn again by itself when the service failed it before the agent did anything (`retry_failed_turns`: on unless
-    /// the file says not).
-    RetryTurns(bool),
     /// Whether the Mac's idle sleep is stopped while an agent works (`keep_awake`: `off` or `while_working`).
     KeepAwake(config::KeepAwake),
     /// Whether a pane moves by the pixel under a trackpad and glides the steps of a wheel (`terminal.smooth_scroll`: off unless the file says on).
@@ -469,9 +466,6 @@ pub enum Pick {
     /// Whether the note at the start of a session and the built-in skill ask an agent to name its own tab (`agents_name_tabs`: off
     /// unless the file says on). The window also puts the line into the skill that is in the library, or takes it out (`follow_name_tabs`).
     AgentsNameTabs(bool),
-    /// Whether the note at the start of a session says one of its five lines (`tell_where` to `tell_sender`: on unless the file says off).
-    /// The line that asks for a name has its own pick, `AgentsNameTabs`.
-    TellLine(crate::hint::Line, bool),
     /// The master switch of remote control (`remote_control`: on unless the file says off): off shuts `agents_may_focus`, `[orchestration]
     /// enabled` and the level of a Thread's tools together, and writes none of their keys (`Config::settled`).
     RemoteControl(bool),
@@ -1236,7 +1230,6 @@ impl Pick {
             Pick::NotifyButtons(on) => one("notifications", "banner_buttons", Setting::Bool(*on)),
             Pick::NotifyLimitReset(on) => one("notifications", "limit_reset", Setting::Bool(*on)),
             Pick::NotifyFocusMute(on) => one("notifications", "focus_mute", Setting::Bool(*on)),
-            Pick::RetryTurns(on) => one("", "retry_failed_turns", Setting::Bool(*on)),
             Pick::KeepAwake(keep) => one("", "keep_awake", Setting::Text(keep.word().to_string())),
             Pick::SmoothScroll(on) => one("terminal", "smooth_scroll", Setting::Bool(*on)),
             Pick::Overscroll(on) => one("terminal", "overscroll", Setting::Bool(*on)),
@@ -1253,7 +1246,6 @@ impl Pick {
             Pick::KeymapPrefix(Some(key)) => one("", "keymap_prefix", Setting::Text(key.clone())),
             Pick::KeymapPrefix(None) => vec![Change::Unset { table: "", key: "keymap_prefix" }],
             Pick::AgentsNameTabs(on) => one("", "agents_name_tabs", Setting::Bool(*on)),
-            Pick::TellLine(line, on) => one("", line.key(), Setting::Bool(*on)),
             Pick::RemoteControl(on) => one("", "remote_control", Setting::Bool(*on)),
             Pick::FontCellWidth(width) => one("font", "cell_width", Setting::Text(width.word())),
             // A whole number is written as one, as a person would.

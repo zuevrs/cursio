@@ -586,6 +586,7 @@ impl SettingsView {
             _ => {
                 // The door of the sign-in is a row of the page only where the agent needs one; where it has an account it is one quiet row behind the fold, and an agent that takes the person's
                 // own provider keys has none. The frame stands in the table of the search either way, as one with no height.
+                items.extend(self.agent_page_failed_says(row, stand));
                 items.push(self.agent_page_sign_in_says(row, stand, cx).unwrap_or_else(|| self.agent_page_no_lines(FRAME_SIGN_IN)));
                 items.extend(self.agent_page_update_says(row, stand, cx));
                 if let Some(data) = data {
@@ -696,6 +697,28 @@ impl SettingsView {
             .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.0)).children(lines))
             .children(button.map(|button| div().flex_none().child(button)));
         Some(Item::Block { label: tr!(FRAME_SIGN_IN.0), #[cfg(test)] words: FRAME_SIGN_IN.1, body: body.into_any_element() })
+    }
+
+    /// The line under the head of an agent that Check could not talk to: what the check came back with, in a line, and the one thing to do, which is the head's own `Check`. The reason is the
+    /// catalogue's (`State::Failed`: it did not answer in so long, it would not start, it does not speak the protocol), cut at the end of its first line so that a program's whole output is
+    /// never the page's. None for an agent that stands any other way, and for a program that could not even be run when it was asked its version: the line under the head says why already.
+    fn agent_page_failed_says(&self, row: &Listed<'_>, stand: Stand) -> Option<Item> {
+        let State::Failed(why) = &row.state else { return None };
+        if stand != Stand::Failed || self.catalogue_run_failed(&row.entry.id).is_some() {
+            return None;
+        }
+        let first = why.lines().next().unwrap_or_default().trim().trim_end_matches('.');
+        let said = if first.is_empty() {
+            tr_f!("Cursio could not talk to {name}. Press Check to try again.", name = row.agent.title())
+        } else {
+            tr_f!("Cursio could not talk to {name}: {why}. Press Check to try again.", name = row.agent.title(), why = crate::graphemes::head(first, 200))
+        };
+        let theme = self.theme;
+        let body = named(
+            div().w_full().max_w(px(COLUMN_MOST)).flex_none().px(px(controls::MD)).text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(SharedString::from(said)),
+            || "agent-page-says-failed".to_string(),
+        );
+        Some(Item::Block { label: "", #[cfg(test)] words: "", body: body.into_any_element() })
     }
 
     /// What the door `Sign in` says first of whether the agent is signed in, and nothing where the head already says it. What the agent's own status command said stands first, `Signed in` or

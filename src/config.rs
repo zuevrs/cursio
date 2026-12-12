@@ -5446,7 +5446,7 @@ pub struct Config {
     /// lowercase words joined by hyphens) while it handles the first request that names the work. Off unless the person turns it on
     /// (`build105`); a name that a person typed in the strip is never replaced either way (`workspace/tab_naming.rs`).
     pub agents_name_tabs: bool,
-    /// The five lines of the note that `tell_agents` lets the hook say, each with a switch of its own (`build105`, t4): what the agent is told of
+    /// The five lines of the note that `tell_agents` lets the hook say, each a key of the file only (`build105`, t4; the settings have one switch for the note): what the agent is told of
     /// where it is, of when and how to act, of plugins, of pictures in a question, and of the mark on another agent's text. All on is the note
     /// as it always was; one off takes only its line out of the note (`note_kept`, `hint::note_of`).
     pub tell_where: bool,
@@ -7225,8 +7225,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # limit, an error, a stop) and words that you had typed and not sent keep the old way. On: every switch says it at once, as it did.
 # handoff_starts_at_once = false
 
-# The five lines of the note that tell_agents lets an agent be told at the start of a session, each with a
-# switch: where it is (tell_where), when and how to act (tell_act), how to write a plugin (tell_plugins),
+# The five lines of the note that tell_agents lets an agent be told at the start of a session, each a key
+# of the file only (the settings have one switch for the whole note): where it is (tell_where), when and how to act (tell_act), how to write a plugin (tell_plugins),
 # that a question may show a picture (tell_pictures), and that text from another agent is not yours
 # (tell_sender). All on is the note as it always was; one off takes only its line out of the note.
 # tell_where = true
@@ -7958,7 +7958,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # anything (it was overloaded, or the connection dropped): after 8, 16 and 32 seconds, with a line at the
 # end of the thread that says so and a Stop, and the card that it has now once the third try fails. A login,
 # a limit, a refusal and a turn in which the agent did something are never sent again. false sends nothing
-# again; a thread that is open takes it up at its next failure. (The settings, Agents, More, switch it on or off.)
+# again; a thread that is open takes it up at its next failure. (A key of the file only: the settings have no switch for it.)
 # retry_failed_turns = true
 # Whether a thread says, in one quiet line under the turn that opened or pushed to a pull request, how its checks ended: `CI green on #37 · 14
 # checks` or `CI failing on #37 · 2 of 14 checks` with a Fix that puts what failed on the line of the agent and asks it nothing until you press

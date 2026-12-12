@@ -392,7 +392,7 @@ fn more_holds_the_pointing_and_the_limits_the_browser_has_a_card_on_the_page_and
     // Each row of `More` is found by a word of its own, from the page's search, which says the group it is in; the result opens `More` and the
     // row is drawn where the search went (the rows have the names that scripts read a page's rows by).
     for (typed, title, drawn_as) in [
-        ("frame", "Try it now", "region-now"),
+        ("frame", "Try pointing", "region-now"),
         ("weekly", "Claude Code limits", "claude-limits"),
         ("where it runs", "Thread briefing", "client-prompt"),
     ] {

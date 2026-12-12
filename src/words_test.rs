@@ -1260,7 +1260,9 @@ mod translations {
         // Lowered by 3 where the rows that wait on a switch that is off are folded away and no longer say `(dimmed: ...)` beside their title (`pane_rows.rs`, `terminal_page.rs`): the three bare
         // suffixes are gone with the dimmed rows: 186 to 183 (the scanner of this file said so).
         // Lowered by 1 where a text of the Settings pages went behind `tr!` (the scanner of this file said so): 183 to 182.
-        ("Settings", 182),
+        // Lowered by 5 where the Agents page gave up the rows of the five lines of the note, of the retry and of the checkpoint limits (the bare words of their rows went with them): 182 to 177 (the
+        // scanner of this file said so).
+        ("Settings", 177),
         // Lowered by 1 where the Q8 batch met main (the scanner of this file said so): 1293 to 1292; and by 5 more with the heads of the menu (b2593): 1287; by 1 more where the cards met the batches: 1280; and by 3 more with the tip of the send button (b2783): 1277.
         // Lowered by 44 where the body of the sheet of an agent's settings (`chat_ui/agent_sheet.rs`, which drew it in a window over the Thread) left (`agent_page_retire`): what it said in bare
         // English is gone, and what the page of an agent says in its place is asked for through `tr!`; the row is 1277 to 1233 (the scanner of this file said so).

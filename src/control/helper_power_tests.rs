@@ -206,7 +206,7 @@ fn the_help_of_each_command_that_starts_an_agent_says_what_a_helper_with_too_muc
 fn the_notes_and_the_skill_say_that_five_is_a_refusal_for_power_too_and_what_to_do_with_it() {
     let notes = NOTES.split_whitespace().collect::<Vec<_>>().join(" ");
     assert!(
-        // Mended for fix95 p3 (b318): the notes said "the orchestration caps", an old word; the setting is called Agents each.
+        // Mended for fix95 p3 (b318): the notes said "the orchestration caps", an old word; the setting is called Workers per agent.
         notes.contains("5 refused (by the cap on agents each, by an idempotence mismatch, or because a worker asked for more power than its Manager has)"),
         "{notes}"
     );

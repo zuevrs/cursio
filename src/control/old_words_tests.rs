@@ -1,6 +1,6 @@
 //! What `cursio` says of what an agent started, in the usage, the skill an agent is given and the notes under the exit codes: "helpers" and "the cap on
 //! agents each", never the older "child panes" and "orchestration caps" (b318, fix95 p3). The window calls an agent that another started a helper,
-//! and the setting that limits how many one may have at work is Agents each. The commands, the flags, the exit codes and the JSON keys are as they
+//! and the setting that limits how many one may have at work is Workers per agent. The commands, the flags, the exit codes and the JSON keys are as they
 //! were (`cursio whoami --json` still has `child_panes`): only the words around them changed.
 
 use super::*;

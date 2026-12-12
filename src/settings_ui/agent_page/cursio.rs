@@ -310,7 +310,7 @@ impl SettingsView {
     fn cursio_opens_line(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         let thread = row.line.opens?;
         let hint = named(
-            div().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(tr!("Where its tile, the palette and its sessions open it; a tile can open the other way once.")),
+            div().text_size(px(12.0)).line_height(px(17.0)).text_color(self.theme.text_dim).child(tr!("Used by its tile, the palette and its sessions; a tile can open the other way once")),
             || "agent-page-opens-says".to_string(),
         );
         Some(

@@ -41,7 +41,7 @@ const TRY_WORDS: &str = "point screen frame picture region screenshot show agent
 /// Whether a row inside `More` is not as it is when nothing was chosen. That is what makes the fold start open (`advanced_set`, the one rule
 /// of every fold of the Settings pages), so that a person is never left with a setting turned on behind a line they have to find: Claude Code's limits are shown (`limits_on`: they are in Claude
 /// Code's own file and not in the config, so the page says what it read). The rest of what is inside says nothing that could be on or off:
-/// the pointer row is a way to the Shortcuts page, `Try it now` is a button. The browser's rows (the panel, the browser by hand, the engine, the zoom) were here
+/// the pointer row is a way to the Shortcuts page, `Try pointing` is a button. The browser's rows (the panel, the browser by hand, the engine, the zoom) were here
 /// and are the page's own card now (b3783), which is always drawn, as the three levels, `Also the screen` among them, are.
 pub(super) fn more_is_set(limits_on: bool) -> bool {
     limits_on
@@ -397,7 +397,7 @@ impl SettingsView {
         // The key for pointing at the screen, and talking after the frame, are set where the shortcuts are.
         items.push(calm::calmed(self.pointer(tr!(POINT_AT), tr!(POINTER_ABOUT), "link-point-at-the-screen", tr!("Open Shortcuts"), Page::Shortcuts, cx)));
         items.push(calm::calmed(self.row(
-            tr!("Try it now"),
+            tr!("Try pointing"),
             "",
             TRY_WORDS,
             named(
@@ -462,7 +462,7 @@ impl SettingsView {
             "browser reset profile cookies logins sign out clear forget cache stop",
             inside,
         ));
-        rows.push((tr!("Try it now"), String::new(), TRY_WORDS, inside));
+        rows.push((tr!("Try pointing"), String::new(), TRY_WORDS, inside));
         rows.push((tr!(CLAUDE_LIMITS), limits_detail, LIMITS_WORDS, inside));
         rows.push((tr!(CLIENT_PROMPT), client_prompt_about(), CLIENT_PROMPT_WORDS, inside));
         rows

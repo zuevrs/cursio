@@ -1,16 +1,15 @@
-//! The fold at the end of the page for every agent, `More`: everything that is not the card of what holds for all of them. The five lines of the note that agents are told and the caps on agents that
+//! The fold at the end of the page for every agent, `More`: everything that is not the card of what holds for all of them. The caps on agents that
 //! start agents, Undo's checkpoints, what a Thread shows of the agent's work, whether a message you send rises to the top of it, the restart, an agent of your own, the programs that are
 //! followed and the ones the palette starts. Nothing is gone from the page: it is behind one line that says what is in it, a search finds each row and opens the fold on the
 //! hit (the group is `ADVANCED_AGENTS`, whose line a script presses as `settings-advanced-agents`), and a fold that holds something the
 //! person set is open when the page is (`more_is_set` says when).
 
 use super::*;
-use crate::checkpoint::Limits;
 use crate::config::{DiffView, HideCalls, QueueSendNow, SendWhileWorking, SendWith, SwitchCarries, ThreadCalls, ThreadSleep, ThreadText, ThreadWidth};
 use crate::config::project::{Key, View};
 use crate::keymap::live::chord_or;
 
-/// The titles of the parts of the fold that this file fills (the helpers and the lines of the note are in `teach_page`).
+/// The titles of the parts of the fold that this file fills (the helpers are in `teach_page`).
 const UNDO_PART: &str = tr_const!("Undo");
 const THREAD_PART: &str = tr_const!("Thread");
 const MESSAGES_PART: &str = tr_const!("Messages");
@@ -121,10 +120,6 @@ pub(in crate::settings_ui) fn search_threads_about_as(windows: bool) -> &'static
     }
 }
 pub(in crate::settings_ui) const SEARCH_THREADS_WORDS: &str = "search find anything words said messages threads thread chat sessions history index palette privacy private local disk file data folder delete forget off";
-pub(in crate::settings_ui) const RETRY_TURNS: &str = tr_const!("Retry failed turns");
-pub(in crate::settings_ui) const RETRY_TURNS_ABOUT: &str = tr_const!("A turn the service failed before the agent began is sent again, up to 3 times.");
-pub(in crate::settings_ui) const RETRY_TURNS_WORDS: &str =
-    "retry retries again resend try failed failure fails server service overloaded connection network dropped timed out wait turn thread chat automatic";
 pub(in crate::settings_ui) const LET_SLEEP: &str = tr_const!("Idle tabs sleep");
 pub(in crate::settings_ui) const LET_SLEEP_ABOUT: &str = tr_const!("An idle Thread lets go of its program to save memory; your next message wakes it.");
 pub(in crate::settings_ui) const LET_SLEEP_WORDS: &str = "sleep asleep idle quiet memory ram wake agent thread tab tabs many crowd helper finished let go save off minutes";
@@ -168,7 +163,7 @@ pub(in crate::settings_ui) const SHOW_STATUS_BAR_WORDS: &str = "status bar line 
 /// The three blocks at the end of the fold, by what a search lists them as.
 pub(in crate::settings_ui) const ADD_AGENT: &str = tr_const!("Add an agent\u{2026}");
 pub(in crate::settings_ui) const ADD_AGENT_WORDS: &str = "catalogue add own custom thread chat agent acp command program arguments environment variable name";
-pub(in crate::settings_ui) const PROGRAMS: &str = tr_const!("Programs to follow");
+pub(in crate::settings_ui) const PROGRAMS: &str = tr_const!("Extra agent programs");
 pub(in crate::settings_ui) const PROGRAMS_WORDS: &str = "programs agents follow track names custom";
 pub(in crate::settings_ui) const PALETTE_AGENTS: &str = tr_const!("Agents in the palette");
 pub(in crate::settings_ui) const PALETTE_AGENTS_WORDS: &str = "palette command start launch agents custom";
@@ -177,19 +172,15 @@ pub(in crate::settings_ui) const PALETTE_AGENTS_WORDS: &str = "palette command s
 /// fold of the Settings pages), so that something a person changed is never behind a line they have to find. Each key is read the way its
 /// row reads it and set beside what an empty file says, so the rule follows a default that moves. The rows that stand above the fold, in the
 /// card for every agent (`tell_agents`, `agents_name_tabs`, `remote_control`, the agents that start helpers, the person's own instructions), are
-/// not asked: they are never behind a line. The form for an agent of your own has no state, and the limits
-/// of the checkpoints (a row of two values) are set in the file only, which is why a limit that was moved is a reason to open the fold: nothing else
-/// on the page says it.
+/// not asked: they are never behind a line. The form for an agent of your own has no state, and the limits of the checkpoints are said in the words of the switch, which is no state of its own.
 pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
     let start = Config::default();
     !config.agent_programs.is_empty()
         || !config.agents.is_empty()
         || config.prompts.get("git_commit").is_some()
         || config.prompts.get("git_pull_request").is_some()
-        || crate::hint::Line::SWITCHED.into_iter().any(|line| config.tells(line) != start.tells(line))
         || config.checkpoints_in_chats() != start.checkpoints_in_chats()
         || config.search_threads() != start.search_threads()
-        || Limits::from_config(config) != Limits::from_config(&start)
         || config.show_thoughts() != start.show_thoughts()
         || config.thread_calls() != start.thread_calls()
         || config.hide_calls() != start.hide_calls()
@@ -206,7 +197,6 @@ pub(in crate::settings_ui) fn more_is_set(config: &Config) -> bool {
         || config.sticky_todos() != start.sticky_todos()
         || config.computer_card() != start.computer_card()
         || config.spell_check() != start.spell_check()
-        || config.retry_failed_turns() != start.retry_failed_turns()
         || config.thread_sleep() != start.thread_sleep()
         || config.resume_agents() != start.resume_agents()
         || config.agent_update_return() != start.agent_update_return()
@@ -351,11 +341,9 @@ impl SettingsView {
         inside.push(self.fold_row(tr!(STICKY_TODOS), tr!(STICKY_TODOS_ABOUT), STICKY_TODOS_WORDS, sticky_todos));
         let spell_check = self.switch("settings-spell-check", config.spell_check(), Pick::SpellCheck, cx);
         inside.push(self.fold_row(tr!(SPELL_CHECK), tr!(SPELL_CHECK_ABOUT), SPELL_CHECK_WORDS, spell_check));
-        // How a session lives: whether a failed turn is sent again, whether an idle one lets go of its program, what goes along when a Thread goes on with another agent, where a Thread with no project works, the
+        // How a session lives: whether an idle one lets go of its program, what goes along when a Thread goes on with another agent, where a Thread with no project works, the
         // offer to compact a quiet Thread, the restart, what an agent's own `Update` does after it has typed the line, the fence of the three agents that have none, and the index that the one search finds a message by.
         inside.push(calm::part_title(tr!(SESSIONS_PART), &theme));
-        let retry_turns = self.switch("settings-retry-turns", config.retry_failed_turns(), Pick::RetryTurns, cx);
-        inside.push(self.fold_row(tr!(RETRY_TURNS), tr!(RETRY_TURNS_ABOUT), RETRY_TURNS_WORDS, retry_turns));
         let let_sleep = self.segments(
             "settings-thread-sleep",
             &[(tr!("Off"), ThreadSleep::Off), (tr!("After 10 minutes"), ThreadSleep::After10), (tr!("After 30 minutes"), ThreadSleep::After30)],

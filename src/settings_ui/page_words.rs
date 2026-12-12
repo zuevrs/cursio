@@ -14,7 +14,7 @@ pub(super) const TOOLS_FOR_THREADS_ABOUT: &str =
 /// What a search lists the card that lists the agents and what each has of Cursio's tools as (it has no heading over it). It has the
 /// name of the Threads' row in it (`mcp_setup::TOOLS_FOR_THREADS`) so that a search for that name finds the card before the words of other
 /// pages that happen to have it: the name is what was found first when the row stood alone.
-pub(super) const AGENTS_WITH_THE_TOOLS: &str = tr_const!("Threads in Cursio and each agent");
+pub(super) const AGENTS_WITH_THE_TOOLS: &str = tr_const!("Tools per agent");
 
 /// The words that find that card, the row of the Threads at the head of it (its name, and the words of what it is: "cockpit" is what the
 /// Welcome still calls the tools, "Cockpit tools", so a person who read it there finds the switch by the word) and the note under it.

@@ -144,18 +144,18 @@ fn the_carry_choice_is_whole_in_the_page_at_every_width(cx: &mut TestAppContext)
 /// Each row that moved behind `More`, by what a person types and the title it is listed under.
 const SEARCHED: [(&str, &str, &str); 9] = [
     ("bring tab", "Bring tab forward", "agents-may-focus"),
-    ("levels", "Levels down", "agent-levels-up"),
-    ("at once", "Agents each", "agent-each-up"),
+    ("levels", "Worker depth", "agent-levels-up"),
+    ("at once", "Workers per agent", "agent-each-up"),
     ("checkpoint", "Keep checkpoints", "keep-checkpoints"),
     ("thinking", "Thread detail", "select-settings-thread-calls"),
     ("carry on", "Resume agents", "resume-agents"),
     ("own agent", "Add an agent\u{2026}", "catalogue-add"),
-    ("programs agents follow", "Programs to follow", "program-field"),
+    ("programs agents follow", "Extra agent programs", "program-field"),
     ("palette", "Agents in the palette", "agent-command"),
 ];
 
 /// Each row of the card of the page for every agent, by what a person types and the title it is listed under.
-const SEARCHED_IN_THE_CARD: [(&str, &str, &str); 2] = [("session note", "Start note", "tell-agents"), ("subagents", "Helpers", "agents-may-start")];
+const SEARCHED_IN_THE_CARD: [(&str, &str, &str); 2] = [("session note", "Start note", "tell-agents"), ("subagents", "Workers", "agents-may-start")];
 
 #[gpui_kit::test]
 fn a_search_finds_each_row_of_the_card_for_every_agent_and_opens_no_fold_on_the_hit(cx: &mut TestAppContext) {
