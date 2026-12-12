@@ -23,6 +23,9 @@ use std::time::Duration;
 /// What the person says, and the one time that an agent is sent it.
 pub(super) const MESSAGE: &str = "fix the build";
 
+/// What an agent says of its work before the provider fails the turn in the middle of it.
+const MIDWAY: &str = "I will begin with the build.";
+
 /// The files of what providers say, one for each provider, and of what the computer's network says (`chat_states/error_shapes/`).
 const SHAPES: [(&str, &str); 11] = [
     ("anthropic", include_str!("../../chat_states/error_shapes/anthropic.tsv")),
@@ -328,13 +331,21 @@ impl Matrix {
             let mut told = String::new();
             for (topic, said) in &rows {
                 for wire in wires {
-                    let (error, answer) = ((wire.error)(said), (wire.answer)(said));
-                    let failed = fail_turn(agent, true, |talk| fails_each_time(talk, answer.as_deref(), &error)).map_err(|why| format!("{topic}, in {}: {why}", wire.name))?;
-                    failed.owes().map_err(|why| format!("{topic}, in {}: {why}", wire.name))?;
-                    if !tells.may_retry() && (failed.prompts != 1 || failed.tries != 0) {
-                        return Err(format!("{topic}, in {}: sent {} times and {} tries told, for the same answer again", wire.name, failed.prompts, failed.tries));
+                    let (error, own) = ((wire.error)(said), (wire.answer)(said));
+                    // An agent that says the words of the failure in its answer has said something before it fails; one that does not is also failed after it said something of its work, as a sign-in that
+                    // runs out or a limit that is met in the middle of a turn does.
+                    let midways: &[bool] = if own.is_some() { &[false] } else { &[false, true] };
+                    for &midway in midways {
+                        let answer = own.clone().or_else(|| midway.then(|| MIDWAY.to_string()));
+                        let place = if midway { "in the middle of a turn" } else { "at the start of a turn" };
+                        let here = format!("{topic}, in {}, {place}", wire.name);
+                        let failed = fail_turn(agent, true, |talk| fails_each_time(talk, answer.as_deref(), &error)).map_err(|why| format!("{here}: {why}"))?;
+                        failed.owes().map_err(|why| format!("{here}: {why}"))?;
+                        if !tells.may_retry() && (failed.prompts != 1 || failed.tries != 0) {
+                            return Err(format!("{here}: sent {} times and {} tries told, for the same answer again", failed.prompts, failed.tries));
+                        }
+                        told = tells.check(&failed.said, &failed.plain).map_err(|why| format!("{here}: {why}"))?;
                     }
-                    told = tells.check(&failed.said, &failed.plain).map_err(|why| format!("{topic}, in {}: {why}", wire.name))?;
                 }
             }
             Ok(format!("{told}   ({} rows of {cause} in {} places)", rows.len(), wires.len()))
@@ -354,6 +365,12 @@ impl Matrix {
         self.provider_says(6, "the provider does not answer in time", agent, "timed_out", Tells::Cause(Cause::TimedOut), NETWORK, wires);
         self.provider_says(6, "the name of the provider has no address", agent, "no_address", Tells::Cause(Cause::NoAddress), NETWORK, wires);
         self.provider_says(7, "the context is too long", agent, "too_long", Tells::Cause(Cause::TooLong), providers, wires);
+        self.pinned(
+            7,
+            "what was typed behind a failed turn waits for the person",
+            "tests/failed_turn_queue.rs",
+            "a_turn_that_fails_leaves_the_messages_that_waited_waiting_and_the_thread_says_so_once",
+        );
     }
 
     /// The cells of the twelve that no agent's own words change: its program ends in the middle of a turn (with 1, and with the 130 and 137 of a program that was interrupted or killed), what is no
@@ -369,6 +386,12 @@ impl Matrix {
         self.cell(10, "what is no protocol", || breaks_the_protocol(agent));
         self.pinned(10, "the recorded wires of the agents, made bad by machine", "tests/chaos/mod.rs", "damaged_wires_keep_every_hold");
         self.cell(11, "another version of the protocol", || speaks_another_version(agent));
+        self.pinned(
+            11,
+            "a program above the versions its card was tried on says one quiet word on the Agents page",
+            "../settings_ui/window_tests/agent_list_newer_word.rs",
+            "a_ready_agent_above_the_range_of_its_card_says_so_and_one_inside_it_or_with_no_version_read_does_not",
+        );
         self.cell(12, "the folder of the Thread is gone", || the_folder_is_gone(agent));
         self.pinned(
             12,

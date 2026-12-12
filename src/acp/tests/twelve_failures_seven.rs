@@ -1,4 +1,4 @@
-//! The twelve ways an agent fails, for omp: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
+//! The twelve ways an agent fails, for omp and OpenCode: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
 //! through the engine as a window hears it, and what a Thread must tell and offer of it; what an agent really said on a wire is named where the table takes it (the recordings in `real_signed_out/`, the frames
 //! of the cards' own tests), and what is the shape of a provider's words only (`chat_states/error_shapes/`) is said so. A cell that another file holds is `pinned` to its test. No agent runs.
 
@@ -77,5 +77,38 @@ fn omp_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_o
         "tests/omp_bun_version.rs",
         "a_thread_whose_omp_ended_for_an_old_bun_says_the_least_version_the_one_found_and_the_way_once",
     );
+    matrix.finish();
+}
+
+// ---- OpenCode
+
+const OPENCODE: Agent = Agent::of(VendorId::OpenCode);
+
+/// How OpenCode 2.4.5 puts the words of a turn that failed on the wire (`real_signed_out/opencode-2.4.5.json`): the error of the protocol with the agent's own sentence behind `Internal error: ` and the
+/// service in the data. Only the allowance of its free model was seen; the sentence of any other failure is a provider's, in the same place.
+fn opencode_error(said: &str) -> Value {
+    json!({"code": -32603, "message": format!("Internal error: {said}"), "data": {"service": "session"}})
+}
+
+const OPENCODE_ERROR: Wire = Wire { name: "OpenCode's internal error", error: opencode_error, answer: no_answer };
+
+#[test]
+fn opencode_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_on() {
+    let mut matrix = Matrix::new("OpenCode");
+    matrix.pinned(
+        1,
+        "not signed in at the start (the free allowance)",
+        "tests/real_signed_out.rs",
+        "a_signed_out_opencode_opens_ready_and_its_first_message_ends_as_the_refusal_of_its_provider_in_the_agents_own_sentence_with_the_ways_out_of_a_refusal",
+    );
+    matrix.provider_cells(OPENCODE, ANY, &[OPENCODE_ERROR, IN_MESSAGE]);
+    matrix.pinned(
+        4,
+        "a rate limit with a wait that OpenCode keeps",
+        "tests/opencode_retry.rs",
+        "the_wait_of_opencode_2_is_told_to_the_window_and_the_thread_says_it_on_its_working_line",
+    );
+    matrix.cell(8, "a call fails and OpenCode goes on", || a_tool_fails_and_the_agent_goes_on(OPENCODE));
+    matrix.engine_cells(OPENCODE);
     matrix.finish();
 }
