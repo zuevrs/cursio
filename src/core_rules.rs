@@ -38,7 +38,7 @@ mod test_edges_tests;
 /// file (`file_find`), the names of a tab (`tab_names`), the words of a refusal (`refusal_words`), the words of the Thread's states (`thread_states`), the offers of the field (`chat_offer`), the keys of the system-wide
 /// hotkey (`hotkey`), the installer layout on Windows (`win_install`), the readout of how the window starts (`start_log`: a clock and a file, which `watch` writes a step to) the
 /// question that a stuck folder is asked on a thread of its own (`stuck_disk`: a thread and a channel) and what the disk says of the paths that a list
-/// is made of (`disk_seen`: a lock and a map; its file stands in the folder of `recent_paths`). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
+/// is made of (`disk_seen`: a lock and a map; its file stands in the folder of `recent_paths`) and the folders that a person moved their agents' files to with a variable of their shell (`moved_homes`: asked of the login shell once). Their gates in `main.rs` are the window's to lift when the engine is a package of its own.
 const CORE: &[&str] = &[
     "accounts", "acp", "action_list", "activity", "adapters", "agent_sense", "agent_sheet", "agents", "agents_health",
     "answer_files", "appearance", "ask", "asked", "atomic_file", "briefing", "browser", "build_stamp", "catalogue",
@@ -51,7 +51,7 @@ const CORE: &[&str] = &[
     "issue_ref", "json_fold", "kept_pictures", "known_bad_file", "layout", "library", "library_cmd", "library_import",
     "library_mcp", "library_skills", "limits", "lineage", "loadmeter", "log_tidy", "lone_halves", "luau_host", "machine_order",
     "manager", "manager_notes", "marks", "mcp", "mcp_http", "mcp_setup", "memory", "menu", "models_probe",
-    "motion_flags", "notify_verb", "omp_config", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs",
+    "motion_flags", "moved_homes", "notify_verb", "omp_config", "open_door", "os_conpty", "os_console", "os_exec", "os_fonts", "os_fs",
     "os_paths", "os_process", "os_pty", "os_shell", "os_socket", "os_time", "os_token", "os_words", "osc", "outside",
     "pane_arrange", "pane_tape", "peer", "pipe_drain", "plugin_build", "plugin_check", "plugin_cmd", "plugin_host", "plugin_included",
     "plugin_install", "plugin_proto", "plugin_scaffold", "plugin_scenes", "plugin_toast", "plugins", "pricing",
