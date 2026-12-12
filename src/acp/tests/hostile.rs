@@ -966,9 +966,9 @@ fn an_omp_frame_over_the_bound_is_talk_and_the_turn_still_ends() {
     let left_out = "\u{2026} a message of more than 2 MiB from omp is left out";
     let said = log.items.iter().filter(|item| matches!(item, chat::Item::Note { text, bad: false } if text == left_out)).count();
     assert_eq!(said, 1, "{:?}", log.items);
-    // The row of the tool whose end was too long is not ended: it stays as it began, in a turn that is over. What it shows after is not what
-    // the owner asked to change, and it is as it was.
-    assert_eq!(tools_of(&log, "tc1"), [chat::ToolState::Running]);
+    // The row of the tool whose end was too long is not ended by what omp said, and the turn is over: the row is stopped with it, as every call that no word ended is,
+    // and is not left at work for good. Mended to the new fact (a call that nobody ended is stopped when its turn ends well); the pin said `Running`.
+    assert_eq!(tools_of(&log, "tc1"), [chat::ToolState::Stopped]);
     talk.says(chat::Input::Say { text: "next".into(), files: vec![] });
     assert_eq!(talk.sent.last().unwrap()["method"], "session/prompt");
 }
