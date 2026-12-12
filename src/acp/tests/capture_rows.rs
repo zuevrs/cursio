@@ -34,6 +34,8 @@ mod goal_helper;
 mod commands_told;
 // What the row of a call says of what it printed or of how it failed, where its agent put words round them or its reason for asking where the print goes.
 mod failed_words;
+// What the Thread draws of a change of a setting that its agent refuses, on the menus of the agents that were recorded.
+mod refused_changes;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
