@@ -25,7 +25,7 @@
 //! (`ChatLog::hold_run_note`). After the first message the Thread has its own words for what the agent changed by itself (`Thinking: Xhigh → High`, written by
 //! `chat_ui::model_change`), which say more than a line that was changed, so the note stays as it was said.
 
-use super::{ChatLog, Item};
+use super::{ChatLog, Item, Setting};
 
 /// What a value is of, in the window's own word, for the note of a change. The typed commands list their values with these (`chat_offer::picks`) and the
 /// menus of the chips pass them with a press, so a value is said in the same word whichever door chose it.
@@ -49,6 +49,22 @@ pub fn drawn(text: &str) -> Option<String> {
     [WHAT_MODEL, WHAT_THINKING, WHAT_MODE, WHAT_CONTEXT, WHAT_APPROVAL].into_iter().find_map(|what| {
         let title = body.strip_prefix(what)?.strip_prefix(" set to ")?;
         (!title.trim().is_empty()).then(|| format!("{what}: {title}"))
+    })
+}
+
+/// The words that the Thread DRAWS for the red note of a change that the agent refused. The engine writes that note by the agent's ids (`mode did not change to default: Invalid params`; `take_back_refused`
+/// and the card of the effort read it so), and the window says it by the names that the menu of the setting shows (`Mode did not change to Manual: Invalid params`): the id of a value is the agent's own handle,
+/// and for Cursor Agent's models it is a list of settings in brackets (`grok-4.7[context=256k,reasoning_effort=high,fast=true]`) that a person never saw. None for a note that is no such refusal, for a setting
+/// that the Thread does not list and for a value that its list does not have: those are drawn as they were said. The note itself keeps its whole words, which a Find and a copy of the Thread read.
+pub fn refusal_drawn(text: &str, settings: &[Setting]) -> Option<String> {
+    settings.iter().find_map(|setting| {
+        let rest = text.strip_prefix(setting.id.as_str())?.strip_prefix(" did not change to ")?;
+        setting.choices.iter().find_map(|choice| {
+            let why = rest.strip_prefix(choice.value.as_str())?.strip_prefix(": ")?;
+            let value = if choice.name.trim().is_empty() { choice.value.as_str() } else { choice.name.as_str() };
+            let name = if setting.name.trim().is_empty() { setting.id.as_str() } else { setting.name.as_str() };
+            Some(tr_f!("{setting} did not change to {value}: {why}", setting = name, value = value, why = why))
+        })
     })
 }
 

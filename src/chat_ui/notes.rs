@@ -222,6 +222,11 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     if bad && crate::chat::closed_folder::is_kept_by_macos(text) && view.read_with(cx, |this, _| this.agent_is_here()).unwrap_or(false) {
         return closed_folder::row(ix, text, theme, view, cx);
     }
+    // The refusal of a change (`mode did not change to default: ...`, the agent's own ids) is drawn in the names that the menu of the setting shows (`setting_notes::refusal_drawn`).
+    let refused = bad
+        .then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| crate::chat::setting_notes::refusal_drawn(text, &log.settings))).ok().flatten())
+        .flatten();
+    let text = refused.as_deref().unwrap_or(text);
     // The change of a setting (`Thinking set to Default.`) is an event of the Thread, drawn as one (`event_rule`), with its short words.
     if !bad && let Some(short) = crate::chat::setting_notes::drawn(text) {
         return event_rule(ix, &short, theme, window, view);

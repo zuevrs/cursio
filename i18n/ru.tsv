@@ -168,6 +168,9 @@ omp did not take the question.	omp не принял вопрос.
 omp did not take the question: {why}	omp не принял вопрос: {why}
 This omp has no side questions. They came with omp 18.13.	В этом omp нет побочных вопросов. Они появились в omp 18.13.
 
+# The red note of a change that the agent refused, drawn by the names that the menu of the setting shows (src/chat/setting_notes.rs, refusal_drawn)
+{setting} did not change to {value}: {why}	Не удалось сменить {setting} на {value}: {why}
+
 # The words of the commands of the window's own that were written without `tr!` beside them (src/chat_ui/slash.rs, b2590)
 Plan mode on.	Режим Plan включён.
 Plan mode off.	Режим Plan выключен.

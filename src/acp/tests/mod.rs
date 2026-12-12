@@ -1009,6 +1009,8 @@ mod plan_subagent;
 mod own_log_real;
 mod context_reads;
 mod change_held;
+// What the Thread says of a change that the agent refused: the engine's note is by the agent's ids, and the window draws it by the names of the menu.
+mod refused_change_words;
 mod stop_may_run;
 mod stop_dsh_jobs;
 mod silent_start_note;

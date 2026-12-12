@@ -4656,6 +4656,9 @@ pub mod folder_forms;
 pub mod setting_notes;
 #[cfg(test)]
 mod setting_notes_tests;
+// The red note of a refused change, drawn by the names that the menu of the setting shows.
+#[cfg(test)]
+mod refusal_drawn_tests;
 
 /// A Thread's rows, which lie in a file while the Thread is out of sight and unread, and come back whole at the first read.
 pub(crate) mod filed_rows;
