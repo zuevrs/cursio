@@ -908,6 +908,17 @@ struct Sized {
     at: Instant,
     bytes: Option<u64>,
     looking: bool,
+    /// When a look last found the folder other than the look before found it, or the first look at it: what `idle_for` counts from.
+    grew: Instant,
+}
+
+/// The last look at an install's size (`fetched_for`).
+static LAST: Mutex<Option<Sized>> = Mutex::new(None);
+
+/// When the folder of the install for `who` last came to be other than it was: the moment of the look that found `bytes` where the look before found something else, else the
+/// moment that look found it first (`before`). A look that finds the same size leaves the moment where it was.
+fn grown_at(before: Option<&Sized>, who: &str, bytes: Option<u64>, now: Instant) -> Instant {
+    before.filter(|sized| sized.who == who && sized.bytes == bytes).map_or(now, |sized| sized.grew)
 }
 
 /// How old a size may be before it is looked at again.
@@ -917,19 +928,20 @@ const SIZE_FRESH_FOR: Duration = Duration::from_secs(1);
 /// its own, one at a time, so that a window that draws the line (the Thread's, a switch's, a helper's row: they all say it) never stops for the disk; what is answered meanwhile
 /// is the last size that was found for the same agent. None for a name that is no adapter's, and where no install goes on on this computer.
 fn fetched_for(who: &str) -> Option<u64> {
-    static LAST: Mutex<Option<Sized>> = Mutex::new(None);
     let mut last = LAST.lock().ok()?;
     let fresh = last.as_ref().is_some_and(|sized| sized.who == who && sized.at.elapsed() < SIZE_FRESH_FOR);
     let looking = last.as_ref().is_some_and(|sized| sized.looking);
     if !fresh && !looking {
         let adapter = known().into_iter().find(|adapter| adapter.display == who)?;
-        let (bytes, at) = last.as_ref().filter(|sized| sized.who == who).map_or((None, Instant::now()), |sized| (sized.bytes, sized.at));
-        *last = Some(Sized { who: who.to_string(), at, bytes, looking: true });
+        let (bytes, at, grew) = last.as_ref().filter(|sized| sized.who == who).map_or((None, Instant::now(), Instant::now()), |sized| (sized.bytes, sized.at, sized.grew));
+        *last = Some(Sized { who: who.to_string(), at, bytes, looking: true, grew });
         let name = who.to_string();
         let walk = std::thread::Builder::new().name("adapters-size".into()).spawn(move || {
             let bytes = installing_bytes(&home(), adapter.name);
             if let Ok(mut last) = LAST.lock() {
-                *last = Some(Sized { who: name, at: Instant::now(), bytes, looking: false });
+                let now = Instant::now();
+                let grew = grown_at(last.as_ref(), &name, bytes, now);
+                *last = Some(Sized { who: name, at: now, bytes, looking: false, grew });
             }
         });
         // A thread that could not be made looks at nothing, and the next ask tries again.
@@ -944,6 +956,17 @@ fn fetched_for(who: &str) -> Option<u64> {
 /// window that asks). None below nothing: no install goes on here, or none that was seen yet.
 pub fn fetched_so_far(who: &str) -> Option<u64> {
     fetched_for(who)
+}
+
+/// For how many seconds the install of Cursio's own that goes on for the agent that `who` names has brought nothing: its folder was last found other than the look before found it that
+/// long ago (a look is made a second apart at most, `fetched_for`), or the first look at it was that long ago. None where no such install goes on, which is where a launcher is fetched
+/// by `npx`: it writes to npm's own cache, which is not looked at, so nothing is said of what has come. The card of a first Thread says it from `STILL_FROM` on, so that an install that
+/// sits at one size is told as that and not only as a long one.
+pub fn idle_for(who: &str) -> Option<u32> {
+    fetched_for(who);
+    let last = LAST.lock().ok()?;
+    let sized = last.as_ref().filter(|sized| sized.who == who && sized.bytes.is_some())?;
+    Some(u32::try_from(sized.grew.elapsed().as_secs()).unwrap_or(u32::MAX))
 }
 
 /// The PATH that npm runs with: the folder of the node that belongs to it first, then the process's own (`path_with`). npm is a script that asks for `node` by its
@@ -2042,3 +2065,7 @@ mod launcher_path_tests;
 #[cfg(test)]
 #[path = "adapters_still_tests.rs"]
 mod still_tests;
+
+#[cfg(test)]
+#[path = "adapters_idle_tests.rs"]
+mod idle_tests;

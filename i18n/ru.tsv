@@ -8957,6 +8957,7 @@ Downloading… {span}, {done} of about {size}	Скачиваем… {span}, {don
 Downloading… {span}	Скачиваем… {span}
 Still downloading… {span}, {done} of about {size}	Всё ещё скачиваем… {span}, {done} из примерно {size}
 Still downloading… {span}	Всё ещё скачиваем… {span}
+{line}, nothing new for {idle}	{line}, нового нет уже {idle}
 Update in Terminal	Обновить в Терминале
 Downloading what the Thread needs, once.	Скачиваем то, что нужно Треду, один раз.
 {why}. Your question: {question}	{why}. Ваш вопрос: {question}

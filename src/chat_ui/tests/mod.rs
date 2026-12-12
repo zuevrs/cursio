@@ -345,3 +345,5 @@ mod copy_forms;
 mod line_ends_only;
 // A helper at work that said nothing for ten minutes is quiet, counted from the last look at which its card held more or other than before.
 mod helper_quiet;
+// An install of its own that has brought nothing for a minute says so on the card of a first Thread, after the line it had.
+mod start_idle;

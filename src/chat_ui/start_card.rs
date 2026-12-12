@@ -28,6 +28,8 @@ pub(super) struct Fetch {
     pub(super) secs: Option<u32>,
     /// How much of the package has come (`adapters::fetched_so_far`), once it is worth telling.
     pub(super) bytes: Option<u64>,
+    /// For how many seconds the folder of the install has stood as it is (`adapters::idle_for`), where an install of Cursio's own goes on: a fetch of an agent's launcher has no folder to look at.
+    pub(super) idle: Option<u32>,
 }
 
 /// The size of the whole fetch, as the card says it: `about 197 MB`, in whole megabytes, for it is a guess and `about 12.0 MB` claims more than the card knows (what has come is
@@ -74,7 +76,7 @@ pub(super) fn how_far(fetch: &Fetch) -> String {
     };
     let span = crate::adapters::install_time(secs);
     let still = secs >= crate::adapters::STILL_FROM;
-    match fetch.bytes.filter(|bytes| *bytes >= (1 << 20) && fetch.mb > 0) {
+    let line = match fetch.bytes.filter(|bytes| *bytes >= (1 << 20) && fetch.mb > 0) {
         Some(bytes) => {
             let (done, size) = (crate::transfer::megabytes(bytes), size_of(fetch.mb));
             if still {
@@ -85,6 +87,11 @@ pub(super) fn how_far(fetch: &Fetch) -> String {
         }
         None if still => tr_f!("Still downloading\u{2026} {span}", span = span),
         None => tr_f!("Downloading\u{2026} {span}", span = span),
+    };
+    // A folder that has stood as it is for a minute says that nothing has come in that time, so that a fetch that sits is told as one that sits and not only as a long one.
+    match fetch.idle.filter(|idle| *idle >= crate::adapters::STILL_FROM) {
+        Some(idle) => tr_f!("{line}, nothing new for {idle}", line = line, idle = crate::adapters::install_time(idle)),
+        None => line,
     }
 }
 
@@ -209,7 +216,7 @@ mod tests {
     use crate::chat::{ChatLog, Event, Hearing, Next};
 
     fn fetch(whole: bool, secs: Option<u32>, bytes: Option<u64>) -> Fetch {
-        Fetch { who: "Claude Code".into(), whole, mb: if whole { 197 } else { 12 }, secs, bytes }
+        Fetch { who: "Claude Code".into(), whole, mb: if whole { 197 } else { 12 }, secs, bytes, idle: None }
     }
 
     #[test]

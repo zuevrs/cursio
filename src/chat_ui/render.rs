@@ -1407,7 +1407,8 @@ impl ChatView {
                 // A start that fetches something is a card, from the first moment: it says what comes, how big it is and how far it has come, and has the person's Stop.
                 if let Some((mb, whole)) = fetching {
                     let bytes = preparing.filter(|secs| *secs >= crate::adapters::COUNT_FROM).and_then(|_| if self.local { crate::adapters::fetched_so_far(&who) } else { None });
-                    let fetch = start_card::Fetch { who: who.clone(), whole, mb, secs: preparing, bytes };
+                    let idle = preparing.filter(|secs| *secs >= crate::adapters::COUNT_FROM).and_then(|_| if self.local { crate::adapters::idle_for(&who) } else { None });
+                    let fetch = start_card::Fetch { who: who.clone(), whole, mb, secs: preparing, bytes, idle };
                     return start_card::start_card(
                         fetch,
                         theme,
