@@ -1,4 +1,4 @@
-//! The twelve ways an agent fails, for omp, OpenCode, dsh, pi, Droid and Hermes Agent: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
+//! The twelve ways an agent fails, for omp, OpenCode, dsh, pi, Droid, Hermes Agent and Antigravity: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
 //! through the engine as a window hears it, and what a Thread must tell and offer of it; what an agent really said on a wire is named where the table takes it (the recordings in `real_signed_out/`, the frames
 //! of the cards' own tests), and what is the shape of a provider's words only (`chat_states/error_shapes/`) is said so. A cell that another file holds is `pinned` to its test. No agent runs.
 
@@ -248,5 +248,30 @@ fn hermes_agent_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_
     matrix.provider_cells(HERMES, ANY, &[HERMES_FAILED_TURN]);
     matrix.cell(8, "a call fails and Hermes Agent goes on", || a_tool_fails_and_the_agent_goes_on(HERMES));
     matrix.engine_cells(HERMES);
+    matrix.finish();
+}
+
+// ---- Antigravity
+
+const ANTIGRAVITY: Agent = Agent::of(VendorId::Antigravity);
+
+#[test]
+fn antigravity_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_on() {
+    let mut matrix = Matrix::new("Antigravity");
+    matrix.pinned(
+        1,
+        "not signed in at the start",
+        "tests/real_signed_out.rs",
+        "a_signed_out_antigravity_asks_to_sign_in_by_the_four_ways_it_lists_the_first_at_the_terminal",
+    );
+    matrix.pinned(
+        2,
+        "the sign-in runs out in a turn (recorded refusal)",
+        "tests/bad_day_wires.rs",
+        "the_refusal_that_a_signed_out_program_really_sent_is_told_as_a_sign_in_when_it_comes_in_the_middle_of_a_turn",
+    );
+    matrix.provider_cells(ANTIGRAVITY, ANY, &[IN_MESSAGE, IN_DETAILS]);
+    matrix.cell(8, "a call fails and Antigravity goes on", || a_tool_fails_and_the_agent_goes_on(ANTIGRAVITY));
+    matrix.engine_cells(ANTIGRAVITY);
     matrix.finish();
 }
