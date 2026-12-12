@@ -56,8 +56,8 @@ pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
     ("src/settings_ui/library_page.rs", 1, "while a change is looked at: Apply of the Library"),
     ("src/settings_ui/plugins_page.rs", 2, "while it is asked: Turn on and Remove, the two confirm steps of a plugin (Remove is the card that says what taking a plugin away means; the row's own button stays Quiet)"),
     ("src/settings_ui/schedule_form/view.rs", 1, "at rest: New automation, the one Primary button that stands at rest on any page (the list of Automations; build171 moved it here with the form's drawing)"),
-    // MENDED to the new fact (the Updates page): the row of Cursio is on its own page now, and the lines are written one to a place so that this table counts both.
-    ("src/settings_ui/updates_page.rs", 2, "while a newer version is out: Update of the row of Cursio on the Updates page until the file is whole, and then the file's Show in Finder (never both)"),
+    // MENDED to the NEW fact (the Updates page was tidied): the kind of `Update` is chosen in one line that the count does not read (`Quiet` once the file is whole, else `Primary`), so the table counts the file's `Show in Finder` only.
+    ("src/settings_ui/updates_page.rs", 1, "while a newer version is out: Update of the row of Cursio on the Updates page until the file is whole, and then the file's Show in Finder (never both)"),
 ];
 
 /// The kinds of control at rest on Appearance, Notifications, Keyboard, Dictation, Projects, Terminal, Rail and About, as the settings start

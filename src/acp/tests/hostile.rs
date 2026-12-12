@@ -273,7 +273,10 @@ fn an_answer_that_nobody_asked_for_is_left_out_whatever_its_id_is() {
         json!(-3),
         json!(2.5),
         json!(3.0),
-        json!("3"),
+        // Mended to the NEW fact (a121db70df): the text of the number of a request that was sent, `"3"` for 3, is the answer to that request now, so a stray text is one that is not a number as it is
+        // written (`"03"`) or a number that nobody sent (`"9999"`).
+        json!("03"),
+        json!("9999"),
         json!("x"),
         json!(null),
         json!(true),

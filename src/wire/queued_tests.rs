@@ -42,9 +42,10 @@ fn the_word_queued_stands_before_the_one_that_came_after_it_and_is_spelled_as_a_
     // A server that is out says the word as it is spelled here, so it is not taken from the constant; a new word goes at the end of the list.
     assert_eq!(READS_QUEUED, "queued");
     let words = reads();
-    // Mended to the NEW fact: `queued_apart` came after it and is last now (`queued_apart_tests.rs` pins that word on its own), so `queued` is next to last.
-    assert_eq!(words[words.len() - 2], "queued");
+    // Mended to the NEW fact: `queued_apart` came after it (`queued_apart_tests.rs` pins that word on its own) and, for a server of unix, `upgrade` after that (`READS_UPGRADE`).
+    let after = usize::from(cfg!(unix));
+    assert_eq!(words[words.len() - 2 - after], "queued");
     assert_eq!(words.iter().filter(|word| word.as_str() == "queued").count(), 1, "each word is said once");
     // What stood last before it stays where it was: a word is put at the end and never moves.
-    assert_eq!(words[words.len() - 3], "events_more");
+    assert_eq!(words[words.len() - 3 - after], "events_more");
 }
