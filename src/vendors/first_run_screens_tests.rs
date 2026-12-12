@@ -248,6 +248,17 @@ fn every_question_of_a_first_run_has_its_own_words_for_the_rail_beside_its_sign_
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// The rail is given a question as one line: the spaces that a pane drew between its words are one space, and a question that runs on is cut to what a row of the rail can use.
+#[test]
+fn the_question_for_the_rail_is_one_line_with_single_spaces_and_no_longer_than_the_rail_holds() {
+    let drawn = "\n Do you   trust\tthe files   in this folder?\n\n \u{276f} 1. Yes, proceed\n   2. No, exit\n\n Enter to confirm \u{b7} Esc to cancel\n";
+    assert_eq!(agent_sense::question(drawn).as_deref(), Some("Do you trust the files in this folder?"));
+    let runs_on = format!("\n Do you want to let the agent {}in this folder?\n\n \u{276f} 1. Yes, proceed\n   2. No, exit\n\n Enter to confirm \u{b7} Esc to cancel\n", "read and write and run ".repeat(20));
+    let cut = agent_sense::question(&runs_on).expect("a question that runs on is a question");
+    assert!(cut.chars().count() <= 200, "{} letters", cut.chars().count());
+    assert!(cut.starts_with("Do you want to let the agent read and write"), "{cut}");
+}
+
 #[test]
 fn a_screen_that_is_ready_for_the_first_prompt_asks_nothing_of_the_person() {
     let ready = "\n Welcome to the agent\n\n > \n";
