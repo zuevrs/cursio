@@ -237,6 +237,13 @@ pub fn did_not_open(log: &ChatLog) -> bool {
     !log.ready && log.session.is_some() && !log.login && log.over
 }
 
+/// Whether the Thread is being brought back from sleep and has messages in the window: they are the Thread, the window keeps them while the agent comes up (`ChatLog::waking`),
+/// and what the agent tells of the session it loads is not shown again. The card of the load would put the whole conversation away and draw it again a moment later, so the
+/// messages stay and the pill over the field says that the agent is on its way (`view_strips`). A Thread that has said nothing has nothing to keep and waits on the card.
+pub fn wakes_over_its_rows(log: &ChatLog) -> bool {
+    log.waking && !said_nothing(log)
+}
+
 /// Whether the Thread is waiting for another program to let go of the session it was asked for (`State::Loading { waiting: Some(_) }`).
 /// Like `did_not_open`, a press on `Try again` or `Continue in a copy` while waiting replaces the pane's own `cursio acp` in place.
 pub fn waiting_for_holder(log: &ChatLog) -> bool {
@@ -272,8 +279,9 @@ pub fn state_of(log: &ChatLog, content: Option<bool>, anew: bool) -> State {
             })
             .last();
         // A preview is the room: the card that says the session loads is for a Thread that has nothing to show yet. A session that another
-        // program holds is the one thing that still covers it, for the wait is then of that program's, and says whose.
-        if waiting.is_some() || !log.previewing() {
+        // program holds is the one thing that still covers it, for the wait is then of that program's, and says whose. A Thread that is brought
+        // back from sleep with its messages in the window keeps them, as a preview does (`wakes_over_its_rows`).
+        if waiting.is_some() || !(log.previewing() || wakes_over_its_rows(log)) {
             return State::Loading { waiting };
         }
     }

@@ -583,8 +583,9 @@ impl ChatView {
             }
             // Over a conversation the line under its last row says that the agent starts, and in the empty room the room does (`Starting`): the
             // pill says it only where neither can, and only once the line has come, so that it is said once and not before `COME_AFTER`.
-            // The agent that is brought back from sleep (`waking`) keeps the pill it always had, over its note and the card of the load: the line
-            // of the start does not stand there (`Standing::starts`), and the pill is the one sign that the agent is on its way (build81 b7).
+            // The agent that is brought back from sleep (`waking`) keeps the pill it always had, over its messages, which stay on screen while it comes up
+            // (`thread_states::wakes_over_its_rows`), or over the card of the load where it has none: the line of the start does not stand there
+            // (`Standing::starts`), and the pill is the one sign that the agent is on its way (build81 b7).
             let waking_pill = log.waking && (!log.items.is_empty() || chat_states::pill_says_start(covered, wants_middle));
             if !waking_pill && (!log.items.is_empty() || !chat_states::pill_says_start(covered, wants_middle) || !line_up) {
                 return None;

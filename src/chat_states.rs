@@ -477,7 +477,8 @@ impl States {
                     && !log.over
                     && !log.login
                     && (terminal.resumed_from().is_some() || terminal.waits_for_a_session_unheard())
-                    && !log.previewing() =>
+                    && !log.previewing()
+                    && !wakes_over_its_rows(log) =>
             {
                 State::Loading { waiting: None }
             }
@@ -1923,13 +1924,39 @@ mod tests {
         ]);
         assert!(waking.waking && !waking.ready);
         assert_eq!(loading_counts(&waking), (0, None));
-        assert_eq!(describe(&state_of(&waking, None, false), "Claude Code"), "loading");
+        // MENDED where a Thread that wakes keeps its messages on screen (`wakes_over_its_rows`): the card of the load is no more over them, so this said `loading` and says `plain`; the
+        // pill over the field says that the agent is on its way. The counts of what is loaded stand as they were.
+        assert_eq!(describe(&state_of(&waking, None, false), "Claude Code"), "plain");
         waking.apply(Event::Loading { total: 50 });
         assert_eq!(loading_counts(&waking), (0, None), "the total of the replay that is dropped is no count either");
         // Up again, a Thread says what it holds, as it does for every Thread that is not waking.
         waking.apply(hello(true, Some("sess-1")));
         assert!(!waking.waking);
         assert_eq!(loading_counts(&waking), (2, None));
+    }
+
+    #[test]
+    fn a_thread_that_wakes_keeps_its_messages_and_one_that_has_said_nothing_waits_on_the_card() {
+        let slept = |rows: Vec<Event>| {
+            let mut told = vec![hello(true, Some("sess-1"))];
+            told.extend(rows);
+            told.extend([Event::Asleep { on: true }, Event::Asleep { on: false }, hello(false, Some("sess-1"))]);
+            log(told)
+        };
+        let with_rows = slept(vec![Event::User { text: "first".into(), queued: false, files: Vec::new() }, Event::Said { text: "answer".into(), fresh: true }]);
+        assert!(wakes_over_its_rows(&with_rows));
+        assert_eq!(state_of(&with_rows, None, false), State::Plain, "its messages stay on screen while the agent comes up");
+        let nothing = slept(vec![note("a quiet word", false)]);
+        assert!(!wakes_over_its_rows(&nothing), "notes are no messages");
+        assert_eq!(state_of(&nothing, None, false), State::Loading { waiting: None }, "with nothing to keep the card is the room");
+        // The same Thread when the wake is over: up, or ended before it was.
+        let mut up = slept(vec![Event::User { text: "first".into(), queued: false, files: Vec::new() }]);
+        up.apply(hello(true, Some("sess-1")));
+        assert!(!wakes_over_its_rows(&up) && state_of(&up, None, false) == State::Plain);
+        let mut failed = slept(vec![Event::User { text: "first".into(), queued: false, files: Vec::new() }]);
+        failed.apply(Event::Over);
+        assert!(!wakes_over_its_rows(&failed));
+        assert!(matches!(state_of(&failed, None, false), State::Failed { .. }), "a wake that did not come up has the card of a Thread that did not open");
     }
 
     #[test]
