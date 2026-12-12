@@ -1,7 +1,7 @@
 //! A look that got no answer is never the last word (`look_again_after`, `failed_lately`): how long the window waits before it looks again by itself, which record it looks again for, and the whole turn of
 //! a network that is down at the first ask and up at the second, against a stand-in for GitHub that the real `curl` asks (`testkit::release_server`).
 
-use super::{Answer, DAY, LOOK_AGAIN, Record, due, failed_lately, learn, look_again_after};
+use super::{Answer, DAY, LOOK_AGAIN, Record, due, failed_lately, feed, learn, look_again_after};
 use crate::testkit::release_server::{ReleaseServer, Served, system_curl};
 use std::time::Duration;
 
@@ -50,5 +50,27 @@ fn a_network_that_is_down_at_the_first_ask_and_up_at_the_second_gives_the_versio
     let after = learn(after, &second.0, 1_100, true);
     assert_eq!((after.answered, after.newest.as_str(), after.failed.is_empty()), (1_100, "9.9.9", true), "an answer replaces the failure");
     assert!(!failed_lately(&after, 1_101));
+    assert_eq!(server.asked().len(), 4, "three requests for the first ask, and one for the second");
+}
+
+#[test]
+fn a_feed_that_is_down_at_the_first_ask_and_up_at_the_second_gives_the_version_at_the_second() {
+    // The preview channel reads the feed of the releases, and its way back is the page's: the same record, the same turn, a `GET` that is counted.
+    let page = format!(
+        "<?xml version=\"1.0\"?><feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><id>tag:github.com,2008:Repository/1/v9.9.9</id><link type=\"text/html\" rel=\"alternate\" href=\"https://github.com/{REPO}/releases/tag/v9.9.9\"/><title>v9.9.9</title></entry></feed>"
+    );
+    let ways = vec![Served::Closes, Served::Closes, Served::Closes, Served::Whole(page.into_bytes())];
+    let server = ReleaseServer::serving(vec![(format!("/{REPO}/releases.atom"), ways)]);
+    let (curl, origin) = (system_curl(), server.origin());
+
+    let first = feed::ask_why_from(curl.as_os_str(), REPO, &origin);
+    assert_eq!(first.0, Answer::Nothing);
+    assert!(first.1.is_some(), "a look with no answer says why");
+    let after = learn(Record::default(), &first.0, 1_000, true);
+    assert!(due(&after, 1_001) && failed_lately(&after, 1_001), "the window looks again for it");
+
+    let second = feed::ask_why_from(curl.as_os_str(), REPO, &origin);
+    assert_eq!(second, (Answer::Newest("9.9.9".to_string()), None));
+    assert!(!failed_lately(&learn(after, &second.0, 1_100, true), 1_101), "an answer ends it");
     assert_eq!(server.asked().len(), 4, "three requests for the first ask, and one for the second");
 }

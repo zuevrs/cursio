@@ -66,3 +66,13 @@ fn the_page_asks_the_window_to_look_again_when_it_has_no_answer_to_show_and_othe
     opened(cx, &view, true);
     assert_eq!(*asked.borrow(), 3, "a press that is still out is the look that is being made");
 }
+
+#[gpui_kit::test]
+fn the_page_asks_nothing_when_the_switch_is_off(cx: &mut TestAppContext) {
+    let off = Config { check_updates: Some(false), ..Config::default() };
+    let (_guard, _handle, view) = settings_window(cx, Page::Updates, &off);
+    let asked = counted(cx, &view);
+    knows(cx, &view, 0, None, false);
+    opened(cx, &view, true);
+    assert_eq!(*asked.borrow(), 0, "updates are off: there is nothing to look for");
+}

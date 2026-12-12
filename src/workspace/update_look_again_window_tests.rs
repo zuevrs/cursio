@@ -150,6 +150,52 @@ fn an_agent_at_work_holds_a_look_of_its_own_and_the_waiting_goes_on_to_the_next_
 
 #[cfg(unix)]
 #[gpui_kit::test]
+fn a_press_that_found_no_network_is_not_the_last_word_either(cx: &mut TestAppContext) {
+    let dir = folder("again-after-press");
+    flaky_curl(&dir, ONE_ASK, "v0.1.0-alpha.4");
+    let (_guard, _handle, workspace) = window(cx, quiet_workspace);
+    let said = listen(cx, &workspace);
+    // The file has the day's answer, so the start asks nothing: what asks is the press.
+    start(cx, &workspace, &dir, Some(REPO));
+    assert_eq!(runs(&dir), 0);
+    press(cx, &workspace);
+    assert_eq!(runs(&dir), ONE_ASK, "the press asked, and the network was down for all of it");
+    let told = said.borrow().clone();
+    assert_eq!(told.len(), 2, "a press says it twice, in the note and to the page: {told:?}");
+    assert!(told[0].starts_with("tell ") && told[1].starts_with("checked "), "{told:?}");
+    assert!(words::is_offline(told[1].trim_start_matches("checked ")), "and it says that GitHub was not reached: {told:?}");
+    assert!(rows(cx, &workspace).is_empty());
+    // The network is back by the time the pause is over: the window finds the version by itself.
+    after(cx, update_check::look_again_after(0));
+    assert_eq!(runs(&dir), ONE_ASK + 1);
+    assert_eq!(rows(cx, &workspace), [cursio_row("0.1.0-alpha.4")]);
+    let told = said.borrow().clone();
+    assert_eq!(told.len(), 3, "the look of its own told the page and made no note: {told:?}");
+    assert_eq!(told[2], format!("checked {}", found("0.1.0-alpha.4")));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_look_of_its_own_asks_nothing_and_says_nothing_while_the_switch_is_off(cx: &mut TestAppContext) {
+    let dir = folder("again-switch-off");
+    flaky_curl(&dir, 0, "v0.1.0-alpha.4");
+    let (_guard, _handle, workspace) = window(cx, quiet_workspace);
+    let said = listen(cx, &workspace);
+    start(cx, &workspace, &dir, Some(REPO));
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let off = Config { check_updates: Some(false), ..ws.config.clone() };
+            ws.apply_config(&off, cx);
+        })
+    });
+    cx.update(|cx| workspace.update(cx, |ws, cx| ws.look_for_updates_again(cx)));
+    cx.run_until_parked();
+    assert_eq!(runs(&dir), 0, "the switch is off: nothing is asked");
+    assert!(said.borrow().is_empty(), "and nothing is said where a press would say that updates are off: {:?}", said.borrow());
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
 fn the_switch_turned_off_ends_the_waiting(cx: &mut TestAppContext) {
     let (_guard, _handle, workspace) = window(cx, quiet_workspace);
     let (dir, _said) = started_down(cx, &workspace, "again-off", 1000);
