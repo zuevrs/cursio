@@ -163,9 +163,10 @@ struct Shape {
 }
 
 /// The shape of a head of a sentence of `title` letters, a quiet note of `note` letters and a code of `code` letters (each 0 where there is none), with these ways, at `width`: the sentence is
-/// the part that gives way, so the ways stay at the right while it has the room for its words, and go under it when it has not. The note and the code go under before the sentence is cut (the code
-/// before the ways go under, the note when it has no room beside the sentence), and a sentence that is longer than the line wraps, so that nothing the card says is cut at its end (`one_line` is
-/// the card whose sentence grows while it stands and is the one that is). A guess from the number of letters, which is the point: it is the same for every card and a test can hold it.
+/// the part that gives way, so the ways stay at the right while it has the room for its words, and go under it when it has not. The note and the code go under before the sentence is cut and
+/// before the ways go under (a note that is a count grows as it counts, and a Stop that moved from the head to under it and back as the words lengthened would be a button that is not where
+/// the hand left it), and a sentence that is longer than the line wraps, so that nothing the card says is cut at its end (`one_line` is the card whose sentence grows while it stands and is the
+/// one that is). A guess from the number of letters, which is the point: it is the same for every card and a test can hold it.
 fn shape(width: f32, title: usize, note: usize, code: usize, ways: &[f32], one_line: bool) -> Shape {
     if one_line {
         return Shape { wraps: false, note_under: false, code_under: false, ways_under: false, apart: false };
@@ -175,7 +176,7 @@ fn shape(width: f32, title: usize, note: usize, code: usize, ways: &[f32], one_l
     let code_alone = if code == 0 { 0.0 } else { (code as f32 * LETTER_CODE).min(CODE_MOST) };
     let code_wide = if code == 0 { 0.0 } else { thread_card::GAP + code_alone };
     let wraps = !fits(width, title_wide, &[]);
-    let note_under = note > 0 && (wraps || !fits(width, title_wide + note_wide, &[]));
+    let note_under = note > 0 && (wraps || !fits(width, title_wide + note_wide, ways));
     let beside = title_wide + if note_under { 0.0 } else { note_wide };
     // The code goes under the head before the ways do: the ways are what is pressed and stay at the right of the head for as long as the sentence and they have the room.
     let code_under = code > 0 && !fits(width, beside + code_wide, ways);
@@ -344,12 +345,13 @@ impl FootCard {
         for mark in title_also {
             head = head.title_mark(mark);
         }
-        // The quiet note stands after the title, in its line; where the line has no room for it (a title that wraps has none) the note goes under the title with what else is said.
+        // The quiet note stands after the title, in its line; where the line has no room for it (a title that wraps has none) the note goes under the title with what else is said, a quiet dot
+        // between the two (two sentences that ran into one another read as one).
         let mut said = said;
         if let Some(note) = note {
             if laid.note_under {
                 said = Some(match said {
-                    Some(said) => SharedString::from(format!("{note} {said}")),
+                    Some(said) => SharedString::from(format!("{note} \u{b7} {said}")),
                     None => note,
                 });
             } else {
@@ -430,7 +432,25 @@ mod tests {
             ("notice", letters("Branch changed"), 0, letters("main -> other-work"), words(&["Check out main"])),
             ("asking", letters("3 changed files in the way"), 0, 0, words(&["Stash", "Commit", "Discard", "Cancel"])),
             ("cache", letters("Cache expired, about 42k tokens to re-read"), 0, 0, Vec::new()),
+            ("fetch", letters("Claude Code on a Computer with a long name"), letters("Still getting it ready… 1m 12s, 8.0 MB"), 0, words(&["Stop"])),
         ]
+    }
+
+    /// A note that counts, and so grows, goes under the head before the ways do: the way stays where the hand found it for as long as the title has the room beside it, and is not moved
+    /// into the line and out of it again as the count gets longer or the pane narrower.
+    #[test]
+    fn a_note_goes_under_the_head_before_the_ways_do() {
+        let ways = words(&["Stop"]);
+        let (title, note) = (letters("Claude Code on macmini"), letters("Still getting it ready… 1m 12s, 8.0 MB"));
+        let mut width = 900.0;
+        while width > 120.0 {
+            let laid = shape(width, title, note, 0, &ways, false);
+            assert!(!laid.ways_under || laid.note_under, "at {width}: the ways went under the head while the note stood beside the title");
+            width -= 1.0;
+        }
+        // And the note is under the head at a width where the title and the way have the room and the count has none.
+        let narrow = shape(thread_card::SIDE * 2.0 + thread_card::SIGN + thread_card::GAP + 2.0 * thread_card::ROOM + title as f32 * LETTER_TITLE + thread_card::GAP + ways[0] + 4.0, title, note, 0, &ways, false);
+        assert!(narrow.note_under && !narrow.ways_under && !narrow.wraps, "{narrow:?}");
     }
 
     /// A card that gets narrower keeps no more in its line than it did: nothing that went under the head or wrapped comes back into the line at a smaller width, so the head never flickers

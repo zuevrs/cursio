@@ -5,7 +5,7 @@ use crate::adapters::{COUNT_FROM, STILL_FROM, install_time};
 use crate::chat_ui::start_card::{Fetch, how_far};
 
 fn fetch(secs: Option<u32>, bytes: Option<u64>, idle: Option<u32>) -> Fetch {
-    Fetch { who: "Claude Code".into(), place: None, whole: true, mb: 197, secs, bytes, idle }
+    Fetch { who: "Claude Code".into(), place: None, mb: 197, secs, bytes, idle }
 }
 
 #[test]

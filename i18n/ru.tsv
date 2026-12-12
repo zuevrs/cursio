@@ -8995,12 +8995,11 @@ Press Try again to download it	Нажмите «Повторить», чтобы
 {agent} is too old for its Thread	Версия {agent} слишком старая для Треда
 Update it, then try again	Обновите его и повторите
 {agent} on {place}	{agent} на {place}
-About {size}, once, with its own copy of {agent}	Около {size}, один раз, со своей копией {agent}
 About {size}, once	Около {size}, один раз
 Getting it ready…	Готовим…
-Getting it ready… {span}, {done} of about {size}	Готовим… {span}, {done} из примерно {size}
+Getting it ready… {span}, {done}	Готовим… {span}, {done}
 Getting it ready… {span}	Готовим… {span}
-Still getting it ready… {span}, {done} of about {size}	Всё ещё готовим… {span}, {done} из примерно {size}
+Still getting it ready… {span}, {done}	Всё ещё готовим… {span}, {done}
 Still getting it ready… {span}	Всё ещё готовим… {span}
 {line}, nothing new for {idle}	{line}, нового нет уже {idle}
 Update in Terminal	Обновить в Терминале

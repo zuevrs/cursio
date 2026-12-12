@@ -5,7 +5,7 @@
 //! middle of the pane, `render`), from the moment `cursio acp` says what it is about to fetch (`Event::Fetching`, before a byte has come) until the agent says hello. It is ONE line, the arc
 //! that turns as the quiet line of a start has it, then the name of the thing that the person asked for (`Claude Code on studio`: connecting to a Computer must not read as setting something
 //! up there), a quiet line that says that it is being got ready and for how long (with what has come, where the folder is on this computer to be looked at), and `Stop` as a quiet word.
-//! Where the size is known one sentence stands under it: how big, that it is once, and which program runs. Nothing in it is a state of the agent: no word of failure, and the wait is never
+//! Where the size is known a short line stands under it: how big, and that it is once (the whole of the size is said there and nowhere else). Nothing in it is a state of the agent: no word of failure, and the wait is never
 //! called an end while the program that fetches is alive; the end is the person's `Stop` or the failure that the band tells (`thread_states::adapter_words`).
 
 use super::foot_card::{FootCard, Sign, Way};
@@ -17,8 +17,6 @@ pub(super) struct Fetch {
     pub(super) who: String,
     /// The Computer that the Thread runs on, where it is not this one: the name that the person gave it.
     pub(super) place: Option<String>,
-    /// The agent's own program is among what is fetched (nothing of the person's stands in its place).
-    pub(super) whole: bool,
     /// About how many megabytes come over the line in all, none where nobody knows (a launcher that no card of ours knows).
     pub(super) mb: u32,
     /// The seconds that the fetch has gone on (`Event::Preparing`), none before the first count came.
@@ -45,20 +43,11 @@ pub(super) fn title(who: &str, place: Option<&str>) -> String {
     }
 }
 
-/// What is fetched, and how big: said under the head, where it is known, in the few words of a note and not as a sentence. Where the person's own program is used only the small part of the
-/// Thread comes and that is all there is to say; where there is none the copy that the Thread brings is said to be a copy, so that nobody wonders what 200 MB is. None where nobody knows
-/// what is fetched (a launcher that no card of ours knows): that it is fetched at all is then a guess, and a card that promised `once` for a guess would be wrong at every slow start.
-pub(super) fn what_is_fetched(who: &str, whole: bool, mb: u32) -> Option<String> {
-    if mb == 0 {
-        return None;
-    }
-    let size = size_of(mb);
-    Some(if whole {
-        let who = if who.trim().is_empty() { tr!("The agent") } else { who.trim() };
-        tr_f!("About {size}, once, with its own copy of {agent}", size = size, agent = who)
-    } else {
-        tr_f!("About {size}, once", size = size)
-    })
+/// How big what is fetched is, and that it comes once: said under the head, where it is known, in the few words of a note. It stands under the title that names the agent, so it needs no
+/// name, and it does not say how the agent is made ready on the Computer (the card says what the person asked for and how long it takes, not what is done inside). None where nobody
+/// knows what is fetched (a launcher that no card of ours knows): that it is fetched at all is then a guess, and a card that promised `once` for a guess would be wrong at every slow start.
+pub(super) fn what_is_fetched(mb: u32) -> Option<String> {
+    (mb > 0).then(|| tr_f!("About {size}, once", size = size_of(mb)))
 }
 
 /// A size stays with its unit: `197 MB` is never broken between its number and `MB` (the Russian words have the same `MB`), which a narrow pane did (`about 197` over `MB, once.`).
@@ -67,22 +56,24 @@ fn with_units(text: &str) -> String {
     crate::chat_states::keep_last_two(&text.replace(" MB", "\u{a0}MB"))
 }
 
-/// How far the wait has come, in the one quiet line of the head: the time that has gone by and what has arrived, from the first moment that is worth telling. It stands at the right of the
-/// title and the card's `Stop` is at the far edge, so a line that changes its length moves nothing beside it. From the first minute (`adapters::STILL_FROM`) the line says that it is still going and keeps the seconds of its time
-/// (`adapters::install_time`): npm goes on for a quarter of an hour behind this card when the network does not answer, and a line that only said `1m` stood still for a minute at a time.
+/// How far the wait has come, in the one quiet line of the head: the time that has gone by and how much has arrived, from the first moment that is worth telling. The whole size is the line
+/// under the head (`what_is_fetched`) and is not said again here. It stands at the right of the title and the card's `Stop` is at the far edge, so a line that changes its length moves nothing
+/// beside it. From the first minute (`adapters::STILL_FROM`) the line says that it is still going and keeps the seconds of its time (`adapters::install_time`): npm goes on for a quarter of an
+/// hour behind this card when the network does not answer, and a line that only said `1m` stood still for a minute at a time.
 pub(super) fn how_far(fetch: &Fetch) -> String {
     let Some(secs) = fetch.secs.filter(|secs| *secs >= crate::adapters::COUNT_FROM) else {
         return tr!("Getting it ready\u{2026}").to_string();
     };
     let span = crate::adapters::install_time(secs);
     let still = secs >= crate::adapters::STILL_FROM;
+    // What has come is told beside the size under the head, so only where that size is known.
     let line = match fetch.bytes.filter(|bytes| *bytes >= (1 << 20) && fetch.mb > 0) {
         Some(bytes) => {
-            let (done, size) = (crate::transfer::megabytes(bytes), size_of(fetch.mb));
+            let done = crate::transfer::megabytes(bytes);
             if still {
-                tr_f!("Still getting it ready\u{2026} {span}, {done} of about {size}", span = span, done = done, size = size)
+                tr_f!("Still getting it ready\u{2026} {span}, {done}", span = span, done = done)
             } else {
-                tr_f!("Getting it ready\u{2026} {span}, {done} of about {size}", span = span, done = done, size = size)
+                tr_f!("Getting it ready\u{2026} {span}, {done}", span = span, done = done)
             }
         }
         None if still => tr_f!("Still getting it ready\u{2026} {span}", span = span),
@@ -105,7 +96,7 @@ pub(super) fn start_card(fetch: Fetch, theme: Theme, width: f32, stop: impl Fn(&
         .note_named("chat-fetch-count")
         .ways([Way::new("chat-fetch-stop", tr!("Stop"), stop)])
         .width(width);
-    let card = match what_is_fetched(&fetch.who, fetch.whole, fetch.mb) {
+    let card = match what_is_fetched(fetch.mb) {
         Some(said) => card.said(with_units(&said)),
         None => card,
     };
@@ -117,8 +108,8 @@ mod tests {
     use super::*;
     use crate::chat::{ChatLog, Event, Hearing, Next};
 
-    fn fetch(whole: bool, secs: Option<u32>, bytes: Option<u64>) -> Fetch {
-        Fetch { who: "Claude Code".into(), place: None, whole, mb: if whole { 197 } else { 12 }, secs, bytes, idle: None }
+    fn fetch(secs: Option<u32>, bytes: Option<u64>) -> Fetch {
+        Fetch { who: "Claude Code".into(), place: None, mb: 197, secs, bytes, idle: None }
     }
 
     #[test]
@@ -132,27 +123,25 @@ mod tests {
     }
 
     #[test]
-    fn the_card_says_what_is_fetched_how_big_and_how_far_it_has_come() {
-        // The words say the size, and name the agent only where a copy of its own program comes with the Thread (nothing of the person's stands in its place); where the person's own program runs
-        // there is only the small part of the Thread to fetch and nothing more to say of it.
-        let whole = what_is_fetched("Claude Code", true, 197).expect("a size that is known is told");
-        assert!(whole.contains("197 MB") && !whole.contains("12 MB") && whole.contains("Claude Code"), "{whole}");
-        let lean = what_is_fetched("Claude Code", false, 12).expect("a size that is known is told");
-        // MENDED to the new fact: the size said is a whole number of megabytes, `12 MB`, not `12.0 MB` (the card says what it knows, and a guess is not claimed to a tenth), and it is all that the
-        // lean card says: where the person's own program runs, no program is named.
-        assert!(lean.contains("12 MB") && !lean.contains("12.0") && !lean.contains("Claude Code") && lean != whole, "{lean}");
+    fn the_card_says_how_big_what_is_fetched_is_and_how_far_it_has_come() {
+        // MENDED to the new fact: the line under the head is the size and nothing about the program that is made ready (it said so for one kind of start only): the same words for every size, with
+        // the size a whole number of megabytes (the card says what it knows, and a guess is not claimed to a tenth), and no agent named, for the title names it.
+        let size = what_is_fetched(197).expect("a size that is known is told");
+        assert!(size.contains("197 MB") && !size.contains("197.0") && !size.contains("Claude Code"), "{size}");
+        assert!(what_is_fetched(12).is_some_and(|small| small.contains("12 MB") && !small.contains("197")), "a smaller fetch says its own size");
         // MENDED to the new fact: a launcher whose size nobody knows says nothing under the head, where it said that it downloads once (a promise that a slow start of a package that `npx` has already broke).
-        assert_eq!(what_is_fetched("Claude Code", true, 0), None);
-        // Nothing of how far it has come before the third second, then the time, then what has arrived of what was said: digits that the card keeps in one place.
-        let early = how_far(&fetch(true, None, None));
-        assert_eq!(how_far(&fetch(true, Some(2), Some(5 << 20))), early, "the first seconds say no number");
-        let timed = how_far(&fetch(true, Some(14), None));
+        assert_eq!(what_is_fetched(0), None);
+        // Nothing of how far it has come before the third second, then the time, then what has arrived: digits that the card keeps in one place.
+        let early = how_far(&fetch(None, None));
+        assert_eq!(how_far(&fetch(Some(2), Some(5 << 20))), early, "the first seconds say no number");
+        let timed = how_far(&fetch(Some(14), None));
         assert!(timed.contains("14s") && !timed.contains("MB"), "{timed}");
-        assert_eq!(how_far(&fetch(true, Some(14), Some(100 << 10))), timed, "a first hundred kilobytes is no news");
-        let far = how_far(&fetch(true, Some(41), Some(8 << 20)));
-        assert!(far.contains("41s") && far.contains("8.0 MB") && far.contains("197 MB"), "{far}");
+        assert_eq!(how_far(&fetch(Some(14), Some(100 << 10))), timed, "a first hundred kilobytes is no news");
+        // MENDED to the new fact: what has come is told by itself, and the size of the whole is said once, under the head, and not again in this line.
+        let far = how_far(&fetch(Some(41), Some(8 << 20)));
+        assert!(far.contains("41s") && far.contains("8.0 MB") && !far.contains("197"), "{far}");
         // A size that nobody knows is not counted against: what has come is told as time alone.
-        let unknown = Fetch { mb: 0, ..fetch(true, Some(41), Some(8 << 20)) };
+        let unknown = Fetch { mb: 0, ..fetch(Some(41), Some(8 << 20)) };
         assert!(!how_far(&unknown).contains("MB"), "{}", how_far(&unknown));
     }
 
@@ -163,8 +152,8 @@ mod tests {
         assert_eq!(kept.replace('\u{a0}', " "), words, "only spaces that do not break were put in");
         assert!(kept.contains("197\u{a0}MB") && !kept.contains("197 MB"), "{kept:?}");
         assert!(kept.ends_with("own\u{a0}copy"), "the last two words stay together: {kept:?}");
-        let count = with_units(&how_far(&fetch(true, Some(41), Some(8 << 20))));
-        assert!(count.contains("8.0\u{a0}MB") && count.contains("197\u{a0}MB") && !count.contains(" MB"), "{count:?}");
+        let count = with_units(&how_far(&fetch(Some(41), Some(8 << 20))));
+        assert!(count.contains("8.0\u{a0}MB") && !count.contains(" MB"), "{count:?}");
     }
 
     #[test]
@@ -174,7 +163,7 @@ mod tests {
         let head = |line: &str| line.split('\u{2026}').next().unwrap_or("").to_string();
         let stalled = crate::adapters::STILL_FROM;
         for bytes in [None, Some(8u64 << 20)] {
-            let at = |secs: u32| how_far(&fetch(true, Some(secs), bytes));
+            let at = |secs: u32| how_far(&fetch(Some(secs), bytes));
             assert_eq!(head(&at(3)), head(&at(stalled - 1)), "the head is one head up to the minute");
             assert_eq!(head(&at(stalled)), head(&at(125)), "and from the minute on it is another one that stays");
             assert_eq!(head(&at(stalled)), head(&at(900)));
@@ -183,10 +172,10 @@ mod tests {
             assert!(at(75).contains(&crate::adapters::install_time(75)), "{}", at(75));
         }
         // What has come stays beside the time, as before the minute.
-        let late = how_far(&fetch(true, Some(125), Some(8 << 20)));
-        assert!(late.contains(&crate::transfer::megabytes(8 << 20)) && late.contains(&size_of(197)), "{late}");
+        let late = how_far(&fetch(Some(125), Some(8 << 20)));
+        assert!(late.contains(&crate::transfer::megabytes(8 << 20)), "{late}");
         // The words of the first seconds are the words of a Thread that has been told nothing yet.
-        assert_eq!(head(&how_far(&fetch(true, None, None))), head(&how_far(&fetch(true, Some(3), None))));
+        assert_eq!(head(&how_far(&fetch(None, None))), head(&how_far(&fetch(Some(3), None))));
     }
 
     #[test]
