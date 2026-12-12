@@ -92,17 +92,10 @@ impl SettingsView {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_root_field(window, cx))),
             || "root-type".to_string(),
         );
-        // The usual places and the one way to name another stand in one line, so that the card does not grow a second control to look at.
-        let offers = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(6.0))
-            .when(any_chip, |line| {
-                line.child(div().ml(px(controls::MD)).mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(tr!(SUGGESTED)))
-            })
-            .children(chips)
-            .child(type_button);
+        // The usual places and the one way to name another stand in one flow that begins where the words of the rows above do, and goes on under its first chip and not under its label.
+        let offers = controls::choice_shape::flow().px(px(controls::MD)).when(any_chip, |line| {
+            line.child(div().mr(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(tr!(SUGGESTED)))
+        }).children(chips).child(type_button);
         let mut items = vec![
             Item::About(what_it_is()),
             // The projects themselves come first: one line for each, and what is done to one is under its line.

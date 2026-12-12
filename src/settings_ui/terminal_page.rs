@@ -1726,12 +1726,14 @@ impl SettingsView {
 
     /// The choice of the family that the panes are drawn in (`font.family`): ONE select of the monospace families this computer has, where a chip for each of them stood on two or three lines. The one that is set
     /// is on it whatever it is, so that what is in use can be seen and kept. While the families are still being measured it offers the few that programmers use and says that it looks for more. The chip is
-    /// `select-font-family`, each row of its list `font-family-WORD`, and the whole, with the words that say it looks for more, is `font-family`.
+    /// `select-font-family`, each row of its list `font-family-WORD`, and the whole, with the words that say it looks for more, is `font-family`. Each family says its own name in its own face, in the
+    /// chip and in the list, so that what a family looks like is seen where it is chosen.
     fn family_select(&self, families: &[String], measuring: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let set = self.config.font.family.trim().to_string();
         let lit = families.iter().position(|name| name.eq_ignore_ascii_case(&set));
         let labels: Vec<SharedString> = families.iter().map(|name| SharedString::from(name.clone())).collect();
+        let faces = labels.clone();
         let picks: Vec<Pick> = families.iter().map(|name| Pick::FontFamily(name.clone())).collect();
         let this = cx.entity();
         let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
@@ -1740,7 +1742,10 @@ impl SettingsView {
                 this.update(cx, |this, cx| this.pick(pick, cx));
             }
         };
-        let select = controls::select("font-family", labels, lit, theme, on_pick).within(self.scroll.bounds()).stop(self.stop("font-family", cx));
+        let select = controls::select("font-family", labels, lit, theme, on_pick)
+            .faced(move |at| faces.get(at).cloned())
+            .within(self.scroll.bounds())
+            .stop(self.stop("font-family", cx));
         named(
             div()
                 .flex_none()
@@ -1778,7 +1783,7 @@ impl SettingsView {
     }
 
     /// The choice of the family that code is set in (`font.code_family`): the words that say it is the panes' own come first, then the families of the Font row, and the one that the file names when it is
-    /// not among them. The chip is `select-code-font` and each row of its list `code-font-WORD`.
+    /// not among them. The chip is `select-code-font` and each row of its list `code-font-WORD`; each family is in its own face, and the first row, which is no family, in the window's.
     fn code_font_select(&self, families: &[String], cx: &mut Context<Self>) -> AnyElement {
         let named = self.config.font.code_family.trim().to_string();
         let mut names: Vec<String> = families.to_vec();
@@ -1788,6 +1793,7 @@ impl SettingsView {
         let lit = if named.is_empty() { 0 } else { 1 + names.iter().position(|name| name.eq_ignore_ascii_case(&named)).unwrap_or(0) };
         let labels: Vec<SharedString> =
             std::iter::once(SharedString::from(tr!("Same as the panes"))).chain(names.iter().map(|name| SharedString::from(name.clone()))).collect();
+        let faces: Vec<SharedString> = names.iter().map(|name| SharedString::from(name.clone())).collect();
         let picks: Vec<Pick> = std::iter::once(Pick::FontCodeFamily(String::new())).chain(names.iter().map(|name| Pick::FontCodeFamily(name.clone()))).collect();
         let this = cx.entity();
         let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
@@ -1796,13 +1802,16 @@ impl SettingsView {
                 this.update(cx, |this, cx| this.pick(pick, cx));
             }
         };
-        let select = controls::select("code-font", labels, Some(lit), self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop("code-font", cx));
+        let select = controls::select("code-font", labels, Some(lit), self.theme, on_pick)
+            .faced(move |at| at.checked_sub(1).and_then(|at| faces.get(at).cloned()))
+            .within(self.scroll.bounds())
+            .stop(self.stop("code-font", cx));
         div().flex_none().child(select).into_any_element()
     }
 
     /// The choice of the family that the words of the window are drawn in (`ui_font`): the system's own first, then the families of this machine's short list (`os_fonts::window_choices`) that are installed, and the
     /// one that the file names when it is not among them. The list is short on purpose: a family of letters that are no words (a font of signs) would make the window, and this list, unreadable. The chip is
-    /// `select-interface-font` and each row of its list `interface-font-WORD`.
+    /// `select-interface-font` and each row of its list `interface-font-WORD`; each family is in its own face, and the first row, `System`, in the window's.
     fn interface_font_select(&self, cx: &mut Context<Self>) -> AnyElement {
         let named = self.config.ui_font.trim().to_string();
         let mut names = crate::os_fonts::window_choices(crate::os_fonts::here(), &self.installed_names());
@@ -1811,6 +1820,7 @@ impl SettingsView {
         }
         let lit = if named.is_empty() { 0 } else { 1 + names.iter().position(|name| name.eq_ignore_ascii_case(&named)).unwrap_or(0) };
         let labels: Vec<SharedString> = std::iter::once(SharedString::from(tr!("System"))).chain(names.iter().map(|name| SharedString::from(name.clone()))).collect();
+        let faces: Vec<SharedString> = names.iter().map(|name| SharedString::from(name.clone())).collect();
         let picks: Vec<Pick> = std::iter::once(Pick::UiFont(String::new())).chain(names.iter().map(|name| Pick::UiFont(name.clone()))).collect();
         let this = cx.entity();
         let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
@@ -1819,7 +1829,10 @@ impl SettingsView {
                 this.update(cx, |this, cx| this.pick(pick, cx));
             }
         };
-        let select = controls::select("interface-font", labels, Some(lit), self.theme, on_pick).within(self.scroll.bounds()).stop(self.stop("interface-font", cx));
+        let select = controls::select("interface-font", labels, Some(lit), self.theme, on_pick)
+            .faced(move |at| at.checked_sub(1).and_then(|at| faces.get(at).cloned()))
+            .within(self.scroll.bounds())
+            .stop(self.stop("interface-font", cx));
         div().flex_none().child(select).into_any_element()
     }
 

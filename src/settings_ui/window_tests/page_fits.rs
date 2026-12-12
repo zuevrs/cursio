@@ -73,15 +73,9 @@ fn a_page_whose_rows_all_fit_has_nothing_to_scroll_at_640_900_and_1000_points(cx
 }
 
 #[gpui_kit::test]
-fn a_mac_that_ssh_names_computers_on_gives_the_computers_page_one_row_of_them_and_it_goes_down_by_no_more_than_that_row(cx: &mut TestAppContext) {
-    // The row is the words `From your ssh config` or `Recent SSH hosts` and the chips of the names beside them: a line of 26 points and the gap
-    // of 10 before it (a name too many for a line wraps to the next, and the lines say how long the page is). Before design51's lead the page was
-    // 388.5 points long with no names, so a body of 476 at 640 had 87.5 to spare: one name made 424.5 and fitted, ten names in the config made
-    // 552.5 and went 76.5 points down at 640. Now (mended to the NEW fact, his A835) the page is 402.5 long with no names in a body of 384, so it
-    // goes down 18.5 bare, 54.5 with one name (the row's 36) and 182.5 with ten; at 900 and 1000 it fits with all of them. The 16.5 of the gate
-    // of b877 is 104 points of names: made on the code before this fix with stand-in files (one name in the config and two long ones in
-    // known_hosts, each of those two on a line of its own) and the tests of `page_fits` run in one process.
-    // The lines `SSH ROW` say these numbers; a page that goes down by more than the rows it was given has something else on it.
+fn a_mac_that_ssh_names_computers_on_offers_them_as_chips_while_they_are_few_and_as_one_select_after(cx: &mut TestAppContext) {
+    // MENDED to the new fact (the names are a flow of chips under their words while they are few and fit in two lines, and ONE select from there, `controls::choice_shape`): ten names in the
+    // config are the chip of a select and no longer a chip each, so the test asks for the one that stands. The lines `SSH ROW` still say how long the page is with the names and without them.
     let host = |name: String, found| crate::machines::SshHost { name, host_name: None, user: None, port: None, proxy_jump: None, found };
     for (found, row, count) in [
         (crate::machines::Found::Config, "From your ssh config", 1),
@@ -90,8 +84,8 @@ fn a_mac_that_ssh_names_computers_on_gives_the_computers_page_one_row_of_them_an
     ] {
         let (_guard, handle, view) = settings_window(cx, Page::Computers, &Config::default());
         narrow(cx, handle, 640.0, 900.0);
-        // DELETED (`computers_empty.rs`): the assertion that the bare page goes down by no more than the lead of its head, a pin of the page's length (see `GOES_DOWN_AT_640`); what the row of names
-        // adds to it is still measured against the bare page below.
+        // DELETED (`computers_empty.rs`): the assertion that the bare page goes down by no more than the lead of its head, a pin of the page's length (see `GOES_DOWN_AT_640`).
+        // DELETED: the assertion that one name adds no more than a row of 26 points and a gap of 10 to the page: the names stand under their words now, and how tall that is is a look.
         // How long the page is: a window too short for it says by how much, so the page is the body's height and that. (None: it fits even there.)
         let length = |cx: &mut TestAppContext| {
             [600.0, 500.0].into_iter().find_map(|height| {
@@ -102,15 +96,6 @@ fn a_mac_that_ssh_names_computers_on_gives_the_computers_page_one_row_of_them_an
         };
         let bare = length(cx);
         let body = narrow(cx, handle, 640.0, 900.0).at("settings-body").h;
-        // How far the page with no names goes down at each width (mended to the NEW fact of design51, his A835: its head has a lead now, so the page goes down at 640 even bare, and the
-        // row of names is measured on top of that and not against none).
-        let bare_over: Vec<f32> = [640.0, 900.0, 1000.0]
-            .into_iter()
-            .map(|width| {
-                narrow(cx, handle, width, 900.0);
-                can_go(cx, &view)
-            })
-            .collect();
         cx.update_window(handle, |_, _, cx| {
             view.update(cx, |view, cx| {
                 view.ssh_hosts = (0..count).map(|n| host(format!("stand-in-box-{n}"), found)).collect();
@@ -122,19 +107,12 @@ fn a_mac_that_ssh_names_computers_on_gives_the_computers_page_one_row_of_them_an
         eprintln!(
             "SSH ROW {row} x {count}: the page is {bare:?} points long with no names and {with:?} with them; at 900 high a body of {body} points holds it"
         );
-        for (at, width) in [640.0, 900.0, 1000.0].into_iter().enumerate() {
+        for width in [640.0, 900.0, 1000.0] {
             let boxes = narrow(cx, handle, width, 900.0);
-            assert!(boxes.has("ssh-host-stand-in-box-0"), "the {row} row has no chip for the first name that the test gave, at {width}");
+            let offered = if count <= crate::controls::choice_shape::FLOW_CHIPS { "ssh-host-stand-in-box-0" } else { "select-ssh-host" };
+            assert!(boxes.has(offered), "the {row} row has no `{offered}` for the {count} names that the test gave, at {width}");
             let over = can_go(cx, &view);
             eprintln!("SSH ROW {row} x {count} at {width}: the page goes {over:.1} points down, in a body of {} points", boxes.at("settings-body").h);
-            if count == 1 {
-                assert!(
-                    over <= bare_over[at] + 36.5,
-                    "the {row} row gives the page {} points to go down at {width} (it went {} without it), and it is one row of 26 and a gap of 10",
-                    over - bare_over[at],
-                    bare_over[at]
-                );
-            }
         }
     }
 }

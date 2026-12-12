@@ -48,33 +48,10 @@ const MACHINE_NAME_BOX: f32 = 200.0;
 /// How often reached computers and this Mac are asked for load readings while the Computers page is open.
 const METERS_INTERVAL: Duration = Duration::from_secs(5);
 
-/// How wide the words in front of a row of suggested computers are: the same in every row, so that the chips of one row start
-/// where the chips of the next do.
-const SUGGESTION_LABEL: f32 = 140.0;
-/// How tall a chip is, which the words in front of its row are as tall as: they are centred on the first line of chips.
-const SUGGESTION_LINE: f32 = 26.0;
-
-/// A row of the names that ssh knows, under words of its own. The chips are a column of their own beside the words, so that a row
-/// that is too long goes on under its first chip and not under its label.
-fn suggestion_row(label: &'static str, color: Hsla, chips: Vec<AnyElement>) -> Div {
-    div()
-        .flex()
-        .items_start()
-        .gap(px(6.0))
-        .child(
-            div()
-                .flex_none()
-                .w(px(SUGGESTION_LABEL))
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .text_size(px(12.0))
-                .line_height(px(SUGGESTION_LINE))
-                .text_color(color)
-                .child(label),
-        )
-        .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(6.0)).children(chips))
-}
+/// How tall the line of words over the names that ssh knows is.
+const SUGGESTION_LINE: f32 = 17.0;
+/// How far the words over the names are from them.
+const SUGGESTION_GAP: f32 = 4.0;
 
 /// What the line of a computer says (`computer_line`).
 struct Line {
@@ -2561,6 +2538,69 @@ impl SettingsView {
         div().w_full().py(px(controls::MD)).child(block)
     }
 
+    /// The names that ssh knows of one kind (`found`, the most of them), under the words that say where they come from (`words`), in the column of the field below them. Where they are few and short they are
+    /// chips in a flow, left-aligned, so that a second line begins under the first; where they are many or long (`controls::choice_shape`) they are ONE select of the names that Cursio has not on its list yet.
+    /// A name that it has is ticked and is not offered again, and the one that is typed in the field is lit. None where there is none to offer. A chip is `ssh-host-ALIAS` whichever the kind, the select is
+    /// `select-NAME`.
+    #[allow(clippy::too_many_arguments)]
+    fn ssh_names_offered(
+        &self,
+        words: &'static str,
+        color: Hsla,
+        name: &'static str,
+        found: crate::machines::Found,
+        most: usize,
+        used: &[(String, String)],
+        typed: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        use controls::choice_shape::{Asks, Shape, flow, shape_for};
+        let theme = self.theme;
+        let hosts: Vec<&crate::machines::SshHost> = self.ssh_hosts.iter().filter(|host| host.found == found).take(most).collect();
+        if hosts.is_empty() {
+            return None;
+        }
+        let aliases: Vec<SharedString> = hosts.iter().map(|host| SharedString::from(host.name.clone())).collect();
+        let body = if shape_for(cx, Asks::Things, &aliases) == Shape::Select {
+            let open: Vec<String> = hosts.iter().filter(|host| !host.is_used(used)).map(|host| host.name.clone()).collect();
+            if open.is_empty() {
+                return None;
+            }
+            let labels: Vec<SharedString> = open.iter().cloned().map(SharedString::from).collect();
+            let lit = open.iter().position(|alias| typed.eq_ignore_ascii_case(alias));
+            let this = cx.entity();
+            let on_pick = move |at: usize, window: &mut Window, cx: &mut gpui_kit::App| {
+                if let Some(alias) = open.get(at).cloned() {
+                    this.update(cx, |this, cx| this.suggest_machine(&alias, window, cx));
+                }
+            };
+            let select = controls::select(name, labels, lit, theme, on_pick).empty(tr!("Pick a host")).within(self.scroll.bounds()).stop(self.stop(name, cx));
+            div().flex_none().child(select)
+        } else {
+            flow().children(hosts.iter().map(|host| {
+                let alias = host.name.clone();
+                if host.is_used(used) {
+                    return named(
+                        controls::chip(SharedString::from(format!("ssh-used-{alias}")), SharedString::from(alias.clone()), theme).icon(assets::CHECK).selected(true),
+                        move || format!("ssh-used-{alias}"),
+                    )
+                    .into_any_element();
+                }
+                let chosen = typed.eq_ignore_ascii_case(&alias);
+                let pointed = alias.clone();
+                let label = alias.clone();
+                named(
+                    widgets::chip(SharedString::from(format!("ssh-host-{alias}")), SharedString::from(alias.clone()), chosen, theme)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.suggest_machine(&pointed, window, cx))),
+                    move || format!("ssh-host-{label}"),
+                )
+                .into_any_element()
+            }))
+        };
+        let words = div().flex_none().text_size(px(12.0)).line_height(px(SUGGESTION_LINE)).text_color(color).child(words);
+        Some(div().flex_none().flex().flex_col().gap(px(SUGGESTION_GAP)).child(words).child(body))
+    }
+
     /// A way to add a computer: where ssh goes, in one field, and the names that the ssh config gives. What it is called is asked for
     /// behind `Name it`; left alone it is made from where ssh goes (`machine_to_add`).
     fn machine_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -2569,37 +2609,14 @@ impl SettingsView {
         // ssh has been to (known_hosts). One that Cursio has on its list already is marked, and is not offered again.
         let used: Vec<(String, String)> = self.config.machines.iter().map(|one| (one.name.clone(), one.host.clone())).collect();
         let typed = self.machine_host.read(cx).text().trim().to_string();
-        let chips = |found: crate::machines::Found, most: usize, cx: &mut Context<Self>| -> Vec<AnyElement> {
-            self.ssh_hosts
-                .iter()
-                .filter(|host| host.found == found)
-                .take(most)
-                .map(|host| {
-                    let alias = host.name.clone();
-                    if host.is_used(&used) {
-                        return named(
-                            controls::chip(SharedString::from(format!("ssh-used-{alias}")), SharedString::from(alias.clone()), theme)
-                                .icon(assets::CHECK)
-                                .selected(true),
-                            move || format!("ssh-used-{alias}"),
-                        )
-                        .into_any_element();
-                    }
-                    let chosen = typed.eq_ignore_ascii_case(&alias);
-                    let pointed = alias.clone();
-                    let label = alias.clone();
-                    named(
-                        widgets::chip(SharedString::from(format!("ssh-host-{alias}")), SharedString::from(alias.clone()), chosen, theme)
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.suggest_machine(&pointed, window, cx))),
-                        move || format!("ssh-host-{label}"),
-                    )
-                    .into_any_element()
-                })
-                .collect()
-        };
-        let suggestions = chips(crate::machines::Found::Config, 10, cx);
+        let suggestions = self.ssh_names_offered(tr!("From your ssh config"), theme.text_dim, "ssh-host", crate::machines::Found::Config, 10, &used, &typed, cx);
         // One row of names and not two: the hosts ssh has been to are offered only where the config names none.
-        let seen_before = if suggestions.is_empty() { chips(crate::machines::Found::KnownHosts, 8, cx) } else { Vec::new() };
+        let config_names = self.ssh_hosts.iter().any(|host| host.found == crate::machines::Found::Config);
+        let seen_before = if config_names {
+            None
+        } else {
+            self.ssh_names_offered(tr!("Recent SSH hosts"), theme.text_faint, "ssh-recent", crate::machines::Found::KnownHosts, 8, &used, &typed, cx)
+        };
         // Where the one that is named in the field goes, when its config says.
         let goes_to = self
             .ssh_hosts
@@ -2636,12 +2653,8 @@ impl SettingsView {
             .flex_col()
             .gap(px(10.0))
             .child(div().w_full().flex_none().flex().items_center().gap(px(8.0)).child(self.block_title(tr!("Add a computer"), "").flex_1().min_w_0()).child(name_it))
-            .when(!suggestions.is_empty(), |column| {
-                column.child(suggestion_row(tr!("From your ssh config"), theme.text_dim, suggestions))
-            })
-            .when(!seen_before.is_empty(), |column| {
-                column.child(suggestion_row(tr!("Recent SSH hosts"), theme.text_faint, seen_before))
-            })
+            .children(suggestions)
+            .children(seen_before)
             .when_some(goes_to, |column, goes_to| {
                 column.child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(goes_to)))
             })

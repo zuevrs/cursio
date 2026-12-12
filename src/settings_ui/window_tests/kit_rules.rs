@@ -86,17 +86,15 @@ fn every_card_of_every_page_has_a_head_and_two_to_eight_rows_outside_the_table(c
 fn the_kinds_of_control_at_rest_on_the_default_pages_are_what_the_table_says_and_it_only_shrinks(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     BUILT_CHOICES.with(|built| built.borrow_mut().clear());
-    let mut chip_rows = 0;
     for page in AT_REST {
-        let items = cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(page, window, cx))).expect("the window is open");
-        chip_rows += items.iter().filter(|item| matches!(item, Item::Row(row) if row.fit == RowFit::Chips)).count();
+        cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.items(page, window, cx))).expect("the window is open");
     }
     let choices: Vec<(String, usize, bool)> = BUILT_CHOICES.with(|built| built.borrow().clone());
     assert!(choices.len() > 10, "the pages were built: {choices:?}");
     let tracks = choices.iter().filter(|(_, words, select)| *words >= controls::SELECT_FROM && !*select).count();
     let selects = choices.iter().filter(|(_, words, select)| *words >= controls::SELECT_FROM && *select).count();
     assert!(selects > 0, "the choices of four words or more are selects: {choices:?}");
-    for (kind, now) in [(rules::TRACK_OF_FOUR, tracks), (rules::CHIP_ROWS, chip_rows)] {
+    for (kind, now) in [(rules::TRACK_OF_FOUR, tracks)] {
         let (_, said, why) = rules::KINDS_AT_REST.iter().find(|(name, ..)| *name == kind).expect("a line of KINDS_AT_REST for each kind");
         assert!(now <= *said, "more {kind} at rest than the table says ({now}, the table says {said}): a new one is not made; {why}");
         assert!(now >= *said, "fewer {kind} at rest than the table says ({now}, the table says {said}): lower the line, the table only shrinks");

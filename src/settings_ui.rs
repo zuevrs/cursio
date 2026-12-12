@@ -436,9 +436,6 @@ const NOTE_HEIGHT: f32 = 16.0;
 const TITLE_LINE: f32 = 22.0;
 /// The height of one line of the words under a row's title (`row_line`): a row's words that stand as tall as two of these are two lines.
 const DETAIL_LINE: f32 = 17.0;
-/// How tall a chip is (`widgets::chip`): the first line of the chips of a row that has them stands as high as this, and the words of the row
-/// are centred on it.
-const CHIP_LINE: f32 = 26.0;
 /// The least the words of a row are given in a narrow window: a control that would leave them less goes under them, on a line of its
 /// own (`row_line`). Under it a title broke letter by letter down the page, and `Show Cursio` was `Show` and `Cursio` in 40 points.
 const ROW_WORDS_LEAST: f32 = 120.0;
@@ -854,10 +851,6 @@ enum RowFit {
     Line,
     /// Taller than a line (a picture to choose by): the row is as tall as it and the words are centred on it.
     Tall,
-    /// Chips that go onto as many lines as the room asks (the looks of a side, `theme_pair.rs`): the row is as tall as they are, the words
-    /// stand at its head, centred on the first line of chips, and keep their room (`ROW_WORDS_LEAST`) in a wide window as in a narrow one.
-    /// The chips give way to the words: they have what the words leave, a line more when it is less, and never go under them.
-    Chips,
 }
 
 /// How big the library's switch is drawn, in points.
@@ -1182,7 +1175,7 @@ thread_local! {
 #[cfg(all(test, feature = "offscreen"))]
 thread_local! {
     /// The choices that a page builds with `choices`, as the kit's rule of the kinds at rest reads them (`settings_kit_rules`): the name of
-    /// the row, how many words it has, and whether it was made a select (four words or more) and not a track.
+    /// the row, how many words it has, and whether it was made a select (`controls::choice_shape`) and not a track.
     static BUILT_CHOICES: std::cell::RefCell<Vec<(String, usize, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
@@ -1193,7 +1186,8 @@ thread_local! {
     static BUILT_LABELS: std::cell::RefCell<Vec<(String, Vec<String>)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The choices of three words whose words are long enough for a track to be wider than a control may stand at the right of a title (`row_kit`): each is a chip and a list, as a choice of four words is.
+/// The choices of three words that fit a line (`controls::choice_shape`) and are a chip and a list all the same, as they were before the shape was decided from the words: the sentence under their title is
+/// long, and a track of their words took its room. The one thing here that a page still names by hand; it goes when a census of the drawn rows has measured which threes are wide.
 const LISTED_THREES: &[&str] = &["diff-colours", "update-automation"];
 
 /// The choices that have no small Reset (b3476): a step of `update-automation` writes up to three keys, one of them a plain switch that is on until the file says otherwise (`install_updates`), and the
@@ -3348,7 +3342,7 @@ impl SettingsView {
         pick: fn(T) -> Pick,
         lead: Option<Rc<dyn Fn(usize) -> AnyElement>>,
         tips: &[(usize, &'static str)],
-        english: &[&'static str],
+        english: &[&str],
         cx: &mut Context<Self>,
     ) -> Div {
         // The library's row of choices: the chosen one is raised, and the raising glides
@@ -3356,7 +3350,7 @@ impl SettingsView {
         let chosen = options.iter().position(|(_, value)| *value == current);
         let values: Vec<T> = options.iter().map(|(_, value)| value.clone()).collect();
         // The small Reset of a row that is not at its default (b3476); a choice of On and Off is a switch drawn as words, and a switch is its own way back.
-        let reset = if chosen.is_none() || (&current as &dyn Any).is::<bool>() || NO_RESET.contains(&id) { None } else { row_reset::of_choice(&values, &current, pick) };
+        let reset = if chosen.is_none() || (&current as &dyn Any).is::<bool>() || NO_RESET.contains(&id) || id.starts_with(small_job_model::ID) { None } else { row_reset::of_choice(&values, &current, pick) };
         #[cfg(all(test, feature = "offscreen"))]
         {
             values.iter().for_each(|value| built(pick(value.clone())));
@@ -3374,16 +3368,16 @@ impl SettingsView {
                 BUILT_SWITCHES.with(|switches| switches.borrow_mut().push((id.to_string(), on, off, drawn)));
             }
         }
-        // Four words or more are a chip and a list under it, not a track as wide as the sentence (`controls::select`): the row keeps the
-        // pitch of its sentence, and the words of the list keep the names they had in the track (`ID-WORD`). So are three whose words are long (`LISTED_THREES`).
-        let listed = options.len() >= controls::SELECT_FROM || LISTED_THREES.contains(&id);
+        // What the choice is drawn with is told by how many words it has and how wide they are (`controls::choice_shape`): a track for up to three short ones, else a chip and a list under it
+        // (`controls::select`), so that the row keeps the pitch of its sentence. The words of the list keep the names they had in the track (`ID-WORD`).
+        let labels: Vec<SharedString> = options.iter().map(|(label, _)| label.clone()).collect();
+        let listed = controls::choice_shape::shape_for(cx, controls::choice_shape::Asks::Value, &labels) == controls::choice_shape::Shape::Select || LISTED_THREES.contains(&id);
         #[cfg(all(test, feature = "offscreen"))]
         {
             BUILT_CHOICES.with(|built| built.borrow_mut().push((id.to_string(), options.len(), listed)));
             BUILT_LABELS.with(|built| built.borrow_mut().push((id.to_string(), options.iter().map(|(label, _)| label.to_string()).collect())));
         }
         if listed {
-            let labels: Vec<SharedString> = options.iter().map(|(label, _)| label.clone()).collect();
             let this = cx.entity();
             // A press on a row picks its word, the one that is chosen too, as a press on a word of the track always did.
             let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
@@ -3627,11 +3621,10 @@ impl SettingsView {
         }
         let theme = self.theme;
         // With words under the title the control stands on the title's line, whatever the words come to;
-        // with none, or when the control is a tall one, it is the middle of the row; chips that wrap make the row as tall as they are.
+        // with none, or when the control is a tall one, it is the middle of the row.
         let told = row.detail.is_some() && !row.tipped && row.fit == RowFit::Line;
         // A row whose words are tipped says them when its title is rested on, and draws nothing under it.
         let tip_words = if row.tipped { row.detail.as_ref().map(|(detail, _)| detail.to_string()) } else { None };
-        let chips = row.fit == RowFit::Chips;
         let tall = row.fit == RowFit::Tall;
         // The words keep their room in a narrow window and in the column beside the list of agents: the control goes under them there when it would leave them less.
         let wrap = self.rows_wrap.get() || self.rows_in_column.get();
@@ -3655,8 +3648,8 @@ impl SettingsView {
             .px(px(controls::MD))
             .py(px(if row.fit == RowFit::Tall { controls::MD } else { crate::scale::row_pad(crate::scale::Row::Setting) }))
             .flex()
-            .when(told || chips, |line| line.items_start())
-            .when(!(told || chips), |line| line.items_center())
+            .when(told, |line| line.items_start())
+            .when(!told, |line| line.items_center())
             .gap(px(controls::XL))
             // In a narrow window the control goes under the words when it would leave them less than they need.
             .when(wrap, |line| line.flex_wrap().gap_y(px(controls::SM)))
@@ -3664,10 +3657,7 @@ impl SettingsView {
                 div()
                     .flex_1()
                     .min_w_0()
-                    // The chips take what the words leave and not the other way, in a wide window too.
-                    .when(wrap || chips, |words| words.min_w(px(words_least)))
-                    // The first line of chips is a chip high and the title a line: the title is centred on it.
-                    .when(chips, |words| words.pt(px((CHIP_LINE - TITLE_LINE) / 2.0)))
+                    .when(wrap, |words| words.min_w(px(words_least)))
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
@@ -3731,9 +3721,7 @@ impl SettingsView {
             )
             .child(
                 div()
-                    // Chips may be given less than they would take (their own lines are then more), but never less than their widest.
-                    .when(chips, |control| control.flex_initial().min_w_0())
-                    .when(!chips, |control| control.flex_none())
+                    .flex_none()
                     // A tall control (the pictures of the theme and of the tabs) is never wider than the line it is on: its own track wraps
                     // (`controls::picture_track`) where its pictures do not all fit side by side.
                     .when(tall, |control| control.max_w_full().min_w_0())
@@ -3747,9 +3735,7 @@ impl SettingsView {
                     .when(row.fit == RowFit::Line && probing_controls(), |control| {
                         named(control, move || format!("settings-control-{}", probe::slug(crate::i18n::source(title), || "row".to_string())))
                     }),
-            )
-            // The row's own box for the tests that say a row grew with its chips: `settings-line-NAME`.
-            .when(chips, |line| named(line, move || format!("settings-line-{}", probe::slug(crate::i18n::source(title), || "row".to_string()))));
+            );
         // The row of a switch is the switch's to the last point: a press on the words flips it too, and the pointer says so.
         match flip {
             Some(flip) => line

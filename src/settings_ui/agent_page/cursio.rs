@@ -444,14 +444,14 @@ impl SettingsView {
         Some(self.more_line("agent-page-menu-line", row))
     }
 
-    /// Model for small jobs: the model that writes the words for the window when this agent is the one, as a row of chips (`small_job_model`). None for an agent that is not here.
+    /// Model for small jobs: the model that writes the words for the window when this agent is the one, as a choice (`small_job_model`). None for an agent that is not here.
     fn cursio_small_jobs_row(&self, row: &Listed<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
         if row.entry.kind != catalogue::Kind::Acp || row.state == State::NotFound {
             return None;
         }
         let choice = self.small_job_choice(&row.entry.name, cx)?;
         let detail_name = choice.stated.then_some("settings-small-job-note");
-        let line = Row { fit: RowFit::Chips, detail_name, ..self.more_row(tr!(small_job_model::TITLE), Some(choice.hint), choice.chips) };
+        let line = Row { detail_name, ..self.more_row(tr!(small_job_model::TITLE), Some(choice.hint), choice.control) };
         Some(self.more_line(format!("settings-small-job-{}", choice.key), line))
     }
 

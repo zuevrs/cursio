@@ -10,8 +10,8 @@
 //! 2. A page is cards, and a card is two to eight rows under a head: every card after a page's first has a head and no card has fewer than
 //!    two rows or more than eight, outside `LATER_CARDS` (`window_tests/kit_rules.rs` builds each page and reads it by `cards_of`).
 //! 3. The kinds of control at rest on the eight pages that do not depend on what is installed (`KINDS_AT_REST`, read by
-//!    `window_tests/kit_rules.rs`): no track of four words or more (`controls::SELECT_FROM`: it is a select), and no more rows that lay out
-//!    chips or tiles of their own than the table says. A Primary button that stands at rest is one, in `PRIMARY_SITES`.
+//!    `window_tests/kit_rules.rs`): no track of four words or more (`controls::SELECT_FROM`: it is a select). A Primary button that stands at
+//!    rest is one, in `PRIMARY_SITES`.
 //!
 //! The reading of the sources is a grep like `accent_rules`: lines of the program (not its `mod tests`, not a comment) are counted, a file
 //! that is not in a table has none, and the files of tests are not read.
@@ -39,7 +39,7 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
     // build171 (f1): the form's drawing moved to `schedule_form/view.rs`. The agent chips (one raw `Button` with the agent's mark), the pills of a command's examples (one raw
     // `Button`) and the projects of Where (one `widgets::chip` for each, lit when chosen) stay; the time pills are gone (f2 chooses the time by kind), and `Choose…` is a button.
     ("src/settings_ui/schedule_form/view.rs", 3, "the form's agent chips and the command pills, one raw `Button` each, and the projects of Where as chips (the Automation form's own item takes them out)"),
-    ("src/settings_ui/small_job_model.rs", 1, "the models offered for the small jobs, a chip each with the chosen one lit"),
+    // Taken out (the choice of the model for small jobs is a track or a select by `controls::choice_shape`, like every other): `small_job_model.rs` draws no chip now, so its line is gone and the table has shrunk.
     // Taken out (the Terminal page's Font row is one select of the families): `terminal_page.rs` draws no chip now, so its line is gone and the table has shrunk.
 ];
 
@@ -64,13 +64,11 @@ pub(crate) const PRIMARY_SITES: &[(&str, usize, &str)] = &[
 /// (`Config::default()`): what it is, how many today, and why it stays. THE TABLE ONLY SHRINKS.
 pub(crate) const KINDS_AT_REST: &[(&str, usize, &str)] = &[
     (TRACK_OF_FOUR, 0, "a track of four words or more is a select (`choices` makes it one): there were eight rows of 255 to 376 points"),
-    // Mended to the new fact: the two cards of the interface style are a tall row now (the name stands in the middle of its pictures, as it does for the theme and the tabs), so no row lays out chips of its own.
-    (CHIP_ROWS, 0, "the two cards of the interface style are a tall row like the pictures of the theme and of the tabs, and a row of chips is not made any more"),
+    // Taken out (a row that lays out chips of its own is not made any more, and the kind of row that did it, `RowFit::Chips`, is gone): the kind has no line.
 ];
 
 /// The names of the kinds in `KINDS_AT_REST`, which the measure in `window_tests/kit_rules.rs` counts by.
 pub(crate) const TRACK_OF_FOUR: &str = "tracks of four words or more";
-pub(crate) const CHIP_ROWS: &str = "rows that lay out chips or tiles of their own";
 
 /// The cards that are not two to eight rows under a head, as the pages build them at the default settings (`cards_of`): page, the head of
 /// the card (`first` for the first card of a page, which has none, `no head, from TITLE` for another that has none, named by the title of its
@@ -420,7 +418,7 @@ mod tests {
             assert!(*rows < CARD_ROWS.0 || *rows > CARD_ROWS.1 || card.starts_with("no head"), "{page}, {card}: {rows} rows is a card that is right");
         }
         // The same for the table of kinds, which has a line for each kind that the window test counts (a build with no window reads it here).
-        for kind in [TRACK_OF_FOUR, CHIP_ROWS] {
+        for kind in [TRACK_OF_FOUR] {
             let line = KINDS_AT_REST.iter().find(|(name, ..)| *name == kind);
             assert!(line.is_some_and(|(_, _, why)| why.split_whitespace().count() >= 4), "{kind}: no line in KINDS_AT_REST, or its reason is not a reason");
         }

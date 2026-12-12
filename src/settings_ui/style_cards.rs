@@ -252,7 +252,7 @@ impl SettingsView {
     }
 
     /// The row's control: the two cards, Glass and Classic, with the note under them. Where the computer cannot show the desktop through a window
-    /// there are no cards, only the note. The cards go onto a second line where the room ends (`RowFit::Chips`, as the chips of a look do): side
+    /// there are no cards, only the note. The cards go onto a second line where the room ends (`RowFit::Tall`, as the pictures of a look do): side
     /// by side where the window has room for both, one over the other where it has not (a window of 410 points or less is one of those).
     pub(super) fn style_cards(&self, cx: &mut Context<Self>) -> Div {
         let column = div().flex().flex_col().items_start().gap(px(controls::SM)).min_w_0();

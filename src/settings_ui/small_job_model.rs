@@ -2,17 +2,20 @@
 //! words of a commit and of a pull request that `Write it for me` asks the agent for are written by the model chosen here, where the agent lists it
 //! (`acp::write_within_as`); `Same as the Thread` is the default and is how it always was.
 //!
-//! The chips are the models that the person starred in a Thread's list of models (`[model_stars]`, `chat_ui::model_stars`), so a list of dozens of
+//! The words are the models that the person starred in a Thread's list of models (`[model_stars]`, `chat_ui::model_stars`), so a list of dozens of
 //! models is never put in a row, and the model that the file says even when it is not starred (the file's word stays visible while it is there).
-//! Each says the name that the agent gave the model where a Thread of it said (`small_jobs::chip_words`), else the id as it is. A model that is set
-//! and is no longer listed (or that the last try could not use) is said under the chips, in the warning's colour; the words that were written are
-//! never lost for it, for the agent's own model writes them.
+//! Each says the name that the agent gave the model where a Thread of it said (`small_jobs::chip_words`), else the id as it is. It is a choice like
+//! every other (`choices`): a track while it has up to three short words, and a select from there (`controls::choice_shape`), so that it never wraps.
+//! A model that is set and is no longer listed (or that the last try could not use) is said under the choice, in the warning's colour; the words that
+//! were written are never lost for it, for the agent's own model writes them.
 
 use super::*;
 use crate::config_edit::Pick;
 
 /// The title of the choice.
 pub(super) const TITLE: &str = tr_const!("Model for small jobs");
+/// What the name of the choice of an agent begins with: the key of the agent follows. A model that is set has no small Reset of its own, for the choice's word `Same as the Thread` is the way back.
+pub(super) const ID: &str = "settings-small-job-";
 /// What it is for, in the line under the title where the choice has nothing else to say.
 const WHAT: &str = tr_const!("Writes the words of a commit and of a pull request");
 /// The chip that is how it always was: the model that the Thread started with.
@@ -20,7 +23,7 @@ pub(super) const SAME: &str = tr_const!("Same as the Thread");
 /// What the row says where there is nothing to choose from yet.
 const HOW_TO_STAR_WHOLE: &str = tr_const!("Star a model in a Thread's list of models to choose it here.");
 
-/// One chip of the choice.
+/// One word of the choice.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Offer {
     /// The model's value as the agent gave it; None is `Same as the Thread`.
@@ -29,7 +32,7 @@ pub(super) struct Offer {
     pub chosen: bool,
 }
 
-/// The chips for an agent whose models the person starred (`stars`, in the order they were starred) and whose model for small jobs is `set`:
+/// The words for an agent whose models the person starred (`stars`, in the order they were starred) and whose model for small jobs is `set`:
 /// `Same as the Thread` first, then each starred model, then the model that is set when it is not one of them.
 pub(super) fn offers(stars: &[String], set: Option<&str>) -> Vec<Offer> {
     let mut chips = vec![Offer { value: None, chosen: set.is_none() }];
@@ -40,44 +43,50 @@ pub(super) fn offers(stars: &[String], set: Option<&str>) -> Vec<Offer> {
     chips
 }
 
-/// What the row `Model for small jobs` is made of: the chips, the one line under its title, and the key the model is chosen under.
+/// What the row `Model for small jobs` is made of: the choice, the one line under its title, and the key the model is chosen under.
 pub(super) struct SmallJobs {
     /// The agent's key in the person's file, which names the row to a script.
     pub key: &'static str,
-    /// The chips, to wrap where the row has not the room for them in one line.
-    pub chips: AnyElement,
+    /// The choice: a track, or a select where it has more words than a track holds.
+    pub control: AnyElement,
     /// The words under the title: what the model is for, or, where the choice has a thing to say, what that is (the model that is set and no longer listed, or how to star one).
     pub hint: (SharedString, Hsla),
     /// The words are the choice's own thing to say (`settings-small-job-note`) and not what the model is for.
     pub stated: bool,
 }
 
+/// What a word of the choice does: sets the model for the small jobs of one agent (key), or, with none, puts it back to `Same as the Thread`.
+fn pick_model((key, model): (&'static str, Option<String>)) -> Pick {
+    Pick::SmallJobModel(key, model)
+}
+
 impl SettingsView {
     /// The choice for the agent that goes by `name` in the Agents page, as the parts of one row of its panel. None where the agent is none of the cards (its models have no key to be starred or
-    /// chosen under).
+    /// chosen under). Each word is `settings-small-job-KEY-WORD` (`same`, or the model as the agent gave it) while it is a track, and the chip of the select is `select-settings-small-job-KEY`.
     pub(super) fn small_job_choice(&self, name: &str, cx: &mut Context<Self>) -> Option<SmallJobs> {
         let theme = self.theme;
         let key = crate::vendors::by_name(name)?.spec().key;
         let set = self.config.small_job_model_of(key);
         let stars = self.config.stars_of(key);
-        let chips = offers(stars, set).into_iter().map(|offer| {
-            let words = offer.value.as_deref().map_or_else(|| tr!(SAME).to_string(), |value| crate::small_jobs::chip_words(key, value));
-            let slug = offer.value.as_deref().map_or_else(|| "same".to_string(), |value| probe::slug(value, || "model".to_string()));
-            let pick = Pick::SmallJobModel(key, offer.value.clone());
-            #[cfg(all(test, feature = "offscreen"))]
-            built(pick.clone());
-            let id = format!("settings-small-job-{key}-{slug}");
-            let chip = widgets::chip(SharedString::from(id.clone()), words, offer.chosen, theme)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)));
-            named(chip, move || id)
-        });
+        let offers = offers(stars, set);
+        let current = (key, offers.iter().find(|offer| offer.chosen).and_then(|offer| offer.value.clone()));
+        let options: Vec<(SharedString, (&'static str, Option<String>))> = offers
+            .iter()
+            .map(|offer| {
+                let words = offer.value.as_deref().map_or_else(|| tr!(SAME).to_string(), |value| crate::small_jobs::chip_words(key, value));
+                (SharedString::from(words), (key, offer.value.clone()))
+            })
+            .collect();
+        // What a script calls a word: `same` and the model as the agent gave it, in a window of any language.
+        let named_by: Vec<&str> = offers.iter().map(|offer| offer.value.as_deref().unwrap_or("same")).collect();
+        let control = self.choices_tipped(diagnostics_page::kept(&format!("{ID}{key}")), options, current, pick_model, None, &[], &named_by, cx);
         // A model that is set and not used is a fault in the colour of one; how to star one is a help text of one line; and where there is nothing to say the line says what the model is for.
         let (hint, stated) = match set.and_then(|set| crate::small_jobs::not_used_words(key, name, set)) {
             Some(words) => ((SharedString::from(words), theme.warn), true),
             None if stars.is_empty() && set.is_none() => ((SharedString::from(tr!(HOW_TO_STAR_WHOLE)), theme.text_dim), true),
             None => ((SharedString::from(tr!(WHAT)), theme.text_dim), false),
         };
-        Some(SmallJobs { key, chips: div().flex().flex_wrap().justify_end().gap(px(6.0)).children(chips).into_any_element(), hint, stated })
+        Some(SmallJobs { key, control: control.into_any_element(), hint, stated })
     }
 }
 

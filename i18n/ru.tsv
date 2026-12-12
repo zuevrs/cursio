@@ -9885,3 +9885,4 @@ Saved {ports}. It comes back at the next start	Проброс {ports} сохра
 Closed all port forwards	Все пробросы портов закрыты
 Closed all port forwards. The saved ones come back at the next start	Все пробросы портов закрыты. Сохранённые вернутся при следующем запуске
 closed, back at the next start	закрыт, вернётся при следующем запуске
+Pick a host	Выберите хост

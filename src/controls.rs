@@ -2010,7 +2010,7 @@ pub fn select(
     theme: Theme,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> Select {
-    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None, leading: None, empty: None }
+    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None, leading: None, empty: None, faced: None }
 }
 
 /// The words on the chip of a select: those of the option that is chosen, and `empty` where none is, so that a chip that has no choice does not stand blank.
@@ -2024,6 +2024,9 @@ type Picked = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 /// What a select puts before the words of the option at an index.
 type Leading = Rc<dyn Fn(usize) -> AnyElement>;
 
+/// The font family that a select sets the words of the option at an index in, where it has one of its own (a list of fonts shows each name in its own face).
+type Faced = Rc<dyn Fn(usize) -> Option<SharedString>>;
+
 /// What `select` is made of when it is drawn, which is when its keyed state is known.
 #[derive(IntoElement)]
 pub struct Select {
@@ -2036,6 +2039,7 @@ pub struct Select {
     focus: Option<FocusHandle>,
     leading: Option<Leading>,
     empty: Option<SharedString>,
+    faced: Option<Faced>,
 }
 
 impl Select {
@@ -2049,6 +2053,13 @@ impl Select {
     /// row of the list. The chip's is called `select-NAME-lead` and a row's `NAME-WORD-lead` to a script.
     pub fn leading(mut self, lead: impl Fn(usize) -> AnyElement + 'static) -> Self {
         self.leading = Some(Rc::new(lead));
+        self
+    }
+
+    /// The words of each option set in the font family that `face` names for its place, so that a list of fonts shows every name in its own face: on the chip for the option that is chosen and on
+    /// each row of the list. An option that `face` has none for is set as the others are.
+    pub fn faced(mut self, face: impl Fn(usize) -> Option<SharedString> + 'static) -> Self {
+        self.faced = Some(Rc::new(face));
         self
     }
 
@@ -2070,7 +2081,7 @@ impl Select {
 
 impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Select { name, options, chosen, theme, on_pick, within, focus, leading, empty } = self;
+        let Select { name, options, chosen, theme, on_pick, within, focus, leading, empty, faced } = self;
         let child = |part: &'static str| ElementId::NamedChild(Arc::new(ElementId::from(name)), part.into());
         let state = window.use_keyed_state(child("select"), cx, |_, cx| SelectState {
             open: false,
@@ -2117,6 +2128,11 @@ impl RenderOnce for Select {
         let face = match lead_on_chip {
             Some(lead) => chip_face_led(child("chip"), Some(lead), value, open, assets::CHEVRON_DOWN, &theme),
             None => select_chip(child("chip"), value, open, &theme),
+        };
+        // The family of the option that is chosen is the chip's: the words, which take the text style of what they stand in, are set in it (the chevron is a picture and has none).
+        let face = match faced.as_ref().zip(chosen).and_then(|(faced, at)| (**faced)(at)) {
+            Some(family) => face.font_family(family),
+            None => face,
         };
         let chip = key_stop(face, &handle, name, &theme)
             .on_click({
@@ -2206,6 +2222,7 @@ impl RenderOnce for Select {
         let wide = chip_at.map_or(0.0, |chip| crate::scale::design(f32::from(chip.size.width)));
         let rows = options.iter().enumerate().map(|(ix, label)| {
             let slug = crate::probe::slug(label, || ix.to_string());
+            let family = faced.as_ref().and_then(|faced| (**faced)(ix));
             let (state, on_pick, put_away) = (state.clone(), on_pick.clone(), put_away.clone());
             // What a screen reader says of the row is its words and whether it is the one that is chosen (`announce_choice`), as the tick says it to the eye.
             let row = div()
@@ -2249,8 +2266,8 @@ impl RenderOnce for Select {
                             let slug = slug.clone();
                             move || format!("{name}-{slug}-lead")
                         }))
-                        .child(div().min_w_0().truncate().child(label.clone())),
-                    None => div().min_w_0().truncate().child(label.clone()),
+                        .child(div().min_w_0().truncate().when_some(family.clone(), |words, family| words.font_family(family)).child(label.clone())),
+                    None => div().min_w_0().truncate().when_some(family.clone(), |words, family| words.font_family(family)).child(label.clone()),
                 })
                 .when(Some(ix) == chosen, |row| {
                     row.child(crate::probe::named(div().flex_none().child(glyph(assets::CHECK, ICON_SMALL, theme.text)), move || format!("select-{name}-tick")))
@@ -2326,6 +2343,8 @@ mod menu_rules;
 pub use menu_rules::{MOST_IN_A_GROUP, balanced, grouped, menu_item, menu_rule_line};
 // The fill of a pressed button or chip, painted a little smaller than the control by hand, as GPUI lays no box on a fraction of a point (b3417).
 mod press_face;
+// Which control a choice is drawn with (a track, a select, or chips in a flow), decided in one place from how many words it has and how wide they are, and the flow of chips itself.
+pub mod choice_shape;
 #[cfg(test)]
 #[path = "controls/segment_glide_tests.rs"]
 mod segment_glide_tests;
