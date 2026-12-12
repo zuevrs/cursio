@@ -126,6 +126,64 @@ impl VendorAcpQuirks for AntigravityQuirks {
     fn plan_in_file(&self, call: &CallWords<'_>, name: Option<&str>) -> Option<String> {
         plan_in_file(call, name)
     }
+
+    /// SEEN on 1.5.14 in every command of its real runs (2026-12-06 to 2026-12-12, `captures/antigravity-*`, live and told again by a loaded session): what it says of a command is a header that it
+    /// writes for its model, then what the command printed. The row said the header as if the command had printed it. The words are cut off by `command_printed`, and the code is the one in `exit_code`.
+    fn normalize_shell_output(&self, content: &[Value], raw: &Value, _input: Option<&Value>, _status: &str) -> Option<(Vec<Value>, Option<i32>)> {
+        command_printed(content, raw)
+    }
+}
+
+/// The header that Antigravity puts before what a command printed, in the order it says it: when the command was made, when it ended, how it ended, and the line that opens the output.
+const COMMAND_HEADER: [&str; 3] = ["Created At: ", "Completed At: ", "Command exited with code "];
+
+/// The words that open the output behind the code of the header: `Command exited with code 0.`, an empty line, `Command output:` and the end of that line.
+const OUTPUT_OPENS: &str = ".\n\nCommand output:";
+
+/// What a command printed and the code it ended with, from the words of its result that begin with the header of `COMMAND_HEADER`. The header is read whole or not at all: the two times and the code on
+/// lines of their own, the empty line and `Command output:`, and then the end of that line or nothing. Words that only begin like it (a command that printed the same lines) are no header, since the
+/// result's own words always begin with it.
+fn printed_after_header(words: &str) -> Option<(&str, i32)> {
+    let mut rest = words;
+    for (at, lead) in COMMAND_HEADER.iter().enumerate() {
+        rest = rest.strip_prefix(*lead)?;
+        if at + 1 < COMMAND_HEADER.len() {
+            let (time, after) = rest.split_once('\n')?;
+            if time.is_empty() || time.contains(char::is_control) {
+                return None;
+            }
+            rest = after;
+        }
+    }
+    let (code, after) = rest.split_once(OUTPUT_OPENS)?;
+    let code = code.parse::<i32>().ok()?;
+    // The output opens on the next line; a command that printed nothing leaves the line of `Command output:` as the last.
+    let printed = if after.is_empty() { after } else { after.strip_prefix("\r\n").or_else(|| after.strip_prefix('\n'))? };
+    Some((printed, code))
+}
+
+/// The row of a command of Antigravity, without the header that it writes for its model: what the command printed as the one block of words (none where it printed nothing), and the code that it ended
+/// with (the `exit_code` of the result, else the one the header says). `None` for anything that is not the shape SEEN: a result whose keys are others than `output` and `exit_code`, one whose content is
+/// not the same words as `output`, and words that do not open with the whole header; the result of a command that was ended before it said anything (`{"output": ""}`) is left as it is.
+fn command_printed(content: &[Value], raw: &Value) -> Option<(Vec<Value>, Option<i32>)> {
+    let keys = raw.as_object()?;
+    if keys.is_empty() || !keys.keys().all(|key| matches!(key.as_str(), "output" | "exit_code")) {
+        return None;
+    }
+    let output = text(raw, "output")?;
+    let (printed, said) = printed_after_header(output)?;
+    // What the call's content says is the same words, in one block of text; a content that says anything else is not read.
+    let same = |block: &Value| match text(block, "type") {
+        Some("content") => block.get("content").and_then(|inner| text(inner, "text")) == Some(output),
+        Some("text") => text(block, "text") == Some(output),
+        _ => false,
+    };
+    if !content.iter().all(same) {
+        return None;
+    }
+    let code = raw.get("exit_code").and_then(Value::as_i64).and_then(|code| i32::try_from(code).ok()).unwrap_or(said);
+    let kept = if printed.trim().is_empty() { Vec::new() } else { vec![json!({"type": "content", "content": {"type": "text", "text": printed}})] };
+    Some((kept, Some(code)))
 }
 
 /// The update that completes a call that hands work to a helper, read as the helper at work (`HelperFrame::Launched`): the call is completed at once and the helper goes on after it, so the card of the call stays at work

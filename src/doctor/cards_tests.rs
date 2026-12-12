@@ -437,7 +437,8 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact once more (the real Antigravity 1.5.14 of 2026-12-06): a fourth, `starts_own_turns`, for the words it says between prompts; the pin said `quirks: 3`.
     // Mended to the new fact once more (a helper that goes on after its call): a fifth, `holds_helpers_by_turn`, which closes a helper that nothing ended at the end of the turn after the one that launched it; the pin said `quirks: 4`.
     // Mended to the new fact once more (the compaction that it runs and says nothing of, the real Antigravity of 2026-12-09): a sixth, `compaction_without_frames`, which names its command `/compact` so that the Thread says the compaction itself; the pin said `quirks: 5`.
-    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 6") && agy.contains("hooks: hooks"), "{agy}");
+    // Mended to the new fact once more (the header that it writes for its model above what a command printed): a seventh, `normalize_shell_output`, which leaves that header out of the row and keeps the code; the pin said `quirks: 6`.
+    assert!(agy.contains("tools: stdio") && agy.contains("quirks: 7") && agy.contains("hooks: hooks"), "{agy}");
     // Devin's card comes last, after Antigravity's: it goes through no adapter. Mended to the new fact (the real go-back of Devin by `session/load`, 2026-12-11, `wake_traces_tests`): its card's wake is `load` now; the pin said
     // `wake: never`. Mended to the new fact (b5379): it
     // starts only the tools of its own list and ignores those of `session/new`, so its card says the third door, `file`; the pin said `tools: stdio`. Mended to the new fact again (b5377): its card names one

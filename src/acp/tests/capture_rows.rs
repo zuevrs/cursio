@@ -30,6 +30,8 @@ mod edits_told;
 mod corpus;
 // What the Thread shows of the calls that Grok's goal helper asks about from a session of its own.
 mod goal_helper;
+// What the Thread says of a command that an agent ran: the lines it printed and its code, without the words that the agent writes round them.
+mod commands_told;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {

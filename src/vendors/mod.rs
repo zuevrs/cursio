@@ -347,6 +347,9 @@ mod antigravity_seen_tests;
 // The plan that its `plan` mode writes as a file: the one write that is that plan and the writes near it that are not (`antigravity_plan_tests.rs`).
 #[cfg(test)]
 mod antigravity_plan_tests;
+// What the row of a command says: what it printed and its code, and none of the header that the agent writes before them (`antigravity_command_tests.rs`).
+#[cfg(test)]
+mod antigravity_command_tests;
 // The card of Devin CLI, part by part (the checklist of a new agent): the names and the rows that start it, its files and the words of its servers, its first hour, the power of its
 // words, its look and its build for Windows.
 #[cfg(test)]
