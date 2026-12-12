@@ -1349,6 +1349,27 @@ pub(super) fn small_button(id: impl Into<ElementId>, label: impl Into<SharedStri
     }
 }
 
+/// The button that a question of Discard's kind turns its button into: filled red, with the question for its words (`Discard?`). It takes the press that answers it, so that nothing under
+/// it takes the question back first; what a click on it does is for the one who makes it to add.
+pub(super) fn asked_chip(id: impl Into<ElementId>, label: impl Into<SharedString>, theme: Theme) -> Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .h(px(22.0))
+        .px(px(9.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .shaped(Form::Chip)
+        .cursor_pointer()
+        .bg(theme.danger)
+        .text_size(px(11.5))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .text_color(gpui_kit::white())
+        .tooltip(widgets::tip(tr!("Click again to throw it away for good"), Some(tr!("Esc, or a click elsewhere, keeps it")), None, theme))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(label.into())
+}
+
 impl Workspace {
     // ---- which view --------------------------------------------------------
 

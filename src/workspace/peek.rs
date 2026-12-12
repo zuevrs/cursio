@@ -5,7 +5,7 @@
 //! The panels at the sides are in `card`; the state of this (`Peek`, `Review`, the place a comment is typed in) is kept there,
 //! in `Card`, with what the panels keep, and is made and drawn here.
 
-use super::card::{ADD_ICON, Card, counts_text, heading, said, small_button};
+use super::card::{ADD_ICON, Card, asked_chip, counts_text, heading, said, small_button};
 use super::*;
 use crate::{diff, gitops};
 
@@ -875,6 +875,33 @@ impl Workspace {
         }
     }
 
+    /// A press on the button that takes all the comments back. They are words that the person wrote and that are kept nowhere else, so the first press asks (the button becomes
+    /// `Discard?`) and the second one, once the question could be read, takes them back, as a press on Discard does for a file (`confirm::Confirm`).
+    fn review_ask_discard(&mut self, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.review.is_none() {
+            return;
+        }
+        if self.files.card.ship.discarding.press(ship::review_key(), Instant::now(), repeated) {
+            self.review_discard(cx);
+            return;
+        }
+        self.ship_keep_question(window, cx);
+    }
+
+    /// The button that takes all the comments back, or the question that it has become (`review_ask_discard`).
+    fn review_discard_button(&self, id: &'static str, cx: &mut Context<Self>) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let theme = self.theme;
+        let button = if self.files.card.ship.discarding.asked() == Some(&ship::review_key()) {
+            asked_chip(id, tr!("Discard?"), theme)
+        } else {
+            small_button(id, tr!("Discard"), false, theme).tooltip(widgets::tip(tr!("Take all the comments back"), None, None, theme))
+        };
+        button.on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.review_ask_discard(event.click_count() > 1, window, cx);
+        }))
+    }
+
     /// The comments are put on the line of an agent, one message for it: of the pane in front when
     /// that is one, else of the only agent there is, else of the one that is picked. Where that pane
     /// does not keep a paste in one piece they are not put there.
@@ -1268,12 +1295,7 @@ impl Workspace {
                     .child(SharedString::from(review_words(&tally, false))),
             )
             .child(div().flex_1())
-            .child(probe::named(
-                small_button("peek-review-discard", tr!("Discard"), false, theme)
-                    .tooltip(widgets::tip(tr!("Take all the comments back"), None, None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.review_discard(cx))),
-                || "peek-review-discard".to_string(),
-            ))
+            .child(probe::named(self.review_discard_button("peek-review-discard", cx), || "peek-review-discard".to_string()))
             // The button is there while something waits to go: notes that went stay on their lines and are not handed over a second time.
             .children((tally.ready() > 0).then(|| probe::named(self.review_send_button("peek-review-send", target, words, cx), || "peek-review-send".to_string())))
     }
@@ -1318,12 +1340,7 @@ impl Workspace {
                         .gap(px(4.0))
                         // Notes that went stay on their lines and are not handed over a second time: the button is there while one waits.
                         .children((tally.ready() > 0).then(|| probe::named(self.review_send_button("review-send", target, &label, cx), || "review-send".to_string())))
-                        .child(probe::named(
-                            small_button("review-discard", tr!("Discard"), false, theme)
-                                .tooltip(widgets::tip(tr!("Take all the comments back"), None, None, theme))
-                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.review_discard(cx))),
-                            || "review-discard".to_string(),
-                        )),
+                        .child(probe::named(self.review_discard_button("review-discard", cx), || "review-discard".to_string())),
                 )
                 .into_any_element(),
         )

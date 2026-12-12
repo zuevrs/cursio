@@ -669,6 +669,11 @@ pub(super) fn hunk_key(path: &str, head: &str) -> (Group, String) {
     (Group::Changes, format!("{path}\u{0}{head}"))
 }
 
+/// What the question "take all the comments back?" is asked of: no file and no piece, and the NUL that begins it is in no name of a file, so it is never taken for one.
+pub(super) fn review_key() -> (Group, String) {
+    (Group::Changes, "\u{0}comments".to_string())
+}
+
 // ---- the commit box ----------------------------------------------------------------
 
 /// The key that commits from the box of the message, in the words of the system: the library's secondary key and Return (`InputEvent::PressEnter { secondary: true }`), which is
@@ -2075,7 +2080,7 @@ impl Workspace {
     }
 
     /// A question of `discarding` that has just been asked: it has the keyboard (Escape says no), and it goes away by itself when it is not answered.
-    fn ship_keep_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn ship_keep_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ship_ask_focus(window, cx);
         // The window is drawn again when it does.
         self.files.card.ship.expiry = Some(cx.spawn(async move |this, cx| {
@@ -3077,6 +3082,8 @@ mod field_dress_tests;
 mod busy_words_tests;
 #[cfg(test)]
 mod revert_ask_tests;
+#[cfg(test)]
+mod comments_ask_tests;
 
 #[cfg(test)]
 mod tests {
