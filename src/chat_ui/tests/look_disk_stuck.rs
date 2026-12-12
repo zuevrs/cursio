@@ -55,3 +55,23 @@ fn the_files_that_the_thread_worked_on_are_not_asked_of_a_folder_that_does_not_a
     until_back(&place);
     assert_eq!(those_there_soon(named, &project), ["src/a.rs"], "its files are named again once it has answered");
 }
+
+#[test]
+fn the_files_that_a_message_names_in_code_are_asked_of_a_folder_that_does_not_answer_without_waiting_for_it() {
+    let project = a_project("look-chips-parse");
+    std::fs::write(project.join("a.rs"), "x").unwrap();
+    std::fs::write(project.join("b.rs"), "x").unwrap();
+    let chip = |code: &str| super::super::file_chip::chip_of(&project, code).is_some();
+    assert!(chip("a.rs") && chip("b.rs"), "the files are there, so each is a chip");
+    assert!(!chip("gone.rs"), "a file that is not there is code");
+    let place = place_of("chip", &project);
+    let release = hold_out(&place);
+    let asked = crate::stuck_disk::ASKED_HERE.with(|asked| asked.get());
+    let began = std::time::Instant::now();
+    assert!(!chip("a.rs") && !chip("b.rs"), "a folder that does not answer is not known to hold the files: they stay code, and nothing waits for it");
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_millis(500)), "the parse was held by the folder");
+    assert_eq!(crate::stuck_disk::ASKED_HERE.with(|asked| asked.get()) - asked, 2, "one question for each chip, and the folder that is out is asked none of them");
+    release.send(()).unwrap();
+    until_back(&place);
+    assert!(chip("a.rs") && chip("b.rs"), "they are chips again once the folder has answered");
+}

@@ -4,7 +4,8 @@
 //!
 //! What names a file is `file_ref`, which reads no disk: one word with no space in it and no bracket but the pair that opens a part of a router's path (`app/[id]/page.tsx`), that has a separator in it or ends in an extension, and the lines that may follow it (`:12`,
 //! `:12:5`, `:12-20`, `#L12`, `#L12-L20`). Whether the file is there is asked when the Markdown is parsed (`Files::parse`), which is once for each change of the words and not for each frame, under
-//! the folder that the Thread's own frame has set for it (`keep_root`): a plugin has no window to ask. `turn::open_target` says which file a path is, and refuses another computer's.
+//! the folder that the Thread's own frame has set for it (`keep_root`): a plugin has no window to ask. It is asked on a thread of its own and waited for only a blink (`is_there`), so that a folder
+//! on a mount that does not answer shows code and holds no parse. `turn::open_target` says which file a path is, and refuses another computer's.
 
 use super::*;
 use super::small_menu::Line;
@@ -210,7 +211,7 @@ pub(super) fn with_files(extensions: MarkdownExtensions, theme: Theme, door: &We
 }
 
 /// One file that a piece of code names and that is there.
-struct Chip {
+pub(super) struct Chip {
     /// What a press hands to the window (`ChatView::open_said_path`): the path as it was written and the first line it named (`target_of`).
     said: String,
     /// The file's name, and the lines after it.
@@ -218,6 +219,26 @@ struct Chip {
     lines: Option<String>,
     /// Where the file is, for the tip.
     path: PathBuf,
+}
+
+/// The chip that a piece of code is, when it names a file of the Thread's folder `root` that is there: none for any other code. The disk is asked about no path but one that lies under `root`
+/// (`is_there`); `open_target` and `file_ref` ask it nothing.
+pub(super) fn chip_of(root: &Path, code: &str) -> Option<Chip> {
+    let wanted = file_ref(code)?;
+    let (path, _) = turn::open_target(root, wanted.said)?;
+    if !path.starts_with(root) || !is_there(root, &path) {
+        return None;
+    }
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    Some(Chip { said: target_of(wanted.said, wanted.lines.as_deref()), name, lines: wanted.lines, path })
+}
+
+/// Whether the file is there, as the disk says it within a blink (`stuck_disk`): a message that names many files is parsed at once, and on a folder that does not answer each of them held the window for as long as
+/// the system waits. The question is asked under the Thread's folder, so that all the chips of a Thread are ONE place: the first of them waits a blink, and the others, and the parse of every message after it, are
+/// turned away at once while the folder is out. A folder that has not answered is not known to hold the file: the words stay code, as they are for a file that is not there.
+fn is_there(root: &Path, path: &Path) -> bool {
+    let asked = path.to_path_buf();
+    crate::stuck_disk::looked("chip", root, move || asked.is_file()).unwrap_or(false)
 }
 
 /// The plugin of the file chips: an inline code node that names a file that is there becomes a node of its own, drawn as one object in the line.
@@ -235,14 +256,7 @@ impl MarkdownPlugin for Files {
 
     fn parse(&self, node: &markdown_ast::Node, _cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
         let markdown_ast::Node::InlineCode(code) = node else { return None };
-        let wanted = file_ref(&code.value)?;
-        let (path, _) = turn::open_target(&self.root, wanted.said)?;
-        // Only a file of the Thread's own folder is a chip, and so the disk is asked about nothing else (a path of a mount that does not answer would stop the window).
-        if !path.starts_with(&*self.root) || !path.is_file() {
-            return None;
-        }
-        let name = path.file_name()?.to_string_lossy().into_owned();
-        let chip = Chip { said: target_of(wanted.said, wanted.lines.as_deref()), name, lines: wanted.lines, path };
+        let chip = chip_of(&self.root, &code.value)?;
         Some(MarkdownNode::new("file-chip", chip).text(code.value.clone()))
     }
 
