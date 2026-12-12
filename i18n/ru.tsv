@@ -994,6 +994,8 @@ Gradient	Градиент
 Frozen	Заморозка
 Cursor glow	Свечение курсора
 A soft light behind the cursor, brighter for a moment when a pane gets the keyboard	Мягкий свет за курсором, на миг ярче, когда панель получает клавиатуру
+Smooth cursor movement	Плавное движение курсора
+The cursor glides from one cell to the next and does not jump	Курсор плавно скользит от ячейки к ячейке и не прыгает
 Cursor preview	Предпросмотр курсора
 Flash copied text	Подсвечивать скопированный текст
 The cells you copied light up for a moment; not where the system is asked for less motion	Скопированные ячейки на миг загораются; не действует там, где система просит меньше движения
@@ -4568,6 +4570,7 @@ folding of long output	сворачивание длинного вывода
 cursor fade	затухание курсора
 cursor trail	след курсора
 cursor glow	свечение курсора
+smooth cursor movement	плавное движение курсора
 font ligatures	лигатуры шрифта
 history on disk	историю на диске
 tape of agent panes	запись панелей с агентами

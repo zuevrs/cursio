@@ -5,7 +5,8 @@
 //! Three keys of `[terminal]` are behind it: `cursor_shape` (what is drawn: what the program asks for, or one shape that stays), `cursor_blink`
 //! and `cursor_fade`; a fourth, `cursor_trail` (off unless it is asked for, `build186`, l3), lets a cursor that jumped leave a short trail of fading
 //! cells (`trail.rs`), in the look that `cursor_trail_style` names (the cells, or a named look drawn as shapes: `effect.rs`); a fifth, `cursor_glow` (off unless it is asked for, b2511), puts a soft light in the cursor's own colour behind a cursor that is
-//! drawn solid and brightens it for a moment when the keyboard comes to the pane (`glow.rs`). A glide and a pulse are not in the kit (the study's way B).
+//! drawn solid and brightens it for a moment when the keyboard comes to the pane (`glow.rs`); a sixth, `cursor_glide` (off unless it is asked for), lets a cursor that moves go from its cell to the next on the window's own ease and not stand
+//! on one and then on the other (`glide.rs`). A pulse is not in the kit (the study's way B).
 //!
 //! The blink asks for a frame the way the field of glyphs behind an empty Thread does (`chat_ui/glyph_field/rhythm.rs`): ONE task sleeps until the cursor's
 //! next change and asks for the frame that draws it, and the frame sets the next task. While the cursor does not blink (the setting says no, the
@@ -22,6 +23,7 @@ use std::time::{Duration, Instant};
 
 pub mod demo;
 pub mod effect;
+pub mod glide;
 pub mod glow;
 pub mod ink;
 pub mod trail;
@@ -41,6 +43,8 @@ pub struct Keys {
     pub style: TrailStyle,
     /// Whether a cursor that is drawn solid has a glow behind it, which brightens when the keyboard comes to the pane (`cursor_glow`): off unless the file says on.
     pub glow: bool,
+    /// Whether a cursor that moves goes from its cell to the next on the window's own ease (`cursor_glide`): off unless the file says on.
+    pub glide: bool,
 }
 
 impl Keys {
@@ -54,6 +58,7 @@ impl Keys {
             trail: config.cursor_trail,
             style: config.cursor_trail_style,
             glow: config.cursor_glow,
+            glide: config.cursor_glide,
         }
     }
 }
@@ -421,6 +426,11 @@ pub struct Facts {
     /// Whether this pane has the keyboard, and whether the window is the one in front.
     pub keyboard_here: bool,
     pub in_front: bool,
+    /// Whether the program has a screen of its own (the alternate screen: an editor, a pager, a monitor). It draws all of it and moves the cursor about it as it likes, so the
+    /// cursor shows no glide there, nor in the frame that the program comes to that screen or leaves it.
+    pub own_screen: bool,
+    /// How many rows the pane is scrolled back into its history. A pane that is scrolled carries its cursor with its text, and that is no move of the cursor: it shows no glide.
+    pub scrolled: usize,
 }
 
 /// A trail that is fading: the cells the cursor crossed, the two cells it jumped between, the look it was given, and when it jumped.
@@ -460,6 +470,11 @@ pub struct Cursor {
     here: bool,
     /// When the keyboard last came to the pane while a glow was wanted, which is where the flash of the glow counts from: none at rest, so a pane that has had no arrival lately holds nothing.
     flashed: Option<Instant>,
+    /// The flight that the cursor is on while it glides (`cursor_glide`): none at rest, so a pane that has not moved lately holds nothing and asks for nothing.
+    flight: Option<glide::Flight>,
+    /// What the last frame that had a cursor said of the screen it was on: whether it was the program's own, and how far the pane was scrolled. A frame that says another
+    /// is a screen that was redrawn, and a move of the cursor across it is not one that glides.
+    screen: (bool, usize),
     /// The time of the clock that the task is asleep until, and the task: dropping it is how it is called off.
     asleep: Option<(Instant, Task<()>)>,
     /// How many times a task has woken to ask for a frame, for the tests that say that nothing else did.
@@ -479,17 +494,19 @@ impl Cursor {
         self.running = false;
         self.trail = None;
         self.flashed = None;
+        self.flight = None;
         self.asleep = None;
     }
 
     /// The grid took another size in this frame (the size of the pane is being dragged, and the rows or the columns that it gained or lost carried the text, and the cursor on it, to other cells): the
-    /// cursor did not jump, its text moved. The cell that the last frame drew it on is let go, so that this frame's is a cursor that came into view and leaves no trail (`leave_a_trail`).
+    /// cursor did not jump, its text moved. The cell that the last frame drew it on is let go, so that this frame's is a cursor that came into view and leaves no trail (`leave_a_trail`) and no glide.
     pub fn text_moved(&mut self) {
         self.cell = None;
+        self.flight = None;
     }
 
     /// How much of the cursor to draw in this frame (all of it, none, or some while it fades), and (as a side effect) the one task that will ask
-    /// for the next frame: the blink's next change, the next step of a trail that is fading or the next step of the flash of the glow, whichever comes first.
+    /// for the next frame: the blink's next change, the next step of a trail that is fading, the next step of the flash of the glow or the next step of a flight, whichever comes first.
     pub fn frame(&mut self, facts: Facts, cx: &mut Context<TerminalView>) -> f32 {
         let now = clock(cx);
         let blinking = widgets::moves() && facts.keyboard_here && facts.in_front && !facts.hollow && blinks(self.keys.blink, facts.asked_blinking);
@@ -499,7 +516,9 @@ impl Cursor {
             self.anchor = Some(now);
         }
         self.running = blinking;
-        if moved {
+        // A move that glides is shown by the glide, and the cells of a trail would draw it a second time: a trail is left by the jumps that the glide does not show.
+        let flew = self.glide(from, moved, &facts, now);
+        if moved && !flew {
             self.leave_a_trail(from, &facts, now);
         }
         self.arrive(&facts, now);
@@ -509,7 +528,7 @@ impl Cursor {
             Next::After(blink) => Some(blink),
             Next::Nothing => None,
         };
-        let wait = [blink_wait, self.trail_wait(now), self.flash_wait(now)].into_iter().flatten().min();
+        let wait = [blink_wait, self.trail_wait(now), self.flash_wait(now), self.flight_wait(now)].into_iter().flatten().min();
         match wait {
             Some(wait) => {
                 let due = now + wait;
@@ -535,6 +554,54 @@ impl Cursor {
         if !cells.is_empty() {
             self.trail = Some(Lit { cells, from, to: facts.cell, style: self.keys.style, began: now });
         }
+    }
+
+    /// The cursor is on the cell that `facts` says in this frame, after `from` in the one before (`moved`: they differ): whether the move is one that glides, and sets the
+    /// flight. A move that glides begins a flight from where the cursor is now, which is where the flight that it breaks off had brought it to (nothing is queued, and the
+    /// cursor does not jump to a place it was not seen at). None of these glide: the cursor of a pane that has not the keyboard (an outline stands still), of a window that is
+    /// not in front, a program's own screen and a screen that was redrawn (the program came to it, left it, or the pane was scrolled), where motion is not wanted or the key is
+    /// off, a cursor that came into view (`from` is none), a move of more than `glide::MOST_ROWS` rows and a move to another row from far along its own (`glide::glides`); the flight that was on its way ends at once for each of them. Whether
+    /// this move is a flight comes back, so that the trail does not draw it again.
+    fn glide(&mut self, from: Option<(usize, usize)>, moved: bool, facts: &Facts, now: Instant) -> bool {
+        let screen = (facts.own_screen, facts.scrolled);
+        let redrawn = std::mem::replace(&mut self.screen, screen) != screen;
+        let may = self.keys.glide && widgets::moves() && facts.keyboard_here && facts.in_front && !facts.hollow && !facts.own_screen;
+        if !may || redrawn {
+            self.flight = None;
+            return false;
+        }
+        if !moved {
+            return false;
+        }
+        match from.filter(|from| glide::glides(*from, facts.cell)) {
+            Some(from) => {
+                let here = self.flight.as_ref().map_or(glide::Spot::of(from), |flight| flight.at(now));
+                self.flight = Some(glide::Flight::begin(here, facts.cell, now));
+                true
+            }
+            None => {
+                self.flight = None;
+                false
+            }
+        }
+    }
+
+    /// How long it is to the next frame of the flight that is on its way, none when there is none. A flight that has run its time, or that the setting or the system's wish for
+    /// less motion no longer allows, is let go here, so that a pane at rest holds nothing and asks for nothing.
+    fn flight_wait(&mut self, now: Instant) -> Option<Duration> {
+        let flight = self.flight.as_ref()?;
+        let wait = if self.keys.glide && widgets::moves() { flight.next_frame(now) } else { None };
+        if wait.is_none() {
+            self.flight = None;
+        }
+        wait
+    }
+
+    /// Where the cursor is drawn in the frame at `now`, in cells, while it is on a flight (`glide::Flight::at`): none at rest, and none once the flight has run its time (the cursor
+    /// is on its cell then, which is where the frame draws it), where the key is off, and where motion is not wanted.
+    pub fn glide_at(&self, now: Instant) -> Option<glide::Spot> {
+        let flight = self.flight.as_ref().filter(|flight| self.keys.glide && widgets::moves() && !flight.is_over(now))?;
+        Some(flight.at(now))
     }
 
     /// How long it is to the next frame of the trail that is fading, none when there is none. A trail that has run out, or that the setting or the
@@ -637,6 +704,12 @@ impl Cursor {
     pub(crate) fn wakes(&self) -> u32 {
         self.wakes
     }
+
+    /// Whether the cursor is on a flight: the proof that a cursor at rest holds none.
+    #[cfg(test)]
+    pub(crate) fn is_flying(&self) -> bool {
+        self.flight.is_some()
+    }
 }
 
 #[cfg(test)]
@@ -653,6 +726,9 @@ mod trail_tests;
 // The numbers of the glow behind a cursor (`cursor_glow`, b2511), as data.
 #[cfg(test)]
 mod glow_tests;
+// The ease and the flights of a cursor that glides (`cursor_glide`), as data.
+#[cfg(test)]
+mod glide_tests;
 // The named looks of the cursor's trail (`cursor_trail_style`, b3458), as data.
 #[cfg(test)]
 mod effect_tests;

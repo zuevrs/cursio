@@ -5125,6 +5125,7 @@ impl SettingsView {
                 (tr!("Cursor trail"), tr!(terminal_page::CURSOR_TRAIL.0).to_string(), terminal_page::CURSOR_TRAIL.1, None),
                 (tr!("Trail style"), tr!(terminal_page::TRAIL_STYLE.0).to_string(), terminal_page::TRAIL_STYLE.1, None),
                 (tr!("Cursor glow"), tr!(terminal_page::CURSOR_GLOW.0).to_string(), terminal_page::CURSOR_GLOW.1, None),
+                (tr!("Smooth cursor movement"), tr!(terminal_page::CURSOR_GLIDE.0).to_string(), terminal_page::CURSOR_GLIDE.1, None),
                 (tr!("Cursor preview"), String::new(), "cursor preview sample trail style shape try press click terminal pane", None),
                 terminal_folds::group(tr!("Pane colors")),
                 (tr!("Match program background"), tr!(terminal_page::MATCH_BACKGROUND.0).to_string(), terminal_page::MATCH_BACKGROUND.1, None),

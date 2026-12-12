@@ -291,6 +291,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "cursor-glide",
+        page: Page::Terminal,
+        named: tr_const!("smooth cursor movement"),
+        words: "cursor glide smooth move movement animation motion jump caret typing",
+        on: |config| config.terminal.cursor_glide,
+        pick: Pick::CursorGlide,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "font-ligatures",
         page: Page::Terminal,
         named: tr_const!("font ligatures"),

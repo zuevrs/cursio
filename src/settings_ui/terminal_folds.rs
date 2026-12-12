@@ -133,6 +133,7 @@ fn cursor(to: &mut Config, from: &Config) {
     to.cursor_trail = from.cursor_trail;
     to.cursor_trail_style = from.cursor_trail_style;
     to.cursor_glow = from.cursor_glow;
+    to.cursor_glide = from.cursor_glide;
 }
 
 fn colors(to: &mut Config, from: &Config) {

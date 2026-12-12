@@ -25,6 +25,7 @@ lens-long	Fold long output
 cursor-fade	Fade
 cursor-trail	Cursor trail
 cursor-glow	Cursor glow
+cursor-glide	Smooth cursor movement
 font-ligatures	Ligatures
 scrollback-saved	Save pane history
 pane-tape	Record agent panes

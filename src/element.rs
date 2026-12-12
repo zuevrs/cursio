@@ -92,6 +92,9 @@ struct CursorPaint {
     /// What is drawn and where (`cursor_kit`: the shape, the outline of a pane without the keyboard, the colour).
     drawn: cursor_kit::Drawn,
     glyph: Option<(Point<Pixels>, ShapedLine)>,
+    /// Whether the cursor is on a flight between two cells (`cursor_glide`): the letter that it is drawn over is then the cell's it is going to, and is drawn in the cursor's colour only
+    /// where the block is.
+    flying: bool,
 }
 
 pub struct Layout {
@@ -1223,6 +1226,8 @@ impl Element for TerminalElement {
                     hollow: paint.hollow,
                     keyboard_here: focused,
                     in_front: crate::notify::window_active(window),
+                    own_screen: alternate,
+                    scrolled: shown_offset.max(0) as usize,
                 };
                 self.view.update(cx, |view, cx| {
                     // The rows that a dragged pane gained or lost move the cursor with the text: that is no jump, and lights no trail (b4011).
@@ -1244,9 +1249,18 @@ impl Element for TerminalElement {
         });
         // The look's accent for the block, and the letter under it, unless the program gave the cursor a colour of its own.
         let (cursor_block, cursor_letter) = cursor_kit::ink::block_and_letter(cursor_set_colour, &palette);
+        // Where a cursor that glides is between its two cells (`cursor_glide`, off unless it is asked for): none at rest, so that a cursor on its cell is drawn as it always was.
+        let flying = cursor_paint.filter(|paint| !paint.hollow).and_then(|_| {
+            let now = cursor_kit::clock(cx);
+            self.view.read(cx).cursor.glide_at(now)
+        });
         let cursor = cursor_info.zip(cursor_paint).map(|((row, col, _, cluster, wide, is_bold), paint)| {
             let width = if wide { 2.0 * cell_w } else { cell_w };
-            let cursor_bounds = Bounds::new(cell_at(row, col), size(px(width), px(cell_h)));
+            let place = match flying {
+                Some(spot) => point(origin.x + px(spot.column * cell_w), origin.y + px(spot.row * cell_h + shift)),
+                None => cell_at(row, col),
+            };
+            let cursor_bounds = Bounds::new(place, size(px(width), px(cell_h)));
             // The block of the pane that has the keyboard is the accent; the outline of one that has lost it is the text's own colour, quiet.
             let color = if paint.hollow { palette.hollow_cursor() } else { cursor_block }.opacity(cursor_alpha);
             let radius = if paint.form == cursor_kit::Form::Rounded { cursor_kit::soft_radius(cell_w, cell_h) } else { 0.0 };
@@ -1267,7 +1281,7 @@ impl Element for TerminalElement {
                 );
                 (cell_at(row, col), line)
             });
-            CursorPaint { drawn: cursor_kit::Drawn { paint, cell: cursor_bounds, radius: px(radius), color, glow }, glyph }
+            CursorPaint { drawn: cursor_kit::Drawn { paint, cell: cursor_bounds, radius: px(radius), color, glow }, glyph, flying: flying.is_some() }
         });
 
         // The trail of a cursor that jumped (`cursor_trail`): the cells it crossed, in the cursor's own ink at the strength the trail has now. None for a
@@ -1683,7 +1697,15 @@ impl Element for TerminalElement {
             if let Some(cursor) = &layout.cursor {
                 cursor.drawn.paint_over(window);
                 if let Some((origin, glyph)) = &cursor.glyph {
-                    let _ = glyph.paint(moved(origin), layout.cell_h, TextAlign::Left, None, window, cx);
+                    if cursor.flying {
+                        // The letter is in the colour that reads on the block, and the block is not on it yet: it takes that colour only where the block is.
+                        let mask = ContentMask { bounds: cursor.drawn.cell };
+                        window.with_content_mask(Some(mask), |window| {
+                            let _ = glyph.paint(moved(origin), layout.cell_h, TextAlign::Left, None, window, cx);
+                        });
+                    } else {
+                        let _ = glyph.paint(moved(origin), layout.cell_h, TextAlign::Left, None, window, cx);
+                    }
                 }
             }
 

@@ -1495,6 +1495,9 @@ pub struct TerminalConfig {
     /// Whether a cursor that is drawn solid has a soft glow behind it in its own colour, which brightens for about half a second when the keyboard comes to the pane
     /// (`cursor_glow`, b2511): off unless the file says on. Where motion is not wanted the glow stays and does not flash.
     pub cursor_glow: bool,
+    /// Whether a cursor that moves goes from its cell to the next on the window's own ease, in 50 to 120 ms (the farther, the longer), and does not stand on one and then on the
+    /// other (`cursor_glide`): off unless the file says on. Where motion is not wanted, on a program's own screen, past a few rows and from far along a line to another, it jumps as it always did.
+    pub cursor_glide: bool,
     /// Whether a trackpad may pull a pane a little past the top of its history and past the live screen (24 points at the most), which
     /// springs back within 250 ms of the fingers' lifting. It needs `smooth_scroll`, and a program's own screen is never pulled.
     pub overscroll: bool,
@@ -1752,6 +1755,7 @@ impl Default for TerminalConfig {
             cursor_trail: false,
             cursor_trail_style: TrailStyle::default(),
             cursor_glow: false,
+            cursor_glide: false,
             overscroll: false,
             remote_echo: true,
             padding: None,
@@ -7477,6 +7481,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the cursor has a soft glow in its own colour behind it while it is drawn solid, and the glow brightens for about half a second when
 # the keyboard comes to a pane. Off unless you turn it on; where the system is asked for less motion the glow stays and does not flash.
 # cursor_glow = false
+# Whether the cursor goes from its cell to the next in a smooth move, 50 to 120 ms (the farther, the longer), and does not stand on one and then on
+# the other. Off unless you turn it on; a jump of more than three rows, a newline from far along a line, a program's own screen (an editor) and a system
+# that is asked for less motion show no move.
+# cursor_glide = false
 # Whether a trackpad may pull a pane a little past the top of its history and past
 # the live screen (24 points at the most) and let it spring back. It needs the
 # smooth scrolling above, and a program's own screen is never pulled.
@@ -12416,6 +12424,9 @@ mod odd_home_tests;
 // The key `cursor_glow`: a soft light behind the cursor and a flash of it when the keyboard comes to a pane (b2511).
 #[cfg(test)]
 mod cursor_glow_tests;
+// The key `cursor_glide`: a cursor that moves goes from its cell to the next in a smooth move.
+#[cfg(test)]
+mod cursor_glide_tests;
 // A path with the backslashes of Windows in a string in double quotes, told as what it is and at its backslash (b2462): the words are TOML's on every system, and so is the test.
 #[cfg(test)]
 mod backslash_words_tests;

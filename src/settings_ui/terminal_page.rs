@@ -34,6 +34,11 @@ pub(super) const CURSOR_GLOW: (&str, &str) = (
     tr_const!("A soft light behind the cursor, brighter for a moment when a pane gets the keyboard"),
     "cursor glow light halo shine bloom flash arrive focus keyboard motion animation reduce terminal pane caret",
 );
+/// What the row of the cursor's glide says under its title, and the words a search for it goes by: the cursor goes from a cell to the next in a smooth move and does not jump.
+pub(super) const CURSOR_GLIDE: (&str, &str) = (
+    tr_const!("The cursor glides from one cell to the next and does not jump"),
+    "smooth cursor movement glide gliding move moves smooth animation ease motion reduce jump caret terminal pane typing",
+);
 /// What the row of the trail's look says under its title, and the words a search for it goes by (b3458): the cells that a trail always was, and the named looks that are drawn as shapes. The sentence is one
 /// line with no full stop, as the rows beside it have.
 pub(super) const TRAIL_STYLE: (&str, &str) = (
@@ -1424,6 +1429,8 @@ impl SettingsView {
         let trail = self.switch("cursor-trail", terminal.cursor_trail, Pick::CursorTrail, cx);
         // The glow is its own switch too, and needs no blink: it is the light behind a cursor that is drawn solid (b2511).
         let glow = self.switch("cursor-glow", terminal.cursor_glow, Pick::CursorGlow, cx);
+        // The glide is a switch of its own as well: it is for a cursor that moves, and needs neither the blink nor the trail (`cursor_glide`).
+        let glide = self.switch("cursor-glide", terminal.cursor_glide, Pick::CursorGlide, cx);
         // The look of the trail: the cells it always was, or a named one (`cursor_trail_style`). It can be chosen while the switch is off, and the sample under the rows shows it either way.
         let style = self.segments(
             "cursor-trail-style",
@@ -1452,6 +1459,7 @@ impl SettingsView {
             self.row(tr!("Cursor trail"), tr!(CURSOR_TRAIL.0), CURSOR_TRAIL.1, trail),
             words_named(self.row(tr!("Trail style"), tr!(TRAIL_STYLE.0), TRAIL_STYLE.1, style), "settings-words-cursor-trail-style"),
             words_named(self.row(tr!("Cursor glow"), tr!(CURSOR_GLOW.0), CURSOR_GLOW.1, glow), "settings-words-cursor-glow"),
+            words_named(self.row(tr!("Smooth cursor movement"), tr!(CURSOR_GLIDE.0), CURSOR_GLIDE.1, glide), "settings-words-cursor-glide"),
             // The sample takes the card's last place and not the place under the look: a card has eight rows at the most, and the Block ends it.
             Item::Block { label: tr!("Cursor preview"), #[cfg(test)] words: "cursor preview sample trail style shape try press click terminal pane", body: self.trail_preview(cx) },
         ]
@@ -1503,7 +1511,7 @@ impl SettingsView {
     pub(super) fn describe_cursor(&self, cx: &gpui_kit::App) -> String {
         let terminal = &self.config.terminal;
         format!(
-            "  cursor: shape {}, blink {}, fade {}, trail {}, glow {}, style {}, preview {}:{} {}\n",
+            "  cursor: shape {}, blink {}, fade {}, trail {}, glow {}, style {}, preview {}:{} {}, glide {}\n",
             terminal.cursor_shape.word(),
             terminal.cursor_blink.word(),
             if terminal.cursor_fade { "on" } else { "off" },
@@ -1513,6 +1521,7 @@ impl SettingsView {
             self.trail_demo.at().0,
             self.trail_demo.at().1,
             if self.trail_demo.running(crate::cursor_kit::clock(cx)) { "running" } else { "idle" },
+            if terminal.cursor_glide { "on" } else { "off" },
         )
     }
 

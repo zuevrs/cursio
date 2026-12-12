@@ -99,6 +99,7 @@ pub(super) fn rows() -> Vec<(&'static str, Vec<Pick>)> {
         ("CursorTrail", vec![Pick::CursorTrail(true), Pick::CursorTrail(false)]),
         ("CursorTrailStyle", vec![Pick::CursorTrailStyle(config::TrailStyle::Cells), Pick::CursorTrailStyle(config::TrailStyle::Warp), Pick::CursorTrailStyle(config::TrailStyle::Sweep), Pick::CursorTrailStyle(config::TrailStyle::Comet), Pick::CursorTrailStyle(config::TrailStyle::Blaze), Pick::CursorTrailStyle(config::TrailStyle::BlazeTapered), Pick::CursorTrailStyle(config::TrailStyle::BlazeNoTrail), Pick::CursorTrailStyle(config::TrailStyle::Rainbow), Pick::CursorTrailStyle(config::TrailStyle::Gradient), Pick::CursorTrailStyle(config::TrailStyle::Frozen)]),
         ("CursorGlow", vec![Pick::CursorGlow(true), Pick::CursorGlow(false)]),
+        ("CursorGlide", vec![Pick::CursorGlide(true), Pick::CursorGlide(false)]),
         ("SecureKeyboardEntry", vec![Pick::SecureKeyboardEntry(true), Pick::SecureKeyboardEntry(false)]),
         ("AutoSecureInput", vec![Pick::AutoSecureInput(true), Pick::AutoSecureInput(false)]),
         ("SearchThreads", vec![Pick::SearchThreads(true), Pick::SearchThreads(false)]),

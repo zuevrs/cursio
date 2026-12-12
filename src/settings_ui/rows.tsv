@@ -185,6 +185,7 @@ terminal	terminal-cursor	Fade
 terminal	terminal-cursor	Cursor trail	glow, trail, animation, cursor effect, smear
 terminal	terminal-cursor	Trail style
 terminal	terminal-cursor	Cursor glow
+terminal	terminal-cursor	Smooth cursor movement	glide, animation, smooth cursor, caret
 terminal	terminal-cursor	Cursor preview
 terminal	terminal-colors	Match program background
 terminal	terminal-colors	Padding color
