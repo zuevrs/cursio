@@ -46,6 +46,9 @@ mod commands_told;
 mod failed_words;
 // What the Thread draws of a change of a setting that its agent refuses, on the menus of the agents that were recorded.
 mod refused_changes;
+// The card of the plan that Devin asks to approve, the line that the Thread keeps of the answer, and the mode that its chip says after it. It reads the card of the window, which the build with no window does not have.
+#[cfg(feature = "gui")]
+mod devin_plan;
 
 /// The folder of the recordings.
 fn folder() -> PathBuf {
