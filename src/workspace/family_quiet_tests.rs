@@ -51,6 +51,11 @@ fn quiet(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Vec<(u32, u6
     cx.update(|cx| workspace.read(cx).chat_family(4, cx).quiet)
 }
 
+/// Whether `found` is the one helper `pane`, quiet for the `told` seconds that its Thread was told and the moments of the test since (the Thread counts on from the time it was told).
+fn is_quiet_for(found: &[(u32, u64)], pane: u32, told: u64) -> bool {
+    matches!(found, [(who, secs)] if *who == pane && (told..told + 30).contains(secs))
+}
+
 #[gpui_kit::test]
 fn a_helper_at_work_whose_thread_was_told_its_agent_is_silent_is_told_as_quiet_until_it_speaks_again(cx: &mut TestAppContext) {
     let helper = crate::wire::LAUNCHED_FROM;
@@ -59,7 +64,8 @@ fn a_helper_at_work_whose_thread_was_told_its_agent_is_silent_is_told_as_quiet_u
     assert_eq!(cx.update(|cx| workspace.read(cx).chat_family(4, cx).kids.len()), 1);
     assert_eq!(quiet(cx, &workspace), Vec::<(u32, u64)>::new(), "at work, and not told that it is silent");
     tell(cx, &workspace, helper, &[Said::Silent { secs: Some(150) }]);
-    assert_eq!(quiet(cx, &workspace), vec![(helper, 150)], "the engine says it has been silent for two and a half minutes");
+    let found = quiet(cx, &workspace);
+    assert!(is_quiet_for(&found, helper, 150), "the engine says it has been silent for two and a half minutes: {found:?}");
     tell(cx, &workspace, helper, &[Said::Silent { secs: None }]);
     assert_eq!(quiet(cx, &workspace), Vec::<(u32, u64)>::new(), "the engine took the word back");
     tell(cx, &workspace, helper, &[Said::Silent { secs: Some(150) }]);
@@ -86,7 +92,8 @@ fn a_helper_at_work_that_its_thread_says_nothing_of_is_told_as_quiet_by_the_minu
     cx.update(|cx| workspace.update(cx, |ws, _| ws.session.set_quiet_for_test(helper, Some(20))));
     assert_eq!(quiet(cx, &workspace), vec![(helper, 20 * 60)], "the server counts twenty minutes of nothing printed");
     tell(cx, &workspace, helper, &[Said::Silent { secs: Some(150) }]);
-    assert_eq!(quiet(cx, &workspace), vec![(helper, 150)], "what the Thread was told by its engine is what the row says");
+    let found = quiet(cx, &workspace);
+    assert!(is_quiet_for(&found, helper, 150), "what the Thread was told by its engine is what the row says: {found:?}");
     tell(cx, &workspace, helper, &[Said::Silent { secs: None }]);
     cx.update(|cx| workspace.update(cx, |ws, _| ws.session.set_quiet_for_test(helper, None)));
     assert_eq!(quiet(cx, &workspace), Vec::<(u32, u64)>::new(), "the server took the word back");
