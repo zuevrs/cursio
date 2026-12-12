@@ -391,13 +391,54 @@ pub fn main_project_of(path: &Path, home: Option<&Path>) -> PathBuf {
 
 /// When `cwd` is inside a copy (live or archived) of `project`, returns that copy's short name.
 pub fn copy_name_in(project: &Path, cwd: &Path) -> Option<String> {
-    copy_name_among(&copies_of(project), project, cwd)
+    copy_name_among(&copies_of(project), project, cwd, &mut RealRoots::default())
+}
+
+/// Where the links of the root of each copy lead, followed the first time a folder is held against it and kept for as long as the copies are the same: a folder is held against the copies one
+/// after the other, and following every root again for every folder is a hundred copies and a hundred folders making ten thousand looks at the disk.
+#[derive(Default)]
+struct RealRoots {
+    real: HashMap<PathBuf, Option<PathBuf>>,
+    /// How many places were followed, for a test to count.
+    #[cfg(test)]
+    followed: usize,
+}
+
+impl RealRoots {
+    /// The real path of `path`, as `canonical` says it: none for a place that is gone.
+    fn follow(&mut self, path: &Path) -> Option<PathBuf> {
+        #[cfg(test)]
+        {
+            self.followed += 1;
+        }
+        crate::os_fs::canonical(path).ok()
+    }
+
+    /// The real path of the root of a copy, followed once.
+    fn of(&mut self, root: &Path) -> Option<&Path> {
+        if !self.real.contains_key(root) {
+            let real = self.follow(root);
+            self.real.insert(root.to_path_buf(), real);
+        }
+        self.real.get(root).and_then(|real| real.as_deref())
+    }
+}
+
+/// What `contains` says of the root of a copy and a folder, with the links of the root followed once for the list (`roots`) and those of the folder, which `real_dir` holds, once for all the copies. A
+/// folder that is in the copy as it is spelled follows no link at all.
+fn held_by(root: &Path, dir: &Path, real_dir: &mut Option<Option<PathBuf>>, roots: &mut RealRoots) -> bool {
+    if crate::os_fs::is_within(dir, root) {
+        return true;
+    }
+    let Some(real_dir) = real_dir.get_or_insert_with(|| roots.follow(dir)).as_deref() else { return false };
+    roots.of(root).is_some_and(|real_root| crate::os_fs::is_within(real_dir, real_root))
 }
 
 /// `copy_name_in` for the copies of `project` that were read from the disk already.
-fn copy_name_among(copies: &[Copy], project: &Path, cwd: &Path) -> Option<String> {
+fn copy_name_among(copies: &[Copy], project: &Path, cwd: &Path, roots: &mut RealRoots) -> Option<String> {
+    let mut real_cwd = None;
     for copy in copies {
-        if copy.root != project && contains(&copy.root, cwd) {
+        if copy.root != project && held_by(&copy.root, cwd, &mut real_cwd, roots) {
             return Some(name_of(&copy.root));
         }
     }
@@ -409,8 +450,8 @@ fn copy_name_among(copies: &[Copy], project: &Path, cwd: &Path) -> Option<String
     None
 }
 
-/// What a list that says the copy of each of its rows keeps for as long as the list lives: which copies the project has, read from the disk once, and the words of `copy_name_in` for each folder
-/// that was asked about, asked once. Nothing tells the list that a copy is made or taken away (the folder watch hears the index, the head and the refs, not the entries that git keeps for the
+/// What a list that says the copy of each of its rows keeps for as long as the list lives: which copies the project has, read from the disk once, where the links of their roots lead, followed once,
+/// and the words of `copy_name_in` for each folder that was asked about, asked once. Nothing tells the list that a copy is made or taken away (the folder watch hears the index, the head and the refs, not the entries that git keeps for the
 /// copies), so `refresh` looks at those entries, once for each frame and not once for each row, and lets go of what was kept when they are not the ones it was made from.
 pub struct CopyNames {
     project: PathBuf,
@@ -425,6 +466,9 @@ struct Kept {
     seen: Vec<std::ffi::OsString>,
     copies: Option<Vec<Copy>>,
     words: HashMap<PathBuf, Option<String>>,
+    /// Where the links of the roots of `copies` lead. Only the thread of the disk that makes the words locks it, never the thread of the window, so that a disk that does not answer holds no frame
+    /// here; a list that is let go (`refresh`) takes a new one.
+    roots: std::sync::Arc<std::sync::Mutex<RealRoots>>,
 }
 
 impl CopyNames {
@@ -449,9 +493,11 @@ impl CopyNames {
     /// The words of `copy_name_in` for `cwd`, in the project of this list. The disk is asked on a thread of its own and waited for a blink (`stuck_disk`, under the project): where it has not
     /// answered there are no words for now, and nothing is kept of it, so that the next look asks again.
     pub fn name_in(&self, cwd: &Path) -> Option<String> {
-        self.words_by(cwd, |project, kept, folder| {
+        let roots = std::sync::Arc::clone(&self.kept.borrow().roots);
+        self.words_by(cwd, move |project, kept, folder| {
             let copies = kept.unwrap_or_else(|| copies_of(&project));
-            let words = copy_name_among(&copies, &project, &folder);
+            let mut roots = roots.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let words = copy_name_among(&copies, &project, &folder, &mut roots);
             (copies, words)
         })
         .flatten()
@@ -1445,3 +1491,7 @@ pub(crate) mod copy_names_tests;
 
 #[cfg(test)]
 mod copy_names_stuck_tests;
+
+// What the list of copy names follows of the disk for the roots of the copies: once for the list, and not once for each folder that is held against them.
+#[cfg(test)]
+mod copy_names_roots_tests;
