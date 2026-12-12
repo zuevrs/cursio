@@ -29,19 +29,18 @@ fn the_row_of_sessions_in_the_reference_says_what_find_does() {
 
 /// The notes say what three changes did, each under its own heading: the edge's block page that is sent again and `--find` in alpha.5, and the clock and zone of
 /// a limit that the rotation of accounts reads in alpha.4, the version before it (the commit is two days older than alpha.4's cut, its notes missed it, and it was
-/// put into them afterwards: it is a fact of that version). Mended to the new fact at alpha.6's cut: the newest section is alpha.6's, which tells none of the three
-/// (they are older), so the places of the test are the second and the third section where they were the first and the second. Mended again at alpha.7's cut,
-/// whose section tells none of the three either: the places are now the third (alpha.5's: the block page and `--find`) and the fourth (alpha.4's: the clock of a limit). Mended again at alpha.8's cut, whose section tells none of the three either: the places are now the fourth (alpha.5's) and the fifth (alpha.4's). Mended again at alpha.9's cut, whose section tells none of the three either: the places are now the fifth (alpha.5's) and the sixth (alpha.4's). Mended again at alpha.10's cut, whose section tells none of the three either: the places are now the sixth (alpha.5's) and the seventh (alpha.4's). Mended again at alpha.11's cut, whose section tells none of the three either: the places are now the seventh (alpha.5's) and the eighth (alpha.4's).
+/// put into them afterwards: it is a fact of that version). Mended at alpha.12's cut to find a version by its name where it was found by its place, which moved
+/// by one at every cut and made a new mend of the same fact each time; what each version has to say is held as it was.
 #[test]
 fn the_changelog_has_a_line_for_the_edge_block_the_find_and_the_clock_of_a_limit() {
-    let text = include_str!("../../CHANGELOG.md");
-    let versions: Vec<&str> = text.split("\n## ").collect();
-    let group = |version: usize, name: &str| -> &str {
-        let top: &str = versions.get(version).copied().unwrap_or_else(|| panic!("no version {version} in CHANGELOG.md"));
+    let text: &'static str = include_str!("../../CHANGELOG.md");
+    let group = |version: &str, name: &str| -> &'static str {
+        let heading = format!("{version} - ");
+        let top: &'static str = text.split("\n## ").find(|section| section.starts_with(&heading)).unwrap_or_else(|| panic!("no version {version} in CHANGELOG.md"));
         let start = top.find(&format!("### {name}\n")).unwrap_or_else(|| panic!("no group `{name}` in version {version}"));
         top[start..].split("\n### ").next().unwrap()
     };
-    assert!(group(7, "Thread").contains("A Cloudflare block page"), "the Thread group has no line for the block page of an edge network");
-    assert!(group(8, "Agents").contains("`resets 6:20pm (Asia/Calcutta)`) now gives the real reset time to the rotation of accounts"), "the Agents group has no line for the clock of a limit that the rotation reads");
-    assert!(group(7, "The command line").contains("`cursio sessions --find WORDS`"), "the command line group has no line for sessions --find");
+    assert!(group("0.1.0-alpha.5", "Thread").contains("A Cloudflare block page"), "the Thread group has no line for the block page of an edge network");
+    assert!(group("0.1.0-alpha.4", "Agents").contains("`resets 6:20pm (Asia/Calcutta)`) now gives the real reset time to the rotation of accounts"), "the Agents group has no line for the clock of a limit that the rotation reads");
+    assert!(group("0.1.0-alpha.5", "The command line").contains("`cursio sessions --find WORDS`"), "the command line group has no line for sessions --find");
 }
