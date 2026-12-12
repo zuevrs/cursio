@@ -1,4 +1,4 @@
-//! The twelve ways an agent fails, for omp, OpenCode and dsh: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
+//! The twelve ways an agent fails, for omp, OpenCode, dsh and pi: one table for each, whose cells are in `twelve_failures_kit.rs`. A cell is the frames of a stand-in agent run
 //! through the engine as a window hears it, and what a Thread must tell and offer of it; what an agent really said on a wire is named where the table takes it (the recordings in `real_signed_out/`, the frames
 //! of the cards' own tests), and what is the shape of a provider's words only (`chat_states/error_shapes/`) is said so. A cell that another file holds is `pinned` to its test. No agent runs.
 
@@ -140,5 +140,42 @@ fn dsh_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_o
     matrix.provider_cells(DSH, DSH_PROVIDERS, &[DSH_ERROR, IN_MESSAGE]);
     matrix.cell(8, "a call fails and dsh goes on", || a_tool_fails_and_the_agent_goes_on(DSH));
     matrix.engine_cells(DSH);
+    matrix.finish();
+}
+
+// ---- pi
+
+const PI: Agent = Agent::of(VendorId::Pi);
+
+#[test]
+fn pi_tells_each_of_the_twelve_failures_in_plain_words_and_offers_the_one_way_on() {
+    let mut matrix = Matrix::new("pi");
+    matrix.pinned(
+        1,
+        "not signed in at the start",
+        "tests/real_signed_out.rs",
+        "a_signed_out_pi_adapter_asks_to_sign_in_by_its_one_terminal_way_said_as_a_sign_in_in_a_terminal",
+    );
+    matrix.pinned(
+        2,
+        "the sign-in runs out in a turn (recorded refusal)",
+        "tests/bad_day_wires.rs",
+        "the_refusal_that_a_signed_out_program_really_sent_is_told_as_a_sign_in_when_it_comes_in_the_middle_of_a_turn",
+    );
+    matrix.pinned(2, "a call that says there is no key", "pi_rpc/turn_tests.rs", "a_call_that_says_there_is_no_key_asks_for_the_sign_in");
+    // The bridge of pi puts what failed the turn as the message of the error.
+    matrix.provider_cells(PI, ANY, &[IN_MESSAGE]);
+    matrix.pinned(4, "pi's tries are told, and the turn that they gave up is told once", "tests/failures_told.rs", "the_turn_that_pi_gave_up_on_is_told_as_one_line_with_try_again");
+    matrix.pinned(6, "a retry that gave up fails the turn with the last error", "pi_rpc/turn_tests.rs", "a_retry_that_gave_up_fails_the_turn_with_the_last_error");
+    matrix.pinned(8, "a tool that failed is a row that failed (pi's records)", "pi_rpc/records_tests.rs", "a_tool_that_failed_is_a_row_that_failed");
+    matrix.cell(8, "a call fails and pi goes on", || a_tool_fails_and_the_agent_goes_on(PI));
+    matrix.engine_cells(PI);
+    matrix.pinned(
+        9,
+        "pi ends in the middle of a turn (the bridge)",
+        "pi_rpc/hostile_tests.rs",
+        "a_pi_that_ends_in_the_middle_of_a_turn_ends_the_turn_with_a_failure",
+    );
+    matrix.pinned(10, "a record that is cut in the middle", "pi_rpc/hostile_tests.rs", "a_record_that_is_cut_in_the_middle_is_noise_and_the_next_one_is_read");
     matrix.finish();
 }
