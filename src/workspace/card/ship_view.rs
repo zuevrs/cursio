@@ -1984,14 +1984,45 @@ impl Workspace {
         let idle = self.files.card.ship.busy.is_none();
         let mut buttons = Vec::new();
         if !staged {
-            let revert = probe::named(
-                foot_button(("peek-revert", ix), tr!("Revert hunk"), false, idle, theme)
-                    .tooltip(widgets::tip(tr!("Discard this hunk in the working tree"), Some(tr!("The rest of the file stays as it is")), None, theme))
-                    .when(idle, |button| {
-                        button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.ship_revert_hunk(ix, window, cx)))
-                    }),
-                move || format!("peek-revert-{ix}"),
-            );
+            // What it throws away is in no commit, so a click asks first as a click on Discard does, and the question wears the look of that one (`ship_ask_revert_hunk`).
+            let asked = self.files.card.peek_hunk(ix).is_some_and(|(path, head, _)| self.files.card.ship.discarding.asked() == Some(&ship::hunk_key(&path, &head)));
+            let revert = if asked {
+                probe::named(
+                    div()
+                        .id(("peek-revert", ix))
+                        .h(px(22.0))
+                        .px(px(9.0))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .shaped(Form::Chip)
+                        .cursor_pointer()
+                        .bg(theme.danger)
+                        .text_size(px(11.5))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(gpui_kit::white())
+                        .tooltip(widgets::tip(tr!("Click again to throw it away for good"), Some(tr!("Esc, or a click elsewhere, keeps it")), None, theme))
+                        // The press that answers must not reach what takes the question back.
+                        .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
+                        .when(idle, |button| {
+                            button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.ship_ask_revert_hunk(ix, event.click_count() > 1, window, cx);
+                            }))
+                        })
+                        .child(tr!("Revert hunk?")),
+                    move || format!("peek-revert-{ix}"),
+                )
+            } else {
+                probe::named(
+                    foot_button(("peek-revert", ix), tr!("Revert hunk"), false, idle, theme)
+                        .tooltip(widgets::tip(tr!("Discard this hunk in the working tree"), Some(tr!("The rest of the file stays as it is")), None, theme))
+                        .when(idle, |button| {
+                            button.on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.ship_ask_revert_hunk(ix, event.click_count() > 1, window, cx)))
+                        }),
+                    move || format!("peek-revert-{ix}"),
+                )
+            };
             buttons.push(if idle {
                 self.card_stop(&format!("peek-revert-{ix}"), revert, Form::Chip.corner(), window, cx, move |this, window, cx| this.ship_revert_hunk(ix, window, cx))
                     .flex_none()

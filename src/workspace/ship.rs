@@ -663,6 +663,12 @@ impl Row {
     }
 }
 
+/// What the question "revert this piece?" is asked of: the piece, by its file and the head of the piece. It is kept in the same place as the question of Discard, and a file's name
+/// cannot hold the NUL that stands between the two, so the one is never taken for the other.
+pub(super) fn hunk_key(path: &str, head: &str) -> (Group, String) {
+    (Group::Changes, format!("{path}\u{0}{head}"))
+}
+
 // ---- the commit box ----------------------------------------------------------------
 
 /// The key that commits from the box of the message, in the words of the system: the library's secondary key and Return (`InputEvent::PressEnter { secondary: true }`), which is
@@ -2065,8 +2071,13 @@ impl Workspace {
             self.ship_run(Do::Discard(row.file.here()), window, cx);
             return;
         }
+        self.ship_keep_question(window, cx);
+    }
+
+    /// A question of `discarding` that has just been asked: it has the keyboard (Escape says no), and it goes away by itself when it is not answered.
+    fn ship_keep_question(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ship_ask_focus(window, cx);
-        // A question that is not answered goes away by itself: the window is drawn again when it does.
+        // The window is drawn again when it does.
         self.files.card.ship.expiry = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(confirm::KEPT_FOR + Duration::from_millis(50)).await;
             let _ = this.update(cx, |this, cx| {
@@ -2201,12 +2212,27 @@ impl Workspace {
         self.ship_run(what, window, cx);
     }
 
-    /// Reverts one unstaged piece of the change that is looked at in the working tree.
+    /// Reverts one unstaged piece of the change that is looked at in the working tree. This is the press of the key on the button, which the person walked to
+    /// and put the ring on; a press of the mouse asks first (`ship_ask_revert_hunk`), because it can land on the button beside.
     pub(super) fn ship_revert_hunk(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some((path, head, scope)) = self.files.card.peek_hunk(ix) else { return };
         if scope == Some(gitops::Scope::Unstaged) {
             self.ship_run(Do::RevertHunk { path, head }, window, cx);
         }
+    }
+
+    /// A click on "Revert hunk": what it throws away is in no commit and cannot be taken back, so the first click turns the button into a question and the second, on that
+    /// same piece and once the question could be read, does it, as a click on Discard does for a file (`repeated` is the second click of a double click, which does not).
+    pub(super) fn ship_ask_revert_hunk(&mut self, ix: usize, repeated: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((path, head, scope)) = self.files.card.peek_hunk(ix) else { return };
+        if scope != Some(gitops::Scope::Unstaged) {
+            return;
+        }
+        if self.files.card.ship.discarding.press(hunk_key(&path, &head), Instant::now(), repeated) {
+            self.ship_run(Do::RevertHunk { path, head }, window, cx);
+            return;
+        }
+        self.ship_keep_question(window, cx);
     }
 
     // ---- the pull request -------------------------------------------------------------------
@@ -2839,7 +2865,8 @@ impl Workspace {
             ));
         }
         if let Some(key) = ship.discarding.asked() {
-            out.push_str(&format!("ship discarding: {}\n", key.1));
+            // A piece of a change is asked of by its file and its head, which a NUL keeps apart (`hunk_key`).
+            out.push_str(&format!("ship discarding: {}\n", key.1.replace('\u{0}', " ")));
         }
         if ship.force {
             out.push_str("ship force push: asked\n");
@@ -3048,6 +3075,8 @@ mod names_tests;
 mod field_dress_tests;
 #[cfg(test)]
 mod busy_words_tests;
+#[cfg(test)]
+mod revert_ask_tests;
 
 #[cfg(test)]
 mod tests {

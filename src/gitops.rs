@@ -129,6 +129,8 @@ mod head_file_tests;
 mod unhappy_repos2_tests;
 #[cfg(test)]
 mod damaged_tests;
+#[cfg(test)]
+mod odd_files_tests;
 pub use cli::command;
 pub use commit::{commit_changes, commit_patch};
 /// The files of a commit as the window draws its page (`cursio git diff --commit` says them through the command line, which names no type of them).
@@ -2013,8 +2015,8 @@ fn behind_a_link(root: &Path, path: &str) -> bool {
 }
 
 /// Throws away what has not been staged, and cannot be had back: a changed file is as the index has it, and a file
-/// that is not known to git is deleted (a folder, with what is in it, when it is all new; what the ignore files
-/// leave out is not touched). What is staged is left as it is: it is unstaged first, when it is to go too. Only with
+/// that is not known to git is deleted (a folder, with what is in it, when it is all new; a file that git has by its name only, from `git add -N`,
+/// is deleted too; what the ignore files leave out is not touched). What is staged is left as it is: it is unstaged first, when it is to go too. Only with
 /// `confirmed`, which a window passes once the person has said yes; without it, nothing is done. A file in conflict is
 /// not touched.
 pub fn discard(root: &Path, paths: &[String], confirmed: bool) -> Result<(), Error> {
@@ -2023,7 +2025,7 @@ pub fn discard(root: &Path, paths: &[String], confirmed: bool) -> Result<(), Err
     }
     let paths: Vec<String> = paths.iter().map(|path| clean(path)).collect::<Result<_, _>>()?;
     let status = status(root)?;
-    let (mut restore, mut remove) = (Vec::new(), Vec::new());
+    let (mut restore, mut remove, mut forget) = (Vec::new(), Vec::new(), Vec::new());
     for path in &paths {
         let folder = path.trim_end_matches('/');
         let inside = |file: &&File| file.path.trim_end_matches('/') == folder || file.path.starts_with(&format!("{folder}/"));
@@ -2043,6 +2045,10 @@ pub fn discard(root: &Path, paths: &[String], confirmed: bool) -> Result<(), Err
         for file in found {
             if file.untracked {
                 remove.push(undashed(&file.path));
+            } else if file.index.is_none() && file.worktree == Some(Kind::Added) {
+                // A new file that git knows by its name only (`git add -N`, which agents use to make a new file show in a diff): the index holds
+                // nothing of it to go back to, so `checkout` would empty the file and leave it listed, and `clean` leaves a name that the index has.
+                forget.push(undashed(&file.path));
             } else if file.worktree.is_some() {
                 restore.push(undashed(&file.path));
             }
@@ -2053,6 +2059,9 @@ pub fn discard(root: &Path, paths: &[String], confirmed: bool) -> Result<(), Err
     }
     if !remove.is_empty() {
         with_paths(root, &["clean", "-f", "-d", "-q"], &remove, WRITE)?;
+    }
+    if !forget.is_empty() {
+        with_paths(root, &["rm", "-f", "-q"], &forget, WRITE)?;
     }
     Ok(())
 }

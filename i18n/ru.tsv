@@ -5193,6 +5193,7 @@ Description	Описание
 Create	Создать
 Making…	Создаём…
 Revert hunk	Отменить фрагмент
+Revert hunk?	Отменить фрагмент?
 Discard this hunk in the working tree	Отбросить этот фрагмент в рабочих файлах
 The rest of the file stays as it is	Остальное в файле останется как есть
 Stage hunk	Добавить фрагмент в индекс
