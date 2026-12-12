@@ -974,6 +974,8 @@ mod hostile_results;
 mod omp_manual_compaction;
 mod omp_stats_facts;
 mod omp_live_intent;
+// What the row of a command of omp's says over `--mode rpc`: the lines it printed and its code, and none of omp's notices.
+mod omp_command_words;
 mod omp_fork_copy;
 mod instruction_files;
 mod plan_body;

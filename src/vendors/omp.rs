@@ -1050,10 +1050,15 @@ fn before_took_notice(printed: &str) -> Option<&str> {
     plain_seconds(number).then(|| &printed[..at])
 }
 
+/// What omp's `bash` writes where a command printed nothing: a line of its own, which is no output.
+const NO_OUTPUT: &str = "(no output)";
+
 /// omp says a command in `content` as an echo of it (`$ ./run`) and then what it printed; the same text is in `rawOutput.content`,
-/// with the code in `rawOutput.details`, where a zero is left out. The echo and the notices are not what it printed.
+/// with the code in `rawOutput.details`, where a zero is left out. The echo and the notices are not what it printed. Over `omp --mode rpc`, the road that a Thread
+/// takes first, there is no echo: the result stands alone, and it is omp's `bash` where the call was given a command and the details carry what only that tool puts there
+/// (the time it took or the code it ended with). Its line for no output is not what the command printed either.
 pub(crate) fn omp_shell_output(content: &[Value], raw: &Value, input: Option<&Value>, status: &str) -> Option<(Vec<Value>, Option<i32>)> {
-    let echo = content.first().and_then(words_of).filter(|echo| echo.starts_with("$ "))?;
+    let echo = content.first().and_then(words_of).filter(|echo| echo.starts_with("$ "));
     let results: Vec<&str> = raw
         .get("content")?
         .as_array()?
@@ -1061,17 +1066,20 @@ pub(crate) fn omp_shell_output(content: &[Value], raw: &Value, input: Option<&Va
         .filter(|block| text(block, "type") == Some("text"))
         .filter_map(|block| text(block, "text"))
         .collect();
+    let detail = |key: &str| raw.get("details").and_then(|details| details.get(key));
     // A result that begins with "$ " itself has no echo before it, and one in the shared words is as its agent said it.
-    if results.contains(&echo) || shared(raw) {
+    let echoed = echo.is_some_and(|echo| !results.contains(&echo));
+    let alone = input.and_then(|input| text(input, "command")).is_some() && ["wallTimeMs", "exitCode"].iter().any(|key| detail(key).is_some_and(Value::is_number));
+    if !(echoed || alone) || shared(raw) {
         return None;
     }
-    let detail = |key: &str| raw.get("details").and_then(|details| details.get(key));
     let exit = detail("exitCode").and_then(whole);
     let timed = detail("wallTimeMs").and_then(Value::as_f64).is_some_and(|millis| millis >= 0.0);
     let took = timed && detail("wallTimeNoticeEmitted") == Some(&Value::Bool(true));
     let printed = without_notices(&results.join("\n"), exit, timed, took);
+    let printed = if printed.trim() == NO_OUTPUT { String::new() } else { printed };
     // What else came with it stays; its own text is the one block that has what was printed.
-    let mut kept: Vec<Value> = content[1..]
+    let mut kept: Vec<Value> = content[usize::from(echoed)..]
         .iter()
         .filter(|block| words_of(block).is_none_or(|words| !results.contains(&words)))
         .cloned()
@@ -1388,6 +1396,10 @@ mod windows_exit_tests;
 /// The two lines that omp 19.3.0 put in brackets behind a command's output, read beside the words they replaced.
 #[cfg(test)]
 mod bracketed_notices_tests;
+
+/// What the row of a command says over `omp --mode rpc`, where the result comes with no echo of the command before it.
+#[cfg(test)]
+mod rpc_shape_tests;
 
 /// What `/slow on` and `/slow off` are: omp's own slow mode, and no model to write into the config.
 #[cfg(test)]
