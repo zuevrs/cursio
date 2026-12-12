@@ -368,6 +368,12 @@ impl VendorAcpQuirks for DevinQuirks {
         Reworded::read(call.file()?)
     }
 
+    /// SEEN on 3000.14 (`captures/devin-3000.14-background-sleep-and-read-shell`): the end of a command that ran in the background and printed nothing is two blocks of words for the model, `Exited with code N
+    /// and no output` and `\nExit code: N`. The row says that it printed nothing, and the code where it is not zero, and none of those words (`devin_exit`).
+    fn command_result(&self, words: &str) -> Option<super::CommandResult> {
+        super::devin_exit::result(words)
+    }
+
     /// Devin says in `initialize` that it takes a message that comes while its turn runs: `agentCapabilities._meta["cognition.ai/midTurnPrompts"]` is true (SEEN on a real run). A second `session/prompt` that was
     /// sent two seconds after a command began was read at the agent's next step, and both prompts were answered `end_turn` at the same instant at the end of the turn (the same `cognition.ai/userMessageId` on
     /// both), so a Thread sends such a message at once as the prompt that it is. The `/` of the key is `~1` in a JSON pointer.

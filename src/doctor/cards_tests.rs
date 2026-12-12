@@ -448,8 +448,9 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact again (a message into the turn that runs): a second, `prompt_in_turn_flag`, where its handshake says that it takes mid-turn prompts; the pin said `quirks: 1`.
     // Mended to the new fact once more (a helper's life): a third, `helper_frame`, which words that a helper began and that it is over; the pin said `quirks: 2`.
     // Mended to the new fact once more (a command that it put in the background): a fourth, `background_command`, which reads `cognition.ai/background` in the `_meta` of an open call; the pin said `quirks: 3`.
+    // Mended to the new fact once more (the end of a quiet command of the background): a fifth, `command_result`, which leaves Devin's own words for that end out of the row; the pin said `quirks: 4`.
     let devin = text.lines().skip(24).take(2).collect::<Vec<_>>().join("\n");
-    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: load") && devin.contains("quirks: 4"), "{devin}");
+    assert!(devin.starts_with("devin ") && devin.contains("acp: devin acp") && devin.contains("tools: file") && devin.contains("wake: load") && devin.contains("quirks: 5"), "{devin}");
 }
 
 #[test]

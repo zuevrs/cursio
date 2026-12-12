@@ -220,7 +220,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact: `prompt_in_turn_flag` is where Devin's `initialize` says that it takes a second prompt into the turn that runs (`cognition.ai/midTurnPrompts`), as Droid's does.
     // Mended to the new fact: `helper_frame` words the life of a helper (that it began, and that it is over) that Devin tells as updates of an id that no call began.
     // Mended to the new fact: `background_command` reads `cognition.ai/background` in the `_meta` of a call that is still open as a command that goes on after the call, and the Thread keeps it as a task of the session.
-    (VendorId::Devin, &["reword_call", "prompt_in_turn_flag", "helper_frame", "background_command"]),
+    // Mended to the new fact (the real wire of 3000.14): `command_result` leaves the two blocks of words that end a command of the background that printed nothing (`Exited with code N and no output`, `Exit code: N`) out of the row, and keeps the code.
+    (VendorId::Devin, &["reword_call", "prompt_in_turn_flag", "helper_frame", "background_command", "command_result"]),
 ];
 
 /// The quirks that this agent's card turns on, by the name of the method.

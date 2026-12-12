@@ -28,6 +28,7 @@ mod hermes_command;
 mod hermes_tail;
 mod hermes_written;
 pub mod devin;
+mod devin_exit;
 mod devin_tail;
 mod droid_tail;
 mod grok_tail;

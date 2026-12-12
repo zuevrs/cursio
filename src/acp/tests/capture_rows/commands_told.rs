@@ -54,6 +54,16 @@ fn a_command_of_antigravity_says_what_it_printed_and_how_it_ended_and_none_of_th
 }
 
 #[test]
+fn a_command_of_devin_that_printed_nothing_says_so_and_none_of_the_words_it_tells_its_model() {
+    // `sleep 25`, put in the background and read after it ended: `Exited with code 0 and no output` and `Exit code: 0` are Devin's.
+    assert_eq!(told_of(&live("devin-3000.14-background-sleep-and-read-shell", VendorId::Devin), "T1"), (Vec::new(), None));
+    // What a command printed is said as it was, live and in a session that is loaded again.
+    for rig in [live("devin-2026-12-11-history", VendorId::Devin), loaded("devin-2026-12-11-history", VendorId::Devin)] {
+        assert_eq!(told_of(&rig, "T1"), (vec!["done".to_string()], None));
+    }
+}
+
+#[test]
 fn a_command_of_hermes_says_what_it_printed_and_how_it_ended_and_none_of_the_bullets_it_writes_for_its_model() {
     let failed = "hermes-0.23.2-failed-commands";
     for rig in [live(failed, VendorId::Hermes), loaded(failed, VendorId::Hermes)] {
