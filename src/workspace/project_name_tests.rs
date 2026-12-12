@@ -109,7 +109,9 @@ const KEPT: &[(&str, usize, &str)] = &[
     ("spotlight.rs", 1, "`entries`: the second line of a result of the system's search is made on a timer from the agents' own records, with no window round it to ask a label of, and says the folder a Thread worked in as the Sessions' groups do"),
     ("project/notes.rs", 2, "`cursio project notes` is a command line: it says which project it read or added to by the name of its folder, as the other commands of `cursio project` do"),
     ("settings_ui.rs", 0, "none: the Settings pages say what a project is called with `Config::project_label`"),
-    ("settings_ui/your_projects.rs", 1, "the line a script reads says the folder's name beside what the project is drawn as"),
+    // Mended to the new fact, over the line: the lines that a script reads of the list of projects moved from `your_projects.rs` to `projects_list.rs` when the list was made calm, and there are two of them there:
+    // the one open line, with the folder's name beside what the project is drawn as, and a line for each project that was given a branch or an agent, which says it by its folder's name as the others of `cursio project` do.
+    ("settings_ui/projects_list.rs", 2, "`projects_list_describe` is for a script: it says a project by the name of its folder, beside what the open one is drawn as"),
     ("welcome/folders.rs", 1, "the page of the first start lists the folders that agents worked in before Cursio had any settings to give them a name"),
     ("workspace.rs", 0, "none: the title of the window says the label of the project"),
     ("workspace/card/session_groups.rs", 3, "the model of the groups of the Sessions has no window round it and names a folder and a project by their folders; `Workspace::earlier_layout` puts the label of the project over the name of a group of a project where the rows are made, and a group of a folder says the folder's own name"),

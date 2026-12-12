@@ -41,7 +41,8 @@ fn a_text_with_no_line_past_the_cap_is_given_back_as_it_is() {
 
 #[test]
 fn a_run_of_marks_is_capped_after_any_kind_of_line_end_and_nothing_else_is_changed() {
-    for run in ["- ", "+ ", "* ", "> ", ">", "1. ", "7) ", "\t- "] {
+    // A tab goes to the next stop of four columns, so both runs with a tab leave three columns between two marks, which is a nesting and not the room of code.
+    for run in ["- ", "+ ", "* ", "> ", ">", "1. ", "7) ", "\t- ", "- \t"] {
         for end in ["\n", "\r\n", "\r"] {
             let text = format!("a{end}{}x{end}b", run.repeat(2000));
             let tamed = marks_tamed(&text);
@@ -63,6 +64,7 @@ fn the_library_reads_a_hostile_text_that_is_capped_in_a_fraction_of_a_second() {
         ("numbers after a lone carriage return", format!("a\r{}", "1. ".repeat(5000))),
         ("bullets after a carriage return and a line feed", format!("a\r\n{}", "- ".repeat(8000))),
         ("many lines of forty marks", (0..400).map(|_| "- ".repeat(40)).collect::<Vec<_>>().join("\r")),
+        ("bullets with a tab after each", format!("a\n\n{}", "- \t".repeat(5000))),
     ];
     for (what, text) in shapes {
         let tamed = marks_tamed(&text);

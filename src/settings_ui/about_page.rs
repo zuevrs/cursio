@@ -563,7 +563,7 @@ impl SettingsView {
             )
         });
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(word).children(open);
-        Some(self.calm_told(SERVER_ABOUT_NAME, None, SERVER_WORDS, control))
+        Some(self.calm_told(tr!(SERVER_ABOUT_NAME), None, SERVER_WORDS, control))
     }
 
     /// The window tells the page what holds its panes (`Session::holder`): the row `Server` of About says it in a word, and where the server is older than the window, or of another build, the row `Session

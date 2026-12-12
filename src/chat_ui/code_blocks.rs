@@ -857,16 +857,19 @@ pub(super) const MOST_PIECE: usize = 16 << 10;
 /// Where in `line` the first mark that is past `allowed` of them begins, when there is one: the marks at the front of the line, with
 /// no more than a code block's room between them (more than four columns is not a nesting), each a `>`, a `-` `*` `+` before a blank,
 /// or one to nine digits with a `.` or `)` before a blank. The place is that of the character that makes it a mark (the dot of `3.`).
+/// A tab goes to the next stop of four columns, as it does for the library, so what a tab leaves between two marks depends on the column it stands in (`- \t- ` leaves three).
 pub(super) fn first_mark_past(line: &str, allowed: usize) -> Option<usize> {
     let bytes = line.as_bytes();
     let blank = |at: usize| bytes.get(at).is_none_or(|byte| matches!(byte, b' ' | b'\t'));
-    let (mut at, mut seen) = (0, 0);
+    let (mut at, mut seen, mut column) = (0, 0, 0);
     loop {
-        let mut room = 0;
+        let from = column;
         while let Some(byte) = bytes.get(at).filter(|byte| matches!(byte, b' ' | b'\t')) {
-            room += if *byte == b'\t' { 4 } else { 1 };
+            column += if *byte == b'\t' { 4 - column % 4 } else { 1 };
             at += 1;
         }
+        let room = column - from;
+        let begins = at;
         let mark = match bytes.get(at) {
             Some(b'>') => at,
             Some(b'-' | b'*' | b'+') if blank(at + 1) => at,
@@ -886,6 +889,7 @@ pub(super) fn first_mark_past(line: &str, allowed: usize) -> Option<usize> {
             return Some(mark);
         }
         seen += 1;
+        column += mark + 1 - begins;
         at = mark + 1;
     }
 }

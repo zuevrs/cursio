@@ -1,6 +1,7 @@
 //! The quiet chip after the chain (the owner's A959, P1; design66 `P1_A`): a laptop, `This Mac` (on another Computer: its own name, with a server) and a caret, 24 high, 4 from the chain
 //! and in the chain's ink, drawn on a Thread on this Mac too; a press, or Return and Space on it, asks the window for the list of places under it (`ChatEvent::PlaceMenu`, the list that the
-//! row over the field of an empty Thread has). It stands where the room that the chain leaves holds it whole and is not drawn where it does not, so it never costs another chip its place.
+//! row over the field of an empty Thread has). It stands where the room that the chain leaves holds it whole and as its picture and caret alone where that room is less (`Entry::compact`), so it never
+//! costs another chip its place.
 
 use super::composer_and_bar::drawn_with;
 use super::composer_axis::{drawn_in, his_thread, with_chain};
@@ -70,12 +71,9 @@ fn the_chip_is_drawn_only_where_the_chain_beside_it_is_whole_and_the_chain_and_t
         let wide = drawn_with(&view, "", window, cx);
         assert!(wide.contains_key("chat-place"), "in a pane of 1100 there is room for it: {:?}", names_with(&wide, "chat-"));
         let natural_wide = box_of(&wide, "chat-where").2;
-        // A pane under `narrow::WIDE_FROM` says the chain as the branch's name alone (`where_entry`), which is shorter: that is the chain whole there, read where the chip is not drawn.
-        drawn_in(window, cx, 300.0);
-        let narrow = drawn_with(&view, "", window, cx);
-        assert!(!narrow.contains_key("chat-place"), "in a pane of 300 there is no room for the chip: {:?}", names_with(&narrow, "chat-"));
-        let natural_narrow = box_of(&narrow, "chat-where").2;
-        let mut gone_somewhere = false;
+        // A pane under `narrow::WIDE_FROM` says the chain as the branch's name alone (`where_entry`), which is shorter: that is the chain whole there, read in the widest pane of that class.
+        drawn_in(window, cx, crate::chat_ui::narrow::WIDE_FROM - 1.0);
+        let natural_narrow = box_of(&drawn_with(&view, "", window, cx), "chat-where").2;
         for width in [900.0f32, 700.0, 560.0, 480.0, 420.0, 340.0, 300.0] {
             drawn_in(window, cx, width);
             let boxes = drawn_with(&view, "", window, cx);
@@ -86,11 +84,8 @@ fn the_chip_is_drawn_only_where_the_chain_beside_it_is_whole_and_the_chain_and_t
                 let natural = if width < crate::chat_ui::narrow::WIDE_FROM { natural_narrow } else { natural_wide };
                 assert!((chain.2 - natural).abs() <= 0.5, "at {width}: the chain is whole beside the chip, {} wide and not {natural}", chain.2);
                 assert!(place.0 >= chain.0 + chain.2 + slots::GAP - 0.5, "at {width}: after the chain with its gap: {chain:?} {place:?}");
-            } else {
-                gone_somewhere = true;
             }
         }
-        assert!(gone_somewhere, "in a pane of 300 there is no room for it, and it is not drawn there");
     })
     .unwrap();
 }

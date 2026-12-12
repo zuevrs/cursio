@@ -43,15 +43,25 @@ fn the_agent_that_the_thread_names_in_other_words_is_still_the_same_agent() {
 #[test]
 fn each_agent_carries_the_line_that_holds_it_to_reading_and_one_with_no_way_is_a_row_that_cannot_be_chosen() {
     let entries = catalogue::builtin();
-    let list = choices_of(&entries, &[Agent::Claude, Agent::Codex, Agent::Pi], "Claude Code", &|_| true);
+    // Mended to the new fact, over the line: pi has a way now (its card holds it by the tools its start is given), so the agent that has none is the first of the cards with a Thread entry that says it has no way.
+    let (none, none_entry) = Agent::all()
+        .iter()
+        .filter(|agent| agent.spec().side.is_none())
+        .find_map(|agent| entries.iter().find(|entry| entry.kind == EntryKind::Acp && crate::vendors::by_name(&entry.name) == Some(agent.id())).map(|entry| (*agent, entry)))
+        .expect("an agent that has a Thread entry and no way that only reads");
+    let list = choices_of(&entries, &[Agent::Claude, Agent::Codex, Agent::Pi, none], "Claude Code", &|_| true);
     let by = |id: &str| list.iter().find(|each| each.id == id).unwrap_or_else(|| panic!("{id} is a row: {list:?}")).clone();
     // The mode is the guard (Claude Code) and the refusal of every ask is the guard (Codex): both are started, each in its own card's way, and neither as a fork.
     let (claude, codex) = (by("claude-code"), by("codex"));
     assert!(claude.line.as_deref().is_some_and(|line| line.contains(" --side mode=plan -- ") && !line.contains("--fork")), "{claude:?}");
     assert!(codex.line.as_deref().is_some_and(|line| line.contains(" --side mode=read-only -- ") && !line.contains("--fork")), "{codex:?}");
     assert!(claude.refused.is_none() && codex.refused.is_none());
-    // pi's card names no way that only reads: its row is there but cannot be chosen, the tip says why, and there is no line that could start it.
+    // pi's way is the allowlist of tools that only read, put on its start: its row is chosen with a line that carries it, and no fork.
     let pi = by(&entries.iter().find(|entry| entry.name == "pi").expect("the catalogue has pi").id);
-    assert_eq!(pi.line, None);
-    assert_eq!(pi.refused.as_deref(), Some("pi has no way that only reads, so it is not asked to review"));
+    assert!(pi.line.as_deref().is_some_and(|line| line.contains(" --side mode=plan -- ") && line.contains("--tools read,grep,find,ls") && !line.contains("--fork")), "{pi:?}");
+    assert!(pi.refused.is_none(), "{pi:?}");
+    // An agent whose card names no way that only reads: its row is there but cannot be chosen, the tip says why, and there is no line that could start it.
+    let without = by(&none_entry.id);
+    assert_eq!(without.line, None);
+    assert_eq!(without.refused, Some(format!("{} has no way that only reads, so it is not asked to review", none_entry.name)));
 }

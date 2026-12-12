@@ -81,7 +81,8 @@ fn a_thread_that_the_server_never_started_is_made_again_from_its_record_and_the_
         let (held, remade) = (ws.tabs[0].focused, ws.tabs[1].focused);
         assert_eq!(held, 120, "the window attached to the pane that the server runs");
         assert!(command_of(ws, held, cx).is_empty(), "and did not start its program again");
-        assert_ne!(remade, 121, "the pane that the server never had is made again, with a number that is its own now");
+        // The number that a pane is made again with is the server's own, the first that none of its panes has: it may be the very one that the layout named, which the server never had.
+        assert_ne!(remade, held, "the pane that the server never had is made again, as a pane of its own and not as the one that was attached");
         let line = command_of(ws, remade, cx);
         assert!(line.contains("--resume claude-unstarted-2"), "the Thread begins again at its session: {line}");
         assert_eq!(ws.tabs[1].name.as_deref(), Some("thread 1"), "and the tab keeps its name");
@@ -190,7 +191,8 @@ fn a_shell_that_the_window_before_held_back_is_made_again_beside_the_pane_that_t
         assert_eq!(ws.tabs.len(), 2, "the tab of a shell that was held back is not let go as the tab of a pane that was closed");
         let (thread, shell) = (ws.tabs[0].focused, ws.tabs[1].focused);
         assert_eq!(thread, 120, "the window attached to the pane that the server runs");
-        assert_ne!(shell, 121, "the shell that the server never had is made again, with a number that is its own now");
+        // As above, the number is the server's own: it may be the one that the layout named for the shell.
+        assert_ne!(shell, thread, "the shell that the server never had is made again, as a pane of its own and not as the one that was attached");
         assert!(command_of(ws, shell, cx).is_empty(), "and it is a shell");
         assert_eq!(ws.tabs[1].name.as_deref(), Some("thread 1"), "in the tab that had its name and its place");
     });

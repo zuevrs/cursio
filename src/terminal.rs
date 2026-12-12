@@ -1052,6 +1052,7 @@ impl Terminal {
             // did not happen (`thread_not_started`).
             chat::Next::Ask => {
                 self.heard_chat = true;
+                self.starting_record = None;
                 self.write(chat::input_command(&chat::Input::Resend).into_bytes());
                 return true;
             }
@@ -1064,6 +1065,9 @@ impl Terminal {
             info!("thread of {}: told {kind} while it rested", self.chat.as_ref().map_or("", |log| log.who.as_str()));
         }
         self.heard_chat = true;
+        // The Thread has spoken: what it is, is its own now, and the record that it was made from is no longer the one to save it by. This holds for a pane that made the log of its Thread
+        // at once (`begin_thread_view`) as much as for one that makes it with its first word.
+        self.starting_record = None;
         // A title that the agent says is kept with the session, and a new conversation has asked for no title yet.
         let titled = match &event {
             chat::Event::Titled { title } => title.clone(),
@@ -1108,8 +1112,6 @@ impl Terminal {
         if self.chat.is_none() {
             let log = self.across.make_log(self.pending_seam.take());
             self.chat = Some(log);
-            // The Thread has spoken: what it is, is its own now, and the record that it was made from is no longer the one to save it by.
-            self.starting_record = None;
             // The first thing a pane hears of a Thread begins its start, whatever the pane was before.
             self.start_began = crate::widgets::now();
             self.slow_shell = false;
