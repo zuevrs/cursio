@@ -6754,7 +6754,7 @@ the page has no words in it (it may be one that its scripts make)	на стра�
 the commit {} has nothing to show	в коммите {} нечего показать
 the branch {name} has nothing that {base} has not	в ветке {name} нет ничего, чего нет в {base}
 the branch {name} has no commits	в ветке {name} нет коммитов
-{} could not be read: {}	{} — не удалось прочитать: {}
+{} could not be read: {}	Не удалось прочитать {}: {}
 {} is not in {} any more	{} больше нет в {}
 {folder}/ has no files that are listed	в {folder}/ нет перечисленных файлов
 the page could not be fetched: {}	не удалось загрузить страницу: {}
@@ -9342,7 +9342,7 @@ Context usage	Использование контекста
 {percent}% full	{percent}% заполнено
 {percent}% context used	Контекст использован на {percent}%
 {used} / {size} tokens	{used} / {size} токенов
-{cost} so far	{cost} на данный момент
+{cost} so far	Пока потрачено {cost}
 Left in the window	Осталось в окне
 Read from the cache	Прочитано из кэша
 Written to the cache	Записано в кэш
