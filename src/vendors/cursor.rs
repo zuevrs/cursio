@@ -58,7 +58,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     tasks: super::own_screen::Way::Screen("/jobs"),
 };
 
-pub const SPEC: VendorSpec = VendorSpec {
+pub static SPEC: VendorSpec = VendorSpec {
     id: VendorId::Cursor,
     key: "cursor",
     display_name: "Cursor Agent",

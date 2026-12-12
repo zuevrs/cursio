@@ -692,6 +692,9 @@ impl TerminalStop {
 }
 
 /// Static facts about a coding-agent vendor: its identity, binaries, launch defaults, and home folder.
+///
+/// A card is a `static` (`claude::SPEC`), never a `const`: a `const` is copied into each unit of the compiler that reads it, and a card with the
+/// text of its extension was in the program ten times over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VendorSpec {
     pub id: VendorId,

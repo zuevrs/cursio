@@ -11,8 +11,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Raw source of `extensions/cursio_plugin.rs` embedded into the `cursio` binary.
-pub const RAW_SDK_RS: &str = include_str!("../extensions/cursio_plugin.rs");
+/// Raw source of `extensions/cursio_plugin.rs` embedded into the `cursio` binary. A `static`, so that the program holds its 75 KB once (a `const` is
+/// copied into each unit of the compiler that reads it).
+pub static RAW_SDK_RS: &str = include_str!("../extensions/cursio_plugin.rs");
 
 /// Raw source of `extensions/cursio_plugin.py`, the Python SDK, embedded into the `cursio` binary. It has the Rust SDK's host calls and the same stamp.
 pub const RAW_SDK_PY: &str = include_str!("../extensions/cursio_plugin.py");

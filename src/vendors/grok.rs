@@ -741,7 +741,7 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
     elsewhere: &["ctrl+c:cancel", "[stop]", "to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
 };
 
-pub const SPEC: VendorSpec = VendorSpec {
+pub static SPEC: VendorSpec = VendorSpec {
     id: VendorId::Grok,
     key: "grok",
     // Named Grok Build since Cursor became it (the unified program, 2026-11-30): the key and the chip's word stay `grok`, `grok-build` is the id that the name makes, and what a person saved under the

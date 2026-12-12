@@ -481,7 +481,7 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
     elsewhere: &["to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
 };
 
-pub const SPEC: VendorSpec = VendorSpec {
+pub static SPEC: VendorSpec = VendorSpec {
     id: VendorId::Devin,
     key: "devin",
     display_name: "Devin",

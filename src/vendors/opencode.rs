@@ -89,7 +89,11 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
     elsewhere: &[],
 };
 
-pub const SPEC: VendorSpec = VendorSpec {
+/// The plugin file of OpenCode 1 and the server part of the folder of OpenCode 2 are the same text: one `const` read twice by the card (a `static`)
+/// is one copy in the program.
+const PLUGIN_JS: &str = include_str!("../../extensions/opencode.js");
+
+pub static SPEC: VendorSpec = VendorSpec {
     id: VendorId::OpenCode,
     key: "opencode",
     display_name: "OpenCode",
@@ -204,7 +208,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     mcp_install: true,
     extension: Some(super::extension::Extension {
-        source: include_str!("../../extensions/opencode.js"),
+        source: PLUGIN_JS,
         folder_var: Some("OPENCODE_CONFIG_DIR"),
         xdg_subdir: Some("opencode"),
         home_rel: &[".config", "opencode"],
@@ -215,7 +219,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         // beside it. The server part is the file of the 1 line as it stands (it carries the shape that each line reads), so the folder holds that text and the part for the screen.
         folder_form: Some(super::extension::FolderForm {
             folder_rel: &["plugins", "cursio"],
-            files: &[("index.js", include_str!("../../extensions/opencode.js")), ("tui.js", include_str!("../../extensions/opencode_tui.js"))],
+            files: &[("index.js", PLUGIN_JS), ("tui.js", include_str!("../../extensions/opencode_tui.js"))],
         }),
     }),
     hook_words: super::hook_words::HookWords::NONE,

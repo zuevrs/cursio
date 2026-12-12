@@ -24,7 +24,7 @@ pub const DOOR_DIALOG: &str = "cursio:door";
 /// of pi, which puts the tool that asks the person among pi's own (`ASKS_ENV`): pi has no question tool of its own, so the Thread's address lists Cursio's, the briefing of the first turn tells how to ask with it and a call of it is a
 /// card of the Thread. The other tools of Cursio reach pi as they did, through the program that the extension starts (`CURSIO_TOOLS`), and the person's own programs go beside the address as they go to every agent that
 /// starts programs. The card of pi itself is the adapter's, which takes no tool server at all, and says what it always did.
-pub const SPEC: VendorSpec = VendorSpec { acp_quirks: &QUIRKS, tools_door: ToolsDoor::Http, lacks_question_tool: true, ..pi::SPEC };
+pub static SPEC: VendorSpec = VendorSpec { acp_quirks: &QUIRKS, tools_door: ToolsDoor::Http, lacks_question_tool: true, ..pi::SPEC };
 
 /// What the start of `command` is given besides the rest, where the Thread has tools of Cursio's (`tools_word` is the level, `none` for no tools): the word that the extension of pi reads to put the tool that asks the person
 /// among its own. Only the start of pi's own protocol is given it: the adapter's road has no address to put a question at.

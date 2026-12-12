@@ -48,7 +48,7 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
-pub const SPEC: VendorSpec = VendorSpec {
+pub static SPEC: VendorSpec = VendorSpec {
     id: VendorId::Dsh,
     key: "dsh",
     display_name: "dsh",

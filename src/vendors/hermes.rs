@@ -760,7 +760,7 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
     elsewhere: &["enter interrupt", "ctrl+c stop", "to navigate", "enter to select", "enter to confirm", "esc to cancel", "(esc)"],
 };
 
-pub const SPEC: VendorSpec = VendorSpec {
+pub static SPEC: VendorSpec = VendorSpec {
     id: VendorId::Hermes,
     key: "hermes",
     display_name: NAME,

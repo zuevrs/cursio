@@ -11,8 +11,9 @@ use super::is_ours;
 use crate::procinfo;
 use std::path::PathBuf;
 
-/// The plugin, as it is written beside the patch file.
-pub const PLUGIN: &str = include_str!("../../extensions/dsh.mjs");
+/// The plugin, as it is written beside the patch file. A `static`, so that the program holds its text once (a `const` is copied into each
+/// unit of the compiler that reads it).
+pub static PLUGIN: &str = include_str!("../../extensions/dsh.mjs");
 /// Its file in dsh's home. The patch names it `./cursio-status.mjs`, which dsh reads as beside the patch file.
 pub const PLUGIN_FILE: &str = "cursio-status.mjs";
 /// The patches that every profile of dsh reads, in its home.

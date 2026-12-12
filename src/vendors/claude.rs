@@ -69,7 +69,7 @@ const OWN_SCREEN: super::own_screen::OwnScreen = super::own_screen::OwnScreen {
     tasks: super::own_screen::Way::Screen("/tasks"),
 };
 
-pub const SPEC: VendorSpec = VendorSpec {
+pub static SPEC: VendorSpec = VendorSpec {
     id: VendorId::Claude,
     key: "claude",
     display_name: "Claude Code",

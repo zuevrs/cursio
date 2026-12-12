@@ -73,7 +73,7 @@ const CUSTOMIZE: super::customize::Customize = {
     }
 };
 
-pub const SPEC: VendorSpec = VendorSpec {
+pub static SPEC: VendorSpec = VendorSpec {
     id: VendorId::Tenth,
     key: "tenth",
     display_name: "Tenth Agent",
