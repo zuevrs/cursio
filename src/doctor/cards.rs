@@ -204,6 +204,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "failure_in_answer",
             // Mended to the new fact: `replayed_change` gives the end of a write that a loaded session tells with words only the text that its database keeps for the call, so the loaded row has the lines of the live one.
             "replayed_change",
+            // Mended to the new fact (the real runs of 2026-12-06 to 2026-12-12): `command_result` says that the result of its terminal tool (`terminal result`, then a bullet for the output, the code and its own notes) and of its tool that runs a program (`Exit code: N`, `Output:`) is what the command printed and its code, so the row says those and a command that failed says so.
+            "command_result",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).

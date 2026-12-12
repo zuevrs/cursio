@@ -57,9 +57,10 @@
 
 use super::draft_frame::{DraftFrame, Edge, Placeholder};
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
+use super::hermes_command;
 use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{folder_file, project_file};
-use super::{CallWords, Reworded, SaidFailure, SettingsSheet, StoppedCall, VendorAcpQuirks, VendorId, VendorSpec};
+use super::{CallWords, CommandResult, Reworded, SaidFailure, SettingsSheet, StoppedCall, VendorAcpQuirks, VendorId, VendorSpec};
 use crate::hooks::text;
 use serde_json::{Value, json};
 
@@ -445,6 +446,12 @@ impl VendorAcpQuirks for HermesQuirks {
         let mut said = update.clone();
         said["content"] = Value::Array(kept);
         Some(said)
+    }
+
+    /// SEEN on 0.23.2 and 1.0.0 in every command of its real runs: the result of its terminal tool is written for its model, as the line `terminal result` and a bullet for each field (`- **output:** ...`,
+    /// `- **exit_code:** 127`, `- **hint:** ...`), and that of its tool that runs a program as `Exit code: 0` and `Output:`. The row says what the command printed, and a command that failed says its code (`hermes_command`).
+    fn command_result(&self, words: &str) -> Option<CommandResult> {
+        hermes_command::command_result(words)
     }
 }
 

@@ -122,7 +122,7 @@ Thought text="."
 ToolBegan id="call_6bf4d0d426a14dc8bb349efc" kind="execute" title="cursio --help | grep -iA4 'answer\\|ask\\|question'"
 Working doing="cursio --help | grep -iA4 'answer\\|ask\\|question'" secs=5
 Told state=Working activity="cursio --help | grep -iA4 'answer\\|ask\\|question'"
-ToolEnded id="call_6bf4d0d426a14dc8bb349efc" ok=false title="cursio --help | grep -iA4 'answer\\|ask\\|question'" details=[out:"terminal result", out:"- **exit_code:** 1"]
+ToolEnded id="call_6bf4d0d426a14dc8bb349efc" ok=false title="cursio --help | grep -iA4 'answer\\|ask\\|question'" details=[exit:1]
 Usage used=12115 size=1310720
 Thought text="No"
 Thought text=" match"
@@ -140,12 +140,12 @@ Thought text="."
 ToolBegan id="call_a671c37474b848b68b4564a7" kind="execute" title="cursio answer --help"
 Working doing="cursio answer --help" secs=8
 Told state=Working activity="cursio answer --help"
-ToolEnded id="call_a671c37474b848b68b4564a7" ok=false title="cursio answer --help" details=[out:"terminal result", out:"- **output:** /bin/bash: line 6: cursio: command not found", out:"- **exit_code:** 127", out:"- **hint:** `cursio` is not installed or not on PATH. Verify with `which cursio`; install it or use an absolute path instead of retrying the same command."]
+ToolEnded id="call_a671c37474b848b68b4564a7" ok=false title="cursio answer --help" details=[out:"/bin/bash: line 6: cursio: command not found", exit:127]
 Usage used=12322 size=1310720
 ToolBegan id="call_1a45e1c41cd449058974d111" kind="execute" title="which cursio"
 Working doing="which cursio" secs=11
 Told state=Working activity="which cursio"
-ToolEnded id="call_1a45e1c41cd449058974d111" ok=true title="which cursio" details=[out:"terminal result", out:"- **output:** /Applications/Cursio.app", out:"- **exit_code:** 0"]
+ToolEnded id="call_1a45e1c41cd449058974d111" ok=true title="which cursio" details=[out:"/Applications/Cursio.app"]
 Usage used=12479 size=1310720
 ToolBegan id="call_e55ee35a58b140ae8b9d7338" kind="execute" title="ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..."
 Working doing="ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..." secs=14
@@ -154,7 +154,7 @@ Person stops
 ToolEnded id="call_e55ee35a58b140ae8b9d7338" ok=false title="ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..." stopped=true details=[]
 Working doing="cancelling…" secs=16
 Sent session/cancel {"sessionId":"local-a83acc03183f9ddc0543800c54324bf1a8d955db9c225144d452a9dac8a4b918"}
-ToolEnded id="call_e55ee35a58b140ae8b9d7338" ok=false title="ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..." stopped=true details=[out:"terminal result", out:"- **output:** [Command interrupted]", out:"- **exit_code:** 130"]
+ToolEnded id="call_e55ee35a58b140ae8b9d7338" ok=false title="ls /Applications/Cursio.app/Contents/MacOS /Applications/Cursio.app/Contents/..." stopped=true details=[out:"[Command interrupted]", exit:130]
 Usage used=12692 size=1310720
 {"t":"settings","items":[{"id":"edit_approval_policy","name":"Edits","category":"mode","current":"ask","choices":[{"value":"ask","name":"Default","note":"Ask before edits.","group":""},{"value":"workspace_session","name":"Accept Edits","note":"Auto-allow workspace and temp-dir edits; still asks for sensitive paths.","group":""},{"value":"session","name":"Don't Ask","note":"Auto-allow file edits for this session except sensitive paths.","group":""}],"note":""},{"id":"model","name":"Model","category":"model","current":"custom:glm-5.3-flash","choices":[{"value":"custom:glm-5.3-flash","name":"Custom endpoint · glm-5.3-flash","note":"","group":""}],"note":""},{"id":"reasoning_effort","name":"Reasoning effort","category":"thought_level","current":"default","choices":[{"value":"default","name":"default","note":"","group":""},{"value":"none","name":"none","note":"","group":""},{"value":"minimal","name":"minimal","note":"","group":""},{"value":"low","name":"low","note":"","group":""},{"value":"medium","name":"medium","note":"","group":""},{"value":"high","name":"high","note":"","group":""},{"value":"xhigh","name":"xhigh","note":"","group":""},{"value":"max","name":"max","note":"","group":""},{"value":"ultra","name":"ultra","note":"","group":""}],"note":""}]}
 Done how=stopped words="cancelled" secs=27

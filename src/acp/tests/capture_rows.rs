@@ -190,7 +190,10 @@ const CASES: &[Case] = &[
         ("T6", "history", "the question about the write of the protected file: its row, with the change, is the live Thread's own; a session that is loaded is told only the bare end of the call"),
         ("T7", "history", "the same for the question that the agent words about the protected file"),
     ] },
-    Case { name: "hermes-0.23.2-sleep-second-prompt", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "hermes-0.23.2-sleep-second-prompt", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
+        // Mended to the new fact (`command_result`): a command that printed nothing had its row show the agent's own line `terminal result` and the bullet with its code.
+        ("T1", "output", "by design: the only words of the call are the agent's own `terminal result` and the bullet that says its code, which the card reads for the code; a command that printed nothing shows no line"),
+    ] },
     Case { name: "hermes-0.23.2-tool-search", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[] },
     Case { name: "hermes-1.0.0-edit", vendor: VendorId::Hermes, no_row: &[], at_work: &[], known: &[
         ("T4", "history", "its row shows the change that the person was asked about (T5) while the Thread is live, though the write names the file by a short path and the question by a whole one; a session that is loaded has no question to take it from, and takes the text from the agent's own database instead (`edits_told.rs` runs that with a database; this table's replay has none)"),

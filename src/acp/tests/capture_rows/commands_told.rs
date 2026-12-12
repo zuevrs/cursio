@@ -52,3 +52,51 @@ fn a_command_of_antigravity_says_what_it_printed_and_how_it_ended_and_none_of_th
         }
     }
 }
+
+#[test]
+fn a_command_of_hermes_says_what_it_printed_and_how_it_ended_and_none_of_the_bullets_it_writes_for_its_model() {
+    let failed = "hermes-0.23.2-failed-commands";
+    for rig in [live(failed, VendorId::Hermes), loaded(failed, VendorId::Hermes)] {
+        // A pipe that found nothing: no line, and the code 1 that the agent's bullet said.
+        assert_eq!(told_of(&rig, "T1"), (Vec::new(), Some(1)));
+        // A program that is not there: what the shell said and 127; the hint under the code is for the model.
+        assert_eq!(told_of(&rig, "T2"), (vec!["/bin/bash: line 6: cursio: command not found".to_string()], Some(127)));
+        assert_eq!(told_of(&rig, "T3"), (vec!["/Applications/Cursio.app".to_string()], None));
+        // The command that was stopped: the words that stand in the place of its output, and the code of the signal.
+        assert_eq!(told_of(&rig, "T4"), (vec!["[Command interrupted]".to_string()], Some(130)));
+    }
+    let listed = told_of(&live("hermes-0.23.2-search-run-read-write", VendorId::Hermes), "T3");
+    assert_eq!((listed.0.first().map(String::as_str), listed.0.last().map(String::as_str), listed.0.len(), listed.1), (Some("total 8"), Some("/tmp/work/hello.txt"), 6, None));
+    let written = told_of(&live("hermes-1.0.0-edit", VendorId::Hermes), "T1");
+    assert_eq!(written, (vec!["created, lines: 300".to_string(), "     300 big.txt".to_string()], None));
+    assert_eq!(told_of(&live("hermes-1.0.0-history", VendorId::Hermes), "T2"), (vec!["done".to_string()], None));
+    assert_eq!(told_of(&live("hermes-0.23.2-sleep-second-prompt", VendorId::Hermes), "T1"), (Vec::new(), None));
+    // A command in the background: the words that say it began, and neither its id nor the hint that the tool gives its model.
+    assert_eq!(told_of(&live("hermes-0.23.2-background-command-cancel", VendorId::Hermes), "T1"), (vec!["Background process started".to_string()], None));
+    // The tool that runs a program says its code and `Output:` before what the program printed.
+    assert_eq!(told_of(&live("hermes-0.23.2-execute-code-and-read", VendorId::Hermes), "T1"), (vec!["cwd: /tmp/work".to_string(), "hello.txt".to_string()], None));
+}
+
+#[test]
+fn no_command_row_of_a_hermes_recording_holds_a_bullet_of_its_terminal_result() {
+    for name in [
+        "hermes-0.23.2-background-command-cancel",
+        "hermes-0.23.2-execute-code-and-read",
+        "hermes-0.23.2-failed-commands",
+        "hermes-0.23.2-search-run-read-write",
+        "hermes-0.23.2-sleep-second-prompt",
+        "hermes-0.23.2-tool-search",
+        "hermes-1.0.0-edit",
+        "hermes-1.0.0-history",
+    ] {
+        let rig = live(name, VendorId::Hermes);
+        for row in rows_of(&rig.log).into_iter().filter(|row| row.kind == "execute") {
+            for detail in &row.details {
+                if let chat::Detail::Output(line) = detail {
+                    let bullet = ["- **output:**", "- **exit_code:**", "- **approval:**", "- **hint:**", "- **session_id:**", "- **pid:**"].iter().any(|mark| line.starts_with(mark));
+                    assert!(line != "terminal result" && line != "Output:" && !line.starts_with("Exit code: ") && !bullet, "{name} {}: {line:?}", row.id);
+                }
+            }
+        }
+    }
+}

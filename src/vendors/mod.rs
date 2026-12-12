@@ -24,6 +24,7 @@ pub mod rules_file;
 pub mod gemini;
 pub mod grok;
 pub mod hermes;
+mod hermes_command;
 mod hermes_tail;
 mod hermes_written;
 pub mod devin;

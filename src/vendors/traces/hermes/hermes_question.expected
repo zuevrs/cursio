@@ -160,7 +160,7 @@ Thought text="."
 ToolBegan id="call_ceca3b4a05984d3da815b938" kind="execute" title="cursio --help | grep -iA2 -E 'answer|question|ask'"
 Working doing="cursio --help | grep -iA2 -E 'answer|question|ask'" secs=13
 Told state=Working activity="cursio --help | grep -iA2 -E 'answer|question|ask'"
-ToolEnded id="call_ceca3b4a05984d3da815b938" ok=false title="cursio --help | grep -iA2 -E 'answer|question|ask'" details=[out:"terminal result", out:"- **output:** ---", out:"/bin/bash: line 6: cursio: command not found", out:"- **exit_code:** 127", out:"- **hint:** `cursio` is not installed or not on PATH. Verify with `which cursio`; install it or use an absolute path instead of retrying the same command."]
+ToolEnded id="call_ceca3b4a05984d3da815b938" ok=false title="cursio --help | grep -iA2 -E 'answer|question|ask'" details=[out:"---", out:"/bin/bash: line 6: cursio: command not found", exit:127]
 Usage used=13349 size=1310720
 Thought text="The"
 Thought text=" `"
