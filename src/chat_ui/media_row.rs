@@ -78,11 +78,13 @@ pub(super) fn rows_for(count: usize, width: f32) -> usize {
     count.div_ceil(per_row(width))
 }
 
-/// What a chip calls a file: the name that the window gave it where it is a pasted picture (`pasted_names`), else the name its file has.
+/// What a chip calls a file: the name that the window gave it where it is a pasted picture (`pasted_names`), else the name its file has, without the characters that turn a line
+/// round (`wire::is_turning`, CVE-2021-42574): a file called `invoice\u{202e}fdp.exe` is drawn from the left, as it is written, and does not read as a PDF.
 pub(super) fn name_on_chip(path: &str, called: Option<&str>) -> String {
-    called
+    let name = called
         .map(str::to_string)
-        .unwrap_or_else(|| Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| Path::new(path).file_name().map_or_else(|| path.to_string(), |name| name.to_string_lossy().into_owned()));
+    crate::wire::without_turning(&name).into_owned()
 }
 
 /// What stands under the larger picture while the pointer rests on a thumbnail: its name, which is nowhere else now that the chip has no

@@ -21,6 +21,9 @@ use crate::theme::{FAINT_LEAST, contrast, schemes};
 use std::rc::Rc;
 use std::time::Duration;
 
+// The states that came later (a streaming turn, a paste, a composition, Stop, an answered card, a split pane) are in a file of their own.
+mod more_states;
+
 /// How readable what is typed must be on the ground of the field: the least that the faintest words of a look hold to.
 const READABLE: f32 = FAINT_LEAST;
 

@@ -105,3 +105,15 @@ fn a_pasted_picture_is_called_what_the_window_called_it_and_any_other_by_its_fil
     assert_eq!(name_on_chip("/work/shot.png", None), "shot.png");
     assert_eq!(name_on_chip("/work/dir/", None), "dir", "a folder's own name, as a file name is read");
 }
+
+#[test]
+fn a_file_name_on_a_chip_is_drawn_without_the_characters_that_turn_a_line_round() {
+    // The override runs the end of the name the other way: `invoice` and the override and `fdp.exe` is drawn as `invoiceexe.pdf`.
+    for turning in ['\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}', '\u{2068}', '\u{2069}'] {
+        let path = format!("/work/in{turning}voice{turning}fdp.exe");
+        assert_eq!(name_on_chip(&path, None), "invoicefdp.exe", "{turning:?}");
+        assert_eq!(name_on_chip("/work/x.png", Some(&format!("Pasted{turning} image 2"))), "Pasted image 2", "{turning:?}");
+    }
+    // What is not one of the nine stays: a name in a script that runs from the right is written with letters of its own.
+    assert_eq!(name_on_chip("/work/\u{5e9}\u{5dc}\u{5d5}\u{5dd}.txt", None), "\u{5e9}\u{5dc}\u{5d5}\u{5dd}.txt");
+}

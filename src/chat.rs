@@ -2499,6 +2499,7 @@ impl ChatLog {
         if event == Event::Beat {
             return;
         }
+        let event = read_from_the_left(event);
         // What the agent tells of the session while a preview stands is kept behind it, and is no news to the rows that are shown: all of it
         // takes their place at once when the agent is up (`end_preview`).
         if let Some(preview) = &mut self.preview
@@ -4525,6 +4526,23 @@ pub(crate) fn plain_note_makes_a_row(text: &str) -> bool {
     mounts::read(text).is_none() && !quiet::is_machine_speech(text) && crate::acp::omp_rpc::retry_words(text).is_none()
 }
 
+/// `event` with what an agent wrote for a person to read (its answer, its thoughts, the title and the arguments of a call, and what it says a command is for) free of the
+/// characters that turn a line round (`wire::is_turning`, CVE-2021-42574): one of them in the middle of `invoice\u{202e}fdp.exe` draws the end of it backwards, and a row then
+/// shows a file or a command in another order than the one that was sent. Words that have none are the same words, not a copy. What a tool printed is not touched: it is
+/// shown as the program wrote it.
+fn read_from_the_left(event: Event) -> Event {
+    use crate::wire::{is_turning, without_turning};
+    let clean = |text: String| if text.chars().any(is_turning) { without_turning(&text).into_owned() } else { text };
+    match event {
+        Event::Said { text, fresh } => Event::Said { text: clean(text), fresh },
+        Event::Thought { text } => Event::Thought { text: clean(text) },
+        Event::ToolBegan { id, title, kind, parent, agent, args } => Event::ToolBegan { id, title: clean(title), kind, parent, agent, args: args.map(clean) },
+        Event::ToolEnded { id, title, ok, details, stopped } => Event::ToolEnded { id, title: clean(title), ok, details, stopped },
+        Event::Assigned { id, text } => Event::Assigned { id, text: clean(text) },
+        event => event,
+    }
+}
+
 /// Where the Thread works as a path of the disk, from the words its agent said it with (`ChatLog::folder`, b713).
 mod folder;
 
@@ -4534,6 +4552,10 @@ mod folder_rules_tests;
 
 #[cfg(test)]
 mod hostile_tests;
+
+/// What an agent says, thinks and calls its tools is kept without the characters that turn a line round (`read_from_the_left`).
+#[cfg(test)]
+mod turning_words_tests;
 
 // A call that began a helper, when the turn is stopped and the roster says that the helper goes on (`goes_on_by_roster`).
 #[cfg(test)]
