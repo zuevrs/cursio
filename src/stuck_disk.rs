@@ -215,9 +215,15 @@ pub fn exists_in(kind: &str, path: &Path) -> Option<bool> {
 /// Which of `paths` are folders, asked together as one question under the folder of the first (the roots of a layout lie in a few places, and a look that asks each of them in turn would wait a blink
 /// for each of the folders of a mount that does not answer). None when the disk did not answer; a layout keeps what it is not told is gone.
 pub fn dirs_among(kind: &str, paths: &[PathBuf]) -> Option<Vec<bool>> {
+    among(kind, paths, |path| path.is_dir())
+}
+
+/// What `ask` says of each of `paths`, one answer for each and in their order, asked together as ONE question under the folder of the first (`looked`): the paths that one look names lie in a few places, and a look that
+/// asked each of them in turn would wait a blink for each of the paths of a mount that does not answer. None when the disk did not answer, and at once while an earlier look of this kind has not come back.
+pub fn among<T: Send + 'static>(kind: &str, paths: &[PathBuf], ask: impl Fn(&Path) -> T + Send + 'static) -> Option<Vec<T>> {
     let first = paths.first()?;
     let asked = paths.to_vec();
-    looked(kind, folder_of(first), move || asked.iter().map(|path| path.is_dir()).collect())
+    looked(kind, folder_of(first), move || asked.iter().map(|path| ask(path)).collect())
 }
 
 /// The stand-in for a folder on a mount that never answers, for a test: a question that is out for `place` and does not come back until the sender that is given back is used or dropped. The folder itself is a real

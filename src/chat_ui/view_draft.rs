@@ -22,6 +22,18 @@ pub(super) fn with_indent(value: &str) -> String {
     format!("{indent}{words}")
 }
 
+/// What the files of a saved draft weigh now, by their paths: the size of each one that is still a file and, for a text that is not too long to count, its lines (`count_lines`). The files are asked together, in ONE question on a
+/// thread of the disk's own that is waited for a blink (`stuck_disk::among`): a draft is read when a Thread is made, so a window that opens many of them asked one file after another, and a file on a mount that does not
+/// answer held the opening of the Thread. A disk that does not answer in that time puts back no file, as one that has lost them does: none is known to be there.
+pub(super) fn draft_weights(files: &[String]) -> std::collections::HashMap<String, (u64, Option<usize>)> {
+    let paths: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+    let weights = crate::stuck_disk::among("draft", &paths, |path| {
+        let size = std::fs::metadata(path).ok().filter(|meta| meta.is_file())?.len();
+        Some((size, count_lines(path, size)))
+    });
+    files.iter().cloned().zip(weights.unwrap_or_default()).filter_map(|(path, weight)| Some((path, weight?))).collect()
+}
+
 impl ChatView {
     /// Puts the caret of the field at the end of `text` and leaves the keyboard where it was. The kit's `set_cursor_position` also focuses the
     /// field, and what calls this is the program speaking (the messages that waited come back after a Stop, a saved draft comes back once the
@@ -785,16 +797,16 @@ impl ChatView {
             self.caret_to_end_quietly(&saved.text, window, cx);
             self.empty = false;
         }
+        // What the files weigh is asked of the disk for all of them at once, away from the thread that draws (`draft_weights`).
+        let weights = draft_weights(&saved.files);
         for path_str in saved.files {
             if !self.room_for(&path_str) || self.files.iter().any(|file| file.path == path_str) {
                 continue;
             }
-            let path = Path::new(&path_str);
             // A file that is gone since the draft was kept (or is a folder now) is not put back as a chip of no size: the agent could not read it, and the chip would say it could.
-            let Some(size) = std::fs::metadata(path).ok().filter(|meta| meta.is_file()).map(|meta| meta.len()) else {
+            let Some(&(size, lines)) = weights.get(&path_str) else {
                 continue;
             };
-            let lines = count_lines(path, size);
             self.files.push(Attached { path: path_str, size, lines, pill: None });
         }
         for edit in saved.edits {
