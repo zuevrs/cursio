@@ -276,7 +276,8 @@ impl SettingsView {
             let name = format!("notice-position-{}", probe::slug(words, || at.to_string()));
             let said = tr!(*words);
             // The place is drawn `PLACE` big and is found in the box of `place_box`, which is what is pressed, rested on and named; the drawn place is the fill inside it. The place that is
-            // chosen carries a tick, as Rex Beta's does, so that it is told by its shape as well as by its fill.
+            // chosen carries a tick, as Rex Beta's does, so that it is told by its shape as well as by its fill. The tick takes little of its own square, so it is drawn one step up the ladder of
+            // sizes in a box of the small one (as the tick of the grid is), which keeps it in the place and gives it the weight of Rex Beta's bold one.
             let drawn = div()
                 .id(("notice-place-drawn", at))
                 .flex_none()
@@ -286,8 +287,12 @@ impl SettingsView {
                 .items_center()
                 .justify_center()
                 .shaped(Form::Chip)
-                // accent: press — the place that is chosen is what is on, filled as a switch that is on is
-                .when(on, |place| place.bg(theme.accent).child(glyph(assets::CHECK, controls::ICON_SMALL, theme.on_fill)))
+                .when(on, |place| {
+                    // accent: press — the place that is chosen is what is on, filled as a switch that is on is
+                    place.bg(theme.accent).child(
+                        div().flex_none().size(px(controls::ICON_SMALL)).flex().items_center().justify_center().child(glyph(assets::CHECK, controls::ICON, theme.on_fill)),
+                    )
+                })
                 .when(!on, |place| place.bg(quiet).eased_hover_press_tone(&theme, Tone::Floating));
             let place = div()
                 .id(("notice-place", at))
