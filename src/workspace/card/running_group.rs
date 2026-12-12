@@ -231,6 +231,32 @@ pub(super) async fn read_together(
     futures::future::join_all(asks).await
 }
 
+/// The folders that the readers look for the sessions of `roots` in: each root and the copies of it that a task made (`sessions::roots_of`). The disk is asked about the roots on threads of its own and
+/// waited for a blink each (`stuck_disk`), the roots of one folder as one place: a project on a mount that does not answer is looked for by its own folder alone, and nothing else waits for it. The
+/// second is whether every root answered: what was put together from fewer is asked again at the next look, and not believed for `COMMAND_EVERY`.
+pub(super) fn folders_of(roots: &[PathBuf]) -> (Vec<PathBuf>, bool) {
+    folders_by(roots, sessions::roots_of)
+}
+
+/// `folders_of` with the question that a root is asked given, so that a test can hold it.
+pub(super) fn folders_by(roots: &[PathBuf], ask: impl Fn(&Path) -> Vec<PathBuf> + Clone + std::marker::Send + 'static) -> (Vec<PathBuf>, bool) {
+    let mut whole = true;
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        let (asked, ask) = (root.clone(), ask.clone());
+        match crate::stuck_disk::looked_in("roots", root, move || ask(&asked)) {
+            Some(found) => folders.extend(found),
+            None => {
+                whole = false;
+                folders.push(root.clone());
+            }
+        }
+    }
+    folders.sort();
+    folders.dedup();
+    (folders, whole)
+}
+
 impl Workspace {
     /// Has the sessions that run now read, out of the way of the window, unless what was read is not older than it is asked again at. Called with
     /// `card_follow` for the open panel only. What runs on another computer is for its own Cursio to say: this one has no question for it.
@@ -266,11 +292,10 @@ impl Workspace {
             return;
         }
         if group.lists.folders_at.is_none_or(|at| at.elapsed() >= COMMAND_EVERY) {
-            let mut folders: Vec<PathBuf> = roots.iter().flat_map(|root| sessions::roots_of(root)).collect();
-            folders.sort();
-            folders.dedup();
+            let (folders, whole) = folders_of(&roots);
             group.lists.folders = folders;
-            group.lists.folders_at = Some(Instant::now());
+            // A root that did not answer is told by its own folder alone and asked again at the next look, which a question that is still out turns away at once.
+            group.lists.folders_at = whole.then(Instant::now);
         }
         let homes = homes.unwrap_or_else(|| sessions::Homes { claude: PathBuf::new(), codex: PathBuf::new(), omp: PathBuf::new(), pi: PathBuf::new() });
         let look = Arc::new(sessions::Look { homes, roots: group.lists.folders.clone(), now: sessions::wall_now(), caches });

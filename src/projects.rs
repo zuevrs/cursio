@@ -430,14 +430,16 @@ struct Kept {
 impl CopyNames {
     pub fn new(project: &Path) -> Self {
         let entries = crate::disk::copy_entries_dir(project);
-        let seen = entries.as_deref().map(crate::disk::entry_names).unwrap_or_default();
+        // A disk that does not answer has no names to keep: the first look of `refresh` that it does answer makes the words again.
+        let seen = entries.as_deref().and_then(crate::disk::entry_names).unwrap_or_default();
         CopyNames { project: project.to_path_buf(), entries, kept: std::cell::RefCell::new(Kept { seen, ..Kept::default() }) }
     }
 
-    /// Looks at the entries that git keeps for the copies: when a copy was made or taken away since what was kept was made, it is let go.
+    /// Looks at the entries that git keeps for the copies: when a copy was made or taken away since what was kept was made, it is let go. A disk that does not answer within a blink leaves what was kept
+    /// as it is, and is looked at again at the next frame.
     pub fn refresh(&self) {
         let Some(entries) = &self.entries else { return };
-        let seen = crate::disk::entry_names(entries);
+        let Some(seen) = crate::disk::entry_names(entries) else { return };
         let mut kept = self.kept.borrow_mut();
         if kept.seen != seen {
             *kept = Kept { seen, ..Kept::default() };
@@ -1417,3 +1419,6 @@ mod find_in_time_tests;
 // What the list of Sessions keeps of `copy_name_in` for its rows (b3763). The window tests of that list use its project, its copies that a Task makes and takes away.
 #[cfg(test)]
 pub(crate) mod copy_names_tests;
+
+#[cfg(test)]
+mod copy_names_stuck_tests;

@@ -36,6 +36,13 @@ impl Live {
 /// The most often what an agent says wakes the panels.
 const NUDGE_EVERY: Duration = Duration::from_secs(1);
 
+/// Begins the listening to the folder of a project with `start` (`watch::start`) on a thread of the disk's own and waits for it a blink (`stuck_disk`): starting asks the folder for its real path, its git folder and its ignore
+/// files, and a mount that does not answer must not hold the frame that asks. None when the folder did not answer, and at once while an earlier start has not come back: it is asked again at the next look.
+fn listen_to_by<T: std::marker::Send + 'static>(root: &Path, start: impl FnOnce(&Path) -> Result<T, String> + std::marker::Send + 'static) -> Option<Result<T, String>> {
+    let asked = root.to_path_buf();
+    crate::stuck_disk::looked("listening", root, move || start(&asked))
+}
+
 /// How long the thread that draws the window waits for the disk to say where the files of a folder are rooted: a blink. A folder that is slower than that is left alone until it has answered. A test waits longer: a thread
 /// that is late on a busy machine is no folder that does not answer.
 #[cfg(not(test))]
@@ -923,8 +930,10 @@ impl Workspace {
         self.files.live.heard = None;
         self.files.live.tried = wanted.clone();
         let Some(root) = wanted else { return };
-        match watch::start(&root) {
-            Ok((watch, mut woken)) => {
+        match listen_to_by(&root, watch::start) {
+            // The folder did not answer in a blink: it is asked again at the next look, and not while this question is out.
+            None => self.files.live.tried = None,
+            Some(Ok((watch, mut woken))) => {
                 let task = cx.spawn(async move |this, cx| {
                     use futures::StreamExt as _;
                     while woken.next().await.is_some() {
@@ -935,7 +944,7 @@ impl Workspace {
                 });
                 self.files.live.heard = Some(Heard { _watch: watch, _task: task });
             }
-            Err(why) => log::info!("the files of {} are not listened to: {why}", root.display()),
+            Some(Err(why)) => log::info!("the files of {} are not listened to: {why}", root.display()),
         }
     }
 
@@ -1923,3 +1932,8 @@ mod files_stuck_tests;
 #[cfg(test)]
 #[path = "files_search_narrowing_tests.rs"]
 mod files_search_narrowing_tests;
+
+// The listening to the folder of a project is begun on a thread of the disk's own: a frame does not wait for a folder that does not answer.
+#[cfg(test)]
+#[path = "files_listen_tests.rs"]
+mod files_listen_tests;

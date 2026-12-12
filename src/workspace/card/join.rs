@@ -93,9 +93,7 @@ impl Workspace {
         // Every folder that is worked in: the list is of what runs on this computer, as the group of the panel is with its `All folders`.
         let mut roots: Vec<PathBuf> = self.sessions_root().into_iter().collect();
         roots.extend(self.projects.recents.list().iter().take(RUNNING_PROJECTS).cloned());
-        let mut folders: Vec<PathBuf> = roots.iter().flat_map(|root| sessions::roots_of(root)).collect();
-        folders.sort();
-        folders.dedup();
+        let (folders, _) = running_group::folders_of(&roots);
         let caches: Vec<asked::Cache> = self.files.card.heard.as_ref().map(|heard| heard.caches.clone()).unwrap_or_default();
         let homes = homes.unwrap_or_else(|| sessions::Homes { claude: PathBuf::new(), codex: PathBuf::new(), omp: PathBuf::new(), pi: PathBuf::new() });
         let look = Arc::new(sessions::Look { homes, roots: folders, now: sessions::wall_now(), caches });
@@ -203,8 +201,8 @@ impl Workspace {
             }
             return;
         };
-        // A folder that is gone is not where the pane starts: the screen goes to a session that is somewhere else, and it does not need the folder.
-        let cwd = running.folder.is_dir().then(|| running.folder.clone());
+        // A folder that is gone, or that does not answer, is not where the pane starts: the screen goes to a session that is somewhere else, and it does not need the folder.
+        let cwd = (super::resume_folder::standing_of(&running.folder) == super::resume_folder::Folder::There).then(|| running.folder.clone());
         self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
         self.session_taken_up(&sessions::name_key(running.product, &running.id), cx);
         // The pane knows its session from the first moment, as a pane that went back to it does: the group `Running` leaves it out, and a second press on it brings the pane forward.

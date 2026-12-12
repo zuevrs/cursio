@@ -231,6 +231,8 @@ mod root_words_tests;
 mod language_tests;
 // The banner at the top of a page: a title, the words under it and the acts at its end (b3525).
 mod banner;
+// A path that a person types is asked of the disk on a thread of its own: a mount that does not answer holds no key.
+mod typed_paths;
 
 /// What the bar's popover of the automations asks `SettingsView::show_schedules` for when it wants the empty form and not the form of a
 /// template (whose place in `schedule_form::TEMPLATES` is what it is asked for otherwise).
@@ -4476,7 +4478,7 @@ impl SettingsView {
         let note = match projects::expand_root(&root, home.as_deref()) {
             _ if root == "~" => Some(tr!("That is the whole home folder: name a folder in it, like ~/code").to_string()),
             None => Some(say_it_from_words()),
-            Some(folder) if !folder.is_dir() => Some(tr_f!("{root} is not a folder here", root = root)),
+            Some(folder) if !typed_paths::folder_is_there(&folder) => Some(tr_f!("{root} is not a folder here", root = root)),
             Some(_) if self.config.project_roots.iter().any(|one| one == &root) => Some(tr_f!("{root} is looked in already", root = root)),
             Some(_) => None,
         };

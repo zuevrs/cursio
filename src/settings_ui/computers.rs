@@ -1167,7 +1167,7 @@ impl SettingsView {
                     window.focus(&focus, cx);
                 } else {
                     let here = local_path(self.computers.path_here.read(cx).text());
-                    let direction = if here.is_file() { transfer::Direction::Send } else { transfer::Direction::Fetch };
+                    let direction = if super::typed_paths::file_is_there(&here) { transfer::Direction::Send } else { transfer::Direction::Fetch };
                     self.start_moving(&name, direction, cx);
                 }
                 true

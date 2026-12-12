@@ -595,14 +595,18 @@ pub(crate) fn copy_entries_dir(project: &Path) -> Option<PathBuf> {
     common_dir_of(project).map(|common| common.join("worktrees"))
 }
 
-/// The names of what is in `dir` (see `copy_entries_dir`), in order: none for a folder that is not there.
-pub(crate) fn entry_names(dir: &Path) -> Vec<std::ffi::OsString> {
+/// The names of what is in `dir` (see `copy_entries_dir`), in order: none for a folder that is not there. A window asks this at every frame, so the disk is asked on a thread of its own and waited for
+/// a blink (`stuck_disk`): None when it did not answer, and the one who asked keeps what it knew. A test counts the ask on the thread that makes it, not on the thread of the disk.
+pub(crate) fn entry_names(dir: &Path) -> Option<Vec<std::ffi::OsString>> {
     #[cfg(test)]
     asked();
-    let mut names: Vec<std::ffi::OsString> =
-        std::fs::read_dir(dir).map(|entries| entries.flatten().map(|entry| entry.file_name()).collect()).unwrap_or_default();
-    names.sort();
-    names
+    let path = dir.to_path_buf();
+    crate::stuck_disk::looked_in("entries", dir, move || {
+        let mut names: Vec<std::ffi::OsString> =
+            std::fs::read_dir(&path).map(|entries| entries.flatten().map(|entry| entry.file_name()).collect()).unwrap_or_default();
+        names.sort();
+        names
+    })
 }
 
 /// The project a folder is in, and the branch it is on, when it is in one: the

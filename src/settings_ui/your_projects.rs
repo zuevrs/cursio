@@ -57,7 +57,8 @@ pub(crate) fn name_fault(name: &str) -> Option<String> {
 impl SettingsView {
     /// The projects the window lists, from the window: the fold is made of them, and the form shows the one in front.
     pub fn set_known_projects(&mut self, known: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        self.yours.branches = known.iter().filter_map(|root| branch_of(root).map(|branch| (root.clone(), branch))).collect();
+        let before = std::mem::take(&mut self.yours.branches);
+        self.yours.branches = known.iter().filter_map(|root| branch_kept(root, &before, branch_of).map(|branch| (root.clone(), branch))).collect();
         self.yours.known = known;
         // What is being typed in a field is left as it is: the fields hold what the file says once the keyboard is out of them.
         let typing = [&self.fields.project_name, &self.fields.project_logo].iter().any(|field| field.read(cx).focus.is_focused(window));
@@ -164,6 +165,16 @@ impl SettingsView {
     }
 }
 
+/// The branch of `root` as `read` says it of the disk, asked on a thread of its own and waited for a blink (`stuck_disk`): the window lists every project it knows and says them again at every change of the
+/// file, so a project on a mount that does not answer must hold neither. A project that did not answer keeps the branch it had (`before`) and is asked again the next time.
+fn branch_kept(root: &std::path::Path, before: &std::collections::HashMap<PathBuf, String>, read: impl FnOnce(&std::path::Path) -> Option<String> + Send + 'static) -> Option<String> {
+    let asked = root.to_path_buf();
+    match crate::stuck_disk::looked_in("branch", root, move || read(&asked)) {
+        Some(branch) => branch,
+        None => before.get(root).cloned(),
+    }
+}
+
 /// The branch that the folder of a project has checked out: what `.git/HEAD` names, read where the folder keeps it (a Worktree has a `.git` file that says where). Nothing for a folder that
 /// is no repository, a head that is detached, or a file that cannot be read.
 pub(super) fn branch_of(root: &std::path::Path) -> Option<String> {
@@ -178,4 +189,42 @@ pub(super) fn branch_of(root: &std::path::Path) -> Option<String> {
     };
     let head = std::fs::read_to_string(git_dir.join("HEAD")).ok()?;
     head.trim().strip_prefix("ref: refs/heads/").map(str::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stuck_disk::{hold_out, place_of, until_back};
+    use std::collections::HashMap;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_project_that_answers_says_the_branch_it_says_and_none_when_it_says_none() {
+        let root = crate::testkit::scratch::fresh("yours-branch").join("project");
+        let kept = HashMap::from([(root.clone(), "was".to_string())]);
+        assert_eq!(branch_kept(&root, &kept, |_| Some("main".to_string())), Some("main".to_string()));
+        assert_eq!(branch_kept(&root, &kept, |_| None), None, "a head that is detached has no branch, whatever it had before");
+    }
+
+    #[test]
+    fn a_project_that_does_not_answer_holds_no_list_and_keeps_the_branch_it_had() {
+        let parent = crate::testkit::scratch::fresh("yours-stuck");
+        let root = parent.join("project");
+        let place = place_of("branch", &parent);
+        let release = hold_out(&place);
+        let kept = HashMap::from([(root.clone(), "feature".to_string())]);
+        let asked = Arc::new(AtomicUsize::new(0));
+        let counted = asked.clone();
+        let said = branch_kept(&root, &kept, move |_| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Some("main".to_string())
+        });
+        assert_eq!(said, Some("feature".to_string()), "the branch it had stays while it does not answer");
+        assert_eq!(asked.load(Ordering::SeqCst), 0, "the folder is not asked a second time while the first question is out");
+        assert_eq!(branch_kept(&root, &HashMap::new(), |_| Some("main".to_string())), None, "a project that was not heard of before has none until it answers");
+        release.send(()).unwrap();
+        until_back(&place);
+        assert_eq!(branch_kept(&root, &kept, |_| Some("main".to_string())), Some("main".to_string()), "it is asked again once it has come back");
+    }
 }

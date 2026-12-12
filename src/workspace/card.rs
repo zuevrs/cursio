@@ -100,6 +100,8 @@ mod commit_block;
 mod session_agent;
 // The Changes tab with a diff in it: how the list and the diff share the tab, and the drawing of the two.
 pub(in crate::workspace) mod diff_columns;
+// Whether the folder of a session that is gone back to is there, asked of a disk that may not answer.
+mod resume_folder;
 
 /// How long what was read of the sessions is believed.
 const EARLIER_FOR: Duration = Duration::from_secs(20);
@@ -1075,6 +1077,13 @@ pub(super) fn computer_gone(machine: &str, what: &str, name: &'static str, theme
     StateBlock::failed(Room::Panel, title, Why::plain(line), open, &theme)
 }
 
+/// What `ask` says of whether the folder `root` is in a git repository, asked of the disk on a thread of its own and waited for a blink (`stuck_disk`): the panels ask it at every frame in which the list
+/// of changes is empty. A folder that did not answer is as if it were in one, as another computer is: it is not known to be in none, which would offer to make one in it.
+fn in_repository_by(root: &Path, ask: impl FnOnce(&Path) -> bool + std::marker::Send + 'static) -> bool {
+    let asked = root.to_path_buf();
+    crate::stuck_disk::looked("repository", root, move || ask(&asked)).unwrap_or(true)
+}
+
 /// What the Changes list says when there is nothing in it, in one sentence with no full stop (as every title of a state is): that
 /// nothing has changed, or, in a folder that is in no git repository, that it is in none (the line under it says what that leaves).
 fn nothing_changed(in_repository: bool) -> &'static str {
@@ -1944,9 +1953,7 @@ impl Workspace {
         if self.machine.is_some() && self.far.is_none() {
             return;
         }
-        if self.machine.is_none() && !past.cwd.is_dir() {
-            let shown = projects::shown(&past.cwd, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
+        if self.machine.is_none() && !self.resume_folder_is_there(&past.cwd, cx) {
             return;
         }
         let line = format!("{command}\r");
@@ -2008,9 +2015,7 @@ impl Workspace {
         let cwd = PathBuf::from(&said.cwd);
         // Whether a folder over there is there is for its shell to say, in the tab that goes to it (as for the sessions that
         // files tell of): the command is typed there, and `$CURSIO_BIN` is the Cursio of that computer.
-        if self.machine.is_none() && !cwd.is_dir() {
-            let shown = projects::shown(&cwd, crate::procinfo::home().as_deref());
-            cx.emit(WorkspaceEvent::Tell(tr_f!("{shown} is not there any more.", shown = shown)));
+        if self.machine.is_none() && !self.resume_folder_is_there(&cwd, cx) {
             return;
         }
         let pane = self.start_session_at(at, Some(cwd), format!("{command}\r"), Some(said.id.clone()), window, cx);
@@ -2505,9 +2510,10 @@ impl Workspace {
         self.files.card.counted.as_ref().filter(|counted| counted.root == tree.root())
     }
 
-    /// Whether the folder of the tree is in a git repository. On another computer it is not known from here: it is as if it were.
+    /// Whether the folder of the tree is in a git repository. On another computer it is not known from here: it is as if it were, and so it is for a folder that does not answer (`in_repository_by`).
     pub(super) fn in_repository(&self, tree: &files::Tree) -> bool {
-        self.machine.is_some() || projects::find(tree.root(), crate::procinfo::home().as_deref()).is_some()
+        let home = crate::procinfo::home();
+        self.machine.is_some() || in_repository_by(tree.root(), move |root| projects::find(root, home.as_deref()).is_some())
     }
 
     // ---- the switch --------------------------------------------------------
@@ -3151,3 +3157,11 @@ mod dsh_workers_tests;
 #[cfg(test)]
 #[path = "card/language_b_tests.rs"]
 mod language_b_tests;
+
+// The folders that the readers of the running sessions look in, and whether a folder is in a repository, are asked of the disk on threads of their own: a folder that does not answer holds no frame.
+#[cfg(test)]
+#[path = "card/running_folders_tests.rs"]
+mod running_folders_tests;
+#[cfg(test)]
+#[path = "card/repository_look_tests.rs"]
+mod repository_look_tests;
