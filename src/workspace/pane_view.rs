@@ -508,7 +508,7 @@ pub(super) fn ended_words(exited: Option<i32>, lost: bool, reconnecting: bool, w
     match (exited, lost) {
         _ if lost => Some(tr!("Cursio's background server went away").to_string()),
         _ if reconnecting && waits_for_a_person => Some(match machine {
-            Some(machine) => tr_f!("Cannot reach {machine}", machine = machine),
+            Some(machine) => tr_f!("{machine} cannot be reached", machine = machine),
             None => tr!("cannot reach Cursio's background server").to_string(),
         }),
         _ if reconnecting => Some(match machine {
