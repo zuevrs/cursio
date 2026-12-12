@@ -176,6 +176,8 @@ mod devin_signed_out;
 mod real_signed_out;
 // The bad days that no real run has recorded (a sign-in or a usage cap said in the middle of a turn, a model that is gone, a helper that is not there), said by a stand-in with the frames of the recordings and of the providers' tables: the turn ends once, as the cause it is, and is not sent again.
 mod bad_day_wires;
+// What the Thread tells of the days that a Hermes Agent's provider refused a turn (a model gone, a key refused, a cap reached): the cause that the agent says before its closing sentence, read as any provider's words are.
+mod hermes_failed_days;
 // A read in the shape that the real Devin made over ACP (a `tool_call` of kind `read` titled `Read file`, three updates, no ask): the card needs no way to read its results, and says the row from the file the call named (b5377).
 mod devin_read_turn;
 // How many Threads may work at once: a turn past the limit waits for room, in its Thread's own queue, and begins when a Thread stops.

@@ -250,13 +250,20 @@ impl VendorAcpQuirks for HermesQuirks {
     /// SEEN on a real run of 2026-12-11 (the first message to a Hermes in an empty home, up and ready): the agent says `Hermes is not connected to any AI provider yet. Run `hermes model` ...` as its answer and then
     /// fails the prompt as `Internal error` with the details `admitted_turn_failed`, which says nothing of why. The line it said is the cause, so it stands as the failure's words (`says_signed_out` reads it), and the
     /// Thread offers the sign-in with the line behind it. Only that failure, after that line as the first of the answer: the same failure after other words, or other words after that line, are left as they came.
+    ///
+    /// SEEN on three real days of 2026-12-12 (a model that is gone, a key that was refused, a cap that was reached: one wire each): the same failure under an answer that is the provider's refusal in Hermes' own words, a
+    /// few lines with the status of HTTP in them, and Hermes' closing sentence as the last of them (`cause_before_notice`). What stands before that sentence is the cause, and the Thread reads it as it reads every
+    /// provider's words (the model to switch, the sign in, the plan limit), where the code's name said nothing and the closing sentence was no reason.
     fn failure_named_in_answer(&self, said: &str, answer: &str) -> Option<String> {
         if !said.contains(TURN_FAILED) {
             return None;
         }
         let line = answer.lines().map(str::trim).find(|line| !line.is_empty())?;
         let begins = line.trim_start_matches(|ch: char| !ch.is_alphanumeric());
-        begins.strip_prefix("Hermes ").is_some_and(|rest| rest.starts_with(NOT_CONNECTED)).then(|| line.to_string())
+        if begins.strip_prefix("Hermes ").is_some_and(|rest| rest.starts_with(NOT_CONNECTED)) {
+            return Some(line.to_string());
+        }
+        cause_before_notice(answer)
     }
 
     /// A read, the call that looks a tool up (`tool_describe`), and a tool of an MCP server that a client sent in `session/new`. The tool is called by Hermes Agent `mcp__editor_NAME_HASH__tool` (SEEN on 0.23.2, the real call of Cursio's `pane_list`: `mcp__editor_cursio_86ff2559__pane_list`),
@@ -447,7 +454,8 @@ const NOT_CONNECTED: &str = "is not connected to any AI provider yet";
 const TURN_FAILED: &str = "admitted_turn_failed";
 
 /// The sentences that Hermes Agent's failure copy closes a turn with when the turn ended without a reply (`agent/turn_failure_copy.py` of 0.22.2: the notice of a turn that failed, of one that failed after some of its
-/// actions ran, and of an automated delivery that was cut), as another client of Hermes quotes them. Not SEEN on a recording of ours: what Hermes says on a real day of model gone, signed out or a cap is owed.
+/// actions ran, and of an automated delivery that was cut), as another client of Hermes quotes them. Only the first was SEEN, on three real days of 2026-12-12 (a model that was gone, a key that was refused and a cap
+/// that was reached, `acp/tests/hermes_failed_days.rs`); what Hermes closes a turn with on a day of another cause, and the other two sentences, are owed.
 const FAILED_TURN_NOTICES: [&str; 3] = [
     "Your request was not processed. Send it again if you still want me to carry it out.",
     "This turn did not complete. Some actions may already have run; verify their effects before resending.",
@@ -461,6 +469,25 @@ fn failed_turn_notice(answer: &str) -> Option<SaidFailure> {
     let notice = FAILED_TURN_NOTICES.iter().find(|notice| said.ends_with(**notice))?;
     let before = &said[..said.len() - notice.len()];
     (before.is_empty() || before.ends_with('\n')).then(|| SaidFailure { cause: None, said: (*notice).to_string() })
+}
+
+/// The most bytes before the closing sentence that are taken for the cause of a failed turn: what Hermes Agent says of a provider's refusal is a few lines (SEEN on 2026-12-12: 222, 264 and 355 bytes before the sentence), and a
+/// longer text is an answer that the failure cut short, which is no account of why.
+const MOST_CAUSE: usize = 1_500;
+
+/// The words that stand before the notice of `FAILED_TURN_NOTICES` that `answer` ends with as a line of its own, when they are some and not many (`MOST_CAUSE`). Hermes Agent tells a provider's refusal as its answer, and closes it with the
+/// notice, whatever the cause was: its own sentence of what happened, a blank line, the provider's words with their status (`Provider said: HTTP 404: ...`), a blank line and the notice. Nothing is read of the words here: the window's
+/// table of causes reads them by their form, as it reads the words of any provider. `None` where the answer does not end with the notice, or the notice is the whole of it (there is no cause then), or there are more words than a
+/// refusal is.
+fn cause_before_notice(answer: &str) -> Option<String> {
+    let said = answer.trim();
+    let notice = FAILED_TURN_NOTICES.iter().find(|notice| said.ends_with(**notice))?;
+    let before = &said[..said.len() - notice.len()];
+    if !before.ends_with('\n') {
+        return None;
+    }
+    let cause = before.trim();
+    (!cause.is_empty() && cause.len() <= MOST_CAUSE).then(|| cause.to_string())
 }
 
 /// The mark that the adapter puts before the result of a call: a bullet whose key is `result`, and a space.
