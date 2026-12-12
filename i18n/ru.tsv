@@ -18,7 +18,6 @@ could not be set up	не удалось настроить
 # What the first screen says about its dots and where to go next (src/welcome/plan.rs, src/welcome_ui.rs); the badge of the bar's menu button
 Setup failed	Не удалось настроить
 {ready} or {found}	{ready} или {found}
-Settings, Agents shows how to install one.	В Настройках, на странице «Агенты», показано, как установить агента.
 [Settings, Agents] shows how to install one	в [Настройках, на странице «Агенты»], показано, как установить агента
 Sign in from [Settings, Agents].	Войти можно в [Настройках, на странице «Агенты»].
 {names} need sign-in	{names}: нужно войти
