@@ -10,7 +10,7 @@
 use super::*;
 
 /// What a row of a read says of a file that it read and that has the name of a picture.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) enum Verdict {
     /// A picture of this computer inside what the Thread may look at: where it is, once the links and the `..` on its way are followed.
     Draw(PathBuf),
@@ -74,23 +74,57 @@ pub(super) fn judge(name: &str, folder: Option<&Path>, home: Option<&Path>, here
     if crate::os_fs::is_far_from(&named, folder) && crate::os_fs::is_far_from(&named, home) {
         return Verdict::Unavailable;
     }
-    // Where the name leads when its links and its `..` are followed: that is what is looked at, and what is drawn.
-    let Ok(real) = named.canonicalize() else { return Verdict::Unavailable };
+    // What the disk says of the name is asked in ONE question, on a thread of the disk's own and waited for a blink (`stuck_disk`): the row asks it at every frame while it is open, and a folder that does not
+    // answer must not hold one. Where it does not, the row says what it said the last time it was answered, and nothing for a name that it never was.
+    let key = (named, folder.map(Path::to_path_buf));
+    let asked = key.clone();
+    let Some(seen) = crate::stuck_disk::looked_in("picture", &key.0, move || read_seen(&asked.0, asked.1.as_deref())) else {
+        return recalled(&key).unwrap_or(Verdict::Unavailable);
+    };
+    let verdict = match seen {
+        None => Verdict::Unavailable,
+        Some(seen) if !seen.inside && !own(&seen.real) => Verdict::Unavailable,
+        Some(seen) if !seen.is_file => Verdict::Unavailable,
+        Some(seen) if seen.len > PROSE_FILE_MOST => Verdict::TooBig,
+        Some(seen) if file_pixels(&seen.real).is_none() => Verdict::Unavailable,
+        Some(seen) => Verdict::Draw(seen.real),
+    };
+    remember(key, &verdict);
+    verdict
+}
+
+/// What the disk says of a file that the title of a read names.
+struct Seen {
+    /// Where the name leads when its links and its `..` are followed: that is what is looked at, and what is drawn.
+    real: PathBuf,
+    /// Whether that lies inside the folder of the Thread.
+    inside: bool,
+    is_file: bool,
+    len: u64,
+}
+
+/// `Seen` as the disk answers it, on its own thread: none for a name that leads nowhere or that cannot be looked at.
+fn read_seen(named: &Path, folder: Option<&Path>) -> Option<Seen> {
+    let real = named.canonicalize().ok()?;
     let inside = folder.and_then(|folder| folder.canonicalize().ok()).is_some_and(|folder| real.starts_with(folder));
-    if !inside && !own(&real) {
-        return Verdict::Unavailable;
+    let meta = std::fs::metadata(&real).ok()?;
+    Some(Seen { real, inside, is_file: meta.is_file(), len: meta.len() })
+}
+
+/// The verdicts that were told while the disk answered, by the name and the folder of the Thread, the last few: what a row says of a file whose disk has stopped answering.
+static KEPT_VERDICTS: std::sync::Mutex<Vec<((PathBuf, Option<PathBuf>), Verdict)>> = std::sync::Mutex::new(Vec::new());
+const KEPT_VERDICTS_MOST: usize = 32;
+
+fn remember(key: (PathBuf, Option<PathBuf>), verdict: &Verdict) {
+    if let Ok(mut kept) = KEPT_VERDICTS.lock() {
+        kept.retain(|(known, _)| *known != key);
+        kept.insert(0, (key, verdict.clone()));
+        kept.truncate(KEPT_VERDICTS_MOST);
     }
-    let Ok(meta) = std::fs::metadata(&real) else { return Verdict::Unavailable };
-    if !meta.is_file() {
-        return Verdict::Unavailable;
-    }
-    if meta.len() > PROSE_FILE_MOST {
-        return Verdict::TooBig;
-    }
-    if file_pixels(&real).is_none() {
-        return Verdict::Unavailable;
-    }
-    Verdict::Draw(real)
+}
+
+fn recalled(key: &(PathBuf, Option<PathBuf>)) -> Option<Verdict> {
+    KEPT_VERDICTS.lock().ok()?.iter().find(|(known, _)| known == key).map(|(_, verdict)| verdict.clone())
 }
 
 /// The pictures of the row of a read, as thumbnails in the inset of the lines above them (`tool_pictures`): one for each file that its title names, and in the place
@@ -185,6 +219,24 @@ mod tests {
             std::os::unix::fs::symlink(parent.join("outside.png"), folder.join("link.png")).unwrap();
             assert_eq!(judge("link.png", Some(&folder), None, true, &nobody_owns), Verdict::Unavailable, "a link that leads out is where it leads");
         }
+    }
+
+    #[test]
+    fn a_folder_that_does_not_answer_holds_no_frame_and_the_row_says_what_it_said_before_or_nothing() {
+        let folder = scratch("stuck");
+        picture_at(&folder.join("seen.png"));
+        picture_at(&folder.join("new.png"));
+        let seen = judge("seen.png", Some(&folder), None, true, &nobody_owns);
+        assert!(matches!(seen, Verdict::Draw(_)), "the picture that was looked at while the folder answered: {seen:?}");
+        let place = crate::stuck_disk::place_of("picture", &folder);
+        let release = crate::testkit::stuck_disk::hold_out(&place);
+        let began = std::time::Instant::now();
+        assert_eq!(judge("new.png", Some(&folder), None, true, &nobody_owns), Verdict::Unavailable, "a file that was never looked at is not known to be a picture");
+        assert_eq!(judge("seen.png", Some(&folder), None, true, &nobody_owns), seen, "and the one that was is what it was");
+        assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_millis(500)), "the folder held the row");
+        release.send(()).unwrap();
+        crate::testkit::stuck_disk::until_back(&place);
+        assert!(matches!(judge("new.png", Some(&folder), None, true, &nobody_owns), Verdict::Draw(_)), "it is looked at again once the folder has answered");
     }
 
     #[test]

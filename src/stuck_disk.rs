@@ -187,6 +187,12 @@ fn folder_of(path: &Path) -> &Path {
     path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(path)
 }
 
+/// What `read` says of `path` for a look of `kind`, asked under the folder that holds it (`looked`): the files of one folder are one place, so a folder that does not answer holds the first look at one of its files for a blink
+/// and the others, in the same frame and in the frames after it, not at all.
+pub fn looked_in<T: Send + 'static>(kind: &str, path: &Path, read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    looked(kind, folder_of(path), read)
+}
+
 /// Whether `path` is a folder, as the disk says it within a blink: none when the disk did not answer, which is not known to be gone. The question is asked under the folder that holds the path (`looked`), so the
 /// paths of one mount that does not answer hold one thread between them and one blink of the first look, and every look after it is turned away at once.
 pub fn is_dir_in(kind: &str, path: &Path) -> Option<bool> {

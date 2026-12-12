@@ -297,8 +297,18 @@ pub(super) fn prose_of(url: &str) -> Prose<'_> {
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| PICTURE_EXTENSIONS.iter().any(|known| extension.eq_ignore_ascii_case(known)));
-    let small_file = std::fs::metadata(&path).is_ok_and(|meta| meta.is_file() && meta.len() <= PROSE_FILE_MOST);
-    if named_like_a_picture && small_file { Prose::File(path) } else { Prose::Refused }
+    // The disk is asked only about a file that has the name of a picture.
+    if named_like_a_picture && is_small_file(&path) { Prose::File(path) } else { Prose::Refused }
+}
+
+/// Whether `path` is a regular file of at most `PROSE_FILE_MOST` bytes, as the disk says it within a blink (`stuck_disk`): the Thread asks it at every frame that draws the picture, and a file on a mount that does not
+/// answer must not hold a frame. Where the disk has not answered the file is what it was when its picture was last read (`file_pixels` keeps its length), and a file that was never read is not known to be one.
+fn is_small_file(path: &Path) -> bool {
+    let asked = path.to_path_buf();
+    match crate::stuck_disk::looked_in("picture", path, move || std::fs::metadata(&asked).is_ok_and(|meta| meta.is_file() && meta.len() <= PROSE_FILE_MOST)) {
+        Some(small) => small,
+        None => last_read_of(path).is_some_and(|(len, _)| len <= PROSE_FILE_MOST),
+    }
 }
 
 /// The name of the block that the Thread's markdown is given for a picture of its own (`TextView::markdown_block_renderer`).
@@ -318,13 +328,30 @@ pub(super) fn pixels_of(bytes: &[u8]) -> Option<(u32, u32)> {
     crate::term_images::image_dimensions(bytes).or_else(|| crate::browser::stream::jpeg_size(bytes))
 }
 
+/// What was kept of the file of a picture when its head was last read: where it is, how long it was and when it was written (its stamp), and how big its picture is.
+type Kept = (PathBuf, u64, Option<std::time::SystemTime>, Option<(u32, u32)>);
+static KEPT: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());
+
+/// How long the file at `path` was when its head was last read, and how big its picture was then (none for a file that is no picture): all that is shown of a file whose disk does not answer.
+fn last_read_of(path: &Path) -> Option<(u64, Option<(u32, u32)>)> {
+    KEPT.lock().ok()?.iter().find(|(kept, ..)| kept == path).map(|(_, len, _, size)| (*len, *size))
+}
+
 /// How big the picture in a file is, in pixels, read from the head of the file and kept with what the file was then (its length and
 /// when it was written), so that a file written over is read again and one that was not is not read in every frame. A file that is no
-/// picture is kept as none.
+/// picture is kept as none. The file is looked at on a thread of the disk's own and waited for a blink (`stuck_disk`), at every frame that
+/// draws its picture: where the disk does not answer in that time the size is what was kept, whatever the file is now, and none for a file that was never read.
 pub(super) fn file_pixels(path: &Path) -> Option<(u32, u32)> {
+    let asked = path.to_path_buf();
+    match crate::stuck_disk::looked_in("picture", path, move || read_pixels(&asked)) {
+        Some(size) => size,
+        None => last_read_of(path).and_then(|(_, size)| size),
+    }
+}
+
+/// `file_pixels` as the disk answers it: the file is looked at, and its head is read only when it is not the one that was kept. It runs on the disk's own thread.
+fn read_pixels(path: &Path) -> Option<(u32, u32)> {
     use std::io::Read as _;
-    type Kept = (PathBuf, u64, Option<std::time::SystemTime>, Option<(u32, u32)>);
-    static KEPT: std::sync::Mutex<Vec<Kept>> = std::sync::Mutex::new(Vec::new());
     let meta = std::fs::metadata(path).ok()?;
     // A pipe or a device is not read: opening one may never return.
     if !meta.is_file() {
@@ -1109,6 +1136,30 @@ mod tests {
         // A header that said nothing is still a box that can be laid out.
         let (width, ratio) = prose_box((0, 0));
         assert!(width >= 1.0 && ratio > 0.0, "{width} {ratio}");
+    }
+
+    #[test]
+    fn a_folder_that_does_not_answer_shows_the_pictures_that_were_kept_and_holds_no_frame() {
+        let dir = scratch("pixels-stuck");
+        let (seen, new) = (dir.join("seen.png"), dir.join("new.png"));
+        std::fs::write(&seen, png_of(64, 48)).unwrap();
+        std::fs::write(&new, png_of(32, 16)).unwrap();
+        let (seen_at, new_at) = (crate::testkit::file_address(&seen), crate::testkit::file_address(&new));
+        assert_eq!(file_pixels(&seen), Some((64, 48)));
+        assert_eq!(prose_of(&seen_at), Prose::File(seen.clone()));
+        let place = crate::stuck_disk::place_of("picture", &dir);
+        let release = crate::testkit::stuck_disk::hold_out(&place);
+        let began = std::time::Instant::now();
+        std::fs::write(&seen, png_of(8, 8)).unwrap();
+        assert_eq!(file_pixels(&seen), Some((64, 48)), "what was kept of a file is shown while its folder does not answer, whatever the file is now");
+        assert_eq!(prose_of(&seen_at), Prose::File(seen.clone()), "and it is the file that it was");
+        assert_eq!(file_pixels(&new), None, "a file that was never looked at is not known to be a picture");
+        assert_eq!(prose_of(&new_at), Prose::Refused);
+        assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_millis(500)), "the folder held the frame");
+        release.send(()).unwrap();
+        crate::testkit::stuck_disk::until_back(&place);
+        assert_eq!(file_pixels(&seen), Some((8, 8)), "the file is looked at again once the folder has answered");
+        assert_eq!(file_pixels(&new), Some((32, 16)));
     }
 
     #[test]
