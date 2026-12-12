@@ -1315,8 +1315,7 @@ fn small_action(id: impl Into<ElementId>, icon: &'static str, label: impl Into<S
         .text_size(px(11.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(quiet.ink)
-        .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
-        .active(move |style| style.bg(quiet.pressed))
+        .lit_shaped(&theme, Lit::Button)
         .child(glyph(icon, controls::ICON_SMALL, quiet.ink))
         .child(label.into())
 }

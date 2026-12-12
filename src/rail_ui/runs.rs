@@ -4,7 +4,7 @@
 use super::*;
 use crate::probe::named;
 use crate::runs_inbox::{MORE, MOST_ROWS, ROW, ROW_GAP, Row};
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped, Surface as _};
 
 /// A small button for a row: the name it is known by to the scripts, what it shows, what it says.
 fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -21,8 +21,7 @@ fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, them
         .shaped(Form::Chip)
         .bg(quiet.fill)
         .cursor_pointer()
-        .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
-        .active(move |style| style.bg(quiet.pressed))
+        .lit_shaped(&theme, Lit::Button)
         .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(quiet.ink)

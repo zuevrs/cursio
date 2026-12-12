@@ -6,7 +6,7 @@ use super::roster_card::{HelperCount, ROSTER_BASE, ROSTER_LETTERS};
 use super::*;
 use crate::design;
 use crate::keymap::live::{keys_or, tip_keys};
-use crate::design::Shaped;
+use crate::design::{Lit, Shaped, Surface as _};
 
 /// How much of a chip in the header of a pane is drawn when the pane is narrow:
 /// its words in full, a word of it cut to an ellipsis, its icon alone with a
@@ -1342,8 +1342,7 @@ impl Workspace {
                     .text_color(ink)
                     .when(link, |this| {
                         this.cursor_pointer()
-                            .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
-                            .active(move |style| style.bg(quiet.pressed))
+                            .lit_shaped(&theme, Lit::Button)
                             .tooltip(widgets::tip(tr!(crate::machines::RETRY_NOW), None, None, theme))
                             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
@@ -1378,8 +1377,7 @@ impl Workspace {
                     .shaped(crate::design::Form::Round)
                     .cursor_pointer()
                     .bg(quiet.fill)
-                    .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
-                    .active(move |style| style.bg(quiet.pressed))
+                    .lit_shaped(&theme, Lit::Button)
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(if running.heavy { theme.warn } else { theme.text_dim })
@@ -1425,8 +1423,7 @@ impl Workspace {
                     .shaped(crate::design::Form::Round)
                     .cursor_pointer()
                     .bg(quiet.fill)
-                    .map(|chip| crate::controls::fade_fill_with_press(chip, quiet.hover))
-                    .active(move |style| style.bg(quiet.pressed))
+                    .lit_shaped(&theme, Lit::Button)
                     .text_size(px(11.0))
                     .font_weight(gpui_kit::FontWeight::MEDIUM)
                     .text_color(theme.text_dim)

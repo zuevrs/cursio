@@ -44,7 +44,7 @@ mod page_find;
 mod remote_link;
 mod table;
 use table::Form;
-use crate::design::Shaped;
+use crate::design::{Lit, Shaped, Surface as _};
 mod outline;
 mod pages;
 mod find;
@@ -1828,8 +1828,7 @@ fn pill(id: &'static str, icon: &'static str, label: impl Into<SharedString>, th
         .text_size(px(12.0))
         .font_weight(gpui_kit::FontWeight::MEDIUM)
         .text_color(quiet.ink)
-        .map(|button| crate::controls::fade_fill_with_press(button, quiet.hover))
-        .active(move |style| style.bg(quiet.pressed))
+        .lit_shaped(&theme, Lit::Button)
         .child(glyph(icon, controls::ICON_SMALL, quiet.ink))
         .child(label.into())
 }

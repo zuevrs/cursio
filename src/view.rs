@@ -50,7 +50,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use crate::design::{Form, Shaped};
+use crate::design::{Form, Lit, Shaped};
 
 mod alt_click;
 mod app_link;
@@ -3247,8 +3247,7 @@ impl TerminalView {
             .items_center()
             .shaped(Form::Card)
             .bg(fills.fill)
-            .map(|chip| crate::controls::fade_fill_with_press(chip, fills.hover))
-            .active(move |style| style.bg(fills.pressed))
+            .lit_shaped(&theme, Lit::Button)
             .cursor_pointer()
             .text_size(px(12.0))
             .font_weight(FontWeight::MEDIUM)
