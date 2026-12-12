@@ -389,13 +389,37 @@ pub fn shown(path: &Path, home: Option<&Path>) -> String {
         if let Ok(rest) = path.strip_prefix(home) {
             return if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(rest) };
         }
-        if let (Ok(cpath), Ok(chome)) = (crate::os_fs::canonical(path), crate::os_fs::canonical(home))
-            && let Ok(rest) = cpath.strip_prefix(&chome)
-        {
-            return if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(rest) };
+        if let Some(rest) = below_home_by_links(path, home) {
+            return if rest.as_os_str().is_empty() { "~".to_string() } else { crate::os_paths::tilde_form(&rest) };
         }
     }
     crate::os_fs::said(path)
+}
+
+/// What lies below the home folder when the links of `path` and of `home` are followed, for a path that is not below it as it is spelled (`/private/var/..` for `/var/..`, a drive that is mapped). Where the path is a folder
+/// of a project that is on a disk that does not answer, the thread that draws the window must not wait for the links: the disk is asked once, on a thread of its own and for a blink (`os_fs::asked_in_time`), and what it says is
+/// kept, so that the rows of a list ask it no more at each frame. A path that the disk has not answered for is said as it is spelled, and asked about again the next time.
+fn below_home_by_links(path: &Path, home: &Path) -> Option<PathBuf> {
+    type Told = std::collections::HashMap<(PathBuf, PathBuf), Option<PathBuf>>;
+    /// The most answers that are kept: a list of projects is a few dozen, and when the notes are full they begin again.
+    const TOLD_MOST: usize = 512;
+    static TOLD: std::sync::OnceLock<std::sync::Mutex<Told>> = std::sync::OnceLock::new();
+    let told = || TOLD.get_or_init(Default::default).lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let key = (path.to_path_buf(), home.to_path_buf());
+    if let Some(known) = told().get(&key) {
+        return known.clone();
+    }
+    let (asked_path, asked_home) = key.clone();
+    let rest = crate::os_fs::asked_in_time("shown", path, move || {
+        let (real, real_home) = (crate::os_fs::canonical(&asked_path).ok()?, crate::os_fs::canonical(&asked_home).ok()?);
+        real.strip_prefix(&real_home).ok().map(Path::to_path_buf)
+    })?;
+    let mut told = told();
+    if told.len() >= TOLD_MOST {
+        told.clear();
+    }
+    told.insert(key, rest.clone());
+    rest
 }
 
 /// Whether a folder is the project or inside it.
@@ -1271,6 +1295,9 @@ mod folder_check_tests;
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(all(test, feature = "gui"))]
+mod shown_stuck_tests;
 
 // What the list of Sessions keeps of `copy_name_in` for its rows (b3763). The window tests of that list use its project, its copies that a Task makes and takes away.
 #[cfg(test)]

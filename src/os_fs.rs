@@ -537,6 +537,12 @@ pub fn canonical(path: impl AsRef<Path>) -> io::Result<PathBuf> {
     canonicalize(path.as_ref()).map(|real| plain(&real))
 }
 
+/// What `read` says of what lies at `path`, asked of the disk on the thread that draws the window: it is asked on a thread of its own and waited for a blink (`stuck_disk::looked_in`, a look of `kind`), so that a path on a
+/// mount that does not answer holds no frame and no key. None when the disk did not answer.
+pub fn asked_in_time<T: Send + 'static>(kind: &str, path: &Path, read: impl FnOnce() -> T + Send + 'static) -> Option<T> {
+    crate::stuck_disk::looked_in(kind, path, read)
+}
+
 /// A path with the long spelling of Windows (`\\?\C:\a`, `\\?\UNC\host\share\a`) put in the short one that git, a program and a person take
 /// (`C:\a`, `\\host\share\a`), where the short one names the same place (see `plain_spelling`); every other path is as it is. It is the one place
 /// that says where a path leaves the program: to git as a folder to make or to run in, to a program as its folder or its argument, to a person in a

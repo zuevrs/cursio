@@ -29,7 +29,16 @@ pub fn runs_when_opened_on_windows(path: &Path) -> bool {
         // The ending is the text after the last dot, all of the name for a file that is called nothing else (`.cmd`, which Windows runs as it runs `a.cmd`): `Path::extension` says none for it.
         name.contains(':') || name.rsplit_once('.').is_some_and(|(_, kind)| RUNS_WHEN_OPENED_ON_WINDOWS.iter().any(|known| kind.eq_ignore_ascii_case(known)))
     };
-    runs(path) || crate::os_fs::canonical(path).is_ok_and(|real| runs(&real))
+    if runs(path) {
+        return true;
+    }
+    // What a link leads to is asked of the disk on a thread of its own and waited for a blink, as the window's thread asks this at each frame of a menu: a path on a mount that does not answer is no link that is known to lead
+    // anywhere harmless, so it is taken to run (a file that is shown as text and not run, where it is opened), and the window is not held.
+    let asked = path.to_path_buf();
+    match crate::os_fs::asked_in_time("opens", path, move || crate::os_fs::canonical(&asked).ok()) {
+        Some(real) => real.is_some_and(|real| runs(&real)),
+        None => true,
+    }
 }
 
 /// The kinds of file that Windows RUNS when it opens them as a double click does: programs and installers, scripts (the shells', the script host's, the
@@ -203,6 +212,9 @@ pub fn fail_with_a_code_and_no_window() {
 
 #[cfg(test)]
 mod ending_tests;
+
+#[cfg(all(test, feature = "gui"))]
+mod stuck_disk_tests;
 
 #[cfg(test)]
 mod error_mode_tests;

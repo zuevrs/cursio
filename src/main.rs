@@ -367,8 +367,8 @@ mod frame_log;
 // A readout of how the window starts, on request (`CURSIO_START_LOG`): the first frame, the tabs, the list of sessions, the folders listened to.
 #[cfg(feature = "gui")]
 mod start_log;
-// What is asked of a person's folder on the thread that draws the window is asked on a thread of its own and waited for a moment (a share that never answers).
-#[cfg(feature = "gui")]
+// What is asked of a person's folder on the thread that draws the window is asked on a thread of its own and waited for a moment (a share that never answers). The engine's own files ask it too
+// (`os_fs::asked_in_time`), so it is built in every shape of the program.
 mod stuck_disk;
 // A window that is shown and draws nothing: looked at after a wake, a display change and a change to visible, and nudged (b945).
 #[cfg(feature = "gui")]
