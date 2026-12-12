@@ -1,8 +1,11 @@
 //! The Updates page (`updates_page.rs`): the one place of everything that can be brought up to date. General has one line that says in a word how Cursio stands and opens the page; the page has
-//! when the look was last made with `Check now`, a row for Cursio and one for each agent that has something to say, and behind `More` the four settings of the look. The rows were the card that
-//! opened General, three rows of About and the words under the agents; what each says, what each is called to a script and what each writes are what they were. The windows are GPUI's test
+//! when the look was last made with `Check now`, a row for Cursio and one for each agent that has something to say, and behind `More` the two settings of the look: `Update automatically`, one choice
+//! that took the place of the three switches (his b6167), and the channel. The rows were the card that opened General, three rows of About and the words under the agents; what each says and what each
+//! is called to a script are what they were, and what each writes is what it was (the keys never changed). The windows are GPUI's test
 //! platform: nothing is read from the data folder, nothing is asked of a network and `open` is only written down (`files::opened`).
 
+use super::cursor_rows::into_view;
+use super::keyboard_page::touch;
 use super::*;
 use crate::config::UpdateChannel;
 use crate::config_edit::Pick;
@@ -10,14 +13,16 @@ use crate::settings_ui::about_page::{self, AgentNewer, version_word};
 use crate::settings_ui::updates_page::Says;
 use crate::update_check::download::Standing;
 use crate::vendors::VendorId;
+use crate::workspace::update_levels::Level;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const LATEST: &str = "https://github.com/cursio-dev/cursio/releases/latest";
 const NEWEST: &str = "0.1.0-alpha.99";
 
-/// The rows that a search is given from the page, by title, as the page plans them while the look is on.
-const THE_ROWS: [&str; 5] = ["Last checked", "Cursio", "Look for updates", "Download updates", "Update channel"];
+/// The rows that a search is given from the page, by title, as the page plans them while the look is on. MENDED to the new fact (his b6167): the three switches of the look are the one row
+/// `Update automatically`, so they are four.
+const THE_ROWS: [&str; 4] = ["Last checked", "Cursio", "Update automatically", "Update channel"];
 
 /// The seconds since 1970 of now, as the file of the check counts them.
 fn now() -> u64 {
@@ -83,7 +88,8 @@ fn general_has_one_line_that_points_to_the_page_and_a_press_on_it_opens_the_page
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let boxes = drawn(cx, handle);
     assert!(boxes.has("link-updates") && boxes.has("general-update-word"), "General has the word and the way in: {:?}", boxes.0.keys().filter(|name| name.contains("update")).collect::<Vec<_>>());
-    for gone in ["update-check", "update-download-switch", "about-download", "about-channel-stable", "general-check-now", "about-check-now", "about-update"] {
+    // MENDED to the new fact (his b6167): the three switches are the chip `select-update-automation` now.
+    for gone in ["select-update-automation", "about-channel-stable", "general-check-now", "about-check-now", "about-update"] {
         assert!(!boxes.has(gone), "{gone} is a control of the Updates page, and General draws it too: {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
     // One door and not two: a search is not given the line, so the rows are found where they are.
@@ -106,7 +112,7 @@ fn the_page_opens_with_the_time_of_the_last_look_and_the_row_of_cursio_and_check
     let (new, old) = (boxes.at("general-check-now"), boxes.at("about-check-now"));
     assert!(same(new.x, old.x) && same(new.y, old.y) && same(new.w, old.w) && same(new.h, old.h), "two names, one box: {new:?} {old:?}");
     // The settings of the look are behind `More`, shut at rest.
-    assert!(boxes.has("settings-advanced-updates-more") && !boxes.has("update-check") && !boxes.has("update-download-switch") && !boxes.has("about-channel-stable"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("settings-advanced-updates-more") && !boxes.has("select-update-automation") && !boxes.has("about-channel-stable"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 }
 
 #[test]
@@ -139,11 +145,11 @@ fn the_search_finds_each_row_of_the_page_once_and_on_it_and_no_other_page_plans_
 fn the_rows_that_moved_are_found_by_the_words_they_had_where_they_were(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for (typed, title) in [
-        // The words of the rows that were About's and then General's.
-        ("github", "Look for updates"),
-        ("checksum", "Download updates"),
-        ("sha256", "Download updates"),
-        ("finder", "Download updates"),
+        // The words of the rows that were About's and then General's. MENDED to the new fact (his b6167): the three switches are the one row `Update automatically`, found by the words of all three.
+        ("github", "Update automatically"),
+        ("checksum", "Update automatically"),
+        ("sha256", "Update automatically"),
+        ("finder", "Update automatically"),
         ("stable", "Update channel"),
         ("preview", "Update channel"),
         ("prerelease", "Update channel"),
@@ -324,32 +330,37 @@ fn an_agent_with_a_newer_version_has_its_row_and_update_goes_to_the_window_and_u
     assert_eq!(cx.update(|cx| view.read(cx).updates_wanted_agents()), 2);
 }
 
+// MENDED to the new fact (his b6167): the switch that turned the look on is the step `Look for updates` of the row `Update automatically`, which the page keeps in view, with the chip at `Off`, while the look is off.
 #[gpui_kit::test]
-fn with_the_look_off_the_page_is_the_switch_that_turns_it_on_and_nothing_that_depends_on_it_is_drawn(cx: &mut TestAppContext) {
+fn with_the_look_off_the_page_is_the_row_that_turns_it_on_and_nothing_that_depends_on_it_is_drawn(cx: &mut TestAppContext) {
     let off = Config { check_updates: Some(false), ..Config::default() };
     let (_guard, handle, view) = settings_window(cx, Page::Updates, &off);
     let (picked, _listening) = listen(cx, &view);
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("update-check"), "the switch is the one thing there is to do");
-    for gone in ["general-check-now", "updates-state-cursio", "about-download", "update-download-switch", "about-channel-stable", "settings-advanced-updates-more"] {
+    assert!(boxes.has("select-update-automation"), "the row is the one thing there is to do");
+    for gone in ["general-check-now", "updates-state-cursio", "about-channel-stable", "settings-advanced-updates-more"] {
         assert!(!boxes.has(gone), "{gone} is not drawn while the look is off (never dimmed): {:?}", boxes.0.keys().collect::<Vec<_>>());
     }
-    assert_eq!(planned(cx, &view, Page::Updates), ["Look for updates"], "a search is given the one row that is drawn");
-    click(cx, handle, "update-check");
-    assert_eq!(*picked.borrow(), [Pick::CheckUpdates(true)]);
+    assert_eq!(planned(cx, &view, Page::Updates), ["Update automatically"], "a search is given the one row that is drawn");
+    into_view(cx, handle, &view, "select-update-automation");
+    touch(cx, handle, &view, "select-update-automation");
+    click(cx, handle, "update-automation-look-for-updates");
+    assert_eq!(*picked.borrow(), [Level::Look.pick(about_page::installs_itself())], "the step that looks turns the look on and the download stays off");
 }
 
+// MENDED to the new fact (his b6167): the switch of the download is the step `Download updates` of the row `Update automatically`. The download is on from the start, so a file that says nothing stands on that
+// step on a Mac (the last step is a PC's), a press on the step `Look for updates` is what says `download_updates = false`, and a file that says so stands on the step that looks and says its line.
 #[gpui_kit::test]
-fn the_switch_of_the_download_is_on_from_the_start_and_the_first_press_says_false(cx: &mut TestAppContext) {
+fn the_download_is_on_from_the_start_and_the_step_that_only_looks_is_what_says_false(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Updates, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     let boxes = open_more(cx, handle, &view);
-    assert!(boxes.has("update-download-switch") && boxes.has("about-download"), "the switch has both its names: {:?}", boxes.0.keys().collect::<Vec<_>>());
-    let (new, old) = (boxes.at("about-download"), boxes.at("update-download-switch"));
-    assert!(same(new.x, old.x) && same(new.y, old.y) && same(new.w, old.w) && same(new.h, old.h), "one box under two names: {new:?} {old:?}");
-    assert_eq!(detail(cx, &view, "Download updates"), about_page::download_detail());
-    click(cx, handle, "update-download-switch");
-    assert_eq!(*picked.borrow(), [Pick::DownloadUpdates(false)], "the key is true when it is not said, so the first press turns it off");
+    assert!(boxes.has("select-update-automation") && boxes.has("settings-row-update-automatically"), "the row has its chip: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert_eq!(detail(cx, &view, "Update automatically"), about_page::download_detail(), "the file says nothing: a Mac stands on the download");
+    into_view(cx, handle, &view, "select-update-automation");
+    touch(cx, handle, &view, "select-update-automation");
+    click(cx, handle, "update-automation-look-for-updates");
+    assert_eq!(*picked.borrow(), [Pick::UpdateAutomation { check: true, download: Some(false), install: None }], "the key is true when it is not said, so the step that only looks says false");
     let off = Config { download_updates: Some(false), ..Config::default() };
     cx.update(|cx| {
         view.update(cx, |view, cx| {
@@ -357,8 +368,11 @@ fn the_switch_of_the_download_is_on_from_the_start_and_the_first_press_says_fals
             cx.notify();
         })
     });
-    click(cx, handle, "update-download-switch");
-    assert_eq!(*picked.borrow(), [Pick::DownloadUpdates(false), Pick::DownloadUpdates(true)]);
+    assert_eq!(detail(cx, &view, "Update automatically"), about_page::LOOK_DETAIL, "the file says that nothing is downloaded: the row stands on the look");
+    into_view(cx, handle, &view, "select-update-automation");
+    touch(cx, handle, &view, "select-update-automation");
+    click(cx, handle, "update-automation-download-updates");
+    assert_eq!(picked.borrow().last(), Some(&Pick::UpdateAutomation { check: true, download: Some(true), install: None }), "the step that downloads says true");
 }
 
 #[gpui_kit::test]
@@ -383,16 +397,12 @@ fn the_channel_is_a_choice_of_two_that_says_the_line_of_the_channel_that_is_chos
     assert!(said.contains("none exists today"), "Preview says that no preview exists today: {said}");
 }
 
+// MENDED to the new fact (his b6167): the look, the download and the install are the steps of the one row `Update automatically`, which stands before the channel.
 #[gpui_kit::test]
-fn the_rows_behind_more_stand_in_the_order_of_the_look_the_download_the_install_and_the_channel(cx: &mut TestAppContext) {
+fn the_rows_behind_more_stand_in_the_order_of_the_automation_and_the_channel(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = settings_window(cx, Page::Updates, &Config::default());
     let titles = planned(cx, &view, Page::Updates);
-    let mut expected = vec!["Last checked", "Cursio", "Look for updates", "Download updates"];
-    if about_page::installs_itself() {
-        expected.push("Install updates automatically");
-    }
-    expected.push("Update channel");
-    assert_eq!(titles, expected);
+    assert_eq!(titles, ["Last checked", "Cursio", "Update automatically", "Update channel"]);
 }
 
 /// The rows that the search lists for what was typed.
@@ -408,13 +418,16 @@ fn search_titles(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity
     cx.update(|cx| view.read(cx).results_shown.iter().map(|(page, title, _)| (*page, *title)).collect())
 }
 
+// MENDED to the new fact (his b6167): the switch of the look is the step `Off` of the row `Update automatically`; it says false for `check_updates` and leaves the words for the download and the install as the file has them.
 #[gpui_kit::test]
-fn the_switch_of_the_look_is_on_from_the_start_and_the_first_press_says_false_for_the_key_of_the_config(cx: &mut TestAppContext) {
+fn the_look_is_on_from_the_start_and_the_step_off_says_false_for_the_key_of_the_config(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Updates, &Config::default());
     let (picked, _listening) = listen(cx, &view);
     open_more(cx, handle, &view);
-    click(cx, handle, "update-check");
-    assert_eq!(*picked.borrow(), [Pick::CheckUpdates(false)], "the key is true when it is not said, so the first press turns it off");
+    into_view(cx, handle, &view, "select-update-automation");
+    touch(cx, handle, &view, "select-update-automation");
+    click(cx, handle, "update-automation-off");
+    assert_eq!(*picked.borrow(), [Pick::UpdateAutomation { check: false, download: None, install: None }], "the key is true when it is not said, so the step off turns it off and writes nothing else");
 }
 
 #[gpui_kit::test]
@@ -433,15 +446,16 @@ fn a_newer_version_has_its_button_that_opens_the_page_and_the_look_turned_off_ta
         })
     });
     let boxes = drawn(cx, handle);
-    assert!(!boxes.has("about-update") && boxes.has("update-check"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("about-update") && boxes.has("select-update-automation"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
 }
 
+// MENDED to the new fact (his b6167): the look is a step of the row `Update automatically`, which is found by the words that the card held.
 #[gpui_kit::test]
-fn a_search_for_update_finds_the_look_on_the_updates_page_by_the_words_of_the_card_that_held_it(cx: &mut TestAppContext) {
+fn a_search_for_update_finds_the_row_on_the_updates_page_by_the_words_of_the_card_that_held_the_look(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     for typed in ["update", "updates", "newer version", "github"] {
         let found = search_titles(cx, handle, &view, typed);
-        assert!(found.iter().any(|(page, title)| *page == Page::Updates && *title == "Look for updates"), "{typed}: {found:?}");
+        assert!(found.iter().any(|(page, title)| *page == Page::Updates && *title == "Update automatically"), "{typed}: {found:?}");
     }
 }
 
@@ -477,7 +491,7 @@ fn the_card_shows_seven_rows_at_most_and_the_agents_that_are_up_to_date_and_do_n
     assert!(!boxes.has(&state(VendorId::Cursor)), "and the fifth of those is behind the fold now: {:?}", boxes.0.keys().filter(|name| name.starts_with("updates-state-")).collect::<Vec<_>>());
     // `More` holds the settings of the look and no agent: a person who opens it for a setting is not looking through agents.
     let boxes = open_more(cx, handle, &view);
-    assert!(boxes.has("update-check") && boxes.has("update-download-switch"), "the settings are behind `More`: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("select-update-automation") && boxes.has("about-channel-stable"), "the settings are behind `More`: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert_eq!(states(&boxes), 6, "and no agent came out with them");
     // The fold of the agents that are up to date has every one of them, and nothing else.
     let boxes = open_quiet(cx, handle, &view);

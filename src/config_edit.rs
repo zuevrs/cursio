@@ -410,11 +410,6 @@ pub enum Pick {
     PasteConfirm(bool),
     /// How long a Thread is quiet before its agent is let go of (`thread_sleep`: `30m` unless the file says otherwise).
     ThreadSleep(config::ThreadSleep),
-    /// Whether Cursio asks GitHub and the places of the installed agents, once a day when it starts, which versions are the newest
-    /// (`check_updates`: on unless the file says not).
-    CheckUpdates(bool),
-    /// Whether a newer Cursio that the look found is downloaded and checked in the background (`download_updates`: on unless the file says not).
-    DownloadUpdates(bool),
     /// Whether `Update` on the row of an agent presses Return after the line it types (`agent_update_return`: off unless the file says so).
     AgentUpdateReturn(bool),
     /// Which releases the look reads (`update_channel`: `stable` unless the file says `preview`).
@@ -859,8 +854,6 @@ pub enum Pick {
     ComputersHidden(Vec<String>),
     /// Whether the palette opens with the words that were in it the last time (`palette_keeps_text`, `workspace/palette.rs`).
     PaletteKeepsText(bool),
-    /// Whether an update that was downloaded and checked goes on by itself (`install_updates`, `workspace/update_window.rs`).
-    InstallUpdates(bool),
     /// One row put back to what the program ships (b3476, the small button beside a row whose value is not the default): the keys that the row's control writes are taken out of
     /// the file, as (table, key) with the table empty for a key at the top, so that the default answers and the file is left without the line.
     ResetRow(Vec<(&'static str, &'static str)>),
@@ -882,9 +875,9 @@ pub enum Pick {
     ScratchThreads(bool),
     /// Whether the palette lists the panes of a tab that has several, a row for each (`palette_panes`, `workspace/palette.rs`).
     PalettePanes(bool),
-    /// The three switches of Settings, About that look after Cursio's own updates, set in one pick from the palette's `Set update automation...` (his b4163): `check` is `check_updates`, `download` is
-    /// `download_updates` and `install` is `install_updates`; a switch that is none is left as the file has it (the download and the install are the look's own, and the file's words for them are kept
-    /// while the look is off, as the page keeps them; a build that cannot install by itself has no row for the last).
+    /// The three keys that look after Cursio's own updates, set in one pick from the palette's `Set update automation...` (his b4163) and from the row `Update automatically` of Settings, Updates (his b6167),
+    /// which took the place of their three switches: `check` is `check_updates`, `download` is `download_updates` and `install` is `install_updates`; a key that is none is left as the file has it (the download
+    /// and the install are the look's own, and the file's words for them are kept while the look is off; a build that cannot install by itself has no step for the last).
     UpdateAutomation { check: bool, download: Option<bool>, install: Option<bool> },
     /// Which corner of the panes the strip of the floating windows that are put away stands in (`put_away_at`, b4149, `workspace/float/put_away.rs`): the word of the corner is written, `bottom_left`
     /// too, so that a press, a pick in the palette, a chip let go over another quarter of the panes and the file say the same thing.
@@ -1218,8 +1211,6 @@ impl Pick {
             ],
             Pick::PasteConfirm(on) => one("terminal", "paste_confirm", Setting::Bool(*on)),
             Pick::ThreadSleep(after) => one("", "thread_sleep", Setting::Text(after.word().to_string())),
-            Pick::CheckUpdates(on) => one("", "check_updates", Setting::Bool(*on)),
-            Pick::DownloadUpdates(on) => one("", "download_updates", Setting::Bool(*on)),
             Pick::AgentUpdateReturn(on) => one("", "agent_update_return", Setting::Bool(*on)),
             Pick::UpdateChannel(channel) => one("", "update_channel", Setting::Text(channel.word().to_string())),
             Pick::CursorShape(shape) => one("terminal", "cursor_shape", Setting::Text(shape.word().to_string())),
@@ -1486,7 +1477,6 @@ impl Pick {
             Pick::ComputerIcons(list) => one("", "computer_icons", Setting::List(list.clone())),
             Pick::ComputersHidden(list) => one("", "computers_hidden", Setting::List(list.clone())),
             Pick::PaletteKeepsText(on) => one("", "palette_keeps_text", Setting::Bool(*on)),
-            Pick::InstallUpdates(on) => one("", "install_updates", Setting::Bool(*on)),
             Pick::ResetRow(keys) => keys.iter().map(|&(table, key)| Change::Unset { table, key }).collect(),
             Pick::TrackpadGestures(on) => one("", "trackpad_gestures", Setting::Bool(*on)),
             Pick::ShowWindowOnLaunch(on) => one("", "show_window_on_launch", Setting::Bool(*on)),

@@ -3838,6 +3838,8 @@ Update automation	Автоматизация обновлений
 Stable	Стабильный
 Look for updates	Проверять обновления
 Download updates	Скачивать обновления
+Install updates	Устанавливать обновления
+Update automatically	Обновлять автоматически
 stable release latest default	стабильный релиз последний по умолчанию
 preview beta pre-release prerelease early next	предпросмотр бета пререлиз ранний следующий
 off never none manual stop disable	выкл никогда нет вручную стоп отключить

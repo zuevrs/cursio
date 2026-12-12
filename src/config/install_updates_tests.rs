@@ -1,6 +1,6 @@
 //! `install_updates` (b3517, Rex Beta's `Install updates automatically`): whether an update that was downloaded and checked goes on by itself. On unless the file says `false`: a file that has no such
 //! key has it on, and a person who wrote `false` keeps it off; a word that is not a yes or a no is a mistake of the file that leaves the rest of it as it is (the key stands at its default, on);
-//! Settings writes one flat key and changes it in place; the template and the reference name it at its default. What the window does with it is walked in `workspace/update_auto_window_tests.rs`.
+//! Settings writes it flat and changes it in place; the template and the reference name it at its default. What the window does with it is walked in `workspace/update_auto_window_tests.rs`.
 //! Mended to the new fact (the key was off unless the file said `true`): each test that pinned the old default says the new one over its lines.
 
 use super::*;
@@ -47,15 +47,17 @@ fn a_value_that_is_not_a_yes_or_a_no_is_a_mistake_of_the_file_and_the_key_stands
     assert!(left_out[0].key.contains("install_updates"), "{left_out:?}");
 }
 
+// MENDED to the new fact (his b6167): the switch is gone, and the pick of the choice `Update automatically` writes the key; it writes the look too, at the value the look has, and nothing else.
 #[test]
-fn settings_writes_one_flat_key_and_changes_it_in_place_and_touches_nothing_else() {
+fn settings_writes_the_key_flat_and_changes_it_in_place_and_touches_nothing_else() {
     for start in [TEMPLATE, "theme = \"dark\"\ncheck_updates = false\n\n[terminal]\nscrollback = 5000\n", "install_updates = true\n"] {
         let before = Config::parse(start).unwrap();
+        let install = |on| Pick::UpdateAutomation { check: before.check_updates(), download: None, install: Some(on) };
         // Off first: the default is on, so a write of `true` alone would show nothing of the write.
-        let off = apply(start, &Pick::InstallUpdates(false).changes()).unwrap();
+        let off = apply(start, &install(false).changes()).unwrap();
         let config = Config::parse(&off).unwrap();
         assert!(!config.install_updates, "written off:\n{off}");
-        assert_eq!(config.check_updates, before.check_updates, "the look is not what it writes");
+        assert_eq!(config.check_updates(), before.check_updates(), "the look keeps its value: the pick writes it again as it is");
         assert_eq!(config.download_updates, before.download_updates, "nor is the download");
         assert_eq!(config.terminal.scrollback, before.terminal.scrollback, "nor is the rest of the file");
         assert_eq!(off.lines().filter(|line| line.trim_start().starts_with("install_updates")).count(), 1, "one key, never two:\n{off}");
@@ -63,7 +65,7 @@ fn settings_writes_one_flat_key_and_changes_it_in_place_and_touches_nothing_else
         let table = off.lines().position(|line| line.trim_start().starts_with('[')).unwrap_or(usize::MAX);
         let at = off.lines().position(|line| line.trim_start().starts_with("install_updates")).unwrap();
         assert!(at < table, "a key of the top, not of a table:\n{off}");
-        let on = apply(&off, &Pick::InstallUpdates(true).changes()).unwrap();
+        let on = apply(&off, &install(true).changes()).unwrap();
         assert!(Config::parse(&on).unwrap().install_updates, "and on again");
         assert!(on.lines().any(|line| line.trim() == "install_updates = true"), "a plain yes in the file:\n{on}");
         assert_eq!(on.lines().filter(|line| line.trim_start().starts_with("install_updates")).count(), 1, "the same key is changed in place:\n{on}");

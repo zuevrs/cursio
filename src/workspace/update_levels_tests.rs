@@ -77,6 +77,17 @@ fn a_build_that_cannot_install_leaves_the_key_of_the_install_alone() {
     }
 }
 
+/// The row `Update automatically` of Settings (his b6167) names a step by `Level::label`, and the list under its chip is told one step from another by that word alone.
+#[test]
+fn every_step_has_a_word_of_its_own_for_the_row_of_settings() {
+    let words: Vec<&str> = Level::all(true).into_iter().map(Level::label).collect();
+    assert!(words.iter().all(|word| !word.trim().is_empty()), "{words:?}");
+    let mut once = words.clone();
+    once.sort_unstable();
+    once.dedup();
+    assert_eq!(once.len(), words.len(), "two steps are called by one word: {words:?}");
+}
+
 #[test]
 fn the_list_has_one_step_in_use_and_every_step_has_a_pick_of_its_own() {
     for file in ["", "check_updates = false\n", "download_updates = false\n"] {

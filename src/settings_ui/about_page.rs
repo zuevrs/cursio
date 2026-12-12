@@ -16,7 +16,7 @@ use crate::update_check::{self, Record};
 use crate::welcome::stand::Stand;
 use gpui_kit::ClipboardItem;
 
-/// What the switch's row says under its title: what is asked, of whom and when (once a day at the start, and when a person presses `Check now`). The
+/// What the row `Update automatically` says under its title while its step is `Look for updates`: what is asked, of whom and when (once a day at the start, and when a person presses `Check now`). The
 /// Welcome says the same in a line of its own.
 pub(super) const LOOK_DETAIL: &str =
     tr_const!("Asks GitHub, npm and your agents' download pages once a day");
@@ -70,7 +70,7 @@ pub(super) enum Tone {
     Plain,
 }
 
-/// What the row `Download updates` says: that a newer Cursio is fetched and checked, and what an `Update` does with it. A build that cannot put a new version in place of itself says that Cursio never
+/// What the row `Update automatically` says while its step is `Download updates`: that a newer Cursio is fetched and checked, and what an `Update` does with it. A build that cannot put a new version in place of itself says that Cursio never
 /// replaces itself; on a PC the card of the new version opens the file beside the build that runs, and Cursio restarts by itself only through `install_updates` (`workspace/update_window.rs`). One line.
 #[cfg(not(windows))]
 pub(super) const DOWNLOAD_DETAIL: &str = tr_const!("Fetches and checks a newer Cursio; Cursio never installs or replaces itself");
@@ -86,17 +86,14 @@ pub(super) const DOWNLOAD_WORDS: &str =
 pub(super) const DOWNLOAD_WORDS: &str =
     "download updates newer version zip background checksum sha256 file finder explorer installer install automatic keep folder show in finder restart card";
 
-/// What the row `Install updates automatically` says (b3517): when the update that was downloaded and checked goes on by itself, where, and what stays. Only a build that can bring a new version in beside itself
-/// and start it has the row: a PC that runs from the folders of its setup, a Mac that runs from an app it can replace (`workspace/update_window.rs`, `Auto`; `installs_itself`).
-pub(super) const INSTALL_TITLE: &str = tr_const!("Install updates automatically");
-
 /// Whether this build brings a new version in beside itself and starts it, as the page draws it: a page drawn as Windows draws it, or a Mac whose app can be replaced from where it stands
-/// (`mac_install::here`, none in a test: a test binary is no app).
+/// (`mac_install::here`, none in a test: a test binary is no app). Only such a build has the last step of the row `Update automatically`, `Install updates` (b3517): the update that was downloaded and
+/// checked goes on by itself, when the window cannot be seen and nothing runs (`workspace/update_window.rs`, `Auto`).
 pub(super) fn installs_itself() -> bool {
     super::mac_only::windows_here() || crate::mac_install::here().app().is_some()
 }
 
-/// What the row `Download updates` says for this build.
+/// What the row `Update automatically` says at its step `Download updates` for this build.
 pub(super) fn download_detail() -> &'static str {
     #[cfg(not(windows))]
     if crate::mac_install::here().app().is_some() {
@@ -104,8 +101,8 @@ pub(super) fn download_detail() -> &'static str {
     }
     tr!(DOWNLOAD_DETAIL)
 }
-/// What the row says under its title: that it is on unless the person turns it off, and when a start waits (the window cannot be seen, nothing runs or asks, the person has been away a few minutes:
-/// `workspace/update_window.rs`, `Busy`).
+/// What the row says under its title while its step is `Install updates`: that it is on unless the person turns it off, and when a start waits (the window cannot be seen, nothing runs or asks, the person
+/// has been away a few minutes: `workspace/update_window.rs`, `Busy`).
 pub(super) const INSTALL_DETAIL: &str = tr_const!("When you are away and nothing runs; a version that ends the panes asks first");
 pub(super) const INSTALL_WORDS: &str =
     "install updates automatically automatic update restart relaunch new version download background hidden minimized visible window panes keep running card windows setup";
@@ -121,7 +118,7 @@ pub(crate) fn channel_detail(channel: crate::config::UpdateChannel) -> &'static 
 }
 pub(super) const CHANNEL_WORDS: &str = "update channel stable preview pre-release prerelease beta alpha release feed versions newest releases";
 
-/// What a search for the row `Look for updates` is matched against besides what it says; `Check now` is found by the same words.
+/// What a search for the row `Update automatically` is matched against besides what it says (its step `Look for updates`); `Check now` is found by the same words.
 pub(super) const LOOK_WORDS: &str =
     "update updates check look now github npm agents agent release version versions newest newer once a day start automatic network ask off on switch";
 

@@ -1,5 +1,5 @@
 //! The key `check_updates`: whether Cursio asks GitHub and the places of the installed agents, once a day at its start, which versions are
-//! the newest. On unless the file says `false`, written by the switch of Settings, About (`Pick::CheckUpdates`) and by nothing else, and a
+//! the newest. On unless the file says `false`, written by the choice `Update automatically` of Settings, Updates (`Pick::UpdateAutomation`) and by nothing else, and a
 //! default is never written out.
 
 use super::*;
@@ -25,13 +25,15 @@ fn the_template_says_the_key_at_its_default_in_a_line_that_is_read_apart_from_th
     assert!(!TEMPLATE.lines().any(|line| line.starts_with("check_updates")));
 }
 
+// MENDED to the new fact (his b6167): the switch is gone with the two others, and the pick of the choice `Update automatically` writes the look; a download and an install that the pick leaves as none are not written.
 #[test]
-fn the_switch_writes_its_key_once_and_it_is_read_back() {
+fn the_pick_of_the_choice_writes_the_look_once_and_it_is_read_back() {
+    let pick = |check| Pick::UpdateAutomation { check, download: None, install: None };
     for start in [TEMPLATE, "font_size = 14\n", ""] {
-        let off = apply(start, &Pick::CheckUpdates(false).changes()).unwrap();
+        let off = apply(start, &pick(false).changes()).unwrap();
         assert!(!Config::parse(&off).unwrap().check_updates(), "{off}");
         assert_eq!(off.lines().filter(|line| line.starts_with("check_updates = ")).count(), 1, "{off}");
-        let on = apply(&off, &Pick::CheckUpdates(true).changes()).unwrap();
+        let on = apply(&off, &pick(true).changes()).unwrap();
         assert!(Config::parse(&on).unwrap().check_updates(), "{on}");
         assert_eq!(on.lines().filter(|line| line.starts_with("check_updates = ")).count(), 1, "{on}");
     }

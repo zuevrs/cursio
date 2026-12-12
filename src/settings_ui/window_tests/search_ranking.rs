@@ -86,10 +86,11 @@ fn what_is_behind_a_computers_row_is_found_by_the_list_of_computers(cx: &mut Tes
         assert_eq!(found.first(), Some(&(Page::Computers, "Your computers")), "{typed:?} found nothing of the computers: {found:?}");
     }
     // `download` was a word of the computers alone until build135_updates_download gave About the row `Download updates`: a row whose title has the word
-    // typed comes before a row that only holds it, so the row of the updates is the first of the results and the computers come after it. MENDED to the new fact:
-    // the row is on the Updates page now, behind its `More`.
+    // typed comes before a row that only holds it, so the row of the updates was the first of the results and the computers came after it. MENDED to the new fact:
+    // the row is on the Updates page now, behind its `More`, and since his b6167 it is the step `Download updates` of the row `Update automatically`, so no title has the
+    // word and the row only holds it: it is found by the word, and the computers are found with it (that a title comes before a row that holds the word is pinned in `settings_search`).
     let found = titles(cx, handle, &view, "download");
-    assert_eq!(found.first(), Some(&(Page::Updates, "Download updates")), "the row that is called so is the first: {found:?}");
+    assert!(found.contains(&(Page::Updates, "Update automatically")), "the row that has the step is found by the word: {found:?}");
     assert!(found.contains(&(Page::Computers, "Your computers")), "and the computers are still found by it: {found:?}");
     // Words that other pages have as well: the computers are among the results. `forward` is one since the history of places has a command of
     // that name (build99: `Forward` is a row of the Keyboard page, and a row whose title is the word typed comes before a row that only holds it).

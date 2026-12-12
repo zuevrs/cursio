@@ -1180,7 +1180,11 @@ thread_local! {
 }
 
 /// The choices of three words whose words are long enough for a track to be wider than a control may stand at the right of a title (`row_kit`): each is a chip and a list, as a choice of four words is.
-const LISTED_THREES: &[&str] = &["diff-colours"];
+const LISTED_THREES: &[&str] = &["diff-colours", "update-automation"];
+
+/// The choices that have no small Reset (b3476): a step of `update-automation` writes up to three keys, one of them a plain switch that is on until the file says otherwise (`install_updates`), and the
+/// weighing of a pick (`row_reset::weigh`) calls such a row moved while it stands at its default. The list has its own default step, one press away.
+const NO_RESET: &[&str] = &["update-automation"];
 
 pub struct SettingsView {
     focus: FocusHandle,
@@ -3320,7 +3324,7 @@ impl SettingsView {
         let chosen = options.iter().position(|(_, value)| *value == current);
         let values: Vec<T> = options.iter().map(|(_, value)| value.clone()).collect();
         // The small Reset of a row that is not at its default (b3476); a choice of On and Off is a switch drawn as words, and a switch is its own way back.
-        let reset = if chosen.is_none() || (&current as &dyn Any).is::<bool>() { None } else { row_reset::of_choice(&values, &current, pick) };
+        let reset = if chosen.is_none() || (&current as &dyn Any).is::<bool>() || NO_RESET.contains(&id) { None } else { row_reset::of_choice(&values, &current, pick) };
         #[cfg(all(test, feature = "offscreen"))]
         {
             values.iter().for_each(|value| built(pick(value.clone())));

@@ -303,8 +303,7 @@ computers	computers	Only online	hide offline, filter, reachable, available, conn
 computers	computers	SSH agent
 updates	-	Last checked
 updates	-	Cursio	update, upgrade, install update, new version, auto update
-updates	updates-more	Look for updates	check for update, new version, upgrade, version
-updates	updates-more	Download updates
+updates	updates-more	Update automatically	check for update, new version, upgrade, version, download, install
 updates	updates-more	Update channel	beta, stable, nightly, release channel
 about	-	Version	build, release, number, which version, current
 about	-	Build

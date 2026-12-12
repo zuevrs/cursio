@@ -173,7 +173,7 @@ mod whats_new;
 mod moved_keys;
 // Two lines of the palette in this window's own words, `Refresh sessions` and `Copy diagnostics report`, and the ladder of steps that `Set update automation...` lists (his b4163).
 mod palette_words;
-mod update_levels;
+pub(crate) mod update_levels;
 // The ladder of the update steps: where the switches stand on it, what a pick writes, what is read back (his b4163).
 #[cfg(test)]
 mod update_levels_tests;

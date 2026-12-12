@@ -1,22 +1,23 @@
 //! The Updates page of the settings: everything that can be brought up to date, in ONE shape. A row is the name of a thing, under it the version that runs and the newest, where that is another,
 //! at its end one word that says how the thing stands (`Says`) and the one button that goes with the word. The things are Cursio, the session server where it runs another build than the window, and
 //! each agent that the look found on this computer. At the top of the page stands when the look was last made and `Check now` (and `Update all` where two agents are to be updated); behind
-//! `More` stand the four settings of the look (the look, the download, the install and the channel). They were the card that opened General, three rows of About and the words under the agents of
-//! the Agents page: what each says, what each is called to a script and what each writes are what they were, and every other page now shows at most one word of it and opens this one
-//! (`updates_pointer`).
+//! `More` stand the two settings of the look: how far Cursio goes by itself (`Update automatically`, ONE choice made from the ladder of `workspace/update_levels.rs`, which the palette's
+//! `Set update automation...` lists too) and the channel. The ladder was three switches (the look, the download and the install), which were the card that opened General, three rows of About and
+//! the words under the agents of the Agents page: the keys that they write are what they were, and every other page now shows at most one word of it and opens this one (`updates_pointer`).
 //!
 //! The page reads what the check kept (`update_check.rs`, in `About`, read whenever the page opens) and what the window tells it while it is open (the sentence of a press of `Check now`, how the
 //! download of Cursio stands, how the update of an agent that the window follows stands, what holds the panes). An agent is updated by its own update line, which the window runs or types
 //! (`SettingsEvent::UpdateAgent`); Cursio never asks a vendor's service anything with a person's login.
 //!
-//! While the look is off the page is one row, the switch that turns it on: nothing is asked, so nothing is listed, and the rows that depend on it (the download, the install, the channel) are not
-//! drawn (never dimmed).
+//! While the look is off the page is one row, the choice that stands at `Off` and turns it on: nothing is asked, so nothing is listed, and the row that depends on it (the channel) is not drawn
+//! (never dimmed).
 
 use super::about_page::{
-    AgentNewer, Apart, CHANNEL_WORDS, CHECKING_LABEL, CHECK_LABEL, DOWNLOAD_WORDS, INSTALL_DETAIL, INSTALL_TITLE, INSTALL_WORDS, LOOK_DETAIL, LOOK_WORDS, SERVER_END, SERVER_NO,
-    SERVER_WORDS, SERVER_YES, UPDATE_WORDS, channel_detail, download_detail, installs_itself, server_line, server_row, server_turn_line, version_word,
+    AgentNewer, Apart, CHANNEL_WORDS, CHECKING_LABEL, CHECK_LABEL, DOWNLOAD_WORDS, INSTALL_DETAIL, INSTALL_WORDS, LOOK_DETAIL, LOOK_WORDS, SERVER_END, SERVER_NO, SERVER_WORDS,
+    SERVER_YES, UPDATE_WORDS, channel_detail, download_detail, installs_itself, server_line, server_row, server_turn_line, version_word,
 };
 use super::*;
+use crate::workspace::update_levels::Level;
 use crate::session::Turn;
 use crate::update_check::download::Standing;
 use crate::update_check::follow::Said;
@@ -37,10 +38,11 @@ const CURSIO_NAME: &str = tr_const!("Cursio");
 const CURSIO_WORDS: &str = "cursio app version newer newest release download install restart github alpha update updates";
 /// The row of the session server where it runs another build than this window; the row `Server` of About opens the page at it.
 pub(super) const SERVER_NAME: &str = tr_const!("Session server");
-/// What the look's own row says (the page is this row alone while the look is off).
-const LOOK_NAME: &str = tr_const!("Look for updates");
+/// What the row of the ladder says (the page is this row alone while the look is off): its name, and the line under it while the step is `Off`. The other steps have the line that their own switch had.
+const AUTOMATIC_NAME: &str = tr_const!("Update automatically");
 const LOOK_OFF: &str = tr_const!("Off: nothing is asked, so nothing is listed here");
-const DOWNLOAD_NAME: &str = tr_const!("Download updates");
+/// What finds the row besides its name: the words of the three switches that it took the place of (`LOOK_WORDS`, `DOWNLOAD_WORDS`, `INSTALL_WORDS`).
+const AUTOMATIC_WORDS: &str = "update updates automatically automatic auto step level";
 const CHANNEL_NAME: &str = tr_const!("Update channel");
 
 /// The room that the reason of a row that failed keeps for itself: with the word and two buttons beside it (`Retry` or `Update`, and `Copy details`) the reason is cut in the narrowest window, where
@@ -429,27 +431,38 @@ impl SettingsView {
         self.about.agents.iter().filter(runnable).count()
     }
 
-    /// The switch of the look: where it stands depends on whether it is on (see `updates_items`).
-    fn updates_look_row(&self, cx: &mut Context<Self>) -> Item {
-        let look = self.switch("update-check", self.config.check_updates(), Pick::CheckUpdates, cx);
-        let hint = if self.config.check_updates() { tr!(LOOK_DETAIL) } else { tr!(LOOK_OFF) };
-        self.calm_told(LOOK_NAME, Some((hint.to_string(), self.theme.text_dim)), LOOK_WORDS, look)
+    /// The words that find the row `Update automatically`: its own and those of the three switches that it took the place of, so that a search that found one of them finds the row. Kept once, as a
+    /// text that is made of others is (`diagnostics_page::kept`).
+    fn automation_words() -> &'static str {
+        super::diagnostics_page::kept(&format!("{AUTOMATIC_WORDS} {LOOK_WORDS} {DOWNLOAD_WORDS} {INSTALL_WORDS}"))
     }
 
-    /// The rows that go with the look and are drawn only while it is on: the download, the install (a build that can bring a new version in beside itself) and the channel.
-    fn updates_settings(&self, cx: &mut Context<Self>) -> Vec<Item> {
-        let mut rows = Vec::new();
-        // The switch is known by two names for one box (`b904`): `update-download-switch`, which the tests and scripts of the page press, and `about-download`, beside `about-check-now` and
-        // `about-channel` as the page's other controls are named.
-        let mut download = self.switch("update-download-switch", self.config.download_updates(), Pick::DownloadUpdates, cx);
-        download.el = named(download.el, || "about-download".to_string());
-        rows.push(self.calm_told(DOWNLOAD_NAME, Some((download_detail().to_string(), self.theme.text_dim)), DOWNLOAD_WORDS, download));
-        // The update that goes by itself is for a build that can bring a new version in beside itself and start it (`workspace/update_window.rs`): a PC that runs from the folders of its setup, a Mac
-        // that runs from an app it can replace. A page drawn as a Mac draws it in a test, or a Mac that runs from no app, has no row for it.
-        if installs_itself() {
-            let press = self.switch("settings-install-updates", self.config.install_updates, Pick::InstallUpdates, cx);
-            rows.push(self.calm_told(INSTALL_TITLE, Some((tr!(INSTALL_DETAIL).to_string(), self.theme.text_dim)), INSTALL_WORDS, press));
+    /// The line under the row: what the step that is chosen does, in the words that the switch of that step had under it. One line.
+    fn automation_detail(level: Level) -> &'static str {
+        match level {
+            Level::Off => tr!(LOOK_OFF),
+            Level::Look => tr!(LOOK_DETAIL),
+            Level::Download => download_detail(),
+            Level::Install => tr!(INSTALL_DETAIL),
         }
+    }
+
+    /// How far Cursio goes by itself, as ONE choice made from the ladder of the palette's `Set update automation...` (`workspace/update_levels.rs`): off, only the look, the look and the download, and
+    /// where this build can bring a new version in beside itself and start it (a PC that runs from the folders of its setup, a Mac that runs from an app it can replace) the install too. A press writes
+    /// the three keys of the ladder in one pick (`Pick::UpdateAutomation`), and the file's own words are what the chip stands on (`Level::of`). It stands alone, with nothing under it to turn on, while
+    /// the look is off.
+    fn updates_automation_row(&self, cx: &mut Context<Self>) -> Item {
+        let can = installs_itself();
+        let now = Level::of(&self.config, can);
+        let options: Vec<(SharedString, Level)> = Level::all(can).into_iter().map(|level| (SharedString::from(level.label()), level)).collect();
+        // A choice is given a plain function, so the one fact that the pick needs (whether the build has the last step) is told by which of two it is given.
+        let pick: fn(Level) -> Pick = if can { |level| level.pick(true) } else { |level| level.pick(false) };
+        let choice = self.choices("update-automation", options, now, pick, cx);
+        self.calm_told(AUTOMATIC_NAME, Some((Self::automation_detail(now).to_string(), self.theme.text_dim)), Self::automation_words(), choice)
+    }
+
+    /// The row of the channel, which is drawn only while the look is on.
+    fn updates_channel_row(&self, cx: &mut Context<Self>) -> Item {
         let channel = self.segments(
             "about-channel",
             &[(tr!("Stable"), crate::config::UpdateChannel::Stable), (tr!("Preview"), crate::config::UpdateChannel::Preview)],
@@ -457,16 +470,15 @@ impl SettingsView {
             Pick::UpdateChannel,
             cx,
         );
-        rows.push(self.calm_told(CHANNEL_NAME, Some((channel_detail(self.config.update_channel()).to_string(), self.theme.text_dim)), CHANNEL_WORDS, channel));
-        rows
+        self.calm_told(CHANNEL_NAME, Some((channel_detail(self.config.update_channel()).to_string(), self.theme.text_dim)), CHANNEL_WORDS, channel)
     }
 
-    /// The items of the page. While the look is on: when it last ran with `Check now`, then each thing that can be updated, and behind `More` the switch of the look with the rows that depend on
-    /// it. While the look is off: the switch alone, which is the one thing there is to do. A card shows seven rows at most (`calm::ROWS_BEFORE_MORE`): a thing that has something to say always stays in it,
-    /// and an agent that is up to date, where there are more than fit (the list puts the ones with something to say first), stands under the fold `Up to date (n)`, before `More`, which is the switches.
+    /// The items of the page. While the look is on: when it last ran with `Check now`, then each thing that can be updated, and behind `More` the choice of how far Cursio goes by itself and the channel.
+    /// While the look is off: the choice alone, which is the one thing there is to do. A card shows seven rows at most (`calm::ROWS_BEFORE_MORE`): a thing that has something to say always stays in it,
+    /// and an agent that is up to date, where there are more than fit (the list puts the ones with something to say first), stands under the fold `Up to date (n)`, before `More`, which is the settings.
     pub(super) fn updates_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         if !self.config.check_updates() {
-            return self.calm_group(calm::Group::untitled(), vec![self.updates_look_row(cx)]);
+            return self.calm_group(calm::Group::untitled(), vec![self.updates_automation_row(cx)]);
         }
         let mut rows = vec![self.updates_checked_row(cx)];
         let mut quiet = Vec::new();
@@ -481,8 +493,7 @@ impl SettingsView {
         if !quiet.is_empty() {
             items.push(self.calm_fold(calm::MoreFold { id: QUIET_ID }, QUIET_TITLE, quiet, cx));
         }
-        let mut more = vec![self.updates_look_row(cx)];
-        more.extend(self.updates_settings(cx));
+        let more = vec![self.updates_automation_row(cx), self.updates_channel_row(cx)];
         items.push(self.calm_more(calm::MoreFold { id: MORE_ID }, more, cx));
         items
     }
@@ -490,21 +501,17 @@ impl SettingsView {
     /// What a search looks through on the page: the rows that are settings or the way to the look, as the page draws them. The agents are things that the page shows and not settings: a search for
     /// one finds it where it is set up.
     pub(super) fn updates_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let said = Self::automation_detail(Level::of(&self.config, installs_itself())).to_string();
         if !self.config.check_updates() {
-            return vec![(tr!(LOOK_NAME), tr!(LOOK_OFF).to_string(), LOOK_WORDS, None)];
+            return vec![(tr!(AUTOMATIC_NAME), said, Self::automation_words(), None)];
         }
         let more = Some(MORE_ID);
-        let mut entries = vec![
+        vec![
             (tr!(CHECKED_NAME), self.updates_checked_told(), UPDATE_WORDS, None),
             (tr!(CURSIO_NAME), self.cursio_state().1, CURSIO_WORDS, None),
-            (tr!(LOOK_NAME), tr!(LOOK_DETAIL).to_string(), LOOK_WORDS, more),
-            (tr!(DOWNLOAD_NAME), download_detail().to_string(), DOWNLOAD_WORDS, more),
-        ];
-        if installs_itself() {
-            entries.push((tr!(INSTALL_TITLE), tr!(INSTALL_DETAIL).to_string(), INSTALL_WORDS, more));
-        }
-        entries.push((tr!(CHANNEL_NAME), channel_detail(self.config.update_channel()).to_string(), CHANNEL_WORDS, more));
-        entries
+            (tr!(AUTOMATIC_NAME), said, Self::automation_words(), more),
+            (tr!(CHANNEL_NAME), channel_detail(self.config.update_channel()).to_string(), CHANNEL_WORDS, more),
+        ]
     }
 
     /// The one line of General that points here: `Updates`, how Cursio stands in a word (and the version it can go to) and a button that opens the page. Every other page that has something to say

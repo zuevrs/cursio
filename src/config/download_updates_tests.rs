@@ -1,6 +1,6 @@
 //! The keys `download_updates` and `update_channel` (`build135_updates_download` t2 and t5): whether a newer Cursio that the look found is downloaded in the
 //! background, and which releases the look reads. Each is on or `stable` unless the file says otherwise, is never written out as a default, is written by
-//! the switch and the choice of Settings, About (`Pick::DownloadUpdates`, `Pick::UpdateChannel`) and by nothing else, and an unknown word is an error and
+//! the choices of Settings, Updates (`Pick::UpdateAutomation`, `Pick::UpdateChannel`) and by nothing else, and an unknown word is an error and
 //! never a quiet default. A download is wanted only where the look is (`downloads()`).
 use super::*;
 use crate::config_edit::{Pick, apply};
@@ -55,14 +55,16 @@ fn the_template_says_each_key_in_as_many_words_as_the_default_and_writes_nothing
     assert!(Config::parse(TEMPLATE).unwrap().downloads(), "the template's lines are comments: the defaults stand");
 }
 
+// MENDED to the new fact (his b6167): the switch of the download is gone, and the pick of the choice `Update automatically` writes it (with the look, which every pick of it writes).
 #[test]
 fn the_picks_of_the_settings_write_their_key_once_and_it_is_read_back() {
+    let download = |on| Pick::UpdateAutomation { check: true, download: Some(on), install: None };
     for start in [TEMPLATE, ""] {
         for on in [false, true] {
-            let text = apply(start, &Pick::DownloadUpdates(on).changes()).unwrap();
+            let text = apply(start, &download(on).changes()).unwrap();
             assert_eq!(Config::parse(&text).unwrap().download_updates(), on, "{text}");
             assert_eq!(text.lines().filter(|line| line.starts_with("download_updates = ")).count(), 1, "{text}");
-            let again = apply(&text, &Pick::DownloadUpdates(!on).changes()).unwrap();
+            let again = apply(&text, &download(!on).changes()).unwrap();
             assert_eq!(Config::parse(&again).unwrap().download_updates(), !on, "{again}");
             assert_eq!(again.lines().filter(|line| line.starts_with("download_updates = ")).count(), 1, "{again}");
         }
@@ -72,7 +74,7 @@ fn the_picks_of_the_settings_write_their_key_once_and_it_is_read_back() {
             assert_eq!(text.lines().filter(|line| line.starts_with("update_channel = ")).count(), 1, "{text}");
         }
         // The two keys do not touch the look's own key or each other.
-        let both = apply(&apply(start, &Pick::DownloadUpdates(false).changes()).unwrap(), &Pick::UpdateChannel(UpdateChannel::Preview).changes()).unwrap();
+        let both = apply(&apply(start, &download(false).changes()).unwrap(), &Pick::UpdateChannel(UpdateChannel::Preview).changes()).unwrap();
         let config = Config::parse(&both).unwrap();
         assert!(config.check_updates() && !config.download_updates() && config.update_channel() == UpdateChannel::Preview, "{both}");
     }
