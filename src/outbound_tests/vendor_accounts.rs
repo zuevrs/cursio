@@ -405,7 +405,13 @@ fn other_user_agents(text: &str) -> Vec<(usize, String)> {
 #[test]
 fn every_user_agent_that_cursio_says_is_cursio() {
     let says = everywhere(curl_user_agents);
-    assert!(says.len() >= 6, "the scan sees only {} `--user-agent` words of `curl`: it no longer reads the product", says.len());
+    // Mended to the new fact: the update check asks of a server in one place now (`update_check/transport.rs`), so the product has three `--user-agent` words of `curl` and no longer six or more.
+    // The scan must still see that place, or it no longer reads the product.
+    assert!(says.len() >= 3, "the scan sees only {} `--user-agent` words of `curl`: it no longer reads the product", says.len());
+    assert!(
+        says.iter().any(|(rel, _, said)| rel == "update_check/transport.rs" && said == "{USER_AGENT}"),
+        "the scan no longer sees the `--user-agent` word of the update check's transport: it no longer reads the product"
+    );
     let wrong: Vec<(String, usize, String)> = says.into_iter().filter(|(_, _, said)| said != "Cursio" && said != "{USER_AGENT}").collect();
     none_found("a `curl` says a user agent that is not Cursio", "every question that Cursio asks of a server says `--user-agent Cursio` and nothing else (no cookie, no login)", wrong);
     let update = file_of("update_check.rs");
