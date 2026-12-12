@@ -95,7 +95,7 @@ fn what_stopped_a_request_says_its_words_and_only_a_failure_of_the_road_is_worth
     assert_eq!(Stop::Exit(Some(28)).look_words(&route), super::now::look_trouble(Some(28), &route));
     assert_eq!(Stop::NotStarted("curl was not found".into()).look_words(&route), "curl was not found", "what the system said is not touched");
     assert_eq!(Stop::TooMuch.words(&route), super::now::TOO_MUCH);
-    for code in [6, 7, 28, 35, 52, 55, 56] {
+    for code in [6, 7, 16, 18, 28, 35, 52, 55, 56, 92] {
         assert!(Stop::Exit(Some(code)).worth_asking_again(), "{code}");
     }
     for stop in [Stop::Exit(Some(22)), Stop::Exit(Some(60)), Stop::Exit(Some(63)), Stop::Exit(Some(23)), Stop::Exit(None), Stop::TooMuch, Stop::NotStarted("x".into()), Stop::Wait("x".into())] {
@@ -169,7 +169,7 @@ fn read_with(curl: &Path, request: &Request, route: &Route) -> Result<Read, Stop
 #[test]
 fn a_request_that_fails_on_the_road_is_asked_three_times_and_says_its_last_failure() {
     let request = Request::new(URL, Ask::Head, LOOK);
-    for code in [6, 7, 28, 35, 52, 55, 56] {
+    for code in [6, 7, 16, 18, 28, 35, 52, 55, 56, 92] {
         let dir = folder(&format!("road-{code}"));
         let curl = stand_in(&dir, code);
         let got = asked(&again, &mut || read_with(&curl, &request, &Route::Direct));

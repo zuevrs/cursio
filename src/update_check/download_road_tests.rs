@@ -132,7 +132,7 @@ fn resumes(run: &[String]) -> bool {
 
 #[test]
 fn a_file_whose_road_fails_every_time_is_asked_three_times_and_says_how_it_went_and_leaves_nothing() {
-    for code in [6, 7, 28, 35, 52, 55, 56] {
+    for code in [6, 7, 16, 18, 28, 35, 52, 55, 56, 92] {
         let road = Road::new(&format!("every-{code}"));
         road.plan("get-dmg", &vec![format!("fail {code}"); 5]);
         assert_eq!(road.fetch(), net(code), "exit {code}");

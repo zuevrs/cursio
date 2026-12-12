@@ -8913,6 +8913,7 @@ Cursio cannot update itself here: it is not running from an app.	Cursio не м�
 Cursio cannot update itself from the copy it keeps for a way back; open the one in Applications.	Cursio не может обновить себя из копии, которую хранит на случай возврата; откройте ту, что лежит в «Программах».
 Cursio cannot update itself here: you cannot write to the folder it is in.	Cursio не может обновить себя здесь: вы не можете записывать в папку, где он лежит.
 Cursio cannot update itself here: it is on another disk than its own folder.	Cursio не может обновить себя здесь: он находится на другом диске, чем его собственная папка.
+Cursio cannot update itself here: you cannot change the app itself.	Cursio не может обновить себя здесь: вы не можете изменять само приложение.
 {program} did not end in {seconds} seconds	{program} не завершилась за {seconds} с
 the download would not open as a disk image	загрузка не открылась как образ диска
 the disk image has no app in it	в образе диска нет приложения

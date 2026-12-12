@@ -475,6 +475,12 @@ impl About {
 }
 
 impl About {
+    /// Whether the page, when it is opened, has the window look again by itself: a repository is told (the look is the app's own, and a build that has none has nothing to look for), no press is out, and the page has no
+    /// answer to show: the look that was made got none (`Offline`), or none was ever made that had one (`Last checked: Not yet`).
+    pub(super) fn wants_a_look(&self, repo_told: bool) -> bool {
+        repo_told && !self.checking && (self.answered == 0 || self.checked.as_deref().is_some_and(crate::update_check::now::is_offline))
+    }
+
     /// Whether the row `Session server` of the page `Updates` has its button: the server is not of this build, and it is not one that is turning into it (the panes run on and nothing is asked of a person then). A server that would not turn, or
     /// that cannot, has it: ending all panes and opening Cursio again is the way left.
     pub(super) fn offers_to_end(&self) -> bool {
@@ -617,6 +623,21 @@ impl SettingsView {
         self.about.end_failed = None;
         cx.emit(SettingsEvent::QuitAndEnd);
         cx.notify();
+    }
+
+    /// The page of the updates was opened: where it has no answer to show (`About::wants_a_look`) and the switch is on, the window is asked to look again, by itself and with no note. The row follows what comes
+    /// of it (`update_checked`).
+    pub(super) fn look_again_on_open(&mut self, repo_told: bool, cx: &mut Context<Self>) {
+        if self.config.check_updates() && self.about.wants_a_look(repo_told) {
+            cx.emit(SettingsEvent::LookAgain);
+        }
+    }
+
+    /// The window was opened on the page it was left on, or came back to the front, where no click went to the page: on the page of the updates the look is asked for as a click on it would.
+    pub fn look_again_if_here(&mut self, cx: &mut Context<Self>) {
+        if self.page == Page::Updates {
+            self.look_again_on_open(update_check::release_repo().is_some(), cx);
+        }
     }
 
     /// `Check now` was pressed: the button says it is looking, and the window asks (`SettingsEvent::CheckForUpdates`). Its sentence comes back

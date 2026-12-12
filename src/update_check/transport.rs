@@ -33,6 +33,8 @@ pub const SMALL_SECONDS: &str = "45";
 /// A file that moves less than this many bytes a second for `STALL_SECONDS` is stalled, and curl ends it with exit 28 (it has no time limit of its own).
 pub const STALL_BYTES: &str = "1024";
 pub const STALL_SECONDS: &str = "30";
+/// What a test's own server (`Request::local`) that stalls is waited for: that a file goes on after a stall is what a test shows, not how long a person waits.
+const LOCAL_STALL_SECONDS: &str = "3";
 
 /// The steps that a line of the log names.
 pub const LOOK: &str = "look";
@@ -89,7 +91,7 @@ pub fn words(request: &Request, proxied: bool) -> Vec<OsString> {
     }
     add(&mut words, &["--max-redirs", "0", "--connect-timeout", CONNECT_SECONDS]);
     match request.ask {
-        Ask::Big { .. } => add(&mut words, &["--speed-limit", STALL_BYTES, "--speed-time", STALL_SECONDS]),
+        Ask::Big { .. } => add(&mut words, &["--speed-limit", STALL_BYTES, "--speed-time", if request.local { LOCAL_STALL_SECONDS } else { STALL_SECONDS }]),
         _ => add(&mut words, &["--max-time", SMALL_SECONDS]),
     }
     if let Ask::Small { cap, .. } | Ask::Big { cap, .. } = request.ask {

@@ -342,6 +342,9 @@ pub enum SettingsEvent {
     ResetWindowSizes,
     /// `Forget saved answers` was pressed twice: the yes that was kept for a kind of link and for a key that runs a program is taken back (`Workspace::forget_saved_answers`).
     ForgetSavedAnswers,
+    /// The page of the updates was opened with no answer on it (`Offline`, or `Last checked: Not yet`): the window looks again by itself, and says nothing of it but to this page
+    /// (`SettingsView::look_again_on_open`).
+    LookAgain,
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -1492,6 +1495,8 @@ impl SettingsView {
                 this.read_screen_access(cx);
                 this.read_permissions(cx);
                 this.catalogue_back(cx);
+                // Back in front, possibly after a sleep with no network: a page of the updates that has no answer asks the window to look again.
+                this.look_again_if_here(cx);
             }
         });
         let selection = selection_rows::Fields::new(config, theme, window, cx);
@@ -1836,6 +1841,10 @@ impl SettingsView {
             // The check may have found a newer version since the window opened (of Cursio, which the line on General and the Updates page tell, and of the agents, which
             // the Updates page and the Agents page tell).
             self.about = self.about.read_again(&self.config);
+        }
+        if page == Page::Updates {
+            // A failed first look is not what the page keeps saying: with no answer to show it asks the window to look again as it opens.
+            self.look_again_if_here(cx);
         }
         if page == Page::Projects {
             self.root_note = None;

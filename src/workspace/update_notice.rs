@@ -525,6 +525,9 @@ pub(super) struct Notice {
     /// Whether `Later` was pressed on a card that spoke of Cursio's own update from the window: the start that the switch makes by itself (`update_auto`) is held back until the next launch of this build.
     /// In memory only, so that the next launch is as it was, and the switch alone decides again. A press of `Update` and `Install update when idle` are the person's own words and are not held.
     pub(super) later: bool,
+    /// The wait that looks again by itself after a look that got no answer (`update_now.rs`, `update_look_later`): held for as long as it goes on, let go of when a look has its answer or the switch
+    /// is turned off.
+    pub(super) retry: Option<Task<()>>,
 }
 
 impl Default for Notice {
@@ -568,6 +571,7 @@ impl Default for Notice {
             when_idle: None,
             idle_for: Default::default(),
             later: false,
+            retry: None,
         }
     }
 }
@@ -660,6 +664,7 @@ impl Notice {
         self.official = None;
         self.inside = None;
         self.when_idle = None;
+        self.retry = None;
         self.follows.clear();
         self.runs.clear();
         self.batch = None;
@@ -852,6 +857,12 @@ impl Workspace {
             let _ = this.update(cx, |this, cx| this.update_release(cx));
             // What the pass found, or what an earlier one found and no file of it is whole yet: fetched now, out of the way of the card.
             let _ = this.update(cx, |this, cx| this.update_download_start(cx));
+            // A pass whose ask got no answer (or that was not made because the day's two failed ones were) is not the last word: the window looks again by itself until a look has one.
+            let _ = this.update(cx, |this, cx| {
+                if this.config.check_updates() && update_check::failed_lately(&this.update.record, update_check::now()) {
+                    this.update_look_later(cx);
+                }
+            });
         }));
     }
 

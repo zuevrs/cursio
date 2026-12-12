@@ -23,3 +23,5 @@ mod pane_ended_card;
 mod closed_kept;
 #[cfg(all(test, feature = "offscreen"))] mod closed_tab_kept_tests;
 #[cfg(all(test, feature = "offscreen"))] mod arrange_more_window_tests;
+// A look that got no answer is made again by itself, and what that look says and does not say (`update_now.rs`).
+#[cfg(all(test, feature = "offscreen"))] mod update_look_again_window_tests;

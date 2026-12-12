@@ -115,6 +115,28 @@ fn an_app_in_a_folder_that_cannot_be_written_is_none_and_says_so() {
 
 #[cfg(unix)]
 #[test]
+fn an_app_that_the_person_cannot_change_in_a_folder_that_they_can_is_none_and_says_so() {
+    use std::os::unix::fs::PermissionsExt as _;
+    // The superuser can change anything, so what is asked here has no answer for it.
+    // SAFETY: `geteuid` only reads the number of the user of this process.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    let world = fresh("mac-running-not-yours");
+    let (app, exe) = made_bundle(&world.join("Apps"), "Cursio");
+    // The folder is the person's, the app in it is not: the rename of the app into another place is refused for it (what an update ends in at its last step).
+    std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let answer = classify(&exe, &world.join("data"));
+    // Put the mode back before anything is asserted: the scratch folder cannot be taken away while it is locked.
+    std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(answer, Running::NotYours);
+    assert_eq!(answer.app(), None);
+    assert!(answer.why().is_some(), "the card says why in one line");
+    assert_ne!(answer.why(), Running::NotWritable.why(), "it is not the folder that is the trouble, and the line must not say that it is");
+}
+
+#[cfg(unix)]
+#[test]
 fn an_app_on_another_disk_than_the_data_folder_is_none_and_says_so() {
     // The folder of the devices is a disk of its own on every Unix, and the temporary folder is not on it: a data folder there stands for a disk that the app is not on.
     let world = fresh("mac-running-disk");

@@ -987,5 +987,7 @@ mod agent_page_file_writes;
 mod about_official_row;
 // The icon of Cursio to drag into the list of System Settings, on the rows of Screen Recording and Accessibility (b5210).
 mod permissions_drag;
+// The page of the updates asks the window to look again when it is opened with no answer on it.
+mod updates_look_again;
 // The two resets behind `More` on the Diagnostics page ask once before they act, and a look at the computer drops a question that is open.
 mod diagnostics_resets;

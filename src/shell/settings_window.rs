@@ -311,6 +311,8 @@ impl Shell {
             }
         };
         let events = cx.subscribe_in(&view, main, Self::on_settings);
+        // The window opens on the page it was left on, which no click went to: on the updates, with no answer there, the window looks again as it does for a click on that page.
+        view.update(cx, |view, cx| view.look_again_if_here(cx));
         // The red button asks the view to put the window away, and the view says so to the shell (`SettingsEvent::Close`): the window is never closed from under its own state. The
         // asking is left to the next turn of the executor: this call is the question whether the window may close, and the answer to it is `no, I am doing it myself`, so the window
         // is not taken away from inside it (a platform that is asked again while its window goes is a platform that fails).

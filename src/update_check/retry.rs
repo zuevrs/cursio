@@ -7,9 +7,10 @@
 
 use std::time::Duration;
 
-/// The exit codes of `curl` that say the road failed and not the host: 6 (the host's name was not found), 7 (no connection), 28 (too slow, or no answer in time), 35 (the secure
-/// connection could not begin), 52 (an empty answer), 55 (sending failed) and 56 (receiving failed).
-pub const ROAD: [i32; 7] = [6, 7, 28, 35, 52, 55, 56];
+/// The exit codes of `curl` that say the road failed and not the host: 6 (the host's name was not found), 7 (no connection), 16 and 92 (the other end ended an HTTP/2 stream badly), 18 (the
+/// connection ended with bytes still owed: a file that was cut), 28 (too slow, or no answer in time), 35 (the secure connection could not begin), 52 (an empty answer), 55 (sending
+/// failed) and 56 (receiving failed).
+pub const ROAD: [i32; 10] = [6, 7, 16, 18, 28, 35, 52, 55, 56, 92];
 
 /// The pauses before the first and the second new try of a request.
 pub const PAUSES: [Duration; 2] = [Duration::from_secs(2), Duration::from_secs(6)];

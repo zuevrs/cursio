@@ -1,6 +1,6 @@
 //! Where the build that runs stands, and whether it can be replaced from where it is. An update puts a new app in the place of this one, so it can only be done by a copy that is an app
 //! (`Cursio.app/Contents/MacOS/cursio`), that stands where macOS put it for good (not on a disk image, not in the temporary place a downloaded app is run from), in a folder that this person
-//! can write, on the disk that Cursio keeps its own files on (every step that matters is a rename, which cannot cross a disk). A copy that is none of these keeps the button that opens the page
+//! can write and that is itself the person's to change, on the disk that Cursio keeps its own files on (every step that matters is a rename, which cannot cross a disk). A copy that is none of these keeps the button that opens the page
 //! of the release, and says why in one line.
 
 use super::install_dir;
@@ -24,6 +24,9 @@ pub enum Running {
     NotWritable,
     /// In an app on another disk than Cursio's own folder, which the rename of an update cannot cross.
     OtherDisk,
+    /// In an app that this person cannot change although the folder it stands in is theirs (another administrator or an installer put it there): the update takes the app itself out of its place, and
+    /// that is refused only at the last step, after the file was fetched and copied, and refused again at every press.
+    NotYours,
 }
 
 impl Running {
@@ -45,6 +48,7 @@ impl Running {
             Running::Kept => Some(tr!("Cursio cannot update itself from the copy it keeps for a way back; open the one in Applications.")),
             Running::NotWritable => Some(tr!("Cursio cannot update itself here: you cannot write to the folder it is in.")),
             Running::OtherDisk => Some(tr!("Cursio cannot update itself here: it is on another disk than its own folder.")),
+            Running::NotYours => Some(tr!("Cursio cannot update itself here: you cannot change the app itself.")),
         }
     }
 }
@@ -95,6 +99,10 @@ pub(super) fn classify(exe: &Path, root: &Path) -> Running {
     }
     if !crate::os_fs::can_write_into(folder, true) {
         return Running::NotWritable;
+    }
+    // The app itself too: a folder that is not the person's to change cannot be renamed into another place, whatever the folder around it allows.
+    if !crate::os_fs::can_write_into(&app, true) {
+        return Running::NotYours;
     }
     if !same_disk(folder, &install_dir(root)) {
         return Running::OtherDisk;

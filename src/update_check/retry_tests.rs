@@ -6,7 +6,7 @@ use std::time::Duration;
 
 #[test]
 fn only_the_failures_of_the_road_are_worth_asking_again() {
-    for code in [6, 7, 28, 35, 52, 55, 56] {
+    for code in [6, 7, 16, 18, 28, 35, 52, 55, 56, 92] {
         assert!(worth_asking_again(Some(code)), "{code}");
     }
     // What the host answered (22), what is wrong with its certificate (60), a file that is too big (63), one that cannot be written (23), a signal and a success are the same the next time.
@@ -95,6 +95,15 @@ fn a_file_that_stopped_after_it_grew_is_gone_on_with_at_most_three_times() {
     assert_eq!(taken_up_with(&[0, 100, 200, 300], &[28, 56, 28]), (Ok("whole"), vec![false, true, true, true], vec![]));
     // The fourth try that stops is the end: three resumes, however much each brought.
     assert_eq!(taken_up_with(&[0, 100, 200, 300, 400], &[28, 28, 28, 28]), (Err(28), vec![false, true, true, true], vec![]));
+}
+
+#[test]
+fn a_file_that_the_other_end_cut_off_is_gone_on_with_like_one_that_stalled() {
+    // Exit 18 is a connection that ended with bytes still owed, and 16 and 92 an HTTP/2 stream that was ended badly: what came is kept and the rest is asked for.
+    for code in [16, 18, 92] {
+        assert_eq!(taken_up_with(&[0, 100], &[code]), (Ok("whole"), vec![false, true], vec![]), "{code}");
+        assert_eq!(asked_with(&[code]), (Ok("answer"), 2, vec![Duration::from_secs(2)]), "{code}");
+    }
 }
 
 #[test]

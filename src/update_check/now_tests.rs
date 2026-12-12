@@ -305,7 +305,7 @@ fn through(proxy: &str) -> Route {
 #[test]
 fn a_failure_of_the_road_says_what_went_wrong_then_which_way_it_went_and_a_look_then_says_what_to_do() {
     let proxy = through("http://127.0.0.1:7890");
-    for code in [6, 7, 28, 35, 52, 55, 56] {
+    for code in [6, 7, 16, 18, 28, 35, 52, 55, 56, 92] {
         for route in [Route::Direct, proxy.clone()] {
             let cause = curl_words(Some(code));
             assert_eq!(now::trouble(Some(code), &route), format!("{cause} ({})", now::route_words(&route)), "code {code}");

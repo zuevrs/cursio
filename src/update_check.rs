@@ -66,6 +66,15 @@ const MOST_FAILED_A_DAY: usize = 2;
 pub const WAIT: Duration = Duration::from_secs(60);
 pub const MOST_WAITS: u32 = 10;
 
+/// How long a window waits before it looks again by itself after a look that got no answer, by how many looks it has made since: a computer that woke before its network did is answered within the
+/// minute, and one that stays off the network is asked once in ten minutes for as long as the window is open. A failed look is never the last word on what the window says.
+pub const LOOK_AGAIN: [Duration; 4] = [Duration::from_secs(30), Duration::from_secs(120), Duration::from_secs(300), Duration::from_secs(600)];
+
+/// The pause before look number `tries` (counted from 0) after a look that got no answer.
+pub fn look_again_after(tries: usize) -> Duration {
+    LOOK_AGAIN[tries.min(LOOK_AGAIN.len() - 1)]
+}
+
 /// What is read of what the program writes: the head of a redirect is a few hundred bytes. More is not the answer of GitHub.
 const MOST_HEAD_BYTES: u64 = 64 * 1024;
 
@@ -198,8 +207,17 @@ pub fn ask(program: &OsStr, repo: &str) -> Answer {
 /// `Check for Updates` is `Could not reach GitHub: why`. The request is made as every request of the updater is (`transport`): the same words, the computer's proxy where it has one, and
 /// two more tries after a failure of the road.
 pub fn ask_why(program: &OsStr, repo: &str) -> (Answer, Option<String>) {
-    let url = latest_url(repo);
-    let request = transport::Request::new(&url, transport::Ask::Head, transport::LOOK);
+    ask_url(program, repo, &latest_url(repo), false)
+}
+
+/// `ask_why` against a stand-in on this computer's own address, in plain http (`testkit::release_server`): nothing but a test can name one.
+#[cfg(test)]
+pub fn ask_why_from(program: &OsStr, repo: &str, origin: &str) -> (Answer, Option<String>) {
+    ask_url(program, repo, &format!("{origin}/{repo}/releases/latest"), true)
+}
+
+fn ask_url(program: &OsStr, repo: &str, url: &str, local: bool) -> (Answer, Option<String>) {
+    let request = transport::Request::new(url, transport::Ask::Head, transport::LOOK).local(local);
     let route = transport::route_for(&request);
     let head = match transport::asked(&transport::again, &mut || transport::read(program, &request, &route, MOST_HEAD_BYTES)) {
         Ok(read) if !read.cut => read.bytes,
@@ -322,6 +340,13 @@ impl Record {
 /// not the third in a day. A time in the future (the clock was put back) counts for nothing, so that a wrong clock cannot stop the asks.
 pub fn due(record: &Record, now: u64) -> bool {
     asks_due(record.answered, &record.failed, now)
+}
+
+/// Whether the last ask that was made got no answer and none has come since: an ask of this day failed, and no answer is a day old. A window that holds such a record looks again by itself
+/// (`workspace/update_now.rs`): the two failed asks of a day close the starts of the app, and a failed look must not be the last word until tomorrow.
+pub fn failed_lately(record: &Record, now: u64) -> bool {
+    let lately = |at: u64| now.checked_sub(at).is_some_and(|age| age < DAY);
+    !(record.answered != 0 && lately(record.answered)) && record.failed.iter().any(|at| lately(*at))
 }
 
 /// `due` for one kind of ask: when its last answer came and when its failed ones were made. The app's ask and the agents' are two of them.
@@ -466,3 +491,9 @@ mod transport_tests;
 // What the download does when the road fails under it; the stand-in of its tests is a shell script, so a Windows test build leaves them out.
 #[cfg(all(test, unix))]
 mod download_road_tests;
+// The check and the download against a stand-in for GitHub that fails in every way a network does: the real `curl` of the system asks a server of the test's own.
+#[cfg(test)]
+mod modes_tests;
+// A failed look is never the last word: the pauses before the next, the record that it is made for, and a network that is down at the first ask and up at the second.
+#[cfg(test)]
+mod look_again_tests;

@@ -13,7 +13,7 @@
 //!
 //! `check_updates = false` asks nothing, on either channel; the window decides that before anything here is called.
 
-use super::{Answer, transport};
+use super::{Answer, now, transport};
 use crate::update_version;
 use std::ffi::OsStr;
 
@@ -77,14 +77,23 @@ pub fn read_feed(feed: &str, repo: &str) -> Answer {
 /// cannot be started, that ends in an error or that writes what is not a feed says nothing; more than `MOST_FEED_BYTES` is cut and what was whole is read. The request is the check's
 /// own (`transport`): the same words, the computer's proxy where it has one, two more tries after a failure of the road; a body is asked for and not a head.
 pub fn ask_why(program: &OsStr, repo: &str) -> (Answer, Option<String>) {
-    let url = feed_url(repo);
-    let request = transport::Request::new(&url, transport::Ask::Page, transport::LOOK);
+    ask_url(program, repo, &feed_url(repo), false)
+}
+
+/// `ask_why` against a stand-in on this computer's own address, in plain http (`testkit::release_server`): nothing but a test can name one.
+#[cfg(test)]
+pub fn ask_why_from(program: &OsStr, repo: &str, origin: &str) -> (Answer, Option<String>) {
+    ask_url(program, repo, &format!("{origin}/{repo}/releases.atom"), true)
+}
+
+fn ask_url(program: &OsStr, repo: &str, url: &str, local: bool) -> (Answer, Option<String>) {
+    let request = transport::Request::new(url, transport::Ask::Page, transport::LOOK).local(local);
     let route = transport::route_for(&request);
     let body = match transport::asked(&transport::again, &mut || transport::read(program, &request, &route, MOST_FEED_BYTES)) {
         Ok(read) => read.bytes,
         Err(stop) => return (Answer::Nothing, Some(stop.look_words(&route))),
     };
     let answer = read_feed(&String::from_utf8_lossy(&body), repo);
-    let why = (answer == Answer::Nothing).then(|| "GitHub's list of releases could not be read".to_string());
+    let why = (answer == Answer::Nothing).then(|| now::NO_ANSWER.to_string());
     (answer, why)
 }

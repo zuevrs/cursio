@@ -158,7 +158,7 @@ pub fn curl_words(code: Option<i32>) -> String {
         Some(3) => BAD_ADDRESS,
         Some(5 | 6) => NO_ADDRESS,
         Some(7) => REFUSED,
-        Some(18 | 52 | 55 | 56) => LOST,
+        Some(16 | 18 | 52 | 55 | 56 | 92) => LOST,
         Some(22) => AN_ERROR,
         Some(23) => NOT_WRITTEN,
         Some(28) => TOO_SLOW,
