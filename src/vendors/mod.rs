@@ -488,6 +488,9 @@ mod own_programs_tests;
 // What Droid's card reads of a helper from the two frames of its `Task` call that say it (`Running in background` and the report that ends the call): the real frames of `traces/droid/droid_helper.jsonl` and the shapes that look like them.
 #[cfg(test)]
 mod droid_helpers_tests;
+// What Droid's card reads of the result of a command: its last line, `[Process exited with code N]`, is the command's code and no output (`command_result`): the real words and the ones that only look like them.
+#[cfg(test)]
+mod droid_result_tests;
 // What Gemini CLI's card makes of the error of a tool of a server that its adapter wraps in the call and the response (`result_without_marks`): the real frame and the wrappers that do not parse.
 #[cfg(test)]
 mod gemini_result_tests;
@@ -1120,6 +1123,15 @@ pub struct StoppedCall<'a> {
     /// The words of what the call gave back, read as `StoppedTurn::command_results` reads them (the words of its `rawOutput` first, then the text of each block of its
     /// `content`, each in the order it stands in the call). None for a call that has not come back, and for one that gave back nothing.
     pub results: Vec<&'a str>,
+}
+
+/// What a card reads of the words of a command's result (`VendorAcpQuirks::command_result`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CommandResult {
+    /// What the command printed, without the marks that the agent writes around it for its model. Empty where the command printed nothing.
+    pub printed: String,
+    /// The code that the command ended with, where the words say it.
+    pub exit: Option<i32>,
 }
 
 /// What a failed turn was, where an agent says it in a field or in a sentence of its own, so that the words of its message are not what is
@@ -1764,6 +1776,15 @@ pub trait VendorAcpQuirks: Send + Sync {
     /// (`1: alpha`): the row has the path already, so it keeps the lines of the file. Asked of the answer of every call of kind `read`, so it must leave alone, and say `None` of, any words that it does not know to the
     /// byte. `None` for every other agent: what they say of a read is shown as it was said.
     fn read_result_without_numbers(&self, _text: &str) -> Option<String> {
+        None
+    }
+
+    /// What a command printed and the code it ended with, out of the words that this agent's program gives for the result of a command, or `None` where the words are not of the shape that it gives. Droid ends the words
+    /// with a line of its own, `[Process exited with code 0]`, and says `Command completed successfully` where the command printed nothing; Hermes Agent heads them with `terminal result` and sets what the command
+    /// printed, its code and its own notes as bullets (`- **output:** ...`, `- **exit_code:** 127`, `- **hint:** ...`). Those marks are written for the model: the row of the Thread showed them as lines of what the command
+    /// printed, and read no code, so a command that failed looked as one that went well. Asked of each block of text in the result of every call of kind `execute`, for the row only: the words as the agent said them stay
+    /// what the engine reads of the call (`background_command`). `None` for every other agent: what they say of a command is shown as it was said.
+    fn command_result(&self, _words: &str) -> Option<CommandResult> {
         None
     }
 

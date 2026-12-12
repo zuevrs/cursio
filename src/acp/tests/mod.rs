@@ -1420,3 +1420,5 @@ mod unspoken_flag;
 mod title_sender_mark;
 // The recorded wires of the agents made bad by machine, from a seed, and what every Thread must keep to whatever the wire was (`chaos/mod.rs` says how to run and replay it).
 mod chaos;
+// A command of Droid says what it printed and its code, not the line that ends its words for the model (`droid_command_marks`).
+mod droid_command_marks;

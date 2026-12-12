@@ -1335,6 +1335,29 @@ fn leave_out_numbers(content: &mut [Value], card: &dyn crate::vendors::VendorAcp
     }
 }
 
+/// What the card of an agent makes of the words of a command's result, block by block (`VendorAcpQuirks::command_result`): a block says what the command printed, and a block that is left with nothing is no block.
+/// The code that the words said is returned, the first one; a block that the card says nothing of is left as it was said.
+fn leave_out_command_marks(content: &mut Vec<Value>, card: &dyn crate::vendors::VendorAcpQuirks) -> Option<i32> {
+    let mut exit = None;
+    content.retain_mut(|entry| {
+        if text(entry, "type") != Some("content") {
+            return true;
+        }
+        let Some(block) = entry.get_mut("content") else { return true };
+        if !matches!(text(block, "type"), Some("text") | None) {
+            return true;
+        }
+        let Some(made) = text(block, "text").and_then(|words| card.command_result(words)) else { return true };
+        exit = exit.or(made.exit);
+        if made.printed.trim().is_empty() {
+            return false;
+        }
+        block["text"] = Value::String(made.printed);
+        true
+    });
+    exit
+}
+
 /// The lines of one `diff` block: from the exact patch of its file where it carries one that is read (`air::diff_patch_of`, `patch::lines`), which tells where in the file the first of them
 /// is, and from the text of its snippet where it does not. A block whose patch is not read has text fields that a bridge puts in to satisfy the schema, and they say nothing, so it is
 /// the name of a file with no lines and never an empty file.
@@ -2328,6 +2351,14 @@ impl Transcript {
                 && let Some(card) = quirks
             {
                 leave_out_numbers(&mut shown.content, card);
+            }
+            // What a command printed, where the card says that the agent writes marks of its own around it for its model, and the code that those marks say (`VendorAcpQuirks::command_result`): the row keeps what was
+            // printed, and a command that failed says so, as one of an agent that tells its code in a field does.
+            if tool.kind == "execute"
+                && let Some(card) = quirks
+                && let Some(code) = leave_out_command_marks(&mut shown.content, card)
+            {
+                shown.exit = shown.exit.or(Some(code));
             }
             let on_screen = details_of(&shown.content, tool.diff_shown);
             let in_window = (tool.diff_shown && parent_ok).then(|| details_of(&shown.content, false));

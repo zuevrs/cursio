@@ -420,10 +420,11 @@ fn the_text_has_two_lines_for_each_agent_and_says_what_the_json_says() {
     // Mended to the new fact once more (a helper that runs on after the turn): two more, `helper_frame` (the answer `Running in background` of a `Task` call and the end of the call) and `holds_helpers_by_turn` (a helper whose report never came is closed by the turns); the pin said `quirks: 7`.
     // Mended to the new fact once more (the way back of Droid, Gemini CLI, Grok and Antigravity, real runs of 2026-12-09): the card's wake is `load` now, for the program says `loadSession: true` in its `initialize` and
     // answers `session/load` with the old rows; the pin said `wake: never`.
+    // Mended to the new fact once more (what a command printed, without the line that says its code): a tenth, `command_result`; the pin said `quirks: 9`.
     let droid = text.lines().skip(18).take(2).collect::<Vec<_>>().join("\n");
     assert!(droid.starts_with("droid ") && droid.contains("acp: droid exec --output-format acp-daemon"), "{droid}");
     assert!(
-        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: load") && droid.contains("quirks: 9")
+        droid.contains("tools: stdio") && droid.contains("session files read: no") && droid.contains("wake: load") && droid.contains("quirks: 10")
             && droid.contains("power floor: safe") && droid.contains("hooks: hooks"),
         "{droid}"
     );

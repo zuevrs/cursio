@@ -29,7 +29,7 @@ use super::droid_helpers;
 use super::effort_look::DEFAULT_EFFORT_LOOK;
 use super::reword::{Earlier, HelperFrame};
 use super::settings_sheet::{Counted, FileFormat, KeyKind, SettingKey, SettingsFile, folder_file, project_file};
-use super::{CallWords, Reworded, SettingsSheet, StoppedCall, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
+use super::{CallWords, CommandResult, Reworded, SettingsSheet, StoppedCall, StoppedTurn, VendorAcpQuirks, VendorHooks, VendorId, VendorSpec};
 use crate::hooks::{Told, Verdict, run_for, step, text};
 use crate::install::{Done, Hooked, change_keeping_first, hooks_add, hooks_remove, parse_json, pretty, read_for_status, shown, words_of};
 use crate::wire::AgentState;
@@ -207,6 +207,28 @@ impl VendorAcpQuirks for DroidQuirks {
     fn background_command(&self, call: &StoppedCall<'_>, update: &Value) -> Option<super::background::BackgroundCommand> {
         super::background::droid(call, update)
     }
+
+    /// SEEN on 1.25.0 and in three recordings of 2026-12-10 and 11, and in the real loaded run of 2026-12-12: the result of a command ends with a line for the model, `[Process exited with code 0]`, after what the
+    /// command printed and two blank lines (`done\n\n\n[Process exited with code 0]`), and a command that printed nothing says `Command completed successfully` before it. The row showed that line, and the
+    /// filler, as the command's output, and read no code from it. The row says what was printed and the code is the call's (`command_words`).
+    fn command_result(&self, words: &str) -> Option<CommandResult> {
+        command_words(words)
+    }
+}
+
+/// The start of the line that ends the result of a command in Droid, and the words that stand for a command that printed nothing.
+const EXITED_WITH: &str = "[Process exited with code ";
+const NOTHING_PRINTED: &str = "Command completed successfully";
+
+/// What the words of a command's result say, where their last line is `[Process exited with code N]`: what stands before it, without the blank lines that part it from the line, and N. The words that stand for a
+/// command that printed nothing are no output. `None` for words whose last line is any other, and for a line that has more than a whole number between its brackets: the result of a command that only
+/// prints that line elsewhere in its output is the command's own.
+fn command_words(words: &str) -> Option<CommandResult> {
+    let body = words.trim_end();
+    let (printed, last) = body.rsplit_once('\n').unwrap_or(("", body));
+    let code = last.strip_prefix(EXITED_WITH)?.strip_suffix(']')?.parse::<i32>().ok()?;
+    let printed = printed.trim_end();
+    Some(CommandResult { printed: if printed == NOTHING_PRINTED { String::new() } else { printed.to_string() }, exit: Some(code) })
 }
 
 // ---- the hooks ------------------------------------------------------------------------------

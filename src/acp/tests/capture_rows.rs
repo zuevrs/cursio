@@ -134,7 +134,10 @@ const CASES: &[Case] = &[
     ], known: &[] },
     Case { name: "droid-1.25.0-ask-user-and-read", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-1.25.0-background-command-cancel", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
-    Case { name: "droid-1.25.0-command-permission-second-prompt", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
+    Case { name: "droid-1.25.0-command-permission-second-prompt", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[
+        // Mended to the new fact (`command_result`): a command that printed nothing had its row show the agent's own filler and the line with its code.
+        ("T1", "output", "by design: the only words of the call are the agent's own `Command completed successfully` and the line that says its code, which the card reads for the code; a command that printed nothing shows no line"),
+    ] },
     Case { name: "droid-1.25.0-helper-task", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-2026-12-10-edit", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
     Case { name: "droid-2026-12-10-history", vendor: VendorId::Droid, no_row: &[], at_work: &[], known: &[] },
