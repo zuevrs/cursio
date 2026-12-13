@@ -693,8 +693,8 @@ mod take_in;
 #[path = "library_cmd_json_path_tests.rs"]
 mod json_path_tests;
 
-#[cfg(test)]
-mod remove_tests;
+// Each of its tests starts from a skill that was linked into the agents' folders, and a link is made without a privilege only on a Unix.
+#[cfg(all(test, unix))] mod remove_tests;
 
 #[cfg(test)]
 mod take_in_tests;

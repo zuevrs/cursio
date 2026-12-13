@@ -5,9 +5,9 @@
 //! to the frame that shows it while a piece of the answer arrives with each letter, so that the sizes are set side by side and any growth with the rows is seen. Three shapes of Thread are
 //! walked: one of questions and answers that were never closed with the end of a turn (`Words`, the way the walk always was), the same with a command run between two pieces (`Command`), and a
 //! Thread as a long day leaves it (`Day`: each turn is a question, two commands, an answer and the line that ends the turn, and the answer that arrives is the next turn's; `DayCommand` with a command
-//! between two pieces of it, as a turn that works is). The walk that is
-//! meant to be run by hand, with the sizes that a day's work comes to (`CURSIO_TYPING_ROWS=200,2000,20000`, and `CURSIO_TYPING_KEYS` for the letters; the test is ignored, it takes minutes at the
-//! opt-level of the tests), prints for each walk the time of the thread that did the work too (CPU time, which a loaded machine does not stretch). The same numbers from a window of the real app are
+//! between two pieces of it, as a turn that works is). The same walk is run by hand with the sizes that a day's work comes to (`CURSIO_TYPING_ROWS=200,2000,20000`, `CURSIO_TYPING_KEYS` for the
+//! letters and `CURSIO_TYPING_SHAPES=day` for the shapes, which are `words`, `command`, `day` and `daycommand`: a Thread of twenty thousand rows takes minutes at the opt-level of the tests). Each walk
+//! prints the time of the thread that did the work too (CPU time, which a loaded machine does not stretch). The same numbers from a window of the real app are
 //! what `bench start` of the scripts of the composer's folder gives.
 
 use super::menus_and_slash::drawn_again;
@@ -202,33 +202,30 @@ fn say(rows: usize, shape: Shape, letters: usize, found: &Walk) {
     );
 }
 
-#[gpui_kit::test]
-fn a_key_typed_while_an_answer_arrives_in_a_big_thread_goes_into_the_field_and_leaves_the_summary_whole(cx: &mut TestAppContext) {
-    for (rows, shape) in SIZES.into_iter().flat_map(|rows| [(rows, Shape::Words), (rows, Shape::Command), (rows, Shape::Day), (rows, Shape::DayCommand)]) {
-        let found = walk(cx, rows, shape, KEYS);
-        say(rows, shape, KEYS, &found);
-    }
-}
-
-/// The sizes of the Threads for the walk that is run by hand: `CURSIO_TYPING_ROWS` is a list ("200,2000,20000"), and the Threads of a day's work are what it holds by default.
-fn sizes_by_hand() -> Vec<usize> {
+/// The sizes of the Threads that the walk goes over, in rows: `SIZES`, or the list that `CURSIO_TYPING_ROWS` gives ("200,2000,20000") for the Threads that a day's work comes to.
+fn sizes() -> Vec<usize> {
     std::env::var("CURSIO_TYPING_ROWS")
         .ok()
         .map(|list| list.split(',').filter_map(|size| size.trim().parse().ok()).collect::<Vec<usize>>())
         .filter(|sizes| !sizes.is_empty())
-        .unwrap_or_else(|| vec![200, 2_000, 20_000])
+        .unwrap_or_else(|| SIZES.to_vec())
+}
+
+/// The shapes of Thread that the walk goes over: all four, or those that `CURSIO_TYPING_SHAPES` names (`words`, `command`, `day`, `daycommand`).
+fn shapes() -> Vec<Shape> {
+    let wanted = std::env::var("CURSIO_TYPING_SHAPES").ok();
+    [("words", Shape::Words), ("command", Shape::Command), ("day", Shape::Day), ("daycommand", Shape::DayCommand)]
+        .into_iter()
+        .filter(|(name, _)| wanted.as_deref().is_none_or(|list| list.split(',').any(|one| one.trim() == *name)))
+        .map(|(_, shape)| shape)
+        .collect()
 }
 
 #[gpui_kit::test]
-#[ignore = "a measurement for the one who runs it by hand (a Thread of twenty thousand rows takes minutes at the opt-level of the tests): CURSIO_TYPING_ROWS, CURSIO_TYPING_KEYS, CURSIO_TYPING_SHAPES (words, command, day, daycommand)"]
-fn a_key_typed_in_a_thread_of_a_day_costs_what_it_costs_in_a_short_one_by_hand(cx: &mut TestAppContext) {
+fn a_key_typed_while_an_answer_arrives_in_a_big_thread_goes_into_the_field_and_leaves_the_summary_whole(cx: &mut TestAppContext) {
     let letters = std::env::var("CURSIO_TYPING_KEYS").ok().and_then(|keys| keys.parse().ok()).unwrap_or(KEYS);
-    let shapes = std::env::var("CURSIO_TYPING_SHAPES").unwrap_or_else(|_| "day".into());
-    for rows in sizes_by_hand() {
-        for (name, shape) in [("words", Shape::Words), ("command", Shape::Command), ("day", Shape::Day), ("daycommand", Shape::DayCommand)] {
-            if !shapes.split(',').any(|wanted| wanted.trim() == name) {
-                continue;
-            }
+    for rows in sizes() {
+        for shape in shapes() {
             let found = walk(cx, rows, shape, letters);
             say(rows, shape, letters, &found);
         }

@@ -67,7 +67,6 @@ fn given(name: &str) -> (PathBuf, Folders, Library) {
     (home, folders, library)
 }
 
-#[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
 #[test]
 fn a_removal_that_is_only_looked_at_says_every_path_and_changes_nothing() {
     let (home, folders, library) = given("look");
@@ -101,7 +100,6 @@ fn a_removal_that_is_only_looked_at_says_every_path_and_changes_nothing() {
     let _ = std::fs::remove_dir_all(&home);
 }
 
-#[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
 #[test]
 fn a_removal_takes_back_only_what_was_given_and_a_second_one_finds_nothing_to_touch() {
     let (home, folders, library) = given("only-given");
@@ -128,7 +126,6 @@ fn a_removal_takes_back_only_what_was_given_and_a_second_one_finds_nothing_to_to
     let _ = std::fs::remove_dir_all(&home);
 }
 
-#[cfg_attr(windows, ignore = "a symbolic link needs an administrator or Developer Mode on Windows, so the link the test makes is not made")]
 #[test]
 fn a_skill_folder_and_a_prompt_that_cannot_be_read_are_still_the_librarys_to_look_at_and_to_take_away() {
     let (home, folders, library) = given("unreadable");

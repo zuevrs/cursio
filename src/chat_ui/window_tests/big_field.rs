@@ -172,9 +172,8 @@ fn the_chip_that_a_field_became_goes_along_with_the_message_like_the_chip_of_a_p
 
 /// What the field holds for each byte of words of a size that was found to cost the window a good deal, where it keeps them (⇧⌘V's way: what the field did before it folded) and where it folds
 /// them over a chip. The numbers are printed and not asserted (a run that shares its process with other tests holds what they hold too); what is asserted is the words. Run alone with
-/// `--ignored --nocapture`: it takes minutes in a test build.
+/// `--nocapture` to read them: it takes a second or two in a test build.
 #[gpui_kit::test]
-#[ignore = "a measure: run alone with --ignored --nocapture"]
 fn what_a_field_holds_for_a_message_of_a_hundred_to_four_hundred_kb_kept_as_it_was_and_folded(cx: &mut TestAppContext) {
     for kb in [100_usize, 100, 400] {
         let bytes = kb << 10;
