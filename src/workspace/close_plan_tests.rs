@@ -1,7 +1,8 @@
 //! What closing a tab does with what runs in it, as the window reads it (`close_words.rs` over the table of `close_rule.rs`): a program in front of a shell asks first, a shell at its
 //! prompt asks nothing and has nothing to say, and where the person said not to ask the close says after it what it ended. The table itself is tested where it is
 //! (`close_rule.rs`); these tests are for the reading of the panes and the switch. No tab here is in a real folder, and no program runs: a pane says which program is in front, as the
-//! server of a window tells it (`ask_first_tests.rs`). The test server cannot keep a program alive, so a program here is stopped, never kept.
+//! server of a window tells it (`ask_first_tests.rs`). The test server reads the request to keep a program alive, so where the file says nothing a program here is kept; the tests of what is said about a stop
+//! say `closed_tab_keep_secs = 0`, as the file of a person does who wants a close to end what runs.
 
 use super::close_rule::{Plan, Quiet};
 use super::*;
@@ -72,7 +73,7 @@ fn a_program_in_front_of_a_shell_makes_the_close_ask_and_a_shell_at_its_prompt_d
 
 #[gpui_kit::test]
 fn where_the_person_said_not_to_ask_the_plan_is_quiet_and_says_what_it_stops(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = a_workspace(cx, "ask_before_close_running = false\n");
+    let (_guard, handle, workspace) = a_workspace(cx, "ask_before_close_running = false\nclosed_tab_keep_secs = 0\n");
     let _ = handle.update(cx, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
             attach(ws, 1, "cursio", window, cx);
@@ -80,7 +81,7 @@ fn where_the_person_said_not_to_ask_the_plan_is_quiet_and_says_what_it_stops(cx:
             let roster = ws.agents(cx);
 
             let (_, plan) = ws.tab_plan(&roster, 0, cx);
-            assert_eq!(plan, Plan::Quiet(Quiet::Stops), "the program is stopped, as the test server keeps nothing");
+            assert_eq!(plan, Plan::Quiet(Quiet::Stops), "the program is stopped, as the file says that nothing is kept");
             assert!(ws.cross_tip(&roster, 0, 0, cx).is_some(), "and the cross tells it before it is pressed");
             assert_eq!(ws.tab_plan(&roster, 1, cx).1, Plan::Plain, "a shell at its prompt is closed as before");
         })
