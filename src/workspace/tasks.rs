@@ -509,14 +509,14 @@ impl Workspace {
                 self.merge_now(window, cx);
             }
             // The list of branches: Enter is the sheet's own button (the second question comes first where a ticked branch needs it), the
-            // arrows walk the rows and the space bar ticks the row they are on.
+            // arrows walk the rows (Home, End and the page keys go further) and the space bar ticks the row they are on.
             (Some(Dialog::Cleanup(_)), "enter") => {
                 cx.stop_propagation();
                 self.cleanup_press(window, cx);
             }
-            (Some(Dialog::Cleanup(_)), "up" | "down") => {
+            (Some(Dialog::Cleanup(_)), key @ ("up" | "down" | "home" | "end" | "pageup" | "pagedown")) => {
                 cx.stop_propagation();
-                self.cleanup_step(event.keystroke.key == "down", cx);
+                self.cleanup_step(key, cx);
             }
             (Some(Dialog::Cleanup(_)), "space") => {
                 cx.stop_propagation();

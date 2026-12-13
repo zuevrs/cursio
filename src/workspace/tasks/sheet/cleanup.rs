@@ -154,15 +154,20 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The keys are on the next row, or the one before it: the list follows them.
-    pub(in crate::workspace::tasks) fn cleanup_step(&mut self, down: bool, cx: &mut Context<Self>) {
+    /// The keys are on the next row, or the one before it: the list follows them. The arrows stop at the ends of this list; Home and End go to its
+    /// first and its last branch, and the page keys a page (`controls::step`).
+    pub(in crate::workspace::tasks) fn cleanup_step(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(Dialog::Cleanup(sheet)) = &mut self.task else { return };
         let Some(Ok(found)) = &sheet.found else { return };
         if sheet.stage != Stage::Pick || found.candidates.is_empty() {
             return;
         }
         let last = found.candidates.len() - 1;
-        sheet.cursor = if down { (sheet.cursor + 1).min(last) } else { sheet.cursor.saturating_sub(1) };
+        sheet.cursor = match key {
+            "down" => (sheet.cursor + 1).min(last),
+            "up" => sheet.cursor.saturating_sub(1),
+            _ => controls::step(sheet.cursor, key, last + 1, controls::PAGE),
+        };
         // The scroll counts the names of the kinds among its rows: the gone ones have one above them, the merged ones another.
         let gone = found.candidates.iter().filter(|branch| branch.gone).count();
         let merged = found.candidates.len() - gone;
