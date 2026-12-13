@@ -86,7 +86,7 @@ const WINDOW: &[&str] = &[
     "keyboard_let_go",
     // What the window does with a key that is held down: it reads the window's own key events (`gpui_kit`), and is built only with a window.
     "key_repeat",
-    "keymap", "keys", "launch_reveal", "lines", "links",
+    "keymap", "keys", "launch_reveal", "layers", "lines", "links",
     "list_memory", "logging", "luau_window", "mac_install", "machines", "macos", "mark", "model_line", "mouse",
     "notices", "notify", "open_paths", "os_identity", "os_recycle", "os_sound", "os_taskbar", "palette", "panel",
     "pc_setup", "pdf_pages", "pebble", "picture_cache", "privacy", "probe", "proc_list", "progress_bar",
