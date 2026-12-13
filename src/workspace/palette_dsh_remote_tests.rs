@@ -2,7 +2,8 @@
 //! (`fix25_dsh_palette_remote`). `agents::available` is told where the window is (`Workspace::machine`): dsh's screen is the `tui` profile,
 //! a folder on the disk of the computer where dsh runs, and a window on another Computer cannot look into that disk from here. So the
 //! palette offers dsh's Terminal (`⌥↵`) only in a window on this Mac, where this Mac's profile is made, and a window on
-//! another Computer offers its Thread only, whatever this Mac has; every other agent is as it was in both. The home of dsh is a folder made
+//! another Computer offers its Thread only, whatever this Mac has; every other agent is as it was in both, the form that its row opens in apart
+//! (a window on this Mac lists it in the form its person chose, `agents::opening_in`, and one on another Computer keeps the table's). The home of dsh is a folder made
 //! for the test (`vendors::dsh::TestHome`), never the home of the person who runs it, and the programs of this Mac are given, never read.
 
 use super::*;
@@ -95,7 +96,15 @@ fn every_other_agent_of_the_palette_is_the_same_in_a_window_on_another_computer_
     let there = agent_rows(cx, &workspace);
     assert!(here.len() > 10 && here.iter().any(|agent| agent.name == "Claude Code" && agent.twin.is_some()), "{}", here.len());
     assert_eq!(here.iter().map(|agent| &agent.name).collect::<Vec<_>>(), there.iter().map(|agent| &agent.name).collect::<Vec<_>>());
-    let differ: Vec<&str> = here.iter().zip(&there).filter(|(a, b)| a != b).map(|(a, _)| a.name.as_str()).collect();
+    // A window on this Mac lists each agent in the form its person chose for it to open in (`agents::opening_in`), and one on another computer keeps the table's form, which that person chose
+    // nothing for. The far rows are put in the person's form before they are compared, and then only dsh differs, by its screen.
+    let config = cx.update(|cx| workspace.read(cx).config.clone());
+    let differ: Vec<&str> = here
+        .iter()
+        .zip(&there)
+        .filter(|(mine, far)| **mine != crate::agents::opening_in(&config, (**far).clone()))
+        .map(|(mine, _)| mine.name.as_str())
+        .collect();
     assert_eq!(differ, ["dsh"]);
 }
 
