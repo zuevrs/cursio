@@ -40,6 +40,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 mod schedules;
 mod asking;
+mod own_words;
 // What ssh asks while a Computer is reached, answered in a card over the window (`ssh_ask`, b4036).
 mod ssh_questions;
 mod board_answer;
@@ -1217,20 +1218,9 @@ impl Shell {
                 }
             }
             WorkspaceEvent::OpenMachine(name) => self.open_machine(name, true, window, cx),
-            WorkspaceEvent::Tell(text) => {
-                self.notifier.announce(tr!("Cursio"), text, cx);
-                // A banner is easy to miss and can be switched off: the window says it too, in the workspace that told it when that is
-                // the one in front and the person is in the window. With the window away there is nobody to tell, and the banner is all.
-                if notify::window_active(window) && self.workspace().as_ref() == Some(source) {
-                    source.update(cx, |workspace, cx| workspace.tell(text.clone(), cx));
-                }
-            }
-            WorkspaceEvent::TellError(text) => {
-                self.notifier.announce(tr!("Cursio"), text, cx);
-                if notify::window_active(window) && self.workspace().as_ref() == Some(source) {
-                    source.update(cx, |workspace, cx| workspace.notice_error(text.clone(), cx));
-                }
-            }
+            // One voice for one line (`own_words.rs`): the window to a person who is in it, the system to one who is away.
+            WorkspaceEvent::Tell(text) => self.say_own_words(source, text, false, window, cx),
+            WorkspaceEvent::TellError(text) => self.say_own_words(source, text, true, window, cx),
             WorkspaceEvent::Inbox => self.open_inbox(window, cx),
             WorkspaceEvent::ScheduleRuns => self.show_schedule_runs(window, cx),
             WorkspaceEvent::PointAtScreen => self.point_at_screen(window, cx),

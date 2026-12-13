@@ -7,6 +7,26 @@ pub(super) struct AgentPrograms {
     programs: HashSet<String>,
 }
 
+/// What a banner about a pane says under its title: the words that were given, or the one word for how an agent stands (`activity::say`), and the folder after it. A bell is a pane that
+/// wants the person, and says it as an ask does (the rail's `Shell · needs you`), in that word and not in one of its own.
+fn body_of(kind: Kind, text: Option<String>, folder: Option<&str>) -> String {
+    let with_folder = |text: String| match folder {
+        Some(folder) => format!("{text} \u{b7} {folder}"),
+        None => text,
+    };
+    match (kind, text) {
+        (Kind::Message | Kind::Told, Some(text)) => text,
+        (Kind::Bell, _) | (Kind::Waiting, None) => with_folder(crate::activity::say(AgentState::Waiting, None)),
+        (Kind::Waiting, Some(text)) => with_folder(text),
+        (Kind::Failed, Some(text)) => with_folder(text),
+        (Kind::Failed, None) => with_folder(crate::activity::say(AgentState::Error, None)),
+        (Kind::Finished, Some(text)) => with_folder(text),
+        (Kind::Working, Some(text)) => with_folder(text),
+        (Kind::Working, None) => with_folder(crate::activity::say(AgentState::Working, None)),
+        (_, text) => text.unwrap_or_default(),
+    }
+}
+
 impl Workspace {
     pub(super) fn bell(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         self.attend(id, Kind::Bell, None, None, window, cx);
@@ -204,22 +224,7 @@ impl Workspace {
             .panes
             .get(&id)
             .and_then(|pane| pane.terminal.read(cx).folder());
-        let with_folder = |text: String| match &folder {
-            Some(folder) => format!("{text} \u{b7} {folder}"),
-            None => text,
-        };
-        let body = match (kind, text) {
-            (Kind::Message | Kind::Told, Some(text)) => text,
-            (Kind::Bell, _) => with_folder(tr!("Needs your attention").to_string()),
-            (Kind::Waiting, Some(text)) => with_folder(text),
-            (Kind::Waiting, None) => with_folder(crate::activity::say(AgentState::Waiting, None)),
-            (Kind::Failed, Some(text)) => with_folder(text),
-            (Kind::Failed, None) => with_folder(crate::activity::say(AgentState::Error, None)),
-            (Kind::Finished, Some(text)) => with_folder(text),
-            (Kind::Working, Some(text)) => with_folder(text),
-            (Kind::Working, None) => with_folder(crate::activity::say(AgentState::Working, None)),
-            (_, text) => text.unwrap_or_default(),
-        };
+        let body = body_of(kind, text, folder.as_deref());
         Note {
             machine: self.machine.clone(),
             pane: id,
@@ -1022,9 +1027,9 @@ impl Workspace {
         self.say(id, said, false, cx);
     }
 
-    /// Says something about a pane, in the window's column of notices, for a moment.
+    /// Says something about a pane, in the window's column of notices, for a moment (longer when it says that something could not be done: `note_lasts`).
     pub(super) fn say(&mut self, id: PaneId, text: String, bad: bool, cx: &mut Context<Self>) {
-        self.say_for(id, text, bad, NOTED, cx);
+        self.say_for(id, text, bad, notice::note_lasts(bad), cx);
     }
 
     /// Says something about the whole window, as a note of the pane that
@@ -1071,12 +1076,16 @@ impl Workspace {
     }
 
     /// What failed in a pane, and why: the note stays until the person puts it away, which a note of a few seconds never allowed (a failure that was gone before it was read).
+    /// A pane has one note, and the next word said there takes its place, so the error is in the list of notices as well (`notice_of_the_foot`), as an error at the foot is: it is never lost to a
+    /// "Copied" that came after it.
     pub(super) fn say_error(&mut self, id: PaneId, text: String, cx: &mut Context<Self>) {
+        self.notice_of_the_foot(&text, true, cx);
         self.put_note(id, text, true, None, false, cx);
     }
 
     /// `say_error` for what failed in the Thread's own bar (a push that git refused): it stands over the field, clear of the field's buttons.
     pub(super) fn say_error_above_field(&mut self, id: PaneId, text: String, cx: &mut Context<Self>) {
+        self.notice_of_the_foot(&text, true, cx);
         self.put_note(id, text, true, None, true, cx);
     }
 
@@ -1268,6 +1277,9 @@ mod tests {
 
 #[cfg(all(test, feature = "offscreen"))]
 mod names_window_tests;
+
+#[cfg(test)]
+mod banner_body_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod idle_cost_tests;

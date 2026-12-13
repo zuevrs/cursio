@@ -1694,7 +1694,6 @@ A program is running in it. Close it again to confirm	Здесь запущен�
 # src/workspace/attention.rs
 Tracking {name}	Отслеживается {name}
 The config was not saved	Конфигурация не сохранена
-Needs your attention	Нужно ваше внимание
 Finished after {}	Завершено за {}
 Copied {n} character	Скопирован {n} символ	Скопировано {n} символа	Скопировано {n} символов
 an agent	агента

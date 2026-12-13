@@ -262,6 +262,18 @@ fn lasts_of(level: Level) -> Option<Duration> {
     }
 }
 
+/// How long a note of a pane stays when the code that said it gave no time (`Workspace::say`): a word that something was done goes in a moment (`NOTED`, which is for
+/// "Copied"), and a refusal is read as long as a refusal at the foot is (`lasts_of`), where it went in a second and was gone before it was read.
+pub(super) fn note_lasts(bad: bool) -> Duration {
+    if bad { TROUBLED } else { NOTED }
+}
+
+/// The panes whose note says `line` in the same words and does not say that something failed: what a copy told both ways (the pane, then the line at the foot) would stand as two
+/// cards of one sentence in the column. An error is kept: it is read, and the line at the foot is not its place.
+fn notes_saying<'a>(notes: impl Iterator<Item = (PaneId, &'a PaneNote)>, line: &str) -> Vec<PaneId> {
+    notes.filter(|(_, note)| !note.error && note.text == line).map(|(id, _)| id).collect()
+}
+
 /// The words on one line: a line break or a run of blanks is one space.
 pub(super) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -537,15 +549,27 @@ impl Workspace {
     /// What the shell was told to say (`WorkspaceEvent::Tell`), said in the window as well as in the banner.
     pub fn tell(&mut self, text: String, cx: &mut Context<Self>) {
         self.notice_of_the_foot(&text, false, cx);
+        self.drop_notes_saying(&text);
         if let Some(timer) = self.notices.tell(&text) {
             self.notice_timer(timer, cx);
         }
         cx.notify();
     }
 
+    /// A pane that said the same words a moment ago (a copy tells the pane and then the window) gives them up to the line at the foot: one card, not two.
+    fn drop_notes_saying(&mut self, line: &str) {
+        let doubled = notes_saying(self.panes.iter().filter_map(|(id, pane)| Some((*id, pane.note.as_ref()?))), line);
+        for id in doubled {
+            if let Some(pane) = self.panes.get_mut(&id) {
+                pane.note = None;
+            }
+        }
+    }
+
     /// What the shell was told to say that takes a moment to read: the same line, for `READ`.
     pub fn tell_to_read(&mut self, text: String, cx: &mut Context<Self>) {
         self.notice_of_the_foot(&text, false, cx);
+        self.drop_notes_saying(&text);
         if let Some(timer) = self.notices.tell_to_read(&text) {
             self.notice_timer(timer, cx);
         }
@@ -1098,6 +1122,36 @@ mod tests {
         assert_eq!(lasts_of(Level::Ok), Some(SETTLED));
         assert_eq!(lasts_of(Level::Warn), Some(TROUBLED));
         assert_eq!(lasts_of(Level::Error), None, "what failed is read, and a time that ends it is a time in which it may not be");
+    }
+
+    #[test]
+    fn a_refusal_in_a_pane_is_read_as_long_as_a_refusal_at_the_foot() {
+        assert_eq!(Some(note_lasts(true)), lasts_of(Level::Warn), "what could not be done stays as long wherever it is said");
+        assert!(note_lasts(false) <= lasts_of(Level::Info).expect("plain words go by themselves"), "a word that something was done is no longer than plain words");
+        assert!(note_lasts(true) > note_lasts(false), "a refusal outlasts a tick");
+    }
+
+    fn note_of(text: &str, error: bool) -> PaneNote {
+        PaneNote { id: 1, text: text.to_string(), bad: false, lasts: NOTED, above_field: false, error, plain: false, hold: Default::default() }
+    }
+
+    #[test]
+    fn the_line_at_the_foot_takes_the_words_that_a_pane_said_too_and_never_an_error() {
+        // (what the panes' notes say, what the line at the foot says, the panes that give their note up)
+        let table: [(&[(PaneId, &str, bool)], &str, &[PaneId]); 6] = [
+            (&[(1, "Link copied", false)], "Link copied", &[1]),
+            (&[(1, "Link copied", false), (2, "Link copied", false)], "Link copied", &[1, 2]),
+            (&[(1, "Copied", false)], "Link copied", &[]),
+            (&[(1, "Link copied", true)], "Link copied", &[]),
+            (&[(1, "link copied", false)], "Link copied", &[]),
+            (&[], "Link copied", &[]),
+        ];
+        for (panes, line, gone) in table {
+            let notes: Vec<(PaneId, PaneNote)> = panes.iter().map(|(id, text, error)| (*id, note_of(text, *error))).collect();
+            let mut said = notes_saying(notes.iter().map(|(id, note)| (*id, note)), line);
+            said.sort();
+            assert_eq!(said, gone, "notes {panes:?} against the line {line:?}");
+        }
     }
 
     #[test]

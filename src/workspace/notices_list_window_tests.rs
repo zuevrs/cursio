@@ -88,6 +88,21 @@ fn the_row_counts_only_the_problems_nobody_has_seen_and_a_head_wears_a_dot_for_i
     assert_eq!(cx.update(|cx| view.read(cx).notices_unseen()), 0);
 }
 
+/// A pane has one note, and the next word said there takes the place of the one before it: an error that a later "Copied" took the place of is still in the list.
+#[gpui_kit::test]
+fn an_error_of_a_pane_is_in_the_list_when_a_later_note_takes_its_place(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2]]);
+    run(cx, handle, &view, |ws, _, cx| ws.say_error(1, "git refused the push".to_string(), cx));
+    assert_eq!(words(cx, &view), ["git refused the push"], "the error is in the list at once");
+    run(cx, handle, &view, |ws, _, cx| ws.say(1, "Copied".to_string(), false, cx));
+    let note = cx.update(|cx| view.read(cx).panes[&1].note.as_ref().map(|note| (note.text.clone(), note.error)));
+    assert_eq!(note, Some(("Copied".to_string(), false)), "the pane's one note is the later one");
+    assert_eq!(words(cx, &view), ["git refused the push"], "and the error did not go with the note that it was taken the place of");
+    // The same error told again is the one row, as the same words at the foot are.
+    run(cx, handle, &view, |ws, _, cx| ws.say_error_above_field(1, "git refused the push".to_string(), cx));
+    assert_eq!(words(cx, &view), ["git refused the push"]);
+}
+
 #[gpui_kit::test]
 fn the_list_has_the_newest_first_with_its_details_and_each_row_is_dismissed_alone(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2]]);
