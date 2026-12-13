@@ -854,10 +854,12 @@ fn history_problems_of(cases: &[Case], steps: impl Fn(&Case) -> Vec<Step>) -> Ve
         for call in wire.iter().filter(|call| ended(&call.status)) {
             if case.known.iter().any(|(known_call, rule, _)| *known_call == call.id && *rule == "history") {
                 // A fault that is listed and is no more is taken out of the list (`Case::known`), as the other rules do.
-                if let (Some(told), Some(loaded)) = (row_for(&live_rows, &call.id), row_for(&back_rows, &call.id)) {
-                    if !call.asked && head_of(told) == head_of(loaded) && body_of(told) == body_of(loaded) {
-                        wrong.push(format!("{} {} is the same live and in history now: it leaves the known faults", case.name, call.id));
-                    }
+                if let (Some(told), Some(loaded)) = (row_for(&live_rows, &call.id), row_for(&back_rows, &call.id))
+                    && !call.asked
+                    && head_of(told) == head_of(loaded)
+                    && body_of(told) == body_of(loaded)
+                {
+                    wrong.push(format!("{} {} is the same live and in history now: it leaves the known faults", case.name, call.id));
                 }
                 continue;
             }

@@ -13,6 +13,7 @@
 //!  - no line is a code, a stack or a body of JSON on its own;
 //!  - a turn that is dead does not look alive: no work, no wait for a try that will not come, one footer that says how it ended, the pane's dot in its state of an error;
 //!  - what the person typed is kept: the row of their message stands, and the way to say it again is there (or the words went back to the field).
+//!
 //! A failure that may pass (the network, a busy service) is sent again by itself in the three tries that the engine makes, and ends as a failure when they are spent; the other causes are
 //! never sent again, for the same request is the same answer and each try is one more request on the person's account.
 

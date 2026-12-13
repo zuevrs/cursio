@@ -34,10 +34,11 @@ fn edit_ids(second: &[Step]) -> Vec<String> {
     for step in second {
         let Step::Agent(line) = step else { continue };
         let update = &line["params"]["update"];
-        if update["sessionUpdate"].as_str() == Some("tool_call") && update["kind"].as_str() == Some("edit") {
-            if let Some(id) = update["toolCallId"].as_str() {
-                ids.push(id.to_string());
-            }
+        if update["sessionUpdate"].as_str() == Some("tool_call")
+            && update["kind"].as_str() == Some("edit")
+            && let Some(id) = update["toolCallId"].as_str()
+        {
+            ids.push(id.to_string());
         }
     }
     ids
