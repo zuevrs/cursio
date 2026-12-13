@@ -190,8 +190,9 @@ fn fold_of(head: &str) -> Option<&'static Fold> {
     FOLDS.iter().find(|fold| fold.groups.iter().any(|name| tr!(*name) == head))
 }
 
-/// The table of the page for the search, in the order the page draws it: the entries called `first`, in that order, outside the folds, then the others in the order they had, each in the fold of
-/// the group that it stands in. The marks of the groups are taken out.
+/// The table of the page for the search, in the order the page draws it: the entries called `first`, in that order, outside the folds, then the others fold by fold in the order of `FOLDS`
+/// (the order of the lines on the page, which is not the order of the groups in the table), the rows of one fold in the order they had, each in the fold of the group that it stands in.
+/// The marks of the groups are taken out.
 pub(super) fn plan(entries: Vec<Plan>, first: &[&'static str]) -> Vec<Plan> {
     let mut rest = entries;
     let mut page = Vec::new();
@@ -201,14 +202,18 @@ pub(super) fn plan(entries: Vec<Plan>, first: &[&'static str]) -> Vec<Plan> {
             page.push(rest.remove(at));
         }
     }
+    let mut folded = Vec::new();
     let mut at: Option<&'static Fold> = None;
     for (title, detail, words, _) in rest {
         if words == GROUP_MARK {
             at = fold_of(title).or(at);
             continue;
         }
-        page.push((title, detail, words, at.map(|fold| fold.id)));
+        folded.push((title, detail, words, at.map(|fold| fold.id)));
     }
+    // A row that no fold holds stands where the page puts it, in the first fold (`calm_folded_page`).
+    folded.sort_by_key(|(.., fold)| fold.and_then(|id| FOLDS.iter().position(|one| one.id == id)).unwrap_or(0));
+    page.extend(folded);
     page
 }
 
@@ -322,14 +327,15 @@ mod tests {
             &[tr_const!("Copy on select"), tr_const!("Scrollback lines"), tr_const!("Terminal command")],
         );
         let folds: Vec<(&str, Option<&str>)> = table.iter().map(|(title, _, _, fold)| (*title, *fold)).collect();
+        // Mended to the NEW fact: the rows come fold by fold in the order of the page (`FOLDS`), so `Smooth scrolling` stands before `Flash copied text` although its group is the later one in the table.
         assert_eq!(
             folds,
             [
                 (tr!("Copy on select"), None),
                 (tr!("Scrollback lines"), None),
                 (tr!("Terminal command"), None),
-                (tr!("Flash copied text"), Some(PASTING_ID)),
                 (tr!("Smooth scrolling"), Some(SCROLLING_ID)),
+                (tr!("Flash copied text"), Some(PASTING_ID)),
             ]
         );
     }

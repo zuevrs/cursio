@@ -38,9 +38,10 @@ const HEADER: &str = "# The rows of the settings pages that the palette opens Se
 /// MENDED to the new fact (the Quick Terminal, rule 8): the panel's switch lists the seven rows under it, so the way with everything on has `[quick_terminal]` turned on too.
 /// MENDED to the new fact again (a row that waits on a setting that stands the other way is not drawn, `hung.rs`): the panes stand on a sheet, the scrolling is smooth, the cursor blinks and the pane
 /// follows its program, so that the rows which hang on those are drawn too.
+/// MENDED to the new fact once more (`Pane glass` and `Glass amount` hang on the look, `hung.rs`): the look is Glass, as `hung::every_row_drawn` has it.
 pub(super) fn everything_on() -> Config {
     Config::parse(
-        "tell_agents = true\npane_surface = \"sheet\"\n\n[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[quick_terminal]\nenabled = true\n\n\
+        "tell_agents = true\npane_surface = \"sheet\"\ninterface_style = \"glass\"\n\n[notifications]\nenabled = true\n\n[voice]\nenabled = true\n\n[region]\nenabled = true\n\n[quick_terminal]\nenabled = true\n\n\
          [terminal]\nsmooth_scroll = true\ncursor_blink = \"on\"\nmatch_program_background = true\n\n[[machine]]\nname = \"box\"\nhost = \"box.example\"\n",
     )
     .expect("a config with everything on")
@@ -153,8 +154,9 @@ fn the_rows_that_a_page_shows_only_in_some_state_have_doors_and_the_commands_of_
     let table = rows::table();
     let doors: BTreeSet<&str> = lines_of(table).into_iter().map(three_cells).collect();
     for line in [
-        "terminal\tterminal\tLigatures",
-        "terminal\tterminal\tHistory file",
+        // Mended to the new fact: the rows of the Terminal page stand in the folds that have their own names (`terminal_folds`), so their groups are the folds'.
+        "terminal\tterminal-font\tLigatures",
+        "terminal\tterminal-history\tHistory file",
         "dictation\tdictation-more\tSend with Return",
         // Mended to the new fact: the row stands behind `More` of the Computers page, so its group is the fold's.
         "computers\tcomputers\tOnly online",
@@ -232,7 +234,7 @@ fn a_door_takes_the_page_to_its_row_and_lights_it_and_opens_the_group_that_it_si
     assert!(!said(cx, &view).contains("lit:"), "no row is lit before a door is used");
     let door = |title: &str| *rows::doors().iter().find(|door| door.title == title).unwrap_or_else(|| panic!("no door for {title}"));
 
-    // Mended to the new fact (the page in the calm shape): `Ligatures` is one of the rows behind the fold `More` of Terminal, which a door to it opens, so the row that stands in the card at the
+    // Mended to the new fact (the page in the calm shape): `Ligatures` is one of the rows behind the fold `Font` of Terminal, which a door to it opens, so the row that stands in the card at the
     // top of the page, outside the fold, is `Copy on select`.
     let copy = door("Copy on select");
     assert_eq!((copy.page, copy.group), (Page::Terminal, None));
@@ -242,16 +244,17 @@ fn a_door_takes_the_page_to_its_row_and_lights_it_and_opens_the_group_that_it_si
     assert!(!told.contains("advanced open"), "a row of the page itself opens no fold: {told}");
 
     let ligatures = door("Ligatures");
-    assert_eq!((ligatures.page, ligatures.group), (Page::Terminal, Some("terminal")));
+    assert_eq!((ligatures.page, ligatures.group), (Page::Terminal, Some("terminal-font")));
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(ligatures.page, ligatures.title, ligatures.group, window, cx))).expect("the window is open");
     let told = said(cx, &view);
-    assert!(told.contains("  lit: Ligatures on terminal\n") && told.contains("  advanced open: terminal\n"), "the fold is open and the row is lit: {told}");
+    assert!(told.contains("  lit: Ligatures on terminal\n") && told.contains("  advanced open: terminal-font\n"), "the fold is open and the row is lit: {told}");
 
     let history = door("History file");
-    assert_eq!(history.group, Some("terminal"), "the history file is behind the fold of the Terminal page");
+    assert_eq!(history.group, Some("terminal-history"), "the history file is behind the fold History of the Terminal page");
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.show_setting_row(history.page, history.title, history.group, window, cx))).expect("the window is open");
     let told = said(cx, &view);
-    assert!(told.contains("  lit: History file on terminal\n") && told.contains("  advanced open: terminal\n"), "the fold is open and the row is lit: {told}");
+    // Mended to the new fact: the two doors open two folds, and the one that the first opened stays open, so the line names both.
+    assert!(told.contains("  lit: History file on terminal\n") && told.contains("  advanced open: terminal-font, terminal-history\n"), "the fold is open and the row is lit: {told}");
 }
 
 /// The words that find a row besides its name are short: at most `calm::SYNONYMS_MOST` of them, separated by commas, in lower case, none empty and none the title over again. They are
