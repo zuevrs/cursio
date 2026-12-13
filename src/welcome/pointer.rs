@@ -16,12 +16,12 @@ pub struct Marked<'a> {
 /// Cuts `text` at its marks. The first `[` that has a `]` after it with words between them is the press; a mark with no partner, an empty pair and a second pair are words like any other, so a
 /// sentence is never lost for a stray bracket.
 pub fn split(text: &str) -> Marked<'_> {
-    if let Some(open) = text.find('[') {
-        if let Some(len) = text[open + 1..].find(']') {
-            let press = text[open + 1..open + 1 + len].trim();
-            if !press.is_empty() {
-                return Marked { before: &text[..open], press: Some(press), after: &text[open + 2 + len..] };
-            }
+    if let Some(open) = text.find('[')
+        && let Some(len) = text[open + 1..].find(']')
+    {
+        let press = text[open + 1..open + 1 + len].trim();
+        if !press.is_empty() {
+            return Marked { before: &text[..open], press: Some(press), after: &text[open + 2 + len..] };
         }
     }
     Marked { before: text, press: None, after: "" }
@@ -71,12 +71,13 @@ pub fn pieces(text: &str) -> Vec<Piece> {
             out.extend(rest.map(Piece::word));
         }
     }
-    if let [.., last_but_one, last] = out.as_slice() {
-        if !last_but_one.press && !last.press {
-            let joined = Piece::word(&format!("{}\u{a0}{}", last_but_one.words, last.words));
-            out.truncate(out.len() - 2);
-            out.push(joined);
-        }
+    if let [.., last_but_one, last] = out.as_slice()
+        && !last_but_one.press
+        && !last.press
+    {
+        let joined = Piece::word(&format!("{}\u{a0}{}", last_but_one.words, last.words));
+        out.truncate(out.len() - 2);
+        out.push(joined);
     }
     out
 }
