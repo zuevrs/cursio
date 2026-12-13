@@ -981,21 +981,25 @@ impl VendorAcpQuirks for CursorQuirks {
         unified_helper(update, raw?)
     }
 
-    /// The words of a helper's answer that the unified program ends with blocks for the model (`without_helper_blocks`), left out of what the card of the call shows.
+    /// The words of a helper's answer that the unified program ends with blocks for the model (`without_helper_blocks`), left out of what the card of the call shows. The program is Grok's, so the end of a
+    /// call is read first as Grok's card reads it where it is the unified one (`GrokQuirks::result_without_marks`): the words of a tool of a server, which that program says in `rawOutput` and not in
+    /// `content`, and the message of a refused call without the line that names it. SEEN on Grok Build 1.0.89; what Cursor Agent says of a call of a tool of a server was not recorded (a real run of it is owed).
     fn result_without_marks(&self, update: &Value) -> Option<Value> {
-        let content = update.get("content")?.as_array()?;
-        let marked = |entry: &Value| entry.get("content").and_then(|block| json_text(block, "text")).is_some_and(|words| without_helper_blocks(words) != words);
-        if !content.iter().any(marked) {
-            return None;
-        }
-        let mut cleaned = update.clone();
-        for entry in cleaned.get_mut("content")?.as_array_mut()? {
-            let Some(block) = entry.get_mut("content") else { continue };
-            if let Some(words) = json_text(block, "text").map(without_helper_blocks) {
-                block["text"] = Value::String(words);
-            }
-        }
-        Some(cleaned)
+        let program = kind::asked().is_unified().then(|| super::grok::GrokQuirks.result_without_marks(update)).flatten();
+        without_helper_blocks_in(program.as_ref().unwrap_or(update)).or(program)
+    }
+
+    /// A call of a tool of a server through `use_tool`, and a read whose title has the file in code marks, are worded as Grok's card words them (`Ran pane_list in cursio`, `Read notes.txt`) where the program is
+    /// the unified one, which is Grok's. SEEN on Grok Build 1.0.89; Cursor Agent's own run of either was not recorded (a real run of it is owed). Each reading holds to the one shape that was seen and leaves any
+    /// other call with the words that the agent gave it, so a program that says them otherwise is drawn as it was. Cursor's own older program is left as it was.
+    fn reword_call(&self, call: &super::CallWords<'_>) -> Option<super::Reworded> {
+        kind::asked().is_unified().then(|| super::grok::GrokQuirks.reword_call(call)).flatten()
+    }
+
+    /// The answer of a read without the number and the arrow that Grok's program puts before the first line of the file, and before every tenth, where the program is the unified one (`GrokQuirks`).
+    /// SEEN on Grok Build 1.0.89; Cursor Agent's own read was not recorded (a real run of it is owed). Only a text that begins with a number and an arrow is touched.
+    fn read_result_without_numbers(&self, text: &str) -> Option<String> {
+        kind::asked().is_unified().then(|| super::grok::GrokQuirks.read_result_without_numbers(text)).flatten()
     }
 
     /// The window of each model that `session/new` lists: `models.availableModels[]` carry `modelId` and `_meta.totalContextTokens` (recorded on 2026-12-04: 256,000 for `default` and `grok-4.7`,
@@ -1089,6 +1093,23 @@ impl VendorAcpQuirks for CursorQuirks {
     fn starts_own_turns(&self, _initialize: &Value) -> bool {
         kind::asked().is_unified()
     }
+}
+
+/// The update with the helper's blocks left out of the words of its content (`without_helper_blocks`), or `None` where it has none of them.
+fn without_helper_blocks_in(update: &Value) -> Option<Value> {
+    let content = update.get("content")?.as_array()?;
+    let marked = |entry: &Value| entry.get("content").and_then(|block| json_text(block, "text")).is_some_and(|words| without_helper_blocks(words) != words);
+    if !content.iter().any(marked) {
+        return None;
+    }
+    let mut cleaned = update.clone();
+    for entry in cleaned.get_mut("content")?.as_array_mut()? {
+        let Some(block) = entry.get_mut("content") else { continue };
+        if let Some(words) = json_text(block, "text").map(without_helper_blocks) {
+            block["text"] = Value::String(words);
+        }
+    }
+    Some(cleaned)
 }
 
 /// A word of `from` that is there and not empty, trimmed.

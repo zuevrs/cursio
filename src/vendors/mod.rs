@@ -482,6 +482,9 @@ mod grok_result_tests;
 // What Grok's card reads of a fire of its schedule (the notice, and the helper whose description begins `loop: `): the real frame and the shapes that look like it.
 #[cfg(test)]
 mod grok_loop_tests;
+// What Cursor Agent's card makes of a call of a tool of a server, of a read and of their ends where the program is the unified one, which is Grok's.
+#[cfg(test)]
+mod cursor_unified_words_tests;
 // What Hermes Agent's card leaves out of a result that its adapter heads with the tool's name and marks as a bullet (`result_without_marks`): the real frames and the texts that only look like them.
 #[cfg(test)]
 mod hermes_result_tests;
