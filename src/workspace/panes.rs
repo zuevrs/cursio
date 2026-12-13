@@ -1909,7 +1909,9 @@ impl Workspace {
     ) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let find_open = self.panes.get(&id).is_some_and(|pane| pane.view.read(cx).find.is_some());
-        let top_y = selection_pill_top(rows, rect.h - self.head_in_card(id, rect), find_open);
+        // Under the band that a head lying over the body's first rows covers, as the bar of the find is (`FindBar::set_clear`).
+        let band = top_room::head_band(self.top_room_of(id).released, self.head_in_card(id, rect));
+        let top_y = band + selection_pill_top(rows, rect.h - self.head_in_card(id, rect) - band, find_open);
         let action_btn = |btn_id: (&'static str, PaneId), label: &'static str, probe_name: &'static str, accent: bool| {
             probe::named(
                 div()

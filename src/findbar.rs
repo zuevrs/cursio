@@ -88,6 +88,11 @@ fn at_once(scripted: bool, wanted: bool) -> bool {
     scripted && !wanted
 }
 
+/// The rows at the top of the pane that the bar covers: its own `COVERED`, and the rows of the band above it (`clear` points, in rows of `cell` points) where a head lies over the first rows.
+fn covered_rows(clear: f32, cell: f32) -> i32 {
+    COVERED + (clear.max(0.0) / cell.max(1.0)).ceil() as i32
+}
+
 impl EventEmitter<FindEvent> for FindBar {}
 
 pub struct FindBar {
@@ -112,6 +117,9 @@ pub struct FindBar {
     /// How long the last search took: a long history is looked through less
     /// often while output keeps coming.
     cost: Duration,
+    /// How far under the top of the pane's body the bar begins: the band that a head lying over the body's first rows covers (`top_room::head_band`), which the bar stands under and not
+    /// in. Nothing where the head keeps a room of its own.
+    clear: f32,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -146,6 +154,7 @@ impl FindBar {
             anchor: None,
             refresh: None,
             cost: Duration::ZERO,
+            clear: 0.0,
             _subscriptions: subscriptions,
         };
         bar.focus(window, cx);
@@ -163,6 +172,15 @@ impl FindBar {
 
     pub fn has_focus(&self, window: &Window, cx: &gpui_kit::App) -> bool {
         self.field.read(cx).focus.is_focused(window)
+    }
+
+    /// Tells the bar how far under the top of the body the pane's head reaches (the window says it in every frame that it draws the pane): the bar begins under it, and the rows that the
+    /// bar covers are the rows of that band as well (`covered_rows`).
+    pub fn set_clear(&mut self, clear: f32, cx: &mut Context<Self>) {
+        if (self.clear - clear).abs() > 0.01 {
+            self.clear = clear;
+            cx.notify();
+        }
     }
 
     /// Types into the query, as the input method would.
@@ -251,6 +269,7 @@ impl FindBar {
     /// where it can; with none yet, it is the newest.
     fn search(&mut self, reveal: bool, cx: &mut Context<Self>) {
         let started = std::time::Instant::now();
+        let covered = covered_rows(self.clear, self.terminal.read(cx).dimensions().3);
         let term = self.terminal.read(cx).term.clone();
         let mut term = term.lock();
         let (search::Found { matches, truncated, invalid }, current, next_anchor) = search::research_with(
@@ -260,7 +279,7 @@ impl FindBar {
             search::LIMIT,
             self.anchor,
             reveal,
-            COVERED,
+            covered,
         );
         if next_anchor.is_some() {
             self.anchor = next_anchor;
@@ -289,12 +308,13 @@ impl FindBar {
             Some(index) => (index + 1) % count,
         };
         let found = self.matches[next];
+        let covered = covered_rows(self.clear, self.terminal.read(cx).dimensions().3);
         {
             let term = self.terminal.read(cx).term.clone();
             let mut term = term.lock();
             let history = term.grid().history_size();
             self.anchor = Some(search::absolute(found.start, history));
-            search::reveal(&mut term, found.start, COVERED);
+            search::reveal(&mut term, found.start, covered);
         }
         self.current = Some(next);
         cx.emit(FindEvent::Changed);
@@ -344,7 +364,7 @@ impl Render for FindBar {
             .id("find-bar")
             .key_context("Find")
             .absolute()
-            .top(px(0.0))
+            .top(px(self.clear))
             .right(px(6.0))
             // The bar is as wide as its parts are; only where the pane is narrow does the field give way.
             .max_w(gpui_kit::relative(0.92))
@@ -414,5 +434,7 @@ impl Render for FindBar {
     }
 }
 
+#[cfg(test)]
+mod clear_tests;
 #[cfg(test)]
 mod throttle_tests;

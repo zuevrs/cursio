@@ -2654,6 +2654,10 @@ impl Workspace {
                 chat.set_head_clear(clear, cx);
             });
         }
+        // The find bar of a terminal floats at the top of the body, and begins under the same band.
+        if let Some(find) = pane.view.read(cx).find.clone().filter(|_| !shows_chat) {
+            find.update(cx, |find, cx| find.set_clear(band, cx));
+        }
         let layer = self.switch_layer(id, cx);
         let stands_back = self.replay_stands_back(id, cx);
         let banner = self.link_banner(id, cx);
