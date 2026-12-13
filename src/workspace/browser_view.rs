@@ -95,6 +95,9 @@ mod tab_chip_tests;
 // A sheet of the shell is over the window's own layer, which is drawn after the tree once the window has the person's pages.
 #[cfg(all(test, feature = "offscreen"))]
 mod sheet_over_pages_tests;
+// A float is drawn with the window's own layer, over the person's pages, once the window has them.
+#[cfg(all(test, feature = "offscreen"))]
+mod float_over_pages_tests;
 // A page that an agent opened before the pane was made is what the pane shows at its first draw, and the chip of the agent's browser says when the agent is at work in it.
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_first_tests;

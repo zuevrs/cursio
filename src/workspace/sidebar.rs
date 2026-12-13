@@ -1466,6 +1466,12 @@ impl Workspace {
     /// (`folding_area`) the layer itself is not moved, and only asks for the frames of the move (`widgets::eased`); where they do not (the window changed size in that frame, or follows the list), the
     /// panes are laid at the room where the move ends and the layer is drawn from where it was to there.
     pub(super) fn slide_layer(&self, root: gpui_kit::Div, layer: Vec<gpui_kit::AnyElement>, viewport: (f32, f32)) -> gpui_kit::Div {
+        self.slide_layer_as(root, layer, viewport, "sidebar-slides")
+    }
+
+    /// `slide_layer` for a second layer that must go along with the panes' (the floats, drawn in the window's own layer where the pages are the system's views): `name` keeps its
+    /// slide apart from the first's, as two elements of one name in one frame would share what each keeps of itself.
+    pub(super) fn slide_layer_as(&self, root: gpui_kit::Div, layer: Vec<gpui_kit::AnyElement>, viewport: (f32, f32), name: &'static str) -> gpui_kit::Div {
         let Some(sway) = self.sidebar.sway.filter(|_| widgets::moves()) else {
             return root.children(layer);
         };
@@ -1473,7 +1479,7 @@ impl Workspace {
         // The panes slide into the room a list at the LEFT leaves or takes: their left edge is what it moves. A list at the right moves nothing of theirs
         // (their left edge stays), so there is no slide: the list comes and goes with its own fade (`render_sidebar`).
         let shifts = !sway.glides && !self.list_at_right();
-        root.child(widgets::eased(true, whole, ("sidebar-slides", sway.serial), widgets::MOTION, move |whole, done| {
+        root.child(widgets::eased(true, whole, (name, sway.serial), widgets::MOTION, move |whole, done| {
             if shifts { whole.left(px(sway_offset(sway.edge_from, sway.edge_to, done))) } else { whole }
         }))
     }

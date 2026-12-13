@@ -2,8 +2,10 @@
 //!
 //! What lies over something of the window has a place in this order, bottom to top, and nothing else decides it:
 //!
-//! 1. The panes, in the window's tree: their heads, their bodies, and what hangs in a body (the cards that a head opens, the Find bar, the selection's pill).
-//! 2. The window's own layer, in the order of its tree (`Layer::Window`): the menus that are not deferred, the form of a task, the column of notices, the cards docked over a Thread's field.
+//! 1. The panes, in the window's tree: their heads, their bodies, and what hangs in a body (the cards that a head opens, the Find bar, the selection's pill), and the floats that stand
+//!    over them. Where the Browser's own pages are the system's views they lie over all of this, so the floats go to 2 as soon as the window has such pages (`Workspace::native_layered`).
+//! 2. The window's own layer, in the order of its tree (`Layer::Window`): the floats of a window that has the Browser's pages, the menus that are not deferred, the form of a task, the column
+//!    of notices, the cards docked over a Thread's field.
 //! 3. The layers that are deferred by `Layer::level`: the card of a row, a sheet, a menu, the kit's popups.
 //! 4. The tips (and the cards of a head's tiles, which are tips that the pointer may go into): GPUI paints its tooltip layer after every deferred layer and shows one at a
 //!    time, the last one asked for, so a tip is always on top and two of them never stand together.

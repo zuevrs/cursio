@@ -1630,7 +1630,10 @@ impl Workspace {
                     }
                 },
                 // What the window's own input takes of the mouse is told to the host, for the lines of the log that put it beside what the system sent. The listeners stop nothing and change nothing.
-                move |_, _, window, _| {
+                move |_bounds, _, window, _| {
+                    // The last thing the panes' layer paints, so a test can tell what the window lays over the pages (`probe::painted_over`) from what lies under them.
+                    #[cfg(feature = "offscreen")]
+                    crate::probe::note("native-sentinel", _bounds);
                     let host = ears.clone();
                     window.on_mouse_event(move |_: &gpui_kit::MouseDownEvent, phase, _, _| {
                         if phase.capture() {

@@ -4328,22 +4328,31 @@ impl Render for Workspace {
         if !self.strip_hides() {
             layer.extend(foot.take());
         }
-        layer.extend(self.render_floats(area, window, cx));
+        // What lies over the panes themselves, in the order it lies in: the floats, and what is drawn over them while a pane or a tab is carried. It is part of the panes' layer unless the
+        // pages are the system's views (see `over_pages` below).
+        let mut above: Vec<gpui_kit::AnyElement> = Vec::new();
+        above.extend(self.render_floats(area, window, cx));
         // While a pane is carried: where it would land, said by one box over the panes.
-        layer.extend(self.drop_preview(window));
+        above.extend(self.drop_preview(window));
         // While a tab is carried: the panes offer to take it in (`Move into current tab`).
         self.pane_room.set(area);
-        layer.extend(self.render_tab_offer(area, cx));
+        above.extend(self.render_tab_offer(area, cx));
         // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.
-        layer.extend(self.render_park(area, window, cx));
+        above.extend(self.render_park(area, window, cx));
         // While a divider is held, the layer that keeps its cursor wherever the pointer goes (`pane_divider.rs`).
-        layer.extend(self.divider_shield());
+        above.extend(self.divider_shield());
         // The list that hides has its drawer over the panes. On the Glass the drawer lays no fill of its own (`drawer_fill`): what lies under its strip is cut away instead, so that the strip is the window's ground, which is
         // what the list shows (`layer_beside_drawer`). It is told here, after the panes are made, because a native page of the Browser keeps the drawer's fill and may have been made by them.
         let leaving = self.sidebar_leaving();
         let drawer = drawer.filter(|_| edges.list() <= 0.0 && leaving.is_none());
         let drawer_fill = self.drawer_fill();
         let design_size = (f32::from(viewport.width), f32::from(viewport.height));
+        // A float is a card over a pane, so where a pane shows a page of the system's own it is drawn with the window's own layer, over the page, and not with the panes, which the page covers
+        // (a float over a Browser tile was out of sight and out of reach). A drawer that lays no fill cuts away what lies under it from the panes' layer only, so while one is up the floats stay
+        // in it: such a drawer is one that no page is drawn under (`drawer_fill_of`), so nothing covers them there.
+        let over_pages = self.native_layered() && !(drawer.is_some() && drawer_fill.is_none());
+        let over = if over_pages { std::mem::take(&mut above) } else { Vec::new() };
+        layer.append(&mut above);
         root = match drawer {
             Some((out, width)) if drawer_fill.is_none() => self.layer_beside_drawer(root, layer, width, out, design_size, window.viewport_size()),
             _ => self.slide_layer(root, layer, design_size),
@@ -4351,6 +4360,11 @@ impl Render for Workspace {
         // While the person's own pages in the Browser are the system's view, everything laid over the panes below is one layer drawn with `deferred`: the window's composition puts
         // the view between the panes and that layer, so a menu, a sheet or the palette is over the page and not under it. With the pictures nothing is changed.
         let (mut root, panes) = if self.native_layered() { (div().absolute().top_0().left_0().size_full(), Some(root)) } else { (root, None) };
+        // The floats come first in it, so that everything else of the layer (the list, the cards, the menus) lies over them as it lies over the panes' layer, and they go along with the panes
+        // when a list comes or goes.
+        if !over.is_empty() {
+            root = self.slide_layer_as(root, over, design_size, "sidebar-slides-over-pages");
+        }
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
         if edges.list() > 0.0 || leaving.is_some() {
             root = root.child(self.render_sidebar(leaving.unwrap_or(edges.list()), window, cx));
