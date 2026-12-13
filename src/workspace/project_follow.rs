@@ -72,17 +72,8 @@ impl Workspace {
                 .background_executor()
                 .spawn(async move {
                     let Some(far) = far else {
-                        // Two hundred panes are in a few dozen folders: each folder is looked at once, not once for each pane.
-                        let mut looked: HashMap<PathBuf, Option<Found>> = HashMap::new();
-                        let known = projects::Known::new(&known_roots);
-                        let found = asked
-                            .into_iter()
-                            .map(|(id, cwd)| {
-                                let project = looked.entry(cwd).or_insert_with_key(|cwd| known.find(cwd, home.as_deref())).clone();
-                                (id, project)
-                            })
-                            .collect::<Vec<_>>();
-                        return (found, None);
+                        // Two hundred panes are in a few dozen folders: each folder is looked at once, not once for each pane. A folder that does not answer is left alone, with its pane as it was, and holds none of the others.
+                        return (projects::find_each(asked, &known_roots, home.as_deref(), crate::stuck_disk::PATIENCE_ASKED), None);
                     };
                     // Over there: all the folders are asked at once. A pane that could not be asked
                     // about is left as it was.

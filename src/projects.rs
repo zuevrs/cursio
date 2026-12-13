@@ -227,6 +227,11 @@ impl<'a> Known<'a> {
         Known { roots, real: roots.iter().map(|root| notes.get(root).map_or_else(std::cell::OnceCell::new, |real| std::cell::OnceCell::from(real.clone()))).collect() }
     }
 
+    /// These folders with the real path of each already said, none for one that did not say it: what a pass of the window asks of the disk one folder at a time (`find_each`) hands to each look of a folder.
+    fn with_real(roots: &'a [PathBuf], real: &[Option<PathBuf>]) -> Known<'a> {
+        Known { roots, real: real.iter().map(|real| std::cell::OnceCell::from(real.clone())).collect() }
+    }
+
     /// `nearest_folder` of the folders that this holds. A folder that is plainly below a remembered one (by its path) asks the disk for nothing; one that is not is compared by the real paths of both,
     /// the remembered one's asked once and the folder's once.
     pub fn nearest(&self, dir: &Path) -> Option<&'a Path> {
@@ -316,6 +321,35 @@ pub fn find_among_in_time(dir: &Path, remembered: &[PathBuf], home: Option<&Path
 pub fn find_in_time(dir: &Path, started: Option<&Path>, home: Option<&Path>) -> Option<Found> {
     let (asked, started, home) = (dir.to_path_buf(), started.map(Path::to_path_buf), home.map(Path::to_path_buf));
     crate::stuck_disk::looked_in("project_of", dir, move || find_in(&asked, started.as_deref(), home.as_deref())).flatten()
+}
+
+/// `find_among` for each of the folders that one pass of the window asks about (`asked`: the folder, and whatever the caller knows it by), asked away from the window's thread, each folder once however many panes are in it.
+/// Every remembered folder and every folder of the pass is asked of the disk on a thread of its own and waited for `patience` (`stuck_disk`, under the folder itself), because the pass is one for all the panes, and a folder
+/// on a mount that does not answer held all the others' project and branch until the system gave up. A folder that did not answer has no entry in what comes back, so that its pane is left as it was; one that answered
+/// that it is in no project has an entry with none. A remembered folder that did not answer is compared by its path only.
+pub fn find_each<K>(asked: Vec<(K, PathBuf)>, remembered: &[PathBuf], home: Option<&Path>, patience: Duration) -> Vec<(K, Option<Found>)> {
+    use crate::stuck_disk::{place_of, within};
+    let real: Vec<Option<PathBuf>> = remembered
+        .iter()
+        .map(|root| {
+            let root_asked = root.clone();
+            within(&place_of("remembered", root), patience, move || noted_real(&root_asked)).flatten()
+        })
+        .collect();
+    let mut looked: HashMap<PathBuf, Option<Option<Found>>> = HashMap::new();
+    asked
+        .into_iter()
+        .filter_map(|(key, dir)| {
+            let said = looked
+                .entry(dir)
+                .or_insert_with_key(|dir| {
+                    let (dir_asked, roots, real, home) = (dir.clone(), remembered.to_vec(), real.clone(), home.map(Path::to_path_buf));
+                    within(&place_of("followed", dir), patience, move || Known::with_real(&roots, &real).find(&dir_asked, home.as_deref()))
+                })
+                .clone()?;
+            Some((key, said))
+        })
+        .collect()
 }
 
 /// What a root is by what is in it: a `.git` makes it a repository, and a folder without one is a plain folder.
@@ -1503,6 +1537,9 @@ mod listed_stuck_tests;
 
 #[cfg(test)]
 mod find_in_time_tests;
+
+#[cfg(test)]
+mod find_each_tests;
 
 // What the list of Sessions keeps of `copy_name_in` for its rows (b3763). The window tests of that list use its project, its copies that a Task makes and takes away.
 #[cfg(test)]
