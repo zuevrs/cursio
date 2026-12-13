@@ -221,13 +221,19 @@ pub(super) fn model_under_in(shape: Shape, height: f32) -> f32 {
     }
 }
 
-/// Whether `text` is one line in a row that gives the text `room` points (its kit padding at both sides included): `measure` says how wide a
-/// line of it is, in points, and is not asked of a text that has a new line in it or is longer than any room (`LONGEST_LINE`).
-pub(super) fn fits_one_line(text: &str, room: f32, measure: impl FnOnce(&str) -> f32) -> bool {
-    if text.contains('\n') || text.chars().take(LONGEST_LINE + 1).count() > LONGEST_LINE {
-        return false;
+/// How much room the row must give the text for `text` to be one line in it (its kit padding at both sides and what `FIT_SAFETY` keeps it short by included): `measure` says how wide a
+/// line of it is, in points. None for an empty text, which asks for nothing, and for one that is no line of a row: it has a new line in it or is longer than any room (`LONGEST_LINE`),
+/// and `measure` is not asked of it.
+pub(super) fn room_for_line(text: &str, measure: impl FnOnce(&str) -> f32) -> Option<f32> {
+    if text.is_empty() || text.contains('\n') || text.chars().take(LONGEST_LINE + 1).count() > LONGEST_LINE {
+        return None;
     }
-    text.is_empty() || measure(text) + FIT_SAFETY + 2.0 * KIT_SIDE <= room + EPS
+    Some(measure(text) + FIT_SAFETY + 2.0 * KIT_SIDE)
+}
+
+/// Whether `text` is one line in a row that gives the text `room` points (`room_for_line`).
+pub(super) fn fits_one_line(text: &str, room: f32, measure: impl FnOnce(&str) -> f32) -> bool {
+    text.is_empty() || room_for_line(text, measure).is_some_and(|needs| needs <= room + EPS)
 }
 
 /// Whether the keyed edge is drawn (the one step of edge that says where the keyboard is, `design::keyed_edge`: it was a ring of 3 : 1 until his A1037a): only when the
@@ -399,5 +405,15 @@ mod tests {
         assert!(!fits_one_line("one\ntwo", room, |_| unreachable!("a new line is two lines, measured or not")));
         assert!(!fits_one_line(&"a".repeat(LONGEST_LINE + 1), room, |_| unreachable!("a line this long is not measured")));
         assert!(fits_one_line(&"i".repeat(LONGEST_LINE), 2000.0, by(1.0)), "the longest line that is measured is measured");
+    }
+
+    #[test]
+    fn the_room_a_line_needs_is_its_width_and_what_is_kept_free_and_none_for_what_is_no_line_of_a_row() {
+        assert_eq!(room_for_line("hello", |_| 40.0), Some(40.0 + FIT_SAFETY + 2.0 * KIT_SIDE));
+        assert_eq!(room_for_line("", |_| unreachable!("an empty field is not measured")), None);
+        assert_eq!(room_for_line("one\ntwo", |_| unreachable!("a new line is not measured")), None);
+        assert_eq!(room_for_line(&"a".repeat(LONGEST_LINE + 1), |_| unreachable!("a line this long is not measured")), None);
+        let needs = room_for_line("x", |_| 100.0).expect("a line of one letter is a line");
+        assert!(fits_one_line("x", needs, |_| 100.0) && !fits_one_line("x", needs - 0.5, |_| 100.0), "the line fits the room it asks for, and not half a point less");
     }
 }

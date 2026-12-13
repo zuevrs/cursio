@@ -132,6 +132,31 @@ fn the_mode_says_its_picture_alone_before_the_model_says_less_and_the_ring_stand
 }
 
 #[test]
+fn words_that_need_more_room_than_the_least_have_the_chips_say_less_for_them_before_the_card_is_stacked() {
+    // The words that are written are one line where the row gives them what they need (`field::room_for_line`): the chips say less for that, in the order of the ladder, and the words of an
+    // empty field keep their least whatever is asked. What even the shortest chips cannot give is a line that does not fit, and the card is the stacked one for it (`field::fits_one_line`).
+    let mut items = at_rest();
+    items.push(Item { slot: Slot::Mode, width: 96.0 });
+    items.push(Item { slot: Slot::Ring, width: HEIGHT });
+    let width = field::TEXT_LEAST + field::PLUS_INSET + HEIGHT + GAP + (GAP + 96.0) + (GAP + 130.0) + 3.0 * (GAP + HEIGHT) + field::SEND_INSET;
+    let at = |wanted: f32| one_row_for(width, &items, Some(SHORTER), Some(28.0), wanted);
+    assert_eq!(at(0.0), one_row(width, &items, Some(SHORTER), Some(28.0)), "nothing written asks for nothing");
+    assert_eq!(at(field::TEXT_LEAST - 20.0), at(0.0), "words that need less than the least have the least, as the words of an empty field do");
+    let whole = at(field::TEXT_LEAST);
+    assert_eq!((whole.form, whole.narrow), (Form::Whole, false), "{whole:?}");
+    let picture = at(field::TEXT_LEAST + 40.0);
+    assert_eq!((picture.form, picture.narrow, picture.fits), (Form::Whole, true, true), "the mode gives its words up first: {picture:?}");
+    assert!(picture.text >= field::TEXT_LEAST + 40.0 - EPS, "and the words have what they need: {}", picture.text);
+    let level = at(picture.text + 1.0);
+    assert_eq!((level.form, level.narrow), (Form::Level, true), "then the model its name: {level:?}");
+    let mark = at(level.text + 1.0);
+    assert_eq!((mark.form, mark.narrow), (Form::Mark, true), "then its mark alone: {mark:?}");
+    let beyond = at(mark.text + 1.0);
+    assert_eq!((beyond.form, beyond.narrow, beyond.fits), (Form::Mark, true, true), "a line that needs more than the shortest chips leave is the row that they make: {beyond:?}");
+    assert!(beyond.text < mark.text + 1.0, "and the line does not fit it: {} of {}", beyond.text, mark.text + 1.0);
+}
+
+#[test]
 fn a_bar_with_no_width_and_no_controls_is_no_row_and_makes_no_number_that_is_not_one() {
     for width in [0.0f32, 1.0, f32::MIN_POSITIVE, 5.0] {
         let row = one_row(width, &[], None, None);

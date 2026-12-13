@@ -41,6 +41,8 @@ pub(super) struct Kept {
     pub model_by_key: Cell<bool>,
     /// What the bar measured of its controls in the frame that it was last drawn in: the widths that the shape of the next is decided from.
     pub seen: slots::Seen,
+    /// How much room the words written in the field need to be one line (`field::room_for_line`), as the last frame's shape was decided by it; none where nothing is written or it is not one line.
+    pub wanted: f32,
     /// What the card was in the frame drawn last; the stacked card before any.
     pub shape: Shape,
     /// What the card is at rest in this pane, with nothing written and nothing attached: what the band of an ended program and the room
@@ -103,6 +105,14 @@ impl ChatView {
         row.fits.then_some(row.text)
     }
 
+    /// `row_room` for words that need `wanted` points to be one line (`field::room_for_line`): the chips say less for them before the card is the stacked one for a line that the row can hold
+    /// (`slots::one_row_for`).
+    fn row_room_for(&self, wanted: f32) -> Option<f32> {
+        let seen = self.bar_seen();
+        let row = slots::one_row_for(seen.width, &seen.items, seen.short, seen.compact, wanted);
+        row.fits.then_some(row.text)
+    }
+
     /// Which class the words of an empty field are chosen by (`hint_words`): the pane's, and no wider than the room that the row leaves them lets the words be whole: the longest
     /// are about 300 points and the middle ones 190, and a card whose chip of the model has the room round it gives the words less than the pane's class said (the owner's A910:
     /// the model is in the row), so the words are the longest of the class that fit, and never end in the middle of a letter at the chip. `words` says what the field
@@ -130,11 +140,16 @@ impl ChatView {
     /// what it was drawn at to what the new shape is (`field_glide`). A change that the pane made (its width, the chips: the card at rest is
     /// the other shape) is passed on at once, as a window dragged is, and so is the first frame of a card.
     pub(super) fn settle_shape(&mut self, attached: bool, window: &Window, cx: &App) -> Shape {
-        let room = self.row_room();
-        let one_line = room.is_some_and(|room| field::fits_one_line(self.composer.read(cx).value().as_ref(), room, |text| width_of(window, text)));
+        // The card at rest has the chips as they are with nothing written; a line that is written has them say less for it where it needs the room (`slots::one_row_for`), and the bar of this
+        // frame plans by the same number (`Kept::wanted`).
+        let rest_room = self.row_room();
+        let words = self.composer.read(cx).value();
+        self.row.wanted = field::room_for_line(words.as_ref(), |text| width_of(window, text)).unwrap_or(0.0);
+        let room = self.row_room_for(self.row.wanted);
+        let one_line = room.is_some_and(|room| field::fits_one_line(words.as_ref(), room, |text| width_of(window, text)));
         let rows = if one_line { field::REST_ROWS } else { field::REST_ROWS + 1 };
         let (was, rest_was) = (self.row.shape, self.row.rest);
-        self.row.rest = field::shape(field::REST_ROWS, false, room);
+        self.row.rest = field::shape(field::REST_ROWS, false, rest_room);
         self.row.shape = field::shape(rows, attached, room);
         let from = self.row.card.drawn.get();
         if self.row.known && self.row.shape != was && self.row.rest == rest_was && from > 0.0 && widgets::moves() {

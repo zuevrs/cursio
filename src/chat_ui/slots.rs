@@ -11,8 +11,8 @@
 //!
 //! The controls, then (the owner's A910, way C, build305; and the foot line under the card is gone, the owner's A1395): the CARD's row, each control 24 high and 4 from the next, the whole
 //! row 8 in from the sides and the bottom of the card: the `+` at the left, the mode and the model's chip, the ring of the context, the voice and the Send (or Stop) at the right, where the
-//! eye ends. The model is in the card, in the row of the words, and it says less before the words of the field have less than `field::TEXT_LEAST`: the mode says its picture alone first, then
-//! the model its mark, name and level, then its mark and level, then its mark alone (`Form`, `one_row`, `stacked_forms`); never the stacked card for one line of words. A setting that is not
+//! eye ends. The model is in the card, in the row of the words, and it says less before the words of the field have less than `field::TEXT_LEAST`, or than the line that is written needs: the mode says its picture alone
+//! first, then the model its mark, name and level, then its mark and level, then its mark alone (`Form`, `one_row`, `one_row_for`, `stacked_forms`); never the stacked card for one line of words. A setting that is not
 //! the usual, what the Thread was given and a button of a plugin are controls of the stacked card's row, which the card is where one of them stands; where they do not all fit what does not
 //! goes behind the overflow, which opens the same menus as a list, and the order in which the controls are kept is the order in which they are missed least last (`Slot::keeping`). Nothing in
 //! the row wraps and nothing is made smaller to fit.
@@ -392,6 +392,14 @@ fn ladder(mode: Option<f32>, compact: Option<f32>, model: Option<f32>, short: Op
 /// where they still would not, its mark alone; and the row is the row (`fits`) wherever the words keep `field::TEXT_FLOOR` after that. Nothing of the row is ever put behind an overflow: the
 /// `+`, the mode, the model, the ring, the voice and the send are always in it.
 pub(super) fn one_row(width: f32, items: &[Item], short: Option<Short>, compact: Option<f32>) -> OneRow {
+    one_row_for(width, items, short, compact, 0.0)
+}
+
+/// `one_row` for words that need `wanted` points of room to be one line (`field::room_for_line`): the chips say less for them, in the order of `ladder`, before the card is the stacked one for a
+/// line that the row could hold, and the words keep at least `field::TEXT_LEAST` whatever they need. Where even the shortest chips leave them less than they need, the row is the one that those
+/// chips make, and it is the line that does not fit it.
+pub(super) fn one_row_for(width: f32, items: &[Item], short: Option<Short>, compact: Option<f32>, wanted: f32) -> OneRow {
+    let least = wanted.max(field::TEXT_LEAST);
     let wide = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
     let lead = wide(Slot::Attach).map(|attach| field::PLUS_INSET + attach + GAP);
     // The last control of the row ends `field::SEND_INSET` in from the bar's room, as the `+` begins `field::PLUS_INSET` in from it (his A1037g): that much is not the words'. A row with nothing at
@@ -404,11 +412,11 @@ pub(super) fn one_row(width: f32, items: &[Item], short: Option<Short>, compact:
     let room = |pair: &(Option<(bool, f32)>, Option<(Form, f32)>)| {
         width - lead.unwrap_or(0.0) - tail - others - pair.0.map_or(0.0, |(_, each)| GAP + each) - pair.1.map_or(0.0, |(_, each)| GAP + each)
     };
-    let mut chosen = pairs.iter().find(|pair| room(pair) + EPS >= field::TEXT_LEAST).or_else(|| pairs.last()).copied().unwrap_or((None, None));
+    let mut chosen = pairs.iter().find(|pair| room(pair) + EPS >= least).or_else(|| pairs.last()).copied().unwrap_or((None, None));
     // Where the chip fits whole and the model has a longer name than it says, the name is said by the room that the words can spare (they keep their least), up to the name whole.
     let mut cut = None;
     if let (mode, Some((Form::Whole, whole))) = chosen {
-        let spare = room(&(mode, None)) - GAP - field::TEXT_LEAST;
+        let spare = room(&(mode, None)) - GAP - least;
         if let Some((grown, needs_cut)) = grown(whole, short, spare) {
             chosen = (mode, Some((Form::Full, grown)));
             cut = needs_cut.then_some(grown);
@@ -614,6 +622,8 @@ pub(super) struct Bar {
     /// Whether the bar is the whole of the card's one row: it has the text among its entries, is as high as the card, and puts the `+` at its
     /// left, the text after it and every other control at its right.
     one_row: bool,
+    /// How much room the words written in the field need to be one line (`field::room_for_line`), none where nothing is written: the chips of the one row say less for them (`one_row_for`).
+    wanted: f32,
 }
 
 impl Bar {
@@ -623,7 +633,13 @@ impl Bar {
         entries.push(Entry::new(Slot::More, more_button(theme, more_menu(behind.clone(), lists), cx)));
         entries.sort_by_key(|entry| entry.slot);
         let one_row = entries.iter().any(|entry| entry.slot == Slot::Text);
-        Bar { entries, behind, seen, one_row }
+        Bar { entries, behind, seen, one_row, wanted: 0.0 }
+    }
+
+    /// The bar for words that need `room` points to be one line: the card decided its shape by the same number (`ChatView::settle_shape`), so the bar plans the chips by it too.
+    pub(super) fn wanting(mut self, room: f32) -> Self {
+        self.wanted = room;
+        self
     }
 }
 
@@ -711,7 +727,7 @@ impl Element for Bar {
         let mut form = Form::Whole;
         let narrow;
         let plan = if self.one_row {
-            let row = one_row(width, &items, short, compact);
+            let row = one_row_for(width, &items, short, compact, self.wanted);
             (form, narrow) = (row.form, row.narrow);
             row.plan
         } else if let Some((plan, chosen, small)) = stacked_forms(width, &items, short, compact) {
@@ -965,7 +981,7 @@ impl ChatView {
         entries.push(Entry::new(Slot::Send, action));
         // The words of the field are a control of the bar only where the card is one row (`field::Shape::OneRow`): they stand between the `+` and the mode.
         entries.extend(text.map(|text| Entry::new(Slot::Text, text)));
-        Bar::new(entries, self.behind.clone(), self.row.seen.clone(), theme, cx).into_any_element()
+        Bar::new(entries, self.behind.clone(), self.row.seen.clone(), theme, cx).wanting(self.row.wanted).into_any_element()
     }
 
     /// The buttons that plugins put in the footer, for a bar that has no menu of the model to hold them (`calm::plan`; otherwise they are
