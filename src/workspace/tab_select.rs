@@ -190,7 +190,7 @@ impl Workspace {
 /// What the cross of a tab says under its name: where what it closes goes. A tab with an agent in it leaves the agent's session behind, and the Sessions list shows it again as a past one, which a
 /// cross that says only `Close tab` does not tell; a tab with none (a shell) leaves nothing to find again. `agents` is how many of its panes run an agent.
 pub(super) fn cross_hint(agents: usize) -> Option<&'static str> {
-    (agents > 0).then(|| tr!("Its session stays in Past sessions"))
+    (agents > 0).then(|| tr!(crate::row_verbs::CLOSE_KEEPS))
 }
 
 #[cfg(test)]

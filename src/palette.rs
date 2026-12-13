@@ -1390,7 +1390,7 @@ impl Command {
             Command::SplitRight => tr_const!("Split right"),
             Command::SplitDown => tr_const!("Split down"),
             Command::ClosePane => tr_const!("Close pane"),
-            Command::CloseTab => tr_const!("Close tab"),
+            Command::CloseTab => crate::row_verbs::CLOSE_TAB,
             Command::RenameTab => tr_const!("Rename tab"),
             Command::GroupTabs => tr_const!("Group tabs by project"),
             Command::FoldProject => tr_const!("Fold this project's tabs into one"),

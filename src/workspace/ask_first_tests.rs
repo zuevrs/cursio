@@ -128,7 +128,7 @@ fn a_tab_with_a_program_in_it_asks_as_the_window_comes_and_closes_on_one_press_w
 }
 
 #[gpui_kit::test]
-fn closing_the_other_tabs_asks_once_for_the_lot_and_counts_the_programs(cx: &mut TestAppContext) {
+fn closing_the_other_tabs_asks_once_for_the_lot_and_names_the_programs(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = a_workspace(cx, "ask_before_close_running = true\n");
     let _ = handle.update(cx, |_, window, cx| {
         workspace.update(cx, |ws, cx| {
@@ -139,7 +139,10 @@ fn closing_the_other_tabs_asks_once_for_the_lot_and_counts_the_programs(cx: &mut
             ws.active = 0;
             ws.close_tabs_but(kept, false, window, cx);
             assert_eq!(ws.tabs.len(), 4, "the first press asks and closes nothing");
-            assert_eq!(said(ws).as_deref(), Some("2 programs are running in them. Close it again to confirm"), "the shells are not counted");
+            // Mended to the new fact: the lot asks with ONE card that names the two programs, as the cross of one tab does, and no line counts them; the shells are not named.
+            assert!(ws.close_ask.is_open(), "with one card");
+            assert_eq!(ws.close_ask.named().len(), 2, "the two programs are named, the shells are not");
+            assert_eq!(said(ws), None, "and no line says it as well");
             read(ws);
             ws.close_tabs_but(kept, false, window, cx);
             assert_eq!(ws.tabs.len(), 1, "the same press after the reading closes the three");

@@ -1956,8 +1956,11 @@ Go to pane	Перейти к панели
 and {n} more	и ещё {n}	и ещё {n}	и ещё {n}
 Close this tab?	Закрыть эту вкладку?
 Close this pane?	Закрыть эту панель?
+Close {n} tab?	Закрыть {n} вкладку?	Закрыть {n} вкладки?	Закрыть {n} вкладок?
 Closing it ends what is running in it.	Закрытие остановит всё, что в ней запущено.
 Closing it ends what is running in it and the agents it started.	Закрытие остановит всё, что в ней запущено, и запущенных ею агентов.
+Closing them ends what is running in them.	Закрытие остановит всё, что в них запущено.
+Closing them ends what is running in them and the agents they started.	Закрытие остановит всё, что в них запущено, и запущенных ими агентов.
 # src/workspace/computer_menu.rs
 Edit in Settings	Изменить в Настройках
 Removed {name}: what runs there carries on	Удалён {name}: то, что там запущено, продолжает работать
@@ -6044,9 +6047,9 @@ Close locked tab? Close it again to confirm	Закрыть заблокиров�
 {n} agent it started is waiting for your answer. Close it again to confirm	{n} запущенный им агент ждёт вашего ответа. Закройте ещё раз, чтобы подтвердить	{n} запущенных им агента ждут вашего ответа. Закройте ещё раз, чтобы подтвердить	{n} запущенных им агентов ждут вашего ответа. Закройте ещё раз, чтобы подтвердить
 {n} agent it started is still working. Close it again to confirm	{n} запущенный им агент ещё работает. Закройте ещё раз, чтобы подтвердить	{n} запущенных им агента ещё работают. Закройте ещё раз, чтобы подтвердить	{n} запущенных им агентов ещё работают. Закройте ещё раз, чтобы подтвердить
 {who} is waiting for your answer. Close it again to confirm	{who} ждёт вашего ответа. Закройте ещё раз, чтобы подтвердить
-{who} is working. Close it again to confirm	{who} работает. Закройте ещё раз, чтобы подтвердить
+{who} is still working. Close it again to confirm	{who} ещё работает. Закройте ещё раз, чтобы подтвердить
 {n} agent is waiting for your answer. Close it again to confirm	{n} агент ждёт вашего ответа. Закройте ещё раз, чтобы подтвердить	{n} агента ждут вашего ответа. Закройте ещё раз, чтобы подтвердить	{n} агентов ждут вашего ответа. Закройте ещё раз, чтобы подтвердить
-{n} agent is working. Close it again to confirm	{n} агент работает. Закройте ещё раз, чтобы подтвердить	{n} агента работают. Закройте ещё раз, чтобы подтвердить	{n} агентов работают. Закройте ещё раз, чтобы подтвердить
+{n} agent is still working. Close it again to confirm	{n} агент ещё работает. Закройте ещё раз, чтобы подтвердить	{n} агента ещё работают. Закройте ещё раз, чтобы подтвердить	{n} агентов ещё работают. Закройте ещё раз, чтобы подтвердить
 The session server is not available: panes end with this window and are not brought back	Сервер сессий недоступен: панели закроются вместе с этим окном и не вернутся
 The session server is not available ({why}): panes end with this window and are not brought back	Сервер сессий недоступен ({why}): панели закроются вместе с этим окном и не вернутся
 Kept with {name}: it stays among that project's tabs	Остаётся с {name}: вкладка будет среди вкладок этого проекта
@@ -9305,7 +9308,7 @@ Not cached	Без кэша
 Last turn	Последний ход
 Compacting…	Сжатие…
 Reading {names} sessions…	Читаем сессии: {names}…
-Archive (kept, not deleted)	Архивировать (сохраняется, не удаляется)
+Kept, not deleted	Сохраняется, не удаляется
 Archive these {n}	Архивировать эти {n}
 Under their project	Под своим проектом
 Dimmed in the list	Приглушены в списке
@@ -9905,12 +9908,13 @@ Pick a host	Выберите хост
 {first} and {second}	{first} и {second}
 {first} and {n} more	{first} и ещё {n}
 for {span}	на {span}
-Asks first: {names} is running	Сначала спросит: {names} работает	Сначала спросит: {names} работают	Сначала спросит: {names} работают
+Asks first: {what}	Сначала спросит: {what}
 {names} keeps running {span}	{names} продолжит работать {span}	{names} продолжат работать {span}	{names} продолжат работать {span}
 Stops {names}	Остановит: {names}
 Stopped {names}	Остановлено: {names}
 The list of closed tabs is full: stopped {names}	Список закрытых вкладок полон, остановлено: {names}
 It can keep running {span} with the tab closed, or stop now.	Может продолжить работать {span} при закрытой вкладке или остановиться сейчас.
+It can keep running {span} with the tabs closed, or stop now.	Может продолжить работать {span} при закрытых вкладках или остановиться сейчас.
 asks first	спросит
 keeps it running	продолжит работать
 stops it	остановит

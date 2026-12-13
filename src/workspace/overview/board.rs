@@ -60,7 +60,7 @@ impl Act {
             Act::Diff => tr!("Review"),
             Act::Ship => tr!("Ship"),
             Act::FixCi => tr!("Fix CI"),
-            Act::Archive => tr!("Archive"),
+            Act::Archive => tr!(crate::row_verbs::ARCHIVE),
             Act::Resume => tr!("Open"),
             Act::FixReview => tr!("Fix review"),
             Act::Stop => tr!("Stop"),

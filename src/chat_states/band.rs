@@ -105,7 +105,7 @@ impl States {
                     buttons.push(self.button_of(Tone::Sunken, "chat-ended-open-agents", tr!(words::OPEN_AGENTS), Way::OpenAgents, cx));
                 }
                 DeadEndButton::CloseTab => {
-                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-close", tr!("Close tab"), Way::CloseTab, cx));
+                    buttons.push(self.button_of(Tone::Sunken, "chat-ended-close", tr!(crate::row_verbs::CLOSE_TAB), Way::CloseTab, cx));
                 }
                 DeadEndButton::TryAgain
                 | DeadEndButton::ShowInstall

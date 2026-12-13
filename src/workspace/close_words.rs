@@ -5,6 +5,7 @@
 //! A tab is a place on the screen, a session is the conversation of an agent (it stays in Past sessions), a program is something that runs. Closing ends the tab and nothing else; what
 //! runs in it is stopped, or kept for a while by the session server, and the words say which for THAT tab before the press.
 
+use super::close_ask::Stand;
 use super::close_rule::{self, Plan, Quiet, Way, Work};
 use super::tab_ops::Busy;
 use super::*;
@@ -30,10 +31,30 @@ fn who(work: &Work) -> (String, usize) {
     (named(&names), names.len())
 }
 
-/// `Asks first: cargo is running`: closing asks, and says of what.
-fn asks_line(work: &Work) -> String {
-    let (names, count) = who(work);
-    tr_n!(count, "Asks first: {names} is running", "Asks first: {names} are running", names = names)
+/// The first of what runs in the order the card reads it (what waits for the person, then what works, then a program, then what an agent left), how it stands, and how many other names
+/// there are.
+fn lead(work: &Work) -> Option<(&str, Stand, usize)> {
+    let waiting = work.waiting.iter().map(|name| (name.as_str(), Stand::Waiting));
+    let working = work.agents.iter().filter(|name| !work.waiting.contains(name)).map(|name| (name.as_str(), Stand::Working));
+    let programs = work.programs.iter().map(|name| (name.as_str(), Stand::Program));
+    let left = work.left.iter().map(|name| (name.as_str(), Stand::Left));
+    let mut seen: Vec<&str> = Vec::new();
+    let mut first = None;
+    for (name, stand) in waiting.chain(working).chain(programs).chain(left) {
+        if !seen.contains(&name) {
+            seen.push(name);
+            first = first.or(Some((name, stand)));
+        }
+    }
+    first.map(|(name, stand)| (name, stand, seen.len() - 1))
+}
+
+/// `Asks first: Claude Code is still working`: closing asks, and says of what in the words of the card's row for it (`Stand::words`), so that the tip and the card cannot say two things.
+fn asks_line(work: &Work) -> Option<String> {
+    let (name, stand, more) = lead(work)?;
+    let what = format!("{name} {}", stand.words());
+    let what = if more == 0 { what } else { format!("{what} {}", tr_n!(more, "and {n} more", "and {n} more")) };
+    Some(tr_f!("Asks first: {what}", what = what))
 }
 
 /// `cargo keeps running for 10 minutes`: the tab closes and the session server lets its programs go on for a while.
@@ -52,7 +73,7 @@ fn stops_line(work: &Work) -> String {
 pub(super) fn tip(work: &Work, plan: Plan, agents: usize) -> Option<String> {
     match plan {
         Plan::Plain => super::tab_select::cross_hint(agents).map(str::to_string),
-        Plan::Ask { .. } => Some(asks_line(work)),
+        Plan::Ask { .. } => asks_line(work),
         Plan::Quiet(Quiet::Keeps(secs)) => Some(keeps_line(work, secs)),
         Plan::Quiet(Quiet::Stops) => Some(stops_line(work)),
     }
@@ -80,11 +101,16 @@ pub(super) fn after(kept: &Work, stopped: &Work, secs: u32) -> Option<String> {
 }
 
 /// What the card says under its title: where something runs, what the answers do (`keep` is for how long the server can keep it, none where it cannot); where only what was not looked at
-/// is named, that is said instead. `workers` is whether it names agents that the closed pane started.
-pub(super) fn card_note(runs: bool, workers: bool, keep: Option<u32>) -> String {
+/// is named, that is said instead. `workers` is whether it names agents that the closed pane started. `tabs` is how many tabs the question is about where it is about several (`Close other tabs`),
+/// else none: the words then say `tabs` and `them`, for the card is about the lot.
+pub(super) fn card_note(runs: bool, workers: bool, keep: Option<u32>, tabs: usize) -> String {
+    let several = tabs > 1;
     match (runs, keep) {
         (false, _) => tr!("There is something in it that you have not looked at.").to_string(),
+        (true, Some(secs)) if several => tr_f!("It can keep running {span} with the tabs closed, or stop now.", span = span_words(secs)),
         (true, Some(secs)) => tr_f!("It can keep running {span} with the tab closed, or stop now.", span = span_words(secs)),
+        (true, None) if several && workers => tr!("Closing them ends what is running in them and the agents they started.").to_string(),
+        (true, None) if several => tr!("Closing them ends what is running in them.").to_string(),
         (true, None) if workers => tr!("Closing it ends what is running in it and the agents it started.").to_string(),
         (true, None) => tr!("Closing it ends what is running in it.").to_string(),
     }
@@ -95,11 +121,15 @@ impl Workspace {
     /// programs that run in front of a shell, and the commands that the agent of a Thread left running.
     pub(super) fn work_of(&self, roster: &[rail::Agent], panes: &[PaneId], cx: &gpui_kit::App) -> Work {
         let mut work = Work::default();
-        work.agents.extend(self.busy_among(roster, panes, cx).into_iter().map(|(_, who)| who));
         let mut started: Vec<PaneId> = panes.iter().flat_map(|&id| self.started_by(id)).filter(|id| !panes.contains(id)).collect();
         started.sort_unstable();
         started.dedup();
-        work.agents.extend(self.busy_among(roster, &started, cx).into_iter().map(|(_, who)| who));
+        for (busy, who) in self.busy_among(roster, panes, cx).into_iter().chain(self.busy_among(roster, &started, cx)) {
+            if busy == Busy::Waiting {
+                work.waiting.push(who.clone());
+            }
+            work.agents.push(who);
+        }
         for id in panes {
             work.programs.extend(self.program_in(roster, *id, cx));
             work.left.extend(self.commands_left_in(*id, cx));
@@ -205,7 +235,7 @@ mod tests {
 
     fn work(agents: &[&str], programs: &[&str], left: &[&str]) -> Work {
         let own = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
-        Work { agents: own(agents), programs: own(programs), left: own(left) }
+        Work { agents: own(agents), programs: own(programs), left: own(left), ..Work::default() }
     }
 
     #[test]
@@ -242,6 +272,27 @@ mod tests {
     }
 
     #[test]
+    fn the_tip_says_how_a_thing_stands_in_the_words_of_the_cards_row_for_it() {
+        let with = |agents: &[&str], waiting: &[&str], programs: &[&str], left: &[&str]| {
+            let own = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
+            Work { waiting: own(waiting), ..work(agents, programs, left) }
+        };
+        let ask = Plan::Ask { keep: None };
+        for (shape, stand) in [
+            (with(&["Claude"], &["Claude"], &[], &[]), Stand::Waiting),
+            (with(&["Claude"], &[], &[], &[]), Stand::Working),
+            (with(&[], &[], &["cargo"], &[]), Stand::Program),
+            (with(&[], &[], &[], &["npm run dev"]), Stand::Left),
+        ] {
+            let line = tip(&shape, ask, 0).expect("work that runs has a line");
+            assert!(line.ends_with(stand.words()), "the card says {:?} of it: {line}", stand.words());
+        }
+        let several = tip(&with(&["Claude", "Codex"], &["Codex"], &["cargo"], &[]), ask, 0).expect("a line");
+        assert!(several.contains("Codex") && several.contains(Stand::Waiting.words()), "what waits for the person is said first: {several}");
+        assert!(!several.contains("Claude") && !several.contains("cargo") && several.contains('2'), "the others are counted: {several}");
+    }
+
+    #[test]
     fn a_tab_where_nothing_runs_keeps_the_old_line_for_an_agent_and_none_for_a_shell() {
         let nothing = Work::default();
         assert!(tip(&nothing, Plan::Plain, 1).is_some(), "the session of the agent stays in Past sessions");
@@ -270,12 +321,22 @@ mod tests {
 
     #[test]
     fn the_card_says_what_runs_and_what_the_answers_do_apart_from_what_was_not_looked_at() {
-        let looked_at = card_note(false, false, Some(600));
-        let kept = card_note(true, false, Some(600));
-        let ended = card_note(true, false, None);
-        let ended_with_helpers = card_note(true, true, None);
+        let looked_at = card_note(false, false, Some(600), 0);
+        let kept = card_note(true, false, Some(600), 0);
+        let ended = card_note(true, false, None, 0);
+        let ended_with_helpers = card_note(true, true, None, 0);
         assert!(kept.contains("10"), "where it can be kept the card says for how long: {kept}");
         assert!(looked_at != kept && kept != ended && ended != ended_with_helpers && looked_at != ended, "each case has its own sentence");
-        assert_eq!(card_note(false, true, None), looked_at, "what was not looked at is said the same whatever else is true");
+        assert_eq!(card_note(false, true, None, 0), looked_at, "what was not looked at is said the same whatever else is true");
+    }
+
+    #[test]
+    fn a_card_about_several_tabs_says_so_where_it_says_what_the_answers_do() {
+        for (workers, keep) in [(false, Some(600)), (false, None), (true, None)] {
+            let one = card_note(true, workers, keep, 1);
+            let several = card_note(true, workers, keep, 4);
+            assert_eq!(one, card_note(true, workers, keep, 0), "a card about one tab or one pane is the same whether it counts its tab or not");
+            assert!(one != several, "a card about several tabs has the sentence of its own, for each of the answers: {one}");
+        }
     }
 }

@@ -814,7 +814,7 @@ impl Workspace {
                     // The picked pill is lit one step above the capsule or the bar and the one under the pointer is lit already: the close's own states are the wash and the press laid over whichever is under
                     // it, so a step further than either. A solid step of a tone (`lifted`) came to the plate's own colour on a dark look, and pointing at the x lit nothing.
                     let tab_agents = leaves.iter().filter(|id| agents.iter().any(|agent| agent.key == (self.machine.clone(), **id))).count();
-                    let close = controls::tab_close(("tab-close", tab.id), theme, chip_h).tip_said(tr!("Close tab"), self.cross_tip(&agents, ix, tab_agents, cx)).disc_face();
+                    let close = controls::tab_close(("tab-close", tab.id), theme, chip_h).tip_said(tr!(crate::row_verbs::CLOSE_TAB), self.cross_tip(&agents, ix, tab_agents, cx)).disc_face();
                     // The tab in front has its close drawn at rest (`close_at_rest`); the others, and the one that stands alone in its capsule, have it when the pointer is on them.
                     let close = if close_at_rest(active, held_alone) { close } else { close.shown_with(group.clone()) };
                     probe::named(
@@ -872,7 +872,7 @@ impl Workspace {
                     .cursor_pointer()
                     .when((selected || (active && !plated)) && !held_alone, |this| if capsules { this.picked_pill_in_plate(&theme) } else { this.picked_pill_at(&theme, self.row_edge()) })
                     // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
-                    .when(self.close_ask_tab() == Some(tab.id), |this| this.opacity(super::close_ask::DIM))
+                    .when(self.close_ask_dims() == Some(tab.id), |this| this.opacity(super::close_ask::DIM))
                     // The colour the person gave the tab lies over the whole pill, under what is in it (`tab_wash`): the first child.
                     .when_some(self.tab_wash(tab), |this, rgb| this.child(super::tab_wash::wash(rgb, Form::Press)));
                 // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame. The chip that the plate is still on its way to keeps the look of one

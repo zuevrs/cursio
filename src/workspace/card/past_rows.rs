@@ -340,7 +340,8 @@ impl Workspace {
             probe::named(
                 div()
                     .id(SharedString::from(name.clone()))
-                    .flex_none()
+                    // It gives way, with its words cut, where the list is too narrow for both: `More (N)` is the press of the line and keeps its place.
+                    .min_w_0()
                     .h(px(22.0))
                     .px(px(8.0))
                     .flex()
@@ -354,7 +355,7 @@ impl Workspace {
                         cx.stop_propagation();
                         this.archive_sessions(rest.clone(), cx);
                     }))
-                    .child(SharedString::from(archive_these_words(count))),
+                    .child(div().min_w_0().truncate().child(SharedString::from(archive_these_words(count)))),
                 move || name.clone(),
             )
         });

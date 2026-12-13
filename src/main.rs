@@ -448,6 +448,9 @@ mod pebble;
 mod os_sound;
 #[cfg(feature = "gui")]
 mod palette;
+// The two verbs that take a row out of the list, and the line under each, said once for every surface that says them (`row_verbs.rs`).
+#[cfg(feature = "gui")]
+mod row_verbs;
 #[cfg(feature = "gui")]
 mod pricing;
 #[cfg(feature = "gui")]

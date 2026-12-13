@@ -13,6 +13,8 @@
 pub(super) struct Work {
     /// Agents that work or wait for an answer, and the agents that the closed panes started that do.
     pub agents: Vec<String>,
+    /// Of those agents, the ones that wait for the person's answer: how each stands is said in the words of the card's row for it.
+    pub waiting: Vec<String>,
     /// Programs that run in front of a shell in a Terminal (a build, a server, an editor, an agent's own screen).
     pub programs: Vec<String>,
     /// Commands that the agent of a Thread left running.
@@ -44,6 +46,7 @@ impl Work {
     /// What runs in `other` as well: the work of several tabs that are closed together.
     pub fn absorb(&mut self, other: Work) {
         self.agents.extend(other.agents);
+        self.waiting.extend(other.waiting);
         self.programs.extend(other.programs);
         self.left.extend(other.left);
     }
@@ -128,7 +131,7 @@ mod tests {
 
     fn work(agents: &[&str], programs: &[&str], left: &[&str]) -> Work {
         let own = |names: &[&str]| names.iter().map(|name| name.to_string()).collect();
-        Work { agents: own(agents), programs: own(programs), left: own(left) }
+        Work { agents: own(agents), programs: own(programs), left: own(left), ..Work::default() }
     }
 
     /// The shapes of what a tab can hold, as a person meets them: each is a stand-in for a real tab (an idle Thread, a Thread that works, a build in a Terminal and so on).

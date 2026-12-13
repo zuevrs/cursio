@@ -188,7 +188,7 @@ pub static ROWS: &[Row] = &[
         || Box::new(ClosePane),
         &[at(WORKSPACE, &["cmd-w"]), at("Settings", &["cmd-w"]), at("Welcome", &["cmd-w"]), at("Import", &["cmd-w"]), at("QuickEntry", &["cmd-w"])],
     ),
-    row("close-tab", tr_const!("Close tab"), Group::Tabs, || Box::new(CloseTab), &[at(WORKSPACE, &["alt-cmd-w"])]),
+    row("close-tab", crate::row_verbs::CLOSE_TAB, Group::Tabs, || Box::new(CloseTab), &[at(WORKSPACE, &["alt-cmd-w"])]),
     // What a browser has: the tab that was closed last comes back; and a tab is pinned to the start of the row.
     row("reopen-closed-tab", tr_const!("Reopen closed tab"), Group::Tabs, || Box::new(ReopenClosedTab), &[at(WORKSPACE, &["cmd-shift-t"])]),
     row("pin-tab", tr_const!("Pin tab"), Group::Tabs, || Box::new(PinTab), &[at(WORKSPACE, &["alt-cmd-p"])]),

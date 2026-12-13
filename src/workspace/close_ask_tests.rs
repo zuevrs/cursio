@@ -1,7 +1,7 @@
 //! The card that closing a tab or a pane asks while an agent of it is busy (`close_ask.rs`, b3322, his A1065a), in a window: it opens in place of the quiet line, names each program
 //! that closing would end with what it is doing (what waits for the person first), answers `Cancel` by its button, by Esc and by a press away, a press on a row by taking the person to
 //! that pane, Return by the answer that loses nothing, and `Close` by its button, and a second press of the close that follows the reading pause is still the yes and takes the card with it. A tab
-//! that holds no busy agent closes at once, a pinned one and the bulk closes keep the line. The rows, their order and the answers are the logic; where the card hangs and how it looks are not pinned.
+//! that holds no busy agent closes at once, a pinned one keeps the line, and the bulk closes ask by the same card (`others.rs`). The rows, their order and the answers are the logic; where the card hangs and how it looks are not pinned.
 
 use super::close_ask::{Stand, Target};
 use super::door_tests::{quiet_workspace, tab_of};
@@ -23,6 +23,8 @@ mod workers;
 mod place;
 // A chip's card of the strip goes when the question of its close opens.
 mod card_gone;
+// `Close other tabs` asks by the same card as the cross of one tab.
+mod others;
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9900;
@@ -266,8 +268,9 @@ fn the_only_pane_of_a_tab_asks_about_the_tab(cx: &mut TestAppContext) {
     assert!(!is_open(cx, &scene));
 }
 
+// Mended to the new fact: the bulk closes ask by the card of the cross (`others.rs`) where they asked by a line; a pinned tab with nothing busy in it still asks with its line.
 #[gpui_kit::test]
-fn a_pinned_tab_and_the_bulk_closes_keep_the_line_and_open_no_card(cx: &mut TestAppContext) {
+fn a_pinned_tab_keeps_the_line_and_the_bulk_closes_ask_with_the_card(cx: &mut TestAppContext) {
     let scene = open(cx, &[&[FIRST], &[FIRST + 1], &[FIRST + 2]]);
     cx.update(|cx| scene.view.update(cx, |ws, _| ws.tabs[1].pinned = true));
     close_tab(cx, &scene, 1, false);
@@ -280,7 +283,7 @@ fn a_pinned_tab_and_the_bulk_closes_keep_the_line_and_open_no_card(cx: &mut Test
     cx.update_window(scene.handle, |_, window, cx| scene.view.update(cx, |ws, cx| ws.close_tabs_but(keep, false, window, cx))).expect("the window is open");
     settle(cx, &scene);
     assert_eq!(tabs(cx, &scene), 3, "closing the other tabs asks first");
-    assert!(!is_open(cx, &scene), "with the line, as it did: the card is for one tab or one pane");
+    assert!(is_open(cx, &scene), "with the card that the cross has, for what runs in them");
 }
 
 #[gpui_kit::test]

@@ -625,13 +625,14 @@ fn pin_word(pinned: bool) -> &'static str {
 
 /// What the menu line of a row says about archiving it, and what the tip of its Archive button says (`Standing::in_the_fold`).
 fn archive_word(in_the_fold: bool) -> &'static str {
-    if in_the_fold { tr!("Unarchive") } else { tr!("Archive") }
+    if in_the_fold { tr!(crate::row_verbs::UNARCHIVE) } else { tr!(crate::row_verbs::ARCHIVE) }
 }
 
-/// What the tip of the Archive button of a pointed row says: that the session is kept, for the button said only `Archive` and nothing said where the row goes (his A1248g, «мне как их
-/// убирать? в архив?»). The line of the menu keeps the one word (`archive_word`), where the funnel's `Show archived` is the next thing in reach.
-fn archive_tip(in_the_fold: bool) -> &'static str {
-    if in_the_fold { tr!("Unarchive") } else { tr!("Archive (kept, not deleted)") }
+/// What the tip of the Archive button of a pointed row says: the verb, and under it that the session is kept, for the button said only `Archive` and nothing said where the row goes (his A1248g,
+/// «мне как их убирать? в архив?»). It is made as the tip of the cross of a tab is, a name with a line under it (`row_verbs`); a session that is put away has the verb that takes it back and no
+/// line. The line of the menu keeps the one word (`archive_word`), where the funnel's `Show archived` is the next thing in reach.
+fn archive_tip(in_the_fold: bool) -> (&'static str, Option<&'static str>) {
+    if in_the_fold { (tr!(crate::row_verbs::UNARCHIVE), None) } else { (tr!(crate::row_verbs::ARCHIVE), Some(tr!(crate::row_verbs::ARCHIVE_KEEPS))) }
 }
 
 /// What the menu of a session offers: the label, the name the probes know it by, and what it does.
@@ -2001,7 +2002,10 @@ impl Workspace {
                     controls::icon_button(("session-archive", ix), archive_icon(archived), theme)
                         .lifted()
                         .selected(archived)
-                        .when(!menu_open, |btn| btn.tip(archive_tip(archived), None))
+                        .when(!menu_open, |btn| {
+                            let (name, kept) = archive_tip(archived);
+                            btn.tip_hint(name, kept)
+                        })
                         .on_click({
                             let item = item.clone();
                             cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -3226,6 +3230,10 @@ mod past_fold_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "past_sign_tests.rs"]
 mod past_sign_tests;
+// The two verbs that take a row out of the list, said by every surface from one table (his A1396).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "verbs_tests.rs"]
+mod verbs_tests;
 // The palette lines of his b4163 in a window: the keyboard to the foot's filter, the sessions read again, the lists of the updates and the report of Diagnostics.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "palette_words_tests.rs"]

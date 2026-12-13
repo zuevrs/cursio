@@ -695,7 +695,7 @@ pub(super) fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertica
     if in_project && !vertical {
         items.push((tr!("Fold project\u{2019}s tabs"), "fold", TabDo::Fold));
     }
-    items.push((if pinned { tr!("Close pinned tab\u{2026}") } else { tr!("Close tab") }, "close", TabDo::Close));
+    items.push((if pinned { tr!("Close pinned tab\u{2026}") } else { tr!(crate::row_verbs::CLOSE_TAB) }, "close", TabDo::Close));
     items.push((tr!("Close other tabs"), "close-others", TabDo::CloseOthers));
     let after = if vertical { tr!("Close tabs below") } else { tr!("Close tabs to the right") };
     items.push((after, "close-after", TabDo::CloseAfter));
@@ -1873,7 +1873,7 @@ impl Workspace {
         let one_line = !state_line && !(with_facts && parts.detail == Detail::Facts) && model_line.is_none() && !parts.moving;
         let close = (under_pointer && !renaming).then(|| {
             div().relative().flex_none().w(px(32.0)).h(px(0.0)).child(div().absolute().inset_0().flex().items_center().justify_end().child(probe::named(
-                controls::tab_close(("side-close", id), theme, if one_line { parts.row } else { 0.0 }).tip_said(tr!("Close tab"), self.cross_tip(&self.agents(cx), ix, row.agents, cx)).on(surface).lifted().on_click(cx.listener(
+                controls::tab_close(("side-close", id), theme, if one_line { parts.row } else { 0.0 }).tip_said(tr!(crate::row_verbs::CLOSE_TAB), self.cross_tip(&self.agents(cx), ix, row.agents, cx)).on(surface).lifted().on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.close_by_x(ix, window, cx);
@@ -2030,7 +2030,7 @@ impl Workspace {
         let body = controls::lit_on(body, ElementId::from(("side-tab", id)), still, Form::Control.corner(), surface, &theme, window, cx);
         let body = body
             // The tab that the question of a close is about stands back while the card is up (`close_ask`, b3322).
-            .when(self.close_ask_tab() == Some(id), |this| this.opacity(super::close_ask::DIM))
+            .when(self.close_ask_dims() == Some(id), |this| this.opacity(super::close_ask::DIM))
             // The row that a drop would add the tab under is lit, with its crown full.
             .when(look.lit, |this| this.bg(design::selected(&theme, surface)))
             .when_some(look.line, |this, after| this.child(Self::hook_line(ix, after, theme)))

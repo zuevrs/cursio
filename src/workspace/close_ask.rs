@@ -42,11 +42,14 @@ pub(super) fn beside_row(row: crate::layout::Rect, list: crate::layout::Rect, at
 /// How clear the tab is while the card asks about it: the tab is seen, and what is asked is not the tab's.
 pub(super) const DIM: f32 = 0.45;
 
-/// What closing asks about: the tab, or one pane of a tab that has others.
+/// What closing asks about: the tab, or one pane of a tab that has others, or the tabs that `Close other tabs` closes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Target {
     Tab(u64),
     Pane(PaneId),
+    /// The tabs but the one with this id (or only those after it) that `Close other tabs` and `Close tabs below` close (`tab_ops::close_tabs_but`): one card for the lot, as the cross of one
+    /// tab has, and one answer for them all.
+    Others { keep: u64, after_only: bool },
 }
 
 /// How a program that closing would end, or a pane that was not looked at, stands, in the order the card reads them: what waits for the person first.
@@ -151,8 +154,10 @@ impl Answer {
 /// The question that is open.
 struct Ask {
     target: Target,
-    /// The tab it is about, which is dimmed: the tab, or the tab that holds the pane.
+    /// The tab it is about, which is dimmed: the tab, or the tab that holds the pane. For `Target::Others` the tab that is kept, where the card hangs from.
     tab: u64,
+    /// The tabs that the answer closes where the question is about several (`Target::Others`); none where it is about one tab or one pane.
+    tabs: Vec<u64>,
     rows: Vec<Line>,
     /// How many more programs there are than the rows name.
     more: usize,
@@ -199,7 +204,7 @@ impl State {
 
     /// Whether the open question is about this tab, whether or not what it asks about is still there: a tab that is closed puts its question away with it (`close_tab_at`).
     pub(super) fn is_about_tab(&self, tab: u64) -> bool {
-        self.open.as_ref().is_some_and(|ask| ask.tab == tab)
+        self.open.as_ref().is_some_and(|ask| ask.tab == tab || ask.tabs.contains(&tab))
     }
 
     /// Whether a question is open, for the tests.
@@ -228,12 +233,17 @@ impl Workspace {
         self.close_ask.open.as_ref().filter(|ask| self.close_ask_is_about_something(ask)).map(|ask| ask.tab)
     }
 
+    /// The tab that stands back while the question is drawn: the tab that is asked about. A question about several tabs dims none, for the tab it hangs from is the one that stays.
+    pub(super) fn close_ask_dims(&self) -> Option<u64> {
+        self.close_ask.open.as_ref().filter(|ask| ask.tabs.is_empty()).and_then(|_| self.close_ask_tab())
+    }
+
     /// Whether the tab that the question is about is still there, and the pane too where it is about a pane.
     fn close_ask_is_about_something(&self, ask: &Ask) -> bool {
         self.tabs.iter().any(|tab| tab.id == ask.tab)
             && match ask.target {
                 Target::Pane(id) => self.panes.contains_key(&id),
-                Target::Tab(_) => true,
+                Target::Tab(_) | Target::Others { .. } => true,
             }
     }
 
@@ -246,9 +256,25 @@ impl Workspace {
         let ix = match target {
             Target::Tab(id) => self.tabs.iter().position(|tab| tab.id == id),
             Target::Pane(id) => self.tabs.iter().position(|tab| self.float.holds(tab, id)),
+            Target::Others { keep, .. } => self.tabs.iter().position(|tab| tab.id == keep),
         };
         let Some(ix) = ix else { return false };
-        let mut lines = self.close_card_lines(ix, leaves, cx);
+        // The tabs that an `Others` closes are the ones that hold the panes asked about. Each is looked at as a tab of its own is, and only what runs in it is named: the card says what the
+        // answers end, and what was not looked at in the other tabs is not what `Close other tabs` has ever asked.
+        let doomed: Vec<usize> = match target {
+            Target::Others { .. } => (0..self.tabs.len()).filter(|&at| self.float.panes(&self.tabs[at]).iter().any(|pane| leaves.contains(pane))).collect(),
+            Target::Tab(_) | Target::Pane(_) => Vec::new(),
+        };
+        let mut lines = if doomed.is_empty() {
+            self.close_card_lines(ix, leaves, cx)
+        } else {
+            let mut lines = Vec::new();
+            for &at in &doomed {
+                let own = self.float.panes(&self.tabs[at]);
+                lines.extend(self.close_card_lines(at, &own, cx).into_iter().filter(|line| line.stand.runs()));
+            }
+            lines
+        };
         // A person who said not to ask about what runs is not asked about it by a card that stands for another reason (a pin, what was not looked at): that names its own reason only.
         if !self.config.ask_before_close_running {
             lines.retain(|line| !line.stand.runs());
@@ -260,7 +286,8 @@ impl Workspace {
         let runs = lines.iter().any(|line| line.stand.runs());
         // Whether the card can offer to keep what runs is the table's to say: a whole tab that the server can keep.
         let keep = if runs {
-            let way = Way { whole_tab: matches!(target, Target::Tab(_)), keep_secs: self.keep_secs_of(ix, cx), asks: true };
+            let secs = if doomed.is_empty() { self.keep_secs_of(ix, cx) } else { self.keep_secs_of_running(&doomed, cx) };
+            let way = Way { whole_tab: !matches!(target, Target::Pane(_)), keep_secs: secs, asks: true };
             match close_rule::plan(&self.work_of(&self.agents(cx), leaves, cx), way) {
                 Plan::Ask { keep } => keep,
                 Plan::Plain | Plan::Quiet(_) => None,
@@ -288,9 +315,20 @@ impl Workspace {
         };
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.close_ask.open = Some(Ask { target, tab: self.tabs[ix].id, rows, more, workers, runs, keep, never: false, at, focus });
+        let tabs = doomed.iter().map(|&at| self.tabs[at].id).collect();
+        self.close_ask.open = Some(Ask { target, tab: self.tabs[ix].id, tabs, rows, more, workers, runs, keep, never: false, at, focus });
         cx.notify();
         true
+    }
+
+    /// For how long closing keeps what runs in the tabs at `ixs` that have something running: the least of what each can, and none where one of them cannot, for the card would promise it
+    /// for the lot.
+    fn keep_secs_of_running(&self, ixs: &[usize], cx: &gpui_kit::App) -> Option<u32> {
+        let roster = self.agents(cx);
+        ixs.iter()
+            .filter(|&&at| self.work_of(&roster, &self.float.panes(&self.tabs[at]), cx).any())
+            .try_fold(u32::MAX, |least, &at| self.keep_secs_of(at, cx).map(|secs| least.min(secs)))
+            .filter(|&secs| secs != u32::MAX)
     }
 
     /// The question was answered. `Cancel` leaves everything as it was, `Go` and a press on a row take the person to the pane of the first row or of that row, `Close` is the yes that closes
@@ -334,6 +372,7 @@ impl Workspace {
                         self.board_after_tab_closed(ix, window, cx);
                     }
                 }
+                Target::Others { keep, .. } => self.close_these_tabs(&ask.tabs, keep, answer == Answer::Stop, window, cx),
                 Target::Pane(id) => {
                     if let Some(ix) = self.tabs.iter().position(|tab| self.float.holds(tab, id)) {
                         // The only pane of a tab is the tab, as `request_close_pane` has it.
@@ -443,11 +482,12 @@ impl Workspace {
             anatomy::sub(theme.text_dim).child(SharedString::from(tr_n!(ask.more, "and {n} more", "and {n} more")))
         });
         let title = match ask.target {
-            Target::Tab(_) => tr!("Close this tab?"),
-            Target::Pane(_) => tr!("Close this pane?"),
+            Target::Tab(_) => tr!("Close this tab?").to_string(),
+            Target::Pane(_) => tr!("Close this pane?").to_string(),
+            Target::Others { .. } => tr_n!(ask.tabs.len(), "Close {n} tab?", "Close {n} tabs?"),
         };
         // What closing does is said where something runs in what is closed; where only what was not looked at is named, that is said instead.
-        let note = close_words::card_note(ask.runs, ask.workers, ask.keep);
+        let note = close_words::card_note(ask.runs, ask.workers, ask.keep, ask.tabs.len());
         // The line that turns the question off for what runs: not where nothing runs, for the question that stays then is another.
         let never = ask.runs.then(|| {
             probe::named(

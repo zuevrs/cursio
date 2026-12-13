@@ -107,13 +107,13 @@ pub(super) fn closing_asks_with_children(
             }
         },
         [(Busy::Waiting, who)] => Some(tr_f!("{who} is waiting for your answer. Close it again to confirm", who = who)),
-        [(Busy::Working, who)] => Some(tr_f!("{who} is working. Close it again to confirm", who = who)),
+        [(Busy::Working, who)] => Some(tr_f!("{who} is still working. Close it again to confirm", who = who)),
         many => {
             let count = many.len();
             if many.iter().any(|(state, _)| *state == Busy::Waiting) {
                 Some(tr_n!(count, "{n} agent is waiting for your answer. Close it again to confirm", "{n} agents are waiting for your answer. Close it again to confirm"))
             } else {
-                Some(tr_n!(count, "{n} agent is working. Close it again to confirm", "{n} agents are working. Close it again to confirm"))
+                Some(tr_n!(count, "{n} agent is still working. Close it again to confirm", "{n} agents are still working. Close it again to confirm"))
             }
         }
     }
@@ -1120,22 +1120,36 @@ impl Workspace {
         {
             let key = bulk_confirm_key(keep, after_only);
             if !self.closing_pinned.press(key, Instant::now(), false) {
-                self.say_here(words, false, cx);
+                // What runs is asked about with the card that names it, as for one tab (`close_ask`); a lock or a pin asks with its line.
+                if !self.ask_to_close(close_ask::Target::Others { keep, after_only }, &panes, window, cx) {
+                    self.say_here(words, false, cx);
+                }
                 return;
             }
             self.closing_pinned.forget();
+            self.close_ask.dismiss();
         }
         let told = self.told_before_closing(&self.positions_of(&doomed), self.config.ask_before_close_running, cx);
-        for id in doomed {
+        self.close_these_tabs(&doomed, keep, false, window, cx);
+        if let Some(words) = told {
+            self.say_here(words, false, cx);
+        }
+    }
+
+    /// Closes the tabs with these ids and leaves the tab with `keep` in front. `stop` ends what runs in them (the answer `Stop and close` of the card); else what the session server can keep
+    /// is kept, as the close of one tab keeps it (`close_tab_at`).
+    pub(super) fn close_these_tabs(&mut self, ids: &[u64], keep: u64, stop: bool, window: &mut Window, cx: &mut Context<Self>) {
+        for &id in ids {
             if let Some(ix) = self.tabs.iter().position(|tab| tab.id == id) {
-                self.close_tab_at(ix, window, cx);
+                if stop {
+                    self.close_tab_for_good(ix, window, cx);
+                } else {
+                    self.close_tab_at(ix, window, cx);
+                }
             }
         }
         if let Some(ix) = self.tabs.iter().position(|tab| tab.id == keep) {
             self.select_tab_at(ix, window, cx);
-        }
-        if let Some(words) = told {
-            self.say_here(words, false, cx);
         }
     }
 
@@ -1551,14 +1565,15 @@ mod tests {
     #[test]
     fn closing_asks_table_for_pinned_and_busy_panes() {
         type Case<'a> = (bool, usize, &'a [(Busy, &'a str)], Option<&'a str>);
+        // MENDED to the new fact: an agent that works is `still working` in the line, as the row of the card and the tip of the cross say it (`close_ask::Stand::words`).
         let cases: &[Case<'_>] = &[
             (true, 1, &[], Some("Close pinned tab? Close it again to confirm")),
             (true, 2, &[], None),
             (false, 1, &[], None),
             (false, 4, &[], None),
-            (false, 1, &[(Busy::Working, "Claude Code")], Some("Claude Code is working. Close it again to confirm")),
-            (false, 2, &[(Busy::Working, "Claude Code")], Some("Claude Code is working. Close it again to confirm")),
-            (true, 1, &[(Busy::Working, "Claude Code")], Some("Claude Code is working. Close it again to confirm")),
+            (false, 1, &[(Busy::Working, "Claude Code")], Some("Claude Code is still working. Close it again to confirm")),
+            (false, 2, &[(Busy::Working, "Claude Code")], Some("Claude Code is still working. Close it again to confirm")),
+            (true, 1, &[(Busy::Working, "Claude Code")], Some("Claude Code is still working. Close it again to confirm")),
             (
                 false,
                 1,
@@ -1575,7 +1590,7 @@ mod tests {
                 false,
                 2,
                 &[(Busy::Working, "Claude Code"), (Busy::Working, "Codex")],
-                Some("2 agents are working. Close it again to confirm"),
+                Some("2 agents are still working. Close it again to confirm"),
             ),
             (
                 false,

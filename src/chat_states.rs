@@ -962,7 +962,7 @@ impl States {
                     }
                 }
                 DeadEndButton::CloseTab => {
-                    buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-close", tr!("Close tab"), Way::CloseTab, cx));
+                    buttons.push(self.button_as(fills_of(buttons.len()), "chat-state-close", tr!(crate::row_verbs::CLOSE_TAB), Way::CloseTab, cx));
                 }
             }
         }

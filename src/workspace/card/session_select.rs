@@ -234,10 +234,10 @@ impl Workspace {
             bar = bar.child(self.chosen_button("sessions-chosen-read", tr!("Mark as read"), |this, cx| this.chosen_read(cx), cx));
         }
         if !doing.archive.is_empty() {
-            bar = bar.child(self.chosen_button("sessions-chosen-archive", tr!("Archive"), |this, cx| this.chosen_archive(true, cx), cx));
+            bar = bar.child(self.chosen_button("sessions-chosen-archive", tr!(crate::row_verbs::ARCHIVE), |this, cx| this.chosen_archive(true, cx), cx));
         }
         if !doing.unarchive.is_empty() {
-            bar = bar.child(self.chosen_button("sessions-chosen-unarchive", tr!("Unarchive"), |this, cx| this.chosen_archive(false, cx), cx));
+            bar = bar.child(self.chosen_button("sessions-chosen-unarchive", tr!(crate::row_verbs::UNARCHIVE), |this, cx| this.chosen_archive(false, cx), cx));
         }
         Some(
             bar.child(probe::named(

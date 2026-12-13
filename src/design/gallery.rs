@@ -681,7 +681,7 @@ fn menus(theme: &Theme) -> Div {
         .child(menu_row(theme, tr!("New Thread"), MenuLook { icon: Some(assets::CHAT), keys: tip_keys("new-thread", "\u{2318}N").map(Into::into), ..Default::default() }, false))
         .child(menu_row(theme, tr!("Split right"), MenuLook { icon: Some(assets::SPLIT_RIGHT), keys: tip_keys("split-right", "\u{2318}D").map(Into::into), ..Default::default() }, true))
         .child(menu_row(theme, tr!("Rename"), MenuLook { icon: Some(assets::PENCIL), keys: None, ..Default::default() }, false))
-        .child(menu_row(theme, tr!("Close tab"), MenuLook { icon: Some(assets::CLOSE), keys: tip_keys("close-pane", "\u{2318}W").map(Into::into), destructive: true, ..Default::default() }, false));
+        .child(menu_row(theme, tr!(crate::row_verbs::CLOSE_TAB), MenuLook { icon: Some(assets::CLOSE), keys: tip_keys("close-pane", "\u{2318}W").map(Into::into), destructive: true, ..Default::default() }, false));
     let popover = div()
         .w(px(220.0))
         .flex_none()
@@ -700,7 +700,7 @@ fn menus(theme: &Theme) -> Div {
                 .gap(px(SM))
                 .pt(px(XS))
                 .child(button_in(theme, Look::Ghost, State::Rest, tr!("Cancel"), false, false))
-                .child(button_in(theme, Look::Primary, State::Rest, tr!("Archive"), false, false)),
+                .child(button_in(theme, Look::Primary, State::Rest, tr!(crate::row_verbs::ARCHIVE), false, false)),
         );
     section(theme, tr!("Menu and popover"), div().flex().items_start().gap(px(LG)).child(menu).child(popover))
 }
