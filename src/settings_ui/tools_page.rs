@@ -511,6 +511,7 @@ impl SettingsView {
     /// One level: a ring to choose it by, its name, what an agent can do at it and when you would want that.
     fn level_row(&self, level: &'static Level, chosen: Option<config::ToolsSet>, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
+        let narrow_rows = self.rows_wrap.get() || self.rows_in_column.get();
         let on = Some(level.set) == chosen;
         let set = level.set;
         let ring = div()
@@ -548,12 +549,13 @@ impl SettingsView {
                         .flex_col()
                         .gap(px(2.0))
                         .child(div().text_size(px(13.5)).font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!(level.title)))
-                        // One line, as every hint of a calm page is: a sentence of a level is at most `calm::HINT_CHARS_MOST` letters, and one that a language made longer is cut and not wrapped.
+                        // One line where the window is wide, as every hint of a calm page is, and a second where it is narrow, so that a sentence of a level (at most `calm::HINT_CHARS_MOST` letters) is told
+                        // whole; one that a language made longer is cut.
                         .child(
                             div()
                                 .overflow_hidden()
-                                .whitespace_nowrap()
-                                .text_ellipsis()
+                                .when(!narrow_rows, |words| words.whitespace_nowrap().text_ellipsis())
+                                .when(narrow_rows, |words| words.line_clamp(calm::HINT_LINES_NARROW).text_ellipsis())
                                 .text_size(px(12.0))
                                 .line_height(px(17.0))
                                 .text_color(theme.text_dim)

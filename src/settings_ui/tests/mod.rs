@@ -38,6 +38,7 @@ mod head_edge;
 mod page_chips;
 mod offline_reason;
 mod side_room;
+mod hint_room;
 mod scrollbar;
 mod selection_picks;
 // `glass = true` where the desktop cannot show through a window: the chain of the three places that already handle it (`build132_rex_small_parity` t3, b679).

@@ -3,7 +3,7 @@
 //!
 //! The rule of the zone: a person opens Settings and within a second finds the thing; a page shows what a person changes, one line for each setting:
 //! a name of at most three words and its control, and under the name one muted line only where the name cannot carry it (at most 90 characters, cut with
-//! an ellipsis and never wrapped), at most seven rows before `More`, nothing set in two places. Nothing a person can do is taken away by it: a row moves,
+//! an ellipsis in a wide window, and told in at most two lines in a narrow one), at most seven rows before `More`, nothing set in two places. Nothing a person can do is taken away by it: a row moves,
 //! joins another, folds behind `More` or says less, and is never deleted unless it was dead.
 //!
 //! The numbers are ONE set. Rex Beta's rows are 39 and 43 points and Cursor's 42 and 61 with a hint; ours were 52 and 59 with hints that took up to six
@@ -70,7 +70,7 @@ pub(super) fn faults_of(name: &str, hint: &str) -> Vec<Fault> {
     faults
 }
 
-/// The hint as it is drawn: whole when it fits, otherwise cut at the limit at the end of a whole letter (`graphemes`) with an ellipsis. A row never wraps its hint; this is the
+/// The hint as it is drawn: whole when it fits, otherwise cut at the limit at the end of a whole letter (`graphemes`) with an ellipsis. This is the
 /// safety for a text that a page made longer than the rule (the lint is what keeps the pages to it).
 pub(super) fn cut_hint(hint: &str) -> String {
     if hint.chars().count() <= HINT_CHARS_MOST {
@@ -240,6 +240,21 @@ pub(super) const NAME_SIZE: f32 = 13.0;
 pub(super) const NAME_LINE: f32 = 17.0;
 pub(super) const HINT_SIZE: f32 = 12.0;
 pub(super) const HINT_LINE: f32 = 16.0;
+/// How many lines a hint may take where the rows wrap (a narrow window, or a column too short for a row's words and its control): two, and never more, so that a page is not a wall of words.
+/// Where the rows do not wrap a hint is one line.
+pub(super) const HINT_LINES_NARROW: usize = 2;
+/// What a letter of a hint takes, in points: more than the average of its 12 points, so that the room asked for is enough for words that are wide.
+const HINT_LETTER: f32 = 6.0;
+/// The room that a line of a hint loses to the word that did not fit and began the next.
+const HINT_SLACK: f32 = 24.0;
+/// The most room that a hint asks for beside its control: the longest hint (`HINT_CHARS_MOST`) in two lines is less than this, and a control is never sent under a row's words for more.
+const HINT_ROOM_MOST: f32 = 300.0;
+
+/// How much room the words of a row need, in a narrow window, before its control may stand beside them: enough for the hint of `chars` letters in `HINT_LINES_NARROW` lines. A control that would
+/// leave the words less goes under them, so a hint is told whole, as it is where the window is wide, and is cut with an ellipsis only when it is longer than the rule lets it be.
+pub(super) fn hint_room(chars: usize) -> f32 {
+    (chars as f32 * HINT_LETTER / HINT_LINES_NARROW as f32 + HINT_SLACK).clamp(ROW_WORDS_LEAST, HINT_ROOM_MOST)
+}
 /// The line between two rows of a card is this far from each side of it, as it is where Rex Beta and Cursor have it.
 pub(super) const RULE_INSET: f32 = controls::MD;
 /// How wide the line to type of a row is (`calm_field`): one width for the Terminal command, the words that send, the prefix of a branch and the commands of a Worktree.
@@ -628,9 +643,9 @@ impl SettingsView {
         named(line, move || format!("settings-advanced-{id}")).into_any_element()
     }
 
-    /// One setting as a calm row: its name at the left with the hint under it on one line, its control at the right. The row is 36 high, 44 with a hint, and never
-    /// grows with its words: a hint that is too long is cut, and in a narrow window the control goes under the name as the rows have always done (a row that asks for room for its words,
-    /// `words_room`, does the same wherever its line is too short for both).
+    /// One setting as a calm row: its name at the left with the hint under it on one line, its control at the right. The row is 36 high, 44 with a hint, and does not grow with its words
+    /// where the window is wide: a hint that is too long is cut there. In a narrow window the control goes under the name as the rows have always done (a row that asks for room for its words,
+    /// `words_room`, does the same wherever its line is too short for both), and a hint that does not fit a line takes a second one and is cut only at the second (`hint_room`).
     pub(super) fn calm_line(&self, row: super::Row, lit: bool) -> AnyElement {
         let theme = self.theme;
         // The words of a row made the old way are in the quiet ink and are a tip on its name; the hint of a row that `calm_row` makes is drawn.
@@ -640,8 +655,12 @@ impl SettingsView {
         let tall = row.fit != super::RowFit::Line;
         // A row that asks for room for its words (`words_room`) puts its control under them where the line is too short for both; any other row does it only where the window is narrow. The
         // room is for words that are drawn: where the hint is a tip on the name, the control stays at the right of the row, as it does in every other.
-        let words_least = row.words_least.filter(|_| told);
-        let wrap = self.rows_wrap.get() || self.rows_in_column.get() || words_least.is_some();
+        let narrow_rows = self.rows_wrap.get() || self.rows_in_column.get();
+        // Where the rows wrap, the words of a row that tells a hint keep the room for it in two lines before its control stands beside them (`hint_room`), and the hint takes the second line it needs and is
+        // not cut at the first.
+        let hint_chars = row.detail.as_ref().filter(|_| told).map_or(0, |(detail, _)| detail.chars().count());
+        let words_least = row.words_least.filter(|_| told).or_else(|| (narrow_rows && told).then(|| hint_room(hint_chars)));
+        let wrap = narrow_rows || words_least.is_some();
         let (title, flip, pointed) = (row.title, row.flip.clone(), row.pointed.clone());
         // A row whose whole line is a press (a switch's) is lit as one thing, its switch inside, and so stands in from the card by the room of a lit row.
         let room = if flip.is_some() { Lit::Row.room() } else { row.room };
@@ -716,8 +735,8 @@ impl SettingsView {
                         let words = div()
                             .w_full()
                             .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
+                            .when(!narrow_rows, |words| words.whitespace_nowrap().text_ellipsis())
+                            .when(narrow_rows, |words| words.line_clamp(HINT_LINES_NARROW).text_ellipsis())
                             .text_size(px(HINT_SIZE))
                             .line_height(px(HINT_LINE))
                             .text_color(look.map_or(color, |look| look.detail.0))
