@@ -552,12 +552,14 @@ fn names_a_place(word: &str) -> bool {
     word.contains(crate::os_paths::separators())
 }
 
+/// Whether the program that a line of a carried-on Thread names by a place is there. A click asks this, and the place may lie on a disk that does not answer: it is asked on a thread of the disk's own and
+/// waited for a blink (`stuck_disk`), and a place that did not answer is not known to be gone, so the line is not refused for it.
 fn first_command_path_exists(command: &str) -> bool {
     let Some(word) = split_command_words(command).into_iter().next() else {
         return false;
     };
     let word = word.trim_matches(['"', '\'']);
-    names_a_place(word) && Path::new(word).is_file()
+    names_a_place(word) && crate::stuck_disk::is_file_in("adapter", Path::new(word)).unwrap_or(true)
 }
 
 #[cfg(test)]
@@ -1413,6 +1415,10 @@ mod unspoken_tests;
 
 #[cfg(test)]
 mod rule_tests;
+
+// The test makes a line out of a path, which is one plain word of a line only where a path has no backslashes.
+#[cfg(all(test, unix))]
+mod stuck_adapter_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod computer_tests;
