@@ -598,7 +598,7 @@ mod window_tests {
                 .child(div().id("keys").track_focus(&self.keys).size_full())
                 .children(self.pills.shown().map(|pill| {
                     stack(
-                        Stand { area: self.area, rise: 0.0, place: crate::config::NoticePosition::default() },
+                        Stand { area: self.area, rise: 0.0, place: crate::config::NoticePosition::default(), reach: 0.0 },
                         vec![note(
                             pill,
                             kit::theme(),

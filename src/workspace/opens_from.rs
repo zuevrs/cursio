@@ -62,6 +62,27 @@ pub(super) fn head_menu_top() -> f32 {
     Holder::centred(one_surface::head_middle(), rhythm::PLATE_DISC).opens_at(Toward::Below)
 }
 
+/// Where the head of the card at `card` stands and where a tip of its tools begins under them, in design points from the window's top: the head's first and last line, and the line under the tools
+/// that a menu of the head begins at too (`head_edge`).
+pub(super) fn head_lines(card: crate::layout::Rect) -> (f32, f32, f32) {
+    let (top, height) = (card.y + one_row::PANE_EDGE, design::pane_head().height);
+    (top, top + height, Holder::centred(top + height / 2.0, rhythm::PLATE_DISC).opens_at(Toward::Below))
+}
+
+/// The row that the head of the card at `card` is for the tips of its tools, in real points: the head's band across the card (`head_lines`). A head that is not in the window's top row has no row of
+/// the window to stand in, and the tip of its tools stood at their sides, over the tools next to them.
+pub(super) fn head_tip_row(card: crate::layout::Rect) -> widgets::BarRow {
+    let (top, bottom, line) = head_lines(card);
+    widgets::BarRow {
+        top: crate::scale::lens(top),
+        bottom: crate::scale::lens(bottom),
+        from: crate::scale::lens(card.x),
+        to: crate::scale::lens(card.right()),
+        below: true,
+        line: crate::scale::lens(line),
+    }
+}
+
 impl Workspace {
     /// Whether the heads of the panes are the window's top row in this frame, and no bar's row is: a window in one row (the list put away, Zen), or the bar's buttons standing over the head of the
     /// card at the window's right edge (the list at the left). A bar at the foot leaves the top to the heads too, but it has its own row, and what it opens rises from there (`card_rises_from`).
@@ -94,7 +115,7 @@ impl Workspace {
     }
 
     /// Tells the window's tips where the rows are that their elements may stand in, once in each frame (`widgets::BarRow`): the bar's row along the top, or the heads of the panes that are the top row;
-    /// the bar's row at the foot. A tip of what stands in a row begins `OPENS_CLEAR` clear of that row's holders on the side of the panes, as a menu of it does, wherever the button is across.
+    /// the bar's row at the foot, and the head of every card that has its own (`head_tip_row`). A tip of what stands in a row begins `OPENS_CLEAR` clear of that row's holders on the side of the panes, as a menu of it does, wherever the button is across.
     pub(super) fn note_bar_rows(&self, window: &Window) {
         let (width, height) = (f32::from(window.viewport_size().width), f32::from(window.viewport_size().height));
         let design_width = crate::scale::design(width);
@@ -109,6 +130,12 @@ impl Workspace {
         }
         if let Some(rise) = self.card_rises_from() {
             rows.push(widgets::BarRow { top: height - crate::scale::lens(foot_row()), bottom: height, from: 0.0, to: width, below: false, line: height - crate::scale::lens(rise) });
+        }
+        // The head of every card that keeps its head in the card is a row of its own, after the window's: a tip of a tool in a head lower in the window stands under the tool and never at its side.
+        for (id, card) in &self.layout.panes {
+            if self.head_in_card(*id, *card) > 0.0 {
+                rows.push(head_tip_row(*card));
+            }
         }
         widgets::note_bar_rows(window, rows);
     }

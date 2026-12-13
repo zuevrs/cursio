@@ -5000,15 +5000,12 @@ impl Shell {
     }
 }
 
-/// The priority of a sheet that is drawn after the tree: one over the window's own layer, which has the default, 0 (`Workspace::render`), and under the menus of the library, which have 2.
-const SHEET_PRIORITY: usize = 1;
-
 /// A sheet over the whole window (the settings, the first-run screen, the import, the Looks editor). It is the last child of the shell, which is over everything of the window while the
 /// window draws its layers in order. Once the window has the person's own pages its own layer (the bar, the list of tabs, the palette, the menus) is drawn deferred, after the whole tree, and
 /// stands over a sheet that is only a child: the list was drawn across the settings and took the clicks that were meant for them. There `layer_deferred` is true, and the sheet is drawn
 /// after the tree as well, one step over that layer; the sheets keep the order they have in the tree.
 fn over_the_window(layer_deferred: bool, sheet: impl IntoElement) -> AnyElement {
-    if layer_deferred { gpui_kit::deferred(sheet).with_priority(SHEET_PRIORITY).into_any_element() } else { sheet.into_any_element() }
+    if layer_deferred { gpui_kit::deferred(sheet).with_priority(crate::layers::Layer::Sheet.level()).into_any_element() } else { sheet.into_any_element() }
 }
 
 impl Render for Shell {

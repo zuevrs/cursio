@@ -382,28 +382,36 @@ pub(super) fn in_place(mut going: Vec<gpui_kit::AnyElement>, place: NoticePositi
     Some(over(first, going, place))
 }
 
-/// Where the cards stand: the panes they are over, how much higher than their own `FOOT` they are raised at the foot, and the place in the panes that the person asked for.
+/// Where the cards stand: the panes they are over, how much higher than their own `FOOT` they are raised at the foot, the place in the panes that the person asked for, and how far under the
+/// panes' top the heads of the first row reach (`Workspace::first_row_head_reach`), which a column at the top stands under.
 #[derive(Clone, Copy)]
 pub(super) struct Stand {
     pub area: Rect,
     pub rise: f32,
     pub place: NoticePosition,
+    pub reach: f32,
 }
 
 /// How far over the foot of the window the lowest card stands, before the room that the panes leave there (`rise`).
 pub(super) const FOOT: f32 = 2.0;
 /// How far under the top of the panes the highest card stands where the person has put the notices at the top: clear of the pane's own edge.
 pub(super) const TOP: f32 = design::MD;
+
+/// How far under the top of the panes the highest card stands at a top place: `TOP`, or `design::XS` under the heads of the first row where they reach farther, so that a card is never laid over
+/// the head of a pane, its name and its buttons (his A1396: the head under the notice).
+pub(super) fn top_of(reach: f32) -> f32 {
+    TOP.max(reach + design::XS)
+}
 /// The room between one card and the next.
 pub(super) const BETWEEN: f32 = design::SM;
 
-/// The cards, nearest the edge first, in one column at the place that `stand` says: at the foot, `FOOT` and `rise` points over the foot of the window, or at the top, `TOP` under the
+/// The cards, nearest the edge first, in one column at the place that `stand` says: at the foot, `FOOT` and `rise` points over the foot of the window, or at the top, `top_of` under the
 /// top of the panes; in the middle, or `design::MD` from the left or the right edge of the panes. What is nearest the edge is what answers the person's own act, so the cards that
 /// came before stand farther in, and the newest does not move when an older one goes. The column takes no pointer where it is empty: only the cards occlude.
 pub(super) fn stack(stand: Stand, cards: Vec<gpui_kit::AnyElement>) -> gpui_kit::AnyElement {
-    let Stand { area, rise, place } = stand;
+    let Stand { area, rise, place, reach } = stand;
     let holder = div().absolute().left(px(area.x)).w(px(area.w)).flex();
-    let holder = if place.at_top() { holder.top(px(area.y + TOP)) } else { holder.bottom(px(FOOT + rise)) };
+    let holder = if place.at_top() { holder.top(px(area.y + top_of(reach))) } else { holder.bottom(px(FOOT + rise)) };
     // The edge that the cards lean on is kept clear by `design::MD`, which is also what the width of a card leaves free (`width_of`).
     let (holder, column) = match (place.at_left(), place.at_right()) {
         (true, _) => (holder.justify_start().pl(px(design::MD)), div().flex().items_start()),
@@ -442,6 +450,15 @@ mod tests {
         assert!(!is_cut(400.0 - SLACK, false, 400.0), "words that take all but the hair of room that is left fit");
         assert!(is_cut(400.0 - SLACK + 1.0, false, 400.0), "words that would fit by less than the hair are offered to be opened: a cut with no way to read the rest is the worse fault");
         assert!(is_cut(10.0, false, 0.0), "a card with no room at all cuts what it is given");
+    }
+
+    #[test]
+    fn a_column_at_the_top_stands_at_its_margin_and_under_the_heads_that_reach_farther() {
+        assert_eq!(top_of(0.0), TOP, "no head reaches over the panes: the column keeps its margin");
+        assert_eq!(top_of(TOP - 1.0), TOP, "a head that reaches less than the margin changes nothing");
+        for reach in [20.0, 36.0, 44.0, 80.0] {
+            assert!(top_of(reach) >= reach, "a column that begins at {} is inside a head that reaches {reach}", top_of(reach));
+        }
     }
 
     #[test]

@@ -22,6 +22,13 @@ pub(super) const HEAD_FADE: f32 = 12.0;
 /// How far above the head's lower edge the fade begins: the head's words stand on solid ground, and the fade runs from here for `HEAD_FADE` points.
 pub(super) const HEAD_FADE_LAP: f32 = 4.0;
 
+/// How far under the top of a card's body its head reaches while the head lies over the body's first rows (`released`): the head's own height and the fade of its fill under it. A head that keeps its
+/// room (the body begins under it) or stands in the bar's row (`head` is 0 then) reaches no way into the body. What hangs at the top of a body (the Find bars, the cards that a head opens, the
+/// selection's pill) begins under this, so the head's fill is never drawn over it (`pane_view`'s `head_scrim` is the other side of the same two numbers).
+pub(super) fn head_band(released: bool, head: f32) -> f32 {
+    if released && head > 0.0 { head + HEAD_FADE - HEAD_FADE_LAP } else { 0.0 }
+}
+
 /// How tall the room is that the head of a card at the window's top keeps above the card's first line: its own height, or nothing while the top row is concealed (and the strip is not along the foot,
 /// Rex's `runsAlongBottom`), unless the heads are drawn all the time (`pane_head = "always"`): a head that is drawn is content and keeps its row.
 pub(super) fn head_room(head: f32, concealed: bool, along_foot: bool, heads_drawn: bool) -> f32 {
@@ -75,6 +82,18 @@ impl Workspace {
     /// never showed; a head that lies over the text would show the lines under its words.
     pub(super) fn head_over_fill(&self) -> Hsla {
         self.theme.pane_over(Hsla { a: 1.0, ..self.theme.window_ground() })
+    }
+
+    /// How far under the top of the pane's card the head reaches over it in this frame: the band of a head that lies over the body, the head's own room where it keeps one, nothing where it stands in
+    /// the bar's row. What is laid over the panes of the window (the column of notices) begins under the highest of these.
+    pub(super) fn head_reach_of(&self, id: PaneId, rect: Rect) -> f32 {
+        let head = self.head_in_card(id, rect);
+        if self.top_room_of(id).released { head_band(true, head) } else { head }
+    }
+
+    /// How far under the panes' top the heads of the first row of cards reach in this frame (`head_reach_of`): the column of notices at a top place stands under the highest of them.
+    pub(super) fn first_row_head_reach(&self) -> f32 {
+        self.layout.panes.iter().filter(|(_, rect)| rect.y <= design::GLASS_GUTTER + 0.5).map(|(id, rect)| self.head_reach_of(*id, *rect)).fold(0.0, f32::max)
     }
 
     /// What this frame says of the head of the pane `id`: only a card of the layout that begins at the window's top (the first row of cards) gives its room back, and only while the row is concealed

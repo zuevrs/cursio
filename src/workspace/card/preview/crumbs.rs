@@ -308,7 +308,7 @@ impl Workspace {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(list);
         let card = controls::mount(probe::named(card, || "preview-crumbs-popup".to_string()), "preview-crumbs-mount");
-        let held = gpui_kit::deferred(gpui_kit::anchored().child(card).snap_to_window_with_margin(px(design::SM))).with_priority(gpui_kit::base::POPUP_PRIORITY + 1);
+        let held = gpui_kit::deferred(gpui_kit::anchored().child(card).snap_to_window_with_margin(px(design::SM))).with_priority(crate::layers::Layer::PopupOver.level());
         Some(div().absolute().top(px(controls::HIT + BELOW)).left_0().size_0().child(held).into_any_element())
     }
 
@@ -325,7 +325,7 @@ impl Workspace {
             .occlude()
             .on_mouse_down(MouseButton::Left, cx.listener(put_away))
             .on_mouse_down(MouseButton::Right, cx.listener(put_away));
-        Some(gpui_kit::deferred(probe::named(scrim, || "preview-crumbs-scrim".to_string())).with_priority(gpui_kit::base::POPUP_PRIORITY).into_any_element())
+        Some(gpui_kit::deferred(probe::named(scrim, || "preview-crumbs-scrim".to_string())).with_priority(crate::layers::Layer::Popup.level()).into_any_element())
     }
 
     /// The press of a crumb: its list opens (the keys are the list's while it is open), or goes away when it was the crumb's own that was open. The folder is read off the window's thread, so a

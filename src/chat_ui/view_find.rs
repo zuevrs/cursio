@@ -425,13 +425,13 @@ impl ChatView {
         if beside { FIND_BAR } else { FIND_BAR + SWITCH_ROW }
     }
 
-    /// How much of the pane's height the bar of the find takes while it is open, in design points: the padding over it and its own height (`find_bar`). Nothing while it is shut.
-    /// The card is not let to grow over it (`field::most_rows`), as it would cover the bar.
+    /// How much of the pane's height the bar of the find takes while it is open, in design points: the room under the pane's head, the padding over the bar and its own height (`find_bar`).
+    /// Nothing while it is shut. The card is not let to grow over it (`field::most_rows`), as it would cover the bar.
     pub(super) fn find_room(&self) -> f32 {
         if !self.find.is_open() {
             return 0.0;
         }
-        S2 + Self::bar_height(self.switches_beside())
+        self.head_clear + S2 + Self::bar_height(self.switches_beside())
     }
 
     /// The bar of the find over the list: a search icon, the field, how many rows say the words and which of them is shown, the arrows that go
@@ -534,7 +534,8 @@ impl ChatView {
             }))
             .child(line)
             .children(under_field.map(|switches| div().w_full().h(px(SWITCH_ROW)).flex_none().flex().items_center().justify_between().child(switches).children(empty_under)));
-        // Above the list, a row of its own like that of the Env chip: it covers no message.
+        // Above the list, a row of its own like that of the Env chip: it covers no message. It begins under the pane's head where that lies over the Thread's top (`head_clear`), so the head
+        // does not stand over the bar or its words (his A1396, the head over the find).
         Some(
             div()
                 .flex_none()
@@ -542,7 +543,7 @@ impl ChatView {
                 .flex()
                 .justify_center()
                 .px(px(self.column_margin()))
-                .pt(px(S2))
+                .pt(px(self.head_clear + S2))
                 .child(named(bar, || "chat-find-bar".to_string()))
                 .into_any_element(),
         )

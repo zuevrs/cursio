@@ -1095,7 +1095,7 @@ impl ChatView {
                     .snap_to_window_with_margin(px(S2))
                     .child(named(card, || "chat-selection-menu".to_string())),
             )
-            .with_priority(2)
+            .with_priority(crate::layers::Layer::Menu.level())
             .into_any_element(),
         )
     }

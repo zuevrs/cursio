@@ -395,7 +395,9 @@ impl FootCard {
         let strip = named(div().w_full().min_w_0().pb(px(GAP)).child(card), move || format!("{name}-strip"));
         // It docks as the card of a question does (`design::motion::TRAY_IN`: a short rise and a fade, once, where motion is wanted and never in a test), so that the list that gives it its room
         // does not step alone when it comes.
-        deferred(super::motion::tray_in(super::motion::tray_moves(), strip, (name, 0usize), super::motion::lowered)).into_any_element()
+        deferred(super::motion::tray_in(super::motion::tray_moves(), strip, (name, 0usize), super::motion::lowered))
+            .with_priority(crate::layers::Layer::Window.level())
+            .into_any_element()
     }
 }
 

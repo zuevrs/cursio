@@ -129,7 +129,7 @@ impl SettingsView {
                         .child(controls::mount(named(card, || "settings-result-menu".to_string()), "settings-result-menu")),
                 ),
         )
-        .with_priority(2)
+        .with_priority(crate::layers::Layer::Menu.level())
         .into_any_element()
     }
 }

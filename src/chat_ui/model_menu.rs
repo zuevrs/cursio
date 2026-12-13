@@ -42,7 +42,6 @@ use inside::Inside;
 use stand::{Flank, Stands};
 use tabs_view::TabsEvent;
 pub(super) use tabs_view::AgentTabs;
-use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::base::actions::{Cancel, Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::{Bounds, DismissEvent, Edges, ElementId, Focusable, MouseDownEvent, Pixels, RenderOnce, Task, anchored, canvas, deferred};
@@ -1532,7 +1531,7 @@ impl Render for ModelMenu {
                         Place::Beside(anchor, left) => (left, deferred(anchored().anchor(anchor).child(list).snap_to_window_with_margin(Edges::all(gpui_kit::px(EDGE))))),
                         Place::Over => (px(-PAD), deferred(Stands::new(REACH, MENU_ROW, pane, EDGE, list))),
                     };
-                    this.child(div().absolute().top(px(-REACH)).left(left).size_0().child(held.with_priority(POPUP_PRIORITY + 1)))
+                    this.child(div().absolute().top(px(-REACH)).left(left).size_0().child(held.with_priority(crate::layers::Layer::PopupOver.level())))
                 });
             // The row that is lit is also known as `chat-model-row-{part}-lit`: the lit row is the one whose list is open, and a script reads that.
             let line = named(line, {

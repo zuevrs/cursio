@@ -410,6 +410,11 @@ mod key_repeat;
 mod keymap;
 #[cfg(feature = "gui")]
 mod keys;
+// What the window draws over what: the one table of the order of the layers (the priority of every deferred one) and the one place for a layer that hangs from a head (`layers.rs`).
+#[cfg(feature = "gui")]
+mod layers;
+#[cfg(all(test, feature = "gui"))]
+mod layers_tests;
 mod layout;
 // The first window of a run plays the creature of the icon opening over itself (`launch_reveal.rs`, `b3308`).
 #[cfg(feature = "gui")]

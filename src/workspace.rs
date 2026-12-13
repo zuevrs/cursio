@@ -256,7 +256,7 @@ mod menus_dead_ends_tests;
 mod menu_groups_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_menu_low_window_tests;
-// The menus and the palette stand over the cards that a Thread docks over its field (`controls::MENU_PRIORITY`).
+// The menus and the palette stand over the cards that a Thread docks over its field (`layers::Layer::Menu`).
 #[cfg(all(test, feature = "offscreen"))]
 mod menu_over_cards_window_tests;
 // What the window says when the tab that it had is out in a window of its own.
@@ -1210,6 +1210,9 @@ mod chrome_pill;
 mod chrome_scrim;
 // The room that the top row gives back while it is concealed: the cards begin at the window's edge and the heads lie over their first rows.
 mod top_room;
+// The band of a card's body that a head lying over it covers, and what begins under it.
+#[cfg(all(test, feature = "offscreen"))]
+mod head_band_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_pill_tests;
 // The name of the first head while the tab list goes away and comes back: never under the window's buttons, and no jump between two frames (`fix461`, his A979h).
@@ -4439,9 +4442,9 @@ impl Render for Workspace {
         if let Some(viewer) = &self.viewer {
             root = root.child(viewer.clone());
         }
-        // The palette is over the cards that a Thread docks over its field as the menus are (`controls::MENU_PRIORITY`), or the card of what runs would stand over its last lines in a low window.
+        // The palette is over the cards that a Thread docks over its field as the menus are (`layers::Layer::Menu`), or the card of what runs would stand over its last lines in a low window.
         if let Some(palette) = &self.palette {
-            root = root.child(gpui_kit::deferred(palette.clone()).with_priority(controls::MENU_PRIORITY));
+            root = root.child(gpui_kit::deferred(palette.clone()).with_priority(crate::layers::Layer::Menu.level()));
         }
         // The first window of a run plays the launch reveal over all of it, the palette too (`launch_reveal`; a test, a script and a second window have none).
         if let Some(film) = crate::launch_reveal::frame(&self.theme, window) {
@@ -4453,7 +4456,7 @@ impl Render for Workspace {
         }
         match panes {
             // The last children of the window hide the views that no card put in this frame: the Browser's page, and the visuals of the Threads.
-            Some(panes) => panes.child(gpui_kit::deferred(root)).children(self.native_sentinel(cx)).child(crate::chat_ui::visual::sentinel()),
+            Some(panes) => panes.child(gpui_kit::deferred(root).with_priority(crate::layers::Layer::Window.level())).children(self.native_sentinel(cx)).child(crate::chat_ui::visual::sentinel()),
             None => root,
         }
     }

@@ -857,6 +857,12 @@ fn tip_goes() {
     TIP_RUN.with(|run| run.set(TipRun { up: run.get().up.saturating_sub(1), went: Some(now()) }));
 }
 
+/// Whether a tooltip is in sight in the window now. What else hangs over the same hover (the card of a row of the list) gives way to it: one hovered thing shows one layer, and the one that is
+/// about the thing the pointer is on now (the cross of a row, not the row) is the one that stays.
+pub(crate) fn tip_in_sight() -> bool {
+    TIP_RUN.with(|run| run.get().up > 0)
+}
+
 /// Whether a tooltip that is built now shows at once because it follows one (`tip_is_warm`).
 fn tip_warm_now() -> bool {
     let run = TIP_RUN.with(Cell::get);
@@ -949,11 +955,13 @@ impl Tip {
         }
     }
 
-    /// The card is being drawn: from now on, when the tooltip goes, the next one is the next of a run (`tip_goes`).
-    fn comes_into_sight(&mut self) {
+    /// The card is being drawn: from now on, when the tooltip goes, the next one is the next of a run (`tip_goes`). The window is drawn once more, so that a layer that gives way to a tip in
+    /// sight (`tip_in_sight`) is asked again with the tip in it.
+    fn comes_into_sight(&mut self, window: &Window) {
         if !self.in_sight {
             self.in_sight = true;
             tip_comes();
+            window.request_animation_frame();
         }
     }
 }
@@ -1022,7 +1030,7 @@ impl Render for Tip {
             None => card,
         };
         if !moves() {
-            self.comes_into_sight();
+            self.comes_into_sight(window);
             return tip_stand(card, self.beside, window, most, wide).into_any_element();
         }
         let elapsed = now().saturating_duration_since(self.started);
@@ -1034,7 +1042,7 @@ impl Render for Tip {
             crate::probe::forget_exact("tooltip");
             return div().into_any_element();
         }
-        self.comes_into_sight();
+        self.comes_into_sight(window);
         // A card that follows another goes from where that one was (and is as big as it was) to its own place and size: it is the same card (`tip_travel`).
         let window_id = window.window_handle().window_id().as_u64();
         let (travelling, size) = {

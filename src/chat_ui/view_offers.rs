@@ -1269,7 +1269,7 @@ impl ChatView {
         let margins = Edges { top: px(0.0), right: px(S2), bottom: px(S2), left: px(S2) };
         Some(
             deferred(anchored().position(point(crate::scale::raw(place.left), crate::scale::raw(place.edge))).anchor(corner).snap_to_window_with_margin(margins).child(list))
-                .with_priority(1)
+                .with_priority(crate::layers::Layer::Card.level())
                 .into_any_element(),
         )
     }

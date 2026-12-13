@@ -1740,15 +1740,9 @@ impl gpui_kit::Element for PopupCorner {
     }
 }
 
-/// Where the menus of the window and its palette lie among the deferred layers: over the cards that a Thread docks over its field (`foot_card`: what runs, what is asked; they are
-/// deferred at the default 0) and over the card of a row (`workspace::beside_card::CARD_PRIORITY`, 1), under the kit's own popups and the submenus of a menu (`POPUP_PRIORITY` and
-/// one more) and the tips. A menu in the tree's own order was painted before every deferred layer, so the card of what a Thread had left running stood over the middle of the
-/// pane's menu and took the presses that were meant for its lines.
-pub const MENU_PRIORITY: usize = 2;
-
 /// A menu of the library where it was asked for, over the whole window: what is behind it takes no clicks, and a click on the
 /// layer is a click "anywhere else" (`away`). It floats as a menu does (`pop_wrapper`: the corner round the library's own frame),
-/// comes in as a menu does (`mount`), and is kept inside the window. It is drawn at `MENU_PRIORITY`, over the cards of a Thread's field.
+/// comes in as a menu does (`mount`), and is kept inside the window. It is drawn at `layers::Layer::Menu`, over the cards of a Thread's field.
 pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), away: MenuDismiss) -> AnyElement {
     popup_layer_from(id, menu, at, gpui_kit::Anchor::TopLeft, away)
 }
@@ -1793,7 +1787,7 @@ impl RenderOnce for PopupLayer {
                     )),
                 ),
         )
-        .with_priority(MENU_PRIORITY)
+        .with_priority(crate::layers::Layer::Menu.level())
     }
 }
 
@@ -2298,14 +2292,14 @@ impl RenderOnce for Select {
                     cx.stop_propagation();
                 }),
         ))
-        .with_priority(2);
+        .with_priority(crate::layers::Layer::Menu.level());
         let list = gpui_kit::deferred(
             anchored()
                 .anchor(if below { gpui_kit::Anchor::TopRight } else { gpui_kit::Anchor::BottomRight })
                 .snap_to_window_with_margin(px(SELECT_EDGE))
                 .child(mount(crate::probe::named(card, move || format!("select-{name}-list")), "select-menu")),
         )
-        .with_priority(2);
+        .with_priority(crate::layers::Layer::Menu.level());
         // A point at the chip's right edge, a little under it or over it: what is anchored takes it for its corner.
         let corner = div().absolute().right_0().w(gpui_kit::px(0.0)).h(gpui_kit::px(0.0));
         let corner = if below { corner.top(px(CONTROL + SELECT_GAP)) } else { corner.top(px(-SELECT_GAP)) };

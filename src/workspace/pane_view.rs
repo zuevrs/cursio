@@ -467,6 +467,9 @@ pub(super) fn tools_at_rest<E: Styled + InteractiveElement>(tools: E, group: &Sh
     faint.group_hover(group.clone(), |style| style.opacity(1.0))
 }
 
+/// The room round a Thread in its pane's body, as (the side, the foot) in points: the text keeps the same distance from the card's top as from its foot when the head gave its room back.
+const THREAD_ROOM: (f32, f32) = (12.0, 10.0);
+
 /// The same for a chip that another module drew: it stands in a box of its own that takes its size, in the place it had.
 fn chip_with_head(chip: gpui_kit::AnyElement, group: &SharedString, kept: bool) -> gpui_kit::AnyElement {
     if kept {
@@ -2639,10 +2642,17 @@ impl Workspace {
     pub(super) fn pane_body(&self, id: PaneId, rect: Rect, focused: bool, released: bool, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let pane = &self.panes[&id];
         let shows_chat = pane.shows_chat();
+        // A head that lies over the body's first rows (`top_room.rs`) covers the band that this says; what hangs at the top of the body begins under it.
+        let band = top_room::head_band(released, self.head_in_card(id, rect));
         // The backdrop of a Thread lies over its card with the card's own corners: round at all four on a card and on a sheet only at the corners that are the sheet's (`ChatView::set_card_radii`).
+        // Its bar of the find begins under the head: the band less what the Thread's own room at the top already is (`THREAD_ROOM`).
         if let Some(chat) = &pane.chat {
             let radii = self.card_radii(id);
-            chat.update(cx, |chat, cx| chat.set_card_radii(radii, cx));
+            let clear = (band - THREAD_ROOM.1).max(0.0);
+            chat.update(cx, |chat, cx| {
+                chat.set_card_radii(radii, cx);
+                chat.set_head_clear(clear, cx);
+            });
         }
         let layer = self.switch_layer(id, cx);
         let stands_back = self.replay_stands_back(id, cx);
@@ -2657,7 +2667,7 @@ impl Workspace {
         // what is left of it.
         let lifted = self.drop_look.body_of(id, widgets::now(), widgets::moves()) * (1.0 - self.fades.of(id, widgets::now()).content);
         // The room round a terminal's text is `terminal.padding_x` at the sides and `padding_y` at the bottom; a Thread keeps the 12 and 10 that it always had.
-        let (side, foot) = if shows_chat { (12.0, 10.0) } else { (self.config.terminal.room_x(), self.config.terminal.room_y()) };
+        let (side, foot) = if shows_chat { THREAD_ROOM } else { (self.config.terminal.room_x(), self.config.terminal.room_y()) };
         let body = probe::named(div(), move || format!("pane-body-{id}"))
             .flex_1()
             .min_h_0()

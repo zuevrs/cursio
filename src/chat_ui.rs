@@ -1812,6 +1812,9 @@ pub struct ChatView {
     /// The corners of the card that this Thread's pane is, in points: round at all four on a card, and on a sheet only at the corners that are the sheet's. The window says them in every frame that it
     /// draws the pane (`set_card_radii`); the ground and the pictures behind the room take them over the card (`backdrops`).
     card_radii: crate::design::continuous::Radii,
+    /// How far under the top of the Thread the pane's head reaches while it lies over the Thread's first rows (`set_head_clear`): the bar of the find begins under it. Nothing while the head has a
+    /// room of its own.
+    head_clear: f32,
     /// The line after the last row that says what the agent does now, and the room that it keeps (see `live_line`).
     live: live_line::Live,
     /// The message that a search of the words took this Thread to, and its light (see `view_hit`).
@@ -2503,6 +2506,7 @@ impl ChatView {
             starts: config_of_the_thread().agent_start.clone(),
             glyphs: Default::default(),
             card_radii: crate::design::continuous::Radii::all(crate::design::Form::Card.corner().points()),
+            head_clear: 0.0,
             live: Default::default(),
             seek: Default::default(),
             side: Default::default(),

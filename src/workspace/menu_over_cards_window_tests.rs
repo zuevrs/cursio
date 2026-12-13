@@ -1,4 +1,4 @@
-//! The menus of the window and its palette are painted over the cards that a Thread docks over its field (`controls::MENU_PRIORITY`). The card of what the agent left running is laid in
+//! The menus of the window and its palette are painted over the cards that a Thread docks over its field (`layers::Layer::Menu`). The card of what the agent left running is laid in
 //! the window's deferred layer at the default priority, and a menu that was laid in the tree's own order is painted before every deferred layer: the tray stood over the middle lines of
 //! the pane's menu and over the last rows of the palette, and took the presses that were meant for them. The test reads the ORDER that the window paints in (`probe::painted_over`),
 //! never a point: where the lines stand is not what was wrong. The windows are GPUI's test platform.

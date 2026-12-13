@@ -562,4 +562,13 @@ impl ChatView {
             cx.notify();
         }
     }
+
+    /// Tells the Thread how far under its top the pane's head reaches (`top_room::head_band`): a head that lies over the first rows of its card covers the top of the Thread, and the bar of the
+    /// find, which is a row of the Thread, begins under it. The window says it in every frame that it draws the pane, and a change draws the Thread again.
+    pub fn set_head_clear(&mut self, clear: f32, cx: &mut Context<Self>) {
+        if (self.head_clear - clear).abs() > 0.01 {
+            self.head_clear = clear;
+            cx.notify();
+        }
+    }
 }

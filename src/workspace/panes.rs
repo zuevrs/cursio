@@ -118,6 +118,8 @@ impl Workspace {
             if carried || stopped {
                 cx.stop_propagation();
             } else if window.window_handle() == mine && !event.keystroke.modifiers.modified() {
+                // The card that a hover opened beside a row of the list goes too; the key is not taken by it.
+                let _ = carrier.update(cx, |this, cx| this.beside_escape(cx));
                 // Or, while the wait of a switch is shown in the head of that pane, it goes back (`escape_switch`).
                 let put_away = carrier.update(cx, |this, cx| this.escape_card(window, cx) || this.escape_switch(window, cx)).unwrap_or(false);
                 if put_away {
@@ -1651,19 +1653,22 @@ impl Workspace {
             return overlays;
         };
 
+        // The card of a head's list hangs at the body's top right, under the band that the head covers there (`hud_spot`).
         if services_open {
             if let Some(pop) = self.render_services_popover(id, pane, cx) {
-                overlays.push(pop);
+                overlays.push(hung_under(self.hud_spot(id, rect, SERVICES_CARD_WIDTH), rect.w, pop));
             }
         } else if roster_open {
-            match self.render_roster_popover(id, super::roster_card::ROSTER_CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0), cx) {
-                Some(pop) => overlays.push(pop),
+            let width = super::roster_card::ROSTER_CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0);
+            match self.render_roster_popover(id, width, cx) {
+                Some(pop) => overlays.push(hung_under(self.hud_spot(id, rect, width), rect.w, pop)),
                 // The last helper is gone (closed, or ended with its Manager): a card with no rows has nothing to say.
                 None => set_pane_hud_popover(None),
             }
         } else if procs_open {
-            match self.render_processes_popover(id, proc_card::CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0), cx) {
-                Some(pop) => overlays.push(pop),
+            let width = proc_card::CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0);
+            match self.render_processes_popover(id, width, cx) {
+                Some(pop) => overlays.push(hung_under(self.hud_spot(id, rect, width), rect.w, pop)),
                 // Nothing runs in the pane any more: a card with no rows has nothing to say. It is put away, and not left open for the next
                 // program that runs (as `drop_cached_procs` does for a program that was stopped from it).
                 None => {
@@ -1683,6 +1688,17 @@ impl Workspace {
 
         overlays.extend(lock);
         overlays
+    }
+
+    /// Where the card of a head's list stands in the body of the pane `id`, drawn at `rect` (`layers::hang_under`): at the body's top right, under the band that the head covers there
+    /// (`top_room::head_band`: a head that lies over the first rows of its card), and as tall as what is left of the body, so that its rows scroll and none falls out of the pane.
+    fn hud_spot(&self, id: PaneId, rect: Rect, width: f32) -> Rect {
+        let head = self.head_in_card(id, rect);
+        let released = self.top_room_of(id).released;
+        let body_h = if released { rect.h } else { rect.h - head };
+        let holder = Rect::new(0.0, 0.0, rect.w, top_room::head_band(released, head));
+        let room = Rect::new(design::MD, 0.0, (rect.w - 2.0 * design::MD).max(0.0), (body_h - design::XS).max(0.0));
+        crate::layers::hang_under(holder, room, width, design::XS)
     }
 
     /// The shell says whether Secure Keyboard Entry is on now (it is the one that holds the ask of the system). The window is drawn again
@@ -1854,7 +1870,7 @@ impl Workspace {
             })
             .collect();
 
-        let card = hud_card("pane-services-popover", id, 268.0, CardHead { title: tr!("Services").into(), line: None, end: None }, rows, &theme, cx);
+        let card = hud_card("pane-services-popover", id, SERVICES_CARD_WIDTH, CardHead { title: tr!("Services").into(), line: None, end: None }, rows, &theme, cx);
         Some(probe::named(card, move || format!("pane-services-popover-{id}")).into_any_element())
     }
 
@@ -2581,7 +2597,16 @@ pub(super) struct CardHead {
 /// shows half and the list says that it goes on.
 const CARD_ROWS_MAX: f32 = controls::MENU_PITCH * 7.0;
 
-/// The card that a list of the header opens, at the top right of the pane's body: floating, in the frame of the anatomy of the cards (the
+/// How wide the card of the services is; the other cards of a head's lists take the width of their own kind (`render_roster_popover`, `render_processes_popover`).
+const SERVICES_CARD_WIDTH: f32 = 268.0;
+
+/// A card of a head's list, laid in `spot` of the body of a pane that is `pane_w` wide (`Workspace::hud_spot`): the box is that place, which no press or pointer stops at (the box has no
+/// hit of its own), and the card stands at its top with the height it has, cut to the box's, so that its rows scroll in what the pane has left and none of them falls out of it.
+fn hung_under(spot: Rect, pane_w: f32, card: gpui_kit::AnyElement) -> gpui_kit::AnyElement {
+    div().absolute().top(px(spot.y)).right(px(pane_w - spot.right())).w(px(spot.w)).h(px(spot.h)).flex().flex_col().child(card).into_any_element()
+}
+
+/// The card that a list of the header opens, laid by `hung_under` at the top right of the pane's body, under the head: floating, in the frame of the anatomy of the cards (the
 /// tone's shadow and the ring that takes no room). Its head says what
 /// the card is and has the one control that puts it away; a press anywhere beside the card does too (and goes on to what it hit),
 /// and so does Esc while the keyboard is in the pane (`escape_card`). The `rows` come from the caller, of a menu's pitch, in a list
@@ -2642,10 +2667,10 @@ pub(super) fn hud_card(
     // each row carries the rest of the 12 (`design::SM`) of its own.
     anatomy::frame(&theme, Tone::Floating)
         .id((kind, pane))
-        .absolute()
-        .top(px(design::XS))
-        .right(px(design::MD))
         .w(px(width))
+        // It stands in the box that `hung_under` lays under the head, and is cut to it.
+        .max_w_full()
+        .max_h_full()
         .p(px(design::XS))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         // The press is seen here first and not stopped: the card goes, and the pane or the control that was pressed does what it does.
@@ -2657,6 +2682,7 @@ pub(super) fn hud_card(
                 .flex()
                 .flex_col()
                 .max_h(px(CARD_ROWS_MAX))
+                .min_h_0()
                 .overflow_y_scroll()
                 .children(rows),
         )

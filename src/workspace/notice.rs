@@ -883,7 +883,7 @@ impl Workspace {
         // A note about a Thread's field lifts the column over the field where the column stands at the foot: the card's own foot is where the note's was, `over_field` over the foot of the panes.
         let rise = if over_field > 0.0 && !place.at_top() { rise + over_field - notice_card::FOOT + margin } else { rise };
         // Where in the panes they stand is the person's (`notifications.position`, b3506): the foot of the middle until the file says another place.
-        Some(stack(Stand { area, rise, place }, cards))
+        Some(stack(Stand { area, rise, place, reach: self.first_row_head_reach() }, cards))
     }
 
     /// What a script reads of the line: what it says, its button, and whether it says that something went wrong.
@@ -1684,7 +1684,7 @@ mod window_tests {
                 .children(self.notices.shown().map(|notice| {
                     let (id, open) = (notice.id, notice.hold.read);
                     stack(
-                        Stand { area: self.area, rise: 0.0, place: crate::config::NoticePosition::default() },
+                        Stand { area: self.area, rise: 0.0, place: crate::config::NoticePosition::default(), reach: 0.0 },
                         vec![line(
                             notice,
                             false,

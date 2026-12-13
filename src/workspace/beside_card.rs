@@ -22,10 +22,6 @@ pub(super) const HIDE: Duration = Duration::from_millis(500);
 pub(super) const GAP: f32 = crate::design::XS;
 /// The room kept between the card and the edge of the window, in design points.
 const MARGIN: f32 = crate::design::SM;
-/// Where the card is laid among the window's deferred layers: over the cards docked over a Thread's field (`foot_card`, the default 0), under the window's menus (2) and the kit's popups
-/// (100) and tooltips (200). The card came in the tree's own order, which is before every deferred layer, so the process card of a Thread's field was painted over its last line
-/// (b4648); Cursor's hover widget stands over the panes' cards (`.cursorHoverWidget`, z-index 100000) and under its tooltips.
-pub(super) const CARD_PRIORITY: usize = 1;
 
 /// What makes the card of a row when it is asked for, as `facts_card` gives it.
 pub(super) type Build = Rc<dyn Fn(&mut Window, &mut gpui_kit::App) -> gpui_kit::AnyView>;
@@ -81,6 +77,12 @@ pub(super) struct Beside {
     spot: Rc<Cell<Spot>>,
     /// The rows that had a card in the frame that is being drawn: a card whose row is not among them (it is being renamed, a menu is open, the tab went, the row is scrolled away) is not shown.
     drawn: RefCell<BTreeSet<Key>>,
+}
+
+/// Whether the card of a row gives way (the one that is up goes, the one that waits does not open) because a tip is in sight: the tip is about what the pointer is on now (the cross of the
+/// row), the card about the row, and one hovered thing shows one layer. Not while the pointer is on the card itself, whose own controls have tips that must not take it away.
+pub(super) fn gives_way(tip_in_sight: bool, on_card: bool) -> bool {
+    tip_in_sight && !on_card
 }
 
 /// What the window waits for: the card of the row that the pointer is on, when that is not the card that is up (`up`), or the end of the card that is up when the pointer is neither on its
@@ -167,6 +169,7 @@ impl Workspace {
         let (watching, spot) = (self.sidebar.beside.watching.clone(), self.sidebar.beside.spot.clone());
         boxed
             .relative()
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| this.beside_pressed(cx)))
             .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, window, cx| this.beside_moved(key, &build, window, cx)))
             .child(
                 canvas(
@@ -226,7 +229,7 @@ impl Workspace {
         }
         match due {
             Due::Show(key) => {
-                let blocked = self.sidebar.menu.is_some() || self.mark_menu.is_some();
+                let blocked = self.sidebar.menu.is_some() || self.mark_menu.is_some() || gives_way(crate::widgets::tip_in_sight(), self.sidebar.beside.on_card);
                 let beside = &self.sidebar.beside;
                 if blocked || beside.row != Some(key) || !beside.is_drawn(key) {
                     self.sidebar.beside.dismiss();
@@ -263,13 +266,32 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The key Escape was pressed: the card that a hover opened goes, and the key goes on to whoever it was meant for (a card is never what Escape was pressed for, and a program that waits
+    /// for the key must have it). A pointer that stays on the row asks for the card again only by moving.
+    pub(super) fn beside_escape(&mut self, cx: &mut Context<Self>) {
+        if self.sidebar.beside.up_of().is_some() || self.sidebar.beside.due.is_some() {
+            self.sidebar.beside.dismiss();
+            cx.notify();
+        }
+    }
+
+    /// A press on a row that has a card: the row does what it does, and the card, which was about it, has said what it had to say. It is asked for again by the next move of the pointer on the row.
+    fn beside_pressed(&mut self, cx: &mut Context<Self>) {
+        if self.sidebar.beside.up_of().is_some() {
+            self.sidebar.beside.dismiss();
+            cx.notify();
+        }
+    }
+
     /// The card of the row that was rested on, at the side of the list, level with the row's top: at the list's right edge for a list at the left, at its left edge for a list at the right.
-    /// Nothing while a menu of the tabs is open, the row is not drawn with a card in this frame or the list was scrolled since the card opened (and what was up is let go then).
+    /// Nothing while a menu of the tabs is open, the row is not drawn with a card in this frame or the list was scrolled since the card opened (and what was up is let go then), and nothing while
+    /// a tip is in sight and the pointer is not on the card: the tip is about what the pointer is on now (the cross of the row), the card about the row, and one hover shows one layer.
     pub(super) fn render_beside_card(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let key = self.sidebar.beside.up_of()?;
         let list = self.list_width(f32::from(crate::scale::viewport(window).width));
         let scrolled = self.sidebar.beside.shown.as_ref().is_some_and(|shown| (f32::from(self.sidebar.scroll.offset().y) - shown.scrolled).abs() > 0.5);
-        if self.sidebar.menu.is_some() || self.mark_menu.is_some() || !self.sidebar.beside.is_drawn(key) || list <= 0.0 || scrolled {
+        let yields = gives_way(crate::widgets::tip_in_sight(), self.sidebar.beside.on_card);
+        if self.sidebar.menu.is_some() || self.mark_menu.is_some() || !self.sidebar.beside.is_drawn(key) || list <= 0.0 || scrolled || yields {
             self.sidebar.beside.dismiss();
             return None;
         }
@@ -280,7 +302,7 @@ impl Workspace {
         let trigger = gpui_kit::Bounds::new(point(left, at.origin.y), gpui_kit::size(edge, at.size.height));
         let card = div().id("beside-card").on_hover(cx.listener(|this, now: &bool, window, cx| this.beside_card_pointed(*now, window, cx))).child(view);
         let positioned = Positioner::side(trigger).placement(placement).align(Align::Start).offset(px(GAP)).margin(px(MARGIN)).occlude().child(card);
-        Some(gpui_kit::deferred(positioned).with_priority(CARD_PRIORITY).into_any_element())
+        Some(gpui_kit::deferred(positioned).with_priority(crate::layers::Layer::Card.level()).into_any_element())
     }
 }
 
@@ -338,6 +360,14 @@ mod tests {
         assert_eq!(beside.plan(), None, "a menu opened and went, and the pointer is where it was");
         beside.moved(A, &built());
         assert_eq!(beside.plan(), Some(Due::Show(A)));
+    }
+
+    #[test]
+    fn a_card_gives_way_to_a_tip_in_sight_unless_the_pointer_is_on_the_card() {
+        assert!(gives_way(true, false), "the tip is about what the pointer is on now, and one hover shows one layer");
+        assert!(!gives_way(true, true), "the pointer is on the card: the tip of something in it does not take the card away");
+        assert!(!gives_way(false, false), "no tip, so nothing to give way to");
+        assert!(!gives_way(false, true));
     }
 
     #[test]
