@@ -392,9 +392,10 @@ mod tests {
         (list.1 + list.3 - END) - bottom_of(view, end, cx)
     }
 
-    /// A turn that begins in a window of `height` points and has its live line 300 ms in: the end of the conversation is at the card until the line comes, `live_line::ROOM`
-    /// above it while the line stands, and at the card again when the turn ends. Nothing else is under the end, in a window of any height: the room under the last row is
-    /// what the line asks for and is never made from how tall the pane is.
+    /// A turn that begins in a window of `height` points and has its live line 300 ms in: the end of the conversation is `live_line::ROOM` above the card from the first frame of the
+    /// turn, before the line has come, and stays there while the line stands, and it is at the card again when the turn ends. Nothing else is under the end, in a window of any
+    /// height: the room under the last row is what the line asks for and is never made from how tall the pane is. Mended to the new fact: the room is the turn's from its first frame
+    /// (`Live::lay_with`), where the test before asked for the card until the line came.
     fn the_end_is_at_the_card_but_for_the_line(height: f32, cx: &mut TestAppContext) {
         let _clock = widgets::step_clock_in_test();
         let (_guard, handle, terminal, view) = chat_window(cx, true, turns(16));
@@ -411,8 +412,8 @@ mod tests {
             passes(&view, 24, window, cx);
             assert!(!line_is_drawn(), "{height}: no line 299 ms into the turn");
             let gap = above_the_card(&view, last + 1, cx);
-            assert!(gap.abs() < 1.5, "{height}: the end is at the card until the line has come: {gap} points above it");
-            // It comes at 300 ms, and the end goes up by the room that it takes, in the time of a move.
+            assert!((gap - live_line::ROOM).abs() < 1.5, "{height}: the room of the line is there before the line has come: {gap} points above the card");
+            // It comes at 300 ms into the room that is there, and the end stays where it is.
             passes(&view, 1, window, cx);
             assert!(line_is_drawn(), "{height}: the line comes 300 ms into the turn");
             frames(&view, MOVE_MS, window, cx);
