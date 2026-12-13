@@ -235,8 +235,6 @@ mod proc_thread_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod proc_head_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
-mod proc_card_calm_window_tests;
-#[cfg(all(test, feature = "offscreen"))]
 mod door_tests;
 // The calm chrome in a window: where the switch stands, which buttons the head and the bar draw, the lines of the menus (`build127`).
 #[cfg(all(test, feature = "offscreen"))]

@@ -369,8 +369,10 @@ fn a_name_of_ten_thousand_letters_and_two_hundred_programs_stay_inside_their_row
         .unwrap();
 }
 
+// Mended to the new fact: the chip was the last of the row and the first to be folded behind the count; it stands by the helpers' chip now and is folded after the chips that come later, so
+// which of the row or the card of the count holds it at a width is not what is pinned: where the row is narrow it is reached from one of the two.
 #[gpui_kit::test]
-fn where_the_row_is_narrow_the_chip_is_the_first_to_go_behind_the_count_and_is_still_the_way_in_from_the_card_of_the_count(cx: &mut TestAppContext) {
+fn where_the_row_is_narrow_the_chip_is_reached_in_the_row_or_from_the_card_of_the_count(cx: &mut TestAppContext) {
     let mut said = super::foot_height::busiest_at_work();
     said.push(Event::Running { items: programs(2) });
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
@@ -381,17 +383,22 @@ fn where_the_row_is_narrow_the_chip_is_the_first_to_go_behind_the_count_and_is_s
             let running = *running[0].1;
             assert!(!others.is_empty(), "the plan, the helpers and the queue have their chips: {:?}", names_with(&wide, "chat-foot"));
             for (name, at) in &others {
-                assert!(running.0 >= at.0 + at.2 - 0.5, "what runs comes after {name}: {at:?} {running:?}");
+                if matches!(name.as_str(), "chat-foot-chip-plan" | "chat-foot-chip-agents") {
+                    assert!(running.0 >= at.0 + at.2 - 0.5, "what runs comes after {name}: {at:?} {running:?}");
+                } else {
+                    assert!(at.0 >= running.0 + running.2 - 0.5, "and before {name}: {at:?} {running:?}");
+                }
             }
             let narrow = drawn_at(window, cx, 340.0);
             assert!(narrow.contains_key("chat-foot-chip-more"), "{:?}", names_with(&narrow, "chat-foot"));
-            assert!(!narrow.contains_key(CHIP), "what is folded is not drawn in the row: {:?}", names_with(&narrow, "chat-foot"));
-            let listed = drawn_with_card(window, cx, &view, "chat-foot-chip-more", 340.0);
-            assert!(listed.contains_key(CHIP), "the card of the count lists it, as it would stand in the row: {:?}", names_with(&listed, "chat-foot"));
-            // From there a press on it opens the list, in the place of the card of the count.
+            if !narrow.contains_key(CHIP) {
+                let listed = drawn_with_card(window, cx, &view, "chat-foot-chip-more", 340.0);
+                assert!(listed.contains_key(CHIP), "the card of the count lists it, as it would stand in the row: {:?}", names_with(&listed, "chat-foot"));
+            }
+            // From either place a press on it opens the list.
             click_named(window, cx, CHIP);
             let open = frames_of(window, cx);
-            assert_eq!(view.read(cx).foot_open(), Some(CHIP), "the chip in the card of the count is the way in");
+            assert_eq!(view.read(cx).foot_open(), Some(CHIP), "the chip is the way in, in the row or in the card of the count");
             assert!(open.contains_key("chat-tray-row-0"), "and the list is up: {:?}", names_with(&open, "chat-tray"));
         })
         .unwrap();

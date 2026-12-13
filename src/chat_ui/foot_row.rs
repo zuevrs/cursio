@@ -9,8 +9,9 @@
 //! facts and of the room, with no clock and nothing random, so that the same facts are the same row. The drawing of the pills and of their trays is
 //! `foot_chips.rs`.
 
-/// What can stand in the row, in the ONE order that the row has them: what the agent is doing (its plan, its helpers, what waits for it), what is offered
-/// to the message, and then the state of the folder (its changes, the server that the session started), and last what the agent left running. The branch is no kind of
+/// What can stand in the row, in the ONE order that the row has them: what the agent is doing (its plan, its helpers, what it left running, what waits for it), what is offered
+/// to the message, and then the state of the folder (its changes, the server that the session started). What it left running stands by the helpers' chip, as Cursor's `Terminals`
+/// pill stands by its `Agents` pill, and so it is folded behind `+N` after the chips that come later and not before them. The branch is no kind of
 /// it now: where the Thread works, `folder > branch`, is the chain at the left of the bar's foot (`branch_chip`). A kind
 /// that has nothing to say has no chip, and the order of the others does not move. The load of the Mac has none either (his A1085f: `Mac is busy` stood last in every Thread and
 /// told nobody what to do). What the Thread has off (`Undo off`) has no kind (fix227, the owner's A612): it is
@@ -19,19 +20,19 @@
 pub(super) enum Kind {
     Plan,
     Agents,
+    Running,
     /// The card of a side that is out of sight (b2677, `slot.rs`): its answer is on its way, it has come, or the side failed, and a press on the chip brings the card back.
     Side,
     Queue,
     Files,
     Changes,
     Ports,
-    Running,
 }
 
 impl Kind {
     /// All of them, in the order of the row.
     #[cfg(test)]
-    pub(super) const ALL: [Kind; 8] = [Kind::Plan, Kind::Agents, Kind::Side, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports, Kind::Running];
+    pub(super) const ALL: [Kind; 8] = [Kind::Plan, Kind::Agents, Kind::Running, Kind::Side, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports];
 
     /// The name of its chip, which a script presses (`ctl chat-foot-chip-plan`).
     pub(super) fn probe(self) -> &'static str {
@@ -142,7 +143,7 @@ pub(super) struct Facts {
     pub changes: Option<String>,
     /// What the server's chip says (`127.0.0.1:3000`), where the session started one.
     pub ports: Option<String>,
-    /// How many programs the agent left running (`chat::ChatLog::running`, b869): the chip `Running 2` is the last of the row and the first to be folded, and
+    /// How many programs the agent left running (`chat::ChatLog::running`, b869): the chip `Running 2` stands after the helpers' chip, and
     /// it is there only while there are some, as the plan's is only while it has steps. It is no call on the person, so it has no dot.
     pub running: usize,
     /// Whether the Thread asks the person something in a card of its own (a question, a permission, a plan to approve): that card is the one thing over
@@ -285,6 +286,9 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
         };
         put(Kind::Agents, text, agents_dot(&facts.agents), false);
     }
+    if facts.running > 0 {
+        put(Kind::Running, tr_f!("Running {}", facts.running), None, false);
+    }
     if let Some(dot) = facts.side {
         put(Kind::Side, tr!("Side answer").to_string(), Some(dot), false);
     }
@@ -301,9 +305,6 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     }
     if let Some(text) = &facts.ports {
         put(Kind::Ports, text.clone(), None, true);
-    }
-    if facts.running > 0 {
-        put(Kind::Running, tr_f!("Running {}", facts.running), None, false);
     }
     chips
 }
@@ -499,22 +500,30 @@ mod tests {
         assert_eq!(Kind::Running.probe(), "chat-foot-chip-running");
     }
 
+    // Mended to the new fact: the chip of what runs was the very last of the row and the first to be folded, when the list stood in the flow and the chip was a spare way to it. The chip is
+    // the way in now, so it stands by the helpers' chip and goes behind `+N` after the chips that follow it, and not before them.
     #[test]
-    fn what_the_agent_left_running_is_the_last_chip_only_while_something_runs_and_the_first_to_be_folded() {
+    fn what_the_agent_left_running_stands_by_the_helpers_only_while_something_runs_and_is_folded_after_the_chips_that_follow_it() {
         let two = Facts { running: 2, ..Facts::default() };
         assert_eq!(chips(&two), vec![Chip { kind: Kind::Running, text: "Running 2".into(), dot: None, lead: false }], "alone it is a row of one chip, with no dot");
         assert!(chips(&Facts { running: 0, ..Facts::default() }).is_empty(), "nothing left running, no chip");
-        // The row has six chips before the one of what runs (the branch's chip is the chain at the left of the bar's foot, and `Undo off` has none), and the count is `+1`.
         let all = Facts { running: 3, ..all_facts() };
         let got = chips(&all);
         assert_eq!(got.len(), 7);
-        assert_eq!(got.last().map(|chip| (chip.kind, chip.text.as_str())), Some((Kind::Running, "Running 3")), "after the server's, the very last");
-        // A room that holds the other six and `+1` and no more: what runs is what goes behind the count.
+        assert_eq!(kinds(&got)[..3], [Kind::Plan, Kind::Agents, Kind::Running], "right after the helpers' chip");
+        assert_eq!(got[2].text, "Running 3");
+        // A room that holds the first six and `+1` and no more: the server's chip, which is the last, goes behind the count, and what runs stays in the row.
         let six = got[..6].iter().map(Chip::width).sum::<f32>() + GAP * 5.0;
         let room = six + GAP + More { count: 1, dot: None }.width() + 0.5;
         let row = plan(&all, room, None);
-        assert_eq!(kinds(&row.folded), [Kind::Running], "{row:?}");
-        assert_eq!(row.more, Some(More { count: 1, dot: None }), "what runs is no call on the person: the count has no dot for it");
+        assert_eq!(kinds(&row.folded), [Kind::Ports], "{row:?}");
+        assert!(kinds(&row.chips).contains(&Kind::Running), "what runs is still in the row: {row:?}");
+        // A room that holds the first three and `+4`: what runs is the last of the three, and what came after it went first.
+        let three = got[..3].iter().map(Chip::width).sum::<f32>() + GAP * 2.0;
+        let room = three + GAP + More { count: 4, dot: None }.width() + 0.5;
+        let row = plan(&all, room, None);
+        assert_eq!(kinds(&row.chips), [Kind::Plan, Kind::Agents, Kind::Running], "{row:?}");
+        assert_eq!(row.more, Some(More { count: 4, dot: None }), "what runs is no call on the person: the count has no dot for it");
         assert!(chips(&Facts { asking: true, ..all }).is_empty(), "what the Thread asks in a card of its own is the one thing over the field");
     }
 

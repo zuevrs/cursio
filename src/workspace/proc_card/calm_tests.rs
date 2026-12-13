@@ -1,6 +1,5 @@
 //! The words of the card of a pane's programs in the recipes of the calm way (`design11_cards`): a word that is a button has nothing round it
-//! until it is pointed at, and the one press that does what a question asked is the one that is filled. The head and the rows of the card
-//! are read in a window (`proc_card_calm_window_tests`).
+//! until it is pointed at, and the one press that does what a question asked is the one that is filled.
 
 use super::*;
 use crate::theme::Appearance;
