@@ -37,10 +37,15 @@ fn capitals_in(title: &str) -> Vec<&str> {
 
 #[test]
 fn every_command_title_reads_in_sentence_case() {
+    let mut offenders = Vec::new();
     for command in Command::ALL {
         let title = command.title();
-        assert!(capitals_in(title).is_empty(), "{title:?} is in Title Case: {:?}", capitals_in(title));
+        let capitals = capitals_in(title);
+        if !capitals.is_empty() {
+            offenders.push(format!("{title:?} is in Title Case: {capitals:?}"));
+        }
     }
+    assert!(offenders.is_empty(), "every title in Title Case, at once:\n{}", offenders.join("\n"));
 }
 
 #[test]
