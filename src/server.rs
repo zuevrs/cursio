@@ -6564,10 +6564,21 @@ fn end_sync_if_due(server: &Server, pane: &Pane) {
 /// Reads what the program prints, keeps the server's terminal up to date, and
 /// passes the bytes on to every window that is looking.
 fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master) {
+    read_pane_paced(server, pane, file, keep::KEPT_PACE);
+}
+
+/// `read_pane`, with the pace at which a pane that is kept for a closed tab is read (`keep::Reads`): nobody looks at it, so a program that floods waits at its full terminal and
+/// the server parses a small part of what it writes. A pane that is not kept is read as fast as its program writes.
+fn read_pane_paced(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master, pace: keep::Pace) {
     let mut buffer = vec![0_u8; 128 * 1024];
     // Where the reads that are already there behind the first are taken, for a program that draws (`hear_surface_burst`).
     let mut behind = Vec::new();
+    let mut reads = keep::Reads::new(pace, Instant::now());
     loop {
+        if let Some(rest) = reads.rest(pane.is_kept(), Instant::now()) {
+            std::thread::sleep(rest);
+            continue;
+        }
         // A synchronized update that never ends is cut short, as in the window.
         let deadline = lock(&pane.inner).parser.sync_timeout().sync_timeout();
         // What was read is in `buffer`, and the pane is locked from the read to the end of what is made of it: no byte of the program is in the reader's hand where the lock of the pane cannot see it (`swap::hear`).
@@ -6576,6 +6587,7 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master) {
             swap::Heard::Nothing => continue,
             swap::Heard::Over => break,
         };
+        reads.took(read);
         let inner = &mut *guard;
         // What a program that asks for the colours in this read is told (`CSI ? 996 n`).
         inner.taps.ground = server.ground();
@@ -7748,6 +7760,11 @@ mod keep;
 #[cfg(test)]
 #[path = "server_keep_tests.rs"]
 mod keep_tests;
+
+/// The pace at which a kept pane is read: a program that floods waits at its full terminal, and a program that prints a little is not held back.
+#[cfg(test)]
+#[path = "server_keep_pace_tests.rs"]
+mod keep_pace_tests;
 
 /// The tape of an agent's pane: which panes have one, what is put on it, and what the saving thread does about the tapes.
 #[path = "server_tape.rs"]

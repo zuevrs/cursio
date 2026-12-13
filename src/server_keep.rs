@@ -15,6 +15,9 @@
 //!   told. A close that comes while the pane is kept (`Request::Close`) ends it at once, as it ends any pane.
 //!
 //! The time is a moment of the server's own clock (`Instant`), taken when the request is heard, and every function that reads it is given `now`, so that a test does not wait.
+//!
+//! A pane that is kept is read at a pace (`Reads`): nobody looks at it, so a program that floods (`yes`, a runaway log) is let write a burst and then a quarter of a megabyte a
+//! second, and waits at its full terminal for the rest, where it cost the server a core for the whole ten minutes. A program that only prints now and then is never held back.
 
 use super::*;
 
@@ -28,7 +31,7 @@ impl Pane {
     }
 
     /// Whether this pane is kept, whatever is left of the time.
-    fn is_kept(&self) -> bool {
+    pub(super) fn is_kept(&self) -> bool {
         lock(&self.kept).is_some()
     }
 
@@ -81,5 +84,64 @@ impl Server {
                 self.tell_everyone(&Reply::Gone { pane: gone });
             }
         }
+    }
+}
+
+/// How fast the reader of a kept pane may take what its program prints: what it may take at once, and what it may take in a second after that.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Pace {
+    /// Bytes that are read at full speed before the pace begins.
+    pub(super) burst: usize,
+    /// Bytes a second after the burst.
+    pub(super) per_sec: usize,
+}
+
+/// The pace of a pane that is kept. Four megabytes at once is more than a build or an install prints, and a quarter of a megabyte a second is far above what a server's log or a
+/// Thread's redraws come to, so a program like that is never held back. A program that floods is: it fills its terminal (a pty holds a couple of kilobytes) and waits there, and
+/// the server parses a small part of what it did. Not reading at all would stop the same program after those two kilobytes, and a kept build or server that prints one line more
+/// would stand still until the tab is reopened, which is not what keeping a program running means.
+pub(super) const KEPT_PACE: Pace = Pace { burst: 4 << 20, per_sec: 256 << 10 };
+
+/// The least that the reader of a pane waits in one piece: a thread that wakes for a few microseconds of debt costs more than the read it saves.
+const LEAST_REST: Duration = Duration::from_millis(10);
+/// The most that it waits in one piece. A pane that was taken back (`Request::Keep` with 0, an `Attach`) is read at full speed again within this, and a hand-over of the server
+/// (`swap`) waits for the reader no longer.
+const MOST_REST: Duration = Duration::from_millis(100);
+
+/// What the reader of one pane may still take, kept by the reader itself (no lock, no other thread): a pane that is not kept has all of it, and a pane that is kept earns it back at
+/// `Pace::per_sec` up to `Pace::burst`.
+pub(super) struct Reads {
+    pace: Pace,
+    /// Bytes that may still be taken; below 0 the reader owes time.
+    left: i64,
+    /// The moment `left` was brought up to date.
+    at: Instant,
+}
+
+impl Reads {
+    pub(super) fn new(pace: Pace, now: Instant) -> Reads {
+        Reads { pace, left: i64::try_from(pace.burst).unwrap_or(i64::MAX), at: now }
+    }
+
+    /// How long the reader waits before it reads again, as of `now`: `None` to read at once. A pane that is not kept is never held back, and has the whole burst when it is kept next.
+    pub(super) fn rest(&mut self, kept: bool, now: Instant) -> Option<Duration> {
+        let burst = i64::try_from(self.pace.burst).unwrap_or(i64::MAX);
+        let earned = now.saturating_duration_since(self.at).as_secs_f64() * self.pace.per_sec as f64;
+        self.at = now;
+        if !kept {
+            self.left = burst;
+            return None;
+        }
+        self.left = self.left.saturating_add(earned as i64).min(burst);
+        if self.left > 0 {
+            return None;
+        }
+        let owed = Duration::from_secs_f64(self.left.unsigned_abs() as f64 / self.pace.per_sec.max(1) as f64);
+        Some(owed.clamp(LEAST_REST, MOST_REST))
+    }
+
+    /// `bytes` were read.
+    pub(super) fn took(&mut self, bytes: usize) {
+        self.left = self.left.saturating_sub(i64::try_from(bytes).unwrap_or(i64::MAX));
     }
 }
