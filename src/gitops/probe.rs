@@ -100,7 +100,7 @@ impl Probe {
             Probe::Clean { base } => format!("merges cleanly with {base}"),
             Probe::Conflicts { base, many: true, .. } => format!("many conflicts with {base}"),
             Probe::Conflicts { base, hunks: 1, .. } => format!("1 conflict with {base}"),
-            Probe::Conflicts { base, hunks, .. } => format!("{} conflicts with {base}", crate::diff::thousands(*hunks)),
+            Probe::Conflicts { base, hunks, .. } => format!("{} conflicts with {base}", crate::diff::thousands_en(*hunks)),
             Probe::Unknown { base } => format!("cannot tell whether it conflicts with {base}"),
         }
     }

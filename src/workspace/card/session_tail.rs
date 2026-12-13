@@ -19,7 +19,7 @@ pub(super) enum Tail {
     Ask(String),
     /// The fold of the sessions with no title: `No title (N)`, or `Hide no title (N)` when it is open.
     Untitled,
-    /// An agent's line that brings a page of the sessions that are in no Project's folder and were not begun here: `Show all sessions of ...`, then `Show more ...`. By the agent's key.
+    /// An agent's line that brings a page of the sessions that are in no Project's folder and were not begun here: `Show other sessions of ...`, then `Show more ...`. By the agent's key.
     Rest(String),
     /// The line that puts what `Rest` brought away again: `Hide other sessions of ...`. By the agent's key.
     RestHide(String),

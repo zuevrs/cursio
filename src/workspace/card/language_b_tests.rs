@@ -4,7 +4,7 @@
 //! the slice. With Russian forced the tests read the real `i18n/ru.tsv`, so the rows they name are the ones that are in it (`{count} file`,
 //! `{agent} has no second screen: {why}`, `Active again` and `Its agent wrote to it after you archived it.`).
 
-use super::{join_words, session_rows, ship_view};
+use super::{join_words, session_rest, session_rows, ship_view};
 use crate::i18n::{self, Lang};
 use crate::words_test::{Literal, is_test_file, literals, root, without_test_items};
 
@@ -128,11 +128,29 @@ fn a_counted_noun_of_the_changes_line_is_what_the_code_wrote_in_english_and_take
     assert_eq!(said(200, 1232), "200 of 1,432 files");
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
-    for (shown, words) in [(1, "1 файл"), (2, "2 файла"), (4, "4 файла"), (5, "5 файлов"), (11, "11 файлов"), (21, "21 файл"), (22, "22 файла"), (112, "112 файлов"), (1432, "1,432 файла")] {
+    for (shown, words) in [(1, "1 файл"), (2, "2 файла"), (4, "4 файла"), (5, "5 файлов"), (11, "11 файлов"), (21, "21 файл"), (22, "22 файла"), (112, "112 файлов"), (1432, "1\u{a0}432 файла")] {
         assert_eq!(said(shown, 0), words, "{shown} files");
     }
-    // Mended to the new fact: `{shown} of {all} files` has its row now, and the thousands are told apart in the number that goes in.
-    assert_eq!(said(200, 1232), "200 из 1,432 файлов");
+    // Mended to the new fact: `{shown} of {all} files` has its row now, and the thousands are told apart in the number that goes in, with the no-break space that Russian writes them with.
+    assert_eq!(said(200, 1232), "200 из 1\u{a0}432 файлов");
+}
+
+/// The count at the foot of the list of Sessions is written as the language of the window writes a count, in every line that has one: the thousands set apart with a comma in English and with
+/// a no-break space in Russian (`diff::thousands`), and the sessions that a line brings or puts away are the OTHER sessions in both of its words.
+#[test]
+fn a_count_at_the_foot_of_the_sessions_list_is_written_the_way_the_language_writes_it() {
+    assert_eq!(i18n::lang(), Lang::En);
+    assert_eq!(session_rows::list_more_words(1_200), "More (1,200)");
+    assert_eq!(session_rows::more_words(8), "Show 8 more");
+    assert_eq!(session_rows::untitled_foot_words(2_048, false), "No title (2,048)");
+    assert_eq!(session_rest::bring_words("Claude Code", 5_000, false), "Show other sessions of Claude Code (5,000)");
+    assert_eq!(session_rest::bring_words("Claude Code", 4_760, true), "Show more sessions of Claude Code (4,760)");
+
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
+    assert_eq!(session_rows::list_more_words(1_200), "Ещё (1\u{a0}200)");
+    assert_eq!(session_rows::untitled_foot_words(2_048, false), "Без названия (2\u{a0}048)");
+    assert_eq!(session_rest::bring_words("Claude Code", 5_000, false), "Показать остальные сессии Claude Code (5\u{a0}000)");
+    assert_eq!(session_rest::bring_words("Claude Code", 240, false), "Показать остальные сессии Claude Code (240)");
 }
 
 #[test]

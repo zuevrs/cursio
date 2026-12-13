@@ -12,7 +12,7 @@ use crate::settings_ui::agents_page::press::{Course, KEPT, Press, Presses};
 use crate::welcome::Standing as Hooks;
 use crate::welcome::stand::Stand;
 use agents_page::{Can, Look, Setup, can_of, line_of, listed_line, listed_setup};
-use catalogue_page::agent_page::list::list_word;
+use catalogue_page::agent_page::list::{list_says_word, list_word};
 use catalogue_page::rows;
 use std::time::{Duration, Instant};
 
@@ -145,6 +145,40 @@ fn the_word_of_a_line_that_has_a_step_says_how_much_is_heard_and_when_a_set_up_f
         for (hears, was_failed) in [(Hears::Not, false), (Hears::Part, true), (Hears::Other, false)] {
             assert_eq!(&*list_word(stand, None, hears, was_failed), rows::word_of(stand, None), "{stand:?}");
         }
+    }
+}
+
+#[test]
+fn a_line_says_how_an_agent_stands_once_by_its_word_or_by_its_button_and_not_by_both() {
+    use Hears::{Not, Other, Part};
+    // (stand, how much is heard, the Set up of the line failed, the line has a button, the line says its word)
+    let table = [
+        // Where nothing can be pressed the word is the whole of what is said, except for an agent that was only found: the lead of the page says that of every line.
+        (Stand::Ready, Other, false, false, true),
+        (Stand::Found, Other, false, false, false),
+        (Stand::Seen, Other, false, false, false),
+        (Stand::SignIn, Other, false, false, true),
+        (Stand::Update, Other, false, false, true),
+        (Stand::NotInstalled, Other, false, false, true),
+        (Stand::OneStep, Other, false, false, true),
+        (Stand::Failed, Other, false, false, true),
+        // A button that does the very thing the word would say is the line's only word.
+        (Stand::SignIn, Other, false, true, false),
+        (Stand::Update, Other, false, true, false),
+        (Stand::NotInstalled, Other, false, true, false),
+        (Stand::OneStep, Other, false, true, false),
+        // A word that says what the button does not stays: how much of the agent is heard, that the Set up failed, that the Check failed.
+        (Stand::OneStep, Not, false, true, true),
+        (Stand::OneStep, Part, false, true, true),
+        (Stand::OneStep, Other, true, true, true),
+        (Stand::Failed, Other, false, true, true),
+    ];
+    for (stand, hears, failed, button, says) in table {
+        assert_eq!(list_says_word(stand, None, hears, failed, button), says, "{stand:?}, heard {hears:?}, failed {failed}, button {button}");
+    }
+    // While a press is at work its own word stands, whatever the line would say at rest.
+    for stand in [Stand::Ready, Stand::Found, Stand::Seen, Stand::OneStep, Stand::SignIn, Stand::NotInstalled, Stand::Failed, Stand::Update] {
+        assert!(list_says_word(stand, Some("Checking\u{2026}"), Other, false, false), "{stand:?}");
     }
 }
 

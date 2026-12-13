@@ -706,9 +706,15 @@ pub fn parse_numstat(bytes: &[u8]) -> HashMap<String, Count> {
     counts
 }
 
-/// A number with its thousands told apart: `1007` is `1,007`. This is the one way the program writes a count with its commas (b340): a count
-/// that comes as a `u64` (tokens, bytes, MiB) goes in as `as usize`, the same number on a 64-bit target.
+/// A number with its thousands told apart the way the window's language writes them: `1007` is `1,007` in English and `1 007` in Russian, which sets the groups apart with a space. This is
+/// the one way the program writes a count (b340): a count that comes as a `u64` (tokens, bytes, MiB) goes in as `as usize`, the same number on a 64-bit target.
 pub fn thousands(number: usize) -> String {
+    thousands_in(crate::i18n::lang(), number)
+}
+
+/// `thousands` for a language that is named, which is what a table test and a line that is written for a reader of another language ask for. Russian writes the space as a no-break space, so a
+/// count is never broken in two at the end of a line.
+pub fn thousands_in(lang: crate::i18n::Lang, number: usize) -> String {
     let digits = number.to_string();
     let mut out = String::new();
     for (ix, digit) in digits.chars().enumerate() {
@@ -717,7 +723,15 @@ pub fn thousands(number: usize) -> String {
         }
         out.push(digit);
     }
-    out
+    match lang {
+        crate::i18n::Lang::En => out,
+        crate::i18n::Lang::Ru => out.replace(',', "\u{a0}"),
+    }
+}
+
+/// `thousands` for a sentence that is English whatever the window speaks (a brief or a review that is sent to another agent, a note of the engine): the comma, in every window.
+pub fn thousands_en(number: usize) -> String {
+    thousands_in(crate::i18n::Lang::En, number)
 }
 
 /// A count that may be a lower bound: of a list that is whole it is the number with its thousands told apart, `2,999`, and of a list that
@@ -1297,5 +1311,29 @@ mod tests {
         for (number, said) in [(0, "0"), (7, "7"), (63, "63"), (999, "999"), (1000, "1,000"), (1007, "1,007"), (1_234_567, "1,234,567")] {
             assert_eq!(thousands(number), said);
         }
+    }
+
+    /// One count is one writing in each language: English sets the groups apart with a comma and Russian with a no-break space, and a number under a thousand is the same in both.
+    #[test]
+    fn a_count_is_written_the_way_the_language_of_the_window_writes_it() {
+        use crate::i18n::Lang;
+        let table = [
+            (0, "0", "0"),
+            (999, "999", "999"),
+            (1_000, "1,000", "1\u{a0}000"),
+            (5_000, "5,000", "5\u{a0}000"),
+            (12_345, "12,345", "12\u{a0}345"),
+            (1_234_567, "1,234,567", "1\u{a0}234\u{a0}567"),
+        ];
+        for (number, english, russian) in table {
+            assert_eq!(thousands_in(Lang::En, number), english, "{number}");
+            assert_eq!(thousands_in(Lang::Ru, number), russian, "{number}");
+        }
+        // The count that a window writes asks the window's language, and a test's is English unless it asks for another.
+        assert_eq!(thousands(1_234), "1,234");
+        let _speaking = crate::i18n::forced::speak(Lang::Ru);
+        assert_eq!(thousands(1_234), "1\u{a0}234");
+        assert_eq!(at_least(3_000, true), "3\u{a0}000+");
+        assert_eq!(thousands_en(1_234), "1,234", "a sentence that stays English keeps the English comma in a Russian window");
     }
 }

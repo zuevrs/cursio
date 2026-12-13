@@ -837,7 +837,7 @@ pub fn describe_agents(agents: &[Subagent]) -> Vec<String> {
         let doing = agent.glance.as_ref().map_or(String::new(), |glance| {
             let counts = glance
                 .counted()
-                .map(|(tools, tokens)| format!("{} tools, {} tokens", crate::diff::thousands(tools as usize), crate::diff::thousands(tokens as usize)));
+                .map(|(tools, tokens)| format!("{} tools, {} tokens", crate::diff::thousands_en(tools as usize), crate::diff::thousands_en(tokens as usize)));
             let told: Vec<String> = counts.into_iter().chain(glance.tool.as_ref().map(|tool| format!("at {tool}"))).collect();
             if told.is_empty() { String::new() } else { format!(" ({})", told.join(", ")) }
         });

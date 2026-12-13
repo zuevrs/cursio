@@ -31,7 +31,8 @@ fn a_sentence_of_the_thread_with_holes_is_put_together_by_the_sentence_of_the_ta
 
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     assert_eq!(turn::more_words(120), "и ещё 120 в Review");
-    assert_eq!(turn::more_words(1_200), "и ещё 1,200 в Review", "the count is written with its commas before it is put in");
+    // Mended to the new fact: Russian sets the thousands of a count apart with a no-break space (`diff::thousands`), not with a comma.
+    assert_eq!(turn::more_words(1_200), "и ещё 1\u{a0}200 в Review", "the count is written the way the language writes it before it is put in");
     assert_eq!(turn::status_line(Some("explore"), ToolState::Running, false, calls(), 1, None), "explore \u{b7} 3 calls, в работе: 1");
     // A line that has no row for what it says is English still, with its holes put in.
     assert_eq!(turn::status_line(None, ToolState::Running, false, calls(), 0, None), "3 calls");
@@ -54,7 +55,8 @@ fn a_counted_noun_of_the_thread_has_the_three_forms_of_russian_and_the_two_that_
         (11, "11 файлов изменено"),
         (21, "21 файл изменён"),
         (22, "22 файла изменено"),
-        (1_234, "1,234 файла изменено"),
+        // Mended to the new fact: the no-break space of Russian, where English has the comma.
+        (1_234, "1\u{a0}234 файла изменено"),
     ] {
         assert_eq!(turn::changed_words(count), words);
     }

@@ -47,7 +47,7 @@ impl Left {
 
 /// How a count is written, with its thousands told apart and the noun in the number it takes.
 fn counted(count: usize, one: &str, many: &str) -> String {
-    format!("{} {}", crate::diff::thousands(count), if count == 1 { one } else { many })
+    format!("{} {}", crate::diff::thousands_en(count), if count == 1 { one } else { many })
 }
 
 impl Detail {

@@ -47,13 +47,14 @@ pub(super) fn put_away(rest: &mut Vec<(Product, usize)>, product: Product) {
 }
 
 /// What the line that brings the sessions says: the agent, and how many files stand behind the rows (a count that a file with nothing asked in it makes a little too high). The count has
-/// its thousands told apart as every count of the window has (`diff::thousands`): `5,000`, and not `5000` beside the counts that are told otherwise.
-fn bring_words(name: &str, left: usize, open: bool) -> String {
+/// its thousands told apart as every count of the window has (`diff::thousands`): `5,000` in English and `5 000` in Russian, and not `5000`. The sessions it brings are called the OTHER
+/// sessions, as the line that puts them away and the tip of this one call them.
+pub(super) fn bring_words(name: &str, left: usize, open: bool) -> String {
     let left = crate::diff::thousands(left);
     if open {
         tr_f!("Show more sessions of {name} ({left})", name = name, left = left)
     } else {
-        tr_f!("Show all sessions of {name} ({left})", name = name, left = left)
+        tr_f!("Show other sessions of {name} ({left})", name = name, left = left)
     }
 }
 

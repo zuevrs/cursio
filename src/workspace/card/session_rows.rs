@@ -77,9 +77,10 @@ pub(super) fn list_folds_back(open: bool, filter: &Filter, rest: usize) -> bool 
     open && !filter.narrows() && rest > LIST_SHOWN + 1
 }
 
-/// What the row that lists the rest of a project's past sessions in the list of tabs says: `More (N)`, N being how many it lists.
+/// What the row that lists the rest of a project's past sessions in the list of tabs says: `More (N)`, N being how many it lists. Every count at the foot of a list is written as the window writes a
+/// count (`diff::thousands`), so that `1,200` is `1,200` here as it is in the line that brings the rest of an agent.
 pub(super) fn list_more_words(count: usize) -> String {
-    tr_f!("More ({count})", count = count)
+    tr_f!("More ({count})", count = crate::diff::thousands(count))
 }
 /// How many of them are read for what they used and how they ended: the newest ones, which are the ones that are seen.
 pub(super) const DIGESTS: usize = 24;
@@ -487,17 +488,18 @@ pub(super) fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> g
 /// What the row that lists the rest of the sessions says: `Show N more`, N being what the press lists (`next_batch`). The other lines of the list's foot (the switch for the archived
 /// ones, the places) are said as a funnel's switch says them.
 pub(super) fn more_words(count: usize) -> String {
-    tr_f!("Show {count} more", count = count)
+    tr_f!("Show {count} more", count = crate::diff::thousands(count))
 }
 
 /// What the row at the foot says of the sessions with no title: how many wait behind it, or how to fold them again when they are listed.
 pub(super) fn untitled_foot_words(count: usize, shown: bool) -> String {
+    let count = crate::diff::thousands(count);
     if shown { tr_f!("Hide no title ({count})", count = count) } else { tr_f!("No title ({count})", count = count) }
 }
 
 /// What the line says that stands where the sessions would be when what was searched for is among the archived ones only.
 fn only_archived_words(count: usize) -> String {
-    tr_f!("Only in Archived ({count})", count = count)
+    tr_f!("Only in Archived ({count})", count = crate::diff::thousands(count))
 }
 
 /// A row that has the keyboard's ring: the tone of the row that is picked, and the one ring. It is named so that a script, and a test, can tell

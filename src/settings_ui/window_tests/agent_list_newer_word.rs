@@ -63,5 +63,6 @@ fn an_agent_that_is_not_ready_says_how_it_stands_in_the_list_and_has_no_such_lin
     let boxes = drawn(cx, handle);
     assert!(!boxes.has("agent-page-says-untried"), "an agent that waits for a sign-in says so: {:?}", boxes.0.keys().filter(|name| name.starts_with("agent-page")).collect::<Vec<_>>());
     let said = words(cx, &view);
-    assert_ne!(of(&said, "claude"), rows::word_of(Stand::Ready, None), "{said:?}");
+    // MENDED to the new fact: a line that waits for a sign-in says so by its button, `Sign in`, once (`list_says_word`), and has no word beside it that says the same.
+    assert_eq!(of(&said, "claude"), "", "{said:?}");
 }

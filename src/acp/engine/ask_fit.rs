@@ -147,11 +147,11 @@ pub(super) fn said(whole: (usize, usize), told: &chat::Event) -> Option<String> 
     };
     let mut said = Vec::new();
     if offers.len() < whole.0 {
-        said.push(format!("The agent offered {} choices; the card has the first {}", crate::diff::thousands(whole.0), crate::diff::thousands(offers.len())));
+        said.push(format!("The agent offered {} choices; the card has the first {}", crate::diff::thousands_en(whole.0), crate::diff::thousands_en(offers.len())));
     }
     let letters = title.chars().count();
     if letters < whole.1 {
-        said.push(format!("The question is {} letters long; the card has the first {}", crate::diff::thousands(whole.1), crate::diff::thousands(letters.saturating_sub(1))));
+        said.push(format!("The question is {} letters long; the card has the first {}", crate::diff::thousands_en(whole.1), crate::diff::thousands_en(letters.saturating_sub(1))));
     }
     (!said.is_empty()).then(|| said.join(". "))
 }

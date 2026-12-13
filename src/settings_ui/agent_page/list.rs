@@ -53,8 +53,9 @@ impl SettingsView {
         self.agent_page_lines()
             .iter()
             .map(|row| {
-                let (line, stand, working, _) = self.agent_list_facts(row);
-                (row.agent.spec().key, self.agent_list_word(row, &line, stand, working).to_string())
+                let (line, stand, working, step) = self.agent_list_facts(row);
+                let said = list_says_word(stand, working, line.hears, self.agent_list_set_up_failed(row, stand, working), step.is_some());
+                (row.agent.spec().key, if said { self.agent_list_word(row, &line, stand, working).to_string() } else { String::new() })
             })
             .collect()
     }
@@ -115,6 +116,8 @@ impl SettingsView {
             rows::tone_of(stand, working.is_some(), &theme)
         };
         let action = step.and_then(|step| self.agent_list_action(row, step, failed, cx));
+        // How an agent stands is said once in its line, by the word or by the button (`list_says_word`).
+        let word = list_says_word(stand, working, listed.hears, failed, action.is_some()).then_some(word);
         // The line stands `room` in from the edge of the card, and its own padding is that much less, so the mark and the button stay where the card's padding put them.
         let room = Lit::Row.room();
         let about = div()
@@ -139,10 +142,12 @@ impl SettingsView {
                     .text_color(theme.text)
                     .child(SharedString::from(agent.title())),
             )
-            .child(named(
-                div().flex_none().text_size(px(calm::HINT_SIZE)).line_height(px(calm::HINT_LINE)).text_color(tone).child(word),
-                move || format!("agent-list-word-{key}"),
-            ));
+            .children(word.map(|word| {
+                named(
+                    div().flex_none().text_size(px(calm::HINT_SIZE)).line_height(px(calm::HINT_LINE)).text_color(tone).child(word),
+                    move || format!("agent-list-word-{key}"),
+                )
+            }));
         let line = named(
             div()
                 .id(SharedString::from(format!("agent-page-row-{key}")))
@@ -232,4 +237,20 @@ pub(in crate::settings_ui) fn list_word(stand: Stand, working: Option<&'static s
         (false, Hears::Part) => tr!("Cursio hears only part of it"),
         (false, Hears::Other) => rows::word_of(stand, None),
     })
+}
+
+/// Whether a line of the list says its word at all. How an agent stands is said ONCE in its line: by the word where nothing can be pressed (a reason, `Ready`, `Check failed`), by the button
+/// where the button says the very thing the word would (`Sign in` for `Needs sign-in`, `Update`, `Install`, `Set up`), and not at all for an agent that was only found, which the lead of the
+/// page says of every line of the list (`The agents Cursio found, and what each one needs`): what is left of the words is what an agent needs. A press that is at work says its own word.
+pub(in crate::settings_ui) fn list_says_word(stand: Stand, working: Option<&'static str>, hears: Hears, set_up_failed: bool, button: bool) -> bool {
+    if working.is_some() {
+        return true;
+    }
+    match stand {
+        Stand::Found | Stand::Seen => false,
+        Stand::SignIn | Stand::Update | Stand::NotInstalled => !button,
+        // Its word is a reason where it says how much is heard, or that the Set up failed: the button does not say that.
+        Stand::OneStep => !button || set_up_failed || hears != Hears::Other,
+        Stand::Ready | Stand::Failed => true,
+    }
 }

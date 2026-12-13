@@ -71,6 +71,16 @@ pub fn stopped_at_limit(look: Look, message: Option<&str>) -> bool {
     look == Look::Error && message.is_some_and(crate::accounts::is_rate_limit_error)
 }
 
+/// What a place that SAYS how an agent failed says of it: the sentence that the table of causes has for what it knows (`The service is busy`), which is the one the foot of the agent's Thread says,
+/// and the agent's own words as it said them where the table has none. `Agent::message` keeps the words as they were said (the amber of a limit and the time it lifts at are read from them), so
+/// this is for what is shown, and one failure is told in one voice by the foot, the head's card, the Board and the rail.
+pub fn failure_words(look: Look, said: &str) -> std::borrow::Cow<'_, str> {
+    if look != Look::Error {
+        return std::borrow::Cow::Borrowed(said);
+    }
+    crate::chat_states::known_failure_line(said).map_or(std::borrow::Cow::Borrowed(said), std::borrow::Cow::Owned)
+}
+
 /// How an agent shows where the queue of asks (`waiting::Queue`) has a say: the dot of its tab. An ask in the queue is the "needs you"
 /// look, whatever word the agent has for itself (a chat's ask and omp's dialog are not the hook's word), and an ask that was answered a
 /// moment ago is not shown as one while the agent still says "waiting": it is at work. The rule of what needs the person is
@@ -386,13 +396,15 @@ impl Agent {
 
     /// What the agent does and how it stands, in the model's words (`activity::View`): the one place the rail, the Board, the
     /// tabs, the Sessions panel and the notifications get their words for it. `look` and `message` are what the caller takes
-    /// the agent to be and to have said (a tab's dot has the queue of asks say the last word on whether it asks).
+    /// the agent to be and to have said (a tab's dot has the queue of asks say the last word on whether it asks). A failure is worded as the
+    /// Thread's own table of causes words it (`failure_words`), so that the head's card and the foot of the Thread tell it the same way.
     pub fn say_with<R>(&self, look: Look, message: Option<&str>, say: impl FnOnce(&crate::activity::View) -> R) -> R {
         let held = doing_of(&self.key);
+        let told = message.map(|said| failure_words(look, said));
         let view = crate::activity::View {
             state: look.state(),
             doing: held.as_ref().map(|(doing, _)| doing),
-            message,
+            message: told.as_deref(),
             quiet: std::time::Duration::from_secs(held.as_ref().map_or(0, |(_, quiet)| *quiet)),
         };
         say(&view)
@@ -2224,7 +2236,7 @@ pub fn said_of(card: &Card) -> Option<String> {
     match (message, reply) {
         // An ask to run a command is said by its lead (`Wants to run`): the command has the block under it (`command_of`).
         (Some(message), reply) if reply.is_none() || matches!(agent.look, Look::Waiting | Look::Error) => {
-            Some(ask_split(card).map_or_else(|| message.to_string(), |(lead, _)| lead))
+            Some(ask_split(card).map_or_else(|| failure_words(agent.look, message).into_owned(), |(lead, _)| lead))
         }
         (_, reply) => reply,
     }
@@ -5406,6 +5418,8 @@ mod hand_over_tests;
 mod card_marks_tests;
 #[cfg(test)]
 mod helpers_row_tests;
+#[cfg(test)]
+mod failure_voice_tests;
 #[cfg(test)]
 mod language_tests;
 // The head of a pane for an agent whose card is silent, which the tests of `vendors` used to ask.

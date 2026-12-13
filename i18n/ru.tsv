@@ -5056,7 +5056,7 @@ Copied the command that resumes it	Команда возобновления с�
 Hide other sessions of {name}	Скрыть остальные сессии {name}
 Other sessions of {name}	Остальные сессии {name}
 Sessions in folders outside your projects that Cursio did not start.	Сессии из папок вне ваших проектов, которые Cursio не запускал.
-Show all sessions of {name} ({left})	Показать все сессии {name} ({left})
+Show other sessions of {name} ({left})	Показать остальные сессии {name} ({left})
 Show more sessions of {name} ({left})	Показать ещё сессии {name} ({left})
 # src/workspace/card/ship_depth.rs
 Stashes · {count}	Отложенное · {count}

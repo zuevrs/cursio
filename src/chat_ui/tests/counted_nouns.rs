@@ -41,7 +41,8 @@ fn the_same_lines_take_the_form_of_the_russian_count_of_their_own_number() {
     }
     assert_eq!(rich::metrics_words(1, 1), "1 инструмент \u{b7} 1 токен");
     assert_eq!(rich::metrics_words(2, 3), "2 инструмента \u{b7} 3 токена");
-    // The form follows the last digits of the whole number, with its commas left out of it: 1,000 is many, 1,234 ends in four.
-    assert_eq!(rich::metrics_words(5, 1_000), "5 инструментов \u{b7} 1,000 токенов");
-    assert_eq!(rich::metrics_words(21, 1_234), "21 инструмент \u{b7} 1,234 токена");
+    // The form follows the last digits of the whole number, with its groups left out of it: 1 000 is many, 1 234 ends in four. Mended to the new fact: Russian sets the groups apart with a
+    // no-break space (`diff::thousands`), where English has the comma.
+    assert_eq!(rich::metrics_words(5, 1_000), "5 инструментов \u{b7} 1\u{a0}000 токенов");
+    assert_eq!(rich::metrics_words(21, 1_234), "21 инструмент \u{b7} 1\u{a0}234 токена");
 }
