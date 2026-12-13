@@ -49,7 +49,6 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // build226 (a new row, the table is mended to the new fact): the window starts a holder of a warm adapter by the person's own login shell, as a pane's program is
     // started, so that their files have set its environment; the holder itself starts the agent's adapter by `cli::agent_command`, which the row of `cli.rs` covers.
     ("src/acp/warm.rs", 1, "shell", "`login_command` runs the person's login shell, as `default_shell` chose it from `$SHELL`, with `exec` of this program and the words of a Thread's line, to hold an adapter ahead of a switch"),
-    ("src/acp_registry.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`, for the one file of the registry of agents that a person asked for by opening the list"),
     // fix143 i1 (b427, r130): a second program is started on purpose, so the row says 2 and names it (it said 1 for `run_tool` alone): after an install
     // puts a folder in place, `warm_run` runs the package's native program once with `--version`, so that the system's first look at it (7 to 10 s)
     // is not paid by the first Thread. It is a file in Cursio's own adapters folder, named from the root, and the card of the agent says which.
@@ -89,7 +88,6 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     // build184 k3 (a new row, the table is mended to the new fact): a key that runs a program of the person's own (`[[key_run]]` in the config). The line is
     // theirs and is parsed whole (no shell unless the line says `sh -c`), it runs only after they allowed that very line once, and it runs off the window's thread.
     ("src/keymap/scripts_run.rs", 1, "named+find", "`run_in` runs the program that the person's own `[[key_run]]` line names, with no input and in the entry's folder: a way from the root is started as it stands, and a bare name or a way that does not begin at the root is found by `terminal_command::resolve` in `agents::search_dirs` (a way in the entry's folder), and a program that no place has is not run"),
-    ("src/known_bad_file.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`, for the one small file of the agent versions that are known not to work"),
     ("src/limits.rs", 1, "root+named", "`run_original` runs `/bin/sh -c` with the status line command that the person's own agent settings had before Cursio's"),
     // design39 (a new row, the table is mended to the new fact): the refresh sign on Codex's plan card asks Codex itself, once, when a person presses it.
     ("src/limits/codex_ask.rs", 1, "find", "`run` starts the `codex` that `agents::on_path` names with `app-server`, once, when a person presses the refresh sign on Codex's plan card, to ask `account/rateLimits/read`, and ends it with what it started (a build for a test starts none)"),
@@ -143,13 +141,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/ssh_agent/page.rs", 2, "root+find+remote", "`check` runs `/usr/bin/ssh-add -l` on a Mac and the `ssh-add` that `agents::on_path` finds elsewhere, to ask the agent which keys it holds, and `computers_with_an_agent` runs the `remote::program()` with `-G` and no connection to read what ssh would use for a computer"),
     ("src/ssh_ask.rs", 1, "remote", "`version_of` runs the `remote::program()` that `connect` passes, with `-V` and nothing more, to read which OpenSSH it is (its asking needs 8.4), and ends it after five seconds"),
     ("src/tailscale.rs", 1, "find+root", "`run_status_json` runs the tailscale that `find_tailscale_binary` found in a PATH folder named from the root, else the app's own binary"),
-    ("src/update_check.rs", 1, "find", "`ask` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),
-    ("src/update_check/agents.rs", 1, "find", "`fetch` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`"),
-    // build135_updates_download (new rows, the table is mended to the new fact): the download of a newer Cursio and the feed of the preview channel.
-    // build238 item 1 (the row is mended to the new fact): the sum of the file is made in the program (`sum_of`, with `sha2`) and starts nothing, where `sum_of`
-    // ran the `shasum` that the window found, so the count is 2 and not 3 and the `/usr/bin/shasum` of a `root` is gone.
-    ("src/update_check/download.rs", 2, "find", "`resolve` and `get` run the `curl` that the window passes (`agents::on_path(\"curl\")`, which is `curl.exe` on a PC) for the head and the body of a release file"),
-    ("src/update_check/feed.rs", 1, "find", "`ask_why` runs the `curl` that its caller passes, which is `agents::on_path(\"curl\")`, for the list of the releases"),
+    // Mended to the new fact: every fetch starts its `curl` in this one place and the callers only pass the program, so the six files that each started it have no row any more.
+    ("src/update_check/transport.rs", 1, "find", "`spawn` runs the `curl` that its callers pass, which is `agents::on_path(\"curl\")` (`curl.exe` on a PC), for every file that the window fetches: the registry of agents, the versions known not to work, the checks for a newer Cursio and for newer agents, the list of the releases and the head and body of a release file"),
     // A new row (the table is mended to the new fact): the sessions that Hermes's own screen began are in the table of its `sessions list`, which its protocol's list leaves out.
     ("src/vendors/hermes_sessions.rs", 1, "find", "`run` runs the `hermes` that `agents::way_to` found in the folders of `agents::search_dirs` (the program of the line that starts its Thread, as a way from the root), with `sessions list --source cli` and the name of the folder, for no more than eight seconds, to read the table of the sessions that its screen began: what it prints is read and never run"),
     // The readers of what a person set on an agent's own screen (`vendors::session_picks`): each runs the `sqlite3` that `agents::on_path` found, read-only, for one query.
