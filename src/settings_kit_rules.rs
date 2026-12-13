@@ -34,7 +34,8 @@ pub(crate) const CHOICE_LOOKS: &[(&str, usize, &str)] = &[
     ("src/settings_ui/computers.rs", 10, "chips that are acts or a pick on the Computers page: Reconnect now, Roll back, Try again, Open, the offers of a far folder, Go on and Cancel of a move, Details, and the ssh hosts"),
     // Mended in r206 to the new fact: build172 took the Library's raw chip away (it has ONE chip now, the kind of a new entry), and brought the Customize sheet's own two (next row).
     ("src/settings_ui/customize.rs", 2, "the sheet's own: the chip that opens the menu of places (an act) and the pill of each kind of what is customized, the lit one chosen (a filter of the list, not a setting)"),
-    ("src/settings_ui/library_page.rs", 1, "the kind of a new entry (Prompt, Skill, MCP server) as text chips with no track (the Library's own item)"),
+    // Mended to the new fact: the card of what the agents have (Import) is two picks of many, a chip for each thing to import and a chip for each agent to link the picked skills into; neither is a choice of two to four.
+    ("src/settings_ui/library_page.rs", 3, "the kind of a new entry (Prompt, Skill, MCP server) as text chips with no track (the Library's own item), and in the card of what the agents have a chip for each thing to import and one for each agent to link the picked skills into, lit while picked (the kit has no control for a pick of many)"),
     ("src/settings_ui/roots.rs", 1, "the folders offered to add (`~/Projects`): a suggestion chip is an act, and it wears the chip so that it is not read as a word"),
     // build171 (f1): the form's drawing moved to `schedule_form/view.rs`. The agent chips (one raw `Button` with the agent's mark), the pills of a command's examples (one raw
     // `Button`) and the projects of Where (one `widgets::chip` for each, lit when chosen) stay; the time pills are gone (f2 chooses the time by kind), and `Choose…` is a button.
