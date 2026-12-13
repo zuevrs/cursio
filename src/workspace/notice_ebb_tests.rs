@@ -42,14 +42,28 @@ fn with_the_line(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, crate::
     (guard, clock, handle, view)
 }
 
+/// How long after it comes a line is whole: it comes in at nine tenths of its size and settles over a quarter of a second (`notice_card::look_at`), and what the hairline is a share of is the width that the
+/// line has at the moment. So the length that it has in the first frame is not the one that half of it is read against at half the time (220 at first against 240 once the line is whole, in a line of
+/// this window). Half a second is longer than the spring takes to come within a hair of its end.
+const CAME_IN: Duration = Duration::from_millis(500);
+
+/// How long the hairline is when the line is whole and none of its `lasts` has gone, worked out from how long it is once the line has come in and the share of the time that is left then. This moves the
+/// clock on by `CAME_IN`.
+fn whole_when_settled(cx: &mut TestAppContext, handle: AnyWindowHandle, lasts: Duration) -> f32 {
+    wait(cx, CAME_IN);
+    let (now, _) = length(cx, handle).expect("a hairline when the line has come in");
+    now / (1.0 - CAME_IN.as_secs_f32() / lasts.as_secs_f32())
+}
+
 #[gpui_kit::test]
 fn the_hairline_is_whole_at_first_half_at_half_the_time_and_gone_with_the_line(cx: &mut TestAppContext) {
     let (_guard, _clock, handle, view) = with_the_line(cx);
 
-    let (whole, line) = length(cx, handle).unwrap_or_else(|| panic!("the line has a hairline when it comes:\n{}", crate::probe::all()));
-    assert!(whole > 100.0 && whole < line, "it is the line's room, less what is left at both ends: {whole} of a line {line} wide");
+    let (first, line) = length(cx, handle).unwrap_or_else(|| panic!("the line has a hairline when it comes:\n{}", crate::probe::all()));
+    assert!(first > 100.0 && first < line, "it is the line's room, less what is left at both ends: {first} of a line {line} wide");
+    let whole = whole_when_settled(cx, handle, Duration::from_secs(8));
 
-    wait(cx, Duration::from_secs(4));
+    wait(cx, Duration::from_millis(3_500));
     let (now, _) = length(cx, handle).expect("the hairline at 4 s");
     assert!((now - whole / 2.0).abs() < 1.0, "half of it at 4 s of the 8: {now} of {whole}");
 
@@ -68,9 +82,9 @@ fn the_hairline_of_the_line_that_follows_archive_runs_over_its_own_time(cx: &mut
     let _clock = crate::widgets::step_clock_in_test();
     let key = "Claude Code:ebb".to_string();
     cx.update(|cx| view.update(cx, |ws, cx| ws.notice_offering("Archived, not deleted", Action::UndoArchive { key, before: Default::default() }, cx)));
-    let (whole, _) = length(cx, handle).expect("a hairline");
+    let whole = whole_when_settled(cx, handle, UNDO_LINE);
     // b3724 mends this pin to the new fact: the line of Archive runs five seconds (`UNDO_LINE`), where it ran the two and a half of `SETTLED`.
-    wait(cx, UNDO_LINE / 2);
+    wait(cx, UNDO_LINE / 2 - CAME_IN);
     let (now, _) = length(cx, handle).expect("a hairline");
     assert!((now - whole / 2.0).abs() < 1.0, "half of it at half of UNDO_LINE ({UNDO_LINE:?}) and not at half of eight seconds: {now} of {whole}");
 }
@@ -78,8 +92,8 @@ fn the_hairline_of_the_line_that_follows_archive_runs_over_its_own_time(cx: &mut
 #[gpui_kit::test]
 fn the_hairline_stands_still_under_the_pointer_and_goes_on_from_where_it_stood_when_the_pointer_leaves(cx: &mut TestAppContext) {
     let (_guard, _clock, handle, view) = with_the_line(cx);
-    let (whole, _) = length(cx, handle).expect("a hairline");
-    wait(cx, Duration::from_secs(2));
+    let whole = whole_when_settled(cx, handle, Duration::from_secs(8));
+    wait(cx, Duration::from_millis(1_500));
     let (before, _) = length(cx, handle).expect("a hairline at 2 s");
     assert!((before - whole * 0.75).abs() < 1.0, "three quarters of it at 2 s of the 8: {before} of {whole}");
 
