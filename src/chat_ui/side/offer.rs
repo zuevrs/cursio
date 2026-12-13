@@ -149,7 +149,7 @@ fn asked_of_itself(log: &ChatLog) -> Result<(), Why> {
 }
 
 /// Whether the Thread may be asked something on the side, in the order that a person would meet the reasons: no Thread, not open yet, over,
-/// nothing said, and then what the agent is and says it can do.
+/// what the agent is (a card with no side never has one), nothing said, and then what the agent says it can do.
 pub(crate) fn offer(thread: &Thread) -> Result<Plan, Why> {
     let log = thread.log.ok_or(Why::NoThread)?;
     if !thread.local {
@@ -161,13 +161,14 @@ pub(crate) fn offer(thread: &Thread) -> Result<Plan, Why> {
     if !log.ready || log.loading_total.is_some() {
         return Err(Why::Loading);
     }
+    // The card first, then what was said, then the fork: an agent whose card has no side (or that no card knows) is refused for that, which is the fact that never changes. Asked
+    // after the fork, a Thread of pi or Grok was told that its agent "did not say it can fork a session", as if it might say so another day (b2427); asked after what was said, a
+    // Thread of Hermes Agent, Antigravity or Grok that had no word yet was told to say one first, as if a side would come of it.
+    let card = card_of(log, thread.command).ok_or(Why::NoWay)?;
+    let way = card.side.ok_or(Why::NoWay)?;
     if !log.items.iter().any(|item| matches!(item, Item::User { queued: false, .. })) {
         return Err(Why::NothingSaid);
     }
-    // The card first, then the fork: an agent whose card has no side (or that no card knows) is refused for that, which is the fact that never changes. Asked
-    // after the fork, a Thread of pi or Grok was told that its agent "did not say it can fork a session", as if it might say so another day (b2427).
-    let card = card_of(log, thread.command).ok_or(Why::NoWay)?;
-    let way = card.side.ok_or(Why::NoWay)?;
     // An agent that cannot fork its session is asked in a session of its own only where its card says so: the side then knows the Thread by a brief and forks nothing, so it needs no session of the Thread's.
     let seeded = !log.can_fork;
     if seeded && !way.seeded {

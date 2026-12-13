@@ -32,7 +32,6 @@ fn its_tip_says_the_command_and_each_thing_its_card_lacks_as_a_sentence() {
             "agy",
             "Ask on the side is not offered for Antigravity",
             "Send now stops Antigravity's turn and sends the message as a new one",
-            "Antigravity does not tell how much of its plan is left",
         ]
     );
 }

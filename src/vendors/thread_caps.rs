@@ -533,14 +533,14 @@ const DEVIN: Row = &[
 ];
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::chat_options::fixtures;
     use serde_json::json;
     use std::collections::HashSet;
 
     /// The recorded start of each agent: the file of a real run that holds its answer to `initialize` and to `session/new`.
-    const STARTS: [(VendorId, &str); 13] = [
+    pub(crate) const STARTS: [(VendorId, &str); 13] = [
         (VendorId::Claude, "src/acp/tests/wires/claude-0.99.0-handshake.jsonl"),
         (VendorId::Codex, "src/acp/tests/wires/codex-2.3.0-handshake.jsonl"),
         (VendorId::Omp, "src/acp/tests/wires/omp-18.13.3-acp-handshake.jsonl"),
@@ -558,7 +558,7 @@ mod tests {
 
     /// The answer to `initialize` and the answer to `session/new` that a recorded file holds, each null where it holds none. A file is either the plain lines that the agent sent or
     /// the wrapped lines of a recorded handshake (`{"t": .., "d": .., "line": "<what was sent>"}`).
-    fn start_of(file: &str) -> (Value, Value) {
+    pub(crate) fn start_of(file: &str) -> (Value, Value) {
         let text = std::fs::read_to_string(crate::testkit::tree::root().join(file)).unwrap_or_else(|why| panic!("{file}: {why}"));
         let (mut init, mut session) = (Value::Null, Value::Null);
         for line in text.lines().filter(|line| !line.trim().is_empty()) {

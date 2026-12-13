@@ -101,6 +101,21 @@ fn every_card_has_its_test_above() {
 }
 
 #[test]
+fn a_thread_with_no_word_yet_is_told_it_has_no_side_where_the_card_has_none_and_to_say_a_word_first_where_it_has_one() {
+    // A word typed to ask on the side at the start of a Thread of an agent with no side said "nothing has been said yet", which is a thing that a word would mend: it would not.
+    for vendor in VendorId::ALL {
+        let card = vendor.spec();
+        let command = command_of(card);
+        let mut log = ChatLog::default();
+        log.apply(Event::Hello { who: card.display_name.into(), cwd: "/work".into(), ready: true, session: Some("s1".into()) });
+        log.apply(Event::Forkable { can: true });
+        let got = offer(&Thread { log: Some(&log), command: Some(&command), session: Some("s1"), folder: Some(Path::new("/work")), local: true, pane: true }).err();
+        let expected = if card.side.is_some() { Why::NothingSaid } else { Why::NoWay };
+        assert_eq!(got, Some(expected), "{}: nothing said yet", card.key);
+    }
+}
+
+#[test]
 fn an_agent_that_no_card_knows_is_refused_for_the_card_whatever_it_says_of_forking() {
     let mut log = ChatLog::default();
     log.apply(Event::Hello { who: "Some Other Agent".into(), cwd: "/work".into(), ready: true, session: Some("s1".into()) });

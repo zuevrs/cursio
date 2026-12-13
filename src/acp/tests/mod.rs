@@ -179,6 +179,10 @@ mod antigravity;
 mod antigravity_plan;
 // The refusal of a service that Antigravity says as its whole answer and ends the turn well with: the card reads it, the turn fails, and the window words its cause (`antigravity_failure_answer.rs`).
 mod antigravity_failure_answer;
+// The command that a real Antigravity asks about stands under the question (it names the argument `CommandLine`), as the command of every other agent's ask does (`antigravity_command_ask.rs`).
+mod antigravity_command_ask;
+// The command that a real Devin asks about is under the question once, though the agent gives it twice (in its input and as the preview in the content of the call) (`devin_command_once.rs`).
+mod devin_command_once;
 // What a Thread begun with `--client-terminal` does with the commands that Devin CLI asks it to run, and how it reads Devin's handshake (the card of Devin).
 mod devin_terminals;
 // A signed-out Devin of 2026-11-21 refused `session/new` with the code -32000 and `Authentication failed:`: the Thread asks to sign in, or ends in one line when nobody is there to ask. (The Devin of 2026-12-08 answers `session/new` and refuses the first message: `real_signed_out`.)

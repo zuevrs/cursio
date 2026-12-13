@@ -115,16 +115,16 @@ Said fresh=false text=" start"
 Said fresh=false text=" with"
 Said fresh=false text="."
 Usage used=13030 size=256000
-ToolBegan id="call_85e3ddc7a3214da1895a8a49" kind="other" title="ask_user_question"
-Working doing="ask_user_question" secs=8
-Told state=Working activity="ask_user_question"
+ToolBegan id="call_85e3ddc7a3214da1895a8a49" kind="other" title="Ask User Question"
+Working doing="Ask User Question" secs=8
+Told state=Working activity="Ask User Question"
 Ask id=1 what=question title="You haven't given me a task yet — what should I do first in this Thread?" offers=["Explore the workspace (Recommended)", "Explain Cursio commands", "Start a coding task", "Nothing yet"] shape={"notes":["I list the files here and give you a quick summary of what this project is.","I run cursio --help and summarize what pane and agent commands are available.","You describe what to build or fix, and I get going on it.","I stand by until you send your next message."],"free":"Other"}
 Told state=Waiting message="Question: You haven't given me a task yet — what should I do first in this Thread?"
 Person answers ask=1 choice=0
 Answered id=1 label="Explore the workspace (Recommended)" ok=true
-Told state=Working activity="ask_user_question"
+Told state=Working activity="Ask User Question"
 Sent answer id=0 result={"outcome":"accepted","answers":{"You haven't given me a task yet — what should I do first in this Thread?":"Explore the workspace (Recommended)"}}
-ToolEnded id="call_85e3ddc7a3214da1895a8a49" ok=true title="Ask: You haven't given me a task yet — what should I do first in this Thread?" details=[out:"User has answered your questions: \"You haven't given me a task yet — what should I do first in this Thread?\"=\"Explore the workspace (Recommended)\". You can now…"]
+ToolEnded id="call_85e3ddc7a3214da1895a8a49" ok=true title="Ask User Question" details=[out:"User has answered your questions: \"You haven't given me a task yet — what should I do first in this Thread?\"=\"Explore the workspace (Recommended)\". You can now…"]
 Usage used=13080 size=256000
 Thought text="The"
 Thought text=" user"

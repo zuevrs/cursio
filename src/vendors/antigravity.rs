@@ -61,7 +61,7 @@ pub static ACP_QUIRKS: AntigravityQuirks = AntigravityQuirks;
 const MOST_WORKSPACE: usize = 40;
 
 impl VendorAcpQuirks for AntigravityQuirks {
-    /// A read, and a call of a tool of Cursio's own server, said as every agent's are (`Read` and the file's path, `Ran pane_list in cursio`). The server and the tool are joined by a single underscore in the agent's name, so they can be told
+    /// A read, a write of a file, and a call of a tool of Cursio's own server, said as every agent's are (`Read` and the file's path, `Edit` and the file's path, `Ran pane_list in cursio`). The server and the tool are joined by a single underscore in the agent's name, so they can be told
     /// apart only where the server is known: Cursio's is, and a title that names another server is left as it was said. What the agent put in `rawInput` is its own summary of the call, so no words of what the tool was given follow.
     /// A call that hands work to a helper is said by the `Role` that it gave the helper (`README Reader`), in every frame of it, where the title is `Run invoke_subagent`; an input with no `Role` leaves the title the call has.
     fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
@@ -78,6 +78,18 @@ impl VendorAcpQuirks for AntigravityQuirks {
             // A read is titled `File notes.txt` (SEEN on 1.5.14): the word `File` and the name, which a row said as `Read File notes.txt` in plain words, no path. It is said as `Read` and the path that the
             // call named (`locations`, `rawInput.Path`), and as `Read` and the name where it named none.
             return Reworded::read(call.file().unwrap_or(name));
+        }
+        if call.kind == "edit"
+            && let Some(name) = call.title.trim().strip_prefix("File ")
+        {
+            // A write is titled the same way (SEEN on 1.5.14, `captures/antigravity-2026-12-11-edit`: kind `edit`, `File big.txt`, the whole path in `locations`), and its row said the path and then the title again,
+            // `Edited /tmp/work/big.txt File big.txt`. It is said as `Edit` and the path that the call named, and as the name where it named none. A file of the agent's own folder (the plan that it writes there, which
+            // `plan_in_file` finds by this very title where no place is named) is left as it came.
+            let path = call.file().unwrap_or(name).trim();
+            if path.is_empty() || path.contains(char::is_control) || is_in_own_folder(path) {
+                return None;
+            }
+            return Some(Reworded::titled(format!("Edit {path}")));
         }
         let tool = call.title.trim().strip_prefix("Run mcp_")?.strip_prefix(crate::mcp_setup::NAME)?.strip_prefix('_')?;
         Reworded::mcp(crate::mcp_setup::NAME, tool).map(|said| said.with_given(json!({})))

@@ -1708,7 +1708,8 @@ pub(super) fn glance(details: &[Detail]) -> Vec<Detail> {
 }
 
 pub(super) fn command_of(input: &Value) -> Option<String> {
-    let command = input.get("command").or_else(|| input.get("cmd"))?;
+    // Antigravity names the arguments of its tools with a capital (`CommandLine`, as `Path` and `Content`), and the other agents `command` or `cmd`.
+    let command = input.get("command").or_else(|| input.get("cmd")).or_else(|| input.get("CommandLine"))?;
     match command {
         Value::String(text) => Some(text.clone()),
         Value::Array(words) => Some(

@@ -157,8 +157,10 @@ fn antigravity_says_a_read_from_the_file_that_the_call_named_and_from_its_name_w
     assert_eq!(said(VendorId::Antigravity, &read("File notes.txt", Some(&places), Some(&given))), said_as);
     assert_eq!(said(VendorId::Antigravity, &read("File notes.txt", None, Some(&given))), said_as);
     assert_eq!(said(VendorId::Antigravity, &read("File notes.txt", None, None)), Some(Reworded::titled("Read notes.txt")));
-    // Only a read: the same words on a call of another kind, a title that is no `File` and a name, and the word alone are left as they were said.
-    assert_eq!(said(VendorId::Antigravity, &CallWords { kind: "edit", ..read("File notes.txt", Some(&places), None) }), None);
+    // Only a read or a write: the same words on a call of another kind, a title that is no `File` and a name, and the word alone are left as they were said. (Mended to the new fact: the
+    // same words on a write are said as an edit of the file now, `antigravity_file_rows_tests`; this line said that they were left as they came.)
+    assert_eq!(said(VendorId::Antigravity, &CallWords { kind: "other", ..read("File notes.txt", Some(&places), None) }), None);
+    assert_eq!(said(VendorId::Antigravity, &CallWords { kind: "edit", ..read("File notes.txt", Some(&places), None) }), Some(Reworded::titled("Edit /work/project/notes.txt")));
     for title in ["Read notes.txt", "File", "Files notes.txt", "file notes.txt"] {
         assert_eq!(said(VendorId::Antigravity, &read(title, Some(&places), None)), None, "{title:?}");
     }

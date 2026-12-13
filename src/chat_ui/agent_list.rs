@@ -165,7 +165,7 @@ pub(crate) type AgentsSource = Rc<dyn Fn(&App) -> Option<AgentList>>;
 const NO_SIDE_QUESTIONS: &str = "no side questions";
 /// `Send now` ends the turn that runs and sends the message as a turn of its own (`vendors::SendNow::StopsAndSends`).
 const STOPS_TO_SEND: &str = "stops to send";
-/// The agent tells no numbers of its plan that the window could show (`limits::tells_plan_usage`).
+/// The agent tells no numbers of its plan that the window could show (`limits::reads_plan_usage`).
 const NO_USAGE_NUMBERS: &str = "no usage numbers";
 /// What stands between the words of `AgentRow::lacks`.
 const LACKS_JOIN: &str = " \u{b7} ";
@@ -182,7 +182,7 @@ fn lack_sentence(fact: &str, who: &str) -> Option<String> {
 }
 
 /// What the card `spec` says its agent lacks, in the order of the line: side questions, the way `Send now` goes, the numbers of the plan. `tells_usage` is
-/// whether the agent tells how much of its plan is used (the card has no slice for it: `limits.rs` reads two agents' files).
+/// whether the window can read how much of the agent's plan is used (the card has no slice for it: `limits.rs` reads the agents' files and asks the ones that tell when asked).
 pub(crate) fn lacks_in(spec: &crate::vendors::VendorSpec, tells_usage: bool) -> Vec<&'static str> {
     let mut lacks = Vec::new();
     if spec.side.is_none() {
@@ -201,7 +201,7 @@ pub(crate) fn lacks_in(spec: &crate::vendors::VendorSpec, tells_usage: bool) -> 
 /// lacks nothing that is said: nothing is known of it.
 pub(crate) fn lacks_of(name: &str) -> Vec<&'static str> {
     match crate::vendors::by_name(name) {
-        Some(vendor) => lacks_in(vendor.spec(), crate::limits::tells_plan_usage(name)),
+        Some(vendor) => lacks_in(vendor.spec(), crate::limits::reads_plan_usage(name)),
         None => Vec::new(),
     }
 }

@@ -269,7 +269,7 @@ impl VendorAcpQuirks for HermesQuirks {
         cause_before_notice(answer)
     }
 
-    /// A read, the call that looks a tool up (`tool_describe`), and a tool of an MCP server that a client sent in `session/new`. The tool is called by Hermes Agent `mcp__editor_NAME_HASH__tool` (SEEN on 0.23.2, the real call of Cursio's `pane_list`: `mcp__editor_cursio_86ff2559__pane_list`),
+    /// A read, a write, a patch and a search of files, the call that looks a tool up (`tool_describe`), and a tool of an MCP server that a client sent in `session/new`. The tool is called by Hermes Agent `mcp__editor_NAME_HASH__tool` (SEEN on 0.23.2, the real call of Cursio's `pane_list`: `mcp__editor_cursio_86ff2559__pane_list`),
     /// so a row said it with the prefix and the hash of the agent's own bookkeeping where the person knows the server by its name. The row is said from the name that was sent (`Ran pane_list in cursio`);
     /// a server of Hermes' own list keeps the name it has, which needs no mending.
     fn reword_call(&self, call: &CallWords<'_>) -> Option<Reworded> {
@@ -279,6 +279,12 @@ impl VendorAcpQuirks for HermesQuirks {
             && let Some(name) = call.title.trim().strip_prefix("read_file:")
         {
             return Reworded::read(call.file().unwrap_or(name));
+        }
+        // The tools that write a file, patch one and search for files are titled the same way (SEEN on 0.23.2 and 1.0.0: `write_file: /tmp/work/AGENTS.md` and `patch: big.txt`, kind `edit`, the file in `locations`;
+        // `search_files: *`, kind `search`): the name of the agent's own tool and a colon before what it was given, so a row said `Editing write_file: ...` and `Searched search_files: ...` where the person reads
+        // the file and the pattern. They are said as the plain verb and the file that the call named (or what it was searched for), as the read is.
+        if let Some(said) = file_tool_words(call) {
+            return Some(said);
         }
         // The call that looks a tool up is titled `tool_describe: Reading tool details · 1 tool` (SEEN on 0.23.2, the real call before the one of `pane_list`: kind `other`): the name of the agent's own tool, a colon
         // and a space before the agent's own words, as a read has. It is said as the words after them. A title that has only the name, or no words after it, or a line break in them, is left as it came.
@@ -712,6 +718,20 @@ fn launched(update: &Value, worded: Value) -> Option<HelperFrame> {
 
 /// How the title of the call that searches for tools begins: the agent's name for the tool, its own words, and a middle dot before the first query (`tool_search: Searching tools · question`).
 const TOOL_SEARCH: &str = "tool_search: Searching tools \u{b7} ";
+
+/// The tools of the agent that write a file, patch one and search for files, as the title of a call begins: the kind of the call, the agent's name for the tool with its colon, and the verb that the Thread says the
+/// call with (`file_tool_words`).
+const FILE_TOOLS: [(&str, &str, &str); 3] = [("edit", "write_file:", "Write"), ("edit", "patch:", "Edit"), ("search", "search_files:", "Search")];
+
+/// A call of one of the tools of `FILE_TOOLS`, said as its verb and what it was about: the file that the call named for a write and a patch (the name after the colon where it named none), and what was searched for
+/// for a search. A title with nothing after the colon or a line break in it, one of another kind and one that only looks like these are none of them.
+fn file_tool_words(call: &CallWords<'_>) -> Option<Reworded> {
+    let title = call.title.trim();
+    let (_, name, verb) = FILE_TOOLS.iter().find(|(kind, name, _)| *kind == call.kind && title.starts_with(name))?;
+    let after = title[name.len()..].trim();
+    let about = if call.kind == "search" { after } else { call.file().unwrap_or(after) };
+    (!about.is_empty() && !about.contains(char::is_control)).then(|| Reworded::titled(format!("{verb} {about}")))
+}
 
 /// How the title of a shell call begins: the agent's name for the tool and a space (`terminal: ls -la`). It is no part of a command, and the shell is never asked to run it.
 const TERMINAL: &str = "terminal: ";

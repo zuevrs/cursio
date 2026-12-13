@@ -816,7 +816,7 @@ const TOOL_NAMES: [&str; 8] = ["run", "bash", "sh", "zsh", "shell", "terminal", 
 /// What a permission's card asks over its block (`b718`). A command is said ONCE: the block under the question has it (`$ cargo test`, and under
 /// it what the agent says it is for), so the question does not say it again where its words would be only the command's own: `Run this
 /// command?`. That is so where the agent titled the call by the command (Codex: `cargo test`), by the command in backticks (Claude Code), by
-/// the name of its tool and the command (`Run cargo test`, `bash: ls`), or by the name of its tool alone or by nothing (OpenCode's `bash`, a
+/// the name of its tool and the command (`Run cargo test`, `bash: ls`), by what it did with the names of its programs (Devin's `Ran ls, test`), or by the name of its tool alone or by nothing (OpenCode's `bash`, a
 /// `Run` or a `Terminal`, `a tool call`: `says_only_the_command`). Words of the agent's own about the call (`Install the packages?`) say what
 /// the block does not, and stay the question, with the command in the block under them.
 ///
@@ -858,6 +858,12 @@ fn says_only_the_command(title: &str, command: &str) -> bool {
     let named = bare(first_line(&title));
     let command = bare(command);
     if named.is_empty() || named.eq_ignore_ascii_case("a tool call") || is_tool_name(&named) {
+        return true;
+    }
+    // A title that says what the command did, by the programs it ran (Devin's `Ran ls, test, echo`): the command has not run yet when it is asked about, and the programs are in the block under the question.
+    if let Some(programs) = named.strip_prefix("Ran ")
+        && programs.split(", ").all(|name| !name.trim().is_empty() && command.contains(name.trim()))
+    {
         return true;
     }
     let Some(front) = named.strip_suffix(command.as_str()) else {
@@ -2390,6 +2396,8 @@ mod shell_words_tests;
 mod title_tests;
 #[cfg(test)]
 mod real_asks_tests;
+#[cfg(test)]
+mod ran_title_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

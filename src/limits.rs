@@ -834,6 +834,16 @@ pub fn tells_plan_usage(name: &str) -> bool {
     matches!(crate::vendors::by_name(name), Some(crate::vendors::VendorId::Claude | crate::vendors::VendorId::Codex))
 }
 
+/// Whether the window reads how much of the plan of the agent of this name is used, from the agent's files or from its own answer when it is asked (the slots of `Shown`): the two of
+/// `tells_plan_usage`, whose accounts have bars and whose full plan offers another agent, and Antigravity, Cursor Agent, Grok and omp, whose numbers the line under the field shows.
+/// The list of agents says by it what an agent does not tell, so that a row never says of an agent whose numbers the window reads that it tells none. Like `tells_plan_usage`, it
+/// says what the code can read and not whether the agent has told yet, and it looks the name up as every name of an agent is (`vendors::by_name`).
+pub fn reads_plan_usage(name: &str) -> bool {
+    let told = || Some(Limits::default());
+    let every_slot = Shown { claude: told(), codex: told(), antigravity: told(), cursor: told(), grok: told(), omp: told() };
+    crate::vendors::by_name(name).is_some_and(|card| every_slot.of(card.spec().display_name).is_some())
+}
+
 /// Reads what both of them have told, now. Slow (it reads files): not for a thread that draws. What Codex itself said when it was asked (`codex_ask`, the sign on the card)
 /// stands beside what its files say, and the newer of the two is Codex's.
 pub fn read(now: i64) -> Shown {

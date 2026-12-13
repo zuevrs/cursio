@@ -59,14 +59,15 @@ fn a_row_is_made_with_what_the_card_of_its_agent_says_it_lacks() {
     let list = agent_rows(&entries, None, None, "Claude Code", &state, &|_| None, &|_| 0);
     let lacks = |name: &str| list.rows.iter().find(|row| row.name == name).unwrap_or_else(|| panic!("{name} is a row")).lacks.clone();
     assert_eq!(lacks("Claude Code"), "", "Claude Code lacks none of the three");
-    assert_eq!(lacks("Cursor Agent"), "stops to send \u{b7} no usage numbers");
+    // Mended to the new fact (`limits::reads_plan_usage`): the window reads the plan numbers of Cursor Agent and omp, so their rows no longer say that they tell none.
+    assert_eq!(lacks("Cursor Agent"), "stops to send");
     assert_eq!(lacks("Gemini CLI"), "stops to send \u{b7} no usage numbers");
-    assert_eq!(lacks("omp"), "no usage numbers");
+    assert_eq!(lacks("omp"), "");
     assert_eq!(lacks("Alpha"), "", "no card knows Alpha, and nothing is said of what is not known");
     assert!(list.rows.iter().all(|row| row.name != "Delta"), "an agent that is not here is no row, so nothing is said of what it lacks");
     // An agent in use that is not in the catalogue at all is a row too, with what its card says.
     let list = agent_rows(&[], None, None, "Cursor Agent 1.2", &state, &|_| None, &|_| 0);
-    assert_eq!(list.rows[0].lacks, "stops to send \u{b7} no usage numbers", "the agent in use that no entry is: its card is found by the name it gave");
+    assert_eq!(list.rows[0].lacks, "stops to send", "the agent in use that no entry is: its card is found by the name it gave");
 }
 
 #[gpui_kit::test]
@@ -116,7 +117,7 @@ fn a_script_is_told_what_each_agent_lacks_after_its_word_and_the_rows_that_lack_
     // MENDED to the new fact (`build162_agent_list_plain`): an agent that is only found has no word, so no brackets (they were `[Found]` on every row); what an
     // agent lacks stands where the brackets were.
     assert!(said.contains("Claude Code (in use) (1 open); "), "a row that lacks nothing is told by its name, and what follows is its count and then the next row: {said}");
-    assert!(said.contains("Cursor Agent (lacks: stops to send \u{b7} no usage numbers)"), "{said}");
+    assert!(said.contains("Cursor Agent (lacks: stops to send)"), "{said}");
     assert!(said.contains("pi (lacks: stops to send \u{b7} no usage numbers)"), "{said}");
     assert!(said.contains("Alpha") && !said.contains("Alpha (lacks"), "{said}");
 }

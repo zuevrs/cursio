@@ -58,6 +58,9 @@ impl VendorAcpQuirks for GrokQuirks {
         if let Some(read) = read_without_marks(call) {
             return Some(read);
         }
+        if let Some(asked) = question_called(call) {
+            return Some(asked);
+        }
         let input = call.input?;
         let (server, tool) = input.get("tool_name")?.as_str()?.split_once("__")?;
         let given = input.get("tool_input")?;
@@ -215,6 +218,17 @@ fn okay_output(update: &Value) -> Option<&str> {
 /// The names under which Grok puts a question of its own to the client: the one in its own namespace, as a real Grok sent it, and the same name without the underscore. A request of any other name is
 /// not its question tool.
 const QUESTION_METHODS: [&str; 2] = ["_x.ai/ask_user_question", "x.ai/ask_user_question"];
+
+/// Grok's question tool as its first frame calls it (SEEN on 1.0.89, the real run of a question with four options): the title is the name of the tool, `ask_user_question`, and the call carries the
+/// `questions` it was given. The frame that gives the call its better title (`Ask:` and the question) comes after, and a row is told once, as the call was first said, so the row said the name of the tool, with
+/// its underscores, for as long as the person was being asked. It is said in words instead, the ones that the live line already turns into `Asking questions` (`chat_tools::step_words`), and the question
+/// itself is what the card under the row asks.
+fn question_called(call: &CallWords<'_>) -> Option<Reworded> {
+    if !call.title.trim().eq_ignore_ascii_case("ask_user_question") || !call.input?.get("questions")?.is_array() {
+        return None;
+    }
+    Some(Reworded::titled("Ask User Question"))
+}
 
 /// The names under which Grok tells that a command it put in the background began (`false`) or ended (`true`): NOTICES, in its own namespace and in the same words without the underscore, which the programs that
 /// already read them take both ways. `_x.ai/task_backgrounded` was SEEN on 1.0.89 (the real run of a command in the background, `background_reason: requested`); `task_completed` was not on that wire (the command

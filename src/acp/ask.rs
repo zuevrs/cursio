@@ -166,10 +166,13 @@ impl Ask {
         let (title, kind, details, pictures, path, plan) = match known {
             Some(tool) => {
                 let mut details = Vec::new();
+                // The lines of the command, to tell none of them twice (what the card of the call says of it may be the command again).
+                let mut told: Vec<String> = Vec::new();
                 // A command of several lines is told line by line, so that a window can show the first few and keep the rest to open.
                 if tool.kind == "execute"
                     && let Some(command) = tool.input.as_ref().and_then(command_of)
                 {
+                    told = command.lines().map(|line| cut(line, MOST_LINE)).collect();
                     let mut all = command.lines();
                     let lines: Vec<&str> = all.by_ref().take(MOST_COMMAND_LINES).collect();
                     let beyond = all.count();
@@ -185,7 +188,9 @@ impl Ask {
                     }
                 }
                 let (more, pictures) = ask_details_of(&tool.content);
-                details.extend(more);
+                // Devin gives its command twice: in the input, and as the preview of a shell command in the content of the call (SEEN on 3000.14, `cognition.ai/preview_is_shell_command`). The block
+                // under the question has a command once, so a line of the content that is a line of the command is left out; the words that the agent adds to it stay.
+                details.extend(more.into_iter().filter(|detail| !matches!(detail, Detail::Output(line) if told.iter().any(|said| said.trim() == line.trim()))));
                 let path = file_unsaid(&tool.kind, &tool.title, &details, tool.named_file());
                 (tool.title.clone(), tool.kind.clone(), cap(details), pictures, path, plan_of(tool))
             }

@@ -1103,7 +1103,15 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
             }
         }
     }
-    let (near, far): (Vec<_>, Vec<_>) = ranked_slash(&theirs, &kept, &typed).into_iter().partition(|(rank, _)| *rank < APART);
+    // A command of the window's own that is typed whole and that this Thread cannot run is answered by its sentence when Return is pressed (`said`). The rows that only have its letters apart or its word
+    // in what they say are not offered in its place: Return would put one of them in the field, and the sentence would never be read (Droid's `/plan` took `/migrate`). The rows with the word in their
+    // names stay, for they complete what was typed.
+    let unrunnable = !typed.is_empty() && matches!(said(talk, skills, &format!("/{typed}")), Said::Cannot(_));
+    if unrunnable {
+        apart.clear();
+    }
+    let (near, far): (Vec<_>, Vec<_>) =
+        ranked_slash(&theirs, &kept, &typed).into_iter().filter(|(rank, _)| !unrunnable || *rank <= 2).partition(|(rank, _)| *rank < APART);
     let mut screen: Vec<Offer> = Vec::new();
     if !typed.is_empty() {
         let (terminal, door) = (talk.screen, door_of(talk));
@@ -1246,7 +1254,11 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         Builtin::Undo => tr!("There is no message yet to go back to.").to_string(),
         Builtin::New => tr_f!("{who} has no terminal to start a new Thread in.", who = who),
         Builtin::Fast => tr_f!("{who} has no fast mode to switch.", who = who),
-        Builtin::Plan => tr_f!("{who} has no plan mode to switch.", who = who),
+        // Droid plans, and its mode that does is called `Spec`, which is no word of `/plan`: it is said where it is, and not that Droid has none.
+        Builtin::Plan => match plan_mode_named(talk) {
+            Some(mode) => tr_f!("{who} plans in {mode}. Pick it in the mode menu.", who = who, mode = mode),
+            None => tr_f!("{who} has no plan mode to switch.", who = who),
+        },
         Builtin::Ask => tr_f!("{who} has no ask mode to switch.", who = who),
         Builtin::Model => tr_f!("{who} has no model to switch.", who = who),
         // OpenCode's screen has a `/thinking` that shows or hides the thinking: the Thread has no level of it to set, and the words must not say that there is no such command. The level that
@@ -1274,6 +1286,15 @@ fn refusal(talk: &Talk, skills: &[Skill], typed: &str) -> Option<Cannot> {
         _ => return None,
     };
     Some(Cannot { name, why })
+}
+
+/// What the agent calls its mode that plans, where its card says that one of the modes it lists does (`ModeKind::Plan`) and the window has no switch for it, because it is not called
+/// `plan` (Droid's `Spec`): the mode menu has it, and `/plan` has not.
+fn plan_mode_named(talk: &Talk) -> Option<String> {
+    let look = talk.terminal()?.spec().mode_look;
+    let footer = talk.footer();
+    let mode = footer.mode.as_ref()?;
+    mode.rows.iter().find(|row| look.mode_kind(&row.value) == Some(crate::vendors::mode_look::ModeKind::Plan)).map(|row| row.title.clone())
 }
 
 /// The command of the window's own that `name` is in this Thread by the word of the agent's own screen for it (`Builtin::alias_in`), where the Thread can run it now.
@@ -1387,13 +1408,14 @@ pub struct ModeSwitch {
 /// Plan mode is a value of the agent's mode (`plan` of Claude's, Cursor's, OpenCode's and omp's) or of an option of its own (Codex's
 /// collaboration mode), and it goes back to the value that the agent starts in.
 pub fn plan_switch(footer: &Footer) -> Option<ModeSwitch> {
-    mode_switch(footer, "plan", true)
+    mode_switch(footer, "plan", true, true)
 }
 
-/// Ask mode is a value of the agent's mode (`ask` of Cursor Agent's, which answers and changes nothing), and it goes back as plan mode does. Only the mode is looked in: an
-/// option of an agent's own that has a value called `ask` is a question of what to allow, not a mode of the conversation.
+/// Ask mode is a mode that the agent calls `Ask` (Cursor Agent's and Devin's, which answer and change nothing), and it goes back as plan mode does. Only the mode is looked in: an
+/// option of an agent's own that has a value called `ask` is a question of what to allow, not a mode of the conversation. And only the agent's own name for it counts, not the value:
+/// Hermes Agent's edit approval has a value `ask` that its screen calls Default, which asks before an edit; `/ask` there would have turned that question off.
 pub fn ask_switch(footer: &Footer) -> Option<ModeSwitch> {
-    mode_switch(footer, "ask", false)
+    mode_switch(footer, "ask", false, false)
 }
 
 /// Whether the agent has an ask mode to switch to: its footer lists one, or, before it has listed its modes, its card says it has one (`mode_look`). A Thread that has not
@@ -1403,13 +1425,13 @@ fn has_ask_mode(talk: &Talk) -> bool {
 }
 
 /// The switch of the mode that `word` names, in the agent's mode and, where `among_options` is said, in the options of its own: the value of the mode, and the value that
-/// the agent starts in (or the first other one) to go back to.
-fn mode_switch(footer: &Footer, word: &str, among_options: bool) -> Option<ModeSwitch> {
+/// the agent starts in (or the first other one) to go back to. A row is named by its title, and by its value too where `by_value` is said.
+fn mode_switch(footer: &Footer, word: &str, among_options: bool, by_value: bool) -> Option<ModeSwitch> {
     type Rows<'a> = Vec<(&'a str, &'a str, bool)>;
     let from_mode = footer.mode.as_ref().map(|mode| (mode.id.as_str(), mode.rows.iter().map(|row| (row.value.as_str(), row.title.as_str(), row.current)).collect::<Rows>()));
     let from_others = footer.others.iter().filter(|_| among_options).map(|other| (other.id.as_str(), other.rows.iter().map(|row| (row.value.as_str(), row.title.as_str(), row.current)).collect::<Rows>()));
     from_mode.into_iter().chain(from_others).find_map(|(id, rows)| {
-        let (to, _, on) = *rows.iter().find(|(value, title, _)| value.eq_ignore_ascii_case(word) || title.eq_ignore_ascii_case(word))?;
+        let (to, _, on) = *rows.iter().find(|(value, title, _)| (by_value && value.eq_ignore_ascii_case(word)) || title.eq_ignore_ascii_case(word))?;
         let usual = ["default", "agent", "build", "code", "normal"];
         let others = || rows.iter().filter(|(value, _, _)| *value != to);
         let back = others().find(|(value, _, _)| usual.iter().any(|name| value.eq_ignore_ascii_case(name))).or_else(|| others().next())?.0;
@@ -1937,6 +1959,8 @@ mod dsh_sdk_commands_tests;
 // A Thread of Grok Build whose start lists the model and no mode has no `/plan` of its own and says so in one line.
 #[cfg(test)]
 mod grok_no_mode_tests;
+#[cfg(test)]
+mod every_card_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

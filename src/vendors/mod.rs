@@ -485,12 +485,21 @@ mod grok_loop_tests;
 // What Cursor Agent's card makes of a call of a tool of a server, of a read and of their ends where the program is the unified one, which is Grok's.
 #[cfg(test)]
 mod cursor_unified_words_tests;
+// How Grok's card words its question tool when the call is first told, on the real frame and the shapes that look like it.
+#[cfg(test)]
+mod grok_question_row_tests;
 // What Hermes Agent's card leaves out of a result that its adapter heads with the tool's name and marks as a bullet (`result_without_marks`): the real frames and the texts that only look like them.
 #[cfg(test)]
 mod hermes_result_tests;
 // What Hermes Agent's card makes of the title of a shell call (the command alone, with the agent's name for the tool and its count of the other commands cut where the frame bears that out) and of its search for tools.
 #[cfg(test)]
 mod hermes_rows_tests;
+// What Hermes Agent's card makes of the titles of its calls that write a file, patch one and search for files (the plain verb and the file, and no name of the agent's tool).
+#[cfg(test)]
+mod hermes_file_rows_tests;
+// What Antigravity's card makes of the title of a call that writes a file (`Edit` and the path), and what it leaves alone (the plan that the agent writes into its own folder).
+#[cfg(test)]
+mod antigravity_file_rows_tests;
 // What Hermes Agent's card makes of the two calls that it makes for its own books: the answer of its search for tools, which is the model's to read, and the call that writes its list of tasks, which the plan card draws.
 #[cfg(test)]
 mod hermes_bookkeeping_tests;

@@ -8,9 +8,11 @@ use crate::chat_offer::{self, Builtin, Said};
 use crate::vendors::VendorId;
 
 /// Whether the agent lists a mode, or a value of one of its options, that `word` names by its value or its own name: among its modes, and where `among_options` is said, among the
-/// rows of any option of its own (Codex's collaboration mode holds its plan).
+/// rows of any option of its own (Codex's collaboration mode holds its plan). An ask mode is the one that the agent calls Ask: a value `ask` that its screen calls something else (Hermes Agent's
+/// edit approval, called Default, which asks before an edit) is no mode of the conversation, and the window offers no `/ask` for it (`chat_offer::ask_switch`). This line said that it was one.
 fn lists(agent: VendorId, rec: &Recording, word: &str, among_options: bool) -> bool {
-    let is = |value: &str, name: &str| value.eq_ignore_ascii_case(word) || name.eq_ignore_ascii_case(word);
+    let by_value = word != "ask";
+    let is = |value: &str, name: &str| (by_value && value.eq_ignore_ascii_case(word)) || name.eq_ignore_ascii_case(word);
     let in_modes = modes_of_agent(agent, rec).is_some_and(|list| list.values.iter().any(|(value, name)| is(value, name)));
     in_modes || (among_options && rec.options().iter().any(|offered| offered.category != "model" && offered.values.iter().any(|(value, name)| is(value, name))))
 }
@@ -50,9 +52,12 @@ fn the_slash_words_for_plan_ask_mode_and_model_are_the_windows_where_the_agent_l
                     }
                 }
                 Said::Cannot(words) => {
+                    // Where the agent has a mode that plans and calls it by a word of its own that `/plan` cannot switch (Droid's Spec), the Thread says where it plans and not that it has none
+                    // (mended to the new fact: this line wanted `no plan mode` of every agent that lists no mode called `plan`).
+                    let says_it = words.contains(plain) || (word == "plan" && words.contains(" plans in "));
                     if listed {
                         faults.push(format!("{name}: {line} is refused ({words}), and the agent lists it"));
-                    } else if !words.contains(plain) || !words.starts_with(name) {
+                    } else if !says_it || !words.starts_with(name) {
                         faults.push(format!("{name}: {line} is refused in words that do not say {plain:?} by the agent's name: {words}"));
                     }
                 }

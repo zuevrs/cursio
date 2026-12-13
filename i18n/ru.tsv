@@ -6398,6 +6398,7 @@ There is no message yet to go back to.	Пока нет сообщения, к к
 {who} has no terminal to start a new Thread in.	У {who} нет терминала, в котором можно начать новый Тред.
 {who} has no fast mode to switch.	У {who} нет быстрого режима, который можно переключить.
 {who} has no plan mode to switch.	У {who} нет режима плана, который можно переключить.
+{who} plans in {mode}. Pick it in the mode menu.	{who} планирует в режиме «{mode}». Выберите его в меню режимов.
 {who} has no model to switch.	У {who} нет модели, которую можно сменить.
 {who}'s /thinking only shows or hides thinking on its own screen. To pick a level, type /variants.	/thinking у {who} только показывает или скрывает размышления на его собственном экране. Чтобы выбрать уровень, введите /variants.
 {who} has no thinking level to set.	У {who} нет уровня размышлений, который можно задать.

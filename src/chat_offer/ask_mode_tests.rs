@@ -47,3 +47,18 @@ fn an_agent_that_has_no_ask_mode_keeps_ask_as_words_and_one_that_is_not_up_yet_i
     let early = Talk { ready: false, ..cursor() };
     assert_eq!(said(&early, &[], "/ask what is this"), Said::Cannot("The Thread is not ready yet.".to_string()));
 }
+
+#[test]
+fn a_value_called_ask_that_the_agent_names_otherwise_is_no_ask_mode_and_devins_is_one() {
+    // Hermes Agent's edit approval has a value `ask` that its own screen calls Default: it asks before an edit and reads nothing only. `/ask` as a switch of the mode would have turned the
+    // question off (the first other value is Accept Edits), so the word stays words for its model, and the menu does not list a switch that the agent does not have.
+    let hermes = thread_of("Hermes Agent", fixtures::learned(&fixtures::hermes()));
+    assert!(ask_switch(&hermes.footer()).is_none());
+    assert!(!builtins(&hermes).contains(&Builtin::Ask));
+    assert_eq!(said(&hermes, &[], "/ask what is this"), Said::Agent);
+    assert!(offers(&hermes, &[], "ask", 40).iter().all(|row| !matches!(row, Offer::Builtin(own) if own.which == Builtin::Ask)));
+    // Devin's mode is called Ask by the agent, as Cursor Agent's is, and stays the window's own.
+    let devin = thread_of("Devin", fixtures::learned(&fixtures::devin()));
+    assert!(builtins(&devin).contains(&Builtin::Ask));
+    assert_eq!(own(&devin, "/ask why"), Some(("ask", "why".to_string())));
+}
