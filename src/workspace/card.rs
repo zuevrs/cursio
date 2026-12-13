@@ -3349,6 +3349,10 @@ mod palette_return_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/keys_walk_tests.rs"]
 mod keys_walk_tests;
+// A sheet over the window has the first Escape over a line that waits.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/sheet_escape_tests.rs"]
+mod sheet_escape_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/field_dress_tests.rs"]
 mod field_dress_tests;

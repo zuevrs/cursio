@@ -695,10 +695,20 @@ impl Workspace {
     }
 
     /// Whether something that has its own Esc is open, and so has the first one before the line that waits: what is over the window
-    /// (`over_the_window`), the menu of a session's row, and the card that shows a change or a file while the keyboard is in it (with the
-    /// keyboard in a pane the card has no Esc to give, and the pane's is the line's).
+    /// (`over_the_window`), a sheet over it (`a_sheet_is_over_the_line`), the menu of a session's row, and the card that shows a change or a file
+    /// while the keyboard is in it (with the keyboard in a pane the card has no Esc to give, and the pane's is the line's).
     fn escape_has_a_layer(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        self.over_the_window() || self.files.card.has_menu() || ((self.card_peeking() || self.previewing()) && self.peek_focus.contains_focused(window, cx))
+        self.over_the_window()
+            || self.a_sheet_is_over_the_line()
+            || self.files.card.has_menu()
+            || ((self.card_peeking() || self.previewing()) && self.peek_focus.contains_focused(window, cx))
+    }
+
+    /// Whether a sheet that puts itself away on Esc stands over the line that waits: the picture of a Thread and the gallery of its pictures, the list of agents that Control-Tab
+    /// holds open, and a sheet of the shell (the first-run screen, the import, the Looks editor, a question about a remote machine), which the shell tells the window of
+    /// (`update_covered`). The order of the layers puts the line under each of them (`layers.rs`), so the sheet has the first Esc and the line the second.
+    fn a_sheet_is_over_the_line(&self) -> bool {
+        self.viewer.is_some() || self.picture_gallery.is_some() || self.recent.is_some() || self.update_covered()
     }
 
     /// Whether something that Esc puts away is open over the panes.
