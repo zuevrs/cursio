@@ -312,7 +312,7 @@ fn panic_words(panic: &(dyn std::any::Any + Send)) -> String {
 
 /// The text of a test file (its path from `src/acp/`), for a cell that says another file holds it: None where the file is not there.
 fn source_of(file: &str) -> Option<String> {
-    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/acp").join(file)).ok()
+    std::fs::read_to_string(crate::testkit::tree::root().join("src/acp").join(file)).ok()
 }
 
 impl Matrix {
