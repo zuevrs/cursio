@@ -242,6 +242,9 @@ pub use remote_url::{NoUrl, remote_url_of};
 /// Starting a repository in a folder that has none: only the `.git` folder is made, and a folder that has one is left as it is (b3402).
 #[cfg(all(test, feature = "gui"))]
 mod init_tests;
+/// How long a stage has before git is ended (`STAGE`).
+#[cfg(test)]
+mod stage_time_tests;
 /// A project that is a folder of a bigger repository: the names that `status` gives are the names that the calls that take paths read (b3921).
 #[cfg(test)]
 mod subfolder_tests;
@@ -655,6 +658,10 @@ const QUICK: Duration = Duration::from_secs(15);
 const WRITE: Duration = Duration::from_secs(60);
 const HOOKS: Duration = Duration::from_secs(300);
 const NETWORK: Duration = Duration::from_secs(120);
+/// How long a stage has. Its cost is the files, and the names it is given do not count them: a folder holds files that are not listed, and everything holds them all. Five thousand files took 48
+/// seconds on a machine that was busy, and a call that is ended halfway leaves `index.lock` behind, so that every call after it says that another git is at work. So a stage has what a
+/// commit has, and not what a write of one line has: a filter of the person's, such as git-lfs, reads each file too.
+const STAGE: Duration = HOOKS;
 
 /// The most that is kept of what a program says; what is more is read and let go, so that the program is not left
 /// waiting to say it.
@@ -1562,7 +1569,7 @@ pub fn stage(root: &Path, paths: &[String]) -> Result<(), Error> {
 /// (`--ignore-errors`, which still ends with a failure for the one it left out), so that one file does not keep the rest from being staged, and the
 /// failure that comes of it is told as that and not in git's own lines.
 fn add(root: &Path, args: &[&str]) -> Result<(), Error> {
-    let ran = git(root, args, WRITE, false, None)?;
+    let ran = git(root, args, STAGE, false, None)?;
     if ran.ok() {
         return Ok(());
     }
