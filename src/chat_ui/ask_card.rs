@@ -763,6 +763,13 @@ use crate::wire::without_turning as plain;
 /// How much of the path of the file that a permission is on the card says (the engine cuts it at as many).
 const FILE_LINE: usize = 160;
 
+/// The dim line of a call on a file that its question does not name: the path without the characters that turn a line round, and, where it is longer than
+/// `FILE_LINE`, with its middle taken out (`graphemes::middle`). What a person allows the call on is the file at the end of the path, and a cut from
+/// the end would show the folders and hide the file.
+fn path_note(path: &str) -> String {
+    crate::graphemes::middle(plain(path).trim(), FILE_LINE)
+}
+
 /// What a permission asks, as a question: `Run cargo test?`, `Edit src/main.rs?`. A command is said as the command, whatever the agent
 /// titled the call. It is said WHOLE (`b223`): what a person allows is the command, and one that is cut at 70 letters could be a different
 /// one after the cut (`... && rm -rf ~` is where a long chain hides what it does). The card clamps a long question to three lines and has the
@@ -1012,7 +1019,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                     spec.question = permission_head(kind, &ask.title, &details);
                     // The file that the call is on, where neither the question nor a line of the block names it (b628): `Read File?` over the
                     // dim line of the head, which is all that the card has for what an agent adds under the question.
-                    spec.notes.extend(shape.path.as_deref().map(|path| cut_to(path, FILE_LINE)));
+                    spec.notes.extend(shape.path.as_deref().map(path_note));
                     // A shell command's buttons say what will happen: `Run` and `Skip`; every other kind of call keeps `Allow` and `Reject` (`shell_words`).
                     let shell = shell_words::is_shell(kind);
                     spec.runs = shell;

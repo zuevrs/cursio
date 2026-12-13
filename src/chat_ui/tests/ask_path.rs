@@ -41,13 +41,30 @@ fn the_dim_line_is_clean_of_the_characters_that_turn_a_line_round_and_cut_at_a_w
     // A name that reads `notes.txt` from the left and is `txt.seton` where the right-to-left mark turns it.
     let spec = spec_of(&ask("Delete File", vec![], Some("/work/app/\u{202e}txt.seton")), "delete", None, None);
     assert_eq!(spec.notes, ["/work/app/txt.seton".to_string()], "what the card shows is what the shell would get");
-    // A path longer than the line is cut where a letter ends: a family of emoji is no half family.
+    // A path longer than the line is cut where a letter ends, at both ends of the cut: a family of emoji is no half family. (Mended to the new fact: this pin said that the cut is at the END of
+    // the path, which hid the file; the cut is now in the middle and the end stays, `a_path_longer_than_the_line_keeps_the_file_at_its_end`.)
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
     let long = format!("/work/{}", family.repeat(200));
     let spec = spec_of(&ask("Delete File", vec![], Some(&long)), "delete", None, None);
     let shown = spec.notes.first().expect("a line");
-    assert!(shown.ends_with('\u{2026}'), "it says that it is cut: {shown:.40}");
-    assert!(shown.trim_end_matches('\u{2026}').strip_prefix("/work/").is_some_and(|rest| rest.split(family).all(str::is_empty)), "only whole families are left");
+    assert!(shown.contains('\u{2026}'), "it says that it is cut: {shown:.40}");
+    assert!(
+        shown.strip_prefix("/work/").is_some_and(|rest| rest.split('\u{2026}').flat_map(|part| part.split(family)).all(str::is_empty)),
+        "only whole families are left, at the start and at the end"
+    );
+}
+
+#[test]
+fn a_path_longer_than_the_line_keeps_the_file_at_its_end() {
+    let long = format!("/work/{}src/deep/place/.env", "folder/".repeat(60));
+    let spec = spec_of(&ask("Delete File", vec![], Some(&long)), "delete", None, None);
+    let shown = spec.notes.first().expect("a line");
+    assert!(shown.starts_with("/work/folder/") && shown.contains('\u{2026}'), "the start stays and the mark says where the middle went: {shown}");
+    assert!(shown.ends_with("/src/deep/place/.env"), "the file that the call is on is not what is cut off: {shown}");
+    assert!(shown.chars().count() <= 160, "it is still the one dim line: {}", shown.chars().count());
+    // A path that the line holds is said whole.
+    let fits = "/work/app/src/deep/place/.env";
+    assert_eq!(spec_of(&ask("Delete File", vec![], Some(fits)), "delete", None, None).notes, [fits.to_string()]);
 }
 
 #[test]
