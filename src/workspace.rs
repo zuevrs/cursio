@@ -1596,6 +1596,9 @@ mod foot_narrow_window_tests;
 // Where the line that says what the window did stands (`notifications.position`, b3506): the foot of the middle of the panes, or one of five other places.
 #[cfg(all(test, feature = "offscreen"))]
 mod notice_position_tests;
+// A notice set to the top stands under the heads of the first row of cards, with the tabs along the top as well as in the list.
+#[cfg(all(test, feature = "offscreen"))]
+mod notice_head_tests;
 // What a notice does in the window: an error stays until it is put away, what goes by itself is held while it is read, a long message opens, and all of them stand in one column.
 #[cfg(all(test, feature = "offscreen"))]
 mod notice_card_window_tests;

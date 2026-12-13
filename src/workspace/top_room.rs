@@ -91,9 +91,11 @@ impl Workspace {
         if self.top_room_of(id).released { head_band(true, head) } else { head }
     }
 
-    /// How far under the panes' top the heads of the first row of cards reach in this frame (`head_reach_of`): the column of notices at a top place stands under the highest of them.
+    /// How far under the panes' top the heads of the first row of cards reach in this frame (`head_reach_of`): the column of notices at a top place stands under the highest of them. The first row is the row
+    /// that begins highest, wherever that is: at the window's top, or under a strip along the top that keeps its row, where the heads keep theirs and a column that did not count them stood over their names.
     pub(super) fn first_row_head_reach(&self) -> f32 {
-        self.layout.panes.iter().filter(|(_, rect)| rect.y <= design::GLASS_GUTTER + 0.5).map(|(id, rect)| self.head_reach_of(*id, *rect)).fold(0.0, f32::max)
+        let top = self.layout.panes.iter().map(|(_, rect)| rect.y).fold(f32::INFINITY, f32::min);
+        self.layout.panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).map(|(id, rect)| self.head_reach_of(*id, *rect)).fold(0.0, f32::max)
     }
 
     /// What this frame says of the head of the pane `id`: only a card of the layout that begins at the window's top (the first row of cards) gives its room back, and only while the row is concealed
