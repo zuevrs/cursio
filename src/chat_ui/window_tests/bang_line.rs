@@ -43,6 +43,25 @@ fn the_same_is_so_in_a_thread_of_codex(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn the_same_is_so_in_a_thread_of_opencode_and_in_one_of_pi_whose_screens_run_such_a_line_at_once(cx: &mut TestAppContext) {
+    for who in ["OpenCode", "pi"] {
+        let (said, field, recalled) = sent_in(who, "!git status", cx);
+        assert_eq!(said, [shell_words("git status")], "{who}: the agent is asked to run the line, in the block that /shell has");
+        assert_eq!(field, "", "{who}: the field is emptied, as for a command that was run");
+        assert_eq!(recalled, ["!git status"], "{who}: and the arrow up brings back what was typed");
+        // A first word that is not a blank is the command, as the agent's own screen takes it; the other marks are words.
+        let (said, ..) = sent_in(who, "!important thing", cx);
+        assert_eq!(said, [shell_words("important thing")], "{who}");
+        for words in ["! ls", "!", "!!", "!!ls", "wow! ls", "ls!"] {
+            let (said, ..) = sent_in(who, words, cx);
+            assert_eq!(said, [words], "{who}: {words:?} is words");
+        }
+        let (said, ..) = sent_in(who, "!ls\nand then more", cx);
+        assert_eq!(said, ["!ls\nand then more"], "{who}: a message of several lines is words for the agent");
+    }
+}
+
+#[gpui_kit::test]
 fn words_that_only_look_like_a_command_go_to_the_agent_as_they_were_typed(cx: &mut TestAppContext) {
     for words in ["! ls", "!!", "wow! ls", "!"] {
         let (said, ..) = sent_in("Claude", words, cx);

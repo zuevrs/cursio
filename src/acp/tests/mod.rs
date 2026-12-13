@@ -19,6 +19,7 @@ mod cursor_pairs;
 mod cursor_unified_sign_in;
 mod cursor_unified_helper;
 mod cursor_unified_background_helper;
+mod cursor_unified_wake;
 // What a helper of the unified Cursor Agent says and thinks is rows of its card, by the call that its brief names.
 mod helper_words_cursor;
 mod cursor_unified_context;

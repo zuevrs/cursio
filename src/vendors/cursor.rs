@@ -960,8 +960,8 @@ impl VendorAcpQuirks for CursorQuirks {
                     .then(|| json!({"outcome": {"outcome": "rejected", "reason": "this client makes no pictures"}}));
                 Some(VendorRpcAction::GenerateImage { call, title, file_path, details, reply })
             }
-            // The unified program's own notices (a notice has no `id`): of the many that it sends only the two of a helper are read (`helper_notice`).
-            "_x.ai/session_notification" if !is_request => helper_notice(params),
+            // The unified program's own notices (a notice has no `id`): of the many that it sends only the two of a helper (`helper_notice`) and the end of a turn (`scheduled::turn_over`) are read.
+            "_x.ai/session_notification" if !is_request => helper_notice(params).or_else(|| super::scheduled::turn_over(method, id, params)),
             _ => None,
         }
     }
@@ -1080,6 +1080,15 @@ impl VendorAcpQuirks for CursorQuirks {
     fn is_scheduled_turn(&self, description: &str) -> bool {
         super::scheduled::is_turn(description) && kind::asked().is_unified()
     }
+
+    /// The unified program begins turns of its own, as Grok's does (it is Grok's program): when a helper ends and its notice says `will_wake`, the agent goes on in the parent's session with its thoughts
+    /// and words and no `session/prompt` open, and the fire of a `/loop` comes the same way. SEEN on Grok Build 1.0.89 (the real wire of `traces/grok/grok_loop_fire.jsonl`: the notice, then the parent's frames
+    /// under a prompt named `subagent-completed-` and the helper's id); the same frames of Cursor Agent's own build were not recorded (a real run of it is owed). Taken for no turn they are words with no
+    /// Working, no Stop and no Done, and a message said meanwhile is refused as the agent's `Session already has an active ACP prompt`. Cursor's own older program never does it, and a program that is not
+    /// known yet is read as that one.
+    fn starts_own_turns(&self, _initialize: &Value) -> bool {
+        kind::asked().is_unified()
+    }
 }
 
 /// A word of `from` that is there and not empty, trimmed.
@@ -1123,8 +1132,12 @@ pub(crate) fn unified_helper(update: &Value, raw: &Value) -> Option<Vec<plan::Su
 /// `subagent_spawned` {subagent_id, child_session_id, subagent_type, description, model} when the helper starts, `subagent_finished` {subagent_id, status, tool_calls, turns, duration_ms,
 /// tokens_used, output, will_wake} when it ends. A helper that runs in the background (the call's `run_in_background` is true unless it says otherwise) is told by nothing else: its call ends
 /// at once. The helper is running at its start and, at its end, over with the two numbers that `unified_helper` reads and the first line of what it answered. Every other `sessionUpdate`
-/// of the notice (`hook_execution`, `interaction_resolved`, `session_summary_generated`, `subagent_progress`) is not read, and `will_wake` (the program wakes the agent with the
-/// helper's result) is not drawn: what the Thread should say of it has not been seen.
+/// of the notice (`hook_execution`, `interaction_resolved`, `session_summary_generated`, `subagent_progress`) is not read.
+///
+/// A helper goes on by itself, and its own end is what the notice says: the roster holds it as running apart from the turn that began it (`detached`), so that a parent turn that ends while it
+/// works (a helper in the background, or one that a Stop left, SEEN in the real run of 2026-12-11: the parent's Stop ended the parent at once and the helper's command went on for 80 more seconds)
+/// does not mark it stopped, and says "done for now". `will_wake` is the program's word that the agent wakes with a turn of its own when the helper's result is in (SEEN on the same program in
+/// Grok Build 1.0.89: `subagent_finished` with `will_wake` true, and right after it the words of the parent's turn with no prompt open, `starts_own_turns`).
 fn helper_notice(params: &Value) -> Option<VendorRpcAction> {
     let update = params.get("update")?;
     let ended = match json_text(update, "sessionUpdate")? {
@@ -1145,9 +1158,11 @@ fn helper_notice(params: &Value) -> Option<VendorRpcAction> {
                 description: description.to_string(),
                 status: plan::AgentStatus::Running,
                 task: description.to_string(),
+                detached: true,
                 ..plan::Subagent::default()
             }),
             subagent: SubagentNote { id, name: Some(agent.to_string()), task: Some(description.to_string()), activity: None, done: false },
+            wakes: false,
         });
     }
     let status = helper_end(json_text(update, "status").unwrap_or_default())?;
@@ -1164,6 +1179,7 @@ fn helper_notice(params: &Value) -> Option<VendorRpcAction> {
             ..plan::Subagent::default()
         }),
         subagent: SubagentNote { id, name: None, task: None, activity, done: true },
+        wakes: update.get("will_wake").and_then(Value::as_bool) == Some(true),
     })
 }
 

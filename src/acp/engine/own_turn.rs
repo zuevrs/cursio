@@ -8,7 +8,8 @@
 //!
 //! For an agent whose card says that it does this (`VendorAcpQuirks::starts_own_turns`) the first word, thought, plan or call that comes when no turn is open is taken for the
 //! beginning of one. The turn is the Thread's own in every other way: Working with its Stop, the footer, the rail, and a message said meanwhile waits in the queue (or is taken
-//! into the turn by the agent's own steering, which is what Send now does). Only its end has to be guessed, for nothing says it: the agent has said nothing for `QUIET`
+//! into the turn by the agent's own steering, which is what Send now does). Its end has to be guessed where nothing says it (Grok's program and Cursor Agent's do, with the notice `turn_completed`, and that
+//! ends the turn at once: `own_turn_over`): the agent has said nothing for `QUIET`
 //! with no call of it open and nothing asked of the person, or for `AFTER_USAGE` after the `usage_update` that it says when it has finished, or `AFTER_STOP` after a
 //! Stop at the most. A message that the agent refuses in the moment before its first word is sent again until the turn is over (`retry::ACTIVE_PROMPT_TRIES`). Claude Code's adapter does say that its
 //! turn is open, with a task of the kind `turn` that it ends with the cycle's result: while that task runs, a quiet of the model's thinking is no end (`says_its_turn_is_open`).
@@ -248,10 +249,33 @@ impl Engine {
         };
         if over {
             let reason = if self.cancelling.is_some() { "cancelled" } else { "end_turn" };
-            self.let_go_of_held_words(out);
-            self.own = None;
-            self.turn_ended(Ok(json!({"stopReason": reason})), out);
+            self.end_own_turn(reason, out);
         }
+    }
+
+    /// The turn of the agent's own is over, for `reason`: the words held back are let go and the turn ends as a turn does with its answer.
+    fn end_own_turn(&mut self, reason: &str, out: &mut Vec<Out>) {
+        self.let_go_of_held_words(out);
+        self.own = None;
+        self.turn_ended(Ok(json!({"stopReason": reason})), out);
+    }
+
+    /// The program says that a turn of `session` is over (`VendorRpcAction::OwnTurnOver`). A turn that the agent began itself in this Thread's session ends now, with the reason that the program gave
+    /// (a Stop of ours that is waiting for the end is `cancelled` whatever it says). Nothing happens for another session (a helper's turn is told the same way), for a turn that a prompt of ours opened,
+    /// whose answer ends it, and when no turn is open.
+    pub(super) fn own_turn_over(&mut self, session: &str, reason: &str, out: &mut Vec<Out>) {
+        if self.own.is_none() || !matches!(self.phase, Phase::Turn(_)) || self.session.as_deref() != Some(session) {
+            return;
+        }
+        // A word that is no stop reason of the protocol is no word to show the person: the turn ended well.
+        let reason = if self.cancelling.is_some() || reason == "cancelled" {
+            "cancelled"
+        } else if ["max_tokens", "max_turn_requests", "refusal"].contains(&reason) {
+            reason
+        } else {
+            "end_turn"
+        };
+        self.end_own_turn(reason, out);
     }
 
     /// Whether the Thread is in a turn that the agent began by itself, for the tests.

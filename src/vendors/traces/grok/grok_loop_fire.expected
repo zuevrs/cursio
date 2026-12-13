@@ -395,5 +395,5 @@ Said fresh=false text="49"
 Said fresh=false text="00"
 Said fresh=false text="\")`."
 Usage used=13699 size=256000
-Done how=fine words="done" secs=12
+Done how=fine words="done" secs=0
 Told state=Done message="First fire completed in 4.7 seconds and replied exactly ok. The loop is healthy and continues on its 1-minute cadence; it will expire on its own in 7 days, or you can stop it with scheduler_delete(\"01a24b87-f4df-7f81-8cba-5714edc74900\")."

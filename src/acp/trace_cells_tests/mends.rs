@@ -401,3 +401,12 @@ fn the_step_of_an_opencode_helper_is_said_by_what_it_did_and_not_by_what_its_hel
     assert_eq!(said("Fix: the build:  ", "other", Some(&meta), None), None);
     assert_eq!(said("Fix: the build: read", "read", Some(&json!({"opencode/child-session": {"id": "ses_x"}})), Some(&places)), None);
 }
+/// The turn that Grok begins when a helper has ended is over at the program's own notice, `turn_completed`, which comes right after its last words (`grok_loop_fire`), and not after twelve seconds of quiet: it
+/// was ended by the quiet before the notice was read (`secs=12` on the last `Done` of the page), and the Thread stayed at work with its Stop for that long after the answer was whole.
+#[test]
+fn the_turn_that_the_end_of_a_helper_began_ends_at_the_programs_notice_and_not_after_a_quiet() {
+    let lines = replay(VendorId::Grok, "grok/grok_loop_fire").lines;
+    let dones: Vec<&String> = lines.iter().filter(|line| line.starts_with("Done ")).collect();
+    assert_eq!(dones.len(), 2, "the person's message and the turn that the end of the helper began: {}", outline(&lines));
+    assert!(dones[1].ends_with("secs=0"), "the notice ends it as it comes, with no quiet before it: {}", dones[1]);
+}

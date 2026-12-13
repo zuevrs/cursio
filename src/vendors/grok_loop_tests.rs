@@ -162,3 +162,62 @@ fn cursor_agents_card_reads_the_real_notice_of_a_fire_as_grok_reads_it_and_no_ot
         assert_eq!(by(VendorId::Cursor, method, id.as_ref(), &params), None, "{method:?} {params}");
     }
 }
+
+/// The params of the real notice that ended the turn which the end of a helper began (Grok Build 1.0.89, `traces/grok/grok_loop_fire.jsonl`; the figures of its usage are cut to three).
+fn real_turn_over() -> Value {
+    json!({
+        "sessionId": "01a24b87-cdd6-7172-b939-e11644fd79c2",
+        "update": {
+            "sessionUpdate": "turn_completed",
+            "prompt_id": "subagent-completed-01a24b87-f5fe-7042-af2f-1b400c981bba",
+            "stop_reason": "end_turn",
+            "usage": {"inputTokens": 13586, "outputTokens": 113, "totalTokens": 13699},
+        }
+    })
+}
+
+#[test]
+fn the_real_notice_of_a_turn_that_is_over_names_its_session_and_how_it_ended_for_both_cards_of_the_program() {
+    let over = |reason: &str| Some(VendorRpcAction::OwnTurnOver { session: "01a24b87-cdd6-7172-b939-e11644fd79c2".into(), reason: reason.into() });
+    for card in [VendorId::Grok, VendorId::Cursor] {
+        let by = |params: &Value| card.spec().acp_quirks.handle_custom_rpc("_x.ai/session_notification", None, params);
+        assert_eq!(by(&real_turn_over()), over("end_turn"), "{card:?}");
+        let mut stopped = real_turn_over();
+        stopped["update"]["stop_reason"] = json!("cancelled");
+        assert_eq!(by(&stopped), over("cancelled"), "{card:?}");
+        // A reason that is missing or is no text is read as a turn that ended well; the protocol's own words are the program's to say.
+        for reason in [json!(null), json!(7), json!("  ")] {
+            let mut odd = real_turn_over();
+            odd["update"]["stop_reason"] = reason;
+            assert_eq!(by(&odd), over("end_turn"), "{card:?}");
+        }
+    }
+}
+
+#[test]
+fn a_notice_that_is_not_the_end_of_a_turn_in_the_shape_the_program_tells_it_is_not_read_as_one() {
+    let mut other_kind = real_turn_over();
+    other_kind["update"]["sessionUpdate"] = json!("response_completed");
+    let mut no_session = real_turn_over();
+    no_session.as_object_mut().expect("an object").remove("sessionId");
+    let mut blank_session = real_turn_over();
+    blank_session["sessionId"] = json!(" ");
+    let mut no_update = real_turn_over();
+    no_update.as_object_mut().expect("an object").remove("update");
+    for card in [VendorId::Grok, VendorId::Cursor] {
+        let by = |method: &str, id: Option<&Value>, params: &Value| card.spec().acp_quirks.handle_custom_rpc(method, id, params);
+        let notice = "_x.ai/session_notification";
+        // A request of the name has an id and wants an answer, which a notice does not.
+        assert_eq!(by(notice, Some(&json!(9)), &real_turn_over()), None, "{card:?}: a request");
+        for (method, params) in [
+            ("x.ai/session_notification", real_turn_over()),
+            ("_x.ai/session_notification/extra", real_turn_over()),
+            (notice, other_kind.clone()),
+            (notice, no_session.clone()),
+            (notice, blank_session.clone()),
+            (notice, no_update.clone()),
+        ] {
+            assert_eq!(by(method, None, &params), None, "{card:?} {method} {params}");
+        }
+    }
+}

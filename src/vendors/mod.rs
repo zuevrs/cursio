@@ -1102,8 +1102,9 @@ pub enum VendorRpcAction {
     },
     /// The start or the end of a helper that a program says in a notice of its own and not in the update of a call (the unified Cursor Agent's `_x.ai/session_notification`:
     /// `subagent_spawned` and `subagent_finished`): the helper as the roster holds it, and the note that tells a pane how many helpers there are. The call that started the helper
-    /// has its own row, so nothing is drawn and no call is ended (the `ToolEnded` of `HelperTask` belongs to a call that has no row of its own).
-    HelperNotice { helper: Box<crate::acp::plan::Subagent>, subagent: crate::wire::SubagentNote },
+    /// has its own row, so nothing is drawn and no call is ended (the `ToolEnded` of `HelperTask` belongs to a call that has no row of its own). `wakes` is where the notice of an
+    /// end says that the program wakes the agent with a turn of its own to read the result; it is false for a start and for an end that says nothing of it.
+    HelperNotice { helper: Box<crate::acp::plan::Subagent>, subagent: crate::wire::SubagentNote, wakes: bool },
     /// A request that this card reads as a FORM (Grok's `_x.ai/ask_user_question`): `form` is the `elicitation/create` params that the card made of it, which the engine asks as it asks any form, and
     /// `request` is the request as the agent sent it, kept for the answer, which goes back through the card's own `form_reply`.
     Form { card: VendorId, form: serde_json::Value, request: serde_json::Value },
@@ -1113,6 +1114,10 @@ pub enum VendorRpcAction {
     /// A command that the agent put in the background, or its end, said in a notice of the agent's own and not in the call that began it (Grok's `_x.ai/task_backgrounded` and `_x.ai/task_completed`): the
     /// id that the agent names the task by, the command where the notice says it, and whether it is the end. The roster holds it as a task of the agent's, with no card of its own in the Thread.
     BackgroundTask { id: String, command: Option<String>, over: bool },
+    /// The program says that a turn of a session is over, in a notice of its own (Grok's and Cursor Agent's `_x.ai/session_notification` with `turn_completed`): the session it is told on and how the turn
+    /// ended. It ends a turn that the agent began by itself (`starts_own_turns`) at that moment and not when the agent has been quiet for a while; it does nothing for a turn that a prompt of ours opened,
+    /// which the answer to the prompt ends, and nothing for a session that is not this Thread's (a helper's own turn is told the same way).
+    OwnTurnOver { session: String, reason: String },
 }
 
 /// Outcome of a vendor-specific slash command or local setting change (`omp`'s `/modelpreset`, `/smol`, `/slow`, `/role`, `omp_preset`).

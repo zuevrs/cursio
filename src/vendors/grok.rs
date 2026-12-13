@@ -77,6 +77,10 @@ impl VendorAcpQuirks for GrokQuirks {
         if let Some(fire) = super::scheduled::fired(method, id, params) {
             return Some(fire);
         }
+        // The end of a turn that Grok began by itself (a fire of its loop, the words after a helper's end) is told in a notice (`scheduled::turn_over`).
+        if let Some(over) = super::scheduled::turn_over(method, id, params) {
+            return Some(over);
+        }
         // A command that Grok put in the background, and its end, are notices (`background_task`).
         if id.is_none() && let Some(&(_, over)) = TASK_METHODS.iter().find(|(name, _)| *name == method) {
             return background_task(params, over);

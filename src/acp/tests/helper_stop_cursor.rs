@@ -42,7 +42,8 @@ fn with_a_helper() -> (Talk, chat::ChatLog) {
 fn a_helper_that_the_program_told_carries_a_stop_and_a_press_asks_the_program_about_that_session_alone_and_once() {
     let (mut talk, mut window) = with_a_helper();
     let helper = window.subagents.iter().find(|sub| sub.id == HELPER).expect("the helper is a row");
-    assert!(helper.can_stop && !helper.stopping && !helper.detached && helper.task_type.is_none(), "{helper:?}");
+    // A helper that the program told goes on by itself, whatever the turn that began it does (`detached`): it was not before, and a turn that ended showed it stopped while it ran.
+    assert!(helper.can_stop && !helper.stopping && helper.detached && helper.task_type.is_none(), "{helper:?}");
 
     talk.says(chat::Input::StopTask { id: HELPER.into() });
     assert_eq!(cancels(&talk), [HELPER], "the program is asked about the helper's session and about nothing else: {:?}", talk.sent);

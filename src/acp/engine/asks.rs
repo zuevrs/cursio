@@ -395,7 +395,7 @@ impl Engine {
             // The call that started the helper has its own row, so only the roster and the note that tells a pane how many helpers there are are told: no row begins and no call is ended. A
             // notice that would change nothing is not told: the end of a helper that was never seen to begin comes to nothing (`wire::note_subagent` and `Roster::lifecycle` hold the same
             // rule), and a start that comes after the end does not bring the helper back.
-            crate::vendors::VendorRpcAction::HelperNotice { helper, subagent } => {
+            crate::vendors::VendorRpcAction::HelperNotice { helper, subagent, wakes } => {
                 // A helper that is the turn of a fire of the agent's own schedule is no helper of the person's (`is_scheduled_turn`, `wakeups.rs`): it has no row and no count, and the end that
                 // comes for it is the end of a helper that was never seen to begin, which comes to nothing below.
                 if self.is_scheduled_turn(&helper, params) {
@@ -419,17 +419,28 @@ impl Engine {
                     self.helper_stop_over(&session);
                 }
                 // No call is named: the helper's card is the one of the call that comes to name it (`unified_helper`), and a name that was no call's would stay.
+                let over = helper.status.is_over();
                 if self.chat.roster.told_by_task("", vec![*helper]) {
                     let items = self.chat.roster.agents().to_vec();
                     self.window(out, chat::Event::Subagents { items });
                 }
+                // The end of a helper that wakes nobody, said while the agent stands idle after a turn that was done for now because the helper still worked: the Manager is told the Done again with what
+                // is left, so that it does not wait for a report that will not come. An end that wakes the agent is followed by the turn that it begins, which says its own end. The note of the helper
+                // is told first and that Done stays the last thing told, for the end of the next helper to say again.
+                let done = (over && !wakes && self.phase == Phase::Idle).then(|| self.told.clone()).flatten();
                 self.tell(Told { subagent: Some(subagent), ..Told::default() }, out);
+                if let Some(done) = done {
+                    self.told = Some(done);
+                    self.retell_background(out);
+                }
             }
             // A request that is a question of the agent's own kind (Grok's `ask_user_question`): asked as a form is, answered as the card words the answer.
             crate::vendors::VendorRpcAction::Form { card, form, request } => {
                 let Some(id) = id else { return };
                 self.ask_by_card(id, card, &form, request, out);
             }
+            // The program says that a turn is over: a turn that the agent began by itself ends now, where it was ended when the agent had been quiet for a while (`own_turn.rs`).
+            crate::vendors::VendorRpcAction::OwnTurnOver { session, reason } => self.own_turn_over(&session, &reason, out),
             // A fire of the agent's own schedule is a notice that nothing is drawn for: it is held until the helper that it runs begins (`HelperNotice`, above).
             crate::vendors::VendorRpcAction::TaskFired { session } => self.wakeups.note_fire(&session),
             // A command in the background, or its end, told in a notice of the agent's own: a row of the roster that the tray lists (`background.rs`).

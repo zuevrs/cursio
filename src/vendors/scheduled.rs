@@ -7,6 +7,9 @@ use super::VendorRpcAction;
 use crate::hooks::text;
 use serde_json::Value;
 
+/// The method of the notices that the program tells about a session (the start and the end of a helper, the end of a turn).
+const NOTICE_METHOD: &str = "_x.ai/session_notification";
+
 /// The name under which the program tells that a task of its own schedule fired: a NOTICE, as the real wire of `/loop 1m say ok` (1.0.89) showed it, right before the helper that the fire runs is spawned.
 const FIRE_METHOD: &str = "_x.ai/scheduled_task_fired";
 
@@ -27,6 +30,23 @@ pub(super) fn fired(method: &str, id: Option<&Value>, params: &Value) -> Option<
         return None;
     }
     Some(VendorRpcAction::TaskFired { session: text(params, "sessionId")?.to_string() })
+}
+
+/// The end of a turn as the program says it in a notice of its own: SEEN on Grok Build 1.0.89 (`traces/grok/grok_loop_fire.jsonl`: the parent's turn that a helper's end began, with its words under a prompt named
+/// `subagent-completed-` and the helper's id and no `session/prompt` open, ends with `response_completed` and then `turn_completed` {prompt_id, stop_reason: `end_turn`, usage}), told on the session of the turn:
+/// a helper's own turn is told the same way on the helper's session. `None` for any other method, for a request of that name, for a notice of another kind and for one that names no session. A word of
+/// `stop_reason` that is not text is read as `end_turn`.
+pub(super) fn turn_over(method: &str, id: Option<&Value>, params: &Value) -> Option<VendorRpcAction> {
+    if id.is_some() || method != NOTICE_METHOD {
+        return None;
+    }
+    let update = params.get("update")?;
+    if text(update, "sessionUpdate") != Some("turn_completed") {
+        return None;
+    }
+    let session = text(params, "sessionId")?;
+    let reason = text(update, "stop_reason").unwrap_or("end_turn");
+    Some(VendorRpcAction::OwnTurnOver { session: session.to_string(), reason: reason.to_string() })
 }
 
 /// The fire of a scheduled task, as `/loop` makes it: the words begin with `<system-reminder>` and its first line names the task and how often it runs (`Scheduled task ID (every 1 minute). Earlier iterations, if

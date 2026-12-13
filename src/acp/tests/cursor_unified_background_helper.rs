@@ -199,10 +199,11 @@ fn a_helper_in_the_background_is_told_by_the_two_notices_alone_and_ends_in_the_w
     assert_eq!(marks(&window), [AgentStatus::Running], "it runs");
     assert_eq!(window.subagents[0].description, "Count the files");
 
-    // The turn of the parent is over while the helper still runs: nobody has said its end, so the window shows it stopped, as it does for any helper whose end it was not told.
+    // The turn of the parent is over while the helper still runs. Its own notice will say its end (a helper that the program started goes on by itself, `detached`), so the window keeps it at work; it
+    // showed it stopped here before, which told the person that a helper had stopped that was running still.
     ends_turn(&mut talk, "end_turn");
     feed(&mut talk, &mut window);
-    assert_eq!(marks(&window), [AgentStatus::Aborted]);
+    assert_eq!(marks(&window), [AgentStatus::Running]);
 
     // Its end comes, with the numbers and the words of its answer and the program's blocks after them.
     let output = format!("There are 7 files.\n\n<subagent_meta>id={background}, tool_calls=3, turns=2, duration_ms=61000</subagent_meta>\n\n<subagent_result>\nsubagent_id: {background}\n</subagent_result>");
