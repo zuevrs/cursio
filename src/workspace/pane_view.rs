@@ -2461,7 +2461,7 @@ impl Workspace {
                     .get(&id)
                     .filter(|pane| pane.shows_chat() && waiting.is_none() && !place.is_empty() && words.branch.is_some())
                     .and_then(|pane| pane.chat.as_ref())
-                    .and_then(|chat| chat.read(cx).where_door(cx))
+                    .and_then(|chat| chat.read(cx).where_door_of(self.where_of(id), self.branch_chip_of(id), self.switching_in(id), cx))
                     .filter(|door| door.opens);
                 if door.is_none() {
                     probe::forget_named("chat-where");

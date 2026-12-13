@@ -265,9 +265,13 @@ impl ChatView {
     /// The chain for this Thread now, or none where it has none: the Thread works in no folder, or the window says nothing of where it works.
     pub(super) fn where_chain(&self, cx: &App) -> Option<Chain> {
         self.pills.branch.place.as_ref()?;
+        self.where_chain_of(self.where_now(cx), self.branch_chip_now(cx), cx)
+    }
+
+    /// The same chain for facts that the caller holds already: the window is not asked from inside its own draw.
+    fn where_chain_of(&self, now: Option<WhereNow>, pull_request: Option<BranchChip>, cx: &App) -> Option<Chain> {
+        self.pills.branch.place.as_ref()?;
         let path = self.where_path(cx);
-        let now = self.where_now(cx);
-        let pull_request = self.branch_chip_now(cx);
         let unworked = self.memory.branch.unworked(now.as_ref());
         let mut found = chain(&ChainFacts { path: &path, computer: self.machine.as_deref(), this_mac: &self.this_mac, now: now.as_ref(), pull_request: pull_request.as_ref(), unworked })?;
         // The folders that the Thread was started with besides its own (`Add folder…`) are named in the tip, after the rest of it: they belong to this Thread and go with it (`given_folders.rs`).
@@ -279,8 +283,14 @@ impl ChatView {
 
     /// What the head of the pane says of where this Thread works now, or none where it has nothing to say (`where_chain`).
     pub fn where_door(&self, cx: &App) -> Option<WhereDoor> {
-        let chain = self.where_chain(cx)?;
-        Some(WhereDoor { path: chain.path, more: chain.more, tone: chain.tone, opens: chain.opens, busy: self.switching_now(cx), lines: self.pills.lines() })
+        self.where_door_of(self.where_now(cx), self.branch_chip_now(cx), self.switching_now(cx), cx)
+    }
+
+    /// The same, for the window while it draws the head: it holds these facts itself (`Workspace::where_of`, `branch_chip_of`, `switching_in`) and cannot be read from the sources of the
+    /// Thread while it is being drawn.
+    pub fn where_door_of(&self, now: Option<WhereNow>, pull_request: Option<BranchChip>, switching: bool, cx: &App) -> Option<WhereDoor> {
+        let chain = self.where_chain_of(now, pull_request, cx)?;
+        Some(WhereDoor { path: chain.path, more: chain.more, tone: chain.tone, opens: chain.opens, busy: switching, lines: self.pills.lines() })
     }
 
     /// The tip of the chain as the Thread has it now: what it says of where the work runs (`On Studio` for a Thread on this Mac that the settings gave a name). A tip is no box, so a window test of
