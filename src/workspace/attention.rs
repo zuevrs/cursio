@@ -542,7 +542,7 @@ impl Workspace {
             News::Gone(pane) => {
                 // A closed tab's program that the server kept has ended: no record offers it as alive any more (`closed_kept`).
                 self.kept_gone(pane);
-                self.close_pane_by_id(pane, window, cx);
+                self.close_unasked(&[pane], window, cx, |this, window, cx| this.close_pane_by_id(pane, window, cx));
             }
             News::Elsewhere(rows) => self.on_elsewhere(rows, window, cx),
             News::Runs(runs) => self.on_runs(runs, cx),
@@ -1201,7 +1201,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        self.close_pane_by_id(id, window, cx);
+        self.close_unasked(&[id], window, cx, |this, window, cx| this.close_pane_by_id(id, window, cx));
     }
 }
 

@@ -129,7 +129,8 @@ impl Workspace {
                 continue;
             }
             if let Some(ix) = self.tab_of_pane(id) {
-                self.close_tab_for_good(ix, window, cx);
+                let gone = self.float.panes(&self.tabs[ix]);
+                self.close_unasked(&gone, window, cx, |this, window, cx| this.close_tab_for_good(ix, window, cx));
             }
         }
     }

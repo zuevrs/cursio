@@ -146,7 +146,7 @@ impl Workspace {
         if !recorded && let Some(kept) = self.kept_tab(ix, secs, cx) {
             self.note_closed(ix, Some(kept), cx);
         }
-        self.close_pane_as(id, Letting::Kept, window, cx);
+        self.close_unasked(&[id], window, cx, |this, window, cx| this.close_pane_as(id, Letting::Kept, window, cx));
     }
 
     /// The server does not keep `pane` any more: it ended, or a window took it back. No record names it as a program that is alive, and a record that has none left is a plain record again,

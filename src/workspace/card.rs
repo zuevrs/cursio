@@ -3335,6 +3335,13 @@ mod focus_returns_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/agent_news_keyboard_tests.rs"]
 mod agent_news_keyboard_tests;
+// What the tests of where the keyboard goes share, and what a pane that ends of its own accord leaves of it.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/keyboard_kit.rs"]
+mod keyboard_kit;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/program_closes_keyboard_tests.rs"]
+mod program_closes_keyboard_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/field_dress_tests.rs"]
 mod field_dress_tests;

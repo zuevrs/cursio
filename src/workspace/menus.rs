@@ -823,6 +823,22 @@ impl Workspace {
         window.focused(cx).is_some() && !window.context_stack().is_empty() && !self.panes.values().any(|pane| pane.holds_keyboard(window, cx))
     }
 
+    /// Does `close`, which ends panes that nobody asked to close (the program in one ended, a timer let a helper go, another window closed their tab), and leaves the keyboard where it was
+    /// unless `gone` had it. A closing gives the keyboard to the pane in front: right for a person who was typing in the pane that goes, wrong for one who is typing in the palette, in the filter
+    /// of a list or in the field of a card while the program in another pane ends, whose next letters would then be typed into a shell.
+    pub(super) fn close_unasked(&mut self, gone: &[PaneId], window: &mut Window, cx: &mut Context<Self>, close: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>)) {
+        let had_it = gone.iter().any(|id| self.panes.get(id).is_some_and(|pane| pane.holds_keyboard(window, cx)));
+        let held = window.focused(cx).filter(|_| !had_it && !window.context_stack().is_empty());
+        close(self, window, cx);
+        if let Some(held) = held {
+            window.focus(&held, cx);
+            // The place was drawn by what went (a field of a card on the pane that closed): the pane in front is the place then.
+            if window.context_stack().is_empty() {
+                self.focus_current(window, cx);
+            }
+        }
+    }
+
     /// Restores the keyboard to the control that had it before the menu opened, or to the current pane. A control that is not drawn any more
     /// (a key opened another tab while the menu stood open, and the pane that held the keyboard is behind it) is no keyboard at all: the window
     /// had no key context and every shortcut was dead until a click (window monkey, seed 2092). The pane in front takes it then.
