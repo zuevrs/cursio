@@ -1032,3 +1032,5 @@ mod restore_tests;
 mod draft_sync_tests;
 #[cfg(test)]
 mod draft_whole_tests;
+#[cfg(test)]
+mod draft_prune_tests;
