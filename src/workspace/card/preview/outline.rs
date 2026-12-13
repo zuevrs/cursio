@@ -7,7 +7,7 @@
 use super::*;
 use gpui_kit::component::text::TextViewState;
 use std::ops::Range;
-use crate::design::{Form, Lit, Shaped, Surface as _};
+use crate::design::{Form, Lit, Shaped};
 
 /// The width of the list.
 pub(super) const WIDTH: f32 = 200.0;

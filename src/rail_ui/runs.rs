@@ -4,7 +4,7 @@
 use super::*;
 use crate::probe::named;
 use crate::runs_inbox::{MORE, MOST_ROWS, ROW, ROW_GAP, Row};
-use crate::design::{Form, Lit, Shaped, Surface as _};
+use crate::design::{Form, Lit, Shaped};
 
 /// A small button for a row: the name it is known by to the scripts, what it shows, what it says.
 fn small(id: (&'static str, usize), icon: &'static str, text: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {

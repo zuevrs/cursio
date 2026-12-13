@@ -44,7 +44,7 @@ mod page_find;
 mod remote_link;
 mod table;
 use table::Form;
-use crate::design::{Lit, Shaped, Surface as _};
+use crate::design::{Lit, Shaped};
 mod outline;
 mod pages;
 mod find;

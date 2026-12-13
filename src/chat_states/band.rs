@@ -4,7 +4,7 @@
 use super::*;
 use super::ended::*;
 use crate::probe::forget_exact;
-use crate::design::{Form, Lit, Shaped, Surface as _};
+use crate::design::{Form, Lit, Shaped};
 
 /// The name that a script presses `Install in a terminal` by for this agent: the one of the Agents page and of the first screen
 /// (`agent-install-terminal-ID`, the id being the slug of the card's name).

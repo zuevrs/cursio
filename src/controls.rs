@@ -2671,7 +2671,10 @@ pub enum Room {
 
 // A read that can stand still: after a while its block says so and has `Try again` (`StateBlock::slow`).
 mod slow_read;
-pub use slow_read::{SLOW_AFTER, SlowWatch, TAKING_LONGER, waiting_block};
+pub use slow_read::{SlowWatch, TAKING_LONGER, waiting_block};
+// Only the window tests wait out the time that a read may take (`wait(cx, SLOW_AFTER)`), so only they ask for it here.
+#[cfg(all(test, feature = "offscreen"))]
+pub use slow_read::SLOW_AFTER;
 
 /// What the button of a failure says when all there is to do is ask again. It is the English key of its words, which `Way::retry` asks for.
 pub const RETRY: &str = tr_const!("Try again");
