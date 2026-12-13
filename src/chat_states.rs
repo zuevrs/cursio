@@ -39,7 +39,7 @@ pub(crate) use details_trigger::{CHEVRON as DETAILS_CHEVRON, details_trigger};
 // Every word and fact of these states that has no drawing in it is `thread_states`', which the session server and the tests of the engine read too; its names are
 // re-exported here, so that what calls them by this path does not change.
 pub use crate::thread_states::*;
-// What only the window asks of the dead ends and of the words of an error, which `thread_states` does not name for a build that has no window.
+// What only the window asks of the dead ends, of the words of an error and of how a Thread is coming up, which `thread_states` does not name for a build that has no window.
 pub use crate::thread_states::ended::{
     NotBroughtBack, Why, action_here, plain_here, ended_from_log, ended_from_log_among, end_thread, end_thread_among, install_note_of, install_words_of,
     command_for_reason, dead_end_buttons, is_ended_item, is_ended_note, keep_last_two, node_is_missing, not_brought_back_events, not_installed_reason, screen_program_missing,
@@ -47,6 +47,7 @@ pub use crate::thread_states::ended::{
     ended_details_in, reads_in_words, asked_folder_gone, not_started_in, not_started_line, tell_not_started,
 };
 pub use crate::thread_states::errors_form::request_id_of as extract_request_id;
+pub use crate::thread_states::start::{Start, StartFacts};
 use crate::design::{Form, Shaped};
 pub mod continue_with;
 pub(crate) mod cold;
