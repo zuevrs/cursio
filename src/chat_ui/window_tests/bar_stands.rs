@@ -170,10 +170,15 @@ fn the_card_that_asks_over_the_field_of_a_tall_pane_lifts_the_rows_together_by_w
     assert!(last.1 + last.3 <= settled["chat-ask-7"].1 + 0.5, "the end of the Thread stands clear of the card once a moment has passed: {last:?} over {:?}", settled["chat-ask-7"]);
 }
 
+/// How far two rows that rose together may be apart in a frame: the probe names whole points, so the rise of each row is rounded twice, and a rise that is a part of a point shows as a point
+/// or two between rows that did not move apart.
+const ROUNDED: f32 = 2.0;
+
 /// Where motion is wanted the card that asks has no height in the frame in which it comes and takes its room from the list by degrees over the time of the rows' own move
-/// (`ask_dock::room_comes`), so the rows of a tall pane go up TOGETHER with it, a part in each frame, and not by all of what the room could not give in the first (b6454). What is pinned is how the
+/// (`ask_dock::room_comes`), so the rows of a tall pane go up TOGETHER with it, a part in each frame, and not by all of what the room could not give in the first. What is pinned is how the
 /// rows move in the frames, and never how far: no row moves in the first frame, in every frame after it they rise together and never sink, no frame takes the most of the whole rise, and once a
-/// moment has passed the end of the Thread stands clear of the card as it does where the room is taken at once.
+/// moment has passed the end of the Thread stands clear of the card as it does where the room is taken at once. Mended to the new fact: the rise of a frame is a part of a point, where the
+/// rise of the test before was one whole number, so "together" is to within the rounding of the boxes (`ROUNDED`), which is still far from a row that moves by itself (tens of points).
 #[gpui_kit::test]
 fn the_card_that_asks_takes_its_room_by_degrees_and_the_rows_go_up_with_it_together(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
@@ -195,7 +200,7 @@ fn the_card_that_asks_takes_its_room_by_degrees_and_the_rows_go_up_with_it_toget
     assert!(steps[0].iter().all(|by| by.abs() <= 0.5), "no row moves in the frame in which the card comes: {:?}", steps[0]);
     for (at, rose) in steps.iter().enumerate() {
         let one = rose.first().copied().unwrap_or(0.0);
-        assert!(rose.iter().all(|by| (by - one).abs() <= 0.5), "the rows rise together in frame {at}, none by itself: {rose:?}");
+        assert!(rose.iter().all(|by| (by - one).abs() <= ROUNDED), "the rows rise together in frame {at}, none by itself: {rose:?}");
         assert!(rose.iter().all(|by| *by >= -0.5), "no row goes down in frame {at}: {rose:?}");
     }
     let total = rises(&stood[0], &stood[stood.len() - 1]).first().copied().unwrap_or(0.0);

@@ -1,7 +1,7 @@
 //! The message that was sent stands at the top of the Thread with room under it, and the page does not move under the reader while the answer grows into that room and past it
-//! (`send_top`, `scroller::page`). The agent is told by hand, a chunk of the answer at a time, whatever the size of the chunk: the message of the very first frame after a chunk is where
-//! the frames after it keep it (the room is worked out from the pass that lays the rows out; the words of the answer reach their box a frame later), the message never goes down, it goes
-//! up by no more than the answer grew, and it stands while the answer is over the field.
+//! (`send_top`, `scroller::page`). The agent is told by hand, a chunk of the answer at a time, whatever the size of the chunk: the page of the very first frame after a chunk is where
+//! the frames after it keep it (the room is worked out from the pass that lays the rows out), the page never goes down, it goes up by no more than the rows grew, and it stands while it is held.
+//! The page is read from the list (`Page`): a message that has gone over the top of the box is not drawn, and of an answer that is a row for each block only the first has a name.
 
 use super::jump_glide::Quiet;
 use super::*;
@@ -56,6 +56,30 @@ fn at(found: &Boxes, name: &str) -> (f32, f32, f32, f32) {
 
 fn bottom(one: (f32, f32, f32, f32)) -> f32 {
     one.1 + one.3
+}
+
+/// Where the page stands in a frame, by the numbers of the list and not by the box of a row: a message that has gone up over the top of the box is not drawn, and an answer of more than a
+/// few paragraphs is a row for each block of it (`said_part_row`), of which only the first has the name that a test could ask for.
+#[derive(Clone, Copy, Debug)]
+struct Page {
+    /// How far the box of the list is from the top of its rows.
+    offset: f32,
+    /// How tall the rows are, with the padding and the room under them.
+    rows: f32,
+    /// Whether a page is held: the room under the answer is not used up.
+    held: bool,
+}
+
+fn page_of(cx: &mut TestAppContext, view: &Entity<ChatView>) -> Page {
+    cx.update(|cx| {
+        let list = view.read(cx).list.read(cx);
+        Page { offset: list.offset(), rows: list.extent().1, held: list.page_row().is_some() }
+    })
+}
+
+/// Whether words of the Thread are drawn in a frame: the message that was sent while it is in sight, and the blocks of the answer, which are what is in sight once the message is over the box.
+fn something_is_read(found: &Boxes) -> bool {
+    found.keys().any(|name| name.starts_with("msg-box-") || name.starts_with("chat-prose-"))
 }
 
 /// The agent tells, and the executor has its turn before a frame is drawn, as it has between two frames of the window: the words of a row reach what draws them in a task of their own, so
@@ -137,10 +161,9 @@ fn the_message_goes_up_by_no_more_than_the_answer_grew_and_stands_while_the_answ
         })
         .unwrap();
         settle(cx, handle);
-        let (ask, answer) = send_and_begin(cx, handle, &terminal, &view);
-        let begun = settled(cx, handle);
-        let mut before = (at(&begun, &ask), at(&begun, &answer));
-        let field_top = at(&begun, "chat-field").1;
+        send_and_begin(cx, handle, &terminal, &view);
+        settled(cx, handle);
+        let mut before = page_of(cx, &view);
         let mut went_up = 0.0f32;
         let mut moved_at_all = false;
         let mut n = 1usize;
@@ -148,33 +171,36 @@ fn the_message_goes_up_by_no_more_than_the_answer_grew_and_stands_while_the_answ
             let text: String = (n..n + chunk).map(paragraph).collect();
             tell(cx, &terminal, &view, &[Event::Said { text, fresh: false }]);
             n += chunk;
-            let first = first_frame(cx, handle);
+            let first_found = first_frame(cx, handle);
+            let first = page_of(cx, &view);
             let rest = settled(cx, handle);
-            let (message, answer_box) = (at(&rest, &ask), at(&rest, &answer));
-            // MENDED to the new fact: the words of a row reach their box a frame after the chunk (the text view reads them in a task of its own), so the first frame draws the answer as it was and the frames
-            // after it as it is, and only the message, which the page is worked out for, is where the frames after it keep it. What the answer grew by is read from the frames that have settled.
-            assert_eq!(at(&first, &ask), message, "chunk {chunk}, paragraph {n}: the first frame has the message where the frames after it keep it");
-            let up = before.0.1 - message.1;
-            let grew = answer_box.3 - before.1.3;
-            assert!(up >= -0.5, "chunk {chunk}, paragraph {n}: the message goes down by {} ({:?} to {message:?})", -up, before.0);
+            let page = page_of(cx, &view);
+            // MENDED to the new fact: the page is read by the numbers of the list. Once the answer has outgrown its room the message is over the top of the box and no row of the list is drawn
+            // for it (an answer of more than a few paragraphs is a row for each block, and only the first has a name), so there is no box of the message to ask for; the words that are drawn
+            // are the blocks of the answer, and the message is where the list's offset says it is. The first frame after a chunk has the page where the frames after it keep it, as before.
+            assert!(something_is_read(&first_found) && something_is_read(&rest), "chunk {chunk}, paragraph {n}: no words of the Thread are drawn");
+            assert!((first.offset - page.offset).abs() <= 0.5, "chunk {chunk}, paragraph {n}: the first frame has the page at {} where the frames after it keep it, at {}", first.offset, page.offset);
+            let up = page.offset - before.offset;
+            let grew = page.rows - before.rows;
+            assert!(up >= -0.5, "chunk {chunk}, paragraph {n}: the message goes down by {} ({:?} to {page:?})", -up, before);
             assert!(up <= grew.max(0.0) + 1.0, "chunk {chunk}, paragraph {n}: the message goes up by {up} where the answer grew by {grew}");
-            // How near to the foot of the box the answer must be when the message goes up is the room that the composer keeps under the list (93 points from the answer's end to the field's top at the
-            // first rise, where the 80 that stood here was read), a size that is not pinned: the message goes up by no more than the answer grew, and it stands only while the answer is over the field.
+            // The page stands only while it is held, that is while the answer has room under it that is not used up.
             if up > 0.5 {
                 moved_at_all = true;
             } else {
-                assert!(bottom(answer_box) <= field_top + 1.0, "chunk {chunk}, paragraph {n}: the message stood while the answer ends at {}, under the field at {field_top}", bottom(answer_box));
+                assert!(page.held, "chunk {chunk}, paragraph {n}: the page stood while it was given up: {page:?}");
             }
             went_up += up.max(0.0);
-            before = (message, answer_box);
+            before = page;
         }
         assert!(moved_at_all, "chunk {chunk}: the answer was longer than the box, so the message went up at some time ({went_up} in all)");
-        // The turn ends: the room that is left, if any, is gone, and the message does not move for it.
-        let before_end = settled(cx, handle);
+        // The turn ends: the room that is left, if any, is gone, and the message does not move for it by more than the room that the line kept.
+        settled(cx, handle);
+        let before_end = page_of(cx, &view);
         tell(cx, &terminal, &view, &[Event::Done { how: How::Fine, words: "done".into(), secs: 3 }]);
-        let after_end = settled(cx, handle);
-        let (a, b) = (at(&before_end, &ask), at(&after_end, &ask));
-        assert!((a.1 - b.1).abs() <= 40.0, "chunk {chunk}: the end of the turn moves the message by {}: {a:?} to {b:?}", a.1 - b.1);
+        settled(cx, handle);
+        let after_end = page_of(cx, &view);
+        assert!((before_end.offset - after_end.offset).abs() <= 40.0, "chunk {chunk}: the end of the turn moves the message by {}: {before_end:?} to {after_end:?}", before_end.offset - after_end.offset);
     }
 }
 

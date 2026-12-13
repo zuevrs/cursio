@@ -107,6 +107,9 @@ pub(super) struct Marks {
     /// A change of the height of the list's box is taken by the room under the last row (`Room::give_up`): while a turn is at work and the list follows its end. Said by
     /// `take_the_foot` for the frame that it draws.
     keeps: Cell<bool>,
+    /// A card that takes its room from the list little by little (`ask_dock::room_comes`) said in the last frame that its move was not at its end. The parts of the foot's move are then
+    /// the rows' own: they rise with it, in the very time in which the room that the line kept goes down, and a room that gave up each part as well would count that move twice.
+    by_degrees: Cell<bool>,
     /// How far the foot of the list moved since the room was last laid out, in real points (negative: the box got shorter), as the card that marks the foot saw it in this
     /// frame. The last row takes it from its room in the same frame (`room_under`) and the next `take_the_foot` takes it into the room (`give_up`).
     shift: Cell<f32>,
@@ -133,6 +136,12 @@ impl Marks {
     pub(super) fn pane_span(&self) -> Option<(f32, f32)> {
         let (left, width) = self.span.get();
         (width > 0.0).then_some((left, left + width))
+    }
+
+    /// A card that takes its room from the list by degrees laid itself out in this frame, and its move is not at its end: the frame after it leaves the foot's move to the rows
+    /// (`take_the_foot`). The frame that draws the end of the move is one of those, since the frame before it said so, and so its last part is the rows' too.
+    pub(super) fn foot_goes_by_degrees(&self) {
+        self.by_degrees.set(true);
     }
 
     /// The room under the last row in this frame, given what the last frame laid out: less by what the foot of the list lost to a bar in this very frame
@@ -248,7 +257,8 @@ pub(super) fn under(row: AnyElement, room: f32) -> AnyElement {
 impl ChatView {
     /// The frame begins: what the foot of the list did in the frame before (a bar that came over the field or went) was taken from the room under the last row by the rows of
     /// that frame, and the room takes it in now, before it is told what it should be. While a turn is at work and the list follows its end, a change of the height of the
-    /// list's box is the room's to take (`Room::give_up`).
+    /// list's box is the room's to take (`Room::give_up`), unless the foot goes by degrees (`Marks::foot_goes_by_degrees`): its part in each frame is small, the rows go up with it
+    /// at once, and the room that the line keeps goes down in the same time, so a room that gave up each part too would take the line's own move twice and sink the rows.
     pub(super) fn take_the_foot(&mut self, working: bool, scrolled_up: bool) {
         let marks = self.rest.marks.clone();
         let shift = marks.shift.replace(0.0);
@@ -257,7 +267,8 @@ impl ChatView {
             if widgets::moves() { stood } else { stood.max(0.0) }
         });
         self.rest.room.foot_moved(stood, scrolled_up);
-        marks.keeps.set(working && !scrolled_up);
+        let by_degrees = marks.by_degrees.replace(false);
+        marks.keeps.set(working && !scrolled_up && !by_degrees);
     }
 
     /// The room that the rows are laid out with in this frame, when the line and the hold ask for `target` under the last row: `target`, less what the room is still giving up
