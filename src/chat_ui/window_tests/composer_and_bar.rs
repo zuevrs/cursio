@@ -443,13 +443,13 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
                 // left out of the middle of it. The overflow is there when something is left out, and only then.
                 let kept: Vec<&str> = KEEPING.iter().copied().filter(|name| boxes.contains_key(*name)).collect();
                 assert_eq!(kept, KEEPING[..kept.len()].to_vec(), "what is kept comes first in the order of keeping {when}: {bar:?}");
-                // Mended to the new fact (the owner's A1395): the access chip is in the card's row, and the bar keeps it after the model, the `+` and before the voice, so it is what is first of
-                // the controls that can go behind the overflow.
-                assert!(!kept.is_empty(), "the bar keeps the access at every width {when}: {bar:?}");
+                // Mended to the new fact (the owner's A1395): the access chip is in the card's row, and the bar keeps the model first, then the `+`, the access, the ring and the settings, so a pane
+                // that is too narrow for the row has none of the others in its bar (320 points here): what stands at every width is the model's chip and the round button that ends the row.
+                assert!(boxes.contains_key("chat-setting-model"), "the card's row keeps the model's chip at every width {when}: {bar:?}");
                 // (Mended to the new fact, the owner's A959, P2: the round button in Send's place is the microphone while nothing is written, and there is no send.)
-                for card in ["chat-attach", "chat-voice"] {
-                    assert!(boxes.contains_key(card), "the card's row keeps its controls at every width {when}: {bar:?}");
-                }
+                assert!(boxes.contains_key("chat-voice"), "the card's row keeps the round button that ends it at every width {when}: {bar:?}");
+                // The `+` is the first that the bar keeps after the model, so it stands wherever any other of the controls does and is behind the overflow with them where none does.
+                assert!(boxes.contains_key("chat-attach") || kept.is_empty(), "the `+` is kept before the access and the settings {when}: {bar:?}");
                 assert_eq!(boxes.contains_key("chat-more"), kept.len() < KEEPING.len(), "the overflow stands where something is behind it, and only there {when}: {bar:?}");
                 // The chip of the model says less before the words of the field go (`slots::Form`: the mark with the level, then the mark alone), and that is the one chip of the bar,
                 // with the access chip that is its picture alone, that is not as wide as its words in a narrow pane.
@@ -507,9 +507,11 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         // Mended to the new fact (the owner's A1395): the access, the ring and the settings are controls of the card's row, kept in that order after the model, the `+` and the voice, so the
-        // pane here is the first of these that has the sandbox and the approval behind the overflow.
-        let (width, shut) = [360.0f32, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0, 220.0, 200.0, 180.0]
-            .into_iter()
+        // pane here is the first of these that has the sandbox and the approval behind the overflow. The scan begins at a pane wide enough for the `+`, the access and the ring with the
+        // long names of this Thread: below that the `+` is behind the overflow with the rest.
+        let (width, shut) = (9..=43)
+            .rev()
+            .map(|twenties| twenties as f32 * 20.0)
             .map(|width| (width, drawn_at(window, cx, width)))
             .find(|(_, boxes)| !boxes.contains_key("chat-setting-sandbox") && boxes.contains_key("chat-more"))
             .expect("one of these panes has no room for the sandbox");

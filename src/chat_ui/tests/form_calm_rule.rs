@@ -94,9 +94,10 @@ fn at_rest_the_bar_of_every_agent_of_the_fixtures_has_the_model_and_the_access_c
         let footer = footer_of(who, &said);
         assert!(footer.model.is_some(), "{case}: an agent that is named has the chip of the model, the menu that holds the rest");
         let plan = at_rest(&footer);
-        // MENDED: the access chip is there at the usual too, for every agent that has a mode (it was only where the mode differed).
-        let wanted = if footer.mode.is_some() { vec![Slot::Model, Slot::Mode] } else { vec![Slot::Model] };
-        assert_eq!(plan.bar, wanted, "{case}: every setting of these agents is at its usual, so the bar has the model, and the access where the agent has a mode");
+        // MENDED: the access chip is there at the usual too, for every agent that has a mode (it was only where the mode differed). MENDED to the new fact: the bar is in the order of the card's
+        // row (`Slot::bar_order`), where the access stands before the model.
+        let wanted = if footer.mode.is_some() { vec![Slot::Mode, Slot::Model] } else { vec![Slot::Model] };
+        assert_eq!(plan.bar, wanted, "{case}: every setting of these agents is at its usual, so the bar has the access where the agent has a mode, and the model");
         assert!(!plan.has(Slot::Ring) && !plan.has(Slot::Left), "{case}: no ring (nothing of the context was said) and no plan: {:?}", plan.bar);
     }
 }
@@ -139,8 +140,9 @@ fn a_thread_that_has_told_everything_has_three_chips_in_the_bar_and_every_other_
     let footer = footer_of("omp", &fixtures::omp_reasoning());
     let (usage, left, plugins) = (used(12), calm_left(), two_plugins());
     let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: Some("omp settings"), plugins: &plugins, behind: &[] });
-    // MENDED: the access chip and the ring are in the bar too (the plan, the gear and the buttons are rows of the menu still).
-    assert_eq!(plan.bar, vec![Slot::Model, Slot::Mode, Slot::Ring], "the model, the access and the ring, where the old bar had those, the plan, the gear and two buttons");
+    // MENDED: the access chip and the ring are in the bar too (the plan, the gear and the buttons are rows of the menu still). MENDED to the new fact: the access stands before the model, as the
+    // card's row has it (`Slot::bar_order`).
+    assert_eq!(plan.bar, vec![Slot::Mode, Slot::Model, Slot::Ring], "the access, the model and the ring, where the old bar had those, the plan, the gear and two buttons");
     assert_eq!(
         plan.lower,
         vec![Lower::Left, Lower::Door, Lower::Plugin(0), Lower::Plugin(1)],
