@@ -2068,6 +2068,8 @@ mod files_search_stalled_tests;
 // An ended Thread is judged by the programs of the place its window is in: a Thread of a Computer whose program only that Computer has is not "not installed" and offers the agent's own screen.
 #[cfg(all(test, feature = "offscreen"))]
 mod ended_place_judges_tests;
+// A double press on a bare place of a head fills the window with the panel, or zooms the pane: what makes one (its windows are tested in `card/head_press_window_tests.rs`).
+mod head_press;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

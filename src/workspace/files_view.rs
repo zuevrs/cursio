@@ -431,7 +431,11 @@ impl Workspace {
                 header.child(div().flex_none().flex().items_center().gap(px(gap)).mr(px(gap)).children(corner_buttons))
             })
             .child(self.card_switch(fit.count, shown, window, cx))
-            .child(div().flex_1().min_w_0())
+            // The stretch that no control stands on: a double press on it does what the Fill button does (`head_press`).
+            .child(probe::named(
+                div().id("files-head-bare").flex_1().min_w_0().when(can_fill, |bare| Self::fills_on_double_press(bare, cx)),
+                || "files-head-bare".to_string(),
+            ))
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
             // The tools, quiet icons that stand together at the right of the head: find a file, shut the folders, fill the window, and the `...` with what is done to the panel (`panel_menu.rs`).

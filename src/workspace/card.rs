@@ -3417,3 +3417,7 @@ mod running_folders_tests;
 #[cfg(test)]
 #[path = "card/repository_look_tests.rs"]
 mod repository_look_tests;
+// A double press on a bare place of a head, in a window (`head_press.rs`): the panel's head fills the window, a pane's head zooms it, and a press on a control or at the end of a drag does neither.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/head_press_window_tests.rs"]
+mod head_press_window_tests;
