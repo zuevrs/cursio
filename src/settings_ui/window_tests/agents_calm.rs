@@ -255,6 +255,8 @@ const PAGE_WORDS: &[(&str, &str)] = &[
     ("agent-page-mode-says", "the quiet line under a line of how it starts: words, not a control"),
     ("agent-page-model-hint", "the line under the rows of how it starts, which says where a model is set: words, not a control"),
     ("agent-page-model-says", "the quiet line under a line of how it starts: words, not a control"),
+    // MENDED to the new fact: the choice of how an agent opens (`Opens as`) has one quiet line under it that says where the choice is used, and a line of words is no control: it is named here as the others are.
+    ("agent-page-opens-says", "the quiet line under the choice of how the agent opens: words, not a control"),
     ("agent-page-sessions-in-says", "the quiet line under the line of where the sessions are kept: words, not a control"),
     ("agent-page-sessions-says", "the quiet line under the line of the sessions of the project: words, not a control"),
     ("agent-page-status-says", "the quiet line under the line of status: words, not a control"),
