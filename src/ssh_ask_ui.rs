@@ -17,7 +17,7 @@ use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, ParentElement, Render, SharedString, Styled, Subscription, Window, div, px,
+    MouseButton, MouseDownEvent, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use crate::design::{Form, Shaped};
 
@@ -34,6 +34,23 @@ pub enum AskEvent {
 impl EventEmitter<AskEvent> for AskView {}
 
 const WIDTH: f32 = 440.0;
+
+/// What the card says of Escape and the close button, which put it away and do not answer: ssh goes on waiting, for as long as one attempt may take. None for a note, whose one button says so, and
+/// for a Windows, where ssh asks nothing.
+#[cfg(unix)]
+pub fn away_words(kind: Kind) -> Option<String> {
+    (kind != Kind::Note).then(|| tr_f!("Esc puts this away. ssh waits up to {span} for an answer", span = crate::elapsed::span(crate::ssh_ask::ANSWERS_WITHIN.as_secs())))
+}
+
+#[cfg(not(unix))]
+pub fn away_words(_: Kind) -> Option<String> {
+    None
+}
+
+/// The quiet line under the buttons that says what Escape does.
+fn away_line(theme: Theme, words: String) -> impl IntoElement {
+    named(div().flex().justify_end().text_size(px(11.0)).text_color(theme.text_faint).child(SharedString::from(words)), || "ssh-ask-away".to_string())
+}
 
 /// What ssh says of a host whose key it has not met: the name it knows the host by, the kind of the key and its fingerprint, each as ssh wrote it. The card puts the fingerprint
 /// where the person looks for it and offers to copy it, to be compared with the one that the owner of the Computer gives.
@@ -302,7 +319,8 @@ impl AskView {
                     .child(tr!("ssh has not met this computer before. Trust it only if this is the fingerprint you expect.")),
             )
             .child(fingerprint)
-            .child(buttons);
+            .child(buttons)
+            .children(away_words(Kind::Confirm).map(|words| away_line(theme, words)));
         self.sheet(card, cx)
     }
 }
@@ -320,10 +338,12 @@ impl Render for AskView {
             _ => tr!("ssh needs an answer to go on"),
         };
         let id = self.question.id;
+        // What ssh said is read whole: a long notice scrolls in its box, as the text of any question here may be up to `MOST_TEXT` letters.
         let asked = named(
             div()
+                .id("ssh-ask-text-box")
                 .max_h(px(240.0))
-                .overflow_hidden()
+                .overflow_y_scroll()
                 .p(px(10.0))
                 .shaped(Form::Chip)
                 .bg(theme.chip)
@@ -390,10 +410,13 @@ impl Render for AskView {
             .child(div().text_size(px(12.5)).text_color(theme.text_dim).child(lead))
             .child(asked)
             .when(kind == Kind::Secret, |card| card.child(well))
-            .child(buttons);
+            .child(buttons)
+            .children(away_words(kind).map(|words| away_line(theme, words)));
         self.sheet(card, cx).into_any_element()
     }
 }
 
 #[cfg(all(test, unix))]
 mod host_key_tests;
+#[cfg(all(test, unix))]
+mod away_tests;
