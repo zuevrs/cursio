@@ -74,6 +74,22 @@ fn a_page_that_opens_with_a_sentence_of_its_own_says_it_once_either_as_the_lead_
 }
 
 #[test]
+fn a_page_that_opens_with_a_sentence_of_its_own_says_it_once_in_russian_too_and_every_lead_is_told_in_the_windows_words() {
+    let english: Vec<(Page, &str)> = Page::listed_pages().into_iter().map(|page| (page, page_leads::lead_of(page))).collect();
+    let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+    for (page, said) in english {
+        assert_ne!(page_leads::lead_of(page), said, "{}: the lead is still in English in a window that speaks Russian", page.title());
+    }
+    // A lead that is English over a body line that is Russian is not found at the start of that line, so the line would be drawn whole under it: the page would say the
+    // thing twice, in two languages. Usage and limits is left out: its head says a sentence of its own, shorter than the first one of its line.
+    for (page, own) in own_lines().into_iter().filter(|(page, _)| *page != Page::Subscriptions) {
+        let (own, lead) = (tr!(own), page_leads::lead_of(page));
+        assert!(own.starts_with(lead), "{}: the lead is not the start of the line that the page draws: {lead} | {own}", page.title());
+        assert_eq!(format!("{lead} {}", page_leads::after_lead(page, own)).trim_end(), own, "{}", page.title());
+    }
+}
+
+#[test]
 fn a_word_of_a_lead_finds_its_page_by_the_sentence_and_a_page_that_has_a_row_for_the_word_is_not_told_twice() {
     for page in Page::listed_pages() {
         let lead = page_leads::lead_of(page);

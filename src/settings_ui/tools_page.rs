@@ -644,7 +644,7 @@ impl SettingsView {
                 .text_size(px(12.0))
                 .line_height(px(17.0))
                 .text_color(theme.text_dim)
-                .child(page_words::TOOLS_FOUND_AT_START),
+                .child(tr!(page_words::TOOLS_FOUND_AT_START)),
             || "tools-restart-note".to_string(),
         ))
     }
@@ -697,7 +697,7 @@ impl SettingsView {
         let press = named(
             self.press_area()
                 .id("tools-row-threads")
-                .tooltip(widgets::tip(page_words::TOOLS_FOR_THREADS_ABOUT, None, None, theme))
+                .tooltip(widgets::tip(tr!(page_words::TOOLS_FOR_THREADS_ABOUT), None, None, theme))
                 .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
                 .child(tile)
                 .child(text),

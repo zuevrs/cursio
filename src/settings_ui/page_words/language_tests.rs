@@ -229,3 +229,57 @@ fn every_text_that_a_const_of_the_group_keeps_as_a_key_is_asked_for_through_tr_w
     assert!(read > 100, "the lint looked at the places where the keys are read: {read}");
     assert!(unasked.is_empty(), "{}", unasked.join("\n"));
 }
+
+/// A text that a const keeps as a key, handed straight to the screen: `.child(NAME)`, the grey words of a field (`Field::new(NAME, ...)`), the heading of a card (`Item::Heading(NAME)`) or
+/// the words of a tip (`widgets::tip(NAME, ...)`). A row or a button asks the table for the text that it is given, inside its builder; these four doors never ask, so the text stood in
+/// English in a window that speaks another language (the note under the list of tools, the grey words of the field that takes a computer's address, the two headings of the Keyboard page
+/// and the tip of the row of the Threads were so). The name may stand in the file that keeps the text, or follow the name of that file (`page_words::NAME`).
+#[test]
+fn a_text_kept_as_a_key_is_never_handed_straight_to_a_child_or_to_a_field_of_the_window() {
+    let tree: Vec<(String, String)> = crate::testkit::sources::by_path()
+        .iter()
+        .filter(|(path, _)| !crate::testkit::test_files::is_test_file(path))
+        .map(|(path, text)| (path.to_string(), without_test_items(text)))
+        .collect();
+    let mut keys: Vec<(String, String)> = Vec::new();
+    for (file, kept) in &tree {
+        let lines: Vec<&str> = kept.lines().collect();
+        for (at, line) in lines.iter().enumerate() {
+            if let Some(name) = key_declared(line, lines.get(at + 1).copied().unwrap_or("")) {
+                keys.push((file.clone(), name));
+            }
+        }
+    }
+    assert!(keys.len() > 500, "the window keeps hundreds of texts in consts: {}", keys.len());
+
+    let stem = |file: &str| file.rsplit('/').next().unwrap_or(file).trim_end_matches(".rs").to_string();
+    let (mut doors, mut raw) = (0, Vec::new());
+    for (file, kept) in &tree {
+        for (at, line) in kept.lines().enumerate() {
+            if line.trim_start().starts_with("//") {
+                continue;
+            }
+            for door in [".child(", "Field::new(", "Item::Heading(", "widgets::tip("] {
+                for (found, _) in line.match_indices(door) {
+                    doors += 1;
+                    let rest = &line[found + door.len()..];
+                    let end = rest.find(|ch: char| !(ch.is_ascii_alphanumeric() || ch == '_' || ch == ':')).unwrap_or(rest.len());
+                    // What is handed over is a bare name, or the path to one, that the call goes on after: `tr!(NAME)` and a call of a function are something else.
+                    if !matches!(rest[end..].chars().next(), Some(')' | ',')) {
+                        continue;
+                    }
+                    let (path, name) = rest[..end].rsplit_once("::").unwrap_or(("", &rest[..end]));
+                    if name.is_empty() || !name.chars().all(|ch| ch.is_ascii_uppercase() || ch.is_ascii_digit() || ch == '_') {
+                        continue;
+                    }
+                    let last = path.rsplit("::").next().unwrap_or(path);
+                    if let Some((home, _)) = keys.iter().find(|(home, key)| key == name && if path.is_empty() { home == file } else { stem(home) == last }) {
+                        raw.push(format!("{file}:{}: {name} (kept in {home}) is handed to `{door}` as it is, and not through `tr!`", at + 1));
+                    }
+                }
+            }
+        }
+    }
+    assert!(doors > 500, "the lint looked at the doors of the window: {doors}");
+    assert!(raw.is_empty(), "{}", raw.join("\n"));
+}

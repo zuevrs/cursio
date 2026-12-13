@@ -700,7 +700,7 @@ impl SettingsView {
                             .text_size(px(11.5))
                             .text_color(look.map_or(theme.text_faint, |look| look.note.0))
                             .when_some(look.filter(|look| look.note.1 < 1.0), |note, look| note.opacity(look.note.1))
-                            .child(project_scope::SAME_FOR_EVERY_PROJECT),
+                            .child(tr!(project_scope::SAME_FOR_EVERY_PROJECT)),
                         move || format!("settings-same-{}", probe::slug(crate::i18n::source(title), || "row".to_string())),
                     ))
                 })

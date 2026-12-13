@@ -28,7 +28,7 @@ pub(super) fn lead_of(page: Page) -> &'static str {
         Page::Agents => tr!(catalogue_page::rows::SENTENCE),
         Page::Rail => tr!("When the rail shows, and where."),
         Page::Subscriptions => tr!("Each agent\u{2019}s plan: what is used and when it resets."),
-        Page::Tools => first_sentence(tools_page::WHAT_IT_IS),
+        Page::Tools => first_sentence(tr!(tools_page::WHAT_IT_IS)),
         Page::Computers => tr!("Computers you reach over ssh."),
         Page::Schedules => tr!("Agents that start at set times."),
         Page::Plugins => first_sentence(tr!(plugins_page::LEAD)),

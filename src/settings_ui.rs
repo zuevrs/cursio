@@ -1469,7 +1469,7 @@ impl SettingsView {
         let agent_name = cx.new(|cx| Field::new(tr!("A name, like My agent"), theme, 13.0, window, cx));
         let agent_command = cx.new(|cx| Field::new(tr!("What starts it, like my-agent --fast"), theme, 13.0, window, cx));
         let machine_name = cx.new(|cx| Field::new(tr!("Name"), theme, 13.0, window, cx));
-        let machine_host = cx.new(|cx| Field::new(page_words::MACHINE_HOST_HINT, theme, 13.0, window, cx));
+        let machine_host = cx.new(|cx| Field::new(tr!(page_words::MACHINE_HOST_HINT), theme, 13.0, window, cx));
         let search = cx.new(|cx| Field::new(tr!("Search Settings"), theme, 13.0, window, cx));
         let terminal_command = cx.new(|cx| {
             let mut field = Field::new(tr!("A program, like fish or tmux"), theme, 13.0, window, cx);
@@ -3711,7 +3711,7 @@ impl SettingsView {
                                             .text_size(px(11.5))
                                             .text_color(look.map_or(theme.text_faint, |look| look.note.0))
                                             .when_some(look.filter(|look| look.note.1 < 1.0), |note, look| note.opacity(look.note.1))
-                                            .child(project_scope::SAME_FOR_EVERY_PROJECT),
+                                            .child(tr!(project_scope::SAME_FOR_EVERY_PROJECT)),
                                         move || format!("settings-same-{}", probe::slug(crate::i18n::source(title), || "row".to_string())),
                                     ))
                                 })
@@ -4610,7 +4610,7 @@ impl SettingsView {
             self.shortcut(Shortcut::NextWaiting, cx),
         );
         // The first card is the keys that work from any app: a name says what most of them do, and the three whose name does not carry it say it in a line.
-        let mut items = vec![Item::Heading(keyboard_page::FIRST_CARD)];
+        let mut items = vec![Item::Heading(tr!(keyboard_page::FIRST_CARD))];
         // On a PC the page begins with the one switch that puts the three keys back (`pc_keys_row`), above the rows of the keys it sets.
         items.extend(calm::calmed_all(self.pc_keys_row(cx).into_iter().chain([show]).collect()));
         items.extend(calm::drawn(vec![entry, answer, next]));
@@ -4622,7 +4622,7 @@ impl SettingsView {
         if !panel.is_empty() && !mac_only::hides_rows() {
             items.push(self.calm_fold(calm::MoreFold { id: keyboard_page::QUICK_ID }, tr_const!("Options"), calm::calmed_all(panel), cx));
         }
-        let mut commands_items = vec![Item::Heading(keyboard_page::COMMANDS_HEAD)];
+        let mut commands_items = vec![Item::Heading(tr!(keyboard_page::COMMANDS_HEAD))];
         // The box is the first thing under the head: it narrows the commands under it, and an empty box is the whole list.
         commands_items.push(self.keys_filter_item(window, cx));
         commands_items.extend(self.keyboard_items(cx));
