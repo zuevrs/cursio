@@ -1066,7 +1066,7 @@ impl Workspace {
                     // told that it changed.
                     TerminalEvent::Subagents => cx.notify(),
                     TerminalEvent::Chat => {
-                        this.chat_changed(id, window, cx);
+                        this.chat_told(id, window, cx);
                         // A turn that ended and changed files is the one the first group of the changes is of.
                         this.turn_noted(id, cx);
                         this.nudge_card(id, cx);

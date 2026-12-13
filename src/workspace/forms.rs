@@ -6,6 +6,18 @@ impl Workspace {
     /// A program in the pane began to tell a conversation, or stopped: the conversation is shown, or the
     /// screen is back.
     pub(super) fn chat_changed(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.chat_changed_with(id, false, window, cx);
+    }
+
+    /// `chat_changed` for news that the program tells of its own accord (it began, it is up, it ended, it sleeps), which nobody asked for: the keyboard goes to the pane only where
+    /// it is in a pane already or nowhere. A person who is typing in the palette or in the filter of a panel, or walking the Board, is not moved away by an agent that woke up.
+    pub(super) fn chat_told(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let put_elsewhere = self.keyboard_put_elsewhere(window, cx);
+        self.chat_changed_with(id, put_elsewhere, window, cx);
+    }
+
+    /// `chat_changed`, where `keep_the_keyboard` says that the keyboard stays where it is, whatever the pane becomes.
+    fn chat_changed_with(&mut self, id: PaneId, keep_the_keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
         let (has, had) = match self.panes.get(&id) {
             Some(pane) => (pane.terminal.read(cx).chat().is_some(), pane.chat.is_some()),
             None => return,
@@ -337,7 +349,7 @@ impl Workspace {
             // after the tab: a menu opened in that time is closed by the next Escape).
             if here {
                 self.close_peek(window, cx);
-                if !self.a_menu_holds_the_keyboard(window, cx) {
+                if !keep_the_keyboard && !self.a_menu_holds_the_keyboard(window, cx) {
                     self.focus_current(window, cx);
                 }
             }
@@ -345,7 +357,7 @@ impl Workspace {
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = None;
             }
-            if here && !self.a_menu_holds_the_keyboard(window, cx) {
+            if here && !keep_the_keyboard && !self.a_menu_holds_the_keyboard(window, cx) {
                 self.focus_current(window, cx);
             }
         } else if has && had {
@@ -360,7 +372,7 @@ impl Workspace {
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat_shown = !signing_in;
             }
-            if here && !in_a_field && !self.a_menu_holds_the_keyboard(window, cx) {
+            if here && !in_a_field && !keep_the_keyboard && !self.a_menu_holds_the_keyboard(window, cx) {
                 self.focus_current(window, cx);
             }
         }

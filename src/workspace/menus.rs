@@ -816,6 +816,13 @@ impl Workspace {
         (self.sidebar.menu.is_some() && holds(&self.sidebar.menu_focus)) || (self.pane_menu.is_some() && holds(&self.pane_menu_focus)) || (self.files_menu.is_some() && holds(&self.files_menu_focus))
     }
 
+    /// Whether the keyboard is in a place that a person went to and that is no pane: the palette, the filter of a panel, a list, the Board, a sheet. It is not so where it is in a pane
+    /// (a Thread's field or a screen, a field that a Thread draws beside its own), or nowhere (on a handle that the frame does not draw), which the window mends by itself. What a program
+    /// says of its own accord (a pane that ended, an agent that woke up) must not take the keyboard from such a place.
+    pub(super) fn keyboard_put_elsewhere(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        window.focused(cx).is_some() && !window.context_stack().is_empty() && !self.panes.values().any(|pane| pane.holds_keyboard(window, cx))
+    }
+
     /// Restores the keyboard to the control that had it before the menu opened, or to the current pane. A control that is not drawn any more
     /// (a key opened another tab while the menu stood open, and the pane that held the keyboard is behind it) is no keyboard at all: the window
     /// had no key context and every shortcut was dead until a click (window monkey, seed 2092). The pane in front takes it then.

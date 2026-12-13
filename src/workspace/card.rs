@@ -3331,6 +3331,10 @@ mod scrim_keyboard_peek_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/focus_returns_tests.rs"]
 mod focus_returns_tests;
+// What an agent tells of its own accord leaves the keyboard in the palette, the filter and the Board where a person put it.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/agent_news_keyboard_tests.rs"]
+mod agent_news_keyboard_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "card/field_dress_tests.rs"]
 mod field_dress_tests;
