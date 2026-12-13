@@ -93,8 +93,8 @@ fn a_zoom_in_the_window_of_an_agent_reaches_the_first_window_and_the_window_of_a
 }
 
 // What the shell tells each window of its list by walking the list reaches the windows that hold an agent too (`Workspace::*_agent_windows`, called where the shell walks its list): the folder of
-// looks read again, what the system says of transparency, the dots of the queue, the lock of the keyboard, a link to pick up and the memory. Each of these stood as it was in the window of an agent
-// until the agent came back.
+// looks read again, what the system says of transparency, the dots of the queue, the lock of the keyboard, a link to pick up, the memory, the side that was picked, a look that the settings point
+// at and a look that they pick. Each of these stood as it was in the window of an agent until the agent came back. What the shell tells of the window being away is no such push (see the last test).
 
 #[gpui_kit::test]
 fn a_look_that_was_written_while_an_agent_is_out_is_in_the_list_of_its_window_when_the_folder_is_read_again(cx: &mut TestAppContext) {
@@ -223,4 +223,86 @@ fn a_system_short_of_memory_is_answered_by_the_window_of_an_agent_that_is_out(cx
     let told = cx.update(|cx| first.update(cx, |ws, cx| ws.let_go_of_memory_in_agent_windows(Pressure::Warn, cx)));
     assert_eq!(told, 1, "the window of the agent was told");
     assert!(light(cx), "the history of the tab that is out of view in the window of the agent is let go of");
+}
+
+fn side(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Appearance {
+    workspace.read_with(cx, |ws, _| ws.theme.appearance)
+}
+
+#[gpui_kit::test]
+fn the_side_that_was_picked_in_a_window_reaches_the_window_of_an_agent_that_is_out(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (_agent_handle, agent) = seat_of(cx, &first, 2);
+    let other = side(cx, &first).toggled();
+    assert_ne!(side(cx, &agent), other, "the window of the agent is on the side that is left");
+    // What the shell does when a window says that the person picked the other side: the windows of its list follow (`sync_appearance`), and the windows that hold an agent of each of them.
+    handle
+        .update(cx, |_, window, cx| {
+            first.update(cx, |ws, cx| {
+                ws.apply_theme(other, window, cx);
+                ws.sync_appearance_in_agent_windows(other, cx);
+            })
+        })
+        .expect("the first window is open");
+    cx.run_until_parked();
+    assert_eq!(side(cx, &first), other);
+    assert_eq!(side(cx, &agent), other, "the window of the agent is on the side that was picked");
+}
+
+#[gpui_kit::test]
+fn a_look_that_the_settings_point_at_is_worn_in_the_window_of_an_agent_that_is_out_until_they_leave(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (_agent_handle, agent) = seat_of(cx, &first, 2);
+    let wore = worn(cx, &agent);
+    assert_ne!(wore, "nord", "the look that is tried is another one");
+    // What the shell does when the settings point at a look, and when they leave the looks, for each window of its list: the window, and the windows that hold an agent of it.
+    let point = |cx: &mut TestAppContext, choice: Option<ThemeChoice>| cx.update(|cx| first.update(cx, |ws, cx| ws.try_choice_in_agent_windows(choice, cx)));
+    point(cx, Some(ThemeChoice::from_word("nord")));
+    assert_eq!(worn(cx, &agent), "nord", "the window of the agent wears the look that the settings are on");
+    assert_eq!(agent.read_with(cx, |ws, _| ws.kept_scheme()), wore, "and a save would still write the look it wore");
+    point(cx, None);
+    assert_eq!(worn(cx, &agent), wore, "the settings left the looks: the window of the agent is back in the one it wore");
+}
+
+#[gpui_kit::test]
+fn a_look_that_the_settings_pick_and_the_file_already_says_reaches_the_window_of_an_agent_that_is_out(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (agent_handle, agent) = seat_of(cx, &first, 2);
+    // Both windows were given a look by hand and no longer follow the system, while the file still says `auto`.
+    for (window_handle, workspace) in [(handle, &first), (agent_handle, &agent)] {
+        window_handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.choose_theme(ThemeChoice::from_word("nord"), window, cx))).expect("the window is open");
+    }
+    assert!(!agent.read_with(cx, |ws, _| ws.follows_the_system()), "the window of the agent was given a look by hand");
+    // `auto` is picked in the settings. The file changes by nothing, so what `follow_in_agent_windows` hands on has no look to put on; the shell has the windows of its list take the pick
+    // (`choose_theme`), and then the windows that hold an agent of each of them.
+    handle
+        .update(cx, |_, window, cx| {
+            first.update(cx, |ws, cx| {
+                ws.choose_theme(ThemeChoice::Auto, window, cx);
+                ws.choose_theme_in_agent_windows(ThemeChoice::Auto, cx);
+            })
+        })
+        .expect("the first window is open");
+    cx.run_until_parked();
+    assert!(first.read_with(cx, |ws, _| ws.follows_the_system()), "the first window follows the system again");
+    assert!(agent.read_with(cx, |ws, _| ws.follows_the_system()), "and so does the window of the agent");
+    assert_eq!(worn(cx, &agent), worn(cx, &first), "it wears the look that the first window does");
+}
+
+#[gpui_kit::test]
+fn the_window_of_an_agent_that_is_out_has_the_word_of_being_away_that_its_first_window_said(cx: &mut TestAppContext) {
+    let (_guard, handle, first) = three_tabs(cx);
+    assert!(move_it(cx, handle, &first, 2), "the agent is out");
+    let (_agent_handle, agent) = seat_of(cx, &first, 2);
+    let said_away = || Session::take_said_for_test().iter().filter(|request| matches!(request, crate::wire::Request::Away { .. })).count();
+    let _ = said_away();
+    // What the shell says for each window of its list (`Shell::tell_presence`) is not told to the windows that hold an agent: each holds a clone of the connection of its window, which keeps the
+    // one word that it last said, so a word that went by the first window is the word of the window of the agent, and the same word again is not sent.
+    first.read_with(cx, |ws, _| ws.tell_away(true));
+    assert_eq!(said_away(), 1, "the word goes once");
+    agent.read_with(cx, |ws, _| ws.tell_away(true));
+    assert_eq!(said_away(), 0, "the window of the agent has the word already, and says nothing of its own");
 }

@@ -1200,12 +1200,16 @@ impl Shell {
             WorkspaceEvent::Emptied => self.emptied(source, window, cx),
             WorkspaceEvent::Appearance(appearance) => {
                 for machine in &self.list {
-                    if let Slot::Ready { workspace, .. } = &machine.slot
-                        && workspace != source {
-                            workspace.update(cx, |workspace, cx| {
-                                workspace.sync_appearance(*appearance, window, cx)
-                            });
-                        }
+                    if let Slot::Ready { workspace, .. } = &machine.slot {
+                        // The window that said it has the side already. The windows that hold an agent of a window are no part of the list: the window they came from tells them, the one that said it too.
+                        let said_it = workspace == source;
+                        workspace.update(cx, |workspace, cx| {
+                            if !said_it {
+                                workspace.sync_appearance(*appearance, window, cx);
+                            }
+                            workspace.sync_appearance_in_agent_windows(*appearance, cx);
+                        });
+                    }
                 }
                 cx.notify();
             }
@@ -1720,9 +1724,12 @@ impl Shell {
         }
         for machine in &self.list {
             if let Slot::Ready { workspace, .. } = &machine.slot {
-                workspace.update(cx, |workspace, cx| match choice {
-                    Some(choice) => workspace.try_choice(choice, window, cx),
-                    None => workspace.untry_choice(window, cx),
+                workspace.update(cx, |workspace, cx| {
+                    match choice {
+                        Some(choice) => workspace.try_choice(choice, window, cx),
+                        None => workspace.untry_choice(window, cx),
+                    }
+                    workspace.try_choice_in_agent_windows(choice, cx);
                 });
             }
         }
@@ -1774,7 +1781,10 @@ impl Shell {
                 Pick::Theme(choice) => {
                     for machine in &self.list {
                         if let Slot::Ready { workspace, .. } = &machine.slot {
-                            workspace.update(cx, |workspace, cx| workspace.choose_theme(*choice, window, cx));
+                            workspace.update(cx, |workspace, cx| {
+                                workspace.choose_theme(*choice, window, cx);
+                                workspace.choose_theme_in_agent_windows(*choice, cx);
+                            });
                         }
                     }
                 }
@@ -2908,6 +2918,7 @@ impl Shell {
 
     /// Tells the server of every computer that this window is connected to whether the window is away: not the one the person is working in, or hidden (`Request::Away`). The server tells
     /// the windows attached to it how many others there are and how many of those are away (`workspace::card::session_presence`), so a window that is not looked at says so to the others.
+    /// The windows that hold an agent of a computer's window are not asked: each holds a clone of that computer's connection, which keeps the one word that it last said.
     fn tell_presence(&self, window: &Window, cx: &mut Context<Self>) {
         let away = !(self.visible && notify::window_active(window));
         for machine in &self.list {

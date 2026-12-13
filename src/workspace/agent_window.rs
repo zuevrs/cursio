@@ -773,8 +773,10 @@ impl Workspace {
     }
 
     /// What the shell tells each window of its list by walking the list, told to the windows that hold an agent of this window too. They are no part of that list, so such a push never reached
-    /// them: the look read again, what the system says of transparency, the dots of the queue, the lock of the keyboard, a link to pick up and the memory each stood as it was in the window of an
-    /// agent until the agent came back. `tell` is given each of the windows, with the workspace that is in it.
+    /// them: the look read again, what the system says of transparency, the dots of the queue, the lock of the keyboard, a link to pick up, the memory, the side that was picked (light or dark),
+    /// a look that the settings point at and a look that they pick each stood as it was in the window of an agent until the agent came back. `tell` is given each of the windows, with the
+    /// workspace that is in it. What the shell tells of the size of the letters is not one of them (`set_font_size` hands it on itself), and neither is what it tells of the window being away
+    /// (`Shell::tell_presence`): a window of an agent holds a clone of the connection of the window it came from, and the word that goes by one of them is the one that the server has for both.
     fn tell_agent_windows(&self, cx: &mut Context<Self>, mut tell: impl FnMut(&mut Workspace, &mut Window, &mut Context<Workspace>)) {
         for seat in &self.moved {
             let _ = seat.window.update(cx, |_, window, cx| {
@@ -818,6 +820,26 @@ impl Workspace {
             told += 1;
         });
         told
+    }
+
+    /// The person picked light or dark in a window (`WorkspaceEvent::Appearance`): the windows that hold an agent of this window take the side as the windows of the shell's list do (`sync_appearance`).
+    pub(crate) fn sync_appearance_in_agent_windows(&self, appearance: Appearance, cx: &mut Context<Self>) {
+        self.tell_agent_windows(cx, |workspace, window, cx| workspace.sync_appearance(appearance, window, cx));
+    }
+
+    /// The settings are pointed at a look (`Some`), or away from all of them (`None`; `Shell::try_looks`): the windows that hold an agent wear the look for as long as the settings stay on it and
+    /// go back to the look they wore when they leave, as the windows of the shell's list do. Nothing is saved.
+    pub(crate) fn try_choice_in_agent_windows(&self, choice: Option<ThemeChoice>, cx: &mut Context<Self>) {
+        self.tell_agent_windows(cx, |workspace, window, cx| match choice {
+            Some(choice) => workspace.try_choice(choice, window, cx),
+            None => workspace.untry_choice(window, cx),
+        });
+    }
+
+    /// A look was picked in the settings (`Pick::Theme`, `Shell::picks`): the windows that hold an agent wear it as the windows of the shell's list do (`choose_theme`). The settings that the file
+    /// says now reach them too (`follow_in_agent_windows`), but only where the file changed: a pick of what the file already says (Auto, after a window was flipped by hand) is this one's.
+    pub(crate) fn choose_theme_in_agent_windows(&self, choice: ThemeChoice, cx: &mut Context<Self>) {
+        self.tell_agent_windows(cx, |workspace, window, cx| workspace.choose_theme(choice, window, cx));
     }
 
     /// What the settings say now, taken up by this window as the shell has its own windows take it: the options of the window (`apply_config`), and the look that is put on again with

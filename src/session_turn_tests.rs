@@ -33,7 +33,7 @@ fn welcome(reads: &[&str], build: Option<&str>) -> Vec<u8> {
 }
 
 /// Reads what the window says on one connection and tells the test, until the window or the test ends it. `until` is asked after each word, and it ends the reading by saying true.
-fn hear(number: usize, read: &mut BufReader<std::os::unix::net::UnixStream>, told: &mpsc::Sender<Said>, mut until: impl FnMut(&Request) -> bool) {
+fn hear(number: usize, read: &mut BufReader<UnixStream>, told: &mpsc::Sender<Said>, mut until: impl FnMut(&Request) -> bool) {
     while let Ok(raw) = wire::read_raw(read) {
         match raw.into_incoming() {
             Ok(wire::Incoming::Request(request)) => {
