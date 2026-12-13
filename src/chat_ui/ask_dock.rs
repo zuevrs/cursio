@@ -26,16 +26,10 @@ mod permit_words;
 /// The card that asks with the room round it, as the list gives it up: where the card comes (`comes`) and motion is wanted (`motion::room_moves`) it grows from no height to its
 /// own over `Tempo::LEAVE`, the time in which the rows go to where the end is to be (`rest::Room`). It has no height in the frame in which it comes (the kit measures a body once it has drawn
 /// it), so no row moves then, and each frame after that takes a part of the room and the rows go up with it, together; before, the whole height of the card was taken from the list in
-/// that one frame and every row of a tall pane was lifted at once. A card that does not come (the next question of a set, and where motion is not wanted) is as it is. While it grows it
-/// tells the room under the last row (`marks`) that the foot goes by degrees, so that the room does not give up each part of it as it gives up a bar that comes at once.
-fn room_comes(card: AnyElement, ask: usize, comes: bool, marks: &Rc<super::rest::Marks>) -> AnyElement {
+/// that one frame and every row of a tall pane was lifted at once (b6454). A card that does not come (the next question of a set, and where motion is not wanted) is as it is.
+fn room_comes(card: AnyElement, ask: usize, comes: bool) -> AnyElement {
     let moving = (comes && super::motion::room_moves()).then_some(super::motion::Moving { epoch: 0, from: 0.0, open: true });
-    let marks = marks.clone();
-    super::motion::reveal_telling(card, ("ask-dock-room", ask), moving, crate::widgets::Tempo::LEAVE, move |done| {
-        if done < 1.0 {
-            marks.foot_goes_by_degrees();
-        }
-    })
+    super::motion::reveal(card, ("ask-dock-room", ask), moving, crate::widgets::Tempo::LEAVE)
 }
 
 /// How long a card whose answer went waits for the agent to take it before it can be pressed again (an agent that does not take what it was
@@ -693,7 +687,7 @@ impl ChatView {
         let comes = ask_card::comes_up(&spec, &draft);
         // The card with the room under it that it keeps from the field. Where it comes, it takes that room from the list by degrees, over the time that the rows take to go to their
         // place (`room_comes`): all of it in the frame in which it came lifted every row of a tall pane at once.
-        let card = room_comes(div().w_full().pb(px(super::foot_card::GAP)).child(card).into_any_element(), ask.id as usize, comes, &self.rest.marks);
+        let card = room_comes(div().w_full().pb(px(super::foot_card::GAP)).child(card).into_any_element(), ask.id as usize, comes);
         let dock = div()
             .id(("ask-dock", ask.id as usize))
             .w_full()

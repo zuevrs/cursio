@@ -6,7 +6,6 @@
 //! pane sank back over the next moments: `follow_idle`, #6488, said what it did then).
 use super::follow_and_line::{Boxes, hear, thread_at_work};
 use super::follow_idle::{a_bar_comes, a_subagent, a_waiting_message, frame, frames, moment, moved, the_goal};
-use super::jump_glide::Quiet;
 use super::*;
 
 /// The three things over the field that the window has for a Thread at work, as the events that raise each, and the name that its box has: since build125
@@ -171,42 +170,10 @@ fn the_card_that_asks_over_the_field_of_a_tall_pane_lifts_the_rows_together_by_w
     assert!(last.1 + last.3 <= settled["chat-ask-7"].1 + 0.5, "the end of the Thread stands clear of the card once a moment has passed: {last:?} over {:?}", settled["chat-ask-7"]);
 }
 
-/// Where less motion is asked the card that asks comes at once and the room that the line kept is gone in the same frame, so the rows are where they will stand in the frame in which
-/// the card comes and none moves after it: no part of the rise comes late.
-#[gpui_kit::test]
-fn the_card_that_asks_with_less_motion_puts_the_rows_where_they_stay_in_the_frame_in_which_it_comes(cx: &mut TestAppContext) {
-    let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(10));
-    effort_card_frames::bring_to_front(cx, handle);
-    let _quiet = Quiet::on(cx);
-    frames(cx, handle, &view, 900.0);
-    moment(cx, 300);
-    frames(cx, handle, &view, 900.0);
-    moment(cx, 700);
-    let before = frames(cx, handle, &view, 900.0);
-    let first = the_question_comes(cx, handle, &terminal, &view);
-    assert!(first.contains_key("chat-ask-7"), "the card is drawn in the first frame");
-    let rose = rises(&before, &first);
-    assert!(rose.iter().any(|by| *by > 0.5), "the rows rise in the frame in which the card comes: {rose:?}");
-    assert!(rose.iter().all(|by| (by - rose[0]).abs() <= ROUNDED), "the rows rise together, none by itself: {rose:?}");
-    for at in 0..10 {
-        moment(cx, 25);
-        let later = frame(cx, handle, &view);
-        assert_eq!(moved(&first, &later), Vec::<String>::new(), "a row moved {at} frames after the card came");
-    }
-    let last = first.iter().filter(|(name, _)| name.starts_with("msg-box-")).map(|(_, one)| *one).max_by(|a, b| a.1.total_cmp(&b.1)).expect("a message is in sight");
-    assert!(last.1 + last.3 <= first["chat-ask-7"].1 + 0.5, "the end of the Thread stands clear of the card in the frame in which it comes: {last:?} over {:?}", first["chat-ask-7"]);
-}
-
-/// How far two rows that rose together may be apart in a frame: the probe names whole points, so the rise of each row is rounded twice, and a rise that is a part of a point shows as a point
-/// or two between rows that did not move apart.
-const ROUNDED: f32 = 2.0;
-
 /// Where motion is wanted the card that asks has no height in the frame in which it comes and takes its room from the list by degrees over the time of the rows' own move
-/// (`ask_dock::room_comes`), so the rows of a tall pane go up TOGETHER with it, a part in each frame, and not by all of what the room could not give in the first. What is pinned is how the
+/// (`ask_dock::room_comes`), so the rows of a tall pane go up TOGETHER with it, a part in each frame, and not by all of what the room could not give in the first (b6454). What is pinned is how the
 /// rows move in the frames, and never how far: no row moves in the first frame, in every frame after it they rise together and never sink, no frame takes the most of the whole rise, and once a
-/// moment has passed the end of the Thread stands clear of the card as it does where the room is taken at once. Mended to the new fact: the rise of a frame is a part of a point, where the
-/// rise of the test before was one whole number, so "together" is to within the rounding of the boxes (`ROUNDED`), which is still far from a row that moves by itself (tens of points).
+/// moment has passed the end of the Thread stands clear of the card as it does where the room is taken at once.
 #[gpui_kit::test]
 fn the_card_that_asks_takes_its_room_by_degrees_and_the_rows_go_up_with_it_together(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
@@ -228,7 +195,7 @@ fn the_card_that_asks_takes_its_room_by_degrees_and_the_rows_go_up_with_it_toget
     assert!(steps[0].iter().all(|by| by.abs() <= 0.5), "no row moves in the frame in which the card comes: {:?}", steps[0]);
     for (at, rose) in steps.iter().enumerate() {
         let one = rose.first().copied().unwrap_or(0.0);
-        assert!(rose.iter().all(|by| (by - one).abs() <= ROUNDED), "the rows rise together in frame {at}, none by itself: {rose:?}");
+        assert!(rose.iter().all(|by| (by - one).abs() <= 0.5), "the rows rise together in frame {at}, none by itself: {rose:?}");
         assert!(rose.iter().all(|by| *by >= -0.5), "no row goes down in frame {at}: {rose:?}");
     }
     let total = rises(&stood[0], &stood[stood.len() - 1]).first().copied().unwrap_or(0.0);

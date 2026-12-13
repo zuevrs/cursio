@@ -215,7 +215,6 @@ mod ask_hide;
 mod history_rail;
 mod history_window;
 mod send_top;
-mod zz_frames;
 mod prompt_cache;
 mod prompt_card;
 mod prompt_end;

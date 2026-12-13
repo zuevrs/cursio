@@ -292,13 +292,6 @@ impl MessageScrollerState {
         self.list_state.logical_scroll_top()
     }
 
-    /// How far the box of the list is from the top of its rows, in points: where the reader's eyes are by the list's own number, for a test that must not ask a row for its box (a row
-    /// that is over the top of the box is not drawn, and what is not drawn has no box).
-    #[cfg(test)]
-    pub(in crate::chat_ui) fn offset(&self) -> f32 {
-        -f32::from(self.list_state.scroll_px_offset_for_scrollbar().y)
-    }
-
     /// Whether the reader has scrolled away from the latest content. A list that stands on the page that it holds is at its end: what is under the rows is the room that the answer
     /// is to grow into (`page`), and nothing of the Thread.
     pub fn is_scrolled_up(&self) -> bool {
