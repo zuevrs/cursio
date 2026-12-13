@@ -11,6 +11,7 @@
 //! | `response` of a command we asked            | the answer of the request that asked (`initialize`, `session/new`, `set_config_option`, ...)   |
 //! | `message_update` `text_delta`               | `agent_message_chunk`                                                                          |
 //! | `message_update` `thinking_delta`           | `agent_thought_chunk`                                                                          |
+//! | `message_end` of a shown extension message | `tool_call` and `tool_call_update` named by the extension, with its words (`extension_message_rows`) |
 //! | `tool_execution_start` / `_update` / `_end` | `tool_call` / `tool_call_update` (in progress) / `tool_call_update` (completed or failed)       |
 //! | `queue_update`                              | nothing: it is read (a Stop empties the queue), and the Thread's own queue is never named by it  |
 //! | `compaction_start` / `_end` (`auto_` too)   | `compaction_update` (in progress, completed, failed, cancelled)                                |
@@ -48,6 +49,9 @@ mod compaction_tests;
 mod dialog_tests;
 #[cfg(test)]
 mod edits_told_tests;
+// What an extension's own message, which pi draws in a box, is in the Thread.
+#[cfg(test)]
+mod extension_message_tests;
 #[cfg(test)]
 mod fork_tests;
 #[cfg(test)]
@@ -70,6 +74,9 @@ mod command_words_tests;
 // A fork at the answer that the Thread names: pi's `get_fork_messages` and `fork`.
 #[cfg(test)]
 mod fork_at_tests;
+// The call of a tool that nothing here has heard of: its own name, its arguments and its words.
+#[cfg(test)]
+mod unseen_tool_tests;
 
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
@@ -559,6 +566,31 @@ fn tool_result_row(id: &str, name: &str, result: &Value, failed: bool) -> Value 
     update
 }
 
+/// The rows of a message that an extension of pi sent to be shown (`role` `custom`, `display` true): pi draws it in a box of its own that the extension names, and it is no word of the model's, so the
+/// Thread has it as a call of that name that printed it and not as a paragraph of the answer (a fork at an answer, and a copy of one, would take it for the model's). The id is made of the message
+/// itself, so that the message told live and the same one told again from `get_messages` are one row's worth in the same place. None for a message that is not shown or has nothing to show.
+fn extension_message_rows(message: &Value) -> Option<(Value, Value)> {
+    if message.get("role").and_then(Value::as_str) != Some("custom") || message.get("display").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let content = match message.get("content")? {
+        Value::String(text) => json!([{"type": "text", "text": text}]),
+        blocks => blocks.clone(),
+    };
+    let has_words = said_in(message.get("content")).is_some();
+    let has_picture = content.as_array().is_some_and(|blocks| blocks.iter().any(|block| block.get("type").and_then(Value::as_str) == Some("image") && block.get("data").is_some_and(Value::is_string)));
+    if !has_words && !has_picture {
+        return None;
+    }
+    let result = json!({"content": content});
+    let name = word(message, "customType").unwrap_or("extension");
+    let made = format!("{name}\n{}\n{content}", message.get("timestamp").map(Value::to_string).unwrap_or_default());
+    let id = format!("extension-{}", &crate::chat_restart::fork_at::fingerprint(&made)[..12]);
+    let mut call = tool_call_row(&id, name, &Value::Null);
+    call["kind"] = json!("other");
+    Some((call, tool_result_row(&id, name, &result, false)))
+}
+
 /// The words of a message's content: a text as it is, or the text blocks of a list joined; none where there are none.
 fn said_in(content: Option<&Value>) -> Option<String> {
     let text = match content? {
@@ -575,8 +607,8 @@ fn said_in(content: Option<&Value>) -> Option<String> {
 }
 
 /// What was said in a session, as the updates that a load tells before it is answered: the person's words, pi's answers, and the row of each tool call with what it came to, in the order
-/// they stand in `get_messages` (the adapter tells the same, from the same answer). A message of another kind (a summary, a command that the person ran themselves) is not told, and of a
-/// very long session only the latest `MOST_REPLAYED` messages are.
+/// they stand in `get_messages` (the adapter tells the same, from the same answer), and what an extension showed as a row of its own (`extension_message_rows`). A message of another kind (a summary, a command
+/// that the person ran themselves) is not told, and of a very long session only the latest `MOST_REPLAYED` messages are.
 fn replay(messages: &[Value], session: &str, to: &mut Outs) {
     // The arguments of a call, kept from the message that made it until the message that holds its result.
     let mut calls: HashMap<String, (String, Value)> = HashMap::new();
@@ -597,6 +629,13 @@ fn replay(messages: &[Value], session: &str, to: &mut Outs) {
                     {
                         calls.insert(id.to_string(), (word(block, "name").unwrap_or("tool").to_string(), block.get("arguments").cloned().unwrap_or(Value::Null)));
                     }
+                }
+            }
+            // What an extension showed in the session: a row of its own, where pi draws a box.
+            "custom" => {
+                if let Some((call, result)) = extension_message_rows(message) {
+                    to.update(session, call);
+                    to.update(session, result);
                 }
             }
             "toolResult" => {
@@ -1646,8 +1685,16 @@ impl PiRpcBridge {
                 }
             }
             "message_end" => {
-                if let Some(message) = record.get("message").filter(|message| message["role"] == "assistant") {
-                    self.last_call(message);
+                if let Some(message) = record.get("message") {
+                    if message["role"] == "assistant" {
+                        self.last_call(message);
+                    } else if self.turn.is_some()
+                        && let Some((call, result)) = extension_message_rows(message)
+                    {
+                        // A message that an extension shows while a prompt is open (the output of its command, or of its hook in a run) is a row of that turn; one that comes with no prompt open has no turn to be in.
+                        to.update(&session, call);
+                        to.update(&session, result);
+                    }
                 }
             }
             "tool_execution_start" => {
