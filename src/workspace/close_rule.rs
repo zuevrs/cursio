@@ -122,23 +122,6 @@ pub(super) fn confirmed(keep: Option<u32>) -> Reply {
     keep.map_or(Reply::Stop, Reply::Keep)
 }
 
-/// A length of time as it is said: whole seconds under two minutes, whole minutes under two hours, else hours.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Span {
-    Seconds(u32),
-    Minutes(u32),
-    Hours(u32),
-}
-
-/// The words' unit and count for `secs`.
-pub(super) fn span(secs: u32) -> Span {
-    match secs {
-        0..=119 => Span::Seconds(secs.max(1)),
-        120..=7199 => Span::Minutes((secs + 30) / 60),
-        _ => Span::Hours((secs + 1800) / 3600),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -246,14 +229,5 @@ mod tests {
             assert_ne!(confirmed(keep), Reply::Cancel, "a yes is never the answer that closes nothing");
             assert!(replies(keep).contains(&confirmed(keep)), "the yes is one of the buttons");
         }
-    }
-
-    #[test]
-    fn a_time_is_said_in_the_unit_a_person_counts_it_in() {
-        let said = [(1, Span::Seconds(1)), (30, Span::Seconds(30)), (119, Span::Seconds(119)), (120, Span::Minutes(2)), (600, Span::Minutes(10)), (3600, Span::Minutes(60)), (7199, Span::Minutes(120)), (7200, Span::Hours(2)), (86_400, Span::Hours(24))];
-        for (secs, want) in said {
-            assert_eq!(span(secs), want, "{secs} s");
-        }
-        assert_eq!(span(0), Span::Seconds(1), "a time of nothing is not said as nothing");
     }
 }

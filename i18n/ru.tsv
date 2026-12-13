@@ -9897,9 +9897,7 @@ Pick a host	Выберите хост
 # What closing a tab or a pane says of what runs in it: the tip of the cross, the note on the lines of the menus, the card and the line at the foot (workspace/close_words.rs, close_ask.rs)
 {first} and {second}	{first} и {second}
 {first} and {n} more	{first} и ещё {n}
-for {n} second	на {n} секунду	на {n} секунды	на {n} секунд
-for {n} minute	на {n} минуту	на {n} минуты	на {n} минут
-for {n} hour	на {n} час	на {n} часа	на {n} часов
+for {span}	на {span}
 Asks first: {names} is running	Сначала спросит: {names} работает	Сначала спросит: {names} работают	Сначала спросит: {names} работают
 {names} keeps running {span}	{names} продолжит работать {span}	{names} продолжат работать {span}	{names} продолжат работать {span}
 Stops {names}	Остановит: {names}

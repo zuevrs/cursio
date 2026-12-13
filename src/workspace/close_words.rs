@@ -5,7 +5,7 @@
 //! A tab is a place on the screen, a session is the conversation of an agent (it stays in Past sessions), a program is something that runs. Closing ends the tab and nothing else; what
 //! runs in it is stopped, or kept for a while by the session server, and the words say which for THAT tab before the press.
 
-use super::close_rule::{self, Plan, Quiet, Span, Way, Work};
+use super::close_rule::{self, Plan, Quiet, Way, Work};
 use super::tab_ops::Busy;
 use super::*;
 
@@ -19,13 +19,9 @@ pub(super) fn named(names: &[&str]) -> String {
     }
 }
 
-/// How long the server keeps what runs, as a sentence says it: `for 10 minutes`.
+/// How long the server keeps what runs, as a sentence says it: `for 10m`, a length written the way the whole window writes one (`elapsed`).
 pub(super) fn span_words(secs: u32) -> String {
-    match close_rule::span(secs) {
-        Span::Seconds(n) => tr_n!(n, "for {n} second", "for {n} seconds"),
-        Span::Minutes(n) => tr_n!(n, "for {n} minute", "for {n} minutes"),
-        Span::Hours(n) => tr_n!(n, "for {n} hour", "for {n} hours"),
-    }
+    tr_f!("for {span}", span = crate::elapsed::span(secs))
 }
 
 /// What runs, by name, and how many names there are (the number that a verb agrees with).
