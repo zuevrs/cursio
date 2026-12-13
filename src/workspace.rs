@@ -1095,6 +1095,9 @@ mod proc_seed_window_tests;
 // The hud of a pane is told apart by the computer as well as by the pane's number (b993).
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_hud_key_tests;
+// The card of a head's list hangs under the bar of the pane's own find where one is up, and not over its field and its switches.
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_hud_find_tests;
 // The front mark of a row of the vertical list is the pane its title names, and its pile stands clear of the title (b991).
 #[cfg(all(test, feature = "offscreen"))]
 mod list_front_mark_tests;

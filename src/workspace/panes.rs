@@ -1665,22 +1665,22 @@ impl Workspace {
             return overlays;
         };
 
-        // The card of a head's list hangs at the body's top right, under the band that the head covers there (`hud_spot`).
+        // The card of a head's list hangs at the body's top right, under the band that the head covers there and under the bar of the pane's own find where one is up (`hud_spot`).
         if services_open {
             if let Some(pop) = self.render_services_popover(id, pane, cx) {
-                overlays.push(hung_under(self.hud_spot(id, rect, SERVICES_CARD_WIDTH), rect.w, pop));
+                overlays.push(hung_under(self.hud_spot(id, rect, SERVICES_CARD_WIDTH, cx), rect.w, pop));
             }
         } else if roster_open {
             let width = super::roster_card::ROSTER_CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0);
             match self.render_roster_popover(id, width, cx) {
-                Some(pop) => overlays.push(hung_under(self.hud_spot(id, rect, width), rect.w, pop)),
+                Some(pop) => overlays.push(hung_under(self.hud_spot(id, rect, width, cx), rect.w, pop)),
                 // The last helper is gone (closed, or ended with its Manager): a card with no rows has nothing to say.
                 None => set_pane_hud_popover(None),
             }
         } else if procs_open {
             let width = proc_card::CARD_WIDTH.min(rect.w - 2.0 * design::MD).max(240.0);
             match self.render_processes_popover(id, width, cx) {
-                Some(pop) => overlays.push(hung_under(self.hud_spot(id, rect, width), rect.w, pop)),
+                Some(pop) => overlays.push(hung_under(self.hud_spot(id, rect, width, cx), rect.w, pop)),
                 // Nothing runs in the pane any more: a card with no rows has nothing to say. It is put away, and not left open for the next
                 // program that runs (as `drop_cached_procs` does for a program that was stopped from it).
                 None => {
@@ -1703,12 +1703,14 @@ impl Workspace {
     }
 
     /// Where the card of a head's list stands in the body of the pane `id`, drawn at `rect` (`layers::hang_under`): at the body's top right, under the band that the head covers there
-    /// (`top_room::head_band`: a head that lies over the first rows of its card), and as tall as what is left of the body, so that its rows scroll and none falls out of the pane.
-    fn hud_spot(&self, id: PaneId, rect: Rect, width: f32) -> Rect {
+    /// (`top_room::head_band`: a head that lies over the first rows of its card) and under the bar of the pane's own find where one is up (`hud_holder`), and as tall as what is left of the body,
+    /// so that its rows scroll and none falls out of the pane.
+    fn hud_spot(&self, id: PaneId, rect: Rect, width: f32, cx: &Context<Self>) -> Rect {
         let head = self.head_in_card(id, rect);
         let released = self.top_room_of(id).released;
         let body_h = if released { rect.h } else { rect.h - head };
-        let holder = Rect::new(0.0, 0.0, rect.w, top_room::head_band(released, head));
+        let find_open = self.panes.get(&id).is_some_and(|pane| pane.view.read(cx).find.is_some());
+        let holder = hud_holder(rect.w, top_room::head_band(released, head), find_open);
         let room = Rect::new(design::MD, 0.0, (rect.w - 2.0 * design::MD).max(0.0), (body_h - design::XS).max(0.0));
         crate::layers::hang_under(holder, room, width, design::XS)
     }
@@ -2768,6 +2770,13 @@ pub(crate) fn format_service_launch_input(command: &str, restart_running: bool) 
     } else {
         format!("{trimmed}\r")
     }
+}
+
+/// The row that a card of a head's list hangs under at the body's top right (`Workspace::hud_spot`): the band that the head covers there and, where the pane's own bar of the find is up, that bar as well.
+/// The bar floats at the top right under the band, where the card hangs, and the card (320 points wide) lay over its field and its switches; the selection's pill steps under it the same way
+/// (`selection_pill_top`).
+pub(crate) fn hud_holder(width: f32, band: f32, find_open: bool) -> Rect {
+    Rect::new(0.0, 0.0, width, if find_open { band + crate::findbar::HEIGHT } else { band })
 }
 
 /// Computes the vertical offset for the floating selection action pill inside a pane body: near the top, and under the find bar when the pane has
