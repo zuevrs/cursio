@@ -576,9 +576,9 @@ pub fn read_line(keys: &KeysConfig) -> String {
         .sum();
     let left = edit::problems(keys).len();
     if left == 0 {
-        tr_n!(taken, "Read {n} key from your config", "Read {n} keys from your config")
+        tr_n!(taken, "Read {n} key from your settings file", "Read {n} keys from your settings file")
     } else {
-        tr_n!(taken, "Read {n} key from your config, {left} left out", "Read {n} keys from your config, {left} left out", left = left)
+        tr_n!(taken, "Read {n} key from your settings file, {left} left out", "Read {n} keys from your settings file, {left} left out", left = left)
     }
 }
 

@@ -352,7 +352,7 @@ impl Workspace {
             return;
         }
         let nothing = match &self.machine {
-            Some(machine) if self.far.is_none() => tr_f!("{machine} is not in the config any more.", machine = machine),
+            Some(machine) if self.far.is_none() => tr_f!("{machine} is not in the settings file any more.", machine = machine),
             Some(machine) => tr_f!("No project of {machine} yet: open a pane in a folder with a git repository.", machine = machine),
             None => tr!("No project yet").to_string(),
         };

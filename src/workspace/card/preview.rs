@@ -1437,7 +1437,7 @@ impl Workspace {
             Some((_, title, hint)) => (title, hint),
             None => (
                 tr!("Open in editor").to_string(),
-                tr!("Opens the file in the editor from the config (editor), or $VISUAL or $EDITOR, or as the Mac opens it").to_string(),
+                tr!("Opens the file in the editor from the settings file (editor), or $VISUAL or $EDITOR, or as the Mac opens it").to_string(),
             ),
         };
         let act = cx.listener(|this, _: &ClickEvent, window, cx| this.preview_edit(window, cx));

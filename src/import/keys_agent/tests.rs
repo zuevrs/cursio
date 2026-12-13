@@ -29,7 +29,8 @@ fn choice(title: &str) -> AgentChoice {
 #[test]
 fn the_brief_holds_the_config_the_ready_lines_and_what_has_no_command() {
     let text = brief(&[tmux_block()], Path::new("/Users/me/.config/cursio/config.toml"), None);
-    assert!(text.contains("Cursio's config file: /Users/me/.config/cursio/config.toml"), "{text}");
+    // Mended to the new fact: the file is called the settings file in every sentence that names it.
+    assert!(text.contains("Cursio's settings file: /Users/me/.config/cursio/config.toml"), "{text}");
     assert!(text.contains("From tmux (/Users/me/.tmux.conf):"), "{text}");
     assert!(text.contains("  C-a c | new-window | new-tab | prefix c\n"), "{text}");
     assert!(text.contains("  M-Left | previous-window | previous-tab | alt-left\n"), "{text}");
@@ -85,7 +86,8 @@ fn text_of_a_person_cannot_break_a_line_of_the_brief() {
         ],
     )];
     let text = brief(&blocks, Path::new("/tmp/a\nb/config.toml"), Some("ctrl\na"));
-    assert!(text.contains("Cursio's config file: /tmp/a b/config.toml\n"), "{text}");
+    // Mended to the new fact: the file is called the settings file in every sentence that names it.
+    assert!(text.contains("Cursio's settings file: /tmp/a b/config.toml\n"), "{text}");
     assert!(text.contains("keymap_prefix = \"ctrl a\" already"), "{text}");
     assert!(text.contains("\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466} new window"), "a family of emoji is whole: {text}");
     assert!(text.contains("Cursio has no command for it really"), "{text}");

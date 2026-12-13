@@ -385,8 +385,8 @@ Only an agent can be taken out into a window of its own	В отдельное о
 # The key table and what is said of a person's keys and of the file that was read again (src/keymap/table.rs, presets.rs, edit.rs; `i18n_other_b`), one row for each kind of text that had to be put behind the language by hand and that src/keymap/table/language_tests.rs, src/keymap/presets/language_tests.rs and src/keymap/edit/language_tests.rs read in Russian: the text of a const, a counted noun and a sentence with holes
 More commands	Другие команды
 Reopen closed tab	Вернуть закрытую вкладку
-Read {n} key from your config	Прочитана {n} клавиша из файла настроек	Прочитано {n} клавиши из файла настроек	Прочитано {n} клавиш из файла настроек
-Read {n} key from your config, {left} left out	Прочитана {n} клавиша из файла настроек, пропущено: {left}	Прочитано {n} клавиши из файла настроек, пропущено: {left}	Прочитано {n} клавиш из файла настроек, пропущено: {left}
+Read {n} key from your settings file	Прочитана {n} клавиша из файла настроек	Прочитано {n} клавиши из файла настроек	Прочитано {n} клавиш из файла настроек
+Read {n} key from your settings file, {left} left out	Прочитана {n} клавиша из файла настроек, пропущено: {left}	Прочитано {n} клавиши из файла настроек, пропущено: {left}	Прочитано {n} клавиш из файла настроек, пропущено: {left}
 Not added: {other} has this key	Не добавлено: эта клавиша уже есть у команды «{other}»
 keys.{id} is not a command: it is left out	keys.{id} — не команда, строка пропущена
 
@@ -1693,7 +1693,7 @@ Archive this session? Archive it again to confirm	Архивировать эт�
 A program is running in it. Close it again to confirm	Здесь запущена программа. Закройте ещё раз, чтобы подтвердить	Здесь запущены программы. Закройте ещё раз, чтобы подтвердить	Здесь запущены программы. Закройте ещё раз, чтобы подтвердить
 # src/workspace/attention.rs
 Tracking {name}	Отслеживается {name}
-The config was not saved	Конфигурация не сохранена
+The settings file was not saved	Файл настроек не сохранён
 Finished after {}	Завершено за {}
 Copied {n} character	Скопирован {n} символ	Скопировано {n} символа	Скопировано {n} символов
 an agent	агента
@@ -1778,7 +1778,7 @@ The picture was not kept: {error}	Картинка не сохранена: {err
 {delivered} (copied to clipboard)	{delivered} (скопировано в буфер обмена)
 A file with that name cannot be given to a page	Файл с таким именем нельзя передать странице
 Type an address	Введите адрес
-{name} is not in the config any more.	{name} больше нет в конфигурации.
+{name} is not in the settings file any more.	{name} больше нет в файле настроек.
 The browser did not open	Браузер не открылся
 The browser stopped	Браузер остановился
 Looking for the browser…	Ищем браузер…
@@ -2424,7 +2424,7 @@ Keys added	Клавиши добавлены
 {n} key is added.	{n} клавиша добавлена.	{n} клавиши добавлены.	{n} клавиш добавлено.
 {n} command got a row in [keys] of {config}.	{n} команда получила строку в [keys] файла {config}.	{n} команды получили строку в [keys] файла {config}.	{n} команд получили строку в [keys] файла {config}.
 The prefix is {glyphs}: a terminal pane gets that key only when it is pressed twice.	Префикс — {glyphs}: панель терминала получает эту клавишу, только если её нажать дважды.
-The config as it was is kept in {}.	Прежний конфиг сохранён в {}.
+The settings file as it was is kept in {}.	Прежний файл настроек сохранён в {}.
 Settings, Keyboard shows them, and takes any of them away.	Их показывает раздел «Настройки, Клавиатура», и любую из них там можно убрать.
 There was nothing to write.	Записывать было нечего.
 The keys were not added	Клавиши не добавлены
@@ -2441,7 +2441,7 @@ Prefix {glyphs}	Префикс {glyphs}
 # src/import_ui.rs
 Cursio reads the UTF-8 config files of Ghostty, WezTerm (Lua) and Alacritty (TOML or YAML), the JSON settings of Windows Terminal, and the XML or binary property lists of iTerm2 and Terminal.app.	Cursio читает конфигурационные файлы Ghostty, WezTerm (Lua) и Alacritty (TOML или YAML) в UTF-8, настройки Терминала Windows в JSON, а также XML- и двоичные списки свойств iTerm2 и программы «Терминал» из macOS.
 Written to {}.	Записано в {}.
-There was no config before this one, so there is no copy to keep.	До этого конфига другого не было, поэтому копии для хранения нет.
+There was no settings file before this one, so there is no copy to keep.	Раньше файла настроек не было, поэтому копии для хранения нет.
 The colors are a look of their own, “{}”, and it is chosen.	Цвета вынесены в отдельную схему «{}», и она выбрана.
 Read again	Прочитать снова
 Read	Прочитать
@@ -2450,13 +2450,13 @@ Nothing in it comes along: the file has none of what Cursio can take.	Ничег
 Look first: {warning}	Сначала посмотрите: {warning}
 Left behind	Не перенесено
 Done	Готово
-Undo import puts the config back as it was.	«Отменить импорт» вернёт конфиг, каким он был.
+Undo import puts the settings file back as it was.	«Отменить импорт» вернёт файл настроек, каким он был.
 Undone	Отменено
 It did not work	Не получилось
 No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).	На этом Mac не найдено настроек другого терминала (Ghostty, WezTerm, iTerm2, Alacritty, «Терминал»).
 These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.	Эти терминалы оставили настройки на этом Mac. «Прочитать» покажет, что будет перенесено; пока вы не нажмёте «Импортировать», ничего не меняется.
 SETTINGS · APPEARANCE	НАСТРОЙКИ · ВНЕШНИЙ ВИД
-The config is copied first	Сначала конфиг копируется
+The settings file is copied first	Сначала копируется файл настроек
 Undo import	Отменить импорт
 # src/plugin_host/needs.rs
 declared, enforced	объявлено и применяется
@@ -3954,13 +3954,13 @@ Saved. {agent} reads it the next time it starts	Сохранено. {agent} пр
 Put back. {agent} reads it the next time it starts	Возвращено. {agent} прочитает это при следующем запуске
 
 # Settings: src/config_edit.rs
-an [[acp_agent]] called {name} is in the config already	[[acp_agent]] с именем {name} уже есть в файле настроек
+an [[acp_agent]] called {name} is in the settings file already	[[acp_agent]] с именем {name} уже есть в файле настроек
 `acp_agent` is not a list of tables, so an agent cannot be added to it	`acp_agent` — не список таблиц, поэтому агента в него добавить нельзя
 `{table}` is not a table, so `{key}` cannot be set in it	`{table}` — не таблица, поэтому задать в ней `{key}` нельзя
 `{array}` is not a list of tables, so an entry cannot be added to it	`{array}` — не список таблиц, поэтому добавить в него запись нельзя
 `forward` is not a list of tables, so a forward cannot be added to it	`forward` — не список таблиц, поэтому добавить в него проброс нельзя
-no [[{array}]] in the config is called {name}	в файле настроек нет [[{array}]] с именем {name}
-a [[machine]] called {name} is in the config already	[[machine]] с именем {name} уже есть в файле настроек
+no [[{array}]] in the settings file is called {name}	в файле настроек нет [[{array}]] с именем {name}
+a [[machine]] called {name} is in the settings file already	[[machine]] с именем {name} уже есть в файле настроек
 a computer needs a name	У компьютера должно быть имя
 `projects` is not a table, so a project's settings cannot be set in it	`projects` — не таблица, поэтому записать в неё настройки проекта нельзя
 `projects."{folder}"` is not a table, so `{key}` cannot be set in it	`projects."{folder}"` — не таблица, поэтому задать в ней `{key}` нельзя
@@ -3971,11 +3971,11 @@ a computer needs a name	У компьютера должно быть имя
 `{id}` is not a valid plugin id	`{id}` — недопустимый идентификатор плагина
 `plugin.{id}` is not a table, so `{key}` cannot be set in it	`plugin.{id}` — не таблица, поэтому задать в ней `{key}` нельзя
 `schedule` is not written as [[schedule]] tables, so an automation cannot be changed from here: change it in the file	`schedule` записан не таблицами [[schedule]], поэтому изменить автоматизацию отсюда нельзя: измените её в файле
-a [[schedule]] called {} is in the config already	[[schedule]] с именем {} уже есть в файле настроек
-no [[schedule]] in the config is called {name}	в файле настроек нет [[schedule]] с именем {name}
+a [[schedule]] called {} is in the settings file already	[[schedule]] с именем {} уже есть в файле настроек
+no [[schedule]] in the settings file is called {name}	в файле настроек нет [[schedule]] с именем {name}
 has a mistake at line {line}, column {column} ({}), which has to be put right first: it is left as it is	содержит ошибку в строке {line}, столбце {column} ({}): сначала её нужно исправить, файл оставлен как есть
-would not be a config that Cursio can read after the change ({error})	после этого изменения Cursio не смог бы его прочитать ({error})
-automation "{name}" would not be kept by the reader of the config	автоматизация «{name}» не сохранилась бы при чтении файла настроек
+would not be a settings file that Cursio can read after the change ({error})	после этого изменения Cursio не смог бы его прочитать ({error})
+automation "{name}" would not be kept by the reader of the settings file	автоматизация «{name}» не сохранилась бы при чтении файла настроек
 {} is not a file, so nothing is written to it	{} — не файл, поэтому в него ничего не записывается
 unsupported setting value for `{key}`	неподдерживаемое значение настройки `{key}`
 
@@ -4838,7 +4838,7 @@ Cursio on {host} is older than this one: update it there (Settings, Computers) t
 Add it again to read its sessions	Добавьте его снова, чтобы прочитать его сессии
 Add it again to read its files	Добавьте его снова, чтобы прочитать его файлы
 Add it again to read its {what}	Добавьте его снова, чтобы прочитать: {what}
-{machine} is not in the config any more	{machine} больше нет в конфигурации
+{machine} is not in the settings file any more	{machine} больше нет в файле настроек
 Open Computers	Открыть «Компьютеры»
 No changes	Нет изменений
 Not in a git repository	Не в репозитории git
@@ -4954,7 +4954,7 @@ Rendered	Готовый вид
 Raw	Исходный
 Preview or source	Просмотр или исходник
 What the plugin drew of the file, or the file as it is written	Что плагин нарисовал из файла или сам файл как он написан
-Opens the file in the editor from the config (editor), or $VISUAL or $EDITOR, or as the Mac opens it	Открывает файл в редакторе из конфигурации (editor), в $VISUAL или $EDITOR, или так, как его открывает Mac
+Opens the file in the editor from the settings file (editor), or $VISUAL or $EDITOR, or as the Mac opens it	Открывает файл в редакторе из файла настроек (editor), в $VISUAL или $EDITOR, или так, как его открывает Mac
 {size} · first {lines} line	{size} · первая {lines} строка	{size} · первые {lines} строки	{size} · первые {lines} строк
 {size} · {lines} line	{size} · {lines} строка	{size} · {lines} строки	{size} · {lines} строк
 Not text · {size}. It is shown here as a file of the project at that revision.	Не текст · {size}. Показан как файл проекта в этой ревизии.
@@ -5288,7 +5288,7 @@ Put their names on the line of the agent	Положить их имена в с�
 Hold {key} to pick more, Shift for a run	Удерживайте {key}, чтобы выбрать ещё, Shift — для диапазона
 # src/workspace/files_panel.rs
 Too narrow for the files	Слишком узко для файлов
-This computer is not in the config any more.	Этого компьютера больше нет в конфигурации.
+This computer is not in the settings file any more.	Этого компьютера больше нет в файле настроек.
 # src/workspace/files_view.rs
 No sessions in this folder	В этой папке нет сессий
 The Cursio on {machine} is older than this one	Cursio на {machine} старее этого
@@ -5817,7 +5817,7 @@ Purple	Фиолетовый
 Teal	Бирюзовый
 No color	Без цвета
 # src/workspace/project_follow.rs
-{machine} is not in the config any more.	{machine} больше нет в конфигурации.
+{machine} is not in the settings file any more.	{machine} больше нет в файле настроек.
 No project of {machine} yet: open a pane in a folder with a git repository.	У {machine} пока нет проекта: откройте панель в папке с репозиторием git.
 No project yet	Проекта пока нет
 is not there any more	больше нет
@@ -5917,7 +5917,7 @@ Bringing it back…	Возвращаем отложенное…
 Dropping…	Удаляем…
 Tagging…	Ставим тег…
 Deleting the tag…	Удаляем тег…
-{name} is not in the config any more, so git cannot be asked there.	{name} больше нет в конфигурации, поэтому спросить там git нельзя.
+{name} is not in the settings file any more, so git cannot be asked there.	{name} больше нет в файле настроек, поэтому спросить там git нельзя.
 what {machine} said of the pull request could not be read: {problem}	не удалось прочитать, что {machine} сообщил о пулл-реквесте: {problem}
 the Cursio on {machine} is older than this one and cannot read that: update it there	Cursio на {machine} старее этого и не может это прочитать: обновите его там
 Conflicts	Конфликты
@@ -7612,8 +7612,8 @@ Failed {n} time	Не удалось {n} раз	Не удалось {n} раза	
 Going back to this Thread	Возвращаемся к этому Треду
 Starting a new Thread	Начинаем новый Тред
 {agent} lets only one write to it.	{agent} допускает запись только из одного места.
-Loading {} of {}	Загружаем {} из {}
-Loading {}	Загружаем {}
+Loading {loaded} of {n} message	Загружаем {loaded} из {n} сообщения	Загружаем {loaded} из {n} сообщений	Загружаем {loaded} из {n} сообщений
+Loading {n} message	Загружаем {n} сообщение	Загружаем {n} сообщения	Загружаем {n} сообщений
 Opening the agent…	Открываем агента…
 Opening {who}…	Открываем {who}…
 Still opening the agent…	Всё ещё открываем агента…
@@ -7639,6 +7639,7 @@ after {took}	спустя {took}
 {agent} crashed on a bad memory access (exit code {code})	{agent} аварийно завершился из-за неверного обращения к памяти (код {code})
 {agent} crashed on a calculation error (exit code {code})	{agent} аварийно завершился из-за ошибки вычисления (код {code})
 {agent} stopped	{agent} остановился
+{agent} stopped: {cause}	{agent} остановился: {cause}
 waiting for its background service to start	ждём запуска его фоновой службы
 Its folder is gone: {name}	Его папки больше нет: {name}
 Hermes starts a background service first. That can take a minute, and longer the first time.	Hermes сначала запускает фоновую службу. Это может занять минуту, а в первый раз дольше.
@@ -9043,7 +9044,7 @@ More agents ({count})	Другие агенты ({count})
 The list of subagents keeps the newest {most}; older ones left out so far: {count}.	Список субагентов хранит {most} самых новых; пропущено старых: {count}.
 git is not installed: install it, then try again	git не установлен: установите его и повторите
 git is not installed: get Git for Windows at https://git-scm.com/download/win, then try again	git не установлен: скачайте Git for Windows на https://git-scm.com/download/win и повторите
-that computer is not in the config	этого компьютера больше нет в конфигурации
+that computer is not in the settings file	этого компьютера больше нет в файле настроек
 declared, not enforced	объявлено, но не применяется
 # b1898: texts that the window said in English in a Russian window and no row covered (workspace/isolation.rs, chat_ui/isolation.rs, carry_summary.rs, ask_card.rs, bar.rs, browser_view.rs, schedules_view.rs, update_window.rs)
 Making the worktree	Создаётся рабочее дерево
@@ -9060,7 +9061,7 @@ Drag over the page to pick the part to add to the prompt	Проведите мы
 Cutting out the part of the page…	Вырезается часть страницы…
 Inspecting element…	Исследуется элемент…
 No agent open: copied to clipboard (paste with {chord})	Нет открытого агента: скопировано в буфер обмена (вставка: {chord})
-{n} automation in the config was refused: Open in Settings says why.	{n} автоматизация в конфиге отклонена: «Открыть в настройках» объяснит почему.	{n} автоматизации в конфиге отклонены: «Открыть в настройках» объяснит почему.	{n} автоматизаций в конфиге отклонено: «Открыть в настройках» объяснит почему.
+{n} automation in the settings file was refused: Open in Settings says why.	{n} автоматизация в файле настроек отклонена: «Открыть в настройках» объяснит почему.	{n} автоматизации в файле настроек отклонены: «Открыть в настройках» объяснит почему.	{n} автоматизаций в файле настроек отклонено: «Открыть в настройках» объяснит почему.
 the download did not come, so try again in a minute	загрузка не пришла, повторите через минуту
 {stub} is not beside the builds, so run the setup again	{stub} лежит не рядом со сборками, поэтому запустите установку ещё раз
 # b1898 (the model's words): the line of a turn, the live line, the state words (activity.rs) and every time the window says (elapsed.rs: one ladder of units, a number and its letters with no space).

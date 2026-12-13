@@ -586,9 +586,16 @@ pub fn loading_words(waiting: Option<&str>, loaded: usize, total: Option<u64>) -
 pub fn loading_words_for(who: &str, holder_tab: Option<&str>, waiting: Option<&str>, loaded: usize, total: Option<u64>) -> String {
     match waiting {
         Some(waiting) if !waiting.trim().is_empty() => held_words(who, holder_tab),
+        // A count names what it counts, and the noun takes the form of the number it stands by: the total when there is one (`1 of 2 messages`, `Загружаем 1 из 2 сообщений`).
         _ if loaded > 0 => match total.filter(|&total| total >= loaded as u64) {
-            Some(total) => tr_f!("Loading {} of {}", crate::diff::thousands(loaded), crate::diff::thousands(total as usize)),
-            None => tr_f!("Loading {}", crate::diff::thousands(loaded)),
+            Some(total) => tr_n!(
+                total,
+                "Loading {loaded} of {n} message",
+                "Loading {loaded} of {n} messages",
+                loaded = crate::diff::thousands(loaded),
+                n = crate::diff::thousands(total as usize)
+            ),
+            None => tr_n!(loaded, "Loading {n} message", "Loading {n} messages", n = crate::diff::thousands(loaded)),
         },
         _ => opening_words(who),
     }

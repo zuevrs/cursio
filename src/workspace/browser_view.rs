@@ -1882,7 +1882,7 @@ impl Workspace {
         let url = match self.machine.as_deref() {
             Some(name) => match self.config.machine(name) {
                 Some(machine) => crate::forward::local_url_for_remote_port(machine, remote_port, &self.config.forwards),
-                None => Err(tr_f!("{name} is not in the config any more.", name = name)),
+                None => Err(tr_f!("{name} is not in the settings file any more.", name = name)),
             },
             None => Ok(crate::forward::browser_url(remote_port)),
         };

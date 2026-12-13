@@ -623,7 +623,8 @@ fn schedule_lists_runs_one_now_keeps_the_history_and_switches_one_off_in_a_file_
     // A name that no schedule has is said, and the file is not touched.
     let said = fixture.cursio(&["schedule", "disable", "nobody"]);
     assert_eq!((said.code, said.out.as_str()), (1, ""), "{said:?}");
-    assert!(said.err.contains("no [[schedule]] in the config is called nobody"), "{said:?}");
+    // Mended to the new fact: the file is called the settings file in every sentence that names it.
+    assert!(said.err.contains("no [[schedule]] in the settings file is called nobody"), "{said:?}");
     assert_eq!(std::fs::read(&file).unwrap(), on);
 }
 

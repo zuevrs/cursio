@@ -1197,7 +1197,7 @@ fn computer_gone_words(machine: &str, what: &str) -> (String, String) {
         "files" => tr!("Add it again to read its files").to_string(),
         other => tr_f!("Add it again to read its {what}", what = other),
     };
-    (tr_f!("{machine} is not in the config any more", machine = machine), line)
+    (tr_f!("{machine} is not in the settings file any more", machine = machine), line)
 }
 
 /// The panel of a tab whose computer is not in the config any more: a failure whose button opens Settings at Computers, where it is
@@ -3094,7 +3094,8 @@ mod tests {
     fn a_computer_that_is_not_in_the_config_is_named_and_the_line_says_what_to_add_it_for() {
         assert_eq!(
             computer_gone_words("devbox", "sessions"),
-            ("devbox is not in the config any more".to_string(), "Add it again to read its sessions".to_string())
+            // Mended to the new fact: the file is called the settings file in every sentence that names it.
+            ("devbox is not in the settings file any more".to_string(), "Add it again to read its sessions".to_string())
         );
         assert_eq!(computer_gone_words("Mac mini", "files").1, "Add it again to read its files");
     }

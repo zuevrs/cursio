@@ -769,7 +769,7 @@ pub fn gather(unix: u64) -> Parts {
     let config = config::config_path();
     let config_text = match std::fs::read_to_string(&config) {
         Ok(text) => text,
-        Err(_) => format!("# no config file at {}: the defaults are used\n", config.display()),
+        Err(_) => format!("# no settings file at {}: the defaults are used\n", config.display()),
     };
     let mut files = vec![
         ("README.txt".to_string(), README.to_string()),

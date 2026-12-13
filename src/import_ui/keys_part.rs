@@ -461,7 +461,7 @@ impl ImportView {
                     column = column.child(self.note(tr_f!("The prefix is {glyphs}: a terminal pane gets that key only when it is pressed twice.", glyphs = glyphs), theme.text));
                 }
                 if let Some(backup) = backup {
-                    column = column.child(self.note(tr_f!("The config as it was is kept in {}.", crate::install::shown(backup)), theme.text_dim));
+                    column = column.child(self.note(tr_f!("The settings file as it was is kept in {}.", crate::install::shown(backup)), theme.text_dim));
                 }
                 column = column.child(self.note(tr!("Settings, Keyboard shows them, and takes any of them away."), theme.text_dim));
             }

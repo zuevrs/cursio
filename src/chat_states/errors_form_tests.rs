@@ -266,7 +266,7 @@ fn a_text_that_no_row_says_is_one_line_that_says_only_that_the_agent_stopped() {
 // ---- the table of causes: a neighbour of the same family beside each row
 
 /// For each row of `ROWS` (by what it stands for): a text that it says, and a neighbour of the same family that it does not.
-const NEIGHBOURS: &[(&str, &str, &str)] = &[
+pub(super) const NEIGHBOURS: &[(&str, &str, &str)] = &[
     (
         "an agent that was given up on for taking too long to start",
         "the agent did not answer when Cursio started it: does it speak the Agent Client Protocol?",

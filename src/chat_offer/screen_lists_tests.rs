@@ -58,7 +58,7 @@ fn no_name_that_a_card_lists_is_said_to_its_agent_as_words() {
             for text in typed_forms(name) {
                 // Mended to the new fact: Devin's card lists an ask mode (`mode_look`), so its `/ask` is the window's own, and a Thread that has not heard its modes yet (the stand-in has none)
                 // says that there is none to switch. The name stays on the card's list, for the screen where no mode is listed.
-                let expected = if name == "ask" && has_ask_mode(&talk) { Said::Cannot(cannot(Builtin::Ask, &talk)) } else { answer(card, name) };
+                let expected = if *name == "ask" && has_ask_mode(&talk) { Said::Cannot(cannot(Builtin::Ask, &talk)) } else { answer(card, name) };
                 assert_eq!(said(&talk, &[], &text), expected, "{}: {text:?} is a command of its screen, and the Thread has none of it", card.display_name);
             }
         }

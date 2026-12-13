@@ -70,7 +70,8 @@ fn a_computer_is_found_and_a_name_is_taken_in_either_spelling_of_a_letter() {
     let after = apply(file, &Pick::RenameMachine { from: "caf\u{e9}".into(), to: "tower".into() }.changes()).expect("the computer is found by its name written the other way");
     assert!(after.contains("name = \"tower\"") && !after.contains("cafe"), "{after}");
     let refused = apply(file, &Pick::RenameMachine { from: "studio".into(), to: "caf\u{e9}".into() }.changes()).expect_err("the name that the other computer has, written the other way, is taken");
-    assert!(refused.contains("in the config already"), "{refused}");
+    // Mended to the new fact: the file is called the settings file in every sentence that names it.
+    assert!(refused.contains("in the settings file already"), "{refused}");
 }
 
 #[test]
@@ -91,9 +92,10 @@ fn a_rename_of_a_file_with_no_order_and_no_forward_is_the_entry_alone() {
 #[test]
 fn the_three_refusals_of_a_rename_are_said_in_the_language_of_the_window() {
     use crate::i18n::{self, Lang};
-    assert_eq!(renamed("nowhere", "tower").expect_err("no such computer"), "no [[machine]] in the config is called nowhere");
+    // Mended to the new fact: the file is called the settings file in every sentence that names it.
+    assert_eq!(renamed("nowhere", "tower").expect_err("no such computer"), "no [[machine]] in the settings file is called nowhere");
     assert_eq!(renamed("box", "  ").expect_err("a name of blanks is none"), "a computer needs a name");
-    assert_eq!(renamed("box", "Studio").expect_err("another computer has it"), "a [[machine]] called Studio is in the config already");
+    assert_eq!(renamed("box", "Studio").expect_err("another computer has it"), "a [[machine]] called Studio is in the settings file already");
 
     let _speaking = i18n::forced::speak(Lang::Ru);
     assert_eq!(renamed("nowhere", "tower").expect_err("no such computer"), "в файле настроек нет [[machine]] с именем nowhere");

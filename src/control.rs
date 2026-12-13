@@ -310,7 +310,7 @@ which only a window has: with none open they say so and exit 3. With --json each
 but `pane split` prints one document: `verb`, `pane`, `windows` and `said`.
 
 --machine NAME, with any of them, is about the panes of another computer (a
-[[machine]] of the config file, reached over ssh) instead of this one's: the
+[[machine]] of the settings file, reached over ssh) instead of this one's: the
 agents there are started, read, waited for and answered the same way.
 ";
 

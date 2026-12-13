@@ -156,8 +156,8 @@ impl ImportView {
             Ok(applied) => {
                 let mut lines = vec![tr_f!("Written to {}.", crate::install::shown(&applied.config))];
                 match &applied.backup {
-                    Some(backup) => lines.push(tr_f!("The config as it was is kept in {}.", crate::install::shown(backup))),
-                    None => lines.push(tr!("There was no config before this one, so there is no copy to keep.").to_string()),
+                    Some(backup) => lines.push(tr_f!("The settings file as it was is kept in {}.", crate::install::shown(backup))),
+                    None => lines.push(tr!("There was no settings file before this one, so there is no copy to keep.").to_string()),
                 }
                 if applied.scheme_id.is_some() {
                     lines.push(tr_f!("The colors are a look of their own, \u{201c}{}\u{201d}, and it is chosen.", imported.scheme_name()));
@@ -440,7 +440,7 @@ impl ImportView {
                 for line in lines {
                     column = column.child(self.note(line.clone(), theme.text));
                 }
-                column = column.child(self.note(tr!("Undo import puts the config back as it was."), theme.text_dim));
+                column = column.child(self.note(tr!("Undo import puts the settings file back as it was."), theme.text_dim));
             }
             Outcome::Undone(said) => {
                 column = column.child(self.section(tr!("Undone"))).child(self.note(said.clone(), theme.text));
@@ -567,7 +567,7 @@ impl Render for ImportView {
                                     .min_w_0()
                                     .text_size(px(11.5))
                                     .text_color(theme.text_dim)
-                                    .child(tr!("The config is copied first")),
+                                    .child(tr!("The settings file is copied first")),
                             )
                             .when(self.undoable, |footer| {
                                 footer.child(named(

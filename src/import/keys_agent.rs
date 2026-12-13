@@ -25,14 +25,14 @@ fn plain(text: &str) -> String {
     text.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).collect()
 }
 
-/// The brief. `config_file` is the config that the agent edits and `prefix` its `keymap_prefix` where the person has one.
+/// The brief. `config_file` is the settings file that the agent edits and `prefix` its `keymap_prefix` where the person has one.
 pub fn brief(blocks: &[Block], config_file: &Path, prefix: Option<&str>) -> String {
     let mut out = String::new();
     out.push_str(
         "I moved to Cursio, a terminal for coding agents, and I want the keys I used in my old terminal to work there. Cursio read the key \
-         files that my old terminals left and made the lists below. Please finish this in Cursio's config file.\n\n",
+         files that my old terminals left and made the lists below. Please finish this in Cursio's settings file.\n\n",
     );
-    out.push_str(&format!("Cursio's config file: {}\n", plain(&config_file.display().to_string())));
+    out.push_str(&format!("Cursio's settings file: {}\n", plain(&config_file.display().to_string())));
     out.push_str("Cursio reads it again when it is saved. If the file is not there yet, create it with only the lines you add.\n");
     match prefix {
         Some(prefix) => out.push_str(&format!("It sets keymap_prefix = \"{}\" already, so a key after the prefix follows that one.\n", plain(prefix))),
@@ -97,7 +97,7 @@ pub fn brief(blocks: &[Block], config_file: &Path, prefix: Option<&str>) -> Stri
     }
 
     out.push_str("\nWhat I ask of you:\n");
-    out.push_str("1. Read the config file first. Keep every line that is there: what I set already is mine, and a command that has a line in [keys] stays as it is.\n");
+    out.push_str("1. Read the settings file first. Keep every line that is there: what I set already is mine, and a command that has a line in [keys] stays as it is.\n");
     out.push_str("2. Write only lines of the [keys] table (and keymap_prefix, only when a key after a prefix needs one). Change nothing else in the file.\n");
     out.push_str("3. For the keys that have a command, write the lines the list gives. For a key that has none, write a line only if it clearly matches a command of Cursio's, and tell me which and why; if you are not sure, leave it out.\n");
     out.push_str("4. Show me the whole file as it would be before you save it, and wait for my answer.\n");

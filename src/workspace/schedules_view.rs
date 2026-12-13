@@ -461,7 +461,7 @@ impl SchedulesView {
             content.extend(runs.iter().map(|one| self.recent_row(one)));
         }
         if self.refused > 0 {
-            let words = tr_n!(self.refused, "{n} automation in the config was refused: Open in Settings says why.", "{n} automations in the config were refused: Open in Settings says why.");
+            let words = tr_n!(self.refused, "{n} automation in the settings file was refused: Open in Settings says why.", "{n} automations in the settings file were refused: Open in Settings says why.");
             content.push(div().px(px(8.0)).pt(px(8.0)).pb(px(4.0)).text_size(px(11.5)).text_color(theme.warn).child(SharedString::from(words)).into_any_element());
         }
         div()

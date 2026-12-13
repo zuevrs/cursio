@@ -430,7 +430,7 @@ pub(super) fn place_of(config: &crate::config::Config, machine: Option<&str>) ->
         Some(name) => config
             .machine(name)
             .map(|machine| Place::There(machine.clone()))
-            .ok_or_else(|| tr_f!("{name} is not in the config any more, so git cannot be asked there.", name = name)),
+            .ok_or_else(|| tr_f!("{name} is not in the settings file any more, so git cannot be asked there.", name = name)),
     }
 }
 
@@ -3755,7 +3755,8 @@ mod tests {
         assert!(matches!(place_of(&config, None), Ok(Place::Here)));
         let Ok(Place::There(machine)) = place_of(&config, Some("DevBox")) else { panic!("a name is found as the config finds it") };
         assert_eq!(machine.host, "me@devbox");
-        assert_eq!(place_of(&config, Some("gone")).err(), Some("gone is not in the config any more, so git cannot be asked there.".to_string()));
+        // Mended to the new fact: the file is called the settings file in every sentence that names it.
+        assert_eq!(place_of(&config, Some("gone")).err(), Some("gone is not in the settings file any more, so git cannot be asked there.".to_string()));
     }
 }
 

@@ -1017,7 +1017,7 @@ impl Workspace {
     /// there, out of the way of the window.
     fn follow_files_far(&mut self, cx: &mut Context<Self>) {
         let Some(far) = self.far.clone() else {
-            let said = tr!("This computer is not in the config any more.").to_string();
+            let said = tr!("This computer is not in the settings file any more.").to_string();
             if self.files.trouble.as_ref() != Some(&said) {
                 self.files.trouble = Some(said);
             }

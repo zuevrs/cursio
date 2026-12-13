@@ -5,7 +5,7 @@
 //! nothing of its own.
 //!
 //! - the first `quiet_start::LOADING_AFTER` (400 ms): nothing, so that a session that comes at once shows no page at all;
-//! - from there: `Opening Claude Code…`, or `Loading 12 of 340` once rows have come;
+//! - from there: `Opening Claude Code…`, or `Loading 12 of 340 messages` once rows have come;
 //! - from `wait_ladder::STILL_AT` (10 s): `Still opening Claude Code…`, with no count of seconds yet;
 //! - from `wait_ladder::WAYS_AT` (30 s): the seconds, and with them the ways out of a session that is slow to open (`Try again`, and `Open in Terminal` where the agent has a screen). A count of
 //!   seconds is shown only where there is something to do about a long wait.

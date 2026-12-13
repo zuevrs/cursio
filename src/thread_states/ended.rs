@@ -259,7 +259,8 @@ pub(crate) fn node_page_way_in(ended: &Ended, details: &[String], local: bool, d
 
 /// The first line of the band of a Thread whose program stopped: `ended_line`, except that a program that ended with 127 after it printed that it found no Node.js says what is missing
 /// (`plan::node_words`, the sentence of the card of an adapter whose `npx` is gone), and one that printed that it found no Bun says so (`plan::bun_words`), where the line was `stopped (exit code 127)`
-/// and the cause stood behind `Details`.
+/// and the cause stood behind `Details`. A program that ended on its own, with no signal to say why, and printed what a row of the table of causes knows says that cause in the table's words
+/// (`printed_cause`: `Claude Code stopped: This network could not find Claude's servers`), as a Thread that did not open does; the code of the end is behind `Details` with the rest of what it printed.
 /// `details` is what `ended_details_in` read.
 pub fn stopped_line(agent: &str, ended: &Ended, details: &[String]) -> String {
     if lost_node(ended, details) {
@@ -276,7 +277,47 @@ pub fn stopped_line(agent: &str, ended: &Ended, details: &[String]) -> String {
         };
         return crate::welcome::plan::bun_words(agent);
     }
+    if ended.why == Why::Stopped
+        && ended.code.is_none_or(|code| signalled(code).is_none())
+        && let Some(cause) = printed_cause(agent, details)
+    {
+        let agent = match agent.trim() {
+            "" => tr!("The agent"),
+            named => named,
+        };
+        return tr_f!("{agent} stopped: {cause}", agent = agent, cause = cause);
+    }
     ended_line(agent, ended.code, ended.why)
+}
+
+/// What the lines that a program printed as it ended say of the cause, as the one sentence that the table of causes has for it (`reason_line`, which names the servers of an agent that has some where the
+/// words are of the road to them). None where it printed nothing, where no row knows it, where its words say nothing a person can use, and where the sentence is about the agent's own Thread and names
+/// it already (`stopped:` would say it twice). The frames of a stack are no statement of what happened (`at Timeout._onTimeout (/app/cli.js:10:5)`: a timer that fired, or a function that is called
+/// `authenticate`, is no cause of an end) and are left out before the table reads the rest.
+fn printed_cause(agent: &str, details: &[String]) -> Option<String> {
+    let said = details.iter().map(String::as_str).filter(|line| !is_a_frame(line)).collect::<Vec<_>>().join("\n");
+    if said.trim().is_empty() {
+        return None;
+    }
+    let agent = agent.trim();
+    let line = super::reason_line(agent, &said);
+    let says_nothing = line == tr!(errors_form::say::STOPPED) || line == tr!(words::NO_REASON);
+    (!says_nothing && (agent.is_empty() || !line.starts_with(agent))).then_some(line)
+}
+
+/// Whether `line` is a frame of the stack that a program printed as it fell: `at run (/app/cli.js:10:5)`, `at async main (file:///app/x.mjs:3:1)`, `File "app.py", line 3, in run`. A frame of Node.js
+/// ends in the row and the column of the place; a sentence that begins with `at` does not.
+fn is_a_frame(line: &str) -> bool {
+    let line = line.trim();
+    if line.starts_with("File \"") {
+        return true;
+    }
+    let Some(frame) = line.strip_prefix("at ") else {
+        return false;
+    };
+    let mut place = frame.trim_end_matches(')').rsplit(':');
+    let is_number = |part: Option<&str>| part.is_some_and(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()));
+    is_number(place.next()) && is_number(place.next())
 }
 
 /// The first line of the band of a Thread whose folder is gone (`States::folder_gone`): the folder's name, in place of the agent's `stopped (exit code 2)`, which a person cannot

@@ -482,8 +482,8 @@ impl Shell {
         self.rail_pending_task = None;
         self.rail_pending = Some(pending_for_send_far(held, spec.is_some()));
         let Some(spec) = spec else {
-            // The computer is not in the config any more: nothing is sent, and the ask that was taken for it is given back.
-            self.asks.unsent(&key, tr!("that computer is not in the config"), false);
+            // The computer is not in the settings file any more: nothing is sent, and the ask that was taken for it is given back.
+            self.asks.unsent(&key, tr!("that computer is not in the settings file"), false);
             self.refresh_rail(window, cx);
             return;
         };
@@ -664,7 +664,7 @@ fn pending_for_send_far(held: rail::Pending, configured: bool) -> rail::Pending 
     let stage = if configured {
         rail::Stage::Sending
     } else {
-        rail::Stage::Failed(tr!("that computer is not in the config").to_string())
+        rail::Stage::Failed(tr!("that computer is not in the settings file").to_string())
     };
     rail::Pending { stage, ..held }
 }
@@ -756,7 +756,8 @@ mod tests {
         assert_eq!(pending_for_send_far(held.clone(), true).stage, rail::Stage::Sending);
         assert_eq!(
             pending_for_send_far(held, false).stage,
-            rail::Stage::Failed("that computer is not in the config".to_string())
+            // Mended to the new fact: the file is called the settings file in every sentence that names it.
+            rail::Stage::Failed("that computer is not in the settings file".to_string())
         );
     }
 }

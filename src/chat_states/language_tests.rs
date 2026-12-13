@@ -59,6 +59,40 @@ fn a_counted_noun_of_the_states_has_the_three_forms_of_russian_and_the_two_that_
     }
 }
 
+/// The word that ends a line of the loading count: what it counts.
+fn counted_noun(line: &str) -> &str {
+    line.rsplit(' ').next().unwrap_or(line)
+}
+
+#[test]
+fn the_count_of_the_rows_that_arrive_names_what_it_counts_in_the_form_its_number_takes() {
+    // English has two forms and the count stands by the total where there is one; a count that ends in a number is the bare one that named nothing.
+    for (loaded, total) in [(1, None), (240, None), (1, Some(1)), (1, Some(2)), (1_250, Some(10_000))] {
+        let line = loading_words(None, loaded, total);
+        assert!(!line.ends_with(|ch: char| ch.is_ascii_digit()), "a count names what it counts: {line}");
+    }
+    assert_ne!(counted_noun(&loading_words(None, 1, None)), counted_noun(&loading_words(None, 2, None)));
+    assert_eq!(counted_noun(&loading_words(None, 2, None)), counted_noun(&loading_words(None, 240, None)));
+    assert_eq!(counted_noun(&loading_words(None, 1, Some(1))), counted_noun(&loading_words(None, 1, None)));
+    assert_eq!(counted_noun(&loading_words(None, 1, Some(2))), counted_noun(&loading_words(None, 2, None)), "the total decides the form of what is counted");
+
+    // Russian has three, by the last digits of the number it stands by (1 and 21; 2 to 4 and 22; 5 to 20 and 25), and writes the digits of a count its own way.
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
+    let noun = |loaded: usize, total: Option<u64>| counted_noun(&loading_words(None, loaded, total)).to_string();
+    assert_eq!(noun(1, None), noun(21, None));
+    assert_eq!(noun(2, None), noun(22, None));
+    assert_eq!(noun(5, None), noun(11, None));
+    assert_eq!(noun(5, None), noun(25, None));
+    assert!(noun(1, None) != noun(2, None) && noun(2, None) != noun(5, None) && noun(1, None) != noun(5, None), "three forms");
+    assert_eq!(noun(1, Some(21)), noun(21, Some(21)), "the total decides, as the hole of the count is the total");
+    assert_ne!(noun(1, Some(21)), noun(1, Some(25)));
+    for (loaded, total) in [(1, None), (240, None), (1, Some(21)), (1_250, Some(10_000))] {
+        let line = loading_words(None, loaded, total);
+        assert!(!line.ends_with(|ch: char| ch.is_ascii_digit()), "a count names what it counts: {line}");
+        assert!(line.contains(&crate::diff::thousands(loaded)), "the number is written as the language writes it: {line}");
+    }
+}
+
 #[test]
 fn a_sentence_with_a_hole_is_the_whole_sentence_of_the_table_with_the_name_put_in() {
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);

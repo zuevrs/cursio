@@ -264,7 +264,7 @@ impl Server {
             Automation::Remove { .. } => was.clone(),
             _ => Config::parse(&after).ok().and_then(|config| schedule_make::find(&config, name_after).cloned()),
         };
-        let Some(now) = now else { return failed("the automation would not be kept by the reader of the config") };
+        let Some(now) = now else { return failed("the automation would not be kept by the reader of the settings file") };
         // What a run of it would start is judged as the scheduler would start it: by the line it types, as the Manager of the maker.
         if !matches!(what, Automation::Remove { .. }) {
             let job = match crate::scheduler::job_for(&now, 0) {

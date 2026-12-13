@@ -1295,7 +1295,7 @@ pub fn undo_in(undo_dir: &Path, unix_seconds: u64) -> Result<String, String> {
                 }
                 Ok(Some(text))
             })
-            .map_err(|problem| format!("cannot put the config back: {problem}"))?;
+            .map_err(|problem| format!("cannot put the settings file back: {problem}"))?;
             if let Some(kept) = kept {
                 said.push(format!("The config had been changed since, and is kept in {}.", crate::install::shown(&kept)));
             }
@@ -1384,8 +1384,8 @@ const USAGE: &str = "usage: cursio import                      which terminals l
                               thicker text; what is left behind is listed with the reason.
                               --dry-run reads and says, and writes nothing; --file reads that file
                               (a .itermcolors, a Ghostty theme, an Alacritty colour file) and not
-                              the terminal's own. The config is copied to config.toml.cursio-backup-TIME first
-       cursio import --undo       put the config back as it was before the last import
+                              the terminal's own. The settings file is copied to config.toml.cursio-backup-TIME first
+       cursio import --undo       put the settings file back as it was before the last import
        cursio import --keys [--from tmux|zellij|kitty|herdr|wezterm|alacritty|ghostty|iterm] [--file PATH] [--json]
                               read the keys of the terminals that left a file of keys (tmux, zellij,
                               kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2) and say what each comes to
@@ -1594,7 +1594,7 @@ pub fn command(args: &[String]) -> i32 {
         Some(applied) => {
             println!("\nBrought along, into {}.", crate::install::shown(&applied.config));
             if let Some(backup) = &applied.backup {
-                println!("The config as it was is kept in {}.", crate::install::shown(backup));
+                println!("The settings file as it was is kept in {}.", crate::install::shown(backup));
             }
             println!("`cursio import --undo` puts it back.");
         }

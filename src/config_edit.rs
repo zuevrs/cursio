@@ -1552,7 +1552,7 @@ fn add_acp_agent(doc: &mut DocumentMut, name: &str, command: &str, args: &[Strin
         }
         Some(Item::ArrayOfTables(tables)) => {
             if tables.iter().any(|one| one.get("name").and_then(Item::as_str).is_some_and(|there| there.trim().eq_ignore_ascii_case(name))) {
-                return Err(tr_f!("an [[acp_agent]] called {name} is in the config already", name = name));
+                return Err(tr_f!("an [[acp_agent]] called {name} is in the settings file already", name = name));
             }
             table.decor_mut().set_prefix("\n");
             tables.push(table);
@@ -1700,7 +1700,7 @@ fn set_in_entry(doc: &mut DocumentMut, array: &str, name: &str, key: &str, value
         _ => None,
     };
     let Some(table) = table else {
-        return Err(tr_f!("no [[{array}]] in the config is called {name}", array = array, name = name));
+        return Err(tr_f!("no [[{array}]] in the settings file is called {name}", array = array, name = name));
     };
     put_value(table, key, value);
     Ok(())
@@ -2075,7 +2075,7 @@ fn add_schedule(doc: &mut DocumentMut, fields: &ScheduleFields) -> Result<(), St
         }
         Some(Item::ArrayOfTables(tables)) => {
             if schedule_at(tables, &fields.name).is_some() {
-                return Err(tr_f!("a [[schedule]] called {} is in the config already", config::rig_word(&fields.name)));
+                return Err(tr_f!("a [[schedule]] called {} is in the settings file already", config::rig_word(&fields.name)));
             }
             table.decor_mut().set_prefix("\n");
             tables.push(table);
@@ -2088,12 +2088,12 @@ fn add_schedule(doc: &mut DocumentMut, fields: &ScheduleFields) -> Result<(), St
 /// Changes the `[[schedule]]` called `name` to say the keys of `fields`.
 fn update_schedule(doc: &mut DocumentMut, name: &str, fields: &ScheduleFields) -> Result<(), String> {
     named_schedule(fields)?;
-    let missing = || tr_f!("no [[schedule]] in the config is called {name}", name = name);
+    let missing = || tr_f!("no [[schedule]] in the settings file is called {name}", name = name);
     let tables = schedule_tables(doc)?.ok_or_else(missing)?;
     let at = schedule_at(tables, name).ok_or_else(missing)?;
     // A new name is not the name of another schedule.
     if config::rig_held(&fields.name) != config::rig_held(name) && schedule_at(tables, &fields.name).is_some() {
-        return Err(tr_f!("a [[schedule]] called {} is in the config already", config::rig_word(&fields.name)));
+        return Err(tr_f!("a [[schedule]] called {} is in the settings file already", config::rig_word(&fields.name)));
     }
     if let Some(table) = tables.get_mut(at) {
         put_schedule(table, fields);
@@ -2119,7 +2119,7 @@ fn detached_head(prefix: &str) -> &str {
 /// about it, and stays: with the next schedule, or at the end of the file where there is none. The last schedule takes the
 /// list with it, as if none had ever been.
 fn remove_schedule(doc: &mut DocumentMut, name: &str) -> Result<(), String> {
-    let missing = || tr_f!("no [[schedule]] in the config is called {name}", name = name);
+    let missing = || tr_f!("no [[schedule]] in the settings file is called {name}", name = name);
     let tables = schedule_tables(doc)?.ok_or_else(missing)?;
     let at = schedule_at(tables, name).ok_or_else(missing)?;
     let prefix = tables.get(at).and_then(|table| table.decor().prefix()).and_then(|prefix| prefix.as_str()).unwrap_or("");
@@ -2428,7 +2428,7 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
     let read = match Config::parse(&after) {
         Ok(read) => read,
         Err(error) => {
-            let refused = tr_f!("would not be a config that Cursio can read after the change ({error})", error = error);
+            let refused = tr_f!("would not be a settings file that Cursio can read after the change ({error})", error = error);
             let Ok((read, left_out)) = Config::parse_keeping_the_good_keys(&after) else { return Err(refused) };
             let had: Vec<(String, String)> = Config::parse_keeping_the_good_keys(text).map(|(_, left)| left.into_iter().map(|one| (one.key, one.said)).collect()).unwrap_or_default();
             if left_out.is_empty() || left_out.iter().any(|one| !had.iter().any(|(key, said)| *key == one.key && *said == one.said)) {
@@ -2441,7 +2441,7 @@ fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
     for name in &written {
         if !read.schedules.list.iter().any(|one| config::rig_held(&one.name) == config::rig_held(name)) {
             let said = read.schedules.problems.iter().find(|problem| problem.starts_with(&format!("schedule \"{name}\": ")));
-            return Err(said.cloned().unwrap_or_else(|| tr_f!("automation \"{name}\" would not be kept by the reader of the config", name = name)));
+            return Err(said.cloned().unwrap_or_else(|| tr_f!("automation \"{name}\" would not be kept by the reader of the settings file", name = name)));
         }
     }
     Ok(after)
@@ -3361,7 +3361,8 @@ mod tests {
         assert_eq!(config.schedules.list.iter().map(|one| one.enabled).collect::<Vec<_>>(), [true, false]);
         assert!(after.starts_with("# mine\n"));
         let error = apply(text, &[off("nope", false)]).unwrap_err();
-        assert!(error.contains("no [[schedule]] in the config is called nope"), "{error}");
+        // Mended to the new fact: the file is called the settings file in every sentence that names it.
+        assert!(error.contains("no [[schedule]] in the settings file is called nope"), "{error}");
     }
 
     #[test]
@@ -3397,7 +3398,8 @@ mod tests {
         assert!(both.contains("\n\n[[acp_agent]]\nname = \"Plain\"\ncommand = \"plain-agent\"\n"), "{both}");
         // One of that name (however its letters are) is a refusal, and the file is as it was.
         let error = apply(&both, &add("my agent", "other", &[], &[])).unwrap_err();
-        assert!(error.contains("is in the config already"), "{error}");
+        // Mended to the new fact: the file is called the settings file in every sentence that names it.
+        assert!(error.contains("is in the settings file already"), "{error}");
         // The one that is the default is named by a key at the top, and an empty name says none.
         let named = apply(&both, &Pick::DefaultChatAgent("Plain".into()).changes()).unwrap();
         assert_eq!(Config::parse(&named).unwrap().default_chat_agent.as_deref(), Some("Plain"), "{named}");
@@ -3475,7 +3477,8 @@ mod tests {
         // A name that is taken, however it is spaced or cased, is not given twice.
         for taken in ["nightly", "Nightly", " nightly "] {
             let said = refused(schedule(taken, "every 1h", "make"));
-            assert!(said.contains(&format!("a [[schedule]] called {} is in the config already", taken.trim())), "{said}");
+            // Mended to the new fact: the file is called the settings file in every sentence that names it.
+            assert!(said.contains(&format!("a [[schedule]] called {} is in the settings file already", taken.trim())), "{said}");
         }
         // What is not written as tables is not written over.
         let said = apply("schedule = 3\n", &[Change::AddSchedule(schedule("x", "every 1h", "make"))]).unwrap_err();
@@ -3529,9 +3532,10 @@ mod tests {
         assert_eq!(kept(&after).iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["nights", "tests", "docs"]);
         assert!(after.contains("name = \"nights\"   # the one"), "the comment on its line stays: {after}");
         let said = apply(SCHEDULES, &[Change::UpdateSchedule { name: "nightly".into(), fields: schedule("Tests", "daily 03:00", "make") }]).unwrap_err();
-        assert!(said.contains("a [[schedule]] called Tests is in the config already"), "{said}");
+        // Mended to the new fact: the file is called the settings file in every sentence that names it.
+        assert!(said.contains("a [[schedule]] called Tests is in the settings file already"), "{said}");
         let said = apply(SCHEDULES, &[Change::UpdateSchedule { name: "nope".into(), fields: schedule("nope", "every 1h", "make") }]).unwrap_err();
-        assert!(said.contains("no [[schedule]] in the config is called nope"), "{said}");
+        assert!(said.contains("no [[schedule]] in the settings file is called nope"), "{said}");
         // A time that is no schedule leaves the file as it was.
         let said = apply(SCHEDULES, &[Change::UpdateSchedule { name: "tests".into(), fields: schedule("tests", "every", "make") }]).unwrap_err();
         assert!(said.contains("schedule \"tests\": when = \"every\""), "{said}");
@@ -3555,8 +3559,9 @@ mod tests {
         let mine = "# mine\ntheme = \"light\"  # so\n";
         let added = apply(mine, &[Change::AddSchedule(schedule("only", "every 5m", "true"))]).unwrap();
         assert_eq!(apply(&added, &[Change::RemoveSchedule("only".into())]).unwrap(), mine);
+        // Mended to the new fact: the file is called the settings file in every sentence that names it.
         let said = apply(SCHEDULES, &[Change::RemoveSchedule("nope".into())]).unwrap_err();
-        assert!(said.contains("no [[schedule]] in the config is called nope"), "{said}");
+        assert!(said.contains("no [[schedule]] in the settings file is called nope"), "{said}");
         assert!(apply("theme = \"light\"\n", &[Change::RemoveSchedule("x".into())]).is_err(), "nothing to take out");
         assert!(apply("schedule = 3\n", &[Change::RemoveSchedule("x".into())]).is_err(), "what is not tables is left alone");
     }

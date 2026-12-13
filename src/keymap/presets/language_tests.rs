@@ -19,10 +19,11 @@ fn file_of(taken: usize, left: usize) -> KeysConfig {
 fn the_line_of_what_was_read_takes_the_form_its_number_asks_for_and_says_the_rest_in_the_same_sentence() {
     assert_eq!(i18n::lang(), Lang::En);
     for (taken, left, said) in [
-        (1, 0, "Read 1 key from your config"),
-        (5, 0, "Read 5 keys from your config"),
-        (2, 2, "Read 2 keys from your config, 2 left out"),
-        (1, 3, "Read 1 key from your config, 3 left out"),
+        // Mended to the new fact: the file is called the settings file in every sentence that names it.
+        (1, 0, "Read 1 key from your settings file"),
+        (5, 0, "Read 5 keys from your settings file"),
+        (2, 2, "Read 2 keys from your settings file, 2 left out"),
+        (1, 3, "Read 1 key from your settings file, 3 left out"),
     ] {
         assert_eq!(read_line(&file_of(taken, left)), said);
     }

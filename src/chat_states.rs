@@ -1199,6 +1199,9 @@ mod balance_tests;
 mod ways_line_tests;
 #[cfg(test)]
 mod errors_form_tests;
+// What a program that stopped on its own printed, said as a cause of the table in the band that says it stopped.
+#[cfg(test)]
+mod stopped_cause_tests;
 #[cfg(test)]
 mod errors_form_proxy_tests;
 #[cfg(test)]
@@ -1849,9 +1852,10 @@ mod tests {
         assert_eq!(loading_words(None, 0, Some(1_000)), opening_words(""));
         assert_eq!(loading_words_for("Hermes Agent", None, None, 0, None), opening_words("Hermes Agent"));
         assert!(opening_words("Hermes Agent").contains("Hermes Agent") && !opening_words("").contains("{who}"), "the agent is named where the Thread has a name for it");
-        assert_eq!(loading_words(None, 240, None), "Loading 240");
-        assert_eq!(loading_words(None, 240, Some(1_000)), "Loading 240 of 1,000");
-        assert_eq!(loading_words(None, 1_250, Some(10_000)), "Loading 1,250 of 10,000");
+        // Mended to the new fact: a count names what it counts (`messages`), and the noun takes the form of the number it stands by.
+        assert_eq!(loading_words(None, 240, None), "Loading 240 messages");
+        assert_eq!(loading_words(None, 240, Some(1_000)), "Loading 240 of 1,000 messages");
+        assert_eq!(loading_words(None, 1_250, Some(10_000)), "Loading 1,250 of 10,000 messages");
         assert_eq!(
             loading_words(Some("waiting for the program"), 240, Some(1_000)),
             "Another program has this conversation open. The agent lets only one write to it.",
@@ -1937,7 +1941,7 @@ mod tests {
         }
         // A blank is nothing that is waited for: the count is what is said, or the plain wait.
         assert_eq!(loading_words(Some("  "), 0, None), opening_words(""));
-        assert_eq!(loading_words(Some(""), 240, None), "Loading 240");
+        assert_eq!(loading_words(Some(""), 240, None), "Loading 240 messages");
         // A script reads the state in a line, and it names the agent and the tab when known.
         let held = log(vec![hello(false, Some("old-1")), note("waiting for the program that has this session open to let go of it (it can take a minute)\u{2026}", false)]);
         assert_eq!(
