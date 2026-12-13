@@ -361,7 +361,14 @@ impl SettingsView {
             (tr!("Moss"), Pick::AppIconArt(Moss)),
             (tr!("Slate"), Pick::AppIconArt(Slate)),
         ];
-        controls::picture_track(&self.theme).children([
+        // The cards wrap evenly where the room is short for all six: three and three, and not five and a sixth that stands alone (`balanced_line`).
+        let widths: Vec<f32> = group
+            .iter()
+            .map(|(label, _)| controls::choice_shape::words_width(cx, label, controls::choice_shape::WORDS_SIZE, gpui_kit::FontWeight::NORMAL).max(ICON_ROOM) + 2.0 * controls::SM)
+            .collect();
+        let room = self.page_line.get() - 2.0 * controls::MD - 2.0 * controls::SEGMENT_INSET;
+        let line = controls::choice_shape::balanced_line(&widths, controls::XS, room) + 2.0 * controls::SEGMENT_INSET;
+        controls::picture_track(&self.theme).max_w(px(line)).children([
             self.preset("app-icon-art", &group, 0, chosen == Auto, art_tiles(Auto), cx),
             self.preset("app-icon-art", &group, 1, chosen == Light, art_tiles(Light), cx),
             self.preset("app-icon-art", &group, 2, chosen == Dark, art_tiles(Dark), cx),

@@ -47,28 +47,86 @@ pub const FLOW_LINE: f32 = 420.0;
 pub const FLOW_GAP: f32 = 6.0;
 /// What a chip adds to its words: ten points to a side (`widgets::chip`).
 pub const CHIP_PAD: f32 = 20.0;
-/// The size that the words of a track and of a chip are set in (`segment`, `widgets::chip`).
+/// The size that the words of a track and of a chip of `controls::chip` are set in (`segment`).
 pub const WORDS_SIZE: f32 = 12.5;
+/// The size that the words of a chip of `widgets::chip` are set in: the library sets the words of a small button itself (a little larger than the 12.5 that the chip asks of its own box), so the
+/// chips of a flow are measured in this size, and set in 12.5 they come out an eighth narrower than they are drawn.
+pub const CHIP_SIZE: f32 = 14.0;
 
 /// How wide a track of words that are `words` wide is: the room at each end of it and the padding of each word (`segmented`, `segment`).
 pub fn track_width(words: &[f32]) -> f32 {
     2.0 * SEGMENT_INSET + words.iter().map(|word| word + 2.0 * MD).sum::<f32>()
 }
 
-/// How many lines the chips of words that are `words` wide take in a flow `line` wide, as wrapping fills them: each chip goes after the last on its line while it fits, else it begins the next.
-pub fn flow_lines(words: &[f32], line: f32) -> usize {
+/// How many lines things that are `widths` wide, with `gap` between neighbours, take in a line `line` wide, as wrapping fills them: each goes after the last on its line while it fits, else it
+/// begins the next.
+pub fn lines_of(widths: &[f32], gap: f32, line: f32) -> usize {
     let mut lines = 0;
     let mut used = 0.0_f32;
-    for word in words {
-        let chip = word + CHIP_PAD;
-        if lines > 0 && used + FLOW_GAP + chip <= line {
-            used += FLOW_GAP + chip;
+    for width in widths {
+        if lines > 0 && used + gap + width <= line {
+            used += gap + width;
         } else {
             lines += 1;
-            used = chip;
+            used = *width;
         }
     }
     lines
+}
+
+/// How many lines the chips of words that are `words` wide take in a flow `line` wide, as wrapping fills them: each chip goes after the last on its line while it fits, else it begins the next.
+pub fn flow_lines(words: &[f32], line: f32) -> usize {
+    let chips: Vec<f32> = words.iter().map(|word| word + CHIP_PAD).collect();
+    lines_of(&chips, FLOW_GAP, line)
+}
+
+/// The line to wrap things that are `widths` wide (`gap` between neighbours) in, so that the lines are filled evenly and not one after the other: it holds them in as many lines as `line` does, and is never
+/// wider than `line`. Six chips that a line of 420 takes five and one of are three and three in it, and the fourth button that wrapped alone goes under the second and not under the first. It is the
+/// middle of the widths that keep those lines, and not the narrowest of them: the narrowest is the edge where words that are set a little wider than they were measured make one more line. Where the things
+/// are in one line already, or one of them is as wide as the line, nothing is more even and it is `line`.
+pub fn balanced_line(widths: &[f32], gap: f32, line: f32) -> f32 {
+    let lines = lines_of(widths, gap, line);
+    let widest = widths.iter().copied().fold(0.0_f32, f32::max);
+    if lines < 2 || widest >= line {
+        return line;
+    }
+    let (mut least, mut most) = (widest, line);
+    while most - least > 0.25 {
+        let middle = (least + most) / 2.0;
+        if lines_of(widths, gap, middle) <= lines {
+            most = middle;
+        } else {
+            least = middle;
+        }
+    }
+    (most + pulled_up_at(widths, gap, most).min(line)) / 2.0
+}
+
+/// The width of a line at which wrapping `widths` begins to fill the lines differently from how a line `line` wide fills them: the first width at which the first thing of one line fits at the end of the line before it.
+fn pulled_up_at(widths: &[f32], gap: f32, line: f32) -> f32 {
+    let mut used = None::<f32>;
+    let mut first = f32::MAX;
+    for width in widths {
+        match used {
+            Some(so_far) if so_far + gap + width <= line => used = Some(so_far + gap + width),
+            Some(so_far) => {
+                first = first.min(so_far + gap + width);
+                used = Some(*width);
+            }
+            None => used = Some(*width),
+        }
+    }
+    first
+}
+
+/// How wide a chip with `label` is, as `widgets::chip` sets it: the words, in `CHIP_SIZE`, and the padding at both ends.
+pub fn chip_width(cx: &App, label: &str) -> f32 {
+    words_width(cx, label, CHIP_SIZE, FontWeight::NORMAL) + CHIP_PAD
+}
+
+/// How wide a chip with a tick before `label` is (`controls::chip` with a picture): the room at each end, the tick and its gap, and the words in the size and weight of that chip.
+pub fn ticked_chip_width(cx: &App, label: &str) -> f32 {
+    2.0 * SM + ICON_SMALL + XS + words_width(cx, label, WORDS_SIZE, FontWeight::MEDIUM)
 }
 
 /// The shape of a choice whose options are `words` wide (each as one line of words, in points of design).
@@ -95,8 +153,8 @@ pub fn shape_for(cx: &App, asks: Asks, labels: &[SharedString]) -> Shape {
     if asks == Asks::Value && labels.len() > TRACK_WORDS {
         return Shape::Select;
     }
-    let weight = if asks == Asks::Value { FontWeight::MEDIUM } else { FontWeight::NORMAL };
-    let words: Vec<f32> = labels.iter().map(|label| words_width(cx, label, WORDS_SIZE, weight)).collect();
+    let (size, weight) = if asks == Asks::Value { (WORDS_SIZE, FontWeight::MEDIUM) } else { (CHIP_SIZE, FontWeight::NORMAL) };
+    let words: Vec<f32> = labels.iter().map(|label| words_width(cx, label, size, weight)).collect();
     shape_of(asks, &words)
 }
 
@@ -104,6 +162,12 @@ pub fn shape_for(cx: &App, asks: Asks, labels: &[SharedString]) -> Shape {
 /// label, in the column of the field below it.
 pub fn flow() -> Div {
     div().flex().flex_wrap().items_center().gap(px(FLOW_GAP))
+}
+
+/// A flow of chips that are `widths` wide (`chip_width`) in a room `line` wide, which fills its lines evenly where it wraps (`balanced_line`) and so never leaves one chip alone on a last line that the
+/// chips above could have shared.
+pub fn flow_balanced(widths: &[f32], line: f32) -> Div {
+    flow().max_w(px(balanced_line(widths, FLOW_GAP, line)))
 }
 
 #[cfg(test)]
@@ -228,5 +292,80 @@ mod tests {
             }
         }
         assert_eq!(TRACK_WORDS + 1, SELECT_FROM, "a track holds the words that a select does not take");
+    }
+
+    /// How many things stand on each line that wrapping makes of things `widths` wide in a line `line` wide.
+    fn line_sizes(widths: &[f32], gap: f32, line: f32) -> Vec<usize> {
+        let mut sizes: Vec<usize> = Vec::new();
+        let mut used = 0.0_f32;
+        for width in widths {
+            match sizes.last_mut() {
+                Some(size) if used + gap + width <= line => {
+                    *size += 1;
+                    used += gap + width;
+                }
+                _ => {
+                    sizes.push(1);
+                    used = *width;
+                }
+            }
+        }
+        sizes
+    }
+
+    #[test]
+    fn things_are_counted_into_lines_with_the_gap_that_is_asked() {
+        assert_eq!(lines_of(&[], 8.0, 100.0), 0);
+        assert_eq!(lines_of(&[40.0, 40.0, 40.0], 10.0, 140.0), 1);
+        assert_eq!(lines_of(&[40.0, 40.0, 40.0], 10.0, 139.5), 2);
+        assert_eq!(lines_of(&[40.0, 40.0, 40.0], 20.0, 140.0), 2, "a wider gap takes a line that a narrower one did not");
+        assert_eq!(flow_lines(&[30.0, 30.0], 2.0 * (30.0 + CHIP_PAD) + FLOW_GAP), lines_of(&[30.0 + CHIP_PAD; 2], FLOW_GAP, 2.0 * (30.0 + CHIP_PAD) + FLOW_GAP), "chips are things with their padding");
+    }
+
+    #[test]
+    fn six_chips_that_wrap_as_five_and_one_wrap_as_three_and_three_in_a_balanced_line() {
+        let widths = [80.0; 6];
+        let line = 5.0 * 80.0 + 4.0 * FLOW_GAP;
+        assert_eq!(line_sizes(&widths, FLOW_GAP, line), [5, 1], "as the line itself wraps them, one chip is alone");
+        assert_eq!(line_sizes(&widths, FLOW_GAP, balanced_line(&widths, FLOW_GAP, line)), [3, 3]);
+    }
+
+    #[test]
+    fn the_fourth_button_that_was_alone_on_its_line_goes_beside_the_third() {
+        let buttons = [90.0, 100.0, 130.0, 90.0];
+        let line = 428.0;
+        assert_eq!(line_sizes(&buttons, 8.0, line), [3, 1]);
+        assert_eq!(line_sizes(&buttons, 8.0, balanced_line(&buttons, 8.0, line)), [2, 2]);
+    }
+
+    #[test]
+    fn things_that_fit_one_line_or_that_are_as_wide_as_the_line_keep_the_line() {
+        assert_eq!(balanced_line(&[], FLOW_GAP, 300.0), 300.0);
+        assert_eq!(balanced_line(&[50.0, 50.0], FLOW_GAP, 300.0), 300.0, "one line is not made narrower: it is as wide as the room");
+        assert_eq!(balanced_line(&[300.0, 20.0, 20.0], FLOW_GAP, 300.0), 300.0, "a thing that fills the line has nothing narrower to give");
+        assert_eq!(balanced_line(&[400.0, 20.0], FLOW_GAP, 300.0), 300.0, "and neither has one that is wider than it");
+    }
+
+    #[test]
+    fn a_balanced_line_makes_the_same_lines_and_stands_in_the_middle_of_the_room_that_keeps_them() {
+        for list in lists(&[30.0, 55.0, 90.0, 140.0], 6) {
+            for line in [100.0, 150.0, 210.0, 320.0, 420.0] {
+                let balanced = balanced_line(&list, FLOW_GAP, line);
+                let lines = lines_of(&list, FLOW_GAP, line);
+                assert!(balanced <= line, "{list:?} in {line}: {balanced} is wider than the room");
+                assert_eq!(lines_of(&list, FLOW_GAP, balanced), lines, "{list:?} in {line}: wrapped at {balanced} the lines are not the same");
+                let widest = list.iter().copied().fold(0.0_f32, f32::max);
+                if lines < 2 || widest >= line {
+                    continue;
+                }
+                // Every line, in quarters of a point, from the widest thing to the room: the ones that fill the lines as the balanced line does are one run, and it stands in the middle of it.
+                let steps: Vec<f32> = (0..).map(|n| widest + n as f32 * 0.25).take_while(|width| *width <= line).collect();
+                let here = line_sizes(&list, FLOW_GAP, balanced);
+                let same: Vec<f32> = steps.iter().copied().filter(|width| line_sizes(&list, FLOW_GAP, *width) == here).collect();
+                let (first, last) = (same[0], same[same.len() - 1]);
+                assert!(last - first <= 0.25 * (same.len() - 1) as f32 + 0.01, "{list:?} in {line}: the widths that fill the lines alike are not one run");
+                assert!(((first + last) / 2.0 - balanced).abs() <= 0.5, "{list:?} in {line}: {balanced} is not the middle of {first} to {last}");
+            }
+        }
     }
 }

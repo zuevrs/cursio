@@ -2554,7 +2554,7 @@ impl SettingsView {
         typed: &str,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        use controls::choice_shape::{Asks, Shape, flow, shape_for};
+        use controls::choice_shape::{Asks, Shape, chip_width, flow_balanced, shape_for, ticked_chip_width};
         let theme = self.theme;
         let hosts: Vec<&crate::machines::SshHost> = self.ssh_hosts.iter().filter(|host| host.found == found).take(most).collect();
         if hosts.is_empty() {
@@ -2577,7 +2577,9 @@ impl SettingsView {
             let select = controls::select(name, labels, lit, theme, on_pick).empty(tr!("Pick a host")).within(self.scroll.bounds()).stop(self.stop(name, cx));
             div().flex_none().child(select)
         } else {
-            flow().children(hosts.iter().map(|host| {
+            // A name that is ticked has the tick before it, and is that much wider. The chips wrap evenly in the room of the page (`flow_balanced`): six of them are three and three and not five and one.
+            let widths: Vec<f32> = hosts.iter().map(|host| if host.is_used(used) { ticked_chip_width(cx, &host.name) } else { chip_width(cx, &host.name) }).collect();
+            flow_balanced(&widths, self.page_line.get()).children(hosts.iter().map(|host| {
                 let alias = host.name.clone();
                 if host.is_used(used) {
                     return named(

@@ -459,7 +459,9 @@ impl SettingsView {
         );
 
         let chips = self.browser_chips();
-        let found = div().flex().flex_wrap().justify_end().gap(px(controls::SM)).children(chips.iter().map(|(name, chosen)| {
+        // Left-aligned, and wrapped evenly in the line of the row: five names are three and two, and none runs out of the window.
+        let widths: Vec<f32> = chips.iter().map(|(name, _)| controls::choice_shape::chip_width(cx, name)).collect();
+        let found = controls::choice_shape::flow_balanced(&widths, self.row_room()).children(chips.iter().map(|(name, chosen)| {
             let id = probe::slug(name, || "browser".to_string());
             let id = format!("settings-browser-found-{id}");
             named(widgets::chip(SharedString::from(id.clone()), SharedString::from(name.clone()), *chosen, theme), move || id)

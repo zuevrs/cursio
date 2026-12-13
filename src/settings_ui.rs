@@ -446,6 +446,18 @@ const NARROW: f32 = 760.0;
 fn row_line_width(window_width: f32) -> f32 {
     window_width - SIDEBAR - 3.0 * MARGIN - 2.0 * controls::XL - 2.0 * controls::MD
 }
+/// How wide the room of a page's rows is in a window `across` points wide: the page (the window less the list of pages beside it, or less its margins where the pages are a strip over it)
+/// with the room at both its sides taken off, and no wider than the column of a page (`calm::PAGE_MOST`). The chips of a flow wrap in it.
+fn page_room(across: f32, narrow: bool) -> f32 {
+    let page = if narrow { across - 2.0 * MARGIN } else { across - SIDEBAR - 3.0 * MARGIN };
+    (page - 2.0 * controls::XL).min(calm::PAGE_MOST)
+}
+impl SettingsView {
+    /// How wide the line of a row is in the window as the last frame drew it, in points: the room of the page (`page_room`) with the room of the row at both its sides taken off.
+    fn row_room(&self) -> f32 {
+        self.page_line.get() - 2.0 * controls::MD
+    }
+}
 /// Under this width of a row's line a control that is wide goes under the words of its row, as it does in a narrow window, and does not stand beside them: in the window as it opens (860, a line of
 /// 540) the three words of `Show app icon` left their own words 164 points and the five pictures of `App icon artwork` left them 14, and a title broke letter by letter down the page.
 const ROWS_STACK_BELOW: f32 = 640.0;
@@ -1353,6 +1365,9 @@ pub struct SettingsView {
     /// (`ROWS_STACK_BELOW`). The window is not narrow and the body is a column all the same, so a row puts a control that has no room beside the title under it, as it does in a narrow window.
     /// Said by the frame before the rows are laid out, as `rows_wrap` is.
     rows_in_column: std::cell::Cell<bool>,
+    /// How wide the room of a page's rows is in the window as the last frame drew it, in points (`page_room`): what the chips of a flow and the cards of a row of pictures wrap in, and
+    /// are made to fill evenly (`controls::choice_shape::balanced_line`). Said by the frame before the rows are laid out, as `rows_wrap` is.
+    page_line: std::cell::Cell<f32>,
     /// Whether the window is the compact card (narrow and low): its pages keep most of the height, so the choice of `This project` is not
     /// drawn and the pages show the general settings (`project_scope.rs`). Said by the frame, as `rows_wrap` is.
     scope_hidden: std::cell::Cell<bool>,
@@ -1591,6 +1606,7 @@ impl SettingsView {
             bring: None,
             rows_wrap: std::cell::Cell::new(false),
             rows_in_column: std::cell::Cell::new(false),
+            page_line: std::cell::Cell::new(controls::choice_shape::FLOW_LINE),
             scope_hidden: std::cell::Cell::new(false),
             lead_shown: std::cell::Cell::new(false),
             _flash_task: None,
@@ -6009,6 +6025,7 @@ impl Render for SettingsView {
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
         self.rows_in_column.set(!shape.narrow && !self.sheet && row_line_width(across) < ROWS_STACK_BELOW);
+        self.page_line.set(page_room(across, shape.narrow));
         // The readout of the row `Tab list` is looked at only while it is on the screen (fix434).
         self.swipe_readout_watch(cx);
         // The page's lead stands under its title while the page is shown: not over the results of a search, not on the sheet of Customize (its
