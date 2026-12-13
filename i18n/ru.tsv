@@ -919,8 +919,8 @@ In {folder}, one folder for each project	В {folder}, по одной папке
 {folder} is not a whole path: choose a folder	{folder} — не полный путь: выберите папку
 Choose folder…	Выбрать папку…
 Choose	Выбрать
-A command, like npm install	Команда, например npm install
-A command, like make clean	Команда, например make clean
+A command, like npm install	Например, npm install
+A command, like make clean	Например, make clean
 New Worktree command	Команда для нового рабочего дерева
 Removal command	Команда перед удалением рабочего дерева
 Runs in each new Worktree after the project's setup; it stays if this fails	Выполняется в новом рабочем дереве после настройки проекта; при ошибке оно остаётся
@@ -4310,7 +4310,7 @@ Glide	Скольжение
 Active pane	Активная панель
 
 # Settings: src/settings_ui/plugins_get.rs
-Git URL, owner/repo, folder, or catalog name	Git URL, владелец/репозиторий, папка или имя из каталога
+Git URL, owner/repo, folder, or catalog name	Git URL, владелец/репо, папка или имя
 Installing {raw}…	Устанавливаем {raw}…
 Updating…	Обновляем…
 Updating {update_id}…	Обновляем {update_id}…
@@ -4322,7 +4322,7 @@ Installed	Установлен
 Installing {btn_id}…	Устанавливаем {btn_id}…
 
 # Settings: src/settings_ui/plugins_page.rs
-Small programs that add commands, chips and tabs. Plugins of your agents are in Customize.	Небольшие программы, которые добавляют команды, метки и вкладки. Плагины ваших агентов — в «Персонализации».
+Small programs that add commands, chips and tabs. Plugins of your agents are in Customize.	Небольшие программы: команды, метки и вкладки. Плагины ваших агентов — в «Персонализации».
 Declares: {}	Объявляет: {}
 Type, then press Enter	Введите и нажмите Enter
 Remove a plugin	Удалить плагин

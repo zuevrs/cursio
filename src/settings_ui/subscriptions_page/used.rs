@@ -175,11 +175,16 @@ fn cost_row(said: String, tip: String, theme: Theme) -> AnyElement {
     .into_any_element()
 }
 
+/// The letter under a column of a week: the first letter of the short name of its day, from 0 for Sunday, in the language of the window (`Sun` gives `S`, and `Вс` gives `В`).
+fn day_letter(weekday: usize) -> &'static str {
+    let days = [tr!("Sun"), tr!("Mon"), tr!("Tue"), tr!("Wed"), tr!("Thu"), tr!("Fri"), tr!("Sat")];
+    crate::graphemes::head(days[weekday % 7], 1)
+}
+
 /// The chart of the days, oldest first: thin columns that stand on a line, with the tallest day's size at the top of a scale at the left.
 /// Today is in the ink of text and the other days one step fainter (`day_ink`); no accent. A week has the letter of its day under each
 /// column; a month is the columns alone. Pointing at a column says its day and what it used.
 fn chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> String, height: f32, theme: Theme) -> AnyElement {
-    const LETTERS: [&str; 7] = ["S", "M", "T", "W", "T", "F", "S"];
     let most = spend.days.iter().map(sessions::Kinds::total).max().unwrap_or(0);
     let lettered = spend.days.len() <= 7;
     let plot = height - if lettered { 13.0 } else { 0.0 };
@@ -190,7 +195,7 @@ fn chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> Strin
             1 => tr!("Yesterday").to_string(),
             n => crate::elapsed::ago(n as u64 * 86_400),
         };
-        let said = if total == 0 { "nothing".to_string() } else { spent_said(kinds) };
+        let said = if total == 0 { tr!("nothing").to_string() } else { spent_said(kinds) };
         let tall = if total == 0 { 1.0 } else { (total as f32 / most.max(1) as f32 * (plot - 2.0)).max(2.0) };
         let bar = div().h(px(tall)).w_full().max_w(px(if lettered { 14.0 } else { 5.0 })).bg(day_ink(ago, total == 0, ON, &theme));
         probe::named(
@@ -210,7 +215,7 @@ fn chart(spend: &sessions::Spend, spent_said: &dyn Fn(&sessions::Kinds) -> Strin
     });
     let letters = lettered.then(|| {
         div().flex_none().w_full().h(px(13.0)).flex().children(spend.days.iter().enumerate().rev().map(|(ago, _)| {
-            div().flex_1().flex().justify_center().pt(px(2.0)).text_size(px(9.5)).text_color(theme.text_faint).child(LETTERS[spend.weekday(ago)])
+            div().flex_1().flex().justify_center().pt(px(2.0)).text_size(px(9.5)).text_color(theme.text_faint).child(day_letter(spend.weekday(ago)))
         }))
     });
     // The scale: the tallest day, at the top, over a faint line across; the floor is the line the columns stand on.
@@ -289,3 +294,18 @@ fn more_row(name: &'static str, all: bool, more: usize, flag: fn(&mut Subs) -> &
     .into_any_element()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::day_letter;
+
+    #[test]
+    fn the_letter_under_a_day_of_a_week_is_the_first_letter_of_its_short_name_in_the_language_of_the_window() {
+        let english: Vec<&str> = (0..7).map(day_letter).collect();
+        assert_eq!(english, ["S", "M", "T", "W", "T", "F", "S"], "from Sunday");
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        for weekday in 0..7 {
+            let letter = day_letter(weekday);
+            assert!(letter.chars().count() == 1 && !letter.is_ascii(), "day {weekday}: {letter:?} is a letter of the table, not of the program");
+        }
+    }
+}
