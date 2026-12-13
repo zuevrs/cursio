@@ -99,7 +99,8 @@ fn the_lines_stay_when_the_agent_says_its_options_again_with_no_older_list() {
     up_with(&mut talk, json!({"loadSession": true}));
     talk.hears(json!({"jsonrpc": "2.0", "id": last_id(&talk), "result": start.clone()}));
     assert_eq!(lines(mode_of(&settings_told(&talk.heard()))), HERMES_LINES, "told with the session");
-    // The agent says its options again, as it does after a change: the options and nothing else.
+    // The agent says its options again, as it does after a change: the options and nothing else. Mended to the new fact (a deliberate change, `told_settings`): options said again as they were change nothing,
+    // so the window is not told them again, and what is read is what a window that came now would be told: it still has the lines.
     talk.update(json!({"sessionUpdate": "config_option_update", "configOptions": start["configOptions"].clone()}));
-    assert_eq!(lines(mode_of(&settings_told(&talk.heard()))), HERMES_LINES, "told again with the lines it had");
+    assert_eq!(lines(mode_of(&settings_now(&mut talk))), HERMES_LINES, "the lines it had");
 }

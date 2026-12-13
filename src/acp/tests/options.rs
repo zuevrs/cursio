@@ -72,7 +72,10 @@ fn the_commands_of_the_agent_are_told_to_a_window_once_and_again_to_one_that_com
     assert!(matches!(again[0], chat::Event::Reset), "{again:?}");
     // They are no part of what the screen of the program says.
     assert!(!talk.plain().contains("compact"), "{}", talk.plain());
-    // An agent that has none says so, and the window is told that there are none now.
+    // An agent that has none says so, and the window is told that there are none now. Mended to the new fact (a deliberate change, `engine/list_holds.rs`): a list with nothing in it over a whole one is
+    // believed when it is said twice in a row, so the first is held and nothing is told of it.
+    talk.update(json!({"sessionUpdate": "available_commands_update", "availableCommands": []}));
+    assert!(commands_told(&talk.heard()).is_none());
     talk.update(json!({"sessionUpdate": "available_commands_update", "availableCommands": []}));
     assert_eq!(commands_told(&talk.heard()), Some(Vec::new()));
 }

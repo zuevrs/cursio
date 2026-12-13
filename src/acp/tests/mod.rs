@@ -1464,3 +1464,7 @@ mod devin_reconnect;
 mod ring_holds;
 // What is kept of a command at work to be told again to a window that comes late: the last telling of its lines, once, and what it told at its end after its end (`Telling::keep_one`).
 mod command_tail_kept;
+// What the model, effort and mode chips say while an agent tells a value late, twice, empty or for another session (`engine/change_waits.rs`, `engine/list_holds.rs`).
+mod live_chip_sequences;
+// What the `/` menu, the plan and the title of a Thread show when an agent lists them empty after a whole one, twice, or in a call that is a helper's (`engine/list_holds.rs`).
+mod live_list_sequences;
