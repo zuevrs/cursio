@@ -1169,6 +1169,8 @@ pub(super) struct Ship {
     /// folder of the project that is shown.
     pub switching: Option<PathBuf>,
     pub work: Option<Task<()>>,
+    /// How far a stage of many files has come while it goes in steps, and whether Stop was pressed (`ship_steps`).
+    pub steps: Option<super::ship_steps::Steps>,
     pub problem: Option<Problem>,
     /// What the last push or pull said.
     pub note: Option<String>,
@@ -1876,6 +1878,12 @@ impl Workspace {
         if ship.busy.is_some() {
             return;
         }
+        // A stage of more files than a step holds goes in steps, with the foot saying how far it is.
+        if let Some(plan) = super::ship_steps::plan_of(&what, ship.read.as_ref().map(|read| &read.status)) {
+            self.ship_run_steps(what, plan, place, root, window, cx);
+            return;
+        }
+        let ship = &mut self.files.card.ship;
         ship.busy = Some(what.doing());
         ship.switching = matches!(what, Do::Switch { .. }).then(|| root.clone());
         ship.problem = None;
@@ -1894,6 +1902,7 @@ impl Workspace {
         ship.busy = None;
         ship.switching = None;
         ship.work = None;
+        let stepped = ship.steps.take();
         let elsewhere = self.files.tree.as_ref().is_none_or(|tree| tree.root() != root);
         let ship = &mut self.files.card.ship;
         let at = match &what {
@@ -1964,6 +1973,11 @@ impl Workspace {
                     Do::Discard(_) | Do::RevertHunk { .. } => {
                         ship.stale = true;
                     }
+                    // A stage that Stop ended: the files that went in stay in, and the note says how many.
+                    Do::Stage(_) | Do::StageAll if stepped.is_some_and(|steps| steps.cut_short()) => {
+                        ship.stale = true;
+                        ship.noted(&root, stepped.map(|steps| steps.left_words()));
+                    }
                     // Put aside, brought back or let go: the files are read again, the lists are asked for again, and the note says which.
                     Do::StashSave | Do::StashApply(_) | Do::StashDrop(_) => {
                         ship.stale = true;
@@ -2015,6 +2029,62 @@ impl Workspace {
             self.focus_current(window, cx);
         }
         cx.notify();
+    }
+
+    /// A stage of many files, asked in steps (`ship_steps`): each step is a call of its own, the foot says how far it is, and Stop ends it between two steps, with what was staged
+    /// kept. When it is over, by the end or by Stop, git is asked what has changed, and `ship_did` takes the answer as it takes that of any stage. A step that fails ends it and is
+    /// told as that.
+    fn ship_run_steps(&mut self, what: Do, plan: super::ship_steps::Plan, place: Place, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let ship = &mut self.files.card.ship;
+        ship.busy = Some(what.doing());
+        ship.switching = None;
+        ship.problem = None;
+        ship.note = None;
+        ship.steps = Some(super::ship_steps::Steps::new(plan.total()));
+        ship.work = Some(cx.spawn_in(window, async move |this, cx| {
+            let super::ship_steps::Plan { groups, rest } = plan;
+            let (mut failed, mut stopped) = (None, false);
+            for group in groups {
+                stopped = this.update(cx, |this, _| this.files.card.ship.steps.is_none_or(|steps| steps.stop)).unwrap_or(true);
+                if stopped {
+                    break;
+                }
+                let (at, here, count) = (root.clone(), place.clone(), group.len());
+                match cx.background_executor().spawn(async move { ask(&here, &at, &Do::Stage(group)) }).await {
+                    Ok(_) => {
+                        let _ = this.update(cx, |this, cx| {
+                            if let Some(steps) = this.files.card.ship.steps.as_mut() {
+                                steps.did(count);
+                            }
+                            cx.notify();
+                        });
+                    }
+                    Err(error) => {
+                        failed = Some(error);
+                        break;
+                    }
+                }
+            }
+            let said = match failed {
+                Some(error) => Err(error),
+                None => {
+                    // What the list had no room for goes in by one call at the end, unless Stop came; and then what is staged is read.
+                    let closing = if rest && !stopped { Do::StageAll } else { Do::Status };
+                    let (at, here) = (root.clone(), place.clone());
+                    cx.background_executor().spawn(async move { ask(&here, &at, &closing) }).await
+                }
+            };
+            let _ = this.update_in(cx, |this, window, cx| this.ship_did(root, what, said, window, cx));
+        }));
+        cx.notify();
+    }
+
+    /// Stop was pressed while a stage goes in steps: the step that is under way ends, and no other is begun.
+    pub(super) fn ship_stop(&mut self, cx: &mut Context<Self>) {
+        if let Some(steps) = self.files.card.ship.steps.as_mut() {
+            steps.stop = true;
+            cx.notify();
+        }
     }
 
     // ---- the list ---------------------------------------------------------------------

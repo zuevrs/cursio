@@ -3628,10 +3628,15 @@ impl Workspace {
         // The kind of tab that the plus does NOT open stands at the foot, under a hairline: the Terminal where a new tab is a Thread, and
         // the Thread where `new_tab` says `terminal` (the closed tabs stay first, so that Return still brings the latest back).
         let thread_first = self.config.new_tab() == crate::config::NewTabOpens::Thread;
-        let (other, other_icon, other_keys, other_name) = if thread_first {
-            (tr!("New Terminal"), assets::TERMINAL, keys_or("new-terminal", "\u{2325}\u{2318}T"), "closed-menu-terminal")
+        let (other, other_icon, other_keys, other_name): (SharedString, _, _, _) = if thread_first {
+            (tr!("New Terminal").into(), assets::TERMINAL, keys_or("new-terminal", "\u{2325}\u{2318}T"), "closed-menu-terminal")
         } else {
-            (tr!("New Thread"), assets::CHAT, keys_or("new-thread", "\u{2325}\u{2318}N"), "closed-menu-thread")
+            // The line says which agent the Thread starts with, the one that the rule takes (`new_thread_agent`), as the palette's row does.
+            let line = match self.new_thread_agent(cx) {
+                Some(agent) => tr_f!("New Thread with {agent}", agent = agent),
+                None => tr!("New Thread").to_string(),
+            };
+            (line.into(), assets::CHAT, keys_or("new-thread", "\u{2325}\u{2318}N"), "closed-menu-thread")
         };
         // The profiles of the config (`[[profile]]`) stand under the closed tabs: a press starts a Thread of that agent with its model, effort and mode.
         let profiles = self.profile_lines();
@@ -3691,7 +3696,7 @@ impl Workspace {
             menu = menu.separator().item(
                 crate::controls::menu_item(move |_, _| {
                     let look = controls::MenuLook { icon: Some(other_icon), keys: other_keys.map(Into::into), ..Default::default() };
-                    probe::named(controls::menu_line(other, look, true, theme), move || other_name.to_string())
+                    probe::named(controls::menu_line(other.clone(), look, true, theme), move || other_name.to_string())
                 })
                 .on_click(move |_, window, cx| {
                     this.update(cx, |this, cx| this.closed_menu_other(window, cx)).ok();

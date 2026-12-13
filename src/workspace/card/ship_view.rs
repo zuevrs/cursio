@@ -10,6 +10,7 @@ use crate::workspace::card::session_rows::SessionMenu;
 use crate::workspace::card::turn_group::{self, Section};
 use crate::workspace::peek::Looked;
 use crate::workspace::ship::{self, BranchMenu, BranchState, Go, Group, Light, Problem, Row, Sheet, SheetState, Where};
+use crate::workspace::ship_steps;
 use crate::whole_letters::WholeLetters as _;
 use crate::workspace::ship_text::{Aim, Offer};
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
@@ -1366,6 +1367,10 @@ impl Workspace {
         if let Some(doing) = busy.filter(|doing| ship::is_net_word(doing)) {
             column = column.child(div().px(px(design::SM)).text_size(px(11.5)).text_color(theme.text_dim).child(doing));
         }
+        // A stage of many files, while it goes in steps: how far it is, and the button that ends it.
+        if let Some(steps) = ship.steps {
+            column = column.child(self.ship_steps_line(steps, cx));
+        }
         if let Some(note) = &ship.note {
             column = column.child(probe::named(
                 div().id("ship-note").px(px(design::SM)).text_size(px(11.5)).text_color(theme.ok).child(SharedString::from(note.clone())),
@@ -1406,6 +1411,28 @@ impl Workspace {
             column = column.child(probe::named(div().flex_none().child(self.ship_notice(&words, command.as_deref(), true, cx)), || "ship-halfway".to_string()));
         }
         column.into_any_element()
+    }
+
+    /// The line that stands under the facts while a stage goes in steps (`ship_steps`): how far it is, and Stop, which ends it between two steps. Once Stop is pressed the line says so and
+    /// the button is dim.
+    fn ship_steps_line(&self, steps: ship_steps::Steps, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(design::SM))
+            .pl(px(design::SM))
+            .child(probe::named(
+                div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(steps.words())),
+                || "ship-steps".to_string(),
+            ))
+            .child(probe::named(
+                foot_button("ship-stop", tr!("Stop"), false, !steps.stop, theme)
+                    .when(!steps.stop, |button| button.on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.ship_stop(cx)))),
+                || "ship-stop".to_string(),
+            ))
+            .into_any_element()
     }
 
     /// Opens the menu behind the three dots where it was asked for: what else there is to do with the commits (`ship_lines`). It is

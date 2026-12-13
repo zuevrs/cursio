@@ -8857,6 +8857,19 @@ impl SavedAgent {
     pub fn is_bare_page(&self) -> bool {
         self.page && self.chat && self.command.is_none()
     }
+
+    /// Whether the record is of a Thread that had no agent in it (`ChatLog::agentless`: the Thread of a new tab where no agent was found, or one that was imported from a file before an
+    /// agent was chosen): no program, no line that began one, no session, and no name, or the word `Agent` that a build before this one wrote in its place (in the language of its window).
+    /// Such a Thread is brought back as the Thread with no agent that it was (`bring_back_agentless_thread`), and never judged as an agent called `Agent` that is not installed.
+    pub fn is_agentless_thread(&self) -> bool {
+        let name = self.agent.trim();
+        self.chat
+            && !self.page
+            && self.product.is_none()
+            && self.command.is_none()
+            && self.session.is_none()
+            && (name.is_empty() || name == "Agent" || name == tr!("Agent"))
+    }
 }
 
 fn is_true(value: &bool) -> bool {

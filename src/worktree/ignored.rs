@@ -116,16 +116,16 @@ impl Ignored {
         let mut parts: Vec<String> = self.named.clone();
         if self.build > 0 {
             parts.push(if self.cut {
-                tr_f!("at least {count} build files", count = thousands(self.build))
+                tr_f!("at least {count} generated files", count = thousands(self.build))
             } else {
-                tr_n!(self.build, "{n} build file", "{n} build files")
+                tr_n!(self.build, "{n} generated file", "{n} generated files", n = thousands(self.build))
             });
         }
         if self.other > 0 {
             parts.push(if self.cut {
                 tr_f!("at least {count} other files", count = thousands(self.other))
             } else {
-                tr_n!(self.other, "{n} other file", "{n} other files")
+                tr_n!(self.other, "{n} other file", "{n} other files", n = thousands(self.other))
             });
         }
         Some(tr_f!("Files that git ignores go too: {list}.", list = parts.join(", ")))

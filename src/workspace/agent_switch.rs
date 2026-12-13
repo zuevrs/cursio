@@ -413,6 +413,11 @@ impl Workspace {
         agent_for_new_thread(&merged.entries, named.as_deref(), last, self.projects.agents.latest(), &state_of).cloned()
     }
 
+    /// The name of the agent that a New Thread started from here takes, for the lines that say what a press starts (`agent_for_a_new_thread_in`, in the folder of the pane in front).
+    pub(super) fn new_thread_agent(&self, cx: &gpui_kit::App) -> Option<String> {
+        self.agent_for_a_new_thread_in(self.current_directory(cx).as_deref(), cx).map(|entry| entry.name)
+    }
+
     /// The same in the folder that is given (the menu bar's New Tab has the start folder, as its shell has).
     pub(super) fn open_thread_tab_in(&mut self, cwd: Option<PathBuf>, agentless_ok: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         // The profile that the settings name for a new Thread starts with its model, effort and mode on the line. One that cannot be started from here is told in the pane

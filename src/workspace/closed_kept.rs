@@ -217,6 +217,9 @@ impl Workspace {
             {
                 self.bring_back_bare_page(made, held.cwd.as_deref(), saved.cold, cx);
             }
+            if self.machine.is_none() && tab.agents.get(&pane).is_some_and(|saved| saved.is_agentless_thread()) {
+                self.bring_back_agentless_thread(made, held.cwd.as_deref(), window, cx);
+            }
             if self.machine.is_none()
                 && let Some(seam) = tab.agents.get(&pane).and_then(|saved| saved.seam.clone())
                 && let Some(restored) = self.panes.get(&made)

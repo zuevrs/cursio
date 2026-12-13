@@ -812,8 +812,8 @@ impl Workspace {
         if let Some(chat) = terminal.chat() {
             // A page that has no Thread of an agent under it (the cold page of a new tab, the page of a split of a Terminal) holds the window's own empty Thread over a plain shell: no agent
             // ran, and a record with the name and the line of one would be brought back as an agent that is not installed. It is kept as the page it is (`SavedAgent::is_bare_page`).
-            if chat.agentless && pane.page {
-                return Some(SavedAgent { chat: true, page: true, cold: pane.cold_page, seen_at: now, ..SavedAgent::default() });
+            if chat.agentless {
+                return Some(record_of_agentless(pane.page, pane.cold_page, now));
             }
             if chat.over && !chat.ready {
                 // A Thread that a restart could not bring back stands as its card, and its record is kept, so that the next layout still says what was here until the
@@ -1406,6 +1406,16 @@ impl Workspace {
         Some(new)
     }
 }
+
+/// The record of a Thread that has no agent in it: no name, no program and no line, since none ran, so that no word stands in the place of an agent (a record with the name `Agent` was
+/// brought back as an agent of that name that is not installed). Under a page that nobody answered (`page`) it is the record of that page, cold where the page was (`SavedAgent::is_bare_page`);
+/// without one it is the Thread itself (`SavedAgent::is_agentless_thread`).
+pub(super) fn record_of_agentless(page: bool, cold: bool, now: u64) -> SavedAgent {
+    SavedAgent { chat: true, page, cold: page && cold, seen_at: now, ..SavedAgent::default() }
+}
+
+#[cfg(test)]
+mod agentless_tests;
 
 #[cfg(test)]
 mod hostile_tests;

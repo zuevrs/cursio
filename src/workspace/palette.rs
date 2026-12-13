@@ -667,6 +667,14 @@ impl Workspace {
         entries
     }
 
+    /// The row of `New Thread` names the agent that a press starts: the one that the rule takes (`agent_for_a_new_thread_in`). Where none can be started it is as it was, and a press says why.
+    fn new_thread_row(&self, entry: Entry, cx: &gpui_kit::App) -> Entry {
+        match self.new_thread_agent(cx) {
+            Some(agent) => Entry { title: tr_f!("New Thread with {agent}", agent = agent), ..entry },
+            None => entry,
+        }
+    }
+
     /// A command's row, with what it tells at its right: that its mode is on, or what it is set to now.
     pub(super) fn command_entry(&self, command: Command, editors: &[crate::editor::Found]) -> Entry {
         let entry = Entry::command(command);
@@ -1225,6 +1233,17 @@ impl Workspace {
                     match *command {
                         Command::TogglePromptBar if self.prompt_bar_is_open(cx) => while_on(*command, entry),
                         Command::ToggleReplayBar if self.replay_is_open(cx) => while_on(*command, entry),
+                        // A new Thread starts with the agent that the rule takes: the row says which, as the line of the plus's menu does.
+                        Command::NewChat => self.new_thread_row(entry, cx),
+                        // A new tab opens what `new_tab` says, and the row says which (the Settings row of that name says it too).
+                        Command::NewTab => Entry {
+                            detail: Some(match self.config.new_tab() {
+                                crate::config::NewTabOpens::Thread => tr!("Opens a page of agents to choose from"),
+                                crate::config::NewTabOpens::Terminal => tr!("Opens a Terminal"),
+                            }
+                            .to_string()),
+                            ..entry
+                        },
                         _ => entry,
                     }
                 }),

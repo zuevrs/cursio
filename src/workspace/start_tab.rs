@@ -215,6 +215,15 @@ impl Workspace {
         self.pending_pages.insert(pane);
     }
 
+    /// A Thread that was saved with no agent in it (`SavedAgent::is_agentless_thread`) is that Thread again over the shell that the layout brought back, as a new tab opens it where no agent
+    /// was found (`open_agentless_tab`): its room says that none was found, and the agents are chosen from its head. No agent is started for it.
+    pub(super) fn bring_back_agentless_thread(&mut self, pane: PaneId, cwd: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(held) = self.panes.get(&pane) else { return };
+        let terminal = held.terminal.clone();
+        terminal.update(cx, |terminal, cx| terminal.seed_agentless(cwd.unwrap_or_default().to_string(), cx));
+        self.chat_changed(pane, window, cx);
+    }
+
     /// The page that a layout was saved with is shown now that its Thread is up. Where a page that has no Thread of an agent under it cannot be shown (no agent can be started now), the pane
     /// says so in one quiet line and stays the Thread with no agent that holds it, and is no longer cold: it never just vanishes.
     pub(super) fn show_saved_page(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {

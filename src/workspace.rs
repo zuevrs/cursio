@@ -193,6 +193,7 @@ mod update_levels_tests;
 mod split_motion;
 mod pane_ring;
 mod pr_loop;
+mod ship_steps;
 mod ship_text;
 mod ship_write;
 mod nav_history;

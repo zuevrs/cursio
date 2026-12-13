@@ -100,6 +100,8 @@ pub mod watcher;
 mod hostile_tests;
 #[cfg(test)]
 mod long_lists_tests;
+#[cfg(test)]
+mod added_then_deleted_tests;
 /// Who owns a file, by the CODEOWNERS file of the repository: only a window narrows a list by it.
 #[cfg(feature = "gui")]
 pub mod owners;
@@ -1551,12 +1553,15 @@ fn status_of(said: &[u8], cut: bool) -> Status {
 // ---- staging ---------------------------------------------------------------------
 
 /// Puts these paths, as they are now, in the next commit: a file, a folder, a file that was deleted. (A file that was
-/// renamed is named by where it is now: `File::here`.)
+/// renamed is named by where it is now: `File::here`.) A file that was put in the index and then taken out of the folder
+/// stays in the index as it was put (`added_then_deleted`).
 pub fn stage(root: &Path, paths: &[String]) -> Result<(), Error> {
     let mut left_out = Vec::new();
     for group in specs(paths)? {
         let mut all: Vec<&str> = vec!["add", "-A", "--ignore-errors", "--"];
         all.extend(group.iter().map(String::as_str));
+        let kept = leave_out(&added_then_deleted(root, &group));
+        all.extend(kept.iter().map(String::as_str));
         match add(root, &all) {
             Err(Error::Unreadable { paths }) => left_out.extend(paths),
             other => other?,
@@ -1600,14 +1605,59 @@ fn unreadable_files(said: &str) -> Option<Vec<String>> {
     (!indexed.is_empty() && indexed.iter().all(|path| opened.contains(path))).then_some(indexed)
 }
 
+/// The files that were put in the index and then taken out of the folder (`AD`: added, then deleted), among these paths or, with none, in the whole project. No commit has
+/// such a file, so `git add -A` takes it for a file that was deleted and drops it from the index: the only copy of what was added is gone, and the status does not say
+/// so. A stage leaves each of them as it is. A look that fails is no list: the stage goes on as it did, and what git says of its own failure is told.
+fn added_then_deleted(root: &Path, specs: &[String]) -> Vec<String> {
+    let mut args = vec!["status", "--porcelain=v2", "-z", "--untracked-files=no"];
+    if !specs.is_empty() {
+        args.push("--");
+        args.extend(specs.iter().map(String::as_str));
+    }
+    match git(root, &args, QUICK, true, None) {
+        Ok(ran) if ran.ok() => added_then_deleted_in(&ran.stdout),
+        _ => Vec::new(),
+    }
+}
+
+/// The paths that `git status --porcelain=v2 -z` lists as added to the index and gone from the folder. Not `parse_status`: that keeps the first `MOST_FILES` by name,
+/// and a stage of more files than that must not lose one of these to the cut.
+fn added_then_deleted_in(said: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(said);
+    let mut parts = text.split('\0');
+    let mut found = Vec::new();
+    while let Some(entry) = parts.next() {
+        // The entry of a rename is followed by where it was from, as one of its own.
+        if entry.starts_with("2 ") {
+            parts.next();
+        } else if let Some(rest) = entry.strip_prefix("1 AD ")
+            && let Some(word) = words::<7>(rest)
+        {
+            found.push(word[6].to_string());
+        }
+    }
+    found
+}
+
+/// What git is told to leave out of a stage: each file by itself, from the top of the project, as a name and not a pattern. The name is git's own, so it is not cleaned.
+fn leave_out(paths: &[String]) -> Vec<String> {
+    paths.iter().map(|path| format!(":(exclude,top,literal){path}")).collect()
+}
+
 /// Takes these paths out of the next commit; the files are as they were.
 pub fn unstage(root: &Path, paths: &[String]) -> Result<(), Error> {
     with_paths(root, &["reset", "-q"], paths, WRITE)
 }
 
-/// Puts everything in the next commit.
+/// Puts everything in the next commit, except that a file that was added and then deleted stays in the index as it was added (`added_then_deleted`).
 pub fn stage_all(root: &Path) -> Result<(), Error> {
-    add(root, &["add", "-A", "--ignore-errors"])
+    let kept = leave_out(&added_then_deleted(root, &[]));
+    if kept.is_empty() {
+        return add(root, &["add", "-A", "--ignore-errors"]);
+    }
+    let mut all = vec!["add", "-A", "--ignore-errors", "--", ":/"];
+    all.extend(kept.iter().map(String::as_str));
+    add(root, &all)
 }
 
 /// Takes everything out of the next commit, and does no more than that to the index. Not `git reset` with no path: that moves HEAD as well (it writes

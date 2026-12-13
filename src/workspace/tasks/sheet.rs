@@ -13,6 +13,8 @@ mod merge;
 mod programs_tests;
 #[cfg(test)]
 mod adopted_tests;
+#[cfg(test)]
+mod ignored_words_tests;
 
 pub(in crate::workspace) use cleanup::CleanSheet;
 
@@ -26,6 +28,12 @@ pub(super) fn panel(theme: &Theme) -> Div {
 /// What the question of an archive says of what is lost: one sentence, and how it is told. Taking a task away loses what is not
 /// committed and leaves the commits on the branch; the words say what is true of this task and nothing more.
 pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (String, Line) {
+    archive_words_with(state, agent_working, true)
+}
+
+/// `archive_words`, where `nothing_lost` is whether the sentence may promise that nothing is: it may not where the files that git ignores are a loss that a person may feel
+/// (`Ignored::matters`), and the line under it says that a `.env` goes; it then says only what is true of git's own, that the branch keeps its commits.
+pub(super) fn archive_words_with(state: &worktree::State, agent_working: bool, nothing_lost: bool) -> (String, Line) {
     // What is lost and what is only here are clauses that each tell their own count, so a language gives each its own form; the sentences join them.
     let lost = |changed: usize| tr_n!(changed, "{n} uncommitted file will be lost", "{n} uncommitted files will be lost");
     let branch = state.branch.as_deref().unwrap_or(tr!("its branch"));
@@ -39,7 +47,7 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
             (tr_f!("All of it is in {base}. {branch} is kept: it was there before the task.", base = state.base.as_str(), branch = branch), Line::Good)
         }
         (0, 0) if state.merged => (tr_f!("All of it is in {}: the branch goes too.", state.base), Line::Good),
-        (0, 0) => (tr_f!("Nothing is lost: {branch} keeps its commits.", branch = branch), Line::Plain),
+        (0, 0) => (commits_kept(branch, nothing_lost), Line::Plain),
         (changed, 0) => (tr_f!("{lost}.", lost = lost(changed)), Line::Bad),
         (0, alone) => (kept(alone), Line::Warning),
         // Both: the files are what is lost, and the commits are only here until the branch is looked at, so the one sentence does not read as if they went with the files.
@@ -50,6 +58,11 @@ pub(super) fn archive_words(state: &worktree::State, agent_working: bool) -> (St
         words.push_str(tr!("An agent is working in it and will be stopped."));
     }
     (words, how)
+}
+
+/// The sentence that says the commits are kept, with the promise that nothing is lost in front of it where it may be made (`archive_words_with`).
+fn commits_kept(branch: &str, nothing_lost: bool) -> String {
+    if nothing_lost { tr_f!("Nothing is lost: {branch} keeps its commits.", branch = branch) } else { tr_f!("{branch} keeps its commits.", branch = branch) }
 }
 
 /// What the question says when git could not give the status of the folder (`State::unread`): the files are not promised safe, whatever else is true, and the
@@ -68,11 +81,19 @@ fn unread_words(state: &worktree::State) -> String {
 /// there and git has forgotten it, that its commits are only here: words that read as a loss for a task whose work is in. The branch is
 /// kept with its commits either way, which is what the line says. Files that are not committed are still what they were (a loss), and a
 /// branch that git itself finds merged says its own words, and so does a status that git could not give (nothing is calm while the files are not known).
+/// `nothing_lost` is `archive_words_with`'s.
+#[cfg(test)]
 pub(super) fn archive_words_for(state: &worktree::State, agent_working: bool, merged_pr: Option<u64>) -> (String, Line) {
-    let Some(number) = merged_pr.filter(|_| state.changed == 0 && !state.merged && !state.unread) else { return archive_words(state, agent_working) };
+    archive_words_for_with(state, agent_working, merged_pr, true)
+}
+
+/// What the question says when the Board has read that GitHub merged the task's pull request (`archive_words_for`, which has the promise as it always was), with the
+/// promise that nothing is lost left out where `nothing_lost` is false.
+pub(super) fn archive_words_for_with(state: &worktree::State, agent_working: bool, merged_pr: Option<u64>, nothing_lost: bool) -> (String, Line) {
+    let Some(number) = merged_pr.filter(|_| state.changed == 0 && !state.merged && !state.unread) else { return archive_words_with(state, agent_working, nothing_lost) };
     let branch = state.branch.as_deref().unwrap_or(tr!("its branch"));
     let kept = match state.alone {
-        0 => tr_f!("Nothing is lost: {branch} keeps its commits.", branch = branch),
+        0 => commits_kept(branch, nothing_lost),
         alone => tr_n!(alone, "{n} commit of {branch} is only here, and it keeps it.", "{n} commits of {branch} are only here, and it keeps them.", branch = branch),
     };
     let mut words = tr_f!("Merged into {} as #{number}. {kept}", state.base, number = number, kept = kept);
@@ -101,8 +122,14 @@ pub(super) fn programs_words(programs: &[String]) -> Option<String> {
 }
 
 /// The lines of the question of an archive: what is lost (`archive_words_for`), and under it, when programs run, the line that names them (`programs_words`).
+#[cfg(test)]
 pub(super) fn archive_lines(state: &worktree::State, agent_working: bool, merged_pr: Option<u64>, programs: &[String]) -> Vec<(String, Line)> {
-    let mut lines = vec![archive_words_for(state, agent_working, merged_pr)];
+    archive_lines_with(state, agent_working, merged_pr, programs, true)
+}
+
+/// `archive_lines`, with the promise that nothing is lost left out where `nothing_lost` is false (`archive_words_with`).
+pub(super) fn archive_lines_with(state: &worktree::State, agent_working: bool, merged_pr: Option<u64>, programs: &[String], nothing_lost: bool) -> Vec<(String, Line)> {
+    let mut lines = vec![archive_words_for_with(state, agent_working, merged_pr, nothing_lost)];
     lines.extend(programs_words(programs).map(|words| (words, Line::Plain)));
     lines
 }
@@ -168,9 +195,12 @@ impl Workspace {
             None => (vec![(tr!("Looking at what is in it\u{2026}").to_string(), Line::Plain)], false),
             Some(Err(problem)) => (vec![(sentence(problem), Line::Bad)], false),
             Some(Ok((state, _))) => {
-                let mut lines = archive_lines(state, working, ask.merged_pr, &self.task_programs(&ask.here.root, cx));
+                let ignored = self.ignored_line(&ask.here.root);
+                // A line that warns of what git ignores is not said under "Nothing is lost".
+                let nothing_lost = !ignored.as_ref().is_some_and(|(_, how)| matches!(how, Line::Warning));
+                let mut lines = archive_lines_with(state, working, ask.merged_pr, &self.task_programs(&ask.here.root, cx), nothing_lost);
                 // What git ignores goes with the folder and is no part of what `state` counts: it is said here, last, and changes neither the button nor the colour of the others.
-                lines.extend(self.ignored_line(&ask.here.root));
+                lines.extend(ignored);
                 (lines, archive_risky(state, ask.merged_pr))
             }
         }

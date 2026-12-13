@@ -2079,6 +2079,9 @@ Nothing that Cursio can attach was handed over, so nothing was opened.	Cursio н
 There is no agent to start in that folder	Для этой папки нет агента, которого можно запустить
 # src/workspace/palette.rs
 No computer is known	Нет известных компьютеров
+New Thread with {agent}	Новый Тред с {agent}
+Opens a page of agents to choose from	Открывает страницу, где выбирают агента
+Opens a Terminal	Открывает Терминал
 # src/workspace/pane_minimap.rs
 Pane {number} of {total}	Панель {number} из {total}
 # src/workspace/pane_names.rs
@@ -2658,12 +2661,12 @@ Cleaned {count} idle Worktrees of Tasks: {names}. {branches}	Очищено не
 The idle Worktree of {name} stays: {why}.	Неиспользуемое рабочее дерево {name} остаётся: {why}.
 {count} idle Worktrees stay, as something in them would be lost: {names}.	Неиспользуемые рабочие деревья остаются, потому что в них можно что-то потерять: {count} ({names}).
 # src/worktree/ignored.rs
-at least {count} build files	не меньше {count} файлов сборки
+at least {count} generated files	не меньше {count} сгенерированных файлов
 at least {count} other files	не меньше {count} других файлов
-{n} build file	{n} файл сборки	{n} файла сборки	{n} файлов сборки
+{n} generated file	{n} сгенерированный файл	{n} сгенерированных файла	{n} сгенерированных файлов
 {n} other file	{n} другой файл	{n} других файла	{n} других файлов
-Files that git ignores go too: {list}.	Файлы, которые игнорирует git, удалятся вместе с ним: {list}.
-Files that git ignores go too.	Файлы, которые игнорирует git, удалятся вместе с ним.
+Files that git ignores go too: {list}.	Файлы, которые игнорирует git, тоже удалятся: {list}.
+Files that git ignores go too.	Файлы, которые игнорирует git, тоже удалятся.
 # src/worktree/include.rs
 {FILE} has more than {most} patterns: the rest are not used	В {FILE} больше {most} шаблонов: остальные не используются
 git lists more than {most} files that are not its own: {FILE} looked at the first	git перечисляет больше {most} неотслеживаемых файлов: {FILE} просмотрел только первые
@@ -5981,6 +5984,10 @@ Into the default branch of the project	В ветку проекта по умо�
 # src/workspace/ship/branch.rs
 what git said of the commits could not be read	не удалось прочитать, что git сообщил о коммитах
 what git said of the merge could not be read	не удалось прочитать, что git сообщил о слиянии
+# src/workspace/ship_steps.rs
+Staging {done} of {total} files…	Добавляю в индекс: {done} из {total} файлов…
+Stopped: {done} of {total} files are staged, the rest are not	Остановлено: в индексе {done} из {total} файлов, остальных там нет
+Stopping after this step…	Останавливаю после этого шага…
 # src/workspace/ship_text.rs
 the agent answered with nothing to use	агент ответил так, что использовать нечего
 The title and text were not written: {}	Заголовок и текст не написаны: {}
@@ -6102,6 +6109,7 @@ Build output is being cleared already.	Результаты сборки уже 
 its branch	её ветка
 All of it is in {}: the branch goes too.	Всё это есть в {}: ветка тоже будет удалена.
 Nothing is lost: {branch} keeps its commits.	Ничего не потеряется: {branch} сохранит свои коммиты.
+{branch} keeps its commits.	{branch} сохранит свои коммиты.
 {n} commit exists only here; {branch} keeps it.	{n} коммит есть только здесь; {branch} сохранит его.	{n} коммита есть только здесь; {branch} сохранит их.	{n} коммитов есть только здесь; {branch} сохранит их.
 An agent is working in it and will be stopped.	В нём работает агент, он будет остановлен.
 {n} commit of {branch} is only here, and it keeps it.	{n} коммит ветки {branch} есть только здесь, и ветка его сохранит.	{n} коммита ветки {branch} есть только здесь, и ветка их сохранит.	{n} коммитов ветки {branch} есть только здесь, и ветка их сохранит.

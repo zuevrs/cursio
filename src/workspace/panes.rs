@@ -516,6 +516,9 @@ impl Workspace {
                     let (input, fallback, keep_pending, cut_turn) = match saved_agent {
                         // A page that had no Thread of an agent under it has nothing to begin again: the shell comes, and the page is made over it below (`bring_back_bare_page`).
                         Some(ref saved) if self.machine.is_none() && saved.is_bare_page() => (None, None, None, false),
+                        // A Thread that had no agent in it has no program to begin again, and is no agent that is not installed: the shell comes, and the Thread is made over it below
+                        // (`bring_back_agentless_thread`).
+                        Some(ref saved) if self.machine.is_none() && saved.is_agentless_thread() => (None, None, None, false),
                         Some(ref saved) if page_again => (saved.command.as_ref().map(|command| format!("{command}\r")), None, None, false),
                         Some(ref saved) if self.machine.is_none() && self.config.resume_agents() => {
                             let rule = self.resume_rule_for(saved);
@@ -601,6 +604,9 @@ impl Workspace {
                     && let Some(saved) = record.filter(|saved| saved.is_bare_page())
                 {
                     self.bring_back_bare_page(made, cwd, saved.cold, cx);
+                }
+                if self.machine.is_none() && record.is_some_and(|saved| saved.is_agentless_thread()) {
+                    self.bring_back_agentless_thread(made, cwd, window, cx);
                 }
                 // A Thread that went on with another agent in its own pane was saved with the note that begins it: the new agent's session is
                 // told with the pointer alone, so the pane is given the note back, and its log puts it above the pointer (`ChatLog::seam`).
