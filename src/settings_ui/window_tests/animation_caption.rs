@@ -1,6 +1,7 @@
 //! Settings, Appearance: the caption under the row `Animation style` (b3447, the way Rex Beta says it): while the style is Off, or the window moves less (Reduce motion On, or Automatic
-//! while the system asks for less), the row says that animation is disabled, in a second line of its words, so that a person who picks Natural and sees nothing move is told why. With the
-//! style on and the window free to move there is no caption. The truth table of the two is `tests/animation_caption.rs`; the search's copy of the row says the same words as the row.
+//! while the system asks for less), the row says that animation is disabled, in the line under its name and in the place of what the words do (the caption is drawn there, not tipped), so that
+//! a person who picks Natural and sees nothing move is told why. With the style on and the window free to move there is no caption. The truth table of the two is
+//! `tests/animation_caption.rs`; the search's copy of the row says the same words as the row.
 
 use super::*;
 
@@ -32,8 +33,8 @@ fn the_row_says_that_animation_is_disabled_while_the_style_is_off_or_the_window_
         ("animation_style = \"off\"\nreduce_motion = \"on\"\n", "both say it"),
     ] {
         let (said, table) = words_under(cx, text);
-        assert!(said.ends_with(caption), "{why}: the caption is the second line: {said:?}");
-        assert!(said.contains('\n') && said.starts_with(&plain), "{why}: the first line is what the row always said: {said:?}");
+        // Mended to the NEW fact: the caption is the whole line now (two sentences did not stand in the row's one line, and a caption that is only a tip is not read), so it stands where what the words do stood.
+        assert_eq!(said, caption, "{why}: the caption is the line of the row: {said:?}");
         assert_eq!(said, table, "{why}: the search's copy says what the row says");
     }
     for (text, why) in [

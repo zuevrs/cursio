@@ -4559,12 +4559,7 @@ impl SettingsView {
     /// while the key is on (`calm::dependents`).
     fn region_talk_row(&self, cx: &mut Context<Self>) -> Vec<Item> {
         calm::dependents(self.config.region.enabled && !mac_only::windows_here(), || {
-            vec![self.row(
-                tr!("Talk after picture"),
-                "",
-                "voice microphone region screenshot",
-                self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx),
-            )]
+            vec![self.row(tr!(keyboard_page::TALK_TITLE), keyboard_page::TALK_ABOUT, "voice microphone region screenshot", self.switch("region-talk", self.config.region.talk, Pick::RegionTalk, cx))]
         })
     }
 
@@ -4672,7 +4667,7 @@ impl SettingsView {
         items.extend(commands_items);
         // What the file got wrong in its keys is said once, in a banner that opens the page, above its first row (b3525).
         items.splice(0..0, self.keys_problems_banner(cx));
-        items
+        calm::drawn_named(items, &keyboard_page::DRAWN_ROWS)
     }
 
 
@@ -4939,7 +4934,7 @@ impl SettingsView {
                     ));
                 }
                 if self.config.region.enabled && !mac_only::windows_here() {
-                    entries.push((tr!("Talk after picture"), String::new(), "voice microphone region screenshot", more));
+                    entries.push((tr!(keyboard_page::TALK_TITLE), tr!(keyboard_page::TALK_ABOUT).to_string(), "voice microphone region screenshot", more));
                 }
                 entries.extend(keyboard_page::more_entries(&self.config));
                 entries.extend(keyboard_page::entries());

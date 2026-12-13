@@ -224,7 +224,7 @@ const PREFIX_OFF: &str = tr_const!("Off. Press a prefix, then a second key, to r
 /// The row of the key sequence hints, right under the prefix: one switch for the card at the foot of the panes that lists what the next key does while a
 /// prefix or the first key of a sequence is waited for (`chain_hints`). It says what off is, as the other switches of Settings do.
 const HINTS_TITLE: &str = tr_const!("Key sequence hints");
-const HINTS_ABOUT: &str = tr_const!("A card lists what the next key does while a prefix is waited for.");
+const HINTS_ABOUT: &str = tr_const!("A card lists what the next key does while a prefix is waited for");
 const HINTS_WORDS: &str = "keyboard shortcuts key sequence hints chain chains prefix card chip leader second key two keys which-key";
 
 /// The row of the palette that keeps its last text, under the key sequence hints: one switch (`palette_keeps_text`, off unless the file says `true`).
@@ -236,6 +236,14 @@ const KEEPS_WORDS: &str = "keyboard shortcuts command palette search one search 
 const PANES_TITLE: &str = tr_const!("Panes in palette");
 const PANES_ABOUT: &str = tr_const!("Each pane of a tab that has several gets a row in the palette, to go straight to it");
 const PANES_WORDS: &str = "keyboard shortcuts command palette search one search go to anything panes pane split tab tabs list rows show";
+
+/// The rows whose names cannot say what each of their states does (a panel that drops over every app, a prefix, a hint, text that is kept, panes that are listed, a talk after a picture), so that
+/// the line under the name is drawn and not left as a tip. A test holds each name to a row (`window_tests/drawn_lines.rs`). `Dictation key` is the way to the key (a button of another page's
+/// name stands where a key would), so its line says where the key is set.
+pub(super) const DRAWN_ROWS: [&str; 7] = [tr_const!("Quick terminal"), PREFIX_TITLE, HINTS_TITLE, KEEPS_TITLE, PANES_TITLE, TALK_TITLE, tr_const!("Dictation key")];
+/// The row of the talk after the picture of the screen (`region.talk`): the key `Point at screen` draws a frame, and this says that the words that are said once it is drawn follow the picture.
+pub(super) const TALK_TITLE: &str = tr_const!("Talk after picture");
+pub(super) const TALK_ABOUT: &str = tr_const!("With Dictation on, what you say once the frame is drawn is typed after the picture");
 
 /// What a recording says under the row: what to press, and with `over` that Backspace takes the key away. It is kept to one line at the widths of the page; that a modifier can be
 /// tapped twice is the tip of the box that waits for keys (`taps_tip_as`).
@@ -989,10 +997,10 @@ const PRESET_LINES: usize = 12;
 fn key_preset_about(keys: &crate::config::KeysConfig) -> &'static str {
     match presets::current(keys) {
         Some(now) if now.id == "cursio" => {
-            tr!("Start from another terminal's keys. Changes are shown first.")
+            tr!("Start from another terminal's keys; changes show first")
         }
-        Some(_) => tr!("Another preset adds its keys to these."),
-        None => tr!("A preset adds its keys to yours and takes none away."),
+        Some(_) => tr!("Another preset adds its keys to these"),
+        None => tr!("A preset adds its keys to yours and takes none away"),
     }
 }
 

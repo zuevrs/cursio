@@ -124,7 +124,8 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(self.block_title(tr!("Selection colors"), tr!("As #rrggbb; empty is the look's own")))
+            // The words of the two fields (`The look's own, or like #264f78`) say the form and what empty means, so no sentence stands over them to say it again.
+            .child(self.block_title(tr!("Selection colors"), ""))
             .child(div().flex().gap(px(controls::SM)).child(column(tr!("Fill"), "bg", bg_field, bg_note)).child(column(tr!("Text"), "fg", fg_field, fg_note)))
             .child(
                 div()

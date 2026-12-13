@@ -15,6 +15,20 @@ pub(super) const SOUNDS_TITLE: &str = tr_const!("Sounds");
 pub(super) const TERMINAL_TITLE: &str = tr_const!("Terminal");
 pub(super) const AGENTS_TITLE: &str = tr_const!("Agents");
 
+/// The rows of this page whose names cannot say what each of their states does, so that the line under the name is drawn and not left as a tip: the two switches that master a column of the grid and
+/// a Focus, a number of seconds that says neither what it times nor what happens at it, what a banner adds, and the two rows about a limit that name an event and not what follows it. The rows that
+/// name what they do (`Bell flash`, `Buttons on banners`) keep their line as a tip. A test holds each name to a row (`window_tests/drawn_lines.rs`).
+pub(super) const DRAWN_ROWS: [&str; 8] = [
+    tr_const!("Banners"),
+    tr_const!("Dock badge"),
+    tr_const!("Mute in Focus"),
+    tr_const!("Long commands"),
+    tr_const!("Exit code banner"),
+    tr_const!("Agent goes quiet"),
+    tr_const!("Continue after reset"),
+    page_words::LIMIT_NEAR,
+];
+
 impl SettingsView {
     /// The page, in the order it is read: the first card, the grid under its head, and the folds.
     pub(super) fn notification_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -66,7 +80,7 @@ impl SettingsView {
         items.push(self.calm_fold(calm::MoreFold { id: TERMINAL_ID }, TERMINAL_TITLE, programs, cx));
         let agents = self.notification_agent_rows(&view, cx);
         items.push(self.calm_fold(calm::MoreFold { id: AGENTS_ID }, AGENTS_TITLE, agents, cx));
-        items
+        calm::drawn_named(items, &DRAWN_ROWS)
     }
 
     /// The rows about what a program in a terminal does: its bell, its own messages, a command that ran long and how it ended. The flash of a pane when a program rings the bell stands beside the

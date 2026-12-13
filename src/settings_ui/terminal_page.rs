@@ -457,7 +457,7 @@ pub(super) const TEXT_SMOOTHING_WORDS: &str =
 /// table share it. It is about the panes, the line round the pane in front and the list of tabs. It is the ONE place for how much the window moves (his A1163d, "the same thing twice"): the row
 /// that said On, Off or Automatic over the system's wish for less motion is gone, and the key `reduce_motion` is read as it always was, so a file that still says it moves less.
 pub(super) const ANIMATION_STYLE_ABOUT: &str = tr_const!("Natural swings a little; Off moves panes and the list at once");
-/// The second line of the row `Animation style` while nothing moves (b3447, the way Rex Beta says it): a person who picks Natural and sees no swing is told why. It has no full stop, as the
+/// The line of the row `Animation style` while nothing moves (b3447, the way Rex Beta says it): a person who picks Natural and sees no swing is told why. It has no full stop, as the
 /// page's other sentences have none.
 pub(super) const ANIMATION_DISABLED: &str = tr_const!("Animation is currently disabled");
 pub(super) const ANIMATION_STYLE_WORDS: &str = "animation animations animate animation style snappy natural off bounce spring overshoot swing motion reduce reduced less panes pane line border sidebar list tabs panels glide gliding slide hop fade movement still speed quick slow instant none automatic system accessibility";
@@ -472,14 +472,14 @@ pub(super) fn animation_disabled(style: config::AnimationStyle, reduce: config::
 pub(super) fn frees_motion(pick: &Pick, config: &Config) -> Option<Pick> {
     (matches!(pick, Pick::AnimationStyle(_)) && config.reduce_motion == config::ReduceMotion::On).then(|| Pick::ResetRow(vec![("", "reduce_motion")]))
 }
-/// What the row `Animation style` says under its title: the sentence it always said and, while the animation is disabled, a second line that says so. The row and the search's table share it, so
-/// that a search finds the row by the words the row has; `motion_less` is what the window was told of motion when it opened and when the file was taken up (`SettingsView::motion_less`).
+/// What the row `Animation style` says under its title: the sentence it always said and, while the animation is disabled, the reason in its place (a line of two sentences did not stand in the row's
+/// one line, and a choice that does nothing needs its reason read, not tipped: the page draws the row's line then). The row and the search's table share it, so that a search finds the row by
+/// the words the row has; `motion_less` is what the window was told of motion when it opened and when the file was taken up (`SettingsView::motion_less`).
 pub(super) fn animation_style_words(config: &Config, motion_less: bool) -> String {
-    let about = tr!(ANIMATION_STYLE_ABOUT);
     if animation_disabled(config.animation_style, config.reduce_motion, motion_less) {
-        format!("{about}\n{}", tr!(ANIMATION_DISABLED))
+        tr!(ANIMATION_DISABLED).to_string()
     } else {
-        about.to_string()
+        tr!(ANIMATION_STYLE_ABOUT).to_string()
     }
 }
 /// What the row `Diff colours` says under its title (`diff_colours`), one short line as the rows beside it have: what the two other choices are for. The page's row and the search's table
@@ -515,6 +515,32 @@ pub(super) const FIRST_CARD_ROWS: [&str; 7] = [
     tr_const!("Compact layout"),
     tr_const!("Tab status"),
     tr_const!("Tab list"),
+];
+/// The rows of the Appearance page whose names cannot say what each of their states does, so that the line under the name is drawn and not left as a tip: what a word of `Tab status` shows and
+/// where, what `Compact layout` makes tighter, what Off leaves alone in `Tint bars`, where `Extended palette` takes its colors from, and the three rows of the tab list that name a thing and not
+/// what On adds to it. The rest keep their line as a tip on the name, which says what they do. A test holds each name to a row (`window_tests/drawn_lines.rs`).
+pub(super) const DRAWN_APPEARANCE: [&str; 7] = [
+    tr_const!("Tab status"),
+    tr_const!("Compact layout"),
+    tr_const!("Tint bars"),
+    tr_const!("Extended palette"),
+    tr_const!("Programs in list"),
+    tr_const!("Busy pane lines"),
+    tr_const!("Tab numbers"),
+];
+/// The same for the Terminal page: the rows whose names are the program's words for a thing (`Force theme palette`, `Fold old prompts`) or say a result and not what it comes from. `Secure Keyboard
+/// Entry` is the Mac's own name for a call that a person who has not met it cannot guess, and `Protect password prompts` stands beside it with a limit (not inside tmux) that a person should read
+/// where the switch is.
+pub(super) const DRAWN_TERMINAL: [&str; 9] = [
+    tr_const!("Prefer generated titles"),
+    tr_const!("Force theme palette"),
+    tr_const!("Let programs copy"),
+    tr_const!("Secure Keyboard Entry"),
+    tr_const!("Protect password prompts"),
+    tr_const!("Mark each command"),
+    tr_const!("Fold old prompts"),
+    tr_const!("Instant remote echo"),
+    tr_const!("Put-away windows"),
 ];
 /// What the row `Tab status` says under its title (b3179 and b3318: the dot of Rex Beta's `Show activity in tabs` and the words that a tab says were two rows), and what the search matches it
 /// against, the words of both old rows in it: the page's row and the search's table share them. The line says what the dot and the words are, in the page's one sentence (no full stop).
@@ -889,7 +915,10 @@ impl SettingsView {
             self.row(tr!("Tint bars"), tr!(TINT_WITH_THEME_ABOUT), TINT_WITH_THEME_WORDS, tint_with_theme),
             // How the panes, the line round the pane in front and the list of tabs move, and whether they move at all: the one row of motion (his A1163d), beside the other row that is for a person who finds
             // the window hard on the eyes, after the rows that a script clicks. The system's wish for less motion is read, and the row says so while it holds (`animation_style_words`).
-            self.row_told(tr!("Animation style"), Some((animation_style_words(config, self.motion_less).into(), self.theme.text_dim)), ANIMATION_STYLE_WORDS, animation_style),
+            calm::drawn_if(
+                self.row_told(tr!("Animation style"), Some((animation_style_words(config, self.motion_less).into(), self.theme.text_dim)), ANIMATION_STYLE_WORDS, animation_style),
+                animation_disabled(config.animation_style, config.reduce_motion, self.motion_less),
+            ),
             // What a line that was added and a line that was taken away are drawn in (`diff_colours`): beside the other rows for a person who has trouble with the window's colours, after the rows that a script clicks.
             self.row(tr!("Diff colors"), diff_colours_about(), DIFF_COLOURS_WORDS, diff_colours),
             // What the window's top row does (`chrome`) and when the head of a pane is drawn: a card of their own, the two choices are the same one for the window and for a pane, after the rows that a script clicks
@@ -937,12 +966,8 @@ impl SettingsView {
         let at = items.iter().position(|item| matches!(item, Item::Heading(heading) if *heading == import)).unwrap_or(items.len());
         items.insert(at, self.own_themes_item(window, cx));
         // The look, the place of the tabs and the size of the window stand first; the rest of the page is behind `More`, in the groups it had (a row that hangs on a setting that is off is not drawn: `hung.rs`).
-        self.calm_long_page(
-            hung::left_in(&self.config, Page::Appearance, items),
-            &FIRST_CARD_ROWS,
-            ADVANCED_APPEARANCE,
-            cx,
-        )
+        let page = self.calm_long_page(hung::left_in(&self.config, Page::Appearance, items), &FIRST_CARD_ROWS, ADVANCED_APPEARANCE, cx);
+        calm::drawn_named(page, &DRAWN_APPEARANCE)
     }
 
     /// The row `Tab list` (his A980b): the sentence that says what `Hidden at the edge` does, in the fingers' own way, and under it, once a swipe was heard with the list hidden at the edge, the line that says what the last
@@ -1332,11 +1357,12 @@ impl SettingsView {
         .collect();
         // The six things a person comes to this page for stand first, the shell before the face (the order of use); the rest of the page is behind folds that have a name and a count each, holding the groups it had (`terminal_folds`). A row that hangs
         // on a setting that is off is not drawn (`hung.rs`), and it is left out before the folds are made, so that the number on a fold is of the rows that are there.
-        self.calm_folded_page(
+        let page = self.calm_folded_page(
             hung::left_in(&self.config, Page::Terminal, all),
             &[tr_const!("Terminal command"), tr_const!("Font"), tr_const!("Font size"), tr_const!("Cursor"), tr_const!("Scrollback lines"), tr_const!("Copy on select")],
             cx,
-        )
+        );
+        calm::drawn_named(page, &DRAWN_TERMINAL)
     }
 
     /// The part of the Terminal page that is about the cursor (`cursor_kit`): what shape it is, whether it blinks and whether the blink fades.

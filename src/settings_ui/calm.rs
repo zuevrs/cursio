@@ -204,6 +204,26 @@ pub(super) fn drawn_if(item: Item, drawn: bool) -> Item {
     }
 }
 
+/// `drawn` for the rows that a page names by their titles, wherever they stand in it (in a fold too): the rows whose names cannot say what each of their states does, so that the line under
+/// the name is read and not left as a tip. The titles are those of the page's own table of such rows, said in the window's language as the rows say them; a title that no row has is no harm
+/// here (a row that hangs on a switch is not there while the switch is off), and a test holds every title of the tables to a row of its page. A line that takes a person to another page
+/// (`Item::Pointer`) is a row for this: the button of such a line is a place and not a value, so what it says under its name is what tells the two apart.
+pub(super) fn drawn_named(items: Vec<Item>, titles: &[&'static str]) -> Vec<Item> {
+    let named = |title: &str| titles.iter().any(|name| tr!(*name) == title);
+    items
+        .into_iter()
+        .map(|item| match item {
+            Item::Row(made) if named(made.title) => Item::Row(super::Row { calm: true, tipped: false, ..made }),
+            Item::Pointer(made) if named(made.title) => Item::Pointer(super::Row { calm: true, tipped: false, ..made }),
+            Item::Advanced(mut more) => {
+                more.items = drawn_named(std::mem::take(&mut more.items), titles);
+                Item::Advanced(more)
+            }
+            other => other,
+        })
+        .collect()
+}
+
 /// THE RULE OF DEPENDENT ROWS, in this one place: the rows that hang on the main switch of a group are drawn while the switch is on and are not drawn at all while it is off.
 /// A row that is dimmed asks a person to guess why it does nothing and where the switch is that wakes it, and it still takes its room; a row that is not drawn asks nothing, and the
 /// switch says what turning it on brings. A page names the switch and the rows through here and never decides it for itself, and never draws a dimmed copy of them. The rows are made

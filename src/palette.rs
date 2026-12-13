@@ -3503,6 +3503,12 @@ impl Entry {
         }
     }
 
+    /// The door to a row of the settings with the words that a person may know the row by besides its name (the fourth column of `rows.tsv`, where the older names of a row that was renamed or joined
+    /// are), so that the palette finds the row by what it was called as the search of the settings does.
+    pub(crate) fn setting_door(door: &crate::settings_ui::rows::Door) -> Entry {
+        Entry { keywords: door.synonyms.replace(',', " "), ..Entry::setting_row(door.page, door.page_title(), door.title, door.group) }
+    }
+
     /// A scheme of colours, as the picker of them lists it: the family stands at the right, and is a word to look
     /// it up by.
     pub fn scheme(scheme: &Scheme) -> Entry {
@@ -8374,3 +8380,7 @@ mod nothing_words_tests;
 // A command whose title is the typed whole stands first, above the rows that only have the words in their keywords or their second line.
 #[cfg(test)]
 mod whole_title_tests;
+
+// A row of the settings that was renamed is found by the name it had, in the palette as in the search of the settings.
+#[cfg(test)]
+mod renamed_doors_tests;

@@ -792,7 +792,7 @@ No command has this key	Нет команды с такой клавишей
 Every command has the keys Cursio gives it	У каждой команды есть клавиши, которые дал ей Cursio
 Prefix	Префикс
 Key sequence hints	Подсказки к последовательностям клавиш
-A card lists what the next key does while a prefix is waited for.	Карточка показывает, что сделает следующая клавиша, пока ждут префикс.
+A card lists what the next key does while a prefix is waited for	Карточка показывает, что сделает следующая клавиша, пока ждут префикс
 Keep palette text	Помнить текст палитры
 Panes in palette	Панели в палитре
 Each pane of a tab that has several gets a row in the palette, to go straight to it	У каждой панели вкладки, где их несколько, есть строка в палитре: по ней можно сразу перейти к панели
@@ -814,9 +814,9 @@ Restore	Вернуть
 Sure? Restore	Уверены? Вернуть
 That key cannot be used for a shortcut	Эту клавишу нельзя использовать в сочетании
 Preset	Набор
-Start from another terminal's keys. Changes are shown first.	Начните с клавиш другого терминала. Изменения показываются заранее.
-Another preset adds its keys to these.	Другой набор добавит к ним свои клавиши.
-A preset adds its keys to yours and takes none away.	Набор добавляет свои клавиши к вашим и ничего не убирает.
+Start from another terminal's keys; changes show first	Начните с клавиш другого терминала; изменения видны заранее
+Another preset adds its keys to these	Другой набор добавит к ним свои клавиши
+A preset adds its keys to yours and takes none away	Набор добавляет свои клавиши к вашим и ничего не убирает
 and {more} more	и ещё {more}
 Keys from {}	Клавиши из {}
 Back to Cursio	Назад в Cursio
@@ -885,6 +885,7 @@ Said last, one of these presses Return and is not typed	Если сказано 
 Sends when you end with {words}; the word is not typed	Отправляет, когда вы заканчиваете словами {words}; само слово не набирается
 Draw a frame; the picture goes to the agent	Нарисуйте рамку: картинка уйдёт агенту
 Talk after picture	Говорить после снимка
+With Dictation on, what you say once the frame is drawn is typed after the picture	При включённой диктовке то, что вы скажете после рамки, вписывается после снимка
 That is the whole home folder: name a folder in it, like ~/code	Это вся домашняя папка: укажите папку в ней, например ~/code
 {root} is not a folder here	{root} — здесь не папка
 {root} is looked in already	В {root} уже ищут
@@ -4491,7 +4492,6 @@ The look's own, or like #264f78	Как в оформлении или вроде
 The text's own, or like #ffffff	Как у текста или вроде #ffffff
 Selection	Выделение текста
 Not a color: write it as #rrggbb	Не цвет: запишите его как #rrggbb
-As #rrggbb; empty is the look's own	В виде #rrggbb; пусто — как в оформлении
 Fill	Заливка
 Text	Текст
 

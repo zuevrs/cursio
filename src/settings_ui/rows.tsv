@@ -17,7 +17,7 @@ general	general-more	Hide private info
 appearance	-	Theme	dark mode, light mode, colors, color scheme, dark, light
 appearance	-	Tab position	tabs side, vertical tabs, top tabs, sidebar tabs, tab bar
 appearance	-	Interface size	zoom, scale, bigger, smaller, ui size, text size
-appearance	-	Compact layout	density, tight, small, spacing, dense
+appearance	-	Compact layout	density, tight, small, spacing, dense, pane style
 appearance	-	Tab status	activity in tabs, words on tabs, dot, words, quiet tabs
 appearance	appearance-more	Agent icons
 appearance	appearance-more	Tab icon color
@@ -31,7 +31,7 @@ appearance	appearance-more	Stretch tabs	fill the strip, equal width
 appearance	appearance-more	Tab numbers
 appearance	appearance-more	Tab icon bounce
 appearance	appearance-more	Tab details
-appearance	-	Tab list
+appearance	-	Tab list	bar when the list is away, hide list
 appearance	appearance-more	Resize with list	window follows list, window width
 appearance	appearance-more	Wheel switches tabs
 appearance	appearance-more	Back and forward
@@ -39,7 +39,7 @@ appearance	appearance-more	Model under Threads
 appearance	appearance-more	Project order
 appearance	-	Interface style	glass, flat, look, transparency, vibrancy
 appearance	appearance-more	Buttons
-appearance	appearance-more	Scheme editor
+appearance	appearance-more	Scheme editor	new scheme
 appearance	appearance-more	Your schemes
 appearance	appearance-more	Thread background
 appearance	appearance-more	Pane glass	transparent, blur, translucent, vibrancy, panes
@@ -55,7 +55,7 @@ appearance	appearance-more	Glass amount	transparency, opacity, blur, translucenc
 appearance	appearance-more	Interface font	typeface, ui font, font family, system font
 appearance	appearance-more	Toolbar
 appearance	appearance-more	Pane head
-appearance	appearance-more	Animation style
+appearance	appearance-more	Animation style	reduce motion, less motion
 appearance	appearance-more	Text smoothing
 appearance	appearance-more	Tint bars	tint with theme, neutral bars
 notifications	-	Banners	alerts, popups, desktop notifications, toast, notify
@@ -153,7 +153,7 @@ terminal	terminal-scrolling	Scrollbar	scroll bar, scroller, overlay scroll, show
 terminal	-	Scrollback lines	history, buffer, lines kept, scroll history, memory
 terminal	terminal-commands	Command line
 terminal	terminal-commands	Command suggestions
-terminal	terminal-commands	Completion menu
+terminal	terminal-commands	Completion menu	tab menu
 terminal	terminal-commands	Shell integration
 terminal	terminal-commands	Mark each command
 terminal	terminal-commands	Fold old prompts
@@ -164,7 +164,7 @@ terminal	-	Font size	text size, zoom, bigger, smaller
 terminal	terminal-font	Line height
 terminal	terminal-font	Ligatures
 terminal	terminal-font	Font style
-terminal	terminal-font	Stroke weight
+terminal	terminal-font	Stroke weight	weight, thicker text, thinner text
 terminal	terminal-font	Cell width
 terminal	terminal-font	Fallback fonts
 terminal	terminal-font	Font preview
@@ -205,7 +205,7 @@ terminal	-	Terminal command
 terminal	terminal-font	Code font
 terminal	terminal-font	Code size
 terminal	terminal-colors	Match the head
-terminal	terminal-font	Bold and italic
+terminal	terminal-font	Bold and italic	force bold and italic styles
 agents	-	Agents on this computer	installed agents, claude, codex, list, set up, hooks
 agents	-	Sign in	login, log in, account, authenticate, auth, connect
 agents	-	How it starts	launch, command, flags, arguments, startup command
@@ -216,7 +216,7 @@ agents	-	Allowed
 agents	-	Files
 agents	-	Program and models
 agents	-	Default agent	preferred, new thread, primary, main agent
-agents	-	Start note	note at the start of a session
+agents	-	Start note	note at the start of a session, tell it where it is
 agents	-	Agent tab names	titles, tab names, auto title, rename tabs, generated, agents name their tabs
 agents	-	Agents control Cursio	mcp, tools, remote control, panes access, automation, let agents control cursio
 agents	-	Workers	helpers, subagents, nested, spawn, delegate, start agents
@@ -224,13 +224,13 @@ agents	-	Custom instructions	system prompt, rules, preamble, always tell, guidel
 agents	agents	Bring tab forward	let agents bring a tab to the front
 agents	agents	Workers open	helper tabs, where helpers open, new tabs, subagent tabs
 agents	agents	Close finished workers
-agents	agents	Worker depth
-agents	agents	Workers per agent
+agents	agents	Worker depth	levels down
+agents	agents	Workers per agent	agents each
 agents	agents	Threads at once	threads working at once
 agents	agents	Keep checkpoints	keep a checkpoint at each turn
 agents	agents	Commit and pull request asks
 agents	agents	Search Threads	search the words of threads
-agents	agents	Thread detail	what a thread shows
+agents	agents	Thread detail	what a thread shows, show thinking, calls in a thread, hide calls
 agents	agents	Idle tabs sleep	let idle tabs sleep
 agents	agents	Switching agents	when i switch agent, carry
 agents	agents	Send with	enter, return, cmd enter, send key, newline, submit
@@ -278,7 +278,7 @@ tools	tools	Browsers found
 tools	tools	Browser profile
 tools	tools	Try pointing
 tools	tools	Claude Code limits	show claude code's limits
-tools	tools	Thread briefing	tell a thread’s agent where it runs
+tools	tools	Thread briefing	tell a thread’s agent where it runs, tell the agent where it runs
 computers	-	Your computers	ssh, remote, servers, hosts, machines, boxes
 computers	-	Add a computer	new host, connect, ssh host, remote machine, add server
 computers	computers	Name this Mac

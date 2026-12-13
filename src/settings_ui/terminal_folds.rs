@@ -243,7 +243,8 @@ impl SettingsView {
             }
             if matches!(item, Item::Row(_) | Item::Pointer(_) | Item::Block { .. }) {
                 let head = waiting.take();
-                if let Some(head) = head.filter(|_| FOLDS[at].groups.len() > 1) {
+                // A group that has the name of its fold is the fold: its head over the first rows would say the name twice.
+                if let Some(head) = head.filter(|head| FOLDS[at].groups.len() > 1 && *head != tr!(FOLDS[at].title)) {
                     inside[at].push(long_pages::section(head, &self.theme));
                 }
             }

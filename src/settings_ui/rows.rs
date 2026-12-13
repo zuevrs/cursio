@@ -120,5 +120,53 @@ pub(crate) fn listed_for(config: &Config) -> Vec<&'static Door> {
         .collect()
 }
 
+/// The rows of the settings that were renamed or joined, as `(the older title, the title of the row now)`: a person who knows the older name types it whole in the search of the settings and in the
+/// palette, and each of them finds the row (`window_tests/older_titles_found.rs`, `palette/renamed_doors_tests.rs`). A row that is renamed again gains a line here, and where its door is not found
+/// by the older name, the name goes among its synonyms in `rows.tsv`.
+#[cfg(test)]
+pub(crate) const RENAMED: &[(&str, &str)] = &[
+    ("Reduce motion", "Animation style"),
+    ("Weight", "Stroke weight"),
+    ("Thicker text", "Stroke weight"),
+    ("Thinner text", "Stroke weight"),
+    ("Force bold and italic styles", "Bold and italic"),
+    ("Density", "Compact layout"),
+    ("Pane style", "Compact layout"),
+    ("Bar when the list is away", "Tab list"),
+    ("Show thinking", "Thread detail"),
+    ("Calls in a Thread", "Thread detail"),
+    ("Hide calls", "Thread detail"),
+    ("Window log", "Logs"),
+    ("New scheme", "Scheme editor"),
+    // Mended to the new fact: the lines of the note are drawn only while the note is on, so a person who types the old title of one comes to the switch that holds them all.
+    ("Tell it where it is", "Start note"),
+    ("Tell the agent where it runs", "Thread briefing"),
+    ("Tell a Thread\u{2019}s agent where it runs", "Thread briefing"),
+    // The helpers are workers, and the two caps are named for them.
+    ("Helpers", "Workers"),
+    ("Levels down", "Worker depth"),
+    ("Agents each", "Workers per agent"),
+    // The rows of the Appearance page that were joined or given a shorter name (the quiet pages): each older title, typed whole, finds the row that has its words now.
+    ("Activity in tabs", "Tab status"),
+    ("Words on tabs", "Tab status"),
+    ("Programs in Activity", "Programs in list"),
+    ("Line per pane", "Busy pane lines"),
+    ("Fill the strip", "Stretch tabs"),
+    ("Window follows list", "Resize with list"),
+    ("Tint with theme", "Tint bars"),
+    ("Extended light palette", "Extended palette"),
+    ("Extended dark palette", "Extended palette"),
+    ("Bell", "Bell banner"),
+    ("Visual bell", "Bell flash"),
+    ("Exit code", "Exit code banner"),
+    ("Limit resets", "Limit reset banner"),
+    ("Build", "Version"),
+    // The row that puts Cursio into the agents said Bring in; the palette and the first screen say Set up.
+    ("Bring in agents", "Set up agents"),
+    // The Terminal and Keyboard pages: the menu of completions, the key that answers the agents that wait, and the keys of the panes, which one voice now names.
+    ("Tab menu", "Completion menu"),
+    ("Answer agents", "Answer waiting agents"),
+];
+
 /// The title of the row of the Keyboard page that is drawn only while Cursio has an icon in the menu bar (`general_page::menu_bar_click_applies`), in English as the table has it.
 const MENU_CLICK_ROW: &str = tr_const!("Menu bar click");

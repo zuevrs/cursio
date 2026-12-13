@@ -985,3 +985,5 @@ mod updates_look_again;
 mod diagnostics_resets;
 // The lines that a search found take the chords of the ends and the pages from the field above them, and the field keeps its caret.
 mod list_ends;
+// The line under a row whose name cannot say its states is drawn, for each row that the tables of the pages name.
+mod drawn_lines;
