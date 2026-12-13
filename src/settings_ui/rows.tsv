@@ -82,8 +82,8 @@ notifications	-	Notification position	corner, where banners appear, top right, s
 shortcuts	-	Show Cursio	global key, hotkey, summon, bring to front, hide
 shortcuts	-	Quick entry	quick prompt, spotlight, send to agent, hotkey, floating
 shortcuts	keyboard-more	Menu bar click
-shortcuts	-	Answer the waiting agent	respond, reply, inbox, waiting agents, approve, answer agents
-shortcuts	-	Go to the waiting agent	jump to waiting, next ask, needs you, cycle, next waiting agent
+shortcuts	-	Answer waiting agents	respond, reply, inbox, waiting agents, approve, answer agents
+shortcuts	-	Next waiting agent	jump to waiting, next ask, needs you, cycle
 shortcuts	-	Point at screen	screenshot, region, capture, draw frame, screen
 shortcuts	keyboard-more	Talk after picture
 shortcuts	-	Quick terminal	dropdown, guake, hotkey terminal, floating terminal, drop down

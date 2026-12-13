@@ -5926,9 +5926,9 @@ fn shortcut_name(which: Shortcut) -> &'static str {
     match which {
         Shortcut::Window => tr!("Show Cursio"),
         Shortcut::Dictation => tr!("Dictation key"),
-        Shortcut::Agents => tr!("Answer the waiting agent"),
+        Shortcut::Agents => tr!("Answer waiting agents"),
         Shortcut::Region => tr!("Point at screen"),
-        Shortcut::NextWaiting => tr!("Go to the waiting agent"),
+        Shortcut::NextWaiting => tr!("Next waiting agent"),
         Shortcut::QuickEntry => tr!("Quick entry"),
         Shortcut::Capture => tr!("Capture the window in front"),
         Shortcut::QuickTerminal => tr!("Show quick terminal"),

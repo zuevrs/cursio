@@ -112,8 +112,8 @@ fn on_a_mac_the_same_five_have_their_controls_and_not_the_line(cx: &mut TestAppC
 /// a sixth: its row is `Tray icon` on a PC and `Show app icon` on a Mac since b3176, with a control of its own on each, so it is no row of this table: `app_icon_row.rs` holds both.)
 const THE_NEW_ONES: [(Page, &str, &str, &str, &str); 5] = [
     (Page::Shortcuts, "shortcut-0", "summon", "Show Cursio", "Show Cursio"),
-    (Page::Shortcuts, "shortcut-2", "agents-key", "Answer the waiting agent", "Answer the waiting agent"),
-    (Page::Shortcuts, "shortcut-4", "next-waiting", "Go to the waiting agent", "Go to the waiting agent"),
+    (Page::Shortcuts, "shortcut-2", "agents-key", "Answer waiting agents", "Answer waiting agents"),
+    (Page::Shortcuts, "shortcut-4", "next-waiting", "Next waiting agent", "Next waiting agent"),
     (Page::Shortcuts, "shortcut-5", "quick-entry", "Quick entry", "Quick entry"),
     (Page::General, "login-item", "login-item", "Open at login", "Open at login"),
 ];

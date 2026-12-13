@@ -682,15 +682,15 @@ The scroll keys, W, Z and ⇧Z are for the usual view of a change; the kit's vie
 
 - Show Cursio, and hide it again: ⌃⌥C (`[hotkey]`, `key`).
 - Dictation key (hold it, speak, let go): ⌃⌥V (`[voice]`, `key`).
-- Answer the waiting agent (the card of the agent that waits most): ⌃⌥I (`[rail]`, `key`).
+- Answer waiting agents (the card of the agent that waits most): ⌃⌥I (`[rail]`, `key`).
 - The card of the first to the ninth mark of the rail: ⌃⌥1 to ⌃⌥9 (`[rail]`, `tile_keys`, on).
 - Point at the screen: ⌃⌥P (`[region]`, `key`).
-- Go to the waiting agent (goes to the tab of that agent; press again for the next one): none until you set one (`next_waiting`).
+- Next waiting agent (goes to the tab of that agent; press again for the next one): none until you set one (`next_waiting`).
 - Quick Entry (the bar over whatever you are doing): ⌃⌥Q (`[quick_entry]`, `key`).
 - Capture the window in front (of any app; a Mac only): ⌃⌥W, off until the capture is switched on in Settings, macOS permissions (`[capture]`, `key`).
 - Show Quick Terminal (a Mac only): none until you set one (`[quick_terminal]`, `key`).
 
-On Windows the keys of Show Cursio, Answer the waiting agent and Quick Entry are empty until the switch `Keys that work from any app` in Settings, Keyboard is on (it puts the three back, and each can still be set or emptied on its own row), because a keyboard with an AltGr key sends Ctrl+Alt for the letters it types.
+On Windows the keys of Show Cursio, Answer waiting agents and Quick Entry are empty until the switch `Keys that work from any app` in Settings, Keyboard is on (it puts the three back, and each can still be set or emptied on its own row), because a keyboard with an AltGr key sends Ctrl+Alt for the letters it types.
 
 **The ids of the commands** (the names that `[keys]` takes; `emoji-and-symbols`, `quote-selection`, `add-to-prompt` and `context-menu` are shown on the page and are not changed there)
 

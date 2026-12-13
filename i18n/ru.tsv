@@ -858,6 +858,8 @@ Answer the waiting agent	Ответить ждущему агенту
 Point at the screen	Указать на экран
 Go to the waiting agent	Перейти к ждущему агенту
 Go to the waiting agent on any computer	Перейти к ждущему агенту на любом компьютере
+Answer waiting agents	Ответить ждущим агентам
+Next waiting agent	Следующий ждущий агент
 Capture the window in front	Снимок окна впереди
 Off	Выкл.
 # Settings: the Dictation page and the Projects page (src/settings_ui.rs, your_projects.rs, your_projects_remove.rs)
