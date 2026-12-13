@@ -8,7 +8,7 @@ use super::govern::category;
 use super::rich::{Object, object_of};
 use crate::chat::{self, Detail};
 use crate::chat_tools::says_little_or_much;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn path_with(path: &str, note: &str) -> Object {
     Object::Path { path: path.to_string(), note: note.to_string() }
@@ -68,10 +68,19 @@ fn is_said_in_one_word(path: &Path) -> bool {
     !path.to_string_lossy().contains(char::is_whitespace)
 }
 
+/// The project of a Thread, made one step inside a folder of the test's own. The disk is asked whether the project is a folder under the folder that holds it (`stuck_disk::looked_in`: the paths of
+/// one mount are one place, and a question that is out for a place turns the next one away at once), so a project straight under the shared temporary folder is asked under the same place by every test
+/// of this file that runs at the same moment, and the one that asks second finds no folder and offers no file. Inside a folder of its own, each test asks a place that no other test asks.
+fn project_of(name: &str) -> PathBuf {
+    let project = crate::testkit::scratch::fresh(name).join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    project
+}
+
 /// A file named by its drive, with the place in it that follows (`C:\work\a.rs:12`), is the file: the colon of the drive is not the colon of a place.
 #[test]
 fn a_file_that_a_row_names_with_its_drive_and_a_place_in_it_is_offered() {
-    let folder = crate::testkit::scratch::fresh("suggest-drive");
+    let folder = project_of("suggest-drive");
     let file = folder.join("kept.rs");
     std::fs::write(&file, "pub fn kept() {}\n").unwrap();
     if is_said_in_one_word(&file) {
@@ -87,7 +96,7 @@ fn a_file_that_a_row_names_with_its_drive_and_a_place_in_it_is_offered() {
 /// A name with folders but no dot (`bin\run`) is a path of the system it is written on, and is offered where it is a file; a bare name with no dot is not asked for.
 #[test]
 fn a_file_with_no_extension_that_a_row_names_with_its_folders_is_offered_and_one_with_none_is_not() {
-    let folder = crate::testkit::scratch::fresh("suggest-bare");
+    let folder = project_of("suggest-bare");
     std::fs::create_dir_all(folder.join("bin")).unwrap();
     std::fs::write(folder.join("bin").join("run"), "run\n").unwrap();
     std::fs::write(folder.join("Makefile"), "all:\n").unwrap();
@@ -102,7 +111,7 @@ fn a_file_with_no_extension_that_a_row_names_with_its_folders_is_offered_and_one
 /// The Mac's cases: a `/` path with a place in it, as it was.
 #[test]
 fn a_file_that_a_row_names_with_slashes_and_a_place_in_it_is_offered_as_it_was() {
-    let folder = crate::testkit::scratch::fresh("suggest-slashes");
+    let folder = project_of("suggest-slashes");
     std::fs::create_dir_all(folder.join("src")).unwrap();
     std::fs::write(folder.join("src").join("kept.rs"), "pub fn kept() {}\n").unwrap();
     let (files, _) = derive_suggestions(&called_by_title(&folder, "read", "Read src/kept.rs:12"));
