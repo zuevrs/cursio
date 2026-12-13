@@ -82,7 +82,10 @@ fn an_end_with_255_and_no_words_at_all_says_that_the_computer_closed_the_connect
     let ssh = stand.ssh("ssh-silent", "exit 255");
     let (ended, err) = run_on(&ssh, computer(None), "doctor", &[]);
     assert_eq!(ended, Some(1));
-    assert_eq!(err, "cursio: devbox: me@devbox.example.com closed the connection without saying why\n");
+    // Mended to the new fact: that line was all of it, and a way back now follows it, as it does for an ssh that says the connection was closed.
+    let (cause, way_back) = err.split_once("\n\n").unwrap_or((err.as_str(), ""));
+    assert_eq!(cause, "cursio: devbox: me@devbox.example.com closed the connection without saying why");
+    assert!(!way_back.trim().is_empty(), "{err}");
 }
 
 #[cfg(unix)]

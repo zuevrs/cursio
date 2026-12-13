@@ -4,9 +4,9 @@
 
 use super::*;
 
-/// (the way it fails, what the stand-in ssh does, how long Connect is given): refused, no route, no key, a host key that changed, and a computer that stays silent.
+/// (the way it fails, what the stand-in ssh does, how long Connect is given): refused, no route, no key, a host key that changed, a computer that stays silent and an ssh that ends with no word.
 #[cfg(unix)]
-const FAILS: [(&str, &str, u64); 5] = [
+const FAILS: [(&str, &str, u64); 6] = [
     ("refused", "echo 'ssh: connect to host devbox.example.com port 22: Connection refused' >&2; exit 255", 10),
     ("no route", "echo 'ssh: connect to host devbox.example.com port 22: No route to host' >&2; exit 255", 10),
     ("no key", "echo 'me@devbox.example.com: Permission denied (publickey).' >&2; exit 255", 10),
@@ -17,6 +17,7 @@ const FAILS: [(&str, &str, u64); 5] = [
         10,
     ),
     ("silent", "exec sleep 30", 1),
+    ("closed with no word", "exit 255", 10),
 ];
 
 #[cfg(unix)]

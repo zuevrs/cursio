@@ -580,10 +580,12 @@ pub fn explain(said: &str, host: &str) -> String {
     let heard: Vec<&str> = spoken(said).collect();
     let tail = heard.len().saturating_sub(8);
     let mut text = heard[tail..].iter().map(|line| line.strip_prefix("ssh: ").unwrap_or(line)).collect::<Vec<_>>().join("\n");
-    if text.is_empty() {
+    let silent = text.is_empty();
+    if silent {
         text = format!("{host} closed the connection without saying why");
     }
-    let told = match advice(said, host, cfg!(windows)) {
+    // An ssh that ended with no word at all has no cause to name, but it still has a way back: what ends a connection at the other end is the same whether ssh says so or not.
+    let told = match advice(said, host, cfg!(windows)).or_else(|| silent.then(|| closed_advice(host))) {
         Some(advice) => format!("{text}\n\n{advice}"),
         None => text,
     };
@@ -777,10 +779,7 @@ fn way_advice(said: &str, host: &str) -> Option<String> {
     } else if has(&["host is down"]) {
         format!("{host} cannot be reached: it is down, or switched off. Is it on?")
     } else if has(&["connection closed by", "connection reset by", "closed by remote host", "kex_exchange_identification"]) {
-        format!(
-            "{host} closed the connection. Something there ends it (a limit on how many logins may be open, a firewall, or its \
-             ssh server starting again): try again in a minute. `ssh -v {host}` in a terminal says more."
-        )
+        closed_advice(host)
     } else if has(&["broken pipe", "not responding"]) {
         format!(
             "The connection to {host} broke while it was in use (the network changed, or the computer slept). A window connects again \
@@ -794,6 +793,14 @@ fn way_advice(said: &str, host: &str) -> Option<String> {
     } else {
         return None;
     })
+}
+
+/// What to do about a computer that ends the connection: the same words whether ssh said so (`Connection closed by`) or ended with no word at all (`explain`).
+fn closed_advice(host: &str) -> String {
+    format!(
+        "{host} closed the connection. Something there ends it (a limit on how many logins may be open, a firewall, or its \
+         ssh server starting again): try again in a minute. `ssh -v {host}` in a terminal says more."
+    )
 }
 
 /// What to do about a computer that did not answer: the same words whether ssh said that the connection timed out or said nothing until the time that a computer is given was up.
