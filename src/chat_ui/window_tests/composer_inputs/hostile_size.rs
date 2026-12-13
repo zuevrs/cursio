@@ -1,9 +1,10 @@
 //! What the words that fill the field cost, in the work of this thread (the clock of a machine under load is no measure): the paste of 64 KiB, of four times as much and of sixteen times as much (the most that ⇧⌘V puts in
 //! the field is a megabyte), and then one letter typed at the end of them, each with the frame that comes after it. What is looked at is the RATIO between the least and the most, not seconds: sixteen times the words may
-//! cost sixteen times the work and a good deal more for noise, and it must not cost the square of that. The three shapes are the ones that a layout of lines has most trouble with: very many short lines, one line of words
-//! that can be broken, and one line with no place at which it can be broken.
+//! cost sixteen times the work and a good deal more for noise, and it must not cost the square of that. The three shapes are the ones that a layout of lines has most trouble with: as many lines as the field takes as
+//! words, one line of words that can be broken, and one line with no place at which it can be broken.
 
 use super::*;
+use crate::chat_ui::paste_chip::too_big_for_the_field;
 use crate::testkit::mutate::thread_cpu_time;
 use std::time::Duration;
 
@@ -15,12 +16,15 @@ const SIZES: [usize; 3] = [64 << 10, 256 << 10, 1 << 20];
 const MOST_TIMES: u32 = 96;
 const FLOOR: Duration = Duration::from_millis(8);
 
+/// One line of the first shape: a megabyte of lines this long are under the ten thousand lines that ⇧⌘V puts in the field (`too_big_for_the_field`), where more lines than that are a file under a chip and no words.
+const LINE: &str = "the quick brown fox jumps over the lazy dog, the quick brown fox jumps over the lazy dog, the quick brown fox jumps\n";
+
 /// The three shapes, each `bytes` long.
 fn shapes(bytes: usize) -> [(&'static str, String); 3] {
-    let lines = "the quick brown fox jumps over\n".repeat(bytes / 31 + 1);
+    let lines = LINE.repeat(bytes / LINE.len() + 1);
     let words = "the quick brown fox jumps over the lazy dog ".repeat(bytes / 44 + 1);
     [
-        ("many short lines", lines[..bytes].to_string()),
+        ("many lines", lines[..bytes].to_string()),
         ("one line of words", words[..bytes].to_string()),
         ("one line with no place to break it", "x".repeat(bytes)),
     ]
@@ -28,6 +32,7 @@ fn shapes(bytes: usize) -> [(&'static str, String); 3] {
 
 /// What a paste of `text` as words costs, with the frame after it, and what one letter after it costs with its frame.
 fn costs(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, text: &str) -> (Duration, Duration) {
+    assert!(!too_big_for_the_field(text), "{} bytes are more than the field takes as words: a file under a chip, and nothing to measure", text.len());
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("", window, cx)));
         view.update(cx, |view, cx| window.focus(&view.focus, cx));

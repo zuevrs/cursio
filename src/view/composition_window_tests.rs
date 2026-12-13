@@ -42,7 +42,7 @@ fn caret(pane: &Pane, cx: &mut TestAppContext) -> Range<usize> {
 
 #[gpui_kit::test]
 fn letters_that_the_method_is_composing_are_shown_and_not_typed_until_it_commits_them(cx: &mut TestAppContext) {
-    let pane = Pane::open(cx, 131, false);
+    let pane = Pane::open(cx, 151, false);
     let before = sent(&pane, cx);
     mark(&pane, cx, "ni", Some(2));
     assert_eq!(marked(&pane, cx), Some(0..2));
@@ -56,7 +56,7 @@ fn letters_that_the_method_is_composing_are_shown_and_not_typed_until_it_commits
 
 #[gpui_kit::test]
 fn a_composition_that_the_method_cancels_or_lets_go_of_types_nothing(cx: &mut TestAppContext) {
-    let pane = Pane::open(cx, 132, false);
+    let pane = Pane::open(cx, 152, false);
     let before = sent(&pane, cx);
     mark(&pane, cx, "ni", Some(2));
     mark(&pane, cx, "", None);
@@ -72,7 +72,7 @@ fn a_composition_that_the_method_cancels_or_lets_go_of_types_nothing(cx: &mut Te
 
 #[gpui_kit::test]
 fn a_caret_that_the_method_puts_beyond_the_letters_it_composes_is_kept_inside_them(cx: &mut TestAppContext) {
-    let pane = Pane::open(cx, 133, false);
+    let pane = Pane::open(cx, 153, false);
     mark(&pane, cx, "ni", Some(9));
     assert_eq!(caret(&pane, cx), 2..2, "the end of the letters, and not a place that is not there");
     mark(&pane, cx, "你好", Some(1));
@@ -84,7 +84,7 @@ fn a_caret_that_the_method_puts_beyond_the_letters_it_composes_is_kept_inside_th
 
 #[gpui_kit::test]
 fn whatever_the_method_commits_is_typed_as_it_is_once(cx: &mut TestAppContext) {
-    let pane = Pane::open(cx, 134, false);
+    let pane = Pane::open(cx, 154, false);
     for (name, text) in hostile::texts() {
         // What has a control character in it is what a key sends, and the method has no such text to give.
         if text.is_empty() || text.chars().any(char::is_control) {

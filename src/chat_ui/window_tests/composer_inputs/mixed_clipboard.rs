@@ -10,6 +10,10 @@ fn picture(bytes: &[u8]) -> ClipboardEntry {
     ClipboardEntry::Image(gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes.to_vec()))
 }
 
+/// What a page leaves beside the words that it copies, and what a file manager leaves beside a copied file: no other test has these bytes.
+const BESIDE_WORDS: &[u8] = b"a picture that a page leaves beside the words that it copies";
+const BESIDE_A_FILE: &[u8] = b"the icon that a file manager leaves beside a copied file";
+
 /// A file of this test's own, with `bytes` in it.
 fn file_with(name: &str, bytes: &[u8]) -> PathBuf {
     let path = crate::testkit::scratch::fresh("mixed-clipboard").join(name);
@@ -24,33 +28,32 @@ fn paste(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, entries: Ve
     window.press(&chords::secondary("v"), cx);
 }
 
-/// How many files the pictures of pasted screenshots are kept in.
-fn kept() -> usize {
-    std::fs::read_dir(pasted_dir()).map(|entries| entries.flatten().count()).unwrap_or(0)
+/// Whether a picture of exactly these bytes was written to the folder of pasted pictures. Every test of the program has that folder, so a count of its files would count their pictures too:
+/// what is looked for is these bytes.
+fn kept(bytes: &[u8]) -> bool {
+    std::fs::read_dir(pasted_dir()).is_ok_and(|entries| entries.flatten().any(|entry| std::fs::read(entry.path()).is_ok_and(|held| held == bytes)))
 }
 
 #[gpui_kit::test]
 fn words_and_a_picture_on_one_clipboard_are_a_paste_of_the_words_and_no_picture_is_kept(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![Event::Takes { image: true }]);
-    let before = kept();
     cx.update_window(handle, |_, window, cx| {
-        paste(window, cx, &view, vec![ClipboardEntry::from("what a page copies".to_string()), picture(b"not read")]);
+        paste(window, cx, &view, vec![ClipboardEntry::from("what a page copies".to_string()), picture(BESIDE_WORDS)]);
         assert_eq!(view.read(cx).draft(cx), "what a page copies", "the words are the paste");
         assert!(view.read(cx).attached().is_empty(), "and the picture beside them goes along with nothing");
     })
     .unwrap();
-    assert_eq!(kept(), before, "it was not written to the disk either");
+    assert!(!kept(BESIDE_WORDS), "it was not written to the disk either");
 }
 
 #[gpui_kit::test]
 fn files_words_and_a_picture_on_one_clipboard_are_a_paste_of_the_files(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![Event::Takes { image: true }]);
     let (notes, shot) = (file_with("notes.txt", b"words"), file_with("shot.png", b"not read"));
-    let before = kept();
     cx.update_window(handle, |_, window, cx| {
         let copied = |path: &Path| {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            vec![ClipboardEntry::ExternalPaths(ExternalPaths(vec![path.to_path_buf()].into())), ClipboardEntry::from(name), picture(b"bytes of the icon")]
+            vec![ClipboardEntry::ExternalPaths(ExternalPaths(vec![path.to_path_buf()].into())), ClipboardEntry::from(name), picture(BESIDE_A_FILE)]
         };
         // A file that is no picture is its path in the words, and the name and the icon beside it are nobody's.
         paste(window, cx, &view, copied(&notes));
@@ -63,7 +66,7 @@ fn files_words_and_a_picture_on_one_clipboard_are_a_paste_of_the_files(cx: &mut 
         assert_eq!(view.read(cx).draft(cx), "");
     })
     .unwrap();
-    assert_eq!(kept(), before, "no copy of the icon was kept");
+    assert!(!kept(BESIDE_A_FILE), "no copy of the icon was kept");
 }
 
 #[gpui_kit::test]

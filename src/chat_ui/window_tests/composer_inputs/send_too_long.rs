@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// `count` lines of fifty-two bytes each, the number first so that a cut shows where it fell.
+/// `count` lines of fifty bytes each, the number first so that a cut shows where it fell.
 fn lines_of(count: usize) -> String {
     (1..=count).map(|n| format!("{n:05} the quick brown fox jumps over the lazy dog\n")).collect()
 }
@@ -12,7 +12,7 @@ fn lines_of(count: usize) -> String {
 fn words_too_long_for_one_message_are_not_sent_and_stay_in_the_field_with_a_line_that_says_why(cx: &mut TestAppContext) {
     let _drafts = crate::testkit::scrollsave::use_test_draft_dir("send-too-long");
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
-    // 4,500 lines are 234 KB: words for the field (a megabyte and ten thousand lines are the most), and more than half of the 256 KiB that one command holds.
+    // 4,500 lines are 225 KB: words for the field (a megabyte and ten thousand lines are the most), and more than half of the 256 KiB that one command holds.
     let text = lines_of(4_500);
     cx.update_window(handle, |_, window, cx| {
         crate::app::bind_keys(cx);
