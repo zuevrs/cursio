@@ -1,6 +1,7 @@
 //! `Stop the agent` by name (`stop_door.rs`): a row of the palette and a line of the Edit menu that press the very Stop of the button at the field. The row is listed over a Thread whether
 //! or not it runs and is quiet with its reason while nothing does; the menu line is heard (so the system draws it enabled) only while there is something to stop; a press where nothing
-//! runs says why and sends nothing; where a turn runs it sends the one stop the button sends; and it is listed over no other pane. A real window of GPUI's test platform; the Thread is
+//! runs says why and sends nothing; where a turn runs it sends the one stop the button sends, and a second press while that stop is on its way sends none; it is about the Thread beside
+//! a Terminal that has the keyboard, and it is listed where no Thread is in the tab. A real window of GPUI's test platform; the Thread is
 //! a stand-in pane whose program tells what an agent tells (nothing real is started), and what the window says to the agent is read from the one place that records it.
 
 use super::chrome_window_tests::{a_thread, hear, scene};
@@ -58,6 +59,12 @@ fn the_row_stands_over_a_thread_quiet_while_nothing_runs_and_the_menu_line_is_he
     assert_eq!(row(cx, &view), Some((Show::Nothing, None)), "while a turn runs the row is a row like any other");
     assert!(heard(cx, handle), "a turn runs, so the window hears the line of the menu");
 
+    // The keyboard goes to the Terminal beside the Thread: the door is still about the Thread beside it, as `Ask agent` finds its agent.
+    run(cx, handle, &view, |ws, window, cx| ws.focus_pane(8101, window, cx));
+    assert_eq!(row(cx, &view), Some((Show::Nothing, None)), "the Thread beside the Terminal is the one that the row is about");
+    assert!(heard(cx, handle), "and the menu line is heard from the Terminal too");
+    run(cx, handle, &view, |ws, window, cx| ws.focus_pane(8102, window, cx));
+
     // The turn ends: back to quiet.
     hear(cx, handle, &view, 8102, &[Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 }]);
     assert_eq!(row(cx, &view).map(|(show, _)| show), Some(Show::Off));
@@ -82,6 +89,15 @@ fn a_press_where_nothing_runs_says_why_and_sends_nothing_and_where_a_turn_runs_i
     hear(cx, handle, &view, 8103, &a_turn_that_runs());
     ask(cx, handle, &view, Command::StopAgent);
     assert_eq!(stops(), 1, "the press is the stop of the button: {:?}", ChatView::said_by_threads());
+
+    // The stop is on its way: the button takes no second press, and neither does the row. It is quiet with a reason of its own, and a press says it and sends no second stop.
+    let (show, on_its_way) = row(cx, &view).expect("still listed");
+    assert_eq!(show, Show::Off, "a stop that is on its way leaves nothing to ask");
+    assert!(on_its_way.as_deref().is_some_and(|words| !words.is_empty()) && on_its_way != why, "and the reason is not the idle one: {on_its_way:?} against {why:?}");
+    ask(cx, handle, &view, Command::StopAgent);
+    assert_eq!(stops(), 1, "a second press sends no second stop: {:?}", ChatView::said_by_threads());
+    let said = cx.update(|cx| view.read(cx).panes[&8103].note.as_ref().map(|note| note.text.clone()));
+    assert_eq!(said, on_its_way, "and says that the stop is on its way");
 }
 
 /// A question that the agent waits on: the card of two ways to answer, or, with `sign_in`, the card that asks to sign in to the agent.

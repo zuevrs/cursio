@@ -504,6 +504,7 @@ mod rules_offer;
 mod keys_let_go;
 // `Stop the agent` by name: the palette and the menu bar press the button's own Stop, and the one question of whether there is anything to stop.
 mod stop_by_name;
+pub(crate) use stop_by_name::StopDoor;
 
 // The scale that the conversation is set on. Every room between rows, every padding and every gap is one of these five steps, so
 // that the rhythm is the same wherever it is looked at: a tight list (S1), the gap inside a row (S2), the gap between the rows of a
