@@ -170,7 +170,12 @@ impl Host for Pages {
         }
     }
     fn zoom(&self, _tab: TabId, _zoom: f64) {}
-    fn find(&self, _tab: TabId, _text: &str, _backwards: bool) {}
+    /// The stand-in has no page to look in. Words that hold `nothing` are said not to be on the page, and any other words are said to be there, so that a scripted run draws both answers of the find card.
+    fn find(&self, tab: TabId, text: &str, _backwards: bool) {
+        if !text.is_empty() {
+            self.events.push(Event::Found { tab, found: !text.contains("nothing") });
+        }
+    }
     fn script(&self, _tab: TabId, _source: &str) {}
     fn inspect(&self, _tab: TabId) -> bool {
         false

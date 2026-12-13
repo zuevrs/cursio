@@ -28,6 +28,9 @@ mod pane;
 mod tab_chip;
 #[cfg(test)]
 mod pc_keys_tests;
+// What the address at rest keeps of the address, and which stretch of it is the host.
+#[cfg(test)]
+mod address_inks_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod element_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -330,6 +333,14 @@ fn first_viewport(area: (f32, f32)) -> ((u32, u32), bool) {
     if area.0 < 50.0 || area.1 < 50.0 { (MADE_UP_VIEWPORT, true) } else { (stream::viewport_for(area), false) }
 }
 
+/// How an address came to the Browser: typed in the bar (or taken from the rows under it), which opens it in the tab in front, or as a link from elsewhere (a Thread, a port chip, a menu), which never
+/// replaces the page that the person has in front (`native_open_link`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum By {
+    Typing,
+    Link,
+}
+
 /// Where the page is and what it is called.
 #[derive(Clone, Default)]
 struct At {
@@ -481,6 +492,40 @@ fn shown_address(url: &str) -> String {
     }
     let bare = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).unwrap_or(url);
     bare.trim_end_matches('/').to_string()
+}
+
+/// The address as the bar draws it at rest, and the byte range of its host, the one stretch drawn in the strong ink: the scheme before it and the port, path and query after it are faint, so the
+/// host stands out of the rest. The scheme stays (a page on `http` does not pass for one on `https`, and the words are the ones that the field holds once it is typed in); a closing `/` and a blank page
+/// are dropped as `shown_address` drops them. What has no `://` in it (`about:srcdoc`) or no host (`file:///a`) is all one ink: the range is the whole line.
+fn address_inks(url: &str) -> (String, std::ops::Range<usize>) {
+    let url = url.trim();
+    if url.is_empty() || url == "about:blank" {
+        return (String::new(), 0..0);
+    }
+    let text = url.trim_end_matches('/');
+    let all = (text.to_string(), 0..text.len());
+    let Some((scheme, rest)) = text.split_once("://") else { return all };
+    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    // What stands before an `@` of the authority is no part of who the page is, so it stays faint; what stands after the last `:` is the port when it is made of digits.
+    let user = authority.rfind('@').map_or(0, |at| at + 1);
+    let named = &authority[user..];
+    let host = match named.rfind(':') {
+        Some(colon) if !named[colon..].contains(']') && named[colon + 1..].bytes().all(|byte| byte.is_ascii_digit()) => colon,
+        _ => named.len(),
+    };
+    if host == 0 {
+        return all;
+    }
+    let start = scheme.len() + "://".len() + user;
+    (text.to_string(), start..start + host)
+}
+
+/// The address at rest in its inks (`address_inks`): the line is drawn in the faint ink and the host is lit over it in the full ink of the bar's text. It is this way round because a highlight is laid
+/// over the ink of the text it is on: a faint ink, which is not opaque, laid over a strong one would leave it as it was, and the scheme and the path would not show as quiet.
+fn address_text(text: &str, host: std::ops::Range<usize>, theme: &Theme) -> gpui_kit::AnyElement {
+    let lit = gpui_kit::HighlightStyle { color: Some(Hsla { a: 1.0, ..theme.text }), ..Default::default() };
+    let runs = if host.is_empty() { Vec::new() } else { vec![(host, lit)] };
+    gpui_kit::StyledText::new(SharedString::from(text.to_string())).with_highlights(runs).into_any_element()
 }
 
 /// The page that the block shows, as an address that may be handed to the person's own browser (`Open this page in your browser`): an `http` or `https`
@@ -1757,7 +1802,7 @@ impl Workspace {
             return field.clone();
         }
         let theme = self.theme;
-        let field = cx.new(|cx| Field::new(tr!("Type an address"), theme, 12.5, window, cx));
+        let field = cx.new(|cx| Field::new(tr!("Search or type an address"), theme, 12.5, window, cx));
         self.browser.field = Some(field.clone());
         field
     }
@@ -1802,7 +1847,7 @@ impl Workspace {
         match event.keystroke.key.as_str() {
             "enter" => {
                 let typed = self.browser.field.as_ref().map(|field| field.read(cx).text().to_string()).unwrap_or_default();
-                self.browser_go(&typed, window, cx);
+                self.browser_go(&typed, By::Typing, window, cx);
             }
             "escape" => {
                 let focus = self.browser.focus.clone();
@@ -1824,24 +1869,28 @@ impl Workspace {
 
     /// An address was typed and Enter pressed: a page is opened, or the reason it is not is said. Words that are no address go to the engine that
     /// `browser_search` names (Settings, Tools, Browser, `Search engine`).
-    fn browser_go(&mut self, typed: &str, window: &mut Window, cx: &mut Context<Self>) {
+    fn browser_go(&mut self, typed: &str, by: By, window: &mut Window, cx: &mut Context<Self>) {
         let machine = self.machine.as_deref().and_then(|name| self.config.machine(name));
         match resolve_browser_address_in(machine, &self.config.forwards, self.config.browser_search, typed) {
             Err(why) => self.browser_say(why, Notice::Trouble, cx),
-            Ok(url) => self.browser_navigate_url(url, window, cx),
+            Ok(url) => self.browser_navigate_url(url, by, window, cx),
         }
     }
 
-    /// Navigates the Browser to `url`, starting the browser when it is idle or failed.
-    fn browser_navigate_url(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Navigates the Browser to `url`, starting the browser when it is idle or failed. An address that was typed replaces the page in front; a link (`By::Link`) goes to the tab that shows it, or to a blank
+    /// tab, or to a new one (`native_open_link`).
+    fn browser_navigate_url(&mut self, url: String, by: By, window: &mut Window, cx: &mut Context<Self>) {
         // A web view that was let go of for want of memory is made again by the frame that draws the Browser, so the address waits for it among the pages that come back and is not sent to the pictures.
-        if self.native_asleep_takes(&url) {
+        if self.native_asleep_takes(&url, by) {
             cx.notify();
             return;
         }
         // The address bar is the person's: with native pages an address is opened in their own browser, whichever of the two is in front.
         if self.native_active() {
-            self.native_navigate(url, window, cx);
+            match by {
+                By::Typing => self.native_navigate(url, window, cx),
+                By::Link => self.native_open_link(url, window, cx),
+            }
             return;
         }
         if let Some(field) = &self.browser.field {
@@ -1887,16 +1936,16 @@ impl Workspace {
             None => Ok(crate::forward::browser_url(remote_port)),
         };
         match url {
-            Ok(url) => self.browser_navigate_url(url, window, cx),
+            Ok(url) => self.browser_navigate_url(url, By::Link, window, cx),
             Err(why) => self.browser_say(why, Notice::Trouble, cx),
         }
     }
 
-    /// Opens `raw_url` in the built-in Browser, auto-forwarding any remote `localhost:PORT` URL.
+    /// Opens `raw_url` in the built-in Browser, auto-forwarding any remote `localhost:PORT` URL. It is a link from elsewhere (a Thread, a menu, a port chip): the page in front is kept.
     pub(super) fn browser_open_url(&mut self, raw_url: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.used = true;
         self.browser_in_front(window, cx);
-        self.browser_go(raw_url, window, cx);
+        self.browser_go(raw_url, By::Link, window, cx);
     }
 
     // ---- the mouse ------------------------------------------------------------
@@ -2218,13 +2267,16 @@ impl Workspace {
         true
     }
 
-    /// Text as an input method would type it (the scripted runs' `type`): into the address bar when the keyboard is there, or
-    /// into the page. It is false when the keyboard is in neither.
+    /// Text as an input method would type it (the scripted runs' `type`): into the address bar or the find card's field when the keyboard
+    /// is there, or into the page. It is false when the keyboard is in none of them.
     pub(super) fn browser_type(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if let Some(field) = self.browser.field.clone()
             && field.read(cx).focus.is_focused(window)
         {
             field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return true;
+        }
+        if self.native_find_type(text, window, cx) {
             return true;
         }
         if !self.browser.focus.is_focused(window) {
@@ -2473,12 +2525,14 @@ impl Workspace {
         )
     }
 
-    /// The arrows of the bar: back, forward, and reload (stop while the page loads), in the quiet ink of the frame that the buttons of a Thread's head wear (b2357). They are the first
+    /// The arrows of the bar: back, forward, and reload (stop while the page loads), in the quiet ink of the frame that the buttons of a Thread's head wear (b2357); one that has nothing to do is in the ink
+    /// of the head's other tools that are off (`annotating::off_ink`), which the faintest words' ink is not: that stands as near the ink at rest as to read as ready. They are the first
     /// part of the bar, and the head draws them only with the pointer on it, while the address is typed in and while a menu of the head is open (`pane::BrowserHead`): at rest the head
     /// is the tile and the address, and the address stands where the first arrow comes.
     fn browser_arrows(&self, live: bool, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let loading = live && self.browser.at.loading;
+        let can = self.arrows_can();
         let reload = if loading {
             probe::named(
                 controls::icon_button("browser-reload", assets::CLOSE, theme)
@@ -2491,8 +2545,14 @@ impl Workspace {
             probe::named(
                 controls::icon_button("browser-reload", assets::RELOAD, theme)
                     .chrome()
+                    .disabled(!can.reload)
+                    .when(!can.reload, |button| button.ink(annotating::off_ink(&theme)))
                     .tooltip(widgets::tip(tr!("Reload"), None, None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Reload))),
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
+                        if can.reload {
+                            this.browser_send(Cmd::Reload);
+                        }
+                    })),
                 || "browser-reload".to_string(),
             )
         };
@@ -2500,16 +2560,28 @@ impl Workspace {
             probe::named(
                 controls::icon_button("browser-back", assets::ARROW_LEFT, theme)
                     .chrome()
+                    .disabled(!can.back)
+                    .when(!can.back, |button| button.ink(annotating::off_ink(&theme)))
                     .tooltip(widgets::tip(tr!("Back"), None, None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Back))),
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
+                        if can.back {
+                            this.browser_send(Cmd::Back);
+                        }
+                    })),
                 || "browser-back".to_string(),
             )
             .into_any_element(),
             probe::named(
                 controls::icon_button("browser-forward", assets::ARROW_RIGHT, theme)
                     .chrome()
+                    .disabled(!can.forward)
+                    .when(!can.forward, |button| button.ink(annotating::off_ink(&theme)))
                     .tooltip(widgets::tip(tr!("Forward"), None, None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, _| this.browser_send(Cmd::Forward))),
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, _| {
+                        if can.forward {
+                            this.browser_send(Cmd::Forward);
+                        }
+                    })),
                 || "browser-forward".to_string(),
             )
             .into_any_element(),
@@ -2517,12 +2589,18 @@ impl Workspace {
         ]
     }
 
+    /// What the arrows can do for the page in front: the person's own pages say what is behind and ahead of the page, and the arrows of a pane that shows the agent's pictures stay lit
+    /// as they were (`native_pane::arrows_for`).
+    fn arrows_can(&self) -> native_pane::Arrows {
+        native_pane::arrows_for(!self.native_person(), self.native_tab().map(|tab| &tab.page))
+    }
+
     /// The address in the bar: a field, drawn as one at rest (the well and its edge, as every field of the window is) and with the keyed edge while it is typed in (`editing`), in the one box, so that
     /// the text stands at the same place in both and nothing moves when it takes the keyboard (b4646: a box that takes input is drawn as a box). The one field is in one place: a bar that is not the one
     /// that draws the page, in a tab that has two panes of the Browser, only says the address.
     fn browser_address(&self, editing: bool, loading: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let address = shown_address(&self.browser.at.url);
+        let (address, host) = address_inks(&self.browser.at.url);
         probe::named(
             controls::field_well(&theme, if editing { FieldState::Focused } else { FieldState::Rest })
                 .id("browser-url")
@@ -2554,8 +2632,8 @@ impl Workspace {
                         .min_w_0()
                         .truncate()
                         .text_size(px(12.5))
-                        .text_color(if address.is_empty() { theme.text_faint } else { theme.text })
-                        .child(SharedString::from(if address.is_empty() { tr!("Type an address").to_string() } else { address }))
+                        .text_color(theme.text_faint)
+                        .child(if address.is_empty() { SharedString::from(tr!("Search or type an address")).into_any_element() } else { address_text(&address, host, &theme) })
                         .into_any_element(),
                 })
                 // The card of rows that typing makes hangs from the bottom edge of this box, as wide as it (`native_suggest_anchor`).

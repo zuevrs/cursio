@@ -235,6 +235,7 @@ impl Workspace {
             list_tabs,
             list_sections,
             browsers: self.browsers_saved(),
+            browser_pages: self.browser_pages_saved(),
             unstarted: self.unstarted_saved(cx),
             key_runs_allowed: self.key_run.saved(),
             // The kinds of link that are trusted are this Mac's: a Computer's layout file does not carry them.

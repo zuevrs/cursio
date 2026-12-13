@@ -714,6 +714,8 @@ impl Workspace {
         }
         // The names that a person gave panes are the panes' again, each on the pane that was made or attached for its number (`pane_names.rs`).
         self.restore_pane_names(&state.pane_names, &all_mapped);
+        // The pages that the Browser had open wait for its web view, which opens them (`browser_view::native_pane::sleep`).
+        self.browser_pages_restored(state.browser_pages.as_ref());
         // The pinned tabs stand first. A layout written by hand, or by a version that had none, may not have them so.
         let front = self.tabs.get(state.active.min(self.tabs.len().saturating_sub(1))).map(|tab| tab.id);
         let flags: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();

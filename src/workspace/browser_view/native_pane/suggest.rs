@@ -125,7 +125,7 @@ impl Workspace {
             Row::Visit { url, .. } => self.native_navigate(url, window, cx),
             Row::Go(_) | Row::Search(_) => {
                 let typed = self.browser.field.as_ref().map(|field| field.read(cx).text().to_string()).unwrap_or_default();
-                self.browser_go(&typed, window, cx);
+                self.browser_go(&typed, By::Typing, window, cx);
             }
         }
     }

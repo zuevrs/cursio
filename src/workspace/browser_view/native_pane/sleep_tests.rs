@@ -244,13 +244,13 @@ fn the_tab_of_the_browser_keeps_the_name_of_its_page_while_the_pages_are_away(cx
 }
 
 #[gpui_kit::test]
-fn an_address_opened_while_the_web_view_is_let_go_of_takes_the_place_of_the_page_in_front_and_is_not_sent_to_the_pictures(cx: &mut TestAppContext) {
+fn an_address_typed_while_the_web_view_is_let_go_of_takes_the_place_of_the_page_in_front_and_is_not_sent_to_the_pictures(cx: &mut TestAppContext) {
     let (_guard, handle, ws) = with_three_pages(cx);
     browser_in_front(cx, &ws, false);
     assert!(sleeps(cx, &ws, Duration::ZERO, Instant::now()));
-    // A link of a Thread brings the Browser to the front and opens its address before any frame has drawn the pane.
+    // The bar brings the Browser to the front and opens its address before any frame has drawn the pane.
     browser_in_front(cx, &ws, true);
-    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.browser_navigate_url(OPENED.to_string(), window, cx))).expect("the window is open");
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.browser_navigate_url(OPENED.to_string(), By::Typing, window, cx))).expect("the window is open");
     assert!(cx.update(|cx| ws.read(cx).browser.pending.is_none()), "nothing was kept for the browser of the pictures to open");
     assert!(!held(cx, &ws), "the web view is made by the frame that draws the Browser, and not by an address");
     assert_eq!(
@@ -268,6 +268,47 @@ fn an_address_opened_while_the_web_view_is_let_go_of_takes_the_place_of_the_page
     );
 }
 
+// MENDED to the new fact: a link of a Thread used to take the place of the page in front, as a typed address does (the test above); it is a page of its own now, after the others, and the page that
+// was in front is kept.
+#[gpui_kit::test]
+fn a_link_opened_while_the_web_view_is_let_go_of_is_a_page_after_the_others_and_the_page_in_front_is_kept(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = with_three_pages(cx);
+    browser_in_front(cx, &ws, false);
+    assert!(sleeps(cx, &ws, Duration::ZERO, Instant::now()));
+    // A link of a Thread brings the Browser to the front and opens its address before any frame has drawn the pane.
+    browser_in_front(cx, &ws, true);
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.browser_navigate_url(OPENED.to_string(), By::Link, window, cx))).expect("the window is open");
+    assert!(cx.update(|cx| ws.read(cx).browser.pending.is_none()), "nothing was kept for the browser of the pictures to open");
+    assert!(!held(cx, &ws), "the web view is made by the frame that draws the Browser, and not by an address");
+    assert_eq!(
+        asleep(cx, &ws),
+        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string(), OPENED.to_string()], front: 3 }),
+        "the link is a page of its own, and the one in front is kept"
+    );
+
+    let told = Rc::new(Told::default());
+    made_again(cx, handle, &ws, &told);
+    assert_eq!(
+        tabs(cx, &ws),
+        (vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string(), OPENED.to_string()], Some(OPENED.to_string())),
+        "and it is the page in front when the pages are back"
+    );
+}
+
+#[gpui_kit::test]
+fn a_link_to_a_page_that_was_open_when_the_web_view_was_let_go_of_brings_that_page_to_the_front(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = with_three_pages(cx);
+    browser_in_front(cx, &ws, false);
+    assert!(sleeps(cx, &ws, Duration::ZERO, Instant::now()));
+    browser_in_front(cx, &ws, true);
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.browser_navigate_url(THIRD.to_string(), By::Link, window, cx))).expect("the window is open");
+    assert_eq!(
+        asleep(cx, &ws),
+        Some(SleepingPages { urls: vec![FIRST.to_string(), SECOND.to_string(), THIRD.to_string()], front: 2 }),
+        "no page is added: the one that shows the address is the one in front"
+    );
+}
+
 #[gpui_kit::test]
 fn the_first_address_of_a_window_that_never_drew_the_browser_is_the_first_page_of_its_new_web_view_and_is_not_sent_to_the_pictures(cx: &mut TestAppContext) {
     let (_guard, handle, ws, _told) = with_pages_seen(cx, &[]);
@@ -279,7 +320,7 @@ fn the_first_address_of_a_window_that_never_drew_the_browser_is_the_first_page_o
             ws.update(cx, |ws, cx| {
                 ws.native_stop(cx);
                 assert!(ws.browser.native.is_none() && ws.giving.pages_asleep.is_none(), "no web view, and nothing kept: the case is the very first one");
-                ws.browser_navigate_url(OPENED.to_string(), window, cx);
+                ws.browser_navigate_url(OPENED.to_string(), By::Link, window, cx);
             })
         })
         .expect("the window is open");
@@ -297,6 +338,6 @@ fn the_first_address_of_a_window_that_never_drew_the_browser_is_the_first_page_o
 #[gpui_kit::test]
 fn an_address_opened_where_nothing_was_let_go_of_is_left_to_the_pages_that_are_there(cx: &mut TestAppContext) {
     let (_guard, _handle, ws) = with_three_pages(cx);
-    assert!(!cx.update(|cx| ws.update(cx, |ws, _| ws.native_asleep_takes(OPENED))), "the web view is there: the address is for it");
+    assert!(!cx.update(|cx| ws.update(cx, |ws, _| ws.native_asleep_takes(OPENED, By::Link))), "the web view is there: the address is for it");
     assert_eq!(asleep(cx, &ws), None);
 }

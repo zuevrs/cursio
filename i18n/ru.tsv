@@ -1772,6 +1772,11 @@ Ask agent	Спросить агента
 Nothing yet	Пока ничего
 Logins are kept between runs, in a store that only this app reads. An agent’s browser never sees it.	Входы сохраняются между запусками в хранилище, которое читает только это приложение. Браузер агента его не видит.
 Clear browsing data	Очистить данные просмотра
+Sure? Clear it	Уверены? Очистить
+Check that the address is right, or your connection to the network	Проверьте, верен ли адрес и есть ли связь с сетью
+The server may not be running, or not at that port	Сервер может быть не запущен или слушать другой порт
+The server may be down or busy. Try again in a moment	Сервер может быть недоступен или занят. Попробуйте ещё раз чуть позже
+Check your connection to the network	Проверьте связь с сетью
 # src/workspace/browser_view.rs
 Works with Chrome, Chromium, Brave and Edge	Работает с Chrome, Chromium, Brave и Edge
 CURSIO_BROWSER names it: change that, or choose another browser here	Браузер задан переменной CURSIO_BROWSER: измените её или выберите другой браузер здесь
@@ -1786,6 +1791,8 @@ The picture was not kept: {error}	Картинка не сохранена: {err
 A file with that name cannot be given to a page	Файл с таким именем нельзя передать странице
 Type an address	Введите адрес
 {name} is not in the settings file any more.	{name} больше нет в файле настроек.
+Search or type an address	Поиск или адрес
+{name} is not in the config any more.	{name} больше нет в конфигурации.
 The browser did not open	Браузер не открылся
 The browser stopped	Браузер остановился
 Looking for the browser…	Ищем браузер…

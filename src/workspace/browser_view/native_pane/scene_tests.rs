@@ -71,15 +71,21 @@ fn frame(cx: &mut TestAppContext, handle: AnyWindowHandle) {
 
 /// A window with a Browser tab in front, the file asking for native pages, the stand-in as the pages, the keyboard in the address field, and these pages (address, title) already seen.
 pub(super) fn with_pages_seen(cx: &mut TestAppContext, seen: &[(&str, &str)]) -> Scene {
-    scene(cx, seen, None)
+    scene(cx, seen, None, None)
 }
 
 /// The same scene with no page seen and a `browser_zoom` that the file says (in percent), which the first tab opens at.
 pub(super) fn with_zoom_setting(cx: &mut TestAppContext, percent: u32) -> Scene {
-    scene(cx, &[], Some(percent))
+    scene(cx, &[], Some(percent), None)
 }
 
-fn scene(cx: &mut TestAppContext, seen: &[(&str, &str)], zoom: Option<u32>) -> Scene {
+/// The same scene for a window that comes up with the pages that its layout kept (`State::browser_pages`): they are put where the window holds pages for a web view that is not made yet, and the
+/// stand-in is the web view that the first draw of the Browser makes.
+pub(super) fn with_pages_restored(cx: &mut TestAppContext, saved: &crate::config::BrowserPages) -> Scene {
+    scene(cx, &[], None, Some(saved))
+}
+
+fn scene(cx: &mut TestAppContext, seen: &[(&str, &str)], zoom: Option<u32>, restored: Option<&crate::config::BrowserPages>) -> Scene {
     let (guard, handle, ws) = kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         ws.config.browser_view = Some(BrowserView::Native);
@@ -99,11 +105,17 @@ fn scene(cx: &mut TestAppContext, seen: &[(&str, &str)], zoom: Option<u32>) -> S
     cx.update(|cx| ws.update(cx, |ws, _| ws.browser_being_reached()));
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.run_command(Command::NewBrowserTab, window, cx))).expect("the window is open");
     cx.run_until_parked();
+    cx.update(|cx| ws.update(cx, |ws, _| ws.browser_pages_restored(restored)));
     let went = Rc::new(Went::default());
     handle
         .update(cx, |_, window, cx| {
             ws.update(cx, |ws, cx| {
-                ws.native_stand_in(Rc::new(StandIn(went.clone())), window, cx);
+                // A window that comes up with pages kept in its layout has a first draw of the Browser with no page of its own: the pages are the ones that the layout kept.
+                if restored.is_some() {
+                    ws.native_first_draw(Rc::new(StandIn(went.clone())), window, cx);
+                } else {
+                    ws.native_stand_in(Rc::new(StandIn(went.clone())), window, cx);
+                }
                 for (url, title) in seen {
                     ws.native_remember(url, title);
                 }

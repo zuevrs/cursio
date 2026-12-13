@@ -8,6 +8,7 @@
 //! how far back its history went, a sound that was playing) goes with the view; the person's logins live in a store of their own and stay.
 
 use super::*;
+use crate::config::BrowserPages;
 use crate::workspace::memory_notice::SleepingPages;
 
 /// One line for the window's log, for whoever reads it to see what the window did about the system's word; the person is shown none of it.
@@ -66,17 +67,65 @@ impl Workspace {
         Some(SleepingPages { front, urls })
     }
 
+    /// The pages that the Browser holds open, for the layout (`State::browser_pages`), so that a restart opens them again: the addresses of the tabs that have a page of the web, in their order,
+    /// and the one in front (a page that did not load is its address, and fails or loads again where it is opened). A web view that was let go of has them in `Giving`. None where no pane is the
+    /// Browser, where the Browser holds no page (a blank tab is no page: the pages the person closed are not asked back), and where the window shows the agent's pictures and has no pages of its own.
+    pub(in crate::workspace) fn browser_pages_saved(&self) -> Option<BrowserPages> {
+        if self.browsers_saved().is_empty() {
+            return None;
+        }
+        let held = self.native_pages_to_keep().filter(|held| !held.urls.is_empty()).or_else(|| self.giving.pages_asleep.clone())?;
+        BrowserPages::kept(held.urls, held.front)
+    }
+
+    /// The pages that a layout kept are the Browser's again: they wait where the pages of a web view that was let go of wait, and the frame that makes the web view opens them (`native_wake_pages`),
+    /// in their order, with the one that was in front in front. Nothing where the window has no pane that is the Browser, where its web view is made already or its pages wait already, and for an
+    /// address that is no page of the web (a layout written by hand).
+    pub(in crate::workspace) fn browser_pages_restored(&mut self, saved: Option<&BrowserPages>) {
+        let Some(saved) = saved else { return };
+        if self.browser_pane().is_none() || self.browser.native.is_some() || self.giving.pages_asleep.is_some() {
+            return;
+        }
+        let mut urls = Vec::new();
+        let mut front = None;
+        for (place, url) in saved.urls.iter().enumerate() {
+            if !model::allowed_page(url) {
+                continue;
+            }
+            if place >= saved.front && front.is_none() {
+                front = Some(urls.len());
+            }
+            urls.push(url.clone());
+        }
+        if urls.is_empty() {
+            return;
+        }
+        let front = front.unwrap_or(urls.len() - 1);
+        self.giving.pages_asleep = Some(SleepingPages { urls, front });
+    }
+
     /// An address is to be opened in the person's pages while the web view is let go of (a link of a Thread, a port, a menu: `browser_navigate_url` asks this before it looks at whether there are
-    /// pages): it takes the place of the page that was in front, as an address does in the pages themselves (`native_navigate`), and the frame that draws the Browser makes the view and opens it with the
-    /// rest. A window whose Browser was never drawn has no view yet, and the address that makes its first pane (the `Open` chip of a Thread's local server) is the first page of the new view: it waits as
-    /// the one page of a view that was let go of, for it went to the browser of the pictures before, and the pane stood on a blank page. False where the web view is there, or where the pages are not the
-    /// person's to open it in (the file asks for the pictures, or a web view could not be made).
-    pub(in crate::workspace) fn native_asleep_takes(&mut self, url: &str) -> bool {
+    /// pages). A typed address takes the place of the page that was in front, as it does in the pages themselves (`native_navigate`); a link is a page of its own after the others, or the one of them that
+    /// has that address, and is the page in front (`native_open_link`). The frame that draws the Browser makes the view and opens it with the rest. A window whose Browser was never drawn has no view yet,
+    /// and the address that makes its first pane (the `Open` chip of a Thread's local server) is the first page of the new view: it waits as the one page of a view that was let go of, for it went to the
+    /// browser of the pictures before, and the pane stood on a blank page. False where the web view is there, or where the pages are not the person's to open it in (the file asks for the pictures, or a
+    /// web view could not be made).
+    pub(in crate::workspace) fn native_asleep_takes(&mut self, url: &str, by: By) -> bool {
         let wanted = self.browser.native_seen.is_some_and(|(_, wanted)| wanted);
         if self.browser.native.is_some() || self.browser.native_failed || !wanted {
             return false;
         }
         let asleep = self.giving.pages_asleep.get_or_insert_with(|| SleepingPages { front: 0, urls: Vec::new() });
+        if by == By::Link {
+            match asleep.urls.iter().position(|kept| same_address(kept, url)) {
+                Some(at) => asleep.front = at,
+                None => {
+                    asleep.urls.push(url.to_string());
+                    asleep.front = asleep.urls.len() - 1;
+                }
+            }
+            return true;
+        }
         let front = asleep.front;
         if front < asleep.urls.len() {
             asleep.urls[front] = url.to_string();

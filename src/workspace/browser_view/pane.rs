@@ -613,7 +613,7 @@ impl Workspace {
                     .chrome()
                     .shown_with(buttons.clone())
                     .opens_list(false)
-                    .tooltip(widgets::tip(tr!("More"), None, None, theme))
+                    .tooltip(widgets::tip(tr!("More options"), None, None, theme))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         // Under the button and clear of it, as every menu of a head's own button is (`opens_from.rs`), and not at the pointer, which is on the button.

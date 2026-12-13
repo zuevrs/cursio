@@ -4477,7 +4477,7 @@ impl Render for Workspace {
             root = root.child(self.render_pane_menu(menu, cx));
         }
         // The `...` menu of the person's own page in the Browser.
-        if let Some(menu) = self.native_menu_layer(cx) {
+        for menu in self.native_menu_layer(cx) {
             root = root.child(menu);
         }
         if let Some(menu) = &self.sidebar.menu {

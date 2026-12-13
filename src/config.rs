@@ -9395,6 +9395,12 @@ pub struct State {
     /// is, so it stands or falls with it (`LAYOUT_KEYS`). A layout from before has none, and a number that no pane has any more makes nothing the Browser.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub browsers: Vec<u32>,
+    /// The person's own pages that the Browser had open (`workspace/browser_view/native_pane/sleep.rs`): the address of each, in the order of the tabs, and which was in front, so that a restart
+    /// opens them again (a page that did not load is kept as its address, and fails or loads again). It is the person's memory and not a layout, since it holds no number of a pane: it is none
+    /// of `LAYOUT_KEYS`, and a save keeps the file's pages unless this process changed them. A build from before has no field for it and keeps the key as it found it (`Unknown`); a layout
+    /// from before has none, none writes no key, and a key of another shape is none.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "browser_pages::read_pages")]
+    pub browser_pages: Option<BrowserPages>,
     /// The plain shells that the window had made again and held back, and had not yet asked the server for when it wrote the layout (`workspace/lazy_shells.rs`), as their numbers: after a
     /// server was replaced the shells of the tabs that are not in front start a few seconds after the window is up, one at a time. The server does not have such a pane, and a window that
     /// comes back to that server could not tell it from a pane that was closed, so it let the tab go. The number is of the same run of the server as `tabs` is, so it stands or falls with it
@@ -10195,6 +10201,9 @@ mod window_place_tests;
 mod unstarted_state_tests;
 
 #[cfg(test)]
+mod browser_pages_state_tests;
+
+#[cfg(test)]
 pub(crate) mod restore_state_tests;
 
 #[cfg(test)]
@@ -10208,6 +10217,9 @@ mod restore_leftovers_tests;
 
 // The thread that writes the layout file, so that a save does not hold up the window (b1626).
 mod layout_writer;
+// The person's pages that the Browser had open, which a restart opens again (`State::browser_pages`).
+mod browser_pages;
+pub use browser_pages::BrowserPages;
 #[cfg(test)]
 mod layout_writer_tests;
 
@@ -11429,6 +11441,7 @@ mod tests {
             list_sections: vec!["Review".into(), "Later".into()],
             computers_folded: vec!["devbox".into(), "studio".into()],
             browsers: vec![2],
+            browser_pages: Some(BrowserPages { urls: vec!["https://example.com/".into(), "http://127.0.0.1:8939/".into()], front: 1 }),
             unstarted: vec![5, 6],
             key_runs_allowed: vec!["~/bin/thing".into()],
             trusted_link_schemes: vec!["vscode".into(), "slack".into()],
