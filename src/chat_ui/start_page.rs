@@ -1228,29 +1228,36 @@ impl ChatView {
     /// The words that began a conversation on a page (typed there, or pasted) are in the field of the Thread that results. A long text is the paste that it was: ONE chip over the field,
     /// as the paste key makes it in the field (`paste_chip`), and not words in it (a text of 20 MB in the field costs a quarter of a second a frame).
     pub(crate) fn begin_with_words(&mut self, words: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.put_words(String::new(), words, window, cx);
+        self.put_words(words, window, cx);
     }
 
     /// Words that the page could give to no agent stay in the field of the Thread for the agent that is chosen next (`page_chose` carries the field over), after what is in it: the letters that
-    /// came by keys one at a time, the words of an input method and a paste (`PageEvent::Kept`) are ONE draft, and a later word does not take an earlier one's place.
+    /// came by keys one at a time, the words of an input method and a paste (`PageEvent::Kept`) are ONE draft, and a later word does not take an earlier one's place. The field writes where its
+    /// caret is, so the caret goes to the end first: what is in the field is never written again.
     pub(crate) fn keep_words(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         let held = self.composer.read(cx).value().to_string();
-        self.put_words(held, words.to_string(), window, cx);
+        self.caret_to_end_quietly(&held, window, cx);
+        self.put_words(words.to_string(), window, cx);
     }
 
     /// Backspace on the page: the last letter that it kept is taken from the end of the field. What the field holds that the page did not tell (a draft that stood there, a chip) is not touched:
     /// where the field does not end with the letter there is nothing to take.
     pub(crate) fn take_words_back(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
         let held = self.composer.read(cx).value().to_string();
-        let Some(rest) = held.strip_suffix(words) else { return };
-        self.composer.update(cx, |input, cx| input.replace(rest.to_string(), window, cx));
+        if words.is_empty() || !held.ends_with(words) {
+            return;
+        }
+        // The field counts in UTF-16 units.
+        let end = held.encode_utf16().count();
+        let range = end - words.encode_utf16().count()..end;
+        self.composer.update(cx, |input, cx| input.replace_text_in_range(Some(range), "", window, cx));
         self.words_put(cx);
     }
 
-    /// `words` in the field after `before`; a long text is a chip of its own and leaves the field as it is.
-    fn put_words(&mut self, before: String, words: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// `words` in the field where its caret is; a long text is a chip of its own and leaves the field as it is.
+    fn put_words(&mut self, words: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(words) = self.chip_of_long_words(words, cx) {
-            self.composer.update(cx, |input, cx| input.replace(format!("{before}{words}"), window, cx));
+            self.composer.update(cx, |input, cx| input.replace(words, window, cx));
         }
         self.words_put(cx);
     }
