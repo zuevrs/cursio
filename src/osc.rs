@@ -49,8 +49,8 @@ pub const CELL_BYTES: usize = std::mem::size_of::<alacritty_terminal::term::cell
 
 /// The most that the history of ONE terminal may take, in bytes of its cells: a quarter of a gigabyte. A pane has two
 /// terminals, the server's and its window's, so it holds this much twice, and a pane that is wide has rows that cost
-/// more: 100,000 rows (the largest setting) at the 165 columns of a window of the usual size took 400 MB in the server
-/// and 430 MB in the window. A pane up to 111 columns wide keeps all 100,000 rows, and the default of 10,000 rows is
+/// more: 100,000 rows (the largest setting) at the 160 columns of a window of the usual size took 400 MB in the server
+/// and 440 MB in the window. A pane up to 111 columns wide keeps all 100,000 rows, and the default of 10,000 rows is
 /// kept whole at any width up to 1,118 columns.
 pub const HISTORY_BYTES: usize = 256 << 20;
 
