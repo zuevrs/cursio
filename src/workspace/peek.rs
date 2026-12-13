@@ -460,7 +460,7 @@ impl Target {
     fn label(self) -> &'static str {
         match self {
             // The one name of the act, wherever the piece lands: the tip says where (`card::ADD_TO_PROMPT`).
-            Target::Agent | Target::Line => super::card::ADD_TO_PROMPT,
+            Target::Agent | Target::Line => tr!(super::card::ADD_TO_PROMPT),
             Target::Nowhere => tr!("Not here"),
         }
     }
@@ -1851,6 +1851,15 @@ mod tests {
         assert_eq!(Target::Agent.label(), "Add to prompt");
         assert_eq!(Target::Line.label(), "Add to prompt");
         assert_eq!(Target::Nowhere.label(), "Not here");
+    }
+
+    #[test]
+    fn the_name_of_adding_a_piece_to_a_prompt_is_the_row_of_the_table_in_every_language() {
+        let key = crate::workspace::card::ADD_TO_PROMPT;
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let row = crate::i18n::text(key);
+        assert_ne!(row, key, "the table has a row for the name of the act");
+        assert_eq!((Target::Agent.label(), Target::Line.label()), (row, row));
     }
 
     #[test]

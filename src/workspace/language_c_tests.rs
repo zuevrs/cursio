@@ -7,6 +7,7 @@
 use super::{bulk_asks, said_when};
 use crate::i18n::{self, Lang};
 use crate::words_test::{Literal, is_test_file, literals, root, without_test_items};
+use crate::workspace::Workspace;
 use crate::workspace::pane_view::{NO_ANSWER, link_chip};
 
 /// The files of the slice: the five of the first group (the slash line of the git bar, the one search, the hand-off and its door, the window's own harness), the
@@ -187,6 +188,19 @@ fn a_text_that_a_const_keeps_is_the_key_in_every_language_and_is_looked_up_where
     assert_ne!(row, "No answer for a few seconds", "the table has a row for the words");
     assert_eq!(chip(true, false).as_deref(), Some(row), "where it is used the row is found");
     assert_eq!(chip(false, false), None);
+}
+
+/// The one name of the act that puts words on a prompt (`card::ADD_TO_PROMPT`) stood in English in the menu of a file, among entries that spoke Russian: the first line of that menu
+/// handed the key to the screen as it was.
+#[test]
+fn the_first_line_of_the_menu_of_a_file_names_the_act_of_adding_to_a_prompt_with_the_row_of_the_table() {
+    let key = crate::workspace::card::ADD_TO_PROMPT;
+    let first = || Workspace::files_menu_items(false, false, false, &crate::workspace::Who::Nobody, None).remove(0).0;
+    assert_eq!(first(), key);
+    let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
+    let row = i18n::text(key);
+    assert_ne!(row, key, "the table has a row for the name of the act");
+    assert_eq!(first(), row, "where it is used the row is found");
 }
 
 #[test]

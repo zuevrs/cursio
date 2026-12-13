@@ -1177,7 +1177,7 @@ impl Workspace {
         let item = |label: &str, key: &str, what: FilesDo| (label.to_string(), key.to_string(), what);
         let door_item = door.map(|(_, title)| item(title, "open-editor", FilesDo::OpenInEditor(dir)));
         // The one act of putting the name on a prompt has the one name here as everywhere (`card::ADD_TO_PROMPT`).
-        let mut items = vec![item(super::card::ADD_TO_PROMPT, "mention", FilesDo::Mention)];
+        let mut items = vec![item(tr!(super::card::ADD_TO_PROMPT), "mention", FilesDo::Mention)];
         match agent {
             Who::One(name) => {
                 items.push((tr_f!("Add to {name}\u{2019}s prompt", name = name), "mention-agent".to_string(), FilesDo::MentionAgent));

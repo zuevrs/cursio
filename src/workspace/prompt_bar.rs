@@ -74,7 +74,7 @@ impl PromptMode {
     pub fn action_label(self) -> &'static str {
         match self {
             PromptMode::Shell => tr!("Run"),
-            PromptMode::Agent => super::card::ADD_TO_PROMPT,
+            PromptMode::Agent => tr!(super::card::ADD_TO_PROMPT),
         }
     }
 
@@ -755,6 +755,15 @@ mod tests {
         assert_eq!(PromptMode::Agent.action_label(), "Add to prompt");
         assert_eq!(PromptMode::Agent.action_icon(), crate::assets::PLUS);
         assert_eq!(PromptMode::Shell.action_icon(), crate::assets::SEND);
+    }
+
+    #[test]
+    fn the_button_that_adds_a_line_to_a_prompt_says_so_with_the_row_of_the_table() {
+        let key = crate::workspace::card::ADD_TO_PROMPT;
+        let _speaking = crate::testkit::i18n::forced::speak(crate::i18n::Lang::Ru);
+        let row = crate::i18n::text(key);
+        assert_ne!(row, key, "the table has a row for the name of the act");
+        assert_eq!(PromptMode::Agent.action_label(), row);
     }
 
     #[test]
