@@ -80,7 +80,8 @@ fn set_and_the_words_of_a_switch_light_its_row_and_return_sets_it_to_what_the_ro
     type_words(cx, &o, "set visual bell");
     let said = palette_says(cx, &o);
     assert!(said.contains("narrowed: Settings"), "{said}");
-    assert!(said.contains("> Disable visual bell"), "the visual bell is on, so the row that is lit takes it off: {said}");
+    // Mended to the new fact: the switch is named as its row is (`Bell flash`), and the old name still finds it.
+    assert!(said.contains("> Disable bell flash"), "the bell flash is on, so the row that is lit takes it off: {said}");
     // Mended to the new fact: the visual bell stands beside the bell on the Notifications page, and the palette says the page that a row is on.
     assert!(said.contains("[Notifications]"), "and says the page it is on: {said}");
     press(cx, &o, "enter");
@@ -93,7 +94,7 @@ fn a_switch_that_is_off_says_enable_and_a_cell_of_the_grid_is_found_by_its_state
     let o = open(cx, "[terminal]\nvisual_bell = false\n");
     press(cx, &o, "cmd-p");
     type_words(cx, &o, "set visual bell");
-    assert!(palette_says(cx, &o).contains("> Enable visual bell"));
+    assert!(palette_says(cx, &o).contains("> Enable bell flash"));
     press(cx, &o, "enter");
     assert_eq!(*o.heard.borrow(), [Pick::VisualBell(true)]);
     o.heard.borrow_mut().clear();
@@ -112,7 +113,7 @@ fn a_row_that_another_window_made_out_of_date_sets_what_it_said_and_never_flips_
     let o = open(cx, "");
     press(cx, &o, "cmd-p");
     type_words(cx, &o, "set visual bell");
-    assert!(palette_says(cx, &o).contains("> Disable visual bell"));
+    assert!(palette_says(cx, &o).contains("> Disable bell flash"));
     // The other window takes the visual bell off while this list is open.
     let off = Config::parse("[terminal]\nvisual_bell = false\n").unwrap();
     cx.update(|cx| o.view.update(cx, |ws, cx| ws.apply_config(&off, cx)));
@@ -124,9 +125,10 @@ fn a_row_that_another_window_made_out_of_date_sets_what_it_said_and_never_flips_
 fn a_switch_under_banners_says_so_and_writes_nothing_while_banners_are_off(cx: &mut TestAppContext) {
     let o = open(cx, "[notifications]\nenabled = false\n");
     press(cx, &o, "cmd-p");
-    type_words(cx, &o, "set notifications of the bell");
+    // Mended to the new fact: the switch is named as its row is (`Bell banner`).
+    type_words(cx, &o, "set bell banner");
     let said = palette_says(cx, &o);
-    assert!(said.contains("> Disable notifications of the bell"), "{said}");
+    assert!(said.contains("> Disable bell banner"), "{said}");
     assert!(said.contains("[Banners are off, so a press changes nothing]"), "{said}");
     press(cx, &o, "enter");
     assert!(o.heard.borrow().is_empty(), "nothing was handed on to be written: {:?}", o.heard.borrow());
@@ -161,6 +163,6 @@ fn nothing_typed_lists_none_of_the_switches_and_the_words_of_one_find_it_among_t
     assert!(!rest.contains("Enable ") && !rest.contains("Disable "), "at rest the commands are the ones a person knows: {rest}");
     type_words(cx, &o, "visual bell");
     let found = palette_says(cx, &o);
-    assert!(found.contains("== Commands") && found.contains("Disable visual bell"), "any command is found by its words: {found}");
+    assert!(found.contains("== Commands") && found.contains("Disable bell flash"), "any command is found by its words: {found}");
     assert!(!found.contains("narrowed"), "and no prefix narrowed it: {found}");
 }

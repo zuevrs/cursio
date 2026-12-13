@@ -42,6 +42,8 @@ const OLDER: &[(&str, &str)] = &[
     ("Exit code", "Exit code banner"),
     ("Limit resets", "Limit reset banner"),
     ("Build", "Version"),
+    // The row that puts Cursio into the agents said Bring in; the palette and the first screen say Set up.
+    ("Bring in agents", "Set up agents"),
 ];
 
 /// The title of a hit (`page/title`) without its page.

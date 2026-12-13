@@ -10,7 +10,7 @@ use super::*;
 /// The line under `Show app icon`: what the third word does, which the other two do not say.
 pub(super) const APP_ICON_ABOUT: &str = tr_const!("Menu bar only hides the Dock icon while the window is closed");
 /// The line under `Use trackpad gestures` (b3489): what the one switch holds.
-pub(super) const GESTURES_ABOUT: &str = tr_const!("Pinch to zoom a pane, swipe to put the tab list away");
+pub(super) const GESTURES_ABOUT: &str = tr_const!("Pinch to zoom a pane, swipe to hide the tab list");
 /// What finds the row `Use trackpad gestures`, beside its title.
 pub(super) const GESTURES_WORDS: &str = "trackpad gestures pinch zoom swipe sidebar tab list touchpad two fingers";
 /// The line under `Show window on launch` (b3493): what off does, and what brings the window back.

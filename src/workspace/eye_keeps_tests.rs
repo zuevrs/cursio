@@ -1,5 +1,5 @@
 //! The menu of the eye says what the list keeps (`build131_tab_list_computers_and_eye`, t2, b755). A right press on the eye opens `Keep in the list` over
-//! `Programs that ended` and `Each busy pane` (the two filters that the list of what goes on had only as commands and as keys of the file: `activity_idle`,
+//! `Programs in list` and `Busy pane lines` (the two filters that the list of what goes on had only as commands and as keys of the file: `activity_idle`,
 //! `activity_each_process`) and, under them, `Group by` as it was; a line writes its key through the setter its command has, and the menu goes. A window of
 //! GPUI's test platform with two tabs; what the window is told as the file now says it is put by hand, as the shell hands the config back.
 
@@ -117,7 +117,7 @@ fn a_press_on_each_keep_line_writes_its_own_key_flips_it_and_closes_the_menu_and
     right_press(cx, handle, "side-eye");
     click(cx, handle, "eye-menu", "eye-menu-idle");
     cx.run_until_parked();
-    assert_eq!(*writes.borrow(), [Pick::ActivityIdle(true)], "`Programs that ended` writes `activity_idle`, on, and no other key");
+    assert_eq!(*writes.borrow(), [Pick::ActivityIdle(true)], "`Programs in list` writes `activity_idle`, on, and no other key");
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.menu.is_none()), "the menu goes, as it does with a line of `Group by`");
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.activity), "and the eye is as it was");
     let file = the_file_after(&writes.borrow());
@@ -127,7 +127,7 @@ fn a_press_on_each_keep_line_writes_its_own_key_flips_it_and_closes_the_menu_and
     right_press(cx, handle, "side-eye");
     click(cx, handle, "eye-menu", "eye-menu-each");
     cx.run_until_parked();
-    assert_eq!(*writes.borrow(), [Pick::ActivityIdle(true), Pick::ActivityEachProcess(true)], "`Each busy pane` writes `activity_each_process`, on");
+    assert_eq!(*writes.borrow(), [Pick::ActivityIdle(true), Pick::ActivityEachProcess(true)], "`Busy pane lines` writes `activity_each_process`, on");
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.menu.is_none()));
     let file = the_file_after(&writes.borrow());
     assert!(file.activity_idle && file.activity_each_process, "both keys are on in the file after the two presses");
@@ -176,8 +176,9 @@ fn the_keep_lines_say_their_words_by_their_probe_names_and_tick_what_is_on_and_t
     assert_eq!(
         lines(false, false, true, None),
         [
-            ("eye-menu-idle", "Programs that ended", Keep::Idle, false),
-            ("eye-menu-each", "Each busy pane", Keep::Each, false),
+            // Mended to the new fact: the two lines are named as the rows of Settings and the commands of the palette name them.
+            ("eye-menu-idle", "Programs in list", Keep::Idle, false),
+            ("eye-menu-each", "Busy pane lines", Keep::Each, false),
             ("eye-menu-past", "Past sessions", Keep::Past, true),
         ],
         "the words of the task, the names of the task, the past sessions on at the defaults and nothing else ticked"

@@ -477,7 +477,7 @@ impl Workspace {
             let up = self.sidebar.hiding.drawer.is_up();
             probe::named(
                 door.selected(up)
-                    .when(!menu_open, |btn| btn.tooltip(widgets::tip(if up { tr!("Put the tab list away") } else { tr!("Show the tab list") }, None, None, theme)))
+                    .when(!menu_open, |btn| btn.tooltip(widgets::tip(if up { tr!("Hide the tab list") } else { tr!("Show the tab list") }, None, None, theme)))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         cx.stop_propagation();
                         this.toggle_the_drawer(cx);

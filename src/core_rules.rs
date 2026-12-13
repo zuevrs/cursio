@@ -95,7 +95,7 @@ const WINDOW: &[&str] = &[
     // The reads of a folder that may stand still, made on another thread so that the window keeps drawing: it takes the window's background executor (`gpui_kit`), and is built only with a window.
     "read_later",
     "reason", "recent_paths", "region", "region_ui", "remark_picture", "remark_ui", "replay",
-    "replay_ui", "resize_settle", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
+    "replay_ui", "resize_settle", "row_verbs", "runs_inbox", "scale", "scroll_direction", "search", "secure_input", "selection_look",
     "services", "session", "session_notes", "settings_search", "settings_ui", "shell", "sidebar", "sidebar_nest",
     "sidebar_text", "sideways", "size_note", "speech", "spelling", "spend_read", "spotlight", "ssh_ask_ui", "statusbar", "storage",
     "strip_nest", "summon", "swap_keys", "system_look", "table_file", "tabs", "tailscale", "task_budget", "termfont",

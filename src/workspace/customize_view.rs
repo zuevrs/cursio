@@ -165,7 +165,7 @@ fn place_words(place: TabsPlace) -> &'static str {
 
 /// What the tabs are as the line of the tab style says it: where they stand, and that the list hides when it is not in use. `Hidden` is a way of hiding too (his A1046b).
 fn tab_style_words(place: TabsPlace, hide: TabsHide) -> String {
-    if hide.hides() { tr_f!("{place}, hides when not in use", place = place_words(place)) } else { place_words(place).to_string() }
+    if hide.hides() { tr_f!("{place}, auto-hide", place = place_words(place)) } else { place_words(place).to_string() }
 }
 
 fn pane_style_words(style: PaneStyle) -> &'static str {
@@ -229,7 +229,7 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             // says `On hover` when it is not ticked and `Always shown` when it is.
             let hides = facts.tabs_hide.hides();
             let then = if hides { TabsHide::Never } else { TabsHide::Auto };
-            lines.push(Line { rule: true, ..Line::new("customize-tabs-hides", tr!("Hides when not in use"), Do::TabsHide(then)).ticked(hides) });
+            lines.push(Line { rule: true, ..Line::new("customize-tabs-hides", tr!("Auto-hide"), Do::TabsHide(then)).ticked(hides) });
             lines
         }
         Level::PaneStyle => vec![

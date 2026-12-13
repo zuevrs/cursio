@@ -736,7 +736,7 @@ impl Workspace {
         probe::named(
             controls::bar_button("tabs-list", assets::LIST, self.theme)
                 .selected(up)
-                .tooltip(widgets::tip(if up { tr!("Put the tab list away") } else { tr!("Show the tab list") }, None, None, self.theme))
+                .tooltip(widgets::tip(if up { tr!("Hide the tab list") } else { tr!("Show the tab list") }, None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_the_drawer(cx))),
             || "tabs-list".to_string(),
         )
@@ -780,7 +780,7 @@ impl Workspace {
             controls::bar_button("tabs-list", self.panel_sign(), self.theme)
                 .in_plate(in_plate)
                 .selected(up)
-                .tooltip(widgets::tip(if up { tr!("Put the tab list away") } else { tr!("Show the tab list") }, None, None, self.theme))
+                .tooltip(widgets::tip(if up { tr!("Hide the tab list") } else { tr!("Show the tab list") }, None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_the_drawer(cx))),
             || "tabs-list".to_string(),
         )

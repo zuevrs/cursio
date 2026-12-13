@@ -1406,7 +1406,7 @@ pub struct SettingsView {
     about: about_page::About,
     /// The sheet of `Take Cursio out of all my agents` or of `Remove Cursio from this Mac…` while one is open (`leave.rs`).
     leave: leave::Leave,
-    /// The sheet of `Bring in my agents` while it is open (`bring_in_sheet.rs`).
+    /// The sheet of `Set up agents` while it is open (`bring_in_sheet.rs`).
     bring_in: bring_in_sheet::BringIn,
     /// The Diagnostics page: what the last look at this computer found, and the plugins as the plugin doctor tells them (`diagnostics_page.rs`).
     diagnostics: diagnostics_page::Diagnostics,

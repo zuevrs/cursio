@@ -111,7 +111,8 @@ fn a_command_that_sets_a_switch_is_seen_by_the_page_that_is_open_as_soon_as_the_
     let (_guard, handle, view) = settings_window(cx, Page::Terminal, &come);
     let before = built_switches(cx, handle, &view);
     let fact = switches::facts(&come).into_iter().find(|fact| fact.id == "visual-bell").expect("a command for the visual bell");
-    assert_eq!((fact.title.as_str(), fact.to), ("Disable visual bell", false));
+    // Mended to the new fact: the switch is named as its row is (`Bell flash`).
+    assert_eq!((fact.title.as_str(), fact.to), ("Disable bell flash", false));
     assert!(before["visual-bell"].2, "the page draws it on");
     // What the window does with the pick: it writes it and reads the file again, and tells the page what the file now says.
     let pick = switches::pick_for(&fact.id, fact.to).unwrap();
@@ -121,5 +122,5 @@ fn a_command_that_sets_a_switch_is_seen_by_the_page_that_is_open_as_soon_as_the_
     let after = built_switches(cx, handle, &view);
     assert!(!after["visual-bell"].2, "the page draws it off: {written:?}");
     let again = switches::facts(&now).into_iter().find(|fact| fact.id == "visual-bell").unwrap();
-    assert_eq!((again.title.as_str(), again.to), ("Enable visual bell", true), "and the command now goes the other way");
+    assert_eq!((again.title.as_str(), again.to), ("Enable bell flash", true), "and the command now goes the other way");
 }

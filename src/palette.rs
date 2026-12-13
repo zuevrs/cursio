@@ -1584,8 +1584,8 @@ impl Command {
             Command::ChangeOptionKeyBehavior => tr_const!("Change option key behavior"),
             Command::ChangeCursorBlinkInterval => tr_const!("Change cursor blink interval\u{2026}"),
             Command::ToggleExtendedPalette => tr_const!("Enable extended palette"),
-            Command::ToggleActivityIdle => tr_const!("Enable idle processes in activity"),
-            Command::ToggleEachProcess => tr_const!("Enable each process in tabs"),
+            Command::ToggleActivityIdle => tr_const!("Show programs in list"),
+            Command::ToggleEachProcess => tr_const!("Show busy pane lines"),
             Command::GroupActivityBySession => tr_const!("Group activity by session"),
             Command::GroupActivityByNeed => tr_const!("Group activity by what needs you first"),
             Command::ChangeInterfaceStyle => tr_const!("Change interface style\u{2026}"),
@@ -1665,7 +1665,7 @@ impl Command {
             Command::RenamePane => tr_const!("Rename pane\u{2026}"),
             Command::ResetTerminal => tr_const!("Reset terminal"),
             Command::ChangeLineHeight => tr_const!("Change line height\u{2026}"),
-            Command::ChangeFontWeight => tr_const!("Change Terminal font weight\u{2026}"),
+            Command::ChangeFontWeight => tr_const!("Change Terminal stroke weight\u{2026}"),
             Command::ChangeSoundVolume => tr_const!("Change sound volume\u{2026}"),
             Command::ChangeNoticePosition => tr_const!("Change notification position\u{2026}"),
             Command::ChangeFontStyle => tr_const!("Change Terminal font style\u{2026}"),
@@ -1700,7 +1700,7 @@ impl Command {
             Command::ChangeQuickTerminalDisplay => tr_const!("Change quick terminal display"),
             Command::PinQuickTerminalTo => tr_const!("Pin quick terminal to\u{2026}"),
             Command::KeepQuickTerminalOnTop => tr_const!("Keep quick terminal on top"),
-            Command::ChangeActivePaneHighlightStrength => tr_const!("Change active pane highlight strength\u{2026}"),
+            Command::ChangeActivePaneHighlightStrength => tr_const!("Change active pane highlight thickness\u{2026}"),
             Command::ChangeActivePaneHighlightOpacity => tr_const!("Change active pane highlight opacity\u{2026}"),
             Command::ChangeSelectionBackground => tr_const!("Change selection background color\u{2026}"),
             Command::ChangeSelectionForeground => tr_const!("Change selection foreground color\u{2026}"),
@@ -1709,7 +1709,7 @@ impl Command {
             Command::ChangeCharacterSpacing => tr_const!("Change character spacing\u{2026}"),
             Command::ChangeHorizontalPadding => tr_const!("Change horizontal padding\u{2026}"),
             Command::ChangeVerticalPadding => tr_const!("Change vertical padding\u{2026}"),
-            Command::ChangePaddingFill => tr_const!("Change padding fill\u{2026}"),
+            Command::ChangePaddingFill => tr_const!("Change padding color\u{2026}"),
             Command::ImportFromTerminal => tr_const!("Import from another terminal\u{2026}"),
             Command::OpenPermissions => tr_const!("Open macOS permissions"),
             Command::NextProject => tr_const!("Next project"),
@@ -1749,8 +1749,8 @@ impl Command {
             Command::ToggleDensity => tr!("Use comfortable rows"),
             Command::TogglePaneStyle => tr!("Use comfortable pane heads"),
             Command::ToggleExtendedPalette => tr!("Disable extended palette"),
-            Command::ToggleActivityIdle => tr!("Disable idle processes in activity"),
-            Command::ToggleEachProcess => tr!("Disable each process in tabs"),
+            Command::ToggleActivityIdle => tr!("Hide programs in list"),
+            Command::ToggleEachProcess => tr!("Hide busy pane lines"),
             Command::ToggleListModel => tr!("Hide model under Threads"),
             Command::ToggleFileIcons => tr!("Use calm file icons"),
             Command::ToggleOnlyOnline => tr!("Show every computer"),
@@ -2317,9 +2317,9 @@ impl Command {
     pub fn values_page(self) -> Option<ValuesPage> {
         match self {
             Command::ChangeFontWeight => Some(ValuesPage {
-                placeholder: tr_const!("Select font weight\u{2026}"),
+                placeholder: tr_const!("Select stroke weight\u{2026}"),
                 chip: tr_const!("Weight"),
-                setting: tr_const!("Terminal font weight"),
+                setting: tr_const!("Stroke weight"),
             }),
             Command::ChangeSoundVolume => Some(ValuesPage { placeholder: tr_const!("Select sound volume\u{2026}"), chip: tr_const!("Volume"), setting: tr_const!("Sound volume") }),
             Command::ChangeNoticePosition => {
@@ -2349,17 +2349,17 @@ impl Command {
             Command::ChangeScrollbar => Some(ValuesPage { placeholder: tr_const!("Select scrollbar\u{2026}"), chip: tr_const!("Scrollbar"), setting: tr_const!("Scrollbar") }),
             Command::ChangeLanguage => Some(ValuesPage { placeholder: tr_const!("Select display language\u{2026}"), chip: tr_const!("Language"), setting: tr_const!("Display language") }),
             Command::ChangeActivePaneHighlightStrength => Some(ValuesPage {
-                placeholder: tr_const!("Select active pane highlight strength\u{2026}"),
-                chip: tr_const!("Strength"),
-                setting: tr_const!("Active pane highlight strength"),
+                placeholder: tr_const!("Select active pane highlight thickness\u{2026}"),
+                chip: tr_const!("Thickness"),
+                setting: tr_const!("Active pane highlight thickness"),
             }),
             Command::ChangeActivePaneHighlightOpacity => Some(ValuesPage {
                 placeholder: tr_const!("Select active pane highlight opacity\u{2026}"),
                 chip: tr_const!("Opacity"),
                 setting: tr_const!("Active pane highlight opacity"),
             }),
-            // The row of Settings is `Padding color`; the list is Rex Beta's `Padding fill`, and a pick says it by the page's own name for it.
-            Command::ChangePaddingFill => Some(ValuesPage { placeholder: tr_const!("Select padding fill\u{2026}"), chip: tr_const!("Fill"), setting: tr_const!("Padding color") }),
+            // The row of Settings, the command and the list all say `Padding color` (Rex Beta's list is `Padding fill`; the words `fill` and `padding fill` still find it).
+            Command::ChangePaddingFill => Some(ValuesPage { placeholder: tr_const!("Select padding color\u{2026}"), chip: tr_const!("Color"), setting: tr_const!("Padding color") }),
             _ => None,
         }
     }
@@ -2581,8 +2581,8 @@ impl Command {
             Command::ChangeOptionKeyBehavior => tr_const!("option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal"),
             Command::ChangeCursorBlinkInterval => tr_const!("cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret number type typed terminal"),
             Command::ToggleExtendedPalette => tr_const!("toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme"),
-            Command::ToggleActivityIdle => tr_const!("toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch"),
-            Command::ToggleEachProcess => tr_const!("toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch"),
+            Command::ToggleActivityIdle => tr_const!("toggle programs in list idle processes in activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch"),
+            Command::ToggleEachProcess => tr_const!("toggle busy pane lines each process in tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch"),
             Command::GroupActivityBySession => tr_const!("group activity by session order sort eye funnel vertical tabs list what goes on projects as they stand agents rows panes"),
             Command::GroupActivityByNeed => tr_const!("group activity by needs you first order sort priority eye funnel vertical tabs list what goes on asks waiting failed finished working urgent top attention agents rows panes"),
             Command::ChangeInterfaceStyle => tr_const!("interface style look glass classic translucent transparent solid frosted blur see through desktop vibrancy window panels sidebar controls appearance"),
@@ -2906,7 +2906,7 @@ pub enum Choice {
     PromptOther,
     /// The row that ends a list of many in a plugin's question: the answer is the rows that are ticked.
     PromptDone,
-    /// One value of a setting, in the list that a command of the palette opens for it (`Change Terminal font weight...`): Return hands the pick on to be written, as the control of the page of
+    /// One value of a setting, in the list that a command of the palette opens for it (`Change Terminal stroke weight...`): Return hands the pick on to be written, as the control of the page of
     /// Settings does, and says `said` for a moment. Never found by the one search and never kept among what was picked lately (`key` is none).
     Pick { pick: crate::config_edit::Pick, said: String },
     /// A key of the page of the keys of the window (`Show keyboard shortcuts`): the id of its row of the table of keys. It is for reading: Return only closes the page. Never found by the one search and
@@ -4555,7 +4555,7 @@ impl Palette {
         palette
     }
 
-    /// A palette of the values of one setting (`Change Terminal font weight...`): a page of a few names with the one in use ticked by its row's own `Show::On` and the keys starting on it.
+    /// A palette of the values of one setting (`Change Terminal stroke weight...`): a page of a few names with the one in use ticked by its row's own `Show::On` and the keys starting on it.
     /// Picking one is `PaletteEvent::Run` with `Choice::Pick`.
     pub fn values(entries: Vec<Entry>, page: ValuesPage, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let mut palette = Self::build(entries, tr!(page.placeholder), None, None, theme, window, cx);
@@ -7326,7 +7326,7 @@ mod tests {
         // Sixteen since b3545: `Go to folder...` shows the folders that a shell may be taken to, to pick one to `cd` into.
         // Eighteen since b3360: `Change light theme...` and `Change dark theme...` show the looks, to pick the one of a side of the pair.
         // Nineteen with `Go to recent folder...`, which shows the folders of the panes and of the last commands, to pick one to go to.
-        // Twenty-two with the three of the commands that came with the palette's typed question and its lists of values (b3519, b3579): `Change Terminal font weight...` and `Change sound volume...` show the values of one setting, to pick one, and `Show keyboard shortcuts` shows the keys of the window, to read.
+        // Twenty-two with the three of the commands that came with the palette's typed question and its lists of values (b3519, b3579): `Change Terminal stroke weight...` and `Change sound volume...` show the values of one setting, to pick one, and `Show keyboard shortcuts` shows the keys of the window, to read.
         // Twenty-four with `Recently used tabs, newest first` and `Recently used tabs, oldest first` (b3647, b3648): they show the open tabs by when they were in front, to pick one.
         // Twenty-six with `Change notification position...` and `Change Terminal font style...` (b3942): two more settings that are a choice from a few values.
         // Twenty-seven with `New Thread on computer...` (b3539): it shows the computers that a Thread can be started on, to pick one, as `Recently used tabs, newest first` and `Recently used tabs, oldest first`

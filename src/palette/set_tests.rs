@@ -92,7 +92,8 @@ fn a_switch_is_found_by_its_own_words_as_any_command_and_by_the_words_the_page_s
     // No prefix, no `set`: the commands group lists it for what was typed.
     let rows = search(&entries, &nothing_picked(), Narrow::All, "visual bell");
     let first = rows.iter().find(|row| row.group == Kind::Command.heading()).map(|row| row.entry.title.clone());
-    assert_eq!(first.as_deref(), Some("Disable visual bell"), "on by default, so a press disables: {:?}", titles(&rows));
+    // Mended to the new fact: the switch is named as its row is (`Bell flash`), and the name it had (`visual bell`) is one of its words, so the query still finds it.
+    assert_eq!(first.as_deref(), Some("Disable bell flash"), "on by default, so a press disables: {:?}", titles(&rows));
     // A word the title does not have, but the switch's own words do.
     let rows = search(&entries, &nothing_picked(), Narrow::Settings, "osc 52");
     assert_eq!(ids(&rows).first().map(String::as_str), Some("clipboard-osc52"), "{:?}", titles(&rows));
@@ -125,14 +126,15 @@ fn what_was_picked_lately_is_kept_by_the_switch_and_comes_back_as_the_row_it_is_
     let was_off = entries_for(&off);
     let was_on = entries_for(&on);
     let pick = |entries: &[Entry]| entries.iter().find(|entry| matches!(&entry.choice, Choice::Setting { id, .. } if id == "visual-bell")).cloned().unwrap();
-    assert_eq!(pick(&was_off).title, "Enable visual bell");
-    assert_eq!(pick(&was_on).title, "Disable visual bell");
+    // Mended to the new fact: the switch is named as its row is (`Bell flash`).
+    assert_eq!(pick(&was_off).title, "Enable bell flash");
+    assert_eq!(pick(&was_on).title, "Disable bell flash");
     let key = pick(&was_off).choice.key().expect("a switch is remembered");
     assert_eq!(Some(key.clone()), pick(&was_on).choice.key(), "Enable and Disable are one thing to remember");
     assert_eq!(key, "setting:visual-bell");
     // Found again by its key, it is the row as the switch stands now.
-    assert_eq!(recalled(&was_on, &key).map(|entry| entry.title), Some("Disable visual bell".to_string()));
-    assert_eq!(recalled(&was_off, &key).map(|entry| entry.title), Some("Enable visual bell".to_string()));
+    assert_eq!(recalled(&was_on, &key).map(|entry| entry.title), Some("Disable bell flash".to_string()));
+    assert_eq!(recalled(&was_off, &key).map(|entry| entry.title), Some("Enable bell flash".to_string()));
 }
 
 #[test]

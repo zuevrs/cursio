@@ -913,8 +913,8 @@ pub(super) struct KeepLine {
 /// no new command for the first two, and the switch is the window's own (`SidebarState::past`).
 pub(super) fn keep_lines(idle: bool, each: bool, past: bool, archived: Option<bool>) -> Vec<KeepLine> {
     let mut lines = vec![
-        KeepLine { key: "eye-menu-idle", label: tr!("Programs that ended"), keep: Keep::Idle, ticked: idle, about: None },
-        KeepLine { key: "eye-menu-each", label: tr!("Each busy pane"), keep: Keep::Each, ticked: each, about: None },
+        KeepLine { key: "eye-menu-idle", label: tr!("Programs in list"), keep: Keep::Idle, ticked: idle, about: None },
+        KeepLine { key: "eye-menu-each", label: tr!("Busy pane lines"), keep: Keep::Each, ticked: each, about: None },
         KeepLine { key: "eye-menu-past", label: tr!("Past sessions"), keep: Keep::Past, ticked: past, about: Some(tr!("Under their project")) },
     ];
     // `archived` is `Some(on)` where the line is wanted: with the past rows on, and some sessions put away or the switch already on.

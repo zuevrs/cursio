@@ -97,7 +97,7 @@ fn a_switch_has_one_line_and_the_other_rows_have_their_doors_in_the_list_of_set(
     press(cx, &o, "cmd-p");
     type_words(cx, &o, "set visual bell");
     let said = palette_says(cx, &o);
-    let mentions: Vec<&str> = said.lines().skip(1).filter(|line| line.to_lowercase().contains("visual bell")).collect();
+    let mentions: Vec<&str> = said.lines().skip(1).filter(|line| line.to_lowercase().contains("bell flash")).collect();
     assert!(mentions.len() == 1 && mentions[0].trim_start().starts_with('>'), "the switch is the one line for the row, and the keys are on it (a second line that only opened the page would be two lines for one thing): {said}");
     press(cx, &o, "escape");
     press(cx, &o, "cmd-p");

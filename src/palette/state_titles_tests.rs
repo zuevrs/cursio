@@ -23,8 +23,9 @@ fn a_switch_names_the_state_it_goes_to_in_each_state() {
         (Command::TogglePaneStyle, "Use compact pane heads", "Use comfortable pane heads"),
         (Command::ToggleFileIcons, "Use color file icons", "Use calm file icons"),
         (Command::ToggleExtendedPalette, "Enable extended palette", "Disable extended palette"),
-        (Command::ToggleActivityIdle, "Enable idle processes in activity", "Disable idle processes in activity"),
-        (Command::ToggleEachProcess, "Enable each process in tabs", "Disable each process in tabs"),
+        // Mended to the new fact: the two rows of the tab list are named as the Settings rows and the eye menu name them.
+        (Command::ToggleActivityIdle, "Show programs in list", "Hide programs in list"),
+        (Command::ToggleEachProcess, "Show busy pane lines", "Hide busy pane lines"),
     ] {
         assert_eq!(command.title(), off, "{command:?}: the title is what a press does while the setting is off");
         assert_eq!(command.title_while_on(), Some(on), "{command:?}");

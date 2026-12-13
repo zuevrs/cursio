@@ -1203,7 +1203,7 @@ impl Workspace {
             if dir {
                 items.push(item(tr!("Open a tab here"), "tab", FilesDo::Tab));
             } else {
-                items.push(item(tr!("Download\u{2026}"), "download", FilesDo::Download));
+                items.push(item(tr!("Fetch\u{2026}"), "download", FilesDo::Download));
             }
             items.extend(door_item);
         } else if dir {

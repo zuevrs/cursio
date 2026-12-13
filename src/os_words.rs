@@ -35,7 +35,7 @@ pub(crate) fn file_words(words: &str) -> &str {
 pub(crate) fn file_words_as(windows: bool, words: &str) -> &str {
     match (windows, words) {
         (true, "Show in Finder") => "Show in Explorer",
-        (true, "Reveal the file in Finder") => "Show the file in Explorer",
+        (true, "Show the file in Finder") => "Show the file in Explorer",
         (true, "Open it in an editor, or show it in Finder.") => "Open it in an editor, or show it in Explorer.",
         _ => words,
     }
@@ -176,7 +176,7 @@ mod tests {
     /// The lines that go through `file_words`, as a Mac says them and as Windows does. A new line is given a pair here and a test of `win_rules` finds it by what it passes.
     const FILE_LINES: [(&str, &str); 3] = [
         ("Show in Finder", "Show in Explorer"),
-        ("Reveal the file in Finder", "Show the file in Explorer"),
+        ("Show the file in Finder", "Show the file in Explorer"),
         ("Open it in an editor, or show it in Finder.", "Open it in an editor, or show it in Explorer."),
     ];
 

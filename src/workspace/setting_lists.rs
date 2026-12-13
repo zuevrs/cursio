@@ -1,4 +1,4 @@
-//! The settings that are a choice from a few values, as palette commands: `Change Terminal font weight...`, `Change sound volume...`, `Change notification position...` and `Change
+//! The settings that are a choice from a few values, as palette commands: `Change Terminal stroke weight...`, `Change sound volume...`, `Change notification position...` and `Change
 //! Terminal font style...` (the bold and italic faces) each open a page of the values, the one in use ticked, and a pick writes what the control of that setting on its page of Settings writes (`WorkspaceEvent::Setting`), so the file, a Settings page that is open and the
 //! panes follow as they do for a press there. A setting that gains a list is a row of `values_of` and a command of the palette that says so (`Command::values_page`), and
 //! nothing else: the page, the tick and the pick are the same for every list.

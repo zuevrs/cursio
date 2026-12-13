@@ -28,7 +28,8 @@ const LONE: [(&str, &str, &str); 23] = [
     ("Customize View…", "Customize view", "the palette"),
     ("Notices", "Notices", "the palette, and the line of the pane head's menu"),
     ("Zoom", "Zoom window", "the palette row that stands in for the menu line; Win+Up and the title bar are the system's"),
-    ("Welcome and Setup…", "Set up agents", "the palette"),
+    // Mended to the new fact: the Help menu names the first screen as the palette does (`Set up agents`), where it said `Welcome and Setup`.
+    ("Set Up Agents…", "Set up agents", "the palette"),
     ("Cursio Guide", "Open the guide", "the palette"),
     ("Open Settings File", "Open settings file", "the palette row that stands in for the menu line"),
     ("Release Notes", "Release notes", "the palette"),

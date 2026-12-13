@@ -138,7 +138,8 @@ const FILE_MANAGER_WORDS: Table = Table {
     why: "a Windows window shows a file in Explorer and keeps what is thrown away in the Recycle Bin; give the line to `os_words::file_words`, which says the system's own words, and for a string that is no words for a person (a path, a name) say so in the row",
     places: mac_file_words,
     rows: &[
-        ("src/os_words.rs", 4, "`file_words_as` is the one function that knows the lines of a Mac and the form of each on Windows"),
+        // Lowered to the new fact: the line of a session's file says `Show the file in Finder` as the others do, so it has no `Reveal` any more.
+        ("src/os_words.rs", 3, "`file_words_as` is the one function that knows the lines of a Mac and the form of each on Windows"),
         // Mended to the NEW fact (his A1046a-c, the tab chain): the command that brings a put-away strip or list back is called `Reveal the tabs`, a verb for tabs and no file manager.
         // Mended to the NEW fact (the setting `Pane head`): the command that draws the head of a pane again when it is hidden is called `Reveal pane head`, the same verb for something put away.
         // Mended to the NEW fact (the command `Reveal toolbar`, Rex Beta's name for it): the command that brings the window's top row for a moment when it is away is called `Reveal toolbar`, the same verb again.

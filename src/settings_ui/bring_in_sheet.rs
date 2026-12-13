@@ -1,6 +1,6 @@
 //! Bringing Cursio into every agent that is here, from Settings: one sheet for all of them.
 //!
-//! `Bring in my agents` (Settings, Agents, in More just above `Take Cursio out`; and the palette) says first, agent by agent, what Cursio would write and where, lets a person untick an
+//! `Set up agents` (Settings, Agents, in More just above `Take Cursio out`; and the palette) says first, agent by agent, what Cursio would write and where, lets a person untick an
 //! agent, and on the one press does for each ticked agent what the `Set up` of its row does and what Continue of the first screen does (`agents_page::bring_in::run`, which is `change` of
 //! the page). It adds nothing of its own to what is written. An agent that has all of it already is not listed and is not touched, so a second press finds nothing to do and the sheet says that
 //! every agent has it. The other half of the pair, the way out, is `leave.rs`.
@@ -17,7 +17,7 @@ use crate::catalogue::State as Here;
 use crate::design::card as anatomy;
 
 /// The title of the row in More on the Agents page, what is said under it and the words that find it.
-pub(super) const TITLE: &str = tr_const!("Bring in agents");
+pub(super) const TITLE: &str = tr_const!("Set up agents");
 pub(super) const ABOUT: &str = tr_const!("Puts Cursio's status and skill into each agent that is here. It lists them first.");
 pub(super) const WORDS: &str = "bring in my agents set up install add all every hooks skill status extension cursio";
 
@@ -93,14 +93,14 @@ impl SettingsView {
     /// The row in More on the Agents page, just above the one that takes Cursio out: its button opens the sheet.
     pub(super) fn bring_in_row(&self, cx: &mut Context<Self>) -> Item {
         let open = named(
-            widgets::button("bring-in-open", tr!("Bring in\u{2026}"), Kind::Secondary, self.theme)
+            widgets::button("bring-in-open", tr!("Set up\u{2026}"), Kind::Secondary, self.theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bring_in_open(window, cx))),
             || "bring-in-open".to_string(),
         );
         self.calm_row(calm::Row::new(TITLE).hint(ABOUT).words(WORDS), open)
     }
 
-    /// The palette's `Bring in my agents`: the page of the agents, and the sheet that says what goes into each agent before anything does.
+    /// The palette's `Set up agents in Settings`: the page of the agents, and the sheet that says what goes into each agent before anything does.
     pub fn show_bring_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Agents, window, cx);
         self.bring_in_open(window, cx);
@@ -347,15 +347,15 @@ impl SettingsView {
                 buttons.push(close(self, tr!("Close"), cx));
             }
             Stage::Asking => {
-                subs.push(say(theme.text_dim, tr!("Each agent below is here and lacks something of Cursio's. Untick one to leave it out. Nothing is written before you press Bring in.")));
+                subs.push(say(theme.text_dim, tr!("Each agent below is here and lacks something of Cursio's. Untick one to leave it out. Nothing is written before you press Set up.")));
                 middle.extend(sheet.offers.iter().map(|offer| self.bring_in_offer(offer, cx)));
                 buttons.push(self.bring_in_button("bring-in-cancel", tr!("Cancel"), Kind::Quiet, true, cx, |this, window, cx| this.bring_in_close(window, cx)));
                 // The main button waits for its form: it is the filled one while an agent is ticked.
                 let ready = sheet.ready();
-                buttons.push(self.bring_in_button("bring-in-go", tr!("Bring in"), if ready { Kind::Primary } else { Kind::Secondary }, ready, cx, |this, _, cx| this.bring_in_start(cx)));
+                buttons.push(self.bring_in_button("bring-in-go", tr!("Set up"), if ready { Kind::Primary } else { Kind::Secondary }, ready, cx, |this, _, cx| this.bring_in_start(cx)));
             }
             Stage::Running => {
-                subs.push(say(theme.text_dim, tr!("Bringing Cursio in\u{2026}")));
+                subs.push(say(theme.text_dim, tr!("Setting up your agents\u{2026}")));
             }
             Stage::Done => {
                 let (all, with) = (sheet.verdicts.len(), sheet.verdicts.iter().filter(|verdict| verdict.why.is_none()).count());
@@ -374,7 +374,7 @@ impl SettingsView {
             .min_h_0()
             .gap(px(controls::MD))
             .p(px(anatomy::SHEET_PAD))
-            .child(anatomy::head(&theme, tr!("Bring in my agents"), subs).flex_none())
+            .child(anatomy::head(&theme, tr!(TITLE), subs).flex_none())
             .children((!middle.is_empty()).then(|| {
                 named(
                     div().id("bring-in-scroll").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(anatomy::GAP)).children(middle),

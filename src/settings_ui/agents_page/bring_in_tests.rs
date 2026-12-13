@@ -1,4 +1,4 @@
-//! Tests only: what `Bring in my agents` says before it writes and what it writes (`bring_in.rs`), for two agents in a home that is the test's own (`Places::under`). Nothing here reaches
+//! Tests only: what `Set up agents` says before it writes and what it writes (`bring_in.rs`), for two agents in a home that is the test's own (`Places::under`). Nothing here reaches
 //! beyond the test's folders, and none of it starts an agent.
 
 use super::bring_in::{Missing, Part, What, gives_the_note, list, run};

@@ -90,7 +90,8 @@ fn a_wrong_word_for_activity_idle_costs_that_key_and_not_the_file() {
 fn the_reference_tells_activity_idle() {
     let row = reference_row("activity_idle");
     // Mended to the new fact by design36 (his A762, rule 8): the row said "the eye at the top of the vertical tabs"; the button is a funnel at the foot of them now.
-    for word in ["`false`", "the funnel at the foot", "no agent", "3 seconds", "however quiet", "until you have seen the tab", "clicked its row", "not when it closes", "Settings, Appearance", "`Enable idle processes in activity`"] {
+    // Mended again to the new fact: the palette command that flips it is named as the Settings row is (`Programs in list`).
+    for word in ["`false`", "the funnel at the foot", "no agent", "3 seconds", "however quiet", "until you have seen the tab", "clicked its row", "not when it closes", "Settings, Appearance", "`Show programs in list`"] {
         assert!(row.contains(word), "the row of activity_idle does not say {word}: {row}");
     }
 }
@@ -132,7 +133,8 @@ fn the_reference_tells_activity_each_process() {
     // Mended to the new fact by design36 (his A762, rule 8): "the eye at the top of the vertical tabs" is the funnel at the foot of them, and "the eye off" is "the funnel not lit".
     // And to the new default (his b4160): the cell is `true`, the word of a person's own window, and the row still says the `false` that a file or a script's window has.
     assert!(row.starts_with("| `activity_each_process` | `true` |"), "{row}");
-    for word in ["`false`", "the funnel at the foot", "more than one pane is busy", "one quiet line under it for each busy pane", "gives that pane the keyboard", "one row as ever", "the full list", "Settings, Appearance", "`Enable each process in tabs`"] {
+    // Mended to the new fact: the palette command that flips it is named as the Settings row is (`Busy pane lines`).
+    for word in ["`false`", "the funnel at the foot", "more than one pane is busy", "one quiet line under it for each busy pane", "gives that pane the keyboard", "one row as ever", "the full list", "Settings, Appearance", "`Show busy pane lines`"] {
         assert!(row.contains(word), "the row of activity_each_process does not say {word}: {row}");
     }
 }

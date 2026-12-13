@@ -697,7 +697,7 @@ pub(super) fn menu_lines(
         lines.push((tr!("Copy resume command"), "copy-command", SessionDo::CopyCommand));
     }
     if file {
-        lines.push((tr!(crate::os_words::file_words(tr_const!("Reveal the file in Finder"))), "reveal", SessionDo::Reveal));
+        lines.push((tr!(crate::os_words::file_words(tr_const!("Show the file in Finder"))), "reveal", SessionDo::Reveal));
     }
     lines
 }

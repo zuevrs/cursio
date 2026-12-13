@@ -403,12 +403,11 @@ Resume Thread	Возобновить Тред
 # The new words of the window of the keys pack (b3940): the commands that open a list of values or ask for a number, the page of the keys and the values of the lists (src/palette.rs, src/workspace/setting_asks.rs, src/workspace/setting_lists.rs, src/keymap/table.rs)
 Show keyboard shortcuts	Показать сочетания клавиш
 Change line height…	Изменить высоту строки…
-Change Terminal font weight…	Изменить толщину шрифта терминала…
+Change Terminal stroke weight…	Изменить толщину штриха терминала…
 Change sound volume…	Изменить громкость звука…
-Select font weight…	Выбрать толщину шрифта…
+Select stroke weight…	Выбрать толщину штриха…
 Select sound volume…	Выбрать громкость звука…
 Weight	Толщина
-Terminal font weight	Толщина шрифта терминала
 Volume	Громкость
 Sound volume	Громкость звука
 Keys	Клавиши
@@ -419,11 +418,11 @@ A character spacing moves from {least} to {most} percent	Расстояние м
 A character spacing moves from {least} to {most} points	Расстояние между символами меняется от {least} до {most} пунктов
 A font size goes from {least} to {most} points	Размер шрифта меняется от {least} до {most} пунктов
 Active pane highlight opacity	Непрозрачность выделения активной панели
-Active pane highlight strength	Сила выделения активной панели
+Active pane highlight thickness	Толщина выделения активной панели
 Change Terminal font family…	Изменить семейство шрифта терминала…
 Change Terminal font size…	Изменить размер шрифта терминала…
 Change active pane highlight opacity…	Изменить непрозрачность выделения активной панели…
-Change active pane highlight strength…	Изменить силу выделения активной панели…
+Change active pane highlight thickness…	Изменить толщину выделения активной панели…
 Change character spacing…	Изменить расстояние между символами…
 Change selection background color…	Изменить цвет фона выделения…
 Change selection foreground color…	Изменить цвет текста выделения…
@@ -441,14 +440,14 @@ Float Pane	Сделать панель плавающей
 Remove {name}	Убрать {name}
 Remove {name} from the list? What runs there carries on.	Убрать {name} из списка? То, что там запущено, продолжит работать.
 Select active pane highlight opacity…	Выберите непрозрачность выделения активной панели…
-Select active pane highlight strength…	Выберите силу выделения активной панели…
+Select active pane highlight thickness…	Выберите толщину выделения активной панели…
 Select cursor style…	Выберите вид курсора…
 Select Terminal font…	Выберите шрифт терминала…
 Selection background is now {colour}	Фон выделения теперь {colour}
 Selection background is the look’s own	Фон выделения — собственный у оформления
 Selection foreground is now {colour}	Текст выделения теперь {colour}
 Selection foreground is the cells’ own	Текст выделения — собственный у ячеек
-Strength	Сила
+Thickness	Толщина
 A color such as #264f78, or nothing for the look’s own	Цвет, например #264f78, или ничего — цвет оформления
 Font size in points, from {least} to {most}	Размер шрифта в пунктах, от {least} до {most}
 Type a size in points	Введите размер в пунктах
@@ -502,9 +501,9 @@ loud louder high	громко громче выше
 # The padding questions, the padding fill list and the row for a whole other terminal (src/palette.rs, src/workspace/terminal_look.rs, src/workspace/setting_lists.rs, src/workspace/theme_file_import.rs)
 Change horizontal padding…	Изменить горизонтальные отступы…
 Change vertical padding…	Изменить вертикальные отступы…
-Change padding fill…	Изменить заливку отступов…
+Change padding color…	Изменить цвет отступов…
 Import from another terminal…	Импортировать из другого терминала…
-Select padding fill…	Выберите заливку отступов…
+Select padding color…	Выберите цвет отступов…
 Horizontal padding in points, {least} to {most}; {usual} is usual	Горизонтальный отступ в пунктах, {least}–{most}; обычный — {usual}
 Vertical padding in points, {least} to {most}; {usual} is usual	Вертикальный отступ в пунктах, {least}–{most}; обычный — {usual}
 Type a number of points	Введите число пунктов
@@ -558,7 +557,7 @@ Open at login	Открывать при входе
 Window on launch	Окно при запуске
 Off starts Cursio in the background; its icon or its shortcut brings the window	Если выключено, Cursio запускается в фоне; окно появляется по его значку или по сочетанию клавиш
 Trackpad gestures	Жесты трекпада
-Pinch to zoom a pane, swipe to put the tab list away	Щипок масштабирует панель, а свайп убирает список вкладок
+Pinch to zoom a pane, swipe to hide the tab list	Щипок масштабирует панель, а свайп скрывает список вкладок
 Display language	Язык интерфейса
 Applies the next time Cursio opens.	Применяется при следующем запуске Cursio.
 Follows the system’s list of languages	Берётся из списка языков системы
@@ -1967,9 +1966,9 @@ Removed {name}: what runs there carries on	Удалён {name}: то, что т�
 # src/workspace/continue_all.rs
 No Thread is waiting to go on after the restart	Нет Тредов, ожидающих продолжения после перезапуска
 # src/workspace/customize_view.rs
-{place}, hides when not in use	{place}, скрывается, когда не используется
+{place}, auto-hide	{place}, автоскрытие
 Change theme…	Сменить тему…
-Hides when not in use	Скрывается, когда не используется
+Auto-hide	Автоскрытие
 # src/workspace/each_rows.rs
 Put the panes away	Убрать панели
 Show the panes	Показать панели
@@ -2326,7 +2325,7 @@ Next Waiting Pane in This Window	Следующая ждущая панель в
 Next Computer	Следующий компьютер
 Previous Computer	Предыдущий компьютер
 Help	Справка
-Welcome and Setup…	Приветствие и настройка…
+Set Up Agents…	Настроить агентов…
 Cursio Guide	Руководство по Cursio
 Open Settings File	Открыть файл настроек
 Release Notes	Примечания к выпуску
@@ -4515,15 +4514,15 @@ copy on select	копирование при выделении
 flash of copied text	вспышку скопированного текста
 generated titles	созданные названия
 paste confirmation	подтверждение вставки
-minimum contrast	минимальную контрастность
+fixing of low contrast	исправление низкого контраста
 forced theme palette for text	принудительную палитру темы для текста
 copying to the clipboard by programs	копирование в буфер обмена программами
 secure keyboard entry	защищённый ввод
 protection of password prompts	защиту запросов пароля
-visual bell	визуальный звонок
+bell flash	вспышку звонка
 smooth scrolling	плавную прокрутку
 overscroll	прокрутку за край
-echo at once on remote panes	немедленное эхо на удалённых панелях
+instant remote echo	мгновенное эхо в удалённых панелях
 command suggestions	подсказки команд
 completion menu	меню автодополнения
 shell integration	интеграцию с оболочкой
@@ -4534,9 +4533,9 @@ cursor trail	след курсора
 cursor glow	свечение курсора
 smooth cursor movement	плавное движение курсора
 font ligatures	лигатуры шрифта
-history on disk	историю на диске
-tape of agent panes	запись панелей с агентами
-recently used paths	недавно использованные пути
+saving pane history	сохранение истории панелей
+recording of agent panes	запись панелей агентов
+recent paths	недавние пути
 matching of the program's background	подстройку под фон программы
 matching of the program's background by the head	подстройку под фон программы по шапке
 extended palette	расширенную палитру
@@ -4544,20 +4543,20 @@ moving the cursor by a click	перемещение курсора щелчко�
 round selection corners	скруглённые углы выделения
 reversed selection	инвертированное выделение
 keeping panes even	выравнивание панелей
-fade when the window is in the back	затухание, когда окно сзади
+fading of an inactive window	приглушение неактивного окна
 pane buttons at rest	кнопки панели в покое
-highlighting the pane in front	подсветку панели впереди
+highlighting the active pane	выделение активной панели
 focus follows mouse	фокус, следующий за мышью
 banners	баннеры
 dock badge	значок в Dock
-notifications of the bell	уведомления о звонке
+bell banner	баннер звонка
 messages from programs	сообщения от программ
-exit code in banners	код выхода в баннерах
+exit code banner	баннер с кодом выхода
 buttons on banners	кнопки на баннерах
-limit reset notifications	уведомления о сбросе лимита
-quiet in a focus	тишину в режиме «Фокусирование»
-continue when a limit resets	продолжение при сбросе лимита
-warn when a limit is near	предупреждение о близком лимите
+limit reset banner	баннер о сбросе лимита
+muting in Focus	тишину в Фокусе
+continuing after reset	продолжение после сброса
+limit warning	предупреждение о лимите
 Disable	Выключить
 Enable	Включить
 
@@ -5037,7 +5036,7 @@ The agent gave these no title; a press lists them by time	У этих сесси
 Pin to the top	Закрепить вверху
 Open as Thread	Открыть как Тред
 Copy resume command	Копировать команду возобновления
-Reveal the file in Finder	Показать файл в Finder
+Show the file in Finder	Показать файл в Finder
 What was done to the sessions could not be saved: {why}	Не удалось сохранить сделанное с сессиями: {why}
 Filter sessions	Фильтр сессий
 Reading sessions…	Читаем сессии…
@@ -5452,7 +5451,7 @@ Add to an agent’s prompt…	Добавить в промпт агента…
 View at HEAD	Показать в HEAD
 File history	История файла
 Open a tab here	Открыть вкладку здесь
-Download…	Скачать…
+Fetch…	Получить…
 Copy path from the project	Копировать путь от корня проекта
 # src/workspace/move_pane.rs
 closes tab	закроет вкладку
@@ -5990,9 +5989,7 @@ Fold project’s tabs	Свернуть вкладки проекта
 Close pinned tab…	Закрыть закреплённую вкладку…
 Close tabs below	Закрыть вкладки ниже
 Needs you first	Сначала те, кто ждёт вас
-Programs that ended	Завершённые программы
 # src/workspace/sidebar.rs
-Each busy pane	Каждая занятая панель
 Every tab	Каждая вкладка
 Only what the agents do	Только то, что делают агенты
 Right-click: what the list keeps	Правый клик: что хранит список
@@ -6003,7 +6000,6 @@ Join a session…	Присоединиться к сессии…
 Customize view…	Настроить вид…
 Keep in the list	Оставлять в списке
 # src/workspace/sidebar_hide.rs
-Put the tab list away	Убрать список вкладок
 # src/workspace/start_tab.rs
 That agent cannot be started now	Этого агента сейчас нельзя запустить
 {agent} opened in its Terminal: {computer} has no Node.js for its Thread.	{agent} открыт в Терминале: на {computer} нет Node.js для его Треда.
@@ -8289,8 +8285,8 @@ Use compact pane heads	Компактные заголовки панелей
 Change option key behavior	Изменить поведение клавиши Option
 Change cursor blink interval…	Изменить интервал мигания курсора…
 Enable extended palette	Включить расширенную палитру
-Enable idle processes in activity	Включить показ простаивающих процессов в активности
-Enable each process in tabs	Включить показ каждого процесса во вкладках
+Show programs in list	Показать программы в списке
+Show busy pane lines	Показать строки занятых панелей
 Change interface style…	Изменить стиль интерфейса…
 Auto-hide the tab list	Автоскрытие списка вкладок
 Always show the tab list	Всегда показывать список вкладок
@@ -8328,8 +8324,8 @@ Interface style: Classic	Стиль интерфейса: классически
 Use comfortable rows	Использовать просторные строки
 Use comfortable pane heads	Использовать просторные заголовки панелей
 Disable extended palette	Выключить расширенную палитру
-Disable idle processes in activity	Выключить показ простаивающих процессов в активности
-Disable each process in tabs	Выключить показ каждого процесса во вкладках
+Hide programs in list	Скрыть программы в списке
+Hide busy pane lines	Скрыть строки занятых панелей
 Hide model under Threads	Скрыть модель под Тредами
 Use calm file icons	Спокойные значки файлов
 Hide activity in tabs	Скрыть активность во вкладках
@@ -8527,8 +8523,8 @@ toggle pane style compact comfortable head header title bar tight spacing dense 
 option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal	клавиша option alt meta escape специальные символы акценты левая правая сторона авто раскладка клавиатура мёртвые клавиши отправляет набирает терминал
 cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret number type typed terminal	курсор мигание интервал скорость миллисекунды медленно быстро свой частота задержка время между миганиями каретка число ввести набрать терминал
 toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme	переключить расширенная палитра 256 цветов куб серые ansi сгенерировать терминал вид тема
-toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch	переключить простаивающие процессы активность глаз только что делают агенты вертикальные вкладки список программа работает закончилась тихо оболочка
-toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch	переключить каждый процесс вкладки активность глаз вертикальный список панели занято строка под именем агент программа работает одна строка для каждой панели
+toggle programs in list idle processes in activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch	переключить программы в списке простаивающие процессы активность глаз только что делают агенты вертикальные вкладки список программа работает закончилась тихо оболочка
+toggle busy pane lines each process in tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch	переключить строки занятых панелей каждый процесс вкладки активность глаз вертикальный список панели занято строка под именем агент программа работает одна строка для каждой панели
 interface style look glass classic translucent transparent solid frosted blur see through desktop vibrancy window panels sidebar controls appearance	стиль интерфейса вид стекло классический полупрозрачный прозрачный сплошной матовый размытие рабочий стол окно панели боковая панель элементы управления внешний вид
 hide show tab tabs list sidebar side column vertical auto autohide auto-hide edge drawer hover reveal slide away space room panes wide left pointer mouse until needed	скрыть показать вкладки список боковая панель столбец вертикальный авто автоскрытие край выдвижная наведение показать уйти место панели широкие слева указатель мышь пока не нужно
 always show hide tab tabs list sidebar side column vertical auto edge drawer pin pinned keep open stay visible permanent left never	всегда показывать скрыть вкладки список боковая панель столбец вертикальный авто край выдвижная закрепить открытой видимой постоянно слева никогда
@@ -8915,21 +8911,18 @@ Taking Cursio out…	Убираем Cursio…
 Removing Cursio…	Удаляем Cursio…
 Cursio is out of {n} agent.	Cursio убран из {n} агента.	Cursio убран из всех {n} агентов.	Cursio убран из всех {n} агентов.
 Cursio is out of {out} of the {all} agents; the rest are below.	Cursio убран из {out} из {all} агентов; остальные ниже.
-Bring in my agents	Подключить моих агентов
 Take Cursio out of agents	Убрать Cursio из агентов
-Bring in agents	Подключить агентов
 Puts Cursio's status and skill into each agent that is here. It lists them first.	Добавляет статус и навык Cursio каждому найденному агенту. Сначала показывает список.
 This window keeps its data in a folder of its own, so it leaves the folders of your agents as they are. Nothing is put in here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов. Здесь ничего не добавляется.
 Set up agents in Settings	Настроить агентов в настройках
-Bring in…	Подключить…
-Bring in	Подключить
+Set up…	Настроить…
 left alone: {why}	не тронут: {why}
 Cursio is in	Cursio подключён
 not in: {why}	не подключён: {why}
 No agent that is here and not signed out was found.	Не найдено ни одного агента, который установлен и не требует входа.
 Cursio is already in every agent that is here.	Cursio уже подключён ко всем найденным агентам.
-Each agent below is here and lacks something of Cursio's. Untick one to leave it out. Nothing is written before you press Bring in.	Каждому агенту ниже чего-то не хватает от Cursio. Снимите галочку, чтобы пропустить агента. Пока вы не нажмёте «Подключить», ничего не записывается.
-Bringing Cursio in…	Подключаем Cursio…
+Each agent below is here and lacks something of Cursio's. Untick one to leave it out. Nothing is written before you press Set up.	Каждому агенту ниже чего-то не хватает от Cursio. Снимите галочку, чтобы пропустить агента. Пока вы не нажмёте «Настроить», ничего не записывается.
+Setting up your agents…	Настраиваем ваших агентов…
 Cursio is in {n} agent.	Cursio подключён к {n} агенту.	Cursio подключён ко всем {n} агентам.	Cursio подключён ко всем {n} агентам.
 for {agents}	для {agents}
 Cursio is in {with} of the {all} agents; the rest are below.	Cursio подключён к {with} из {all} агентов; остальные ниже.
