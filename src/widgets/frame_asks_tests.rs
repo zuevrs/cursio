@@ -136,6 +136,24 @@ const ROWS: &[Row] = &[
         reason: "the wait has an end (the tip's delay) and the fade is `TIP_IN` long; a tip that is shown and still asks nothing; the one frame is asked the first time the card is drawn \
                  (`comes_into_sight`), so that a layer that gives way to a tip in sight is asked again with the tip in it",
     },
+    // A tip that comes into sight (`Tip::comes_into_sight`) draws the window once more, so that a layer that gives way to a tip in sight is asked again with the tip in it.
+    Row {
+        file: "src/widgets.rs",
+        calls: 1,
+        what: "a tooltip that comes into sight: one more frame, for the layers that give way to a tip in sight",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "`note_in_sight` is true the first time a tip is drawn and false at every frame after it, so a tip that stands asks nothing",
+    },
+    // The panel of files that fills the window glides between its card and the room it fills (`render_files_fill`).
+    Row {
+        file: "src/workspace/files_fill.rs",
+        calls: 1,
+        what: "the panel of files on its way between its card and the room it fills: the next frame until it is at its box",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "the glide is a short spring that ends by itself, and nothing asks while the panel stands in either place; where motion is not wanted, or a script steps the clock, the panel is at its end at once and nothing asks",
+    },
     Row {
         file: "src/widgets/tip_travel.rs",
         calls: 1,
@@ -749,8 +767,9 @@ fn the_lint_stops_a_new_call_and_a_row_that_says_too_much_and_a_row_of_a_call_th
     *found.get_mut("src/widgets.rs").expect("widgets.rs asks") += 1;
     let said = misses(&found, ROWS);
     assert!(said.contains("src/a_new_file.rs asks for a frame 1 time(s) and has no row"), "{said}");
-    // Mended to the new fact: the dot grid is gone from `widgets.rs` with its two calls and their two rows, so the file asks 5 times and its rows say 5; one call more is 6 over 5.
-    assert!(said.contains("src/widgets.rs asks for a frame 6 time(s) and its rows say 5: a call needs a row"), "{said}");
+    // Mended to the new fact: the dot grid is gone from `widgets.rs` with its two calls and their two rows, and the tooltip that comes into sight has asked for a frame since, with its row, so the file asks 6
+    // times and its rows say 6; one call more is 7 over 6.
+    assert!(said.contains("src/widgets.rs asks for a frame 7 time(s) and its rows say 6: a call needs a row"), "{said}");
     // A call that went: the file is not in the program any more, or has fewer calls than its rows say.
     let mut found = calls();
     found.remove("src/element.rs");
