@@ -390,10 +390,13 @@ impl Wanted {
         if self.letters.is_empty() {
             return Some((0, true));
         }
-        if let Some(want) = &self.ascii
-            && text.is_ascii()
-        {
-            return score_ascii(want, text.as_bytes());
+        if text.is_ascii() {
+            return match &self.ascii {
+                Some(want) => score_ascii(want, text.as_bytes()),
+                // A letter that is no ASCII letter even when it is made small is in no text that is ASCII, whatever the other letters are: the whole of a long list of names (a project of
+                // fifty thousand files typed into in Russian) is passed over by the one look at each name, and not by taking each name apart.
+                None => None,
+            };
         }
         // The text in the one form too, and `firm` reads it as it is: a letter that was two characters is one, and no mark stands for a boundary.
         let text = crate::fold::form(text);
@@ -1547,3 +1550,6 @@ mod text_folding_windows_tests;
 // A query of several words finds the row that has them all, in any order (`tab new` is `New tab`).
 #[cfg(test)]
 mod terms_tests;
+
+#[cfg(test)]
+mod ascii_tests;
