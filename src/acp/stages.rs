@@ -62,6 +62,11 @@ impl Stages {
         (self.sink)(stage, ms);
     }
 
+    /// The adapter is on this computer and ready to start, and the person's own program passed its look: what is left before the spawn is the spawn.
+    pub(super) fn adapter_ready(&mut self, at: Duration) {
+        self.mark(Stage::AdapterReady, at);
+    }
+
     /// The adapter's process is spawned.
     pub(super) fn spawned(&mut self, at: Duration) {
         self.mark(Stage::AdapterSpawned, at);

@@ -116,6 +116,7 @@ fn what_a_start_waits_for_follows_the_last_stage_that_the_programs_of_its_pane_n
         (Stage::ShellSlow, Some(Awaiting::Shell)),
         (Stage::LineTyped, Some(Awaiting::Shell)),
         (Stage::AcpStarted, Some(Awaiting::Agent)),
+        (Stage::AdapterReady, Some(Awaiting::Agent)),
         (Stage::AdapterSpawned, Some(Awaiting::Agent)),
         (Stage::Hello, Some(Awaiting::Agent)),
         (Stage::Initialized, Some(Awaiting::Session)),

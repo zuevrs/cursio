@@ -1889,6 +1889,9 @@ fn run(mut options: Options) -> i32 {
         say_failed_start(&mut std::io::stdout(), &mut std::io::stderr(), key.as_ref(), &events, &technical);
         return code;
     }
+    if let Some(stages) = stages.as_mut() {
+        stages.adapter_ready(begun.elapsed());
+    }
     let by_npx = prepared.by_npx;
     let (mut direct, mut said) = (prepared.in_use, prepared.say);
     // A person who typed this at a shell is told what is being started: the spawn of the agent's program takes seconds on a slow computer, and the screen stood blank for all of them. A Thread has no

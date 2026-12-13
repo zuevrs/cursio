@@ -66,6 +66,9 @@ pub enum Stage {
     /// The rows that were read from the agent's own file are on the screen, before the agent is up (build89, `s2`): what the person
     /// sees first. A Thread of an agent that has no file to read, or that is not asked to go back to a session, never has it.
     PreviewShown,
+    /// What `cursio acp` does before the agent's program can start is done: the adapter is on this computer, the person's own program was asked its version, and any wait for
+    /// another start's install is over. The time from `AcpStarted` to here is `cursio acp`'s own; from here to `AdapterSpawned` is the spawn.
+    AdapterReady,
     /// The adapter's process was spawned.
     AdapterSpawned,
     /// `cursio acp` told the window that the Thread is there and who is in it (`Event::Hello` with `ready: false`, fix209): the line that
@@ -107,7 +110,7 @@ pub enum Stage {
 
 impl Stage {
     /// Every stage in the order a start goes through them (the tests pin that order and the one word of each; `from_word` reads it).
-    pub const ALL: [Stage; 24] = [
+    pub const ALL: [Stage; 25] = [
         Stage::Press,
         Stage::Decided,
         Stage::OldEnded,
@@ -117,6 +120,7 @@ impl Stage {
         Stage::LineTyped,
         Stage::AcpStarted,
         Stage::PreviewShown,
+        Stage::AdapterReady,
         Stage::AdapterSpawned,
         Stage::Hello,
         Stage::Initialized,
@@ -146,6 +150,7 @@ impl Stage {
             Stage::LineTyped => "line_typed",
             Stage::AcpStarted => "acp_started",
             Stage::PreviewShown => "preview_shown",
+            Stage::AdapterReady => "adapter_ready",
             Stage::AdapterSpawned => "adapter_spawned",
             Stage::Hello => "hello",
             Stage::Initialized => "initialized",
@@ -176,6 +181,7 @@ impl Stage {
             Stage::LineTyped => "line typed",
             Stage::AcpStarted => "cursio acp began",
             Stage::PreviewShown => "old rows shown",
+            Stage::AdapterReady => "adapter ready to start",
             Stage::AdapterSpawned => "adapter spawned",
             Stage::Hello => "Thread said hello",
             Stage::Initialized => "adapter answered initialize",
@@ -218,7 +224,7 @@ impl Stage {
     pub fn awaiting(self) -> Option<Awaiting> {
         match self {
             Stage::Press | Stage::Decided | Stage::OldEnded | Stage::ShellSlow | Stage::ShellUp | Stage::LineTyped => Some(Awaiting::Shell),
-            Stage::AcpStarted | Stage::AdapterSpawned | Stage::Hello => Some(Awaiting::Agent),
+            Stage::AcpStarted | Stage::AdapterReady | Stage::AdapterSpawned | Stage::Hello => Some(Awaiting::Agent),
             Stage::Initialized | Stage::LoadSent => Some(Awaiting::Session),
             Stage::FirstUpdate => Some(Awaiting::Replay),
             Stage::FieldReady

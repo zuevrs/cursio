@@ -58,6 +58,10 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 mod own;
 pub use own::{fetch_plan, is_fetching, npx_fetch_plan, npx_has_it, stop_fetch};
 
+/// What a window does for an adapter before a Thread asks for it (`adapters_ahead.rs`).
+#[path = "adapters_ahead.rs"]
+pub(crate) mod ahead;
+
 /// The old versions of the adapters, taken away by what runs from them and not by the clock (`adapters_prune.rs`). What taking them away would give back is counted by the window's own
 /// Storage code, which reads the folders from here.
 #[path = "adapters_prune.rs"]
@@ -1611,6 +1615,8 @@ pub fn install_ahead() {
     }
     let _ = std::thread::Builder::new().name("adapters-ahead".into()).spawn(|| {
         let w = Where::of_window();
+        // First, because it is quick: the person's own program is asked its version, so that no Thread pays the system's first look at a file that was just updated.
+        ahead::ask_own_versions(&w);
         let _ = put_ahead(&w, &|adapter| been_here(&w, adapter));
     });
 }
@@ -2073,3 +2079,7 @@ mod still_tests;
 #[cfg(test)]
 #[path = "adapters_idle_tests.rs"]
 mod idle_tests;
+
+#[cfg(test)]
+#[path = "adapters_ahead_tests.rs"]
+mod ahead_tests;

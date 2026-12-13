@@ -102,6 +102,20 @@ fn an_adapter_that_waits_two_seconds_before_initialize_puts_them_on_that_stage_a
 }
 
 #[test]
+fn the_time_before_the_spawn_is_split_in_what_cursio_does_and_the_spawn_and_each_is_noted_once() {
+    let mut run = Watched::new(chatty());
+    run.stages.adapter_ready(Duration::from_millis(3_900));
+    run.stages.spawned(Duration::from_millis(4_100));
+    // A second look, as a restart of the adapter in the same pane would make, adds no second mark: the first of each stands.
+    run.stages.adapter_ready(Duration::from_millis(9_000));
+    run.stages.spawned(Duration::from_millis(9_100));
+    let (ready, spawned) = (at(&run.marks, Stage::AdapterReady).unwrap(), at(&run.marks, Stage::AdapterSpawned).unwrap());
+    assert_eq!((ready, spawned), (3_900, 4_100), "what is before `ready` is the start's own, what is between is the spawn");
+    assert_eq!(order(&run.marks), [Stage::AcpStarted, Stage::AdapterReady, Stage::AdapterSpawned]);
+    assert!(Stage::PreviewShown < Stage::AdapterReady && Stage::AdapterReady < Stage::AdapterSpawned, "the stages are listed the way a start goes");
+}
+
+#[test]
 fn a_session_that_is_gone_back_to_is_asked_with_load_and_the_replay_begins_at_its_first_update() {
     let mut run = Watched::new(Options { resume: Some("sess-9".into()), ..chatty() });
     run.stages.spawned(Duration::from_millis(40));
