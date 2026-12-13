@@ -20,9 +20,9 @@ use super::session_note_rows::{run_height, visible_run};
 use super::session_rows::{Sight, SessionsCache, folds_back, list_folds_back, list_more_words, next_batch, scroll_to_show_clear, seen_of_section};
 use super::*;
 use crate::workspace::sessions_door::Door;
-use crate::workspace::sidebar::SIDE;
+use crate::workspace::sidebar::{HEADING, HEADING_TOP, SIDE};
 use crate::workspace::sidebar::fade::Fade;
-use crate::design::Lit;
+use crate::design::{self, Lit, Tone};
 
 /// How long what was read of the sessions is believed while no door asked for them: the rows say what there is, so a minute is soon enough.
 const LIST_EARLIER_FOR: Duration = Duration::from_secs(60);
@@ -40,6 +40,47 @@ enum Foot {
     More(usize),
     /// The press listed all the rest: `Show fewer` folds the list back to its first rows.
     Fewer,
+}
+
+/// How tall the sign of the border is: a heading's height, so that the list keeps the one rhythm of its lines.
+const SIGN_H: f32 = HEADING;
+
+/// What stands over the first past row of a project's block, to tell the sessions that are over from the tabs that are open (his A1396, «не понятно вот граница сессий и просто табов»).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::workspace) enum Sign {
+    /// No past row is listed here: nothing to tell from.
+    None,
+    /// `Past sessions`: the rows stand in the group of their own project, after its tabs.
+    Plain,
+    /// `Past sessions · alpha`: the project has no group of its own (its tabs are pinned or in a section of the person's), so its rows stand under the tabs of another group and the sign says whose they are.
+    Of(String),
+}
+
+impl Sign {
+    /// What the sign says, none where there is no sign.
+    pub(in crate::workspace) fn words(&self) -> Option<String> {
+        match self {
+            Sign::None => None,
+            Sign::Plain => Some(tr!("Past sessions").to_string()),
+            Sign::Of(project) => Some(tr_f!("Past sessions \u{b7} {name}", name = project)),
+        }
+    }
+
+    /// How much room it takes in the list.
+    fn height(&self) -> f32 {
+        if *self == Sign::None { 0.0 } else { SIGN_H }
+    }
+}
+
+/// The sign that a project's block has, from how many past rows it lists and whether the project has a group of its own in the list (`project` is its name). One sign stands over a block, under the
+/// last tab of its group and over its first row, wherever a row is listed; where the project has no group of its own it says whose the rows are. A block with no row (only the line that says the
+/// agents are being asked) has none. A sign is part of its block: it is drawn, folded and counted with the rows, and is no stop of the keys.
+pub(in crate::workspace) fn border_sign(rows: usize, own_group: bool, project: &str) -> Sign {
+    match (rows, own_group) {
+        (0, _) => Sign::None,
+        (_, true) => Sign::Plain,
+        (_, false) => Sign::Of(project.to_string()),
+    }
 }
 
 /// The past sessions of the project as one frame has them: the rows in the order they are drawn, how tall each is and the whole is, and the line at the foot.
@@ -62,6 +103,9 @@ pub(in crate::workspace) struct PastBlock {
     /// The agents that are asked for this project's sessions for the first time: a quiet line under the rows says it while they answer (`reading_words`). Empty for every other project and
     /// for an agent that is asked again; such a block may have no row at all.
     reading: Vec<String>,
+    /// What stands over the first row: the sign of the border (`border_sign`), and how tall it is, which the rows stand under.
+    sign: Sign,
+    lead: f32,
     /// How tall the block is when it is whole.
     pub(in crate::workspace) height: f32,
     /// How much of it the list draws: whole, or while the heading of its project folds or unfolds the share that the move has now (`FoldMove::share`); a folded project has none.
@@ -71,7 +115,15 @@ pub(in crate::workspace) struct PastBlock {
 impl PastBlock {
     /// How tall the part is that a door to the sessions brings into view: the first two rows.
     pub(in crate::workspace) fn first_look(&self) -> f32 {
-        self.height.min(2.0 * super::calm::session_row_height())
+        self.height.min(self.lead + 2.0 * super::calm::session_row_height())
+    }
+
+    /// The block with another sign over its rows (`border_sign`): the room it takes is counted again.
+    pub(in crate::workspace) fn with_sign(mut self, sign: Sign) -> Self {
+        self.height += sign.height() - self.lead;
+        self.lead = sign.height();
+        self.sign = sign;
+        self
     }
 
     /// How tall the block is as the list counts it and draws it now: its height, or the share of it that a fold of its heading has left.
@@ -83,13 +135,30 @@ impl PastBlock {
     fn stop_place(&self, stop: usize) -> Option<(f32, f32)> {
         let rows = self.rows.len();
         if stop < rows {
-            Some((run_height(&self.heights, 0, stop), self.heights[stop]))
+            Some((self.lead + run_height(&self.heights, 0, stop), self.heights[stop]))
         } else if stop == rows && self.foot != Foot::None {
-            Some((run_height(&self.heights, 0, rows), super::FOLD_ROW_H))
+            Some((self.lead + run_height(&self.heights, 0, rows), super::FOLD_ROW_H))
         } else {
             None
         }
     }
+}
+
+/// The sign of the border as a line of the list: its words in the small faint type of the headings, and a hairline from them to the end of the row, the word standing where the headings' and the rows' marks do.
+fn sign_row(words: String, theme: Theme) -> gpui_kit::Div {
+    div()
+        .w_full()
+        .flex_none()
+        .h(px(SIGN_H))
+        .pt(px(HEADING_TOP))
+        .px(px(super::calm::ROW_INSET))
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .text_size(px(11.0))
+        .text_color(theme.text_faint)
+        .child(div().min_w_0().truncate().child(SharedString::from(words)))
+        .child(div().flex_1().min_w(px(design::SM)).h(px(1.0)).bg(design::line(&theme, Tone::Ground)))
 }
 
 /// What the second press at the end of `More (N)` says: it puts `count` sessions away at once, and they are kept (his A1248g).
@@ -161,11 +230,17 @@ impl Workspace {
         let mut blocks: Vec<PastBlock> = Vec::new();
         let mut next_ix = 0;
         if let Some(root) = front.as_deref() {
-            let folded = crate::sidebar::past_place(sections, root).is_some_and(|(at, group)| sections[at].groups[group].folded);
+            let place = crate::sidebar::past_place(sections, root);
+            let folded = place.is_some_and(|(at, group)| sections[at].groups[group].folded);
             let share = share_of(root, folded);
             if share > 0.0
                 && let Some(mut block) = self.past_block(root, next_ix, cx)
             {
+                // A project that has no group of its own in the list has its rows after the last group's tabs: the sign says whose they are.
+                if place.is_none() {
+                    let sign = border_sign(block.rows.len(), false, &self.config.project_label(root));
+                    block = block.with_sign(sign);
+                }
                 block.share = share;
                 next_ix += block.rows.len();
                 blocks.push(block);
@@ -228,11 +303,15 @@ impl Workspace {
         };
         // A block that has only the line that says the agents are asked has no foot: there is nothing for it to fold.
         let foot = if layout.rows.is_empty() { Foot::None } else { foot };
-        let height = heights.iter().sum::<f32>()
+        // The sign over the rows: the plain one here, as the project has a group of its own; `past_blocks` says whose the rows are where it has none.
+        let sign = border_sign(layout.rows.len(), true, "");
+        let lead = sign.height();
+        let height = lead
+            + heights.iter().sum::<f32>()
             + if foot == Foot::None { 0.0 } else { super::FOLD_ROW_H }
             + if cut.is_some() { super::CUT_ROW_H } else { 0.0 }
             + if reading.is_empty() { 0.0 } else { super::CUT_ROW_H };
-        Some(PastBlock { root: root.to_path_buf(), front, first_ix, cached, rows: layout.rows, heights, foot, cut, reading, height, share: 1.0 })
+        Some(PastBlock { root: root.to_path_buf(), front, first_ix, cached, rows: layout.rows, heights, foot, cut, reading, sign, lead, height, share: 1.0 })
     }
 
     /// The line at the foot of a project's past rows was pressed (`More (N)` or `Show fewer`): the project lists all of its sessions, or the first three again. Only that project's
@@ -354,7 +433,13 @@ impl Workspace {
                 Foot::Fewer => " | fewer".to_string(),
             };
             let cut = block.cut.map(|bound| format!(" | {}", cut_words(bound))).unwrap_or_default();
-            [foot, cut].concat()
+            // The sign of the border, last, so that what a script waits for before it is as it was.
+            let sign = match &block.sign {
+                Sign::None => String::new(),
+                Sign::Plain => " | sign".to_string(),
+                Sign::Of(project) => format!(" | sign of {project}"),
+            };
+            [foot, cut, sign].concat()
         };
         let mut out = match blocks.iter().find(|block| block.front) {
             Some(block) => format!("  past: on | {} rows{}\n", block.rows.len(), tail(block)),
@@ -417,18 +502,23 @@ impl Workspace {
             self.sidebar.scroll.set_offset(gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(-to * crate::scale::factor())));
             scroll_top = to;
         }
-        let (vis_top, vis_bottom) = seen_of_section(scroll_top, view, Some(top), 2.0 * row_h);
+        let (vis_top, vis_bottom) = seen_of_section(scroll_top, view, Some(top + past.lead), 2.0 * row_h);
         let (first, last) = visible_run(&past.heights, vis_top, vis_bottom);
         let now = sessions::wall_now();
         // The stop of the Tab key and the keys of the list are the project in front's alone: a second place that tracked the same focus would take them from it.
         let mut list = if past.front { self.sessions_list_div(&focus, cx) } else { self.sessions_glimpse_div(past.first_ix, cx) }.px(px(SIDE));
+        // The sign of the border stands over the first row, under the last tab of the group: the block is drawn after the tabs.
+        if let Some(words) = past.sign.words() {
+            let name = if past.front { "side-past-sign".to_string() } else { format!("side-past-sign-{}", past.first_ix) };
+            list = list.child(fade.wrap(top, SIGN_H, probe::named(sign_row(words, self.theme), move || name.clone()).into_any_element()));
+        }
         if first > 0 {
             list = list.child(div().h(px(run_height(&past.heights, 0, first))).flex_none());
         }
         for ix in first..last {
             let at = past.rows[ix];
             let row = self.session_row(past.first_ix + ix, &items[at], &seen[at], now, rect, ringed && card.session_pick == ix, window, cx);
-            list = list.child(fade.wrap(top + run_height(&past.heights, 0, ix), past.heights[ix], row));
+            list = list.child(fade.wrap(top + past.lead + run_height(&past.heights, 0, ix), past.heights[ix], row));
         }
         if last < count {
             list = list.child(div().h(px(run_height(&past.heights, last, count))).flex_none());
@@ -436,7 +526,7 @@ impl Workspace {
         if ring_here {
             card.sessions_rows_drawn.set(last - first);
         }
-        let foot_top = top + run_height(&past.heights, 0, count);
+        let foot_top = top + past.lead + run_height(&past.heights, 0, count);
         let on_foot = ringed && card.session_pick == count;
         if past.foot != Foot::None {
             if self.sessions_are_rows() {

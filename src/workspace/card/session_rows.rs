@@ -3222,6 +3222,10 @@ mod past_archive_these_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "past_fold_tests.rs"]
 mod past_fold_tests;
+// The sign of the border between the tabs of a group and its past rows (his A1396): where it stands and how often.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "past_sign_tests.rs"]
+mod past_sign_tests;
 // The palette lines of his b4163 in a window: the keyboard to the foot's filter, the sessions read again, the lists of the updates and the report of Diagnostics.
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "palette_words_tests.rs"]
