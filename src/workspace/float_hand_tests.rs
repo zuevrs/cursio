@@ -221,6 +221,23 @@ fn a_pane_carried_over_the_corner_of_another_shows_where_the_float_would_stand_a
 }
 
 #[gpui_kit::test]
+fn a_float_that_is_carried_is_moved_where_a_pane_of_the_split_would_pop_out(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3]]);
+    run(cx, handle, &view, |ws, window, cx| assert!(ws.pop_out(2, window, cx)));
+    run(cx, handle, &view, |ws, _, _| {
+        let corner = Zone::Float(Corner::TopLeft);
+        ws.lift_pane(1);
+        assert!(!ws.carried_is_float(), "a pane of the split is carried");
+        let of_the_split = corner.word_for(ws.carried_is_float());
+        ws.put_down_pane();
+        ws.lift_pane(2);
+        assert!(ws.carried_is_float(), "a float is carried");
+        assert_ne!(corner.word_for(ws.carried_is_float()), of_the_split, "a float that is let go in a corner is moved there, and is not popped out a second time");
+        ws.put_down_pane();
+    });
+}
+
+#[gpui_kit::test]
 fn a_card_of_the_pile_is_dealt_beside_a_pane_by_its_corner_and_never_popped_out(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3]]);
     run(cx, handle, &view, |ws, window, cx| {

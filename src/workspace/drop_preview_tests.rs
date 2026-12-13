@@ -68,7 +68,8 @@ fn every_zone_has_its_own_word_and_its_own_name_for_a_script() {
         Zone::Float(Corner::BottomRight),
     ];
     let words: Vec<&str> = zones.iter().map(|zone| zone.word()).collect();
-    assert_eq!(words, ["Left", "Right", "Top", "Bottom", "Swap", "Pop out", "Pop out", "Pop out", "Pop out"]);
+    // Mended to the new fact: the corner zones said `Pop out`, which the command stopped being called when it became `Float pane`, so the zone says `Float`.
+    assert_eq!(words, ["Left", "Right", "Top", "Bottom", "Swap", "Float", "Float", "Float", "Float"]);
     let slugs: Vec<&str> = zones.iter().map(|zone| zone.slug()).collect();
     assert_eq!(slugs, ["left", "right", "top", "bottom", "swap", "float-top-left", "float-top-right", "float-bottom-left", "float-bottom-right"]);
     // The names that the bands that take the drop have (`move_pane::side_word`) are the same.

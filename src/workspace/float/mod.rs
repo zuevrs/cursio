@@ -351,6 +351,11 @@ impl Workspace {
         self.carrying.is_some_and(|id| self.float_hand(id).why_not().is_none())
     }
 
+    /// Whether the pane that is carried floats already: let go in a corner it is moved there, and a pane of the split is floated (`Zone::word_for`).
+    pub(super) fn carried_is_float(&self) -> bool {
+        self.carrying.is_some_and(|id| self.float_hand(id) == Hand::Return)
+    }
+
     /// The size that the pane `id` has as a float when it comes out of its tile in the tab in front: the tile's own (`model::size_of_tile`). None when the box of the tile is not
     /// known (the pane is in a tab behind, or the tab was not laid out yet): the float then has the size that a float has that was never sized.
     pub(super) fn float_size_of_tile(&self, id: PaneId) -> Option<model::Size> {

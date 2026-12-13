@@ -34,7 +34,16 @@ impl Zone {
             Zone::Beside(Side::Up) => tr!("Top"),
             Zone::Beside(Side::Down) => tr!("Bottom"),
             Zone::Swap => tr!("Swap"),
-            Zone::Float(_) => tr!("Pop out"),
+            Zone::Float(_) => tr!("Float"),
+        }
+    }
+
+    /// The word for the pane that is carried: a pane of the split that is let go over a corner of a pane floats (`Float`: the one word of `Float pane`, what the command and the head's button are called), and a
+    /// float that is let go there stands in that corner (`Move here`): it is not floated out of a split a second time.
+    pub(super) fn word_for(self, carried_floats: bool) -> &'static str {
+        match self {
+            Zone::Float(_) if carried_floats => tr!("Move here"),
+            _ => self.word(),
         }
     }
 
@@ -312,6 +321,7 @@ impl Workspace {
         let (rect, _) = self.drop_look.drawn(now, glides)?;
         let theme = self.theme;
         let clear = self.drop_look.clear(now, glides);
+        let carried_floats = self.carried_is_float();
         let word = div()
             .flex_none()
             .h(px(WORD_HEIGHT))
@@ -323,7 +333,7 @@ impl Workspace {
             .text_color(theme.on_fill)
             .text_size(px(12.0))
             .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-            .child(zone.word());
+            .child(zone.word_for(carried_floats));
         let slug = zone.slug();
         // The box of a float is the float where it would stand: a ring that says its edge and no wash (Tern's `.tn-drop.float`), so that the
         // pane under it is read through it.

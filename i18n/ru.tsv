@@ -5237,7 +5237,7 @@ The mark, name, folder and close stay on every pane	Метка, название
 Hide this button	Скрыть эту кнопку
 # src/workspace/drop_preview.rs
 Swap	Поменять местами
-Pop out	Вынести
+Float	Вынести
 # src/workspace/editor_door.rs
 {title} on {machine}	{title} на {machine}
 There is no project folder to open	Нет папки проекта, которую можно открыть
