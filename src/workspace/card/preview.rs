@@ -116,6 +116,9 @@ mod page_hostile_tests;
 // A picture that is opened is asked its size of the disk on a thread of the disk's own.
 #[cfg(test)]
 mod picture_size_tests;
+// A file whose read never ends says so after a while, and Try again asks for it once more.
+#[cfg(all(test, feature = "offscreen"))]
+mod stalled_tests;
 
 /// What is known of the file that is looked at.
 pub(super) enum Shown {
@@ -238,6 +241,12 @@ enum Looked {
     Moved { path: PathBuf, rel: String, stamp: Option<Stamp>, read: Result<(u64, Shown), String>, note: Option<&'static str> },
 }
 
+/// A read of the file that has not come back: how long it has been out (`controls::SlowWatch`), and the form that it asked for, which `Try again` asks for once more.
+struct Out {
+    watch: crate::controls::SlowWatch,
+    form: Form,
+}
+
 /// The file that is looked at.
 pub(super) struct Preview {
     root: PathBuf,
@@ -264,6 +273,8 @@ pub(super) struct Preview {
     /// A Markdown file as the text it is written in, or as the page it makes.
     page: Page,
     _reading: Option<Task<()>>,
+    /// The read of the file that has not come back: so that the line that says `Reading` says, after a while, that it takes longer than expected and has `Try again`.
+    out: Option<Out>,
     /// What the document that a plugin drew of the file says back to the peek (a click that no field took).
     hears: Option<Subscription>,
     /// The Thread that asked for the file (the pane that had the keys when a chip, a row of the tree or a card opened it): the file is
@@ -614,6 +625,7 @@ impl Workspace {
         } else {
             (Shown::Reading, 0, Some(self.preview_read(&root, &rel, &path, Form::Natural, cx)))
         };
+        let out = reading.as_ref().map(|_| Out { watch: crate::controls::SlowWatch::begin(cx), form: Form::Natural });
         // The Thread that had the keys when the file was asked for is the one that `Add to prompt` writes to, wherever the file is read (in the panel).
         let asker = self.tabs.get(self.active).map(|tab| tab.focused).filter(|id| self.panes.get(id).is_some_and(|pane| pane.shows_chat()));
         let file = path.clone();
@@ -634,6 +646,7 @@ impl Workspace {
             picked: None,
             page: Page::default(),
             _reading: reading,
+            out,
             hears: None,
             asker,
             follow,
@@ -784,19 +797,19 @@ impl Workspace {
         let far = self.far.clone();
         let (asked_root, asked_rel, kept, named) = (root.to_path_buf(), rel.to_string(), path.to_path_buf(), path.to_path_buf());
         cx.spawn(async move |this, cx| {
-            let (stamp, read, note) = cx
-                .background_executor()
-                .spawn(async move {
-                    let stamp = if far.is_some() { None } else { stamp_of(&named) };
-                    let (read, note) = read_as(far, &asked_root, asked_rel, &named, form);
-                    (stamp, read, note)
-                })
-                .await;
+            // Off the window's thread, as a file that may not answer is read (`read_later`): a disk or a computer that stands still holds this read and nothing else.
+            let (stamp, read, note) = crate::read_later::off_the_window(cx.background_executor(), move || {
+                let stamp = if far.is_some() { None } else { stamp_of(&named) };
+                let (read, note) = read_as(far, &asked_root, asked_rel, &named, form);
+                (stamp, read, note)
+            })
+            .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(preview) = this.files.card.preview.as_mut().filter(|preview| preview.path == kept) {
                     if let Some(follow) = preview.follow.as_mut() {
                         follow.stamp = stamp;
                     }
+                    preview.out = None;
                     put_read(preview, read, note, cx);
                     cx.notify();
                 }
@@ -810,7 +823,9 @@ impl Workspace {
         let Some(preview) = self.files.card.preview.as_ref() else { return };
         let (root, rel, path) = (preview.root.clone(), preview.rel.clone(), preview.path.clone());
         let task = self.preview_read(&root, &rel, &path, form, cx);
+        let out = Out { watch: crate::controls::SlowWatch::begin(cx), form };
         if let Some(preview) = self.files.card.preview.as_mut() {
+            preview.out = Some(out);
             preview.picked = None;
             preview.scroll = UniformListScrollHandle::new();
             preview.across = gpui_kit::ScrollHandle::new();
@@ -823,6 +838,20 @@ impl Workspace {
             }
             preview.set_file(Shown::Reading);
             preview._reading = Some(task);
+        }
+        cx.notify();
+    }
+
+    /// The button of a read that takes too long: the read that stands still is let go of, so that what it finds lands on nothing, and the file is asked for once more as it was asked.
+    fn preview_ask_again(&mut self, cx: &mut Context<Self>) {
+        let Some(preview) = self.files.card.preview.as_ref() else { return };
+        let Some(form) = preview.out.as_ref().map(|out| out.form) else { return };
+        let (root, rel, path) = (preview.root.clone(), preview.rel.clone(), preview.path.clone());
+        let task = self.preview_read(&root, &rel, &path, form, cx);
+        let out = Out { watch: crate::controls::SlowWatch::begin(cx), form };
+        if let Some(preview) = self.files.card.preview.as_mut() {
+            preview._reading = Some(task);
+            preview.out = Some(out);
         }
         cx.notify();
     }
@@ -1577,7 +1606,15 @@ impl Workspace {
                 .into_any_element()
         };
         let body: gpui_kit::AnyElement = plugin_body.unwrap_or_else(|| match preview.file() {
-            Shown::Reading | Shown::Plugin(_) => div().p(px(8.0)).child(said(tr!("Reading\u{2026}"), theme)).into_any_element(),
+            Shown::Reading => match preview.out.as_ref().filter(|out| out.watch.is_slow()) {
+                // A read that stands still (a disk that does not answer, a computer that does not reply) says so after a while and has `Try again`, which lets it go and asks once more.
+                Some(out) => {
+                    let again = || controls::Way::retry("preview-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.preview_ask_again(cx)));
+                    controls::waiting_block(Some(&out.watch), controls::Room::Panel, tr!("Reading\u{2026}"), again, &theme).named("state-preview-reading").into_any_element()
+                }
+                None => div().p(px(8.0)).child(said(tr!("Reading\u{2026}"), theme)).into_any_element(),
+            },
+            Shown::Plugin(_) => div().p(px(8.0)).child(said(tr!("Reading\u{2026}"), theme)).into_any_element(),
             Shown::Said(text) => div().p(px(8.0)).child(said(text.clone(), theme)).into_any_element(),
             Shown::Binary if preview.at.is_some() => {
                 card(crate::files_list::icon_of(&name, false, false), name.clone(), tr_f!("Not text \u{b7} {size}. It is shown here as a file of the project at that revision.", size = size_said(preview.size)))
@@ -1983,6 +2020,7 @@ mod tests {
             picked: None,
             page: Page::default(),
             _reading: None,
+            out: None,
             hears: None,
             asker: None,
             follow: None,

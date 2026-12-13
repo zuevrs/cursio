@@ -564,7 +564,16 @@ impl Workspace {
                         .flex_1()
                         .min_h_0()
                         .child(if reading {
-                            files_reading(&theme, tr!("Reading the files\u{2026}").to_string())
+                            // A read that stands still (a disk that does not answer) says so after a while and has `Try again`, which lets it go and reads the files once more.
+                            match self.files.reading.as_ref().and(self.files.reading_slow.as_ref()).filter(|watch| watch.is_slow()) {
+                                Some(watch) => {
+                                    let again = || Way::retry("files-index-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.search_again(cx)));
+                                    controls::waiting_block(Some(watch), Room::Panel, tr!("Reading the files\u{2026}"), again, &theme)
+                                        .named("state-files-index-reading")
+                                        .into_any_element()
+                                }
+                                None => files_reading(&theme, tr!("Reading the files\u{2026}").to_string()),
+                            }
                         } else {
                             block(Phase::Empty, tr_f!("No file matches \u{201c}{query}\u{201d}", query = query)).icon(assets::SEARCH).into_any_element()
                         })

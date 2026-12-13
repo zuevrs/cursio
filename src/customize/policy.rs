@@ -108,6 +108,12 @@ impl Shelf {
         self.forced = true;
     }
 
+    /// The thread that is at work is let go of (it has stood still for too long, and what it finds will land on nothing): the next frame reads again, though the one that was started never ended.
+    pub fn let_go(&mut self) {
+        self.busy = false;
+        self.forced = true;
+    }
+
     /// Whether a read is waiting for the next frame.
     #[cfg(test)]
     pub fn is_forced(&self) -> bool {
@@ -200,6 +206,20 @@ mod tests {
         assert_eq!(shelf.due(at(2, start), true), None);
         shelf.done(Some(list()));
         assert_eq!(shelf.due(at(3, start), true), Some(Job::Read));
+    }
+
+    #[test]
+    fn a_read_that_never_ends_is_let_go_of_and_the_next_frame_reads_again() {
+        let (mut shelf, start) = (Shelf::new(), Instant::now());
+        assert_eq!(shelf.due(start, true), Some(Job::Read));
+        // The thread stands still: every frame says that one is at work, for as long as it is held.
+        assert_eq!(shelf.due(at(600, start), true), None, "a thread that is at work is waited for");
+        shelf.let_go();
+        assert!(shelf.is_loading(), "nothing was read, and nothing is drawn but the wait");
+        assert_eq!(shelf.due(at(601, start), true), Some(Job::Read), "it reads once more, whatever the stamp or the minute says");
+        // The new read ends as any read does.
+        assert!(shelf.done(Some(list())));
+        assert!(!shelf.is_loading() && !shelf.is_busy());
     }
 
     #[test]

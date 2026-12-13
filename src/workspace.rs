@@ -2062,6 +2062,9 @@ mod agent_window_script_tests;
 // A window judges what it can start and offer by the programs of its own place: this Mac's, or what the Computer of its window said it has.
 #[cfg(all(test, feature = "offscreen"))]
 mod place_judges_tests;
+// A search of the files whose read of the project never ends says so after a while, and Try again reads the files once more.
+#[cfg(all(test, feature = "offscreen"))]
+mod files_search_stalled_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2856,6 +2859,8 @@ struct FilesPanel {
     /// last read, and the reading that is on its way.
     index: Option<FilesIndex>,
     reading: Option<Task<()>>,
+    /// How long that read has been out: a search that waits for it says after a while that it takes longer than expected and has `Try again`.
+    reading_slow: Option<crate::controls::SlowWatch>,
     /// What goes with what was typed, as places in the index, the best first,
     /// and which of them the keys are on.
     found: Vec<usize>,

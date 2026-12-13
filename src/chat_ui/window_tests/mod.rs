@@ -1008,3 +1008,5 @@ mod helper_beat;
 mod table_scene;
 // A sheet over the Thread is painted over the cards of its foot (the notice of the cache, the offer to compact), and a press on a way of such a card lands on the sheet.
 mod sheet_over_foot;
+// The header of a helper's card and the head of the to-do tray are buttons that tell a screen reader whether they are open, and a press turns them.
+mod folding_headers;

@@ -225,6 +225,13 @@ pub(super) fn title_of(call_title: &str, assigned: Option<&str>) -> String {
     crate::graphemes::head(&words, TITLE_MOST).to_string()
 }
 
+/// What a reader hears for the header of a card: its title, the kind or model where the card shows one, and how the helper stands. A person who looks gets the last from the dot and the
+/// line under the title; a card that is done has no words in that line (`phase_words`), so the name says so.
+pub(super) fn header_name(title: &str, model: Option<&str>, status: &str) -> String {
+    let status = if status.is_empty() { tr!("Done") } else { status };
+    [Some(title), model, Some(status)].into_iter().flatten().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
 /// Whether the kind of subagent (`Explore`, `general-purpose`) is worth saying after the title of the card at `ix`: it is where the cards of its turn are not all of one kind (it tells them
 /// apart) and where the card is the only one (it is all that is known of what the card is). Six cards that all say `general-purpose` say nothing by it.
 pub(super) fn shows_kind(items: &[Item], ix: usize, kind: Option<&str>) -> bool {
@@ -752,6 +759,7 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
     let stop = view.read_with(cx, |this, cx| this.stop_handle(&format!("tool-open-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
     let (press_key, seen_key) = (key.clone(), format!("subagent-seen-{}", tool.id));
     let assign = assign_card::of(tool, view, theme, cx);
+    let name = SharedString::from(header_name(&read.title, read.model.as_ref().map(|model| model.label.as_str()), &read.status.words));
     let header = div()
         .id(("subagent", ix))
         .group(group)
@@ -774,8 +782,9 @@ fn face(tool: &Tool, (ix, root, depth): (usize, usize, usize), nested: bool, sta
                     })
                     .ok();
             });
-            // The card that opens is a stop of the Tab key like the buttons of the bar: Enter and Space open it.
-            crate::controls::key_stop(line, &stop, format!("tool-open-{ix}"), &theme)
+            // The card that opens is a stop of the Tab key like the buttons of the bar: Enter and Space open it. A reader finds it as a button that says what the card is and whether it is open,
+            // as the line of a run does; a card with nothing to open is no button.
+            crate::controls::key_stop(line, &stop, format!("tool-open-{ix}"), &theme).role(gpui_kit::Role::Button).aria_label(name).aria_expanded(open)
         })
         .child(mark_el(read.mark, ix, theme))
         .child(div().flex_1().min_w_0().flex().flex_col().child(title_row).children(status))

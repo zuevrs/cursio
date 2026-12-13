@@ -355,3 +355,5 @@ mod live_line_reconnect;
 mod list_cut;
 // The card of the plan that Devin asks to approve, the line that the Thread keeps of the answer, and the mode that its chip says after it, read from the real recording that the engine replays.
 mod devin_plan_card;
+// What a reader hears for the header of a helper's card: its title, its kind and how the helper stands, in every state.
+mod helper_header_name;

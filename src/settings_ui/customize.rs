@@ -146,6 +146,8 @@ pub(super) struct CustomizePage {
     /// What was read, and when to read again (`customize::policy`).
     shelf: Shelf,
     task: Option<gpui_kit::Task<()>>,
+    /// How long the read that is out has been out: a read that never ends says so after a while and has `Try again` (`controls::SlowWatch`).
+    slow: Option<crate::controls::SlowWatch>,
     /// The timer that wakes the view to look at the files again while it is drawn.
     tick: Option<gpui_kit::Task<()>>,
     sort: Sort,
@@ -190,6 +192,7 @@ impl CustomizePage {
         CustomizePage {
             shelf: Shelf::new(),
             task: None,
+            slow: None,
             tick: None,
             sort: Sort::Skills,
             filter: None,
@@ -247,23 +250,30 @@ impl SettingsView {
     fn customize_start(&mut self, job: Job, cx: &mut Context<Self>) {
         let world = self.customize_world();
         let held = self.customize.shelf.list().cloned();
+        self.customize.slow = Some(crate::controls::SlowWatch::begin(cx));
         self.customize.task = Some(cx.spawn(async move |this, cx| {
-            let read = cx
-                .background_executor()
-                .spawn(async move {
-                    match (job, held) {
-                        (Job::Look, Some(held)) if !held.is_stale(&world) => None,
-                        _ => Some(data::read(&world)),
-                    }
-                })
-                .await;
+            // Off the window's thread, as a folder that may not answer is read (`read_later`): a disk that stands still holds this read and nothing else.
+            let read = crate::read_later::off_the_window(cx.background_executor(), move || match (job, held) {
+                (Job::Look, Some(held)) if !held.is_stale(&world) => None,
+                _ => Some(data::read(&world)),
+            })
+            .await;
             let _ = this.update(cx, |this, cx| {
                 this.customize.task = None;
+                this.customize.slow = None;
                 if this.customize.shelf.done(read) {
                     cx.notify();
                 }
             });
         }));
+    }
+
+    /// The button of a read that takes too long: the read that stands still is let go of, so that what it finds lands on nothing, and the next frame reads once more.
+    pub(super) fn customize_again(&mut self, cx: &mut Context<Self>) {
+        self.customize.task = None;
+        self.customize.slow = None;
+        self.customize.shelf.let_go();
+        cx.notify();
     }
 
     /// The view changed an agent's files, or the library, itself: the list is read again at the next frame, whatever the stamp says.
@@ -546,10 +556,12 @@ impl SettingsView {
         let pills = self.customize_pills(&sorts, list.as_deref(), &query, cx);
         let agents = (here.len() > 1).then(|| self.customize_agents(&here, cx));
         let body = match &list {
-            None => div()
-                .w_full()
-                .py(px(controls::XL))
-                .child(controls::state_block(controls::Phase::Loading, controls::Room::Page, tr!("Reading what your agents have\u{2026}"), &theme).named("customize-loading")),
+            None => {
+                // A read that stands still (a folder on a mount that does not answer) says so after a while and has `Try again`, which lets it go and asks once more.
+                let again = || controls::Way::retry("customize-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.customize_again(cx)));
+                let reading = controls::waiting_block(self.customize.slow.as_ref(), controls::Room::Page, tr!("Reading what your agents have\u{2026}"), again, &theme);
+                div().w_full().py(px(controls::XL)).child(reading.named("customize-loading"))
+            }
             Some(list) if rows.is_empty() => self.customize_empty(list, sort, &query, cx),
             Some(list) => self.customize_list(list, &rows, &here, narrow, window, cx),
         };
@@ -1204,3 +1216,6 @@ mod switch_tests;
 // The line that says what a kind of thing is, where it lives and who made it.
 #[cfg(all(test, feature = "offscreen"))]
 mod kind_line_tests;
+// A read of the page that never ends says so after a while, and Try again reads it once more.
+#[cfg(all(test, feature = "offscreen"))]
+mod stalled_tests;

@@ -133,6 +133,22 @@ pub(in crate::chat_ui) fn head_words(phases: &[Phase]) -> (String, Option<String
     }
 }
 
+/// What a reader hears for the head: the words of the head, then what only the eye gets from it. The `2/5` after the task at work is how far the list has come, said as the words that the
+/// head says with nothing at work, and the chip that counts what is blocked (left out of a narrow Thread) is said too.
+pub(in crate::chat_ui) fn head_name(phases: &[Phase]) -> String {
+    let counts = tally(phases);
+    let (title, count) = head_words(phases);
+    let mut parts = vec![title];
+    // With nothing at work the head's own sentence is the count: it is not said twice.
+    if count.is_some() {
+        parts.push(tr_n!(counts.total, "{done} of {n} to-do completed", "{done} of {n} to-dos completed", done = counts.done));
+    }
+    if counts.blocked > 0 {
+        parts.push(tr_f!("{n} blocked", n = counts.blocked));
+    }
+    parts.join(", ")
+}
+
 /// The mark of a task in a box of the icons' size, known as `name`: a ring for what waits, a filled dot for what is at work, a tick for what is done, the warning's mark for what
 /// is blocked and a dash for what was given up. They are as quiet as the words beside them; only the warning has a colour.
 fn mark(state: State, theme: Theme, name: String) -> AnyElement {
@@ -255,8 +271,10 @@ fn head(phases: &[Phase], open: bool, roomy: bool, theme: Theme, view: &WeakEnti
         .text_size(px(WORDS))
         .line_height(px(LINE))
         .cursor_pointer()
+        // A reader says what the head says, how far the list has come, and that a press opens or shuts the rows under it, as the line of a run does.
         .role(gpui_kit::Role::Button)
-        .aria_label(SharedString::from(title.clone()))
+        .aria_label(SharedString::from(head_name(phases)))
+        .aria_expanded(open)
         .on_click(move |_: &ClickEvent, _, cx| {
             toggle.update(cx, |this, cx| this.toggle_todos(cx)).ok();
         })
@@ -413,6 +431,24 @@ mod tests {
         // The last task at work: all but it are done, and the count says so.
         let last = vec![phase("", vec![todo("a", TodoStatus::Completed), todo("b", TodoStatus::Completed), todo("c", TodoStatus::InProgress)])];
         assert_eq!(head_words(&last).1.as_deref(), Some("2/3"));
+    }
+
+    #[test]
+    fn the_name_of_the_head_adds_how_far_the_list_has_come_and_what_is_blocked_to_the_words_of_the_head() {
+        // A task at work: its words, then how far the list has come, said as the head says it with nothing at work.
+        let at_work = head_name(&list(5, 2));
+        assert!(at_work.starts_with(&head_words(&list(5, 2)).0), "the head's own words come first: {at_work}");
+        assert!(at_work.contains(&tr_n!(5usize, "{done} of {n} to-do completed", "{done} of {n} to-dos completed", done = 2)), "{at_work}");
+        // The list goes on, and the name goes with it.
+        assert_ne!(at_work, head_name(&list(5, 3)));
+        // Nothing at work: the head's sentence is already the count, and it is not said twice.
+        let over = vec![phase("", vec![todo("a", TodoStatus::Completed), todo("b", TodoStatus::Abandoned)])];
+        assert_eq!(head_name(&over), head_words(&over).0);
+        // What is blocked is said, though a narrow Thread has no room for the chip that counts it.
+        let blocked = vec![phase("", vec![todo("a", TodoStatus::InProgress), todo("b", TodoStatus::Blocked)])];
+        assert!(head_name(&blocked).contains(&tr_f!("{n} blocked", n = 1)), "{}", head_name(&blocked));
+        let unblocked = vec![phase("", vec![todo("a", TodoStatus::InProgress), todo("b", TodoStatus::Pending)])];
+        assert!(!head_name(&unblocked).contains(&tr_f!("{n} blocked", n = 1)), "{}", head_name(&unblocked));
     }
 
     #[test]

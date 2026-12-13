@@ -1344,28 +1344,35 @@ impl Workspace {
     /// Reads the files of a project, out of the way of the window.
     fn read_index(&mut self, root: PathBuf, cx: &mut Context<Self>) {
         let far = self.far.clone();
+        self.files.reading_slow = Some(crate::controls::SlowWatch::begin(cx));
         self.files.reading = Some(cx.spawn(async move |this, cx| {
             let listed = {
                 let root = root.clone();
-                cx.background_executor()
-                    .spawn(async move {
-                        match far {
-                            Some(far) => {
-                                far.ask(Question::Index { root: far::text_of(&root) }).map(|told| told.files).unwrap_or_default()
-                            }
-                            None => files::index(&root),
-                        }
-                    })
-                    .await
+                crate::read_later::off_the_window(cx.background_executor(), move || match far {
+                    Some(far) => far.ask(Question::Index { root: far::text_of(&root) }).map(|told| told.files).unwrap_or_default(),
+                    None => files::index(&root),
+                })
+                .await
             };
             let _ = this.update(cx, |this, cx| {
                 this.files.reading = None;
+                this.files.reading_slow = None;
                 this.files.index = Some(FilesIndex { root, files: Arc::new(listed), at: Instant::now(), partial: false });
                 let query = this.files_query(cx);
                 this.search_now(&query);
                 cx.notify();
             });
         }));
+    }
+
+    /// The button of a search whose read of the files takes too long: the read that stands still is let go of, so that what it finds lands on nothing, and the files are read once more.
+    pub(super) fn search_again(&mut self, cx: &mut Context<Self>) {
+        let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else {
+            return;
+        };
+        self.files.reading = None;
+        self.read_index(root, cx);
+        cx.notify();
     }
 
     /// Looks, in the files that were read, for what goes with the query. Before the files of the project have been read, or
