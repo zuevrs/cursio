@@ -107,6 +107,12 @@ impl Says {
         }
     }
 
+    /// Whether the word cannot say why its thing stands as it does, so that the line under the name (the reason, the wait, the step that is left) is drawn and not left as a tip: every state but the ones that
+    /// say it whole (`Up to date`, `Update available` and `Downloaded` have the versions under them, which are no reason) or have nothing to say yet.
+    fn wants_its_line(self) -> bool {
+        matches!(self, Says::NotChecked | Says::Offline | Says::Waiting | Says::Updating | Says::Ready | Says::NeedsYou | Says::Failed)
+    }
+
     /// The ink of the word: what waits for the person is the colour of a state that reads as text, what went wrong is the fault's, and what is at rest is quiet.
     fn ink(self, theme: &Theme) -> Hsla {
         match self {
@@ -432,7 +438,9 @@ impl SettingsView {
         let word = named(div().flex_none().text_size(px(13.0)).text_color(thing.says.ink(&theme)).child(thing.says.word()), move || format!("updates-state-{key}"));
         let control = div().flex().flex_none().items_center().gap(px(controls::MD)).child(word).children(thing.buttons);
         let words = if thing.key == "cursio" { CURSIO_WORDS } else if thing.key == "server" { SERVER_WORDS } else { "" };
-        let row = self.calm_told(thing.name, Some((thing.hint, theme.text_dim)), words, control);
+        // A line that only says the word again is no reason, and stays where it was.
+        let drawn = thing.says.wants_its_line() && thing.hint != thing.says.word();
+        let row = calm::drawn_if(self.calm_told(thing.name, Some((thing.hint, theme.text_dim)), words, control), drawn);
         if thing.says == Says::Failed { words_room(row, FAILED_REASON_ROOM) } else { row }
     }
 

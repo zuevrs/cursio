@@ -164,18 +164,74 @@ impl Failure {
             Failure::TooBig => "The file was too big and was removed".to_string(),
             Failure::Short => "The file was empty and was removed".to_string(),
             Failure::Net(why) => format!("{NET_WORDS}{why}"),
-            Failure::Disk(why) => format!("The download could not be saved: {why}"),
-            Failure::Unchecked(why) => format!("The download could not be checked, so it was removed: {why}"),
+            Failure::Disk(why) => format!("{DISK_WORDS}{why}"),
+            Failure::Unchecked(why) => format!("{UNCHECKED_WORDS}{why}"),
             Failure::Signature => "The release signature is not valid".to_string(),
             Failure::NotListed => "The file is not in the signed list".to_string(),
             Failure::NotTheSigned => "The checksum is not the signed one".to_string(),
             Failure::NoSignature => "The release is missing its signature".to_string(),
         }
     }
+
+    /// Whether the page of the release is a second way for a person after this failure: the way to the file failed, and the browser has its own settings for the network (a proxy, a sign-in page, the system's
+    /// certificates) and may get through where Cursio did not. Every other failure leaves nothing to get round: no file that is for this computer, a version that cannot be downloaded, a file that came
+    /// and did not pass its check (taking it by hand would only skip the check), a disk that could not take it or a check that could not be made here. No arm is a wildcard, so that a new failure has to say.
+    pub fn by_hand_helps(&self) -> bool {
+        match self {
+            Failure::Net(_) | Failure::Foreign | Failure::Short => true,
+            Failure::Refused
+            | Failure::Gone
+            | Failure::BadSum
+            | Failure::Sum
+            | Failure::TooBig
+            | Failure::Disk(_)
+            | Failure::Unchecked(_)
+            | Failure::Signature
+            | Failure::NotListed
+            | Failure::NotTheSigned
+            | Failure::NoSignature => false,
+        }
+    }
+
+    /// The failure that `words` is the sentence of (`words`, in English, as the record keeps it): none for a sentence that is not one of these.
+    pub fn of_words(words: &str) -> Option<Failure> {
+        let fixed = [
+            Failure::Refused,
+            Failure::Gone,
+            Failure::Foreign,
+            Failure::BadSum,
+            Failure::Sum,
+            Failure::TooBig,
+            Failure::Short,
+            Failure::Signature,
+            Failure::NotListed,
+            Failure::NotTheSigned,
+            Failure::NoSignature,
+        ];
+        if let Some(known) = fixed.into_iter().find(|known| known.words() == words) {
+            return Some(known);
+        }
+        let with_why = |prefix: &str, make: fn(String) -> Failure| words.strip_prefix(prefix).map(|why| make(why.to_string()));
+        with_why(NET_WORDS, Failure::Net).or_else(|| with_why(DISK_WORDS, Failure::Disk)).or_else(|| with_why(UNCHECKED_WORDS, Failure::Unchecked))
+    }
+}
+
+/// Whether the failure that these words tell (`Failure::of_words`) is one that the page of the release is a way round (`Failure::by_hand_helps`). Words that are none of the failures are not.
+pub fn words_by_hand_helps(words: &str) -> bool {
+    Failure::of_words(words).is_some_and(|failure| failure.by_hand_helps())
+}
+
+/// The page of the release of `version` in `repo`, where a person takes the file by hand: only for a repository that reads as one and a version that a tag can be made of (`tag_for`), so that what
+/// the network said never makes an address that is not the release's.
+pub fn by_hand_page(repo: &str, version: &str) -> Option<String> {
+    (super::valid_repo(repo) && tag_for(version).is_some()).then(|| super::release_url(repo, version))
 }
 
 /// How the sentence of a failure of the road begins (`Failure::Net`).
 const NET_WORDS: &str = "The download did not finish: ";
+/// How the sentence of a download that could not be saved begins (`Failure::Disk`), and of one that could not be checked (`Failure::Unchecked`).
+const DISK_WORDS: &str = "The download could not be saved: ";
+const UNCHECKED_WORDS: &str = "The download could not be checked, so it was removed: ";
 
 /// The sentence of a failure (`Failure::words`, English as it is kept in the record) in the words of the window, where it has them: the failure of the road is said part by part (`now::reason_shown`: what
 /// went wrong, which way it went), every other sentence is given back as it is.

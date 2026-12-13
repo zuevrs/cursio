@@ -1532,11 +1532,26 @@ impl Workspace {
                 || "update-card-review".to_string(),
             )),
         };
+        // An update that stopped on the way to the file has a second way: the page of the release, where the file is taken by hand (`Failure::by_hand_helps`). It stands between `Later` and the filled
+        // `Update`, so that the one filled action of the card is still the one that tries again.
+        let by_hand_button = match card.as_slice() {
+            [one] if self.update.inside_of(one).is_some_and(|inside| inside.offers_by_hand()) => Some(probe::named(
+                widgets::button("update-card-by-hand", tr!("Open download page"), widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.update_by_hand(cx);
+                })),
+                || "update-card-by-hand".to_string(),
+            )),
+            _ => None,
+        };
         // `Not now` and `Update and end the panes` do not fit one row of a card 320 wide (the window test measured 307 points for 288): the first stands over the second, both at the right. Three
-        // buttons (`Later`, `Restart when idle` and `Restart to update`) are wider still, and stand the same way.
-        let stacked = choice == Some(super::update_window::Choice::EndPanes) || idle_button.is_some();
-        let buttons: Vec<gpui_kit::AnyElement> =
-            std::iter::once(later.into_any_element()).chain(idle_button.map(|button| button.into_any_element())).chain(second.map(|button| button.into_any_element())).collect();
+        // buttons (`Later`, `Restart when idle` and `Restart to update`, or `Later`, `Open download page` and `Update`) are wider still, and stand the same way.
+        let stacked = choice == Some(super::update_window::Choice::EndPanes) || idle_button.is_some() || by_hand_button.is_some();
+        let buttons: Vec<gpui_kit::AnyElement> = std::iter::once(later.into_any_element())
+            .chain(idle_button.map(|button| button.into_any_element()))
+            .chain(by_hand_button.map(|button| button.into_any_element()))
+            .chain(second.map(|button| button.into_any_element()))
+            .collect();
         let foot = if stacked { anatomy::foot_column(buttons) } else { anatomy::foot(buttons) };
         let mut lines = vec![anatomy::sub(theme.text_dim).child(SharedString::from(self.update_card_detail(&card)))];
         if waiting {

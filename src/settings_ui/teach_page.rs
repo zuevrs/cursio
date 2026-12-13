@@ -243,13 +243,17 @@ impl SettingsView {
                 self.switch("agents-may-start", enabled, Pick::AgentsMayStartAgents, cx),
             )]
         }));
+        // The names of these four say what they are about and not what each of their two states does (`Start note`, `Workers`), so the line under each says how it stands now (it says nothing of `On` or
+        // `Off`, the switch shows which), and is read where it stands.
+        let card = calm::drawn(card);
         let mut more: Vec<Item> = Vec::new();
         // The workers: bringing a tab forward hangs on the master; where a worker opens, when its tab closes and the two caps hang on the switch of the workers. The count of the Threads that work at once is
         // the count of every Thread of this computer, a row of its own that no switch shuts.
-        let mut helpers: Vec<Item> = calm::dependents(remote, || {
+        // `Bring tab forward` does not say who brings the tab (the agent, not the person) or what it does to the person's own place, so its line is drawn too.
+        let mut helpers: Vec<Item> = calm::drawn(calm::dependents(remote, || {
             let may_focus = self.config.agents_may_focus;
             vec![self.calm_says(tr!(BRING_FRONT), Some(SharedString::from(focus_words(may_focus))), BRING_FRONT_WORDS, self.switch("agents-may-focus", may_focus, Pick::AgentsMayFocus, cx))]
-        });
+        }));
         helpers.extend(calm::dependents(remote && enabled, || {
             let helpers_open = orchestration.helpers_open;
             let open = self.segments(

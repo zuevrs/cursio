@@ -28,6 +28,15 @@ fn an_update_that_stopped_says_that_update_tries_again_unless_the_reason_says_it
 }
 
 #[test]
+fn an_update_that_stopped_on_a_certificate_sends_a_mac_to_its_clock_and_any_other_road_failure_to_update() {
+    let road = |why: &str| update_failed_words(&format!("The download did not finish: {why}"));
+    let step = if cfg!(target_os = "macos") { "Check the date and time of this Mac" } else { "Press Update to try again" };
+    assert_eq!(road("the certificate was not accepted (direct)"), format!("The update stopped: The download did not finish: the certificate was not accepted (direct). {step}."));
+    assert_eq!(road("no answer in time (direct)"), "The update stopped: The download did not finish: no answer in time (direct). Press Update to try again.");
+    assert_eq!(road("the secure connection failed (direct)"), "The update stopped: The download did not finish: the secure connection failed (direct). Press Update to try again.");
+}
+
+#[test]
 fn a_thread_whose_folder_is_gone_says_what_to_do_for_a_side_and_for_a_review() {
     assert_eq!(folder_missing_words(), "the folder this Thread works in is not there. Start a new Thread in the project to go on");
     assert_eq!(Why::NoFolder.words("Codex"), folder_missing_words(), "the side's refusal says it as the review does");

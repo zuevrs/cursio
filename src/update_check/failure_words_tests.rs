@@ -1,0 +1,63 @@
+//! What a download that failed says and whether the page of the release is a second way after it: each failure has its own sentence, which reads back as that failure, and only a failure of the way to
+//! the file leaves a download by hand something to get round.
+
+use super::download::{Failure, by_hand_page, words_by_hand_helps};
+
+/// Every failure of a download, once, with the words of the system where it carries them, and whether the page of the release helps after it.
+fn every_failure() -> Vec<(Failure, bool)> {
+    vec![
+        (Failure::Refused, false),
+        (Failure::Gone, false),
+        (Failure::Foreign, true),
+        (Failure::BadSum, false),
+        (Failure::Sum, false),
+        (Failure::TooBig, false),
+        (Failure::Short, true),
+        (Failure::Net("no answer in time (direct)".to_string()), true),
+        (Failure::Net("the certificate was not accepted (direct)".to_string()), true),
+        (Failure::Disk("the disk is full".to_string()), false),
+        (Failure::Unchecked("shasum was not found".to_string()), false),
+        (Failure::Signature, false),
+        (Failure::NotListed, false),
+        (Failure::NotTheSigned, false),
+        (Failure::NoSignature, false),
+    ]
+}
+
+#[test]
+fn each_failure_has_its_own_sentence_and_the_sentence_reads_back_as_the_failure() {
+    let all = every_failure();
+    for (failure, _) in &all {
+        let words = failure.words();
+        assert!(!words.is_empty() && !words.ends_with('.'), "{failure:?}: {words:?} has no full stop, as the lines of the page have none");
+        assert_eq!(Failure::of_words(&words).as_ref(), Some(failure), "{words:?} is the sentence of {failure:?}");
+    }
+    let mut sentences: Vec<String> = all.iter().map(|(failure, _)| failure.words()).collect();
+    sentences.sort();
+    sentences.dedup();
+    assert_eq!(sentences.len(), all.len(), "two failures say the same thing: {sentences:?}");
+    assert_eq!(Failure::of_words("The update stopped"), None, "a sentence that is no failure's is none");
+    assert_eq!(Failure::of_words(""), None);
+}
+
+#[test]
+fn the_page_of_the_release_is_a_second_way_only_where_a_download_by_hand_can_help() {
+    for (failure, helps) in every_failure() {
+        assert_eq!(failure.by_hand_helps(), helps, "{failure:?}");
+        // The card knows the failure only by the sentence that the record keeps, and decides by it.
+        assert_eq!(words_by_hand_helps(&failure.words()), helps, "{:?}", failure.words());
+    }
+    assert!(!words_by_hand_helps("the download could not be started"), "a stop that is no failure of a download has no second way");
+    assert!(!words_by_hand_helps(""));
+}
+
+#[test]
+fn the_page_of_the_release_is_made_only_of_a_repository_and_a_version_that_read_as_such() {
+    assert_eq!(by_hand_page("zuevrs/cursio", "0.1.0-alpha.13").as_deref(), Some("https://github.com/zuevrs/cursio/releases/tag/v0.1.0-alpha.13"));
+    for version in ["", "v", "0.1.0/../../x", "0.1.0 alpha", "0.1.0\n1", "..", "not a version"] {
+        assert_eq!(by_hand_page("zuevrs/cursio", version), None, "{version:?} is no tag");
+    }
+    for repo in ["", "cursio", "a b/c", "../x/y", "zuevrs/cursio/extra", "zuevrs/"] {
+        assert_eq!(by_hand_page(repo, "0.1.0-alpha.13"), None, "{repo:?} is no repository");
+    }
+}

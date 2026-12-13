@@ -130,7 +130,9 @@ pub(super) fn update_failed_words(why: &str) -> String {
     if why.contains("try again") || why.contains("run the setup") {
         return format!("{said}.");
     }
-    format!("{}.", crate::io_words::with_next(&said, tr!("Press Update to try again")))
+    // A certificate that was not accepted is mended at the clock of this Mac, so that is the step: pressing `Update` again first would stop in the same place.
+    let next = crate::update_check::now::clock_step(why).unwrap_or(tr!("Press Update to try again"));
+    format!("{}.", crate::io_words::with_next(&said, next))
 }
 
 impl Phase {
@@ -172,11 +174,18 @@ pub(super) struct Inside {
     task: Option<Task<()>>,
     /// The next look for a quiet moment, while the switch waits for one (`update_auto_look_again`): it ends with the update, which is let go of when it starts or stops.
     look: Option<Task<()>>,
+    /// The stop was a failure of the way to the file that the page of the release is a way round (`Failure::by_hand_helps`): the card offers that page beside `Update`. It is read only while the update has stopped.
+    by_hand: bool,
 }
 
 impl Inside {
     pub(super) fn new(version: &str, phase: Phase) -> Inside {
-        Inside { version: version.to_string(), phase, task: None, look: None }
+        Inside { version: version.to_string(), phase, task: None, look: None, by_hand: false }
+    }
+
+    /// Whether the card offers the page of the release as a second way: the update has stopped, and on a failure that a download by hand can help.
+    pub(super) fn offers_by_hand(&self) -> bool {
+        self.by_hand && matches!(self.phase, Phase::Failed(_))
     }
 }
 
@@ -269,7 +278,10 @@ impl Workspace {
         }
         match standing {
             Standing::Whole(zip) => self.update_inside_open(zip, cx),
-            Standing::Failed(words) => self.update_inside_failed(crate::update_check::download::words_shown(&words), cx),
+            Standing::Failed(words) => {
+                self.update_inside_failed(crate::update_check::download::words_shown(&words), cx);
+                self.update_inside_by_hand(crate::update_check::download::words_by_hand_helps(&words));
+            }
             _ => self.update_inside_failed(tr!("the download did not come, so try again in a minute").to_string(), cx),
         }
     }
@@ -330,10 +342,26 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The stop that was just told is one that the page of the release is a way round (or is not): the card offers it (or does not) beside `Update`.
+    fn update_inside_by_hand(&mut self, helps: bool) {
+        if let Some(inside) = self.update.inside.as_mut() {
+            inside.by_hand = helps;
+        }
+    }
+
+    /// `Open download page` on the card of an update that stopped: the page of the release opens in the browser, where the file is taken by hand. Nothing opens for an update that did not stop on such a
+    /// failure, or for a version that no tag can be made of.
+    pub(super) fn update_by_hand(&mut self, cx: &mut Context<Self>) {
+        let Some(inside) = self.update.inside.as_ref().filter(|inside| inside.offers_by_hand()) else { return };
+        let Some(page) = self.update.repo.as_deref().and_then(|repo| crate::update_check::download::by_hand_page(repo, &inside.version)) else { return };
+        crate::links::open(&page, cx);
+    }
+
     /// The update stopped: the card says why, and its button is `Update` again.
     fn update_inside_failed(&mut self, words: String, cx: &mut Context<Self>) {
         let Some(inside) = self.update.inside.as_mut() else { return };
         inside.phase = Phase::Failed(words);
+        inside.by_hand = false;
         // What `Install update when idle` waited for is over: a stop is the person's to press again.
         self.update.when_idle = None;
         self.update_inside_show();

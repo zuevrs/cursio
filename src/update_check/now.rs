@@ -99,13 +99,13 @@ pub fn is_offline(sentence: &str) -> bool {
     sentence == NO_NETWORK || sentence.starts_with(NOT_REACHED)
 }
 
-/// Whether a sentence of a look that got no newest version says that GitHub itself answered, with a refusal of its own (a rate limit, a server that is down, no such page): the computer is online, and the
-/// Updates page must not say that it is not. A reason that says nothing was heard (no address, a refused or lost connection, no answer in time, a secure connection that failed) is the computer's own, and so is
-/// an answer that could not be read or was sent somewhere else, which is how a network that wants a sign-in answers.
+/// Whether a sentence of a look that got no newest version says that the computer is online, because something answered it: GitHub itself, with a refusal of its own (a rate limit, a server that is down, no such
+/// page), or a server whose certificate was not accepted. The Updates page must not say that the computer is offline then. A reason that says nothing was heard (no address, a refused or lost connection, no
+/// answer in time, a secure connection that failed) is the computer's own, and so is an answer that could not be read or was sent somewhere else, which is how a network that wants a sign-in answers.
 pub fn github_answered(sentence: &str) -> bool {
     let Some(why) = sentence.strip_prefix(NOT_REACHED).and_then(|rest| rest.strip_prefix(": ")) else { return false };
     let cause = split_trouble(why).map_or(why, |(cause, ..)| cause);
-    cause == AN_ERROR || cause == NO_PAGE || cause.starts_with(GITHUB_CODE)
+    cause == AN_ERROR || cause == NO_PAGE || cause == NOT_ACCEPTED || cause.starts_with(GITHUB_CODE)
 }
 
 /// Whether a sentence of `said` only repeats what the row of Cursio on the Updates page says in its own word: a newest that is out (`Update available`), one that is not newer (`Up to date`) or a look
@@ -126,6 +126,9 @@ const AN_ERROR: &str = tr_const!("it answered with an error");
 const NOT_WRITTEN: &str = tr_const!("the file could not be written");
 const TOO_SLOW: &str = tr_const!("no answer in time");
 const NOT_SECURE: &str = tr_const!("the secure connection failed");
+/// What curl says when the certificate that GitHub's address showed was not taken (`curl_words`): it ran out, it has not begun, nobody it trusts signed it. Its exit code cannot tell which, and the
+/// first of them is the one that a wrong clock of this computer makes of every certificate there is, so this reason is the one that `look_trouble` ends with the step of the clock.
+const NOT_ACCEPTED: &str = tr_const!("the certificate was not accepted");
 const TOO_MANY_TURNS: &str = tr_const!("it was redirected too many times");
 const TOO_BIG: &str = tr_const!("the file is too big");
 pub(super) const NO_ANSWER: &str = tr_const!("the answer from GitHub could not be read");
@@ -139,7 +142,7 @@ const FAILED: &str = tr_const!("the request failed");
 const GITHUB_CODE: &str = "GitHub answered ";
 
 /// Every reason that has words of its own, for `reason_shown` and for the test that holds the table of the other language to them.
-pub(super) const REASONS: [&str; 17] = [
+pub(super) const REASONS: [&str; 18] = [
     STOPPED,
     BAD_ADDRESS,
     NO_ADDRESS,
@@ -149,6 +152,7 @@ pub(super) const REASONS: [&str; 17] = [
     NOT_WRITTEN,
     TOO_SLOW,
     NOT_SECURE,
+    NOT_ACCEPTED,
     TOO_MANY_TURNS,
     TOO_BIG,
     NO_ANSWER,
@@ -171,7 +175,8 @@ pub fn curl_words(code: Option<i32>) -> String {
         Some(22) => AN_ERROR,
         Some(23) => NOT_WRITTEN,
         Some(28) => TOO_SLOW,
-        Some(35 | 51 | 53 | 54 | 58 | 59 | 60 | 64 | 66 | 77 | 80 | 82 | 83 | 90 | 91) => NOT_SECURE,
+        Some(51 | 60) => NOT_ACCEPTED,
+        Some(35 | 53 | 54 | 58 | 59 | 64 | 66 | 77 | 80 | 82 | 83 | 90 | 91) => NOT_SECURE,
         Some(47) => TOO_MANY_TURNS,
         Some(63) => TOO_BIG,
         Some(_) => FAILED,
@@ -195,7 +200,10 @@ pub fn head_words(head: &str) -> String {
 pub fn reason_shown(why: &str) -> String {
     if let Some((cause, route, next)) = split_trouble(why) {
         let said = format!("{} ({})", reason_shown(cause), route_shown(route));
-        return if next { format!("{said}. {}", tr!(TRY_AGAIN)) } else { said };
+        return match next {
+            Some(step) => format!("{said}. {}", tr!(step)),
+            None => said,
+        };
     }
     if let Some(known) = REASONS.iter().find(|known| **known == why) {
         return tr!(*known).to_string();
@@ -239,18 +247,32 @@ pub fn trouble(code: Option<i32>, route: &Route) -> String {
     format!("{cause} ({})", route_words(route))
 }
 
-/// `trouble` for a look that a person asked for, which ends in what to do: `no answer in time (direct). Try again in a moment`.
-pub fn look_trouble(code: Option<i32>, route: &Route) -> String {
-    format!("{}. {TRY_AGAIN}", trouble(code, route))
+/// What a certificate that was not accepted asks of the person, where the date and time are theirs to set: a computer whose clock is wrong meets every certificate as one that has run out or has not begun, and
+/// that is the one cause of the refusal that they can mend. It is no claim that this is the cause, so it says what to look at and not what is wrong. Said on a Mac, where the place of it is known.
+pub const CHECK_THE_CLOCK: &str = tr_const!("Check the date and time of this Mac");
+
+/// What to do about a look that failed with this reason: the clock for a certificate that was not accepted, a new try for every other way.
+fn next_step(cause: &str) -> &'static str {
+    if cause == NOT_ACCEPTED && cfg!(target_os = "macos") { CHECK_THE_CLOCK } else { TRY_AGAIN }
 }
 
-/// The three parts of what `trouble` or `look_trouble` made: the cause, the route, and whether the next step was said.
-fn split_trouble(why: &str) -> Option<(&str, &str, bool)> {
-    let next = format!(". {TRY_AGAIN}");
-    let (body, next) = match why.strip_suffix(next.as_str()) {
-        Some(body) => (body, true),
-        None => (why, false),
-    };
+/// What a card or a note says to do after a failure whose words are `why` (the reason in the words of the window, as `reason_shown` made it), where it is the clock that the person can mend: none for
+/// every other failure, which is told to press again.
+pub fn clock_step(why: &str) -> Option<&'static str> {
+    (cfg!(target_os = "macos") && why.contains(tr!(NOT_ACCEPTED))).then(|| tr!(CHECK_THE_CLOCK))
+}
+
+/// `trouble` for a look that a person asked for, which ends in what to do: `no answer in time (direct). Try again in a moment`.
+pub fn look_trouble(code: Option<i32>, route: &Route) -> String {
+    format!("{}. {}", trouble(code, route), next_step(&curl_words(code)))
+}
+
+/// The three parts of what `trouble` or `look_trouble` made: the cause, the route, and the next step where one was said (in English, as it was made).
+fn split_trouble(why: &str) -> Option<(&str, &str, Option<&'static str>)> {
+    let (body, next) = [TRY_AGAIN, CHECK_THE_CLOCK]
+        .into_iter()
+        .find_map(|step| why.strip_suffix(format!(". {step}").as_str()).map(|body| (body, Some(step))))
+        .unwrap_or((why, None));
     let (cause, route) = body.strip_suffix(')')?.rsplit_once(" (")?;
     (!cause.is_empty() && !route.is_empty()).then_some((cause, route, next))
 }

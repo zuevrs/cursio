@@ -196,6 +196,14 @@ pub(super) fn drawn(items: Vec<Item>) -> Vec<Item> {
         .collect()
 }
 
+/// `drawn` for one row that is told apart by how it stands: the words under its name are drawn where its word cannot say why (a failure, a wait, a state that has no reason in its name), and stay a tip where it can.
+pub(super) fn drawn_if(item: Item, drawn: bool) -> Item {
+    match item {
+        Item::Row(made) if drawn => Item::Row(super::Row { calm: true, tipped: false, ..made }),
+        other => other,
+    }
+}
+
 /// THE RULE OF DEPENDENT ROWS, in this one place: the rows that hang on the main switch of a group are drawn while the switch is on and are not drawn at all while it is off.
 /// A row that is dimmed asks a person to guess why it does nothing and where the switch is that wakes it, and it still takes its room; a row that is not drawn asks nothing, and the
 /// switch says what turning it on brings. A page names the switch and the rows through here and never decides it for itself, and never draws a dimmed copy of them. The rows are made

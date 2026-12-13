@@ -145,7 +145,10 @@ fn what_curl_says_is_in_lower_case_words_with_no_number_where_it_has_a_name() {
     assert_eq!(curl_words(Some(7)), "the connection was refused");
     // MENDED to the new fact: a request that ran out of time says that no answer came in it, which is what a person can do something about (the old words said that curl was slow).
     assert_eq!(curl_words(Some(28)), "no answer in time");
-    assert_eq!(curl_words(Some(60)), "the secure connection failed");
+    // MENDED to the new fact: a certificate that was not accepted (curl's 60, and 51 in its older numbering) has words of its own, so that the sentence can send a person to the clock; a connection that failed otherwise keeps the old words.
+    assert_eq!(curl_words(Some(60)), "the certificate was not accepted");
+    assert_eq!(curl_words(Some(51)), curl_words(Some(60)));
+    assert_eq!(curl_words(Some(35)), "the secure connection failed");
     assert_eq!(curl_words(Some(56)), "the connection was lost");
     // MENDED to the new fact: a request that was stopped says so and names no program.
     assert_eq!(curl_words(None), "the request was stopped");
@@ -368,6 +371,39 @@ fn a_look_that_fails_on_the_road_is_one_sentence_and_no_network_stays_no_network
     let through_a_proxy = said(&Answer::Nothing, Some(&now::look_trouble(Some(6), &proxy)), INSTALLED);
     assert_ne!(through_a_proxy, now::NO_NETWORK);
     assert!(now::is_offline(&through_a_proxy) && through_a_proxy.contains("127.0.0.1:7890"), "{through_a_proxy}");
+}
+
+#[test]
+fn a_certificate_that_was_not_accepted_sends_a_mac_to_its_clock_and_every_other_failure_to_a_new_try() {
+    for code in (0..=255).map(Some).chain([None]) {
+        let said = now::look_trouble(code, &Route::Direct);
+        let certificate = matches!(code, Some(51 | 60));
+        let step = if certificate && cfg!(target_os = "macos") { now::CHECK_THE_CLOCK } else { now::TRY_AGAIN };
+        assert!(said.ends_with(&format!(". {step}")), "code {code:?}: {said:?}");
+        // What came is not offline: a server answered, and the Updates page says that it did.
+        let sentence = said_nothing(&said);
+        assert_eq!(now::github_answered(&sentence), certificate || matches!(code, Some(22)), "code {code:?}: {sentence:?}");
+    }
+    // The failure of a download (`trouble`) is only the reason: the card puts the step after it, and finds the certificate by its words.
+    let reason = now::reason_shown(&now::trouble(Some(60), &Route::Direct));
+    assert_eq!(now::clock_step(&reason).is_some(), cfg!(target_os = "macos"));
+    assert_eq!(now::clock_step(&now::reason_shown(&now::trouble(Some(35), &Route::Direct))), None);
+    assert_eq!(now::clock_step(&now::reason_shown(&now::trouble(Some(28), &Route::Direct))), None);
+}
+
+fn said_nothing(why: &str) -> String {
+    said(&Answer::Nothing, Some(why), INSTALLED)
+}
+
+#[test]
+fn a_window_in_russian_says_the_certificate_and_the_clock_in_russian() {
+    let _speaking = crate::i18n::forced::speak(crate::i18n::Lang::Ru);
+    let sentence = said_nothing(&now::look_trouble(Some(60), &Route::Direct));
+    let shown = now::shown(&sentence);
+    for english in [curl_words(Some(60)), now::CHECK_THE_CLOCK.to_string()] {
+        assert!(!shown.contains(&english), "{english:?} is still English in {shown:?}");
+    }
+    assert!(shown.chars().any(|letter| ('\u{400}'..='\u{4ff}').contains(&letter)), "{shown:?}");
 }
 
 #[test]

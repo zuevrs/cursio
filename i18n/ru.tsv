@@ -6179,6 +6179,7 @@ The launcher and the small program that starts Cursio stay as they are. When a r
 The old Cursio stays in Cursio's own folder until the next update, for a way back.	Старый Cursio остаётся в собственной папке Cursio до следующего обновления — на случай, если понадобится вернуться.
 Restart to update	Перезапустить для обновления
 Restart when idle	Перезапустить при простое
+Open download page	Открыть страницу загрузки
 Cursio restarts when you have answered your agents’ questions.	Cursio перезапустится, когда вы ответите на вопросы агентов.
 Cursio restarts when the agents at work have stopped.	Cursio перезапустится, когда агенты закончат работу.
 Cursio restarts when nothing is running and you have been away for a few minutes.	Cursio перезапустится, когда ничего не работает, а вы отошли на несколько минут.
@@ -7724,6 +7725,7 @@ the address of the proxy could not be found	адрес прокси не най�
 it answered with an error	сервер ответил ошибкой
 the file could not be written	файл не удалось записать
 the secure connection failed	не удалось установить защищённое соединение
+the certificate was not accepted	сертификат не принят
 it was redirected too many times	слишком много перенаправлений
 the answer from GitHub could not be read	не удалось прочитать ответ GitHub
 GitHub sent it somewhere else	GitHub отправил запрос по другому адресу
@@ -7734,6 +7736,7 @@ no answer in time	нет ответа вовремя
 direct	напрямую
 via proxy {proxy}	через прокси {proxy}
 Try again in a moment	Повторите через минуту
+Check the date and time of this Mac	Проверьте дату и время на этом Mac
 The download did not finish: {why}	Загрузка не завершилась: {why}
 GitHub answered {code}	GitHub ответил кодом {code}
 # src/notify.rs

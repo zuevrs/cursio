@@ -549,7 +549,8 @@ impl SettingsView {
             Tone::Plain => theme.text_dim,
         };
         let official = named(div().text_size(px(13.0)).text_color(colour).child(SharedString::from(word)), || "about-official".to_string());
-        rows.push(self.calm_told(tr!(OFFICIAL_NAME), Some((detail.to_string(), theme.text_dim)), OFFICIAL_WORDS, official));
+        // `Not checked` is six different things (off, waiting, not the newest, no key, no signature, a list that did not come) and `Not verified` two: the line says which, so it is drawn; `Verified` says it whole.
+        rows.push(calm::drawn_if(self.calm_told(tr!(OFFICIAL_NAME), Some((detail.to_string(), theme.text_dim)), OFFICIAL_WORDS, official), tone != Tone::Good));
         rows.extend(self.about_server_row(cx));
         rows.extend(self.about_door_rows(&about_links::Door::PAGE, cx));
         let mut items = self.calm_group(calm::Group::untitled(), rows);
