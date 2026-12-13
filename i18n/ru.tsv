@@ -8701,11 +8701,11 @@ go there	перейти туда
 insert	вставить
 go	перейти
 copy	копировать
-{n} Threads are looked through	Просматривается Тредов: {n}	Просматривается Тредов: {n}	Просматривается Тредов: {n}
+{n} Thread is looked through	Просматривается Тредов: {n}	Просматривается Тредов: {n}	Просматривается Тредов: {n}
 Type a few words	Введите несколько слов
 Words of three letters or more	Слова от трёх букв
 No Thread says these words	Ни один Тред не содержит этих слов
-{n} files in this project	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}
+{n} file in this project	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}	Файлов в этом проекте: {n}
 Type part of a name	Введите часть имени
 No files in this project	В этом проекте нет файлов
 Light theme	Светлая тема

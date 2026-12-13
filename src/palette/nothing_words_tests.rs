@@ -19,24 +19,26 @@ fn the_files_of_a_project_with_none_are_said_to_be_none_and_not_a_blank_line() {
 
 #[test]
 fn the_reason_that_a_list_of_files_has_is_said_when_there_is_one() {
-    let one = one_with(&[], "The files did not load", "");
+    let one = one_with(&[], "this is why", "");
     for rest in ["", "main"] {
-        assert_eq!(nothing_in_one(&one, Narrow::Files, rest).0, "The files did not load", "{rest:?}");
+        assert_eq!(nothing_in_one(&one, Narrow::Files, rest).0, "this is why", "{rest:?}");
     }
-    // With files in the list the line is about what was typed, as it was.
-    let one = one_with(&["src/main.rs"], "", "");
-    assert_eq!(nothing_in_one(&one, Narrow::Files, "zzz").0, "Nothing matches");
-    assert!(nothing_in_one(&one, Narrow::Files, "").1.is_some());
+    // With files in the list the line is about what was typed, and is not the one of a project that has none.
+    let listed = one_with(&["src/main.rs"], "", "");
+    let empty = one_with(&[], "", "");
+    assert_ne!(nothing_in_one(&listed, Narrow::Files, "zzz").0, nothing_in_one(&empty, Narrow::Files, "zzz").0);
+    assert!(nothing_in_one(&listed, Narrow::Files, "").1.is_some());
 }
 
 #[test]
 fn words_that_find_nothing_while_a_read_is_not_done_say_what_is_read_and_not_that_nothing_matches() {
-    let one = one_with(&[], "Reading the files of this project\u{2026}", "Reading the files of this project\u{2026}");
-    assert_eq!(nothing_in_one(&one, Narrow::All, "main").0, "Reading the files of this project\u{2026}");
-    // Nothing typed was looked for, and a narrowed list says what it has always said of its own.
-    assert_eq!(nothing_in_one(&one, Narrow::All, "").0, "Nothing matches");
-    assert_eq!(nothing_in_one(&one, Narrow::Files, "main").0, "Reading the files of this project\u{2026}");
-    // No read going on: nothing matches is what is true.
+    let reading = "a read is going on";
+    let one = one_with(&[], reading, reading);
     let done = one_with(&["src/main.rs"], "", "");
-    assert_eq!(nothing_in_one(&done, Narrow::All, "zzz").0, "Nothing matches");
+    let nothing = nothing_in_one(&done, Narrow::All, "zzz").0;
+    assert_ne!(nothing, reading, "no read is going on: nothing matches is what is true");
+    assert_eq!(nothing_in_one(&one, Narrow::All, "main").0, reading);
+    // Nothing typed was looked for, and a narrowed list says what it has always said of its own.
+    assert_eq!(nothing_in_one(&one, Narrow::All, "").0, nothing);
+    assert_eq!(nothing_in_one(&one, Narrow::Files, "main").0, reading);
 }

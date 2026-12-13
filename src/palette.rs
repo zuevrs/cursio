@@ -6452,8 +6452,7 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
         Narrow::History if one.sources.history.is_empty() => (one.sources.no_history.clone(), None),
         Narrow::Words if one.sources.words.is_none() => (one.sources.no_words.clone(), None),
         Narrow::Words if !typed => (
-            // English says `1 Threads` for one and the line is kept as it was written; the one-form is the key of a row of a language that has its own.
-            tr_n!(one.sources.words.as_ref().map_or(0, |index| index.threads()), "{n} Threads are looked through", "{n} Threads are looked through"),
+            tr_n!(one.sources.words.as_ref().map_or(0, |index| index.threads()), "{n} Thread is looked through", "{n} Threads are looked through"),
             Some(tr!("Type a few words").to_string()),
         ),
         Narrow::Words if crate::session_index::Words::parse(rest).is_none() => {
@@ -6461,7 +6460,7 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
         }
         Narrow::Words => (tr!("No Thread says these words").to_string(), None),
         Narrow::Files if !typed => (
-            tr_n!(one.sources.files.len(), "{n} files in this project", "{n} files in this project"),
+            tr_n!(one.sources.files.len(), "{n} file in this project", "{n} files in this project"),
             Some(tr!("Type part of a name").to_string()),
         ),
         // Nothing typed, so nothing was looked for: it is not that nothing matches, there is nothing to list yet.
