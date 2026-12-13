@@ -77,6 +77,9 @@ mod fork_at_tests;
 // The call of a tool that nothing here has heard of: its own name, its arguments and its words.
 #[cfg(test)]
 mod unseen_tool_tests;
+// A command that the person ran on pi's own screen, in a session that is loaded again.
+#[cfg(test)]
+mod person_command_tests;
 
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
@@ -591,6 +594,25 @@ fn extension_message_rows(message: &Value) -> Option<(Value, Value)> {
     Some((call, tool_result_row(&id, name, &result, false)))
 }
 
+/// The rows of a command that the person ran themselves on pi's screen (`!line`, and `!!line`, which pi keeps from the model): pi has the line, what it printed and the code it ended with as a message of
+/// its own (`bashExecution`) and draws it in a box. The Thread has it as the call of pi's `bash` and its end, so that a session that is loaded again shows what pi's screen shows; the Thread
+/// itself never makes such a message (a line typed in it is asked of the agent in words). A command that was cancelled, or that ended with a code, has failed. The id is made of the message itself,
+/// as an extension's is. None for a message that has no line.
+fn person_command_rows(message: &Value) -> Option<(Value, Value)> {
+    let line = word(message, "command")?;
+    let printed = message.get("output").and_then(Value::as_str).unwrap_or_default();
+    let code = message.get("exitCode").and_then(Value::as_i64);
+    let cancelled = message.get("cancelled").and_then(Value::as_bool).unwrap_or(false);
+    let mut result = json!({"content": [{"type": "text", "text": printed}]});
+    if let Some(code) = code {
+        result["exitCode"] = json!(code);
+    }
+    let made = format!("{line}\n{}\n{printed}", message.get("timestamp").map(Value::to_string).unwrap_or_default());
+    let id = format!("command-{}", &crate::chat_restart::fork_at::fingerprint(&made)[..12]);
+    let failed = cancelled || code.is_some_and(|code| code != 0);
+    Some((tool_call_row(&id, "bash", &json!({"command": line})), tool_result_row(&id, "bash", &result, failed)))
+}
+
 /// The words of a message's content: a text as it is, or the text blocks of a list joined; none where there are none.
 fn said_in(content: Option<&Value>) -> Option<String> {
     let text = match content? {
@@ -607,8 +629,8 @@ fn said_in(content: Option<&Value>) -> Option<String> {
 }
 
 /// What was said in a session, as the updates that a load tells before it is answered: the person's words, pi's answers, and the row of each tool call with what it came to, in the order
-/// they stand in `get_messages` (the adapter tells the same, from the same answer), and what an extension showed as a row of its own (`extension_message_rows`). A message of another kind (a summary, a command
-/// that the person ran themselves) is not told, and of a very long session only the latest `MOST_REPLAYED` messages are.
+/// they stand in `get_messages` (the adapter tells the same, from the same answer), what an extension showed as a row of its own (`extension_message_rows`) and a command that the person ran on pi's
+/// screen (`person_command_rows`). A message of another kind (a summary) is not told, and of a very long session only the latest `MOST_REPLAYED` messages are.
 fn replay(messages: &[Value], session: &str, to: &mut Outs) {
     // The arguments of a call, kept from the message that made it until the message that holds its result.
     let mut calls: HashMap<String, (String, Value)> = HashMap::new();
@@ -634,6 +656,13 @@ fn replay(messages: &[Value], session: &str, to: &mut Outs) {
             // What an extension showed in the session: a row of its own, where pi draws a box.
             "custom" => {
                 if let Some((call, result)) = extension_message_rows(message) {
+                    to.update(session, call);
+                    to.update(session, result);
+                }
+            }
+            // A command that the person ran on pi's screen: the row of a command, where pi draws a box.
+            "bashExecution" => {
+                if let Some((call, result)) = person_command_rows(message) {
                     to.update(session, call);
                     to.update(session, result);
                 }
