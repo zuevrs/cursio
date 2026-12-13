@@ -61,6 +61,13 @@ fn a_test_says_pc() -> bool {
     }
 }
 
+/// A sentence that has a hole and names the computer, as each system says it: `pc` on Windows, and `mac` on a Mac and in a test of the window (as `system_words` is, or `as_a_pc` says
+/// otherwise). Each is a sentence of its own with a row of its own in Russian, as the table of the language wants a sentence written whole: a hole cannot take `this PC` in the case that a
+/// language needs. The two are given on one line, so that what the table of `win_rules` that reads `this Mac` in strings finds is the Mac's words beside the PC's.
+pub(crate) fn by_system<T>(mac: impl FnOnce() -> T, pc: impl FnOnce() -> T) -> T {
+    if windows_words() || a_test_says_pc() { pc() } else { mac() }
+}
+
 /// Whether the window binds the Windows keys: on Windows, and not in the window's own tests. Those press the Mac's keys (`cmd-t`) and pin what the table says
 /// of them, which is true on every system; what the table of keys says of them (`keymap::windows`) is pinned by its `windows_tests`, which ask `assemble` for the Windows keys on every system too.
 /// What the window says of its keys (the hints of the palette, the menus and the tooltips, the Keyboard page) asks the same, so that it says what is bound.
@@ -105,6 +112,25 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         (true, "Empty: it is called This Mac.") => "Empty: it is called This PC.",
         // The words of the computer, where a sentence says whose it is.
         (true, "your Mac") => "your PC",
+        // The sentences of the window that name the computer without a hole: each is asked for as `tr!(system_words(tr_const!("...")))`, so the PC's form is a text of its own in Russian (the
+        // `tr_const!` says that it is asked for), and a sentence that has a hole is one of `by_system`.
+        (true, "On this Mac") => tr_const!("On this PC"),
+        (true, "A Thread on another computer cannot open an editor of this Mac") => tr_const!("A Thread on another computer cannot open an editor of this PC"),
+        // The clock of a PC is set in Settings, under Time & language.
+        (true, "Check the date and time of this Mac in System Settings, General, Date & Time") => tr_const!("Check the date and time of this PC in Settings, Time & language, Date & time"),
+        // The terminals whose files a PC can have: the property lists of iTerm2 and of the Mac's Terminal are in no place that a PC keeps.
+        (true, "No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).") => {
+            tr_const!("No settings of another terminal were found on this PC (Windows Terminal, WezTerm, Alacritty, Ghostty).")
+        }
+        (true, "These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.") => {
+            tr_const!("These terminals left settings on this PC. Read shows what would come along; nothing changes until you press Import.")
+        }
+        (true, "No keys of another terminal were found on this Mac (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2).") => {
+            tr_const!("No keys of another terminal were found on this PC (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty).")
+        }
+        (true, "This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.") => {
+            tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this PC as they are. Nothing is taken out here.")
+        }
         // The row of the Rail page for the agents that run outside Cursio names a terminal that only a Mac has: they report from any other terminal the same way.
         (true, "Chats of Cursor, iTerm and ssh sessions that report through hooks") => "Chats of Cursor, other terminals and ssh sessions that report through hooks",
         // The row of Terminal that keeps other programs from reading the keys is a Mac's alone (`mac_only`); the line under it still says whose other programs they are.
@@ -200,6 +226,49 @@ mod tests {
             assert!(!["Option", "Dock", "Mac", "Finder", "\u{2318}"].iter().any(|word| windows.contains(word)), "{windows}: a word of the Mac's is left");
         }
         assert_eq!(system_words_as(true, "Scroll speed"), "Scroll speed", "a line that has no such word is not touched");
+    }
+
+    /// The sentences that name the computer and have no hole, as a Mac says them and as a PC does: each is asked for as `tr!(system_words(tr_const!("...")))`, so each form has its row in Russian.
+    const COMPUTER_LINES: [(&str, &str); 7] = [
+        ("On this Mac", "On this PC"),
+        ("A Thread on another computer cannot open an editor of this Mac", "A Thread on another computer cannot open an editor of this PC"),
+        ("Check the date and time of this Mac in System Settings, General, Date & Time", "Check the date and time of this PC in Settings, Time & language, Date & time"),
+        (
+            "No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).",
+            "No settings of another terminal were found on this PC (Windows Terminal, WezTerm, Alacritty, Ghostty).",
+        ),
+        (
+            "These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.",
+            "These terminals left settings on this PC. Read shows what would come along; nothing changes until you press Import.",
+        ),
+        (
+            "No keys of another terminal were found on this Mac (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2).",
+            "No keys of another terminal were found on this PC (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty).",
+        ),
+        (
+            "This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.",
+            "This window keeps its data in a folder of its own, so it leaves the folders of your agents and this PC as they are. Nothing is taken out here.",
+        ),
+    ];
+
+    #[test]
+    fn a_sentence_that_names_the_computer_says_this_pc_on_windows_and_is_a_mac_s_byte_for_byte_elsewhere() {
+        for (mac, windows) in COMPUTER_LINES {
+            assert_eq!(system_words_as(false, mac), mac, "a Mac says it as it was written");
+            assert_eq!(system_words_as(true, mac), windows, "Windows says its own");
+            assert_eq!(system_words(mac), mac, "the window of a test is a Mac's on every system");
+            assert_eq!(crate::testkit::pc_keys::as_a_pc(|| system_words(mac)), windows, "a test that says its window is a PC's reads the PC's");
+            assert!(!["Mac", "System Settings", "Terminal.app", "iTerm2"].iter().any(|word| windows.contains(word)), "{windows}: a word of the Mac's is left");
+        }
+    }
+
+    #[test]
+    fn a_sentence_with_a_hole_is_the_one_of_the_system_that_the_window_is_on_and_the_other_is_not_made() {
+        assert_eq!(by_system(|| "a Mac's", || "a PC's"), "a Mac's", "the window of a test is a Mac's on every system");
+        assert_eq!(crate::testkit::pc_keys::as_a_pc(|| by_system(|| "a Mac's", || "a PC's")), "a PC's", "a test that says its window is a PC's reads the PC's");
+        let made = std::cell::Cell::new(0);
+        crate::testkit::pc_keys::as_a_pc(|| by_system(|| made.set(made.get() + 1), || made.set(made.get() + 10)));
+        assert_eq!(made.get(), 10, "only the sentence of the system that the window is on is made");
     }
 
     #[test]

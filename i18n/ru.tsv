@@ -10005,3 +10005,19 @@ the server that holds your panes did not end in time and was ended by force, but
 the server that holds your panes did not end in time, and Windows would not end it	сервер, который держит ваши панели, не завершился вовремя, а Windows отказалась его завершать
 The writes and patches of this session show only the names of their files: Hermes keeps what they put in a database, and reading it takes sqlite3, which this computer does not have	Записи и правки файлов в этой сессии показаны только именами файлов: Hermes хранит их текст в базе данных, а чтобы её прочитать, нужен sqlite3, которого на этом компьютере нет
 The writes and patches of this session show only the names of their files: Cursio did not find the database in which Hermes keeps what they put in	Записи и правки файлов в этой сессии показаны только именами файлов: Cursio не нашёл базу данных, в которой Hermes хранит их текст
+
+# What a PC says where a Mac says this Mac: each sentence is written whole, as the table asks, with the computer in the case that the sentence needs.
+On this PC	На этом ПК
+A Thread on another computer cannot open an editor of this PC	Тред на другом компьютере не может открыть редактор этого ПК
+Check the date and time of this PC in Settings, Time & language, Date & time	Проверьте дату и время на этом ПК: Параметры, Время и язык, Дата и время
+No settings of another terminal were found on this PC (Windows Terminal, WezTerm, Alacritty, Ghostty).	На этом ПК не найдено настроек другого терминала (Терминал Windows, WezTerm, Alacritty, Ghostty).
+These terminals left settings on this PC. Read shows what would come along; nothing changes until you press Import.	Эти терминалы оставили настройки на этом ПК. «Прочитать» покажет, что будет перенесено; пока вы не нажмёте «Импортировать», ничего не меняется.
+No keys of another terminal were found on this PC (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty).	На этом ПК не найдено клавиш другого терминала (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty).
+This window keeps its data in a folder of its own, so it leaves the folders of your agents and this PC as they are. Nothing is taken out here.	Это окно хранит данные в собственной папке, поэтому не трогает папки ваших агентов и этот ПК. Здесь ничего не убирается.
+{program} is not found on this PC	{program} не найден на этом ПК
+Opens it in {} on this PC	Открывает его в {} на этом ПК
+{}: links open another program on this PC.	{}: ссылки открывают другую программу на этом ПК.
+Signed in. A sign-in of {name} was found on this PC.	Вход выполнен. На этом ПК найден вход в {name}.
+
+# What the Recycle Bin says of a file that another program has open.
+another program has the file open	другая программа держит файл открытым

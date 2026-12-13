@@ -41,6 +41,16 @@ fn with_russian_a_sentence_with_the_name_of_an_editor_and_of_a_computer_is_the_r
 }
 
 #[test]
+fn on_a_pc_the_hint_of_an_editor_that_opens_the_file_here_says_this_pc_in_each_language() {
+    crate::testkit::pc_keys::as_a_pc(|| {
+        assert_eq!(door_hint(Editor::Cursor, None), "Opens it in Cursor on this PC");
+        assert_eq!(door_hint(Editor::Zed, Some("devbox")), "Zed reaches devbox over ssh and opens it there", "an editor of another computer names no computer of ours");
+        let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
+        assert_eq!(door_hint(Editor::Cursor, None), "Открывает его в Cursor на этом ПК");
+    });
+}
+
+#[test]
 fn a_sentence_kept_in_a_const_is_found_by_its_english_text_where_it_is_asked_for() {
     let _speaking = crate::testkit::i18n::forced::speak(Lang::Ru);
     let said = tr!(REMOTE_LINE);

@@ -750,7 +750,10 @@ impl SettingsView {
             Some(Some(true)) => Some((SignInSaid::Signed, tr!("Signed in.").to_string())),
             _ if stand == Stand::SignIn => None,
             Some(Some(false)) => Some((SignInSaid::NotSigned, tr!("Not signed in.").to_string())),
-            _ if check.command.is_none() && seen_by_files => Some((SignInSaid::Signed, tr_f!("Signed in. A sign-in of {name} was found on this Mac.", name = name))),
+            _ if check.command.is_none() && seen_by_files => Some((
+                SignInSaid::Signed,
+                crate::os_words::by_system(|| tr_f!("Signed in. A sign-in of {name} was found on this Mac.", name = name), || tr_f!("Signed in. A sign-in of {name} was found on this PC.", name = name)),
+            )),
             Some(None) => Some(unseen()),
             None => check.command.is_none().then(unseen),
         }

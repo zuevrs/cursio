@@ -4,9 +4,9 @@
 //! `SHFileOperationW` with `FO_DELETE` and `FOF_ALLOWUNDO`, which is a move into the bin and no deletion for as long as the bin can take the file.
 //!
 //! The call is declared here, as `os_identity` declares its own, and nothing is linked but the system library that has it. What the call is given
-//! is made by functions with no system in them (`request`, `names`), so that a test on any system reads exactly what the shell would be told; the
-//! call itself is not in a build of the tests, so that no test can put a file into the real bin of the person who runs it. On any other system there
-//! is no such bin, and what this file has outside of tests is nothing.
+//! is made by functions with no system in them (`request`, `names`), so that a test on any system reads exactly what the shell would be told. A Windows that runs the tests asks the
+//! real bin with a file that the test made in a folder of its own and takes out again (`real_bin_tests`); the one call that a custom look makes (`theme::custom::delete`) is none in a build of
+//! the tests, so that no other test can put a file into the real bin of the person who runs it. On any other system there is no such bin, and what this file has outside of tests is nothing.
 
 /// `FO_DELETE` of `shellapi.h`: the operation that takes files away; the bin takes them in where `FOF_ALLOWUNDO` is said, and without it they are removed.
 #[cfg(any(windows, test))]
@@ -84,8 +84,9 @@ fn names(path: &str) -> Result<Vec<u16>, String> {
     Ok(units)
 }
 
-/// What the shell answers when it does not do it, in words that read after "The Recycle Bin did not take it:". The codes are those of `shellapi.h`
-/// (`DE_*`), which are not the codes of the system's errors, and any other is told as it is.
+/// What the shell answers when it does not do it, in words that read after "The Recycle Bin did not take it:". Most codes are those of `shellapi.h` (`DE_*`), which are not the codes of the
+/// system's errors, but the call hands on two of the system's own as they are, and a run on a PC found both: 2 and 3 for a file or a folder that is not there, and 32 and 33 for a file that
+/// another program holds open without letting it be moved. Any other code is told as it is.
 #[cfg(any(windows, test))]
 fn failure_words(code: i32) -> String {
     match code {
@@ -93,14 +94,15 @@ fn failure_words(code: i32) -> String {
         0x78 => "the system does not let the file be changed, or another program has it open".to_string(),
         0x79 | 0x81 => "its path is too long for the bin".to_string(),
         0x85 => "the file is too big for the bin".to_string(),
-        0x7c | 0x402 => "the file is not there, or its path is not a good one".to_string(),
+        0x2 | 0x3 | 0x7c | 0x402 => "the file is not there, or its path is not a good one".to_string(),
+        0x20 | 0x21 => tr!("another program has the file open").to_string(),
         other => format!("the system answered with the code {other:#x}"),
     }
 }
 
 /// Puts the file in the Recycle Bin of the person who runs the program, from where it can be put back. The shell is asked once and the answer is
-/// waited for; a file that is gone by then is the caller's to see (`theme::custom::delete`). It is no part of a build of the tests.
-#[cfg(all(windows, not(test)))]
+/// waited for; a file that is gone by then is the caller's to see (`theme::custom::delete`). A build of the tests has it for `real_bin_tests` alone.
+#[cfg(windows)]
 pub fn recycle(file: &std::path::Path) -> Result<(), String> {
     use std::ffi::c_void;
 
@@ -151,6 +153,9 @@ pub fn recycle(file: &std::path::Path) -> Result<(), String> {
         (code, false) => Err(said(failure_words(code))),
     }
 }
+
+#[cfg(all(test, windows))]
+mod real_bin_tests;
 
 #[cfg(test)]
 mod tests {
@@ -219,8 +224,11 @@ mod tests {
         assert!(failure_words(0x79).contains("too long") && failure_words(0x81).contains("too long"));
         assert!(failure_words(0x85).contains("too big"));
         assert!(failure_words(0x7c).contains("not there") && failure_words(0x402).contains("not there"));
+        // The system's own errors that the call hands on: a file that is not there (2, 3) and one that another program holds open (32, 33), which a run on a PC answered with 2 and 32.
+        assert!(failure_words(0x2).contains("not there") && failure_words(0x3).contains("not there"));
+        assert!(failure_words(0x20).contains("open") && failure_words(0x21).contains("open"));
         assert_eq!(failure_words(0x1234), "the system answered with the code 0x1234");
-        for code in [0x75, 0x78, 0x79, 0x81, 0x85, 0x7c, 0x402, 5] {
+        for code in [0x75, 0x78, 0x79, 0x81, 0x85, 0x7c, 0x402, 0x2, 0x3, 0x20, 0x21, 5] {
             assert!(!failure_words(code).contains(": "), "{code:#x}");
         }
     }

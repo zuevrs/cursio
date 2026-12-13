@@ -42,7 +42,7 @@ impl ChatView {
             Ended::NoEditor => tr!("No editor is set: name one in $VISUAL or $EDITOR in your shell").to_string(),
             Ended::Unwritten(why) => tr_f!("The draft could not be put in a file for your editor: {why}", why = why),
             Ended::Failed => tr!("Your editor ended with an error, so the draft is as it was").to_string(),
-            Ended::Away => tr!("A Thread on another computer cannot open an editor of this Mac").to_string(),
+            Ended::Away => tr!(crate::os_words::system_words(tr_const!("A Thread on another computer cannot open an editor of this Mac"))).to_string(),
         };
         self.quiet(&words, cx);
     }

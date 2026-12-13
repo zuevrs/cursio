@@ -173,6 +173,44 @@ const MAC_KEY_WORDS: Table = Table {
     ],
 };
 
+const MAC_COMPUTER_WORDS: Table = Table {
+    what: "a string that says this Mac, your Mac, System Settings or Terminal.app (the words of a Mac's own computer and settings) to a person",
+    why: "a Windows window says this PC and calls its own settings Settings; give a sentence with no hole to `os_words::system_words` (`tr!(os_words::system_words(tr_const!(\"...\")))`), or write a sentence that has a hole once for each system and give both to `os_words::by_system` on one line, and for a string that is no words for a person (a log, a note for a test, the name of a program) or that only a Mac reaches say so in the row",
+    places: mac_computer_words,
+    rows: &[
+        ("src/chat/closed_folder.rs", 1, "`KEPT_BY_MACOS` is the note of a folder that macOS keeps from the app: `acp::engine::folder` says it only where `macos` is true (the refusal EPERM), and no other system gives it"),
+        ("src/chat_ui/notes/closed_folder.rs", 1, "`OPEN_SETTINGS` is the one button of that note, which only a Mac is ever shown"),
+        ("src/import.rs", 2, "`Source::Terminal` is named `Terminal.app` as the Mac's own program is called, and the line that says no settings were found lists the programs that were looked for as each is named, Windows Terminal among them"),
+        ("src/import/plist.rs", 1, "the refusal of a file with no profiles names the Mac's `Terminal.app`, whose property list is read there, as that program is named"),
+        ("src/import_ui.rs", 1, "`READS` says whose files can be read (a file that is picked by hand can be any of them), which is the same on every system"),
+        ("src/os_words.rs", 17, "`system_words_as` is the one function that knows the Mac's words of the computer and of the settings and what each says on Windows"),
+        ("src/screen.rs", 1, "`cursio screen check` says what the two permissions of macOS are for; the verb is refused on Windows (`windows_not_yet` in `main.rs`) and never gets there"),
+        ("src/settings_ui.rs", 1, "`SettingsView::describe` is the dump of the settings that the tests of the window read, and a person is shown none of it"),
+        ("src/settings_ui/catalogue_page/more.rs", 1, "`SEARCH_THREADS_ABOUT` is the Mac's words of the row `Search Threads`, and `search_threads_about_as` says `this computer` where the window is a PC's"),
+        ("src/settings_ui/dictation_page.rs", 1, "`DEVICE_TITLE` is a row of the page `Dictation`, which a PC has not (`mac_only::MacOnly::Dictation`)"),
+        ("src/settings_ui/leave.rs", 4, "the sheet that takes Cursio off a Mac: its row `Remove Cursio` is in `mac_only::ABSENT`, so a PC is given the sheet of the agents, which says none of these"),
+        ("src/settings_ui/login_item.rs", 1, "`login_item_row` is the Mac's row of `Open at login`, which waits for an approval in System Settings; `pc_row` is the row that a PC is given, and names the Settings of Windows"),
+        ("src/settings_ui/page_words.rs", 1, "the arm of `if windows` that says `Auto follows your Mac`, with the words of a PC beside it on the line"),
+        ("src/settings_ui/pane_rows.rs", 1, "`BORDER_ANIMATION` holds the Mac's words of the row `Highlight movement`, and `border_animation_about` says the system's own"),
+        ("src/settings_ui/permissions_drag.rs", 1, "the page `macOS permissions` is not one of a PC (`Page::Permissions` is left out where the window is Windows')"),
+        ("src/settings_ui/permissions_page.rs", 1, "the page `macOS permissions` is not one of a PC (`Page::Permissions` is left out where the window is Windows')"),
+        ("src/settings_ui/ssh_agent_block.rs", 1, "`Choice::Mac` is offered only on a Mac (`ssh_agent::Choice::offered`), as the agent that macOS runs for the person is a thing of macOS"),
+        ("src/settings_ui/style_cards.rs", 1, "`NOTE_REDUCED` is the Mac's note and `NOTE_REDUCED_WINDOWS` the PC's: `plan` is asked for the one of the system that the window is on"),
+        ("src/settings_ui/tools_page.rs", 1, "the button under the row `Also the screen` is drawn only while macOS has not let Cursio read the screen, and `screen::access` says that all is allowed on any other system"),
+        ("src/shell.rs", 2, "`unreachable!` says no more than a panic would, and a person is shown none of it; and `open_region` says it only after `!cfg!(target_os = \"macos\")` has sent a PC away with `Pointing at the screen is for the Mac`"),
+        ("src/shell/memory_notice.rs", 1, "a line of `window.log` that no person is shown, said only on a Mac (`watch_memory` returns before it everywhere else)"),
+        ("src/shell/window_capture_key.rs", 1, "said only after `!cfg!(target_os = \"macos\") && !self.scripted` has sent a PC away with `Window capture is for the Mac`"),
+        ("src/thread_states/errors_form.rs", 2, "`CHECK_CLOCK` holds the Mac's words and is the key that `clock_note` gives to `os_words::system_words`, which says what a PC's settings call the clock"),
+        ("src/uninstall.rs", 2, "a row that is `on_a_mac_only` and has no place on Windows, and `SWITCH_OFF_BY_HAND`, which chooses by `cfg!(windows)` on its line"),
+        ("src/update_check/now.rs", 1, "`CHECK_THE_CLOCK` is said only where `cfg!(target_os = \"macos\")`, for the refusal of a certificate that a Mac's own client gives"),
+        ("src/vendors/devin.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
+        ("src/vendors/grok.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
+        ("src/vendors/omp.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
+        ("src/vendors/pi.rs", 1, "`source` is a note of where the colours of the mark were read from, for whoever mends the card, and a person is shown none of it"),
+        ("src/win_help.rs", 1, "`PHRASES` holds the Mac's `of this Mac` of the usage, the words that are looked for in it and said `of this computer` on Windows: a string to match, which no window shows"),
+    ],
+};
+
 const NOT_UNIX: Table = Table {
     what: "an item behind `cfg(not(unix))`, the stand-in that a Windows is given for what a Unix does",
     why: "a stand-in builds and is then wrong without a word where it leaves out what the Unix side does (the store of the accounts had one that took no lock, and an update was lost); give Windows the thing itself behind `cfg(windows)` or in an `os_*` module, and for a stand-in that is right say in the row what it leaves out",
@@ -202,7 +240,8 @@ const UNIX_ROOT: Table = Table {
     rows: &[],
 };
 
-const TABLES: [&Table; 13] = [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &NOT_UNIX, &UNIX_ROOT, &MAC_KEYS, &FILE_MANAGER_WORDS, &MAC_KEY_WORDS];
+const TABLES: [&Table; 14] =
+    [&HOME, &COMMAND, &TMP, &SLASH_JOIN, &SLASH_LAST, &SHELL_VAR, &PATH_JOIN, &RENAME, &NOT_UNIX, &UNIX_ROOT, &MAC_KEYS, &FILE_MANAGER_WORDS, &MAC_KEY_WORDS, &MAC_COMPUTER_WORDS];
 
 /// The width in bytes of the Mac modifier glyph that starts `rest`, as itself or as the escape `\u{2318}` in program text, or 0 when none does.
 fn mac_glyph_at(rest: &str) -> usize {
@@ -258,6 +297,25 @@ fn mac_key_words(line: &str, code: &str) -> usize {
                     let whole = !name.ends_with(|last: char| last.is_ascii_alphabetic()) || (!rest.starts_with("::") && !rest.starts_with('<') && rest.bytes().next().is_none_or(|next| !is_word(next)));
                     let starts = at == 0 || !is_word(line.as_bytes()[at - 1]);
                     starts && whole && in_a_string(code, at) && !given_to_a_call(line, at, &CALLS)
+                })
+                .count()
+        })
+        .sum()
+}
+
+/// How many names of a Mac's own computer and settings a line says inside a string (`this Mac`, `This Mac`, `your Mac`, `System Settings`, `Terminal.app`, each as words of its own), and not
+/// the line that is given to a call that says the system's own words: `system_words(` for a sentence with no hole, and `by_system(` for one that has a hole and is written whole for each system.
+fn mac_computer_words(line: &str, code: &str) -> usize {
+    const NAMES: [&str; 5] = ["this Mac", "This Mac", "your Mac", "System Settings", "Terminal.app"];
+    const CALLS: [&str; 2] = ["system_words(", "by_system("];
+    NAMES
+        .iter()
+        .map(|name| {
+            line.match_indices(name)
+                .filter(|&(at, _)| {
+                    let starts = at == 0 || !is_word(line.as_bytes()[at - 1]);
+                    let ends = line.as_bytes().get(at + name.len()).is_none_or(|&next| !is_word(next));
+                    starts && ends && in_a_string(code, at) && !given_to_a_call(line, at, &CALLS)
                 })
                 .count()
         })
@@ -1413,7 +1471,7 @@ fn the_header_of_the_module_counts_its_kinds_of_place_as_the_tables_do_and_names
     let header = source.lines().take_while(|line| line.starts_with("//!")).map(|line| line.trim_start_matches("//!").trim()).collect::<Vec<_>>().join(" ");
     let counted = NUMBERS[TABLES.len()];
     assert!(header.contains(&format!("{counted} kinds of place")), "the header does not say `{counted} kinds of place`, and the module has {} tables", TABLES.len());
-    for (kind, table) in [("Cmd", &MAC_KEY_WORDS), ("Finder", &FILE_MANAGER_WORDS), ("glyphs", &MAC_KEYS)] {
+    for (kind, table) in [("Cmd", &MAC_KEY_WORDS), ("Finder", &FILE_MANAGER_WORDS), ("glyphs", &MAC_KEYS), ("this Mac", &MAC_COMPUTER_WORDS)] {
         assert!(header.contains(kind), "the header does not name the kind of place of `{}`: it has no word `{kind}`", table.what);
     }
     assert!(header.contains("os_words::system_words"), "the header does not say what a line that names a Mac's modifier keys is given to");

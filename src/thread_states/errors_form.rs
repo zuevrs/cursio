@@ -891,7 +891,7 @@ pub(crate) fn clock_note(said: &str, local: bool) -> Option<String> {
     if !is_out_of_date(&parts_of(said)) {
         return None;
     }
-    let step = if local { tr!(say::CHECK_CLOCK) } else { tr!(say::CHECK_CLOCK_THERE) };
+    let step = if local { tr!(crate::os_words::system_words(say::CHECK_CLOCK)) } else { tr!(say::CHECK_CLOCK_THERE) };
     Some(crate::io_words::with_next(tr!(say::OUT_OF_DATE), step))
 }
 

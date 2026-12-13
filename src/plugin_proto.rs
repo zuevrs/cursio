@@ -2020,7 +2020,7 @@ impl PluginSource {
         let rev = shown(&self.rev, 40);
         Some(match rev.as_str() {
             "" => place,
-            "folder" => format!("{place} (a folder on this Mac)"),
+            "folder" => format!("{place} (a folder on {})", crate::os_words::system_words("this Mac")),
             rev => format!("{place} at {}", short_rev(rev)),
         })
     }

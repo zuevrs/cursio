@@ -1376,7 +1376,8 @@ pub fn undo() -> Result<String, String> {
 
 // ---- the command line -----------------------------------------------------------------------------------------------
 
-const USAGE: &str = "usage: cursio import                      which terminals left settings on this Mac (looks at which files exist, reads none)
+/// The usage of the command: `{computer}` is the computer as the system names it (`usage`).
+const USAGE: &str = "usage: cursio import                      which terminals left settings on {computer} (looks at which files exist, reads none)
        cursio import --from ghostty|wezterm|iterm|alacritty|terminal|wt [--file PATH] [--dry-run] [--json]
                               read that terminal's settings and bring them along: its font, size,
                               colours (as a look of Cursio's own, named \"Imported: ...\"), scrollback,
@@ -1391,8 +1392,13 @@ const USAGE: &str = "usage: cursio import                      which terminals l
                               kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2) and say what each comes to
                               in Cursio: the command it is for and the line of [keys] it would be, and for
                               a key with no command of Cursio's the reason. It writes nothing: the keys are
-                              added by the button Add these keys of Settings, Appearance, Import
+                               added by the button Add these keys of Settings, Appearance, Import
 ";
+
+/// What the command says of itself, with the computer named as the system names it: `this Mac` on a Mac, `this PC` on Windows.
+fn usage() -> String {
+    USAGE.replace("{computer}", crate::os_words::system_words("this Mac"))
+}
 
 fn json_of(imported: &Imported, path: &Path) -> serde_json::Value {
     let plan = plan(imported);
@@ -1472,14 +1478,14 @@ pub fn command(args: &[String]) -> i32 {
             "--from" => match words.next() {
                 Some(name) => from = Some(name.clone()),
                 None => {
-                    eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty, terminal or wt (Windows Terminal)\n\n{USAGE}");
+                    eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty, terminal or wt (Windows Terminal)\n\n{}", usage());
                     return 2;
                 }
             },
             "--file" => match words.next() {
                 Some(path) => file = Some(PathBuf::from(path)),
                 None => {
-                    eprintln!("cursio import: --file wants a path\n\n{USAGE}");
+                    eprintln!("cursio import: --file wants a path\n\n{}", usage());
                     return 2;
                 }
             },
@@ -1488,23 +1494,23 @@ pub fn command(args: &[String]) -> i32 {
             "--undo" => undo_it = true,
             "--keys" => keys = true,
             "--help" | "-h" => {
-                print!("{USAGE}");
+                print!("{}", usage());
                 return 0;
             }
             other => {
-                eprintln!("cursio import: unknown option {other}\n\n{USAGE}");
+                eprintln!("cursio import: unknown option {other}\n\n{}", usage());
                 return 2;
             }
         }
     }
     if keys {
         if undo_it {
-            eprintln!("cursio import: --keys only reads, so there is nothing for --undo to take back\n\n{USAGE}");
+            eprintln!("cursio import: --keys only reads, so there is nothing for --undo to take back\n\n{}", usage());
             return 2;
         }
         let source = match from.as_deref().map(KeySource::from_word) {
             Some(None) => {
-                eprintln!("cursio import: with --keys, --from wants tmux, zellij, kitty, herdr, wezterm, alacritty, ghostty or iterm\n\n{USAGE}");
+                eprintln!("cursio import: with --keys, --from wants tmux, zellij, kitty, herdr, wezterm, alacritty, ghostty or iterm\n\n{}", usage());
                 return 2;
             }
             Some(Some(source)) => Some(source),
@@ -1514,7 +1520,7 @@ pub fn command(args: &[String]) -> i32 {
     }
     let from = match from.as_deref().map(Source::from_word) {
         Some(None) => {
-            eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty, terminal or wt (Windows Terminal)\n\n{USAGE}");
+            eprintln!("cursio import: --from wants ghostty, wezterm, iterm, alacritty, terminal or wt (Windows Terminal)\n\n{}", usage());
             return 2;
         }
         Some(Some(source)) => Some(source),

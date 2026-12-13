@@ -18,6 +18,8 @@ pub mod mutate;
 pub mod odd;
 pub mod past;
 pub mod programs_first;
+#[cfg(all(windows, feature = "gui"))]
+pub mod recorder;
 /// Whether the window of a test says its keys as a PC's (`as_a_pc`), which `os_words::windows_keys` asks in a test build.
 pub mod pc_keys;
 /// How many files and threads the program holds, for the tests that open and close a thing many times (the consoles of a pane on Windows, a thousand sessions of a window).

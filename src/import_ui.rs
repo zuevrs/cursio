@@ -474,9 +474,9 @@ impl Render for ImportView {
         }
         let none = self.found.is_empty();
         let intro = if none {
-            tr!("No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).")
+            tr!(crate::os_words::system_words(tr_const!("No settings of another terminal were found on this Mac (Ghostty, WezTerm, iTerm2, Alacritty, Terminal.app).")))
         } else {
-            tr!("These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.")
+            tr!(crate::os_words::system_words(tr_const!("These terminals left settings on this Mac. Read shows what would come along; nothing changes until you press Import.")))
         };
         let body = self
             .body()

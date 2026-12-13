@@ -75,3 +75,10 @@ fn a_skill_whose_header_is_opened_and_never_closed_says_so_and_is_not_described_
     }
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_program_that_is_not_found_is_not_found_on_this_mac_or_this_pc_as_the_window_says() {
+    assert_eq!(missing_words("server-program-gone"), "server-program-gone is not found on this Mac", "the window of a test is a Mac's on every system");
+    let said = crate::testkit::pc_keys::as_a_pc(|| missing_words("server-program-gone"));
+    assert_eq!(said, "server-program-gone is not found on this PC");
+}

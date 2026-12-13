@@ -744,12 +744,13 @@ enum WindowsProgram {
 /// The program and the arguments for a path, as `open_arguments` is what a Mac's `open` is given (build228 t7). A file is shown SELECTED in its folder and is never given to Explorer by itself
 /// when it would run (a program, a script, a shortcut: `os_exec::runs_when_opened_on_windows`, which asks the kind of what a link leads to as well); a folder is opened. The Files menu's `Open`
 /// gives Explorer a file that does not run, for the app that Windows has for it, and shows one that does as text, as the Mac's `open_arguments` does with `-t`; `Text` is Notepad's and `With` is the
-/// program that was named.
+/// program that was named. Explorer reads no more than `EXPLORER_READS` units of a path: of a longer one it is given the last folder above it that it reads.
 fn windows_door(path: &Path, how: Open) -> (WindowsProgram, Vec<std::ffi::OsString>) {
     let spelling = explorer_spelling(path);
+    let spelled = spelling.to_string_lossy().into_owned();
     // Asked of the disk on a thread of its own and waited for a blink (`is_folder`): a path that does not answer is shown, and not opened.
     let folder = || is_folder(path).unwrap_or(false);
-    match how {
+    let door = match how {
         Open::Show if folder() => (WindowsProgram::Explorer, vec![spelling]),
         Open::Show => (WindowsProgram::Explorer, vec!["/select,".into(), spelling]),
         // A folder is opened, and a file that does not run is opened by what Windows has for its kind: Explorer runs neither.
@@ -757,7 +758,57 @@ fn windows_door(path: &Path, how: Open) -> (WindowsProgram, Vec<std::ffi::OsStri
         Open::Default if !crate::os_exec::runs_when_opened_on_windows(path) => (WindowsProgram::Explorer, vec![spelling]),
         Open::Default | Open::Text => (WindowsProgram::Notepad, vec![spelling]),
         Open::With(app) => (WindowsProgram::Named(app), vec![spelling]),
+    };
+    // Of a path that Explorer does not read for its length, the last folder above it that it does is what it is given: the window that it opens for the path itself is the Desktop or Documents.
+    if door.0 == WindowsProgram::Explorer && spelled.encode_utf16().count() > EXPLORER_READS {
+        return (WindowsProgram::Explorer, vec![folder_explorer_reads(&spelled).into()]);
     }
+    door
+}
+
+/// The most units of UTF-16 in a path that Explorer reads: of a longer one, asked to show a file it opens the Desktop, and asked to open a folder it opens Documents, a window that nobody asked for.
+const EXPLORER_READS: usize = 259;
+
+/// The last folder above `spelled` (a path as `explorer_spelling` gives it) that Explorer reads: names are taken off the end until the rest is within `EXPLORER_READS`, down to the root of the disk
+/// (`C:\`) or of the share (`\\host\share`) at the most.
+fn folder_explorer_reads(spelled: &str) -> String {
+    let mut parts: Vec<&str> = spelled.split('\\').collect();
+    // `C:` is the one part that is the root of a disk, and `\\host\share` is the four that are the root of a share (two empty ones before the names).
+    let root = if spelled.starts_with(r"\\") { 4 } else { 1 };
+    while parts.len() > root && parts.join("\\").encode_utf16().count() > EXPLORER_READS {
+        parts.pop();
+    }
+    let mut folder = parts.join("\\");
+    if root == 1 && parts.len() == 1 {
+        folder.push('\\');
+    }
+    folder
+}
+
+/// What Explorer is given as its command line for the arguments of `windows_door`: each path in quotes, and the switch `/select,` as it is. Rust quotes an argument that has a space in it and no
+/// other, and Explorer reads a comma as it reads a space, so a folder called `a,b` was shown as the Desktop (a file in it) or Documents (the folder itself). A `\` at the end of a path would escape the
+/// closing quote, so it is left off, but for the root of a disk (`C:\`), which has nothing that needs quotes.
+#[cfg(any(all(windows, not(feature = "offscreen")), test))]
+fn explorer_command_line(arguments: &[std::ffi::OsString]) -> std::ffi::OsString {
+    let mut line = std::ffi::OsString::new();
+    for (index, argument) in arguments.iter().enumerate() {
+        if index > 0 {
+            line.push(" ");
+        }
+        let text = argument.to_string_lossy();
+        if text.starts_with('/') || (text.len() == 3 && text.ends_with(":\\")) {
+            line.push(argument);
+            continue;
+        }
+        line.push("\"");
+        if text.ends_with('\\') {
+            line.push(text.trim_end_matches('\\'));
+        } else {
+            line.push(argument);
+        }
+        line.push("\"");
+    }
+    line
 }
 
 /// What Explorer, or the program that the way names, is given for a path (`windows_door`).
@@ -830,12 +881,20 @@ pub fn open_told(path: &Path, how: Open) -> Option<String> {
     }
     #[cfg(not(feature = "offscreen"))]
     {
-        start(windows.then(|| windows_door(path, how).0), arguments).err()
+        if windows { open_on_windows(path, how).err() } else { start(None, arguments).err() }
     }
+}
+
+/// What `open_told` does on a Windows: the program that `windows_door` names is started with the arguments that it makes, and what could not be started is told in words (`start`).
+#[cfg(any(not(feature = "offscreen"), all(test, windows)))]
+fn open_on_windows(path: &Path, how: Open) -> Result<(), String> {
+    let (program, arguments) = windows_door(path, how);
+    start(Some(program), arguments)
 }
 
 /// Starts the program that does what `open_arguments_as` made the arguments for: the one that `windows_door` names on Windows (`windows`), `/usr/bin/open` elsewhere. Nothing is started for no
 /// arguments. A program that is not there, or that the system will not start, is told in words (`missing_words`, and what the system said, `io_words::not_started`) and not left as nothing.
+/// On Windows Explorer is given the one line that `explorer_command_line` makes of its arguments, and every other program its arguments one by one.
 #[cfg(any(not(feature = "offscreen"), test))]
 fn start(windows: Option<WindowsProgram>, arguments: Vec<std::ffi::OsString>) -> Result<(), String> {
     use std::process::Stdio;
@@ -849,7 +908,20 @@ fn start(windows: Option<WindowsProgram>, arguments: Vec<std::ffi::OsString>) ->
         }
         None => std::process::Command::new("/usr/bin/open"),
     };
-    command.args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        if windows == Some(WindowsProgram::Explorer) {
+            command.raw_arg(explorer_command_line(&arguments));
+        } else {
+            command.args(arguments);
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        command.args(arguments);
+    }
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     command.spawn().map(|_| ()).map_err(|error| crate::io_words::not_started(command.get_program().to_string_lossy(), &error))
 }
 
@@ -931,6 +1003,14 @@ mod compact_tests;
 // What Explorer is asked to do with a path on Windows (uild202_win_left_after_build199, x3).
 #[cfg(test)]
 mod explorer_tests;
+
+// The line that Explorer is started with, and the place that it is shown for a path that it does not read.
+#[cfg(test)]
+mod explorer_line_tests;
+
+// The doors that show and open a path, run on a Windows: Explorer for real, and a stand-in where the program of the PC must not be started.
+#[cfg(all(test, windows))]
+mod windows_run_tests;
 
 // The tool of the head that shuts every folder (b5191).
 #[cfg(test)]

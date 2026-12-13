@@ -15,7 +15,32 @@ use std::process::Command;
 /// The program that shows a text file on a Windows machine and runs nothing: Notepad, which every Windows has and which needs no file type set up
 /// for `config.toml` (the Mac asks `open -t` for the same thing, and a Linux has `xdg-open`; `config::open_settings` picks).
 pub fn text_editor() -> PathBuf {
+    #[cfg(all(test, windows))]
+    {
+        if let Some(stand_in) = TEXT_EDITOR.with(|held| held.borrow().clone()) {
+            return stand_in;
+        }
+    }
     PathBuf::from("notepad.exe")
+}
+
+#[cfg(all(test, windows))]
+thread_local! {
+    /// The program that stands in for Notepad on this thread while a test runs `with_text_editor`.
+    static TEXT_EDITOR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `run` with `stand_in` where `text_editor` would give Notepad, on this thread: a test that opens a file as text for real starts a program that writes down what it was given, and never
+/// Notepad (which keeps one window for every file it is handed, on a person's PC).
+#[cfg(all(test, windows, feature = "gui"))]
+pub fn with_text_editor<R>(stand_in: PathBuf, run: impl FnOnce() -> R) -> R {
+    TEXT_EDITOR.with(|held| *held.borrow_mut() = Some(stand_in));
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run));
+    TEXT_EDITOR.with(|held| *held.borrow_mut() = None);
+    match result {
+        Ok(result) => result,
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
 }
 
 /// Whether Windows would RUN the file when it is opened as a double click does (`build228` t7): what a clone brings is not run by being shown, so the doors that open

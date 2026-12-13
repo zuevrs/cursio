@@ -37,9 +37,6 @@ pub(super) const MAC_TITLE: &str = tr_const!("Remove Cursio from this Mac");
 pub(super) const MAC_ABOUT: &str = tr_const!("Out of your agents, panes ended, app to the Trash; it asks first");
 pub(super) const MAC_WORDS: &str = "remove uninstall delete erase trash app quit cursio mac agents hooks login item server panes completions command link";
 
-/// What a window that keeps its data apart is told by either sheet.
-const REFUSED: &str = tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.");
-
 /// How wide a sheet is. It is as wide as the other sheets of the settings (the question of an Archive Task is 400).
 const SHEET_WIDTH: f32 = 440.0;
 
@@ -845,7 +842,8 @@ impl SettingsView {
                 buttons.push(self.leave_button("leave-cancel", tr!("Cancel"), Kind::Quiet, cx, |this, window, cx| this.leave_close(window, cx)));
             }
             Stage::Refused => {
-                subs.push(say(theme.text_dim, tr!(REFUSED)));
+                // What a window that keeps its data apart is told by either sheet.
+                subs.push(say(theme.text_dim, tr!(crate::os_words::system_words(tr_const!("This window keeps its data in a folder of its own, so it leaves the folders of your agents and this Mac as they are. Nothing is taken out here.")))));
                 buttons.push(close(self, tr!("Close"), cx));
             }
             Stage::Asking => {

@@ -785,7 +785,7 @@ fn name_of_the_system() -> String {
 /// What a Windows computer calls itself: the name the system keeps in `COMPUTERNAME`, or the words that the call gives where the name cannot be read.
 #[cfg(windows)]
 fn name_of_the_system() -> String {
-    std::env::var("COMPUTERNAME").ok().filter(|name| !name.is_empty()).unwrap_or_else(|| "this Mac".to_string())
+    std::env::var("COMPUTERNAME").ok().filter(|name| !name.is_empty()).unwrap_or_else(|| "this PC".to_string())
 }
 
 /// The path in what `OSC 7` or an `OSC 8` `file:` address says (`file://host/path`, with the path in percent-encoding),

@@ -36,6 +36,8 @@
 //! answered by the window with such a command (`ESC ] 7701 ; json BEL`), so on Windows the server writes it as a key for each letter in the win32 input mode, which the
 //! console keeps (`frames`; `console_keys_tests` writes frames to a program that reads keys and compares what it read). What goes the other way, the frames that a
 //! Thread says on its screen (`ESC ] 7700 ; ...`), come out of the console whole (`passthrough_tests`).
+//! So do the reports of an agent that tells how it is (`ESC ] 777 ; notify ; warp://cli-agent ; json BEL`), which the files of pi and of OpenCode write to standard output where there is no `/dev/tty`:
+//! the files themselves are run on a console, and the reader of a pane hears what comes (`state_reports_tests`).
 //!
 //! A console that is resized (`ResizePseudoConsole`, which `pty::set_size` calls) paints its screen again from the first row, every row cleared to its end:
 //! the rows it had, and empty ones below if it is taller, for it keeps no history. A grid that showed the last lines of its history in the new rows would have
@@ -90,6 +92,8 @@ mod win_tests;
 pub(crate) mod screen;
 #[cfg(all(test, windows))]
 mod passthrough_tests;
+#[cfg(all(test, windows))]
+mod state_reports_tests;
 #[cfg(all(test, windows))]
 mod title_tests;
 #[cfg(all(test, windows))]

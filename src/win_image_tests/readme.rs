@@ -169,6 +169,25 @@ fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is
     assert!(!readme.contains("](docs/WINDOWS.md"), "the README sends a person to the page for whoever writes the code");
     assert!(readme.contains("macOS 15 or newer"));
 }
+
+/// Two lines of the list that the code has outgrown (`os_conpty::resize_loss_tests` and `os_fs::link_tests` run on a PC): a pane that is resized while a program prints has every line, so the list
+/// does not say that one can be lost, and Cursio's own links to folders are a junction or a copy where Windows refuses a symbolic link, so the line about links says that and what still asks for the
+/// right. The README of the folder sends a person to the page that has the list.
+#[test]
+fn the_list_does_not_say_that_a_resized_pane_loses_a_line_and_says_what_a_link_needs_now() {
+    let text = unix(&read(WINDOWS_PAGE));
+    let windows = part(&text, WINDOWS_HEADING);
+    let gaps = windows.split("What does not work on Windows yet:\n").nth(1).expect("the Windows part lists what does not work yet");
+    assert!(!gaps.contains("resized while it prints"), "the list says that a resized pane can lose a line, and a pane that is resized while a program prints has every one");
+    let marks = gaps.lines().find(|line| line.contains("mark their prompts")).expect("a line of the list says which shells mark their prompts");
+    assert!(marks.contains("cmd cannot say where a command starts or ends") && marks.contains("Git Bash and of WSL are written and tested without those shells"), "{marks}");
+    let links = gaps.lines().find(|line| line.contains("symbolic link")).expect("a line of the list says what a symbolic link needs on Windows");
+    assert!(links.contains("Developer Mode") && links.contains("junction") && links.contains("copies the folder"), "the line about links does not say what is done where Windows refuses one: {links}");
+    assert!(!links.contains("were not run there"), "the line about links says that tests were not run, and the ones that matter run on a PC without the right: {links}");
+    let folder = unix(&read(FOLDER_README));
+    assert!(folder.contains("](../../docs/WINDOWS.md#what-does-not-work-yet)") && !folder.contains("../../README.md#on-windows"), "the README of the folder sends a person to a part of the README that is not there: the list is `docs/WINDOWS.md`'s");
+}
+
 #[test]
 fn the_readme_names_the_crash_file_as_the_code_names_it_and_says_what_is_in_it() {
     // Mended to the new place (A881): the part is `docs/WINDOWS.md`'s `## What does not work yet`.

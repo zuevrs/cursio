@@ -482,7 +482,7 @@ impl ImportView {
         if self.keys.found.is_empty() {
             return column
                 .child(self.section(tr!("Keys")))
-                .child(self.note(tr!("No keys of another terminal were found on this Mac (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2)."), theme.text_dim));
+                .child(self.note(tr!(crate::os_words::system_words(tr_const!("No keys of another terminal were found on this Mac (tmux, zellij, kitty, Herdr, WezTerm, Alacritty, Ghostty, iTerm2)."))), theme.text_dim));
         }
         let Some(loaded) = &self.keys.loaded else {
             return column.child(self.section(tr!("Keys"))).child(self.note(tr!("Reading the keys\u{2026}"), theme.text_dim));

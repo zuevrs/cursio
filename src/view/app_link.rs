@@ -87,7 +87,7 @@ impl TerminalView {
         let theme = self.theme;
         // The two buttons that are not the answer have no fill at rest: they stand on the sheet, which is what floats, so their edge is that fill's.
         let rim = design::edge_on(&theme, design::fill(&theme, Tone::Floating));
-        let kind = SharedString::from(tr_f!("{}: links open another program on this Mac.", pending.scheme));
+        let kind = SharedString::from(crate::os_words::by_system(|| tr_f!("{}: links open another program on this Mac.", pending.scheme), || tr_f!("{}: links open another program on this PC.", pending.scheme)));
         let address = SharedString::from(apps::shown(&pending.uri));
         let cancel = probe::named(
             crate::controls::fade_fill(

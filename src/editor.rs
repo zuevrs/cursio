@@ -815,7 +815,7 @@ pub fn door_title(editor: Editor, machine: Option<&str>) -> String {
 pub fn door_hint(editor: Editor, machine: Option<&str>) -> String {
     match machine {
         Some(machine) => tr_f!("{} reaches {machine} over ssh and opens it there", editor.name(), machine = machine),
-        None => tr_f!("Opens it in {} on this Mac", editor.name()),
+        None => crate::os_words::by_system(|| tr_f!("Opens it in {} on this Mac", editor.name()), || tr_f!("Opens it in {} on this PC", editor.name())),
     }
 }
 
@@ -893,6 +893,8 @@ mod environment_tests;
 mod find_tests;
 #[cfg(test)]
 mod language_tests;
+#[cfg(all(test, windows))]
+mod windows_run_tests;
 #[cfg(test)]
 mod table_tests;
 // The kinds of file that an editor can be named for (`[editor_kinds]`).

@@ -172,7 +172,7 @@ pub(super) fn chain(facts: &ChainFacts) -> Option<Chain> {
     let mut more = Vec::new();
     more.push(match computer {
         Some(name) => tr_f!("On {name}", name = name),
-        None if facts.this_mac.trim().is_empty() => tr!("On this Mac").to_string(),
+        None if facts.this_mac.trim().is_empty() => tr!(crate::os_words::system_words(tr_const!("On this Mac"))).to_string(),
         None => tr_f!("On {}", facts.this_mac.trim()),
     });
     // The chip says two words for the folder that was made for a Thread with no project, and its name on the disk is a date and an id: the tip says the date (`thread_scratch::display_name`).

@@ -294,7 +294,7 @@ pub fn parse(text: &str, theme: &dyn Fn(&str) -> Option<String>) -> Imported {
             }
             None => out.skip(
                 format!("theme \"{name}\""),
-                "it is not in a theme folder of this Mac (Ghostty's own come with its app), so only its name is known; the colours the config itself names are used",
+                format!("it is not in a theme folder of {} (Ghostty's own come with its app), so only its name is known; the colours the config itself names are used", crate::os_words::system_words("this Mac")),
             ),
         }
     }

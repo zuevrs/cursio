@@ -658,7 +658,7 @@ fn how_it_runs(entry: &Value, url_key: &str) -> String {
 
 /// What a row says of a server whose program is not to be found, where the program's name would be.
 fn missing_words(program: &str) -> String {
-    tr_f!("{program} is not found on this Mac", program = program)
+    crate::os_words::by_system(|| tr_f!("{program} is not found on this Mac", program = program), || tr_f!("{program} is not found on this PC", program = program))
 }
 
 /// Whether the program that a server of the library starts is not to be found: a way from the root that is no program, or a bare name that none of the places that programs are asked for
