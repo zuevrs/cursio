@@ -188,7 +188,7 @@ pub const VERBS: &[Verb] = &[
         "one library of prompts, skills and MCP servers for every agent",
         &["list", "show", "add", "remove", "install", "uninstall", "import"],
         &[
-            "--agent", "--json", "--dry-run", "--text", "--file", "--from", "--url", "--command", "--arg", "--env", "--header",
+            "--agent", "--give", "--json", "--dry-run", "--text", "--file", "--from", "--url", "--command", "--arg", "--env", "--header",
             "--description", "--off", "--replace", "--help",
         ],
         More::Nothing,
