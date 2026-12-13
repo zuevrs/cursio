@@ -3747,6 +3747,11 @@ mod not_started_tests;
 #[path = "terminal_bell_tests.rs"]
 mod bell_tests;
 
+/// What a paste is typed as, for text of every hard kind and of megabytes: its line breaks are returns, and in brackets nothing in it ends them or interrupts what reads them.
+#[cfg(test)]
+#[path = "terminal_paste_hostile_tests.rs"]
+mod paste_hostile_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
