@@ -475,7 +475,9 @@ impl ChatView {
         }
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
-        let (covered, hides) = (self.states.read(cx).covers(cx), self.states.read(cx).hides_the_list(cx));
+        // How the Thread is coming up in this frame, read once: the room, the list, the field and the animation behind the room all follow this one value (`Start::of`).
+        let start = self.states.read(cx).start(cx);
+        let (covered, hides) = (start.covers, start.hides_the_list());
         // A saved Thread whose session has just loaded comes in over 150 ms, the WHOLE list at once and never a row at a time (F05, `quiet_start::ListFade`): a list that was in
         // sight, a turn that is alive and a row that is added fade nothing. A frame is asked for while it goes, unless the clock is stepped by hand.
         let list_in = {
@@ -487,7 +489,7 @@ impl ChatView {
         };
         // A list of offers over the room of a Thread that began anew cuts its mark in half where it is tall (a pi Thread's, which has the most
         // commands, at 760 points of window): while one is open that room is left out, and it is there again when the list goes.
-        let room_under_offers = self.offering.is_some() && self.states.read(cx).fresh(cx);
+        let room_under_offers = self.offering.is_some() && start.fresh;
         self.address(window, cx);
         let restarting = self.restarting;
         // `agent_up`: the agent can be asked for what it has (the chips of the bar). `usable`: the field takes words, which are held for the agent where it
@@ -525,8 +527,8 @@ impl ChatView {
         // What the first start of this agent is about to fetch, said before a byte has come (`Event::Fetching`): the card that says it and offers Stop (`start_card`).
         let fetching = terminal.read(cx).chat().and_then(|log| log.fetching);
         // The field stands in the middle of the pane while the Thread has nothing said in it or its agent is starting (see `newroom`).
-        let plain_fresh = self.states.read(cx).plain_fresh(cx);
-        let wants_middle = self.wants_middle(cx);
+        let plain_fresh = start.plain_fresh;
+        let wants_middle = start.field_in_middle;
 
         // The answer that is being written comes into view by whole words, at a pace that follows the stream (see `reveal`).
         self.reveal_frame(cx);
@@ -1459,7 +1461,7 @@ impl ChatView {
         // in the plain empty room, and from the first frame of a start, while the agent is still on its way (`chat_states::room_is_alive`; a start that is covered
         // by a state, or that is a Thread that began anew, has none until the agent is up, as it never had).
         // His word of 2026-11-17 (A949h): the creature that stood in the lower right corner of this room is out; the room has the field and nothing else.
-        let alive = self.states.read(cx).start(cx).room_is_alive;
+        let alive = start.room_is_alive;
         // The field of glyphs behind the room: in an empty Thread, wherever the field stands (a list of offers that puts it at the
         // foot does not take the background away: it would dissolve and begin again each time a slash is typed). A sheet over the pane does: it covers the
         // room, and the field would be painted under it for nothing. A picture of the list or a scene stands behind a conversation too (`backdrops::calm_of`): the Thread

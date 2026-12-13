@@ -445,11 +445,6 @@ impl States {
         Start::of(terminal.chat(), &facts)
     }
 
-    /// Whether something is drawn here that is in the place of the greeting: a state, or the empty room that offers a start.
-    pub fn covers(&self, cx: &App) -> bool {
-        self.start(cx).covers
-    }
-
     /// Whether the conversation is empty and nothing else is told of it (see `is_fresh`): the room that is drawn here then.
     pub fn fresh(&self, cx: &App) -> bool {
         self.start(cx).fresh

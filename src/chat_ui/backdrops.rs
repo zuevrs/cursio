@@ -415,7 +415,7 @@ impl Draw {
 pub struct Room {
     /// The empty room that has its animation: nothing said and no state over it (`chat_states::room_is_alive`).
     pub empty: bool,
-    /// No state covers the Thread (`States::covers` is false): there are rows in it, or it began anew, or its program ended and what was said stays.
+    /// No state covers the Thread (`Start::covers` is false): there are rows in it, or it began anew, or its program ended and what was said stays.
     pub open: bool,
     /// A sheet is over the pane (the omp sheet, the picker): it covers the room, and what is painted under it is painted for nothing.
     pub sheet: bool,

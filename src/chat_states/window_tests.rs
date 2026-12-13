@@ -201,7 +201,7 @@ fn an_empty_conversation_draws_nothing_of_its_own_for_any_agent_and_covers_the_g
         assert!(names.iter().all(|name| !name.starts_with("chat-state-")), "{who}: nothing of the room is drawn here: {names:?}");
         cx.update(|cx| {
             let states = room.states.read(cx);
-            assert!(states.covers(cx), "{who}: the room is where the greeting was");
+            assert!(states.start(cx).covers, "{who}: the room is where the greeting was");
             assert!(!states.hides_the_list(cx), "{who}: the list of messages is still there (there is none)");
             assert_eq!(states.line(cx), "plain", "{who}: what a script reads of a state is as it was");
         });
@@ -222,7 +222,7 @@ fn a_conversation_that_began_anew_has_the_room_and_the_line_that_says_why_it_is_
     assert!(seen.keys().all(|name| !name.starts_with("chat-state-starter")), "no starters under the room of a Thread that began anew either: {seen:?}");
     cx.update(|cx| {
         let states = room.states.read(cx);
-        assert!(states.covers(cx));
+        assert!(states.start(cx).covers);
         assert!(states.line(cx).starts_with("new: "), "{}", states.line(cx));
     });
 }
@@ -232,7 +232,7 @@ fn a_conversation_with_something_said_in_it_has_no_room_and_a_session_that_shows
     let room = room(cx, true, "/w", vec![said("hello")]);
     let seen = spots(cx, room.handle);
     assert!(seen.keys().all(|name| !name.starts_with("chat-state-")), "{seen:?}");
-    cx.update(|cx| assert!(!room.states.read(cx).covers(cx)));
+    cx.update(|cx| assert!(!room.states.read(cx).start(cx).covers));
     drop(room);
 
     // A session that was gone back to and shows nothing is the card that says so, not a new conversation's room.
@@ -324,7 +324,7 @@ fn a_thread_that_did_not_open_is_one_card_with_the_reason_and_two_buttons_and_no
         // MENDED to the new fact (`errors_form`): no row says a locked file, so the line is the one that the agent stopped with an error; its words are behind `Details`.
         // Mended again to the new fact: the title of the card names the agent.
         assert_eq!(states.line(cx), "failed: Claude Code did not open this Thread: The agent stopped with an error [2 lines]");
-        assert!(states.covers(cx) && states.hides_the_list(cx));
+        assert!(states.start(cx).covers && states.hides_the_list(cx));
     });
     // What the program said and printed is behind Details, and not shown before it is pressed.
     assert!(!seen.contains_key("chat-state-detail-lines"), "{seen:?}");
@@ -439,7 +439,7 @@ fn a_thread_that_ended_has_a_band_with_one_line_and_two_buttons_and_keeps_what_w
     cx.update(|cx| {
         let states = room.states.read(cx);
         assert_eq!(states.line(cx), "ended: Claude Code stopped (exit code 3)");
-        assert!(!states.covers(cx) && !states.hides_the_list(cx), "the list of what was said is still the room's");
+        assert!(!states.start(cx).covers && !states.hides_the_list(cx), "the list of what was said is still the room's");
         let log = room.terminal.read(cx).chat().expect("the conversation stays");
         assert!(log.items.iter().any(|item| matches!(item, Item::User { text, .. } if text == "hello")), "{:?}", log.items);
         assert!(log.over);
