@@ -45,9 +45,9 @@ fn one_folder_written_through_a_link_is_one_line_and_the_spelling_worked_in_last
     let app = repo(&dir.join("code/app"));
     crate::os_fs::symlink(dir.join("code"), dir.join("shortcut")).unwrap();
     let through = dir.join("shortcut/app");
-    assert_eq!(listed(&[through.clone(), app.clone()], &[]), [through.clone()], "the latest first: the link was worked in last");
-    assert_eq!(listed(&[app.clone(), through.clone()], &[]), [app.clone()], "and the other way about");
-    assert_eq!(listed(&[through.clone()], &[app.clone()]), [through.clone()], "what was worked in is the line that stays when a scan found the same folder");
+    assert_eq!(listed(&[through.clone(), app.clone()], &[]), std::slice::from_ref(&through), "the latest first: the link was worked in last");
+    assert_eq!(listed(&[app.clone(), through.clone()], &[]), std::slice::from_ref(&app), "and the other way about");
+    assert_eq!(listed(std::slice::from_ref(&through), std::slice::from_ref(&app)), std::slice::from_ref(&through), "what was worked in is the line that stays when a scan found the same folder");
     assert_eq!(listed(&[], &[app.clone(), through]), [app], "a scan that finds a folder twice lists it once");
 }
 
@@ -60,7 +60,7 @@ fn a_path_under_private_and_the_same_without_private_are_one_line() {
     let Ok(rest) = app.strip_prefix("/private") else { return };
     let short = Path::new("/").join(rest);
     assert!(short.is_dir(), "the short spelling names the same folder");
-    assert_eq!(listed(&[app.clone(), short.clone()], &[]), [app.clone()]);
+    assert_eq!(listed(&[app.clone(), short.clone()], &[]), std::slice::from_ref(&app));
     assert_eq!(listed(&[short.clone(), app], &[]), [short]);
 }
 
@@ -79,7 +79,7 @@ fn another_case_is_one_line_where_the_disk_reads_the_two_alike() {
     let dir = real_dir("one-line-case");
     let app = repo(&dir.join("MyApp"));
     // Where the disk tells the letters apart the other spelling is no folder at all and is not listed; where it does not (a Mac's own), it is the same folder.
-    assert_eq!(listed(&[app.clone(), dir.join("myapp")], &[]), [app.clone()]);
+    assert_eq!(listed(&[app.clone(), dir.join("myapp")], &[]), std::slice::from_ref(&app));
     assert_eq!(listed(&[dir.join("myapp"), app.clone()], &[]).len(), 1);
 }
 
@@ -90,10 +90,10 @@ fn a_linked_worktree_is_a_copy_of_its_project_and_no_line_of_its_own() {
     let side = dir.join("side");
     linked(&main, &side);
     for recent in [vec![main.clone(), side.clone()], vec![side.clone(), main.clone()]] {
-        assert_eq!(listed(&recent, &[]), [main.clone()], "{recent:?}");
+        assert_eq!(listed(&recent, &[]), std::slice::from_ref(&main), "{recent:?}");
     }
-    assert_eq!(listed(&[side.clone()], &[]), [main.clone()], "a copy that was worked in stands for its project, which was never worked in itself");
-    assert_eq!(listed(&[side.clone()], &[main.clone()]), [main.clone()]);
+    assert_eq!(listed(std::slice::from_ref(&side), &[]), std::slice::from_ref(&main), "a copy that was worked in stands for its project, which was never worked in itself");
+    assert_eq!(listed(std::slice::from_ref(&side), std::slice::from_ref(&main)), std::slice::from_ref(&main));
     let inside = side.join("src");
     fs::create_dir_all(&inside).unwrap();
     assert_eq!(listed(&[inside], &[]), [main], "a folder in a copy is a place of the project too");
@@ -114,7 +114,7 @@ fn a_spelling_that_was_taken_out_of_the_list_does_not_hide_the_one_that_was_not(
     let side = dir.join("side");
     linked(&main, &side);
     let kept = repo(&dir.join("kept"));
-    assert_eq!(listed_with(&[side.clone(), main.clone(), kept.clone()], &[], |root| root != main), [kept.clone()], "a project that was taken out is not listed in the place of its copy either");
+    assert_eq!(listed_with(&[side.clone(), main.clone(), kept.clone()], &[], |root| root != main), std::slice::from_ref(&kept), "a project that was taken out is not listed in the place of its copy either");
     assert_eq!(listed_with(&[side, main.clone(), kept.clone()], &[], |_| true), [main.clone(), kept.clone()]);
     #[cfg(unix)]
     {
@@ -142,7 +142,7 @@ fn a_disk_that_does_not_say_where_a_folder_is_holds_no_list_and_the_roots_stay_a
     until_back(&place);
     assert_eq!(listed(&[early.clone(), first], &[]), [early], "and once it has answered the two are one");
     // What it said before is what stays while it does not answer.
-    assert_eq!(listed(&[late.clone(), second.clone()], &[]), [late.clone()]);
+    assert_eq!(listed(&[late.clone(), second.clone()], &[]), std::slice::from_ref(&late));
     let place = crate::stuck_disk::place_of("project_place", &dir.join("late"));
     let release = hold_out(&place);
     let began = Instant::now();
