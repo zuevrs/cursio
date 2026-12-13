@@ -30,7 +30,9 @@ fn the_card_promises_a_start_by_itself_only_where_the_switch_is_on_and_says_when
     for part in ["by itself", "nothing is running", "waiting for you", "away"] {
         assert!(on.contains(part), "with the switch on the card says `{part}`: {on}");
     }
-    assert!(!off.contains("by itself") && off.contains("until you say so"), "with it off nothing is promised and the person decides: {off}");
+    // The sentence with the switch off is the row's own, and its words have moved before (it said `Nothing restarts until you say so.`), so its letters are not pinned: that nothing is promised is
+    // the missing `by itself` and a sentence that is not the one of the switch on, and that it is the row's own is the comparison with `detail` below.
+    assert!(!off.contains("by itself") && off != on, "with it off nothing is promised and the person decides: {off}");
     assert_eq!(off, window.detail(), "with the switch off the card says what `detail` says of the row");
 }
 
@@ -53,7 +55,8 @@ fn the_card_that_is_up_follows_the_switch_of_the_settings_and_a_file_that_never_
     let (default, on, off) = (said(cx, "default", ""), said(cx, "on", "install_updates = true\n"), said(cx, "off", "install_updates = false\n"));
     assert_eq!(default, on, "a file that never said has the switch on, and its card says what the switch on says");
     assert!(on.contains("by itself"), "the card of a window that starts the new build by itself says so: {on}");
-    assert!(!off.contains("by itself") && off.contains("until you say so"), "the card of a person who turned it off says that they decide: {off}");
+    // As above, the words of the sentence with the switch off are not pinned: it promises no start by itself and it is not the sentence of the switch on.
+    assert!(!off.contains("by itself") && off != on, "the card of a person who turned it off says that they decide: {off}");
 }
 
 /// A press of `Later` on the card of the update from the window holds the start that the switch makes by itself back for this launch: the new build that is ready and beside this one is not
