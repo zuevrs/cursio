@@ -19,7 +19,8 @@
 //! How it is asked: `Words::parse` makes a query into folded words; a message holds them when each word is a word of it or begins one
 //! (from three letters), in any order, in the same message; case and accents do not matter. Each message keeps the sorted list of the
 //! words it holds, as numbers into one sorted vocabulary, so a word that begins with `cach` is one range of numbers and a message is
-//! tested by one binary search for each word: a query reads no text and is far under the 50 ms that a keystroke may take.
+//! tested by one binary search for each word (a Thread that holds none of a word is passed over by one search before its messages are
+//! looked at): a query reads no text and is far under the 50 ms that a keystroke may take.
 
 use crate::graphemes;
 use crate::sessions::{Past, Product};
@@ -458,6 +459,9 @@ pub struct Index {
     tokens: Vec<Box<[u32]>>,
     /// Where the messages of each record begin in `tokens`.
     starts: Vec<u32>,
+    /// For each record, the numbers of the words that any of its messages holds, sorted, each once: a Thread that holds none of a word of the
+    /// query has no message that holds them all, and is passed over without a look at its messages.
+    held: Vec<Box<[u32]>>,
     cost: u64,
 }
 
@@ -543,7 +547,7 @@ impl Index {
             remap[*temporary_id as usize] = place as u32;
         }
         let vocab: Vec<Box<str>> = words.into_iter().map(|(word, _)| word).collect();
-        let tokens = temporary
+        let tokens: Vec<Box<[u32]>> = temporary
             .into_iter()
             .map(|mut message| {
                 for id in &mut message {
@@ -554,8 +558,19 @@ impl Index {
                 message.into_boxed_slice()
             })
             .collect();
+        let held: Vec<Box<[u32]>> = records
+            .iter()
+            .zip(&starts)
+            .map(|(record, &start)| {
+                let start = start as usize;
+                let mut all: Vec<u32> = tokens[start..start + record.messages.len()].iter().flat_map(|message| message.iter().copied()).collect();
+                all.sort_unstable();
+                all.dedup();
+                all.into_boxed_slice()
+            })
+            .collect();
         let cost = records.iter().map(|record| record.cost()).sum();
-        Index { records, vocab, tokens, starts, cost }
+        Index { records, vocab, tokens, starts, held, cost }
     }
 
     /// How many Threads it holds: the empty state of the words' search says how many it looks through.
@@ -600,6 +615,10 @@ impl Index {
         let mut found: Vec<(usize, usize, usize)> = Vec::new();
         for (at, record) in self.records.iter().enumerate() {
             if carried.contains(&record.id) {
+                continue;
+            }
+            // A Thread that holds none of one of the words has no message that holds them all: its messages are not looked at.
+            if spans.iter().any(|span| holds(&self.held[at], span).is_none()) {
                 continue;
             }
             let base = self.starts[at] as usize;
@@ -1129,3 +1148,5 @@ mod same_session_twice_tests;
 mod carried_tests;
 #[cfg(test)]
 mod keeping_tests;
+#[cfg(test)]
+mod held_tests;
