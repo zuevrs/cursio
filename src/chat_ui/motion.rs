@@ -655,12 +655,19 @@ pub(super) fn chunk_alpha(age: Duration) -> f32 {
 /// clear as it grows, clipped to what it has grown to so far. `place` tells this one from the others; `moving` is `None` where nothing moves
 /// (the body is then as it is). A body that has shut is nothing at the end of its move.
 pub(super) fn reveal(body: impl IntoElement + 'static, place: (&'static str, usize), moving: Option<Moving>, tempo: Tempo) -> AnyElement {
+    reveal_telling(body, place, moving, tempo, |_| {})
+}
+
+/// `reveal`, and `told` hears how much of its time is gone (`done`: less than 1 while the move goes on) each time the move is laid out, for a part of the window that must know whether
+/// the height it reads is still on its way (the foot of the Thread, `ask_dock::room_comes`).
+pub(super) fn reveal_telling(body: impl IntoElement + 'static, place: (&'static str, usize), moving: Option<Moving>, tempo: Tempo, told: impl Fn(f32) + 'static) -> AnyElement {
     let Some(moving) = moving else {
         return body.into_any_element();
     };
     // Each move begins its own animation; the reveal keeps what it measured of the body from one move to the next.
     let key = (place.0, fade_key(place.1, u64::from(moving.epoch)));
     widgets::eased(true, body.into_any_element(), key, tempo.time, move |body: AnyElement, done| {
+        told(done);
         if done >= 1.0 {
             return if moving.open { body } else { div().into_any_element() };
         }
