@@ -201,11 +201,16 @@ fn a_list_at_the_right_has_its_drawer_cut_the_other_way_round(cx: &mut TestAppCo
     }
 }
 
+/// The width that a hand dragged the list to in the test of the shadow: one that this window leaves a list at every scale. A window under 720 points gives its list a third of it at most (`sidebar::width`),
+/// and this one of 860 real points is 688 points at 125 per cent and 614 at 140, where a third is 229 and 204 (a list is never under 200); so the width that every scale lays as it was dragged is one
+/// of 204 or less. This one is rounded to the half point at both (251.5 and 281.5).
+const DRAGGED: f32 = 201.0;
+
 /// The shadow is cast BESIDE the strip and not under it, and the cut meets the drawer's box at every scale of the interface, with a width that a hand dragged and that the scale rounds. A shadow is not
 /// cut out under the box that casts it, so on a box that lets the glass through it would darken the strip itself; it is cast from a second box of the drawer's size, one hair further out than the drawer so that
 /// the scene does not drop it (a shadow whose rectangle does not reach into its cut is dropped, and the rectangle ends where the box does), inside a cut that begins at the drawer's edge. The layer is cut at that
 /// edge too: the bar's door of the drawer lies under the strip and has no width left. The edge is the one `drawer_edge` works out (pinned below on its own), to the half point, because that is where the box is laid
-/// (379.5 at 140 per cent for a width of 271); a probe writes a box in whole points, so the box that it reads ends up to half a point past that edge, and that is all the room this test gives it (the first
+/// (281.5 at 140 per cent for a width of 201); a probe writes a box in whole points, so the box that it reads ends up to half a point past that edge, and that is all the room this test gives it (the first
 /// version of the test took the probe's whole point for the edge and failed at 140 per cent, where the cut was right and the reading was the rounded one).
 #[gpui_kit::test]
 fn the_shadow_is_cast_beside_the_strip_and_the_cut_meets_the_drawers_box_at_every_scale(cx: &mut TestAppContext) {
@@ -214,7 +219,7 @@ fn the_shadow_is_cast_beside_the_strip_and_the_cut_meets_the_drawers_box_at_ever
     }
     let (_guard, handle, workspace) = open_glass(cx, TabsSide::Left, TabsHide::Auto);
     edit(cx, &workspace, |ws, cx| {
-        ws.sidebar.width = Some(271.0);
+        ws.sidebar.width = Some(DRAGGED);
         cx.notify();
     });
     // The interface goes to 140 per cent at most (`UiScale::snapped` takes a number above `UiScale::MOST` down to it), so that is the widest this reads.
@@ -235,7 +240,9 @@ fn the_shadow_is_cast_beside_the_strip_and_the_cut_meets_the_drawers_box_at_ever
         draw(cx, handle);
         let seen = spots(cx, handle, "");
         let (drawer, cast) = (seen["tabs-drawer"], seen["tabs-drawer-shadow"]);
-        let edge = drawer_edge(271.0, 1.0);
+        let design_width = WIDTH / (percent as f32 / 100.0);
+        assert_eq!(model::width(design_width, true, Some(DRAGGED)), DRAGGED, "{percent}: a window of {design_width} points leaves the list the width that was dragged (`sidebar::width`), so that the edge below is where that width puts it");
+        let edge = drawer_edge(DRAGGED, 1.0);
         assert!((drawer[0] + drawer[2] - edge).abs() < 0.51, "{percent}: the box that the probe reads ends within its whole-point rounding of the edge {edge}: {drawer:?}");
         // Mended to the new fact (his A1085g; rule 8): the box that casts the shadow is the drawer's own size one hair further out, and the cut begins at the edge itself, so no column of the strip is in it. The cut
         // began one hair inside the edge, under the drawer's own hairline, and a Light look of the Glass draws none, where that column showed the body of the shadow as a line that a list put away by hand does not have.
