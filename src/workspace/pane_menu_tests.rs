@@ -267,23 +267,35 @@ fn the_split_lines_split_the_pane_the_menu_is_of_and_the_head_menu_has_them_once
 
 #[gpui_kit::test]
 fn a_line_that_cannot_be_used_is_greyed_with_its_tip_on_a_mac_and_left_out_of_the_menu_of_a_pc(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = open(cx, &[&[1, 2, 3], &[4]]);
+    let (_guard, handle, view) = open(cx, &[&[1, 2, 3, 4, 5], &[6]]);
     let _editor = name_an_editor(cx, handle, &view);
     cx.update(|cx| {
         let ws = view.read(cx);
-        // Pane 4 is all its tab has: it cannot pop out, and a tab keeps one pane in its split.
-        let mac = ws.pane_facts_as(false, 4, PaneMenuKind::Screen, cx);
-        let float = mac.float.as_ref().expect("a Mac's menu has the line, greyed");
-        assert!(!float.enabled && float.why_not == Some("A tab keeps one pane in its split"), "{float:?}");
-        let pc = ws.pane_facts_as(true, 4, PaneMenuKind::Screen, cx);
-        assert!(pc.float.is_none(), "a PC's menu leaves out a line that cannot be used, and says no grey word of why");
-        for line in [&pc.float, &pc.scrollback, &pc.restart].into_iter().flatten() {
-            assert!(line.enabled, "{} is greyed in the menu of a PC", line.label);
-        }
         // A pane that can pop out has the line in both.
         for windows in [false, true] {
             let float = ws.pane_facts_as(windows, 1, PaneMenuKind::Screen, cx).float.expect("a pane with company can pop out");
             assert!(float.enabled, "windows {windows}: {float:?}");
+        }
+        // MENDED to the new fact (`Hand::is_never`): pane 6 is all its tab has, and no change of the floats makes it a pane that can pop out, so neither menu has a line for it, greyed or not.
+        for windows in [false, true] {
+            assert!(ws.pane_facts_as(windows, 6, PaneMenuKind::Screen, cx).float.is_none(), "windows {windows}: a pane that can never pop out has no line");
+        }
+    });
+    // A tab that keeps three floats already can have one more when one of them goes: the line stays, greyed, on a Mac, and a PC's menu leaves it out.
+    run(cx, handle, &view, |ws, window, cx| {
+        for id in [2, 3, 4] {
+            assert!(ws.pop_out(id, window, cx), "pane {id} pops out");
+        }
+    });
+    cx.update(|cx| {
+        let ws = view.read(cx);
+        let mac = ws.pane_facts_as(false, 5, PaneMenuKind::Screen, cx);
+        let float = mac.float.as_ref().expect("a Mac's menu has the line, greyed");
+        assert!(!float.enabled && float.why_not == Some("A tab keeps three floating panes at most"), "{float:?}");
+        let pc = ws.pane_facts_as(true, 5, PaneMenuKind::Screen, cx);
+        assert!(pc.float.is_none(), "a PC's menu leaves out a line that cannot be used, and says no grey word of why");
+        for line in [&pc.float, &pc.scrollback, &pc.restart].into_iter().flatten() {
+            assert!(line.enabled, "{} is greyed in the menu of a PC", line.label);
         }
     });
 }
