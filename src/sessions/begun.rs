@@ -39,8 +39,11 @@ pub struct Kept {
     pub at: u64,
 }
 
+/// The sessions of one folder that were noted, each as the agent and the id.
+type Noted = HashSet<(String, String)>;
+
 /// The sessions that each folder has noted in this run, so that a layout that is saved again and again asks the disk about none of them.
-static KNOWN: OnceLock<Mutex<HashMap<PathBuf, HashSet<(String, String)>>>> = OnceLock::new();
+static KNOWN: OnceLock<Mutex<HashMap<PathBuf, Noted>>> = OnceLock::new();
 
 /// Notes that a pane holds the session `id` of `product`, in `cwd` where it is known. Only a session that was not noted before is written down.
 pub fn note(product: Product, id: &str, cwd: Option<&Path>) {
@@ -83,7 +86,7 @@ pub(crate) fn note_in(dir: &Path, agent: &str, id: &str, cwd: Option<&Path>, at:
     }
     let cwd = cwd.filter(|cwd| cwd.is_absolute()).and_then(|cwd| cwd.to_str()).filter(|cwd| cwd.len() <= LONGEST).map(str::to_string);
     let key = (agent.to_string(), id.to_string());
-    let known = |body: &mut dyn FnMut(&mut HashSet<(String, String)>) -> bool| {
+    let known = |body: &mut dyn FnMut(&mut Noted) -> bool| {
         let mut known = KNOWN.get_or_init(Default::default).lock().unwrap_or_else(PoisonError::into_inner);
         body(known.entry(dir.to_path_buf()).or_insert_with(|| load_in(dir).sessions.into_iter().map(|kept| (kept.agent, kept.id)).collect()))
     };
