@@ -98,6 +98,19 @@ fn two_rows_of_one_title_are_told_apart_by_the_name_and_the_logo_their_project_w
     let _ = std::fs::remove_dir_all(notes.parent().expect("a parent"));
 }
 
+#[gpui_kit::test]
+fn two_projects_of_one_name_are_named_with_where_each_is_and_a_project_alone_by_its_name_is_named_as_it_was(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = window(cx, move |window, cx| quiet_workspace(window, cx));
+    let named: std::collections::HashMap<PathBuf, String> = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let roots = [Path::new("/w/a/api"), Path::new("/w/b/api"), Path::new("/w/web")];
+        ws.names_told_apart(roots).into_iter().map(|(root, name)| (root.to_path_buf(), name)).collect()
+    });
+    assert_eq!(named[Path::new("/w/a/api")], projects::with_place("api", Some("a")));
+    assert_eq!(named[Path::new("/w/b/api")], projects::with_place("api", Some("b")));
+    assert_eq!(named[Path::new("/w/web")], "web");
+}
+
 /// Where a project is still named by its folder (`projects::name_of`) in the code of the program, and why: the file, how many times, and what the folder's name is for there. A place that
 /// DRAWS a project says what the person gave it (`Config::project_label`, or `project_name` for the name alone), so a new line that names one by its folder is told here, and has to say
 /// why the folder's name is the right word there before it is let in.

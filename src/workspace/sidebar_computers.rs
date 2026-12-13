@@ -381,7 +381,9 @@ impl Workspace {
         let folded = machines.is_folded(chip.name.as_ref());
         let veiled = matches!(chip.status, Status::Reconnecting(_) | Status::Stuck(_));
         let reached = matches!(chip.status, Status::Ready | Status::Reconnecting(_) | Status::Stuck(_));
-        let sections = model::sections(&rows, activity, &[]);
+        let mut sections = model::sections(&rows, activity, &[]);
+        // The folders of that computer are told apart by their own folders: its home is not known here, so none of them is said as `~`.
+        model::told_apart(&mut sections, None);
         // Put in order by the sort that the person chose, as the rows of the computer in front are (`sections_counted_with`), by the places of this computer's own rows; held under the pointer as theirs are
         // (`hold_still`, b2855). The list of what goes on has its own order, as it has for them (`list_sort_now`).
         let sort = self.list_sort_now();

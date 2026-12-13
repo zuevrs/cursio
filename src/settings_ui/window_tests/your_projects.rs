@@ -84,6 +84,17 @@ fn the_list_has_a_line_for_each_project_and_what_is_done_to_one_is_behind_its_li
 }
 
 #[gpui_kit::test]
+fn a_line_draws_where_its_project_is_under_its_name_so_that_two_projects_called_alike_can_be_told_apart(cx: &mut TestAppContext) {
+    // A fault that was seen: two lines `cursio` and nothing to tell them by, the place being kept for a tip on the name.
+    let (alpha, beta) = (kit::folder("alike-alpha").join("cursio"), kit::folder("alike-beta").join("cursio"));
+    let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
+    known(cx, handle, &view, &[alpha, beta]);
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("project-line-0") && boxes.has("project-line-1"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(boxes.has("project-place"), "the place of a project is drawn under its name: {:?}", boxes.0.keys().collect::<Vec<_>>());
+}
+
+#[gpui_kit::test]
 fn a_page_that_lists_no_project_says_so_in_one_line_and_has_no_form(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Projects, &Config::default());
     known(cx, handle, &view, &[]);

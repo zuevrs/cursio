@@ -239,6 +239,26 @@ impl Workspace {
         (usize::MAX, hasher.finish())
     }
 
+    /// The home folder of the disk that this window's folders are on: this Mac's, or the one that the Computer of a Computer's window told.
+    pub(super) fn home_here(&self) -> Option<PathBuf> {
+        if self.machine.is_none() { crate::procinfo::home() } else { self.projects.far_home.clone() }
+    }
+
+    /// What each of `roots` is called where a list names them: what the window calls the project (`Config::project_label`), and after it where it is when another of the roots is called the
+    /// same (`projects::tell_apart`), so that a row of the list is never one that a person cannot tell from another.
+    pub(super) fn names_told_apart<'a>(&self, roots: impl IntoIterator<Item = &'a Path>) -> std::collections::HashMap<&'a Path, String> {
+        let mut once: Vec<&'a Path> = Vec::new();
+        for root in roots {
+            if !once.contains(&root) {
+                once.push(root);
+            }
+        }
+        let labels: Vec<String> = once.iter().map(|root| self.config.project_label(root)).collect();
+        let named: Vec<projects::Named<'_>> = once.iter().zip(&labels).map(|(root, label)| projects::Named { label, root, computer: None }).collect();
+        let told = projects::tell_apart(&named, self.home_here().as_deref());
+        once.iter().copied().zip(labels).zip(told).map(|((root, label), place)| (root, projects::with_place(&label, place.as_deref()))).collect()
+    }
+
     /// The folder of the pane in front.
     pub(super) fn front_folder(&self, cx: &gpui_kit::App) -> Option<PathBuf> {
         let tab = self.tabs.get(self.active)?;

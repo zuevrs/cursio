@@ -153,7 +153,10 @@ impl Workspace {
         let rest: Vec<Row> =
             arranged.rest.iter().enumerate().map(|(place, at)| if place < most { row(at) } else { Row { at: *at, mine: mine_of(*at), ..Row::default() } }).collect();
         let narrowed = cached.filter.narrows();
-        session_groups::layout(&Input { pinned: &pinned, rest: &rest, most, view, now, offset: sessions::utc_offset(now), mine: &mine, narrowed })
+        let mut layout = session_groups::layout(&Input { pinned: &pinned, rest: &rest, most, view, now, offset: sessions::utc_offset(now), mine: &mine, narrowed });
+        // Two heads of one name say where each folder is.
+        session_groups::told_apart(view.by, &mut layout.sections, home.as_deref());
+        layout
     }
 
     /// Whether the head of this group has a menu: the groups of the person's own always have one, and the groups of the way while their order is the person's.

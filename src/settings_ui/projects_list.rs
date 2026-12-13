@@ -48,8 +48,9 @@ impl SettingsView {
             this.update(cx, |this, cx| this.toggle_project(target, window, cx))
         });
         // A project is where a project's own settings are kept, so where `This project` is chosen its line is not one that is "the same for every project": it is not dimmed and carries no note.
-        let row = match self.row_told(name, Some((SharedString::from(calm::cut_hint(&hint)), theme.text_dim)), YOURS_WORDS, control) {
-            Item::Row(row) => Item::Row(super::Row { calm: true, flip: Some(flip), differs: project_scope::Differs::May, ..row }),
+        // Where it is is drawn under the name though it is in the quiet ink: it is what tells two projects of one name apart, and a tip that shows only for a pointer at the name tells nobody.
+        let row = match drawn(self.row_told(name, Some((SharedString::from(calm::cut_hint(&hint)), theme.text_dim)), YOURS_WORDS, control)) {
+            Item::Row(row) => Item::Row(super::Row { calm: true, flip: Some(flip), differs: project_scope::Differs::May, detail_name: Some("project-place"), ..row }),
             other => other,
         };
         let under = open.then(|| named(self.project_detail(ix, root, window, cx), move || format!("project-detail-{ix}")).into_any_element());

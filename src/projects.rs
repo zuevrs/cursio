@@ -1520,3 +1520,7 @@ mod one_place;
 
 #[cfg(test)]
 mod one_line_tests;
+
+// What to say beside the name of a project that another project of the list is called as well.
+mod apart;
+pub use apart::{Named, tell_apart, told_by, with_place};

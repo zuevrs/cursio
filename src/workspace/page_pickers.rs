@@ -43,7 +43,8 @@ const EDGE: f32 = 8.0;
 /// A line of the list of folders.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum FolderLine {
-    /// A folder to go on in: its name, where it is (the folder it is in, as a person reads a path; nothing for the home folder) and whether it is the chip's own.
+    /// A folder to go on in: its name, where it is (the folder it is in, as a person reads a path; nothing for the home folder; for a folder that another of the list has the name of, the
+    /// folders above it that tell it from that one, which is what a place that is cut at its end would lose) and whether it is the chip's own.
     Folder { dir: PathBuf, name: String, parent: String, ticked: bool },
     /// The hairline before the way to a folder that the list does not have.
     Rule,
@@ -72,6 +73,23 @@ pub(super) fn folder_lines(recent: &[PathBuf], current: Option<&Path>, home: Opt
             FolderLine::Folder { dir: dir.to_path_buf(), name, parent, ticked: current == Some(dir) }
         })
         .collect();
+    // Two folders of one name say what tells them apart where they are: a place that is long is cut at its end, and that is where such folders differ.
+    let mut told = {
+        let named: Vec<projects::Named<'_>> = lines
+            .iter()
+            .filter_map(|line| match line {
+                FolderLine::Folder { dir, name, .. } => Some(projects::Named { label: name, root: dir, computer: None }),
+                _ => None,
+            })
+            .collect();
+        projects::tell_apart(&named, home).into_iter()
+    };
+    for line in &mut lines {
+        let FolderLine::Folder { parent, .. } = line else { continue };
+        if let Some(apart) = told.next().flatten() {
+            *parent = apart;
+        }
+    }
     if local {
         if !lines.is_empty() {
             lines.push(FolderLine::Rule);
@@ -465,6 +483,10 @@ impl Workspace {
 #[cfg(test)]
 #[path = "page_picker_scratch_tests.rs"]
 mod scratch_tests;
+
+#[cfg(test)]
+#[path = "page_picker_alike_tests.rs"]
+mod alike_tests;
 
 #[cfg(test)]
 mod tests {

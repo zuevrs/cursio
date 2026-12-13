@@ -1276,6 +1276,8 @@ impl Workspace {
         // With the strip's scope on, the list that has its chip shows the tabs of that project only (`model::sections_in`): `narrowed` says this list has it.
         let scope = self.strip_scope.as_deref().filter(|_| narrowed);
         let mut sections = model::sections_named(scope, rows, activity, &[], &|root| self.config.project_label(root));
+        // Two projects that are called alike say where each is, so that no two headings are the same words.
+        model::told_apart(&mut sections, self.home_here().as_deref());
         // One group needs no name when the chip says which project it is. A chip with no room for its words does not (its tip does), so the one group that is left keeps its heading.
         if scope.is_some() && !self.sidebar.chip_says_scope.get() {
             for section in sections.iter_mut().filter(|section| section.machine.is_none()) {

@@ -539,6 +539,20 @@ pub fn sections_named(scope: Option<&std::path::Path>, rows: &[Row], activity: b
     sections
 }
 
+/// The heading of a project that another heading of its computer is called as well says where the project is, after its name (`cursio · cursio-dev` and `cursio · Projects`: `projects::tell_apart`), so
+/// that two headings are never the same words. The pinned tabs, the sections of the person and the tabs of no project have names of their own and are left, as is every heading that no other has the name
+/// of. `home` is what a folder that is under it says as `~`.
+pub fn told_apart(sections: &mut [Section], home: Option<&std::path::Path>) {
+    for section in sections {
+        let told = crate::projects::told_by(&section.groups, home, |group| Some(crate::projects::Named { label: &group.name, root: group.project.as_deref()?, computer: None }));
+        for (group, place) in section.groups.iter_mut().zip(told) {
+            if let Some(place) = place {
+                group.name = crate::projects::with_place(&group.name, Some(&place));
+            }
+        }
+    }
+}
+
 /// The list with what needs the person first (`eye_group = "needs_you"`, `build129` t4, b677): the same machines, projects and rows as `sections`
 /// made, with the rows of each group in the one order of agents (`activity::rank`, which `Look::urgency` says for a look: what asks, what failed,
 /// what finished unseen, what works, the rest) and the tabs of one state in the order they had. A project whose most pressing row is more pressing
@@ -852,6 +866,9 @@ mod text_folding_tests;
 // A helper that only finished does not take its working Manager out of its place in the list by need.
 #[cfg(test)]
 mod nest_done_helper_tests;
+// A heading of a project that another heading is called as well says where its project is (`told_apart`).
+#[cfg(test)]
+mod told_apart_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

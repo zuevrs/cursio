@@ -396,6 +396,8 @@ impl Workspace {
         let tints = self.tab_tints();
         let roots: Vec<Option<&Path>> =
             self.tabs.iter().map(|tab| self.tab_group(tab)).collect();
+        // Two projects that are called alike say where each is, so that a row never names a project that it cannot be told from another by.
+        let project_names = self.names_told_apart(roots.iter().flatten().copied());
         // (asks, where its project first has a tab, the row)
         let mut rows: Vec<(bool, usize, Entry)> = Vec::new();
         for (index, tab) in self.tabs.iter().enumerate() {
@@ -422,7 +424,7 @@ impl Workspace {
             let folder = match (tint, roots[index]) {
                 _ if browser => Some(self.browser_page_url().to_string()).filter(|url| !url.is_empty()),
                 (Some(_), Some(root)) => {
-                    let name = self.config.project_label(root);
+                    let name = project_names.get(root).cloned().unwrap_or_else(|| self.config.project_label(root));
                     let inside = terminal
                         .cwd
                         .as_deref()

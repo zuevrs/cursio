@@ -479,6 +479,24 @@ pub(super) fn layout(input: &Input) -> Layout {
     Layout { sections, entries, rows, hidden }
 }
 
+/// The head of a group of a project or of a folder that another head of the list is called as well says where its folder is, after its name (`cursio · cursio-dev`: `projects::tell_apart`), so that
+/// two heads are never the same words. What the group is kept under (its id) is not touched: a fold and an order stay with the folder. `home` is what a folder that is under it says as `~`.
+pub(super) fn told_apart(by: GroupBy, sections: &mut [Section], home: Option<&Path>) {
+    if !matches!(by, GroupBy::Project | GroupBy::Folder) {
+        return;
+    }
+    let prefix = format!("{}:", by.key());
+    let told = projects::told_by(sections, home, |section| {
+        let place = section.id.strip_prefix(&prefix).filter(|_| section.kind == Kind::Auto)?;
+        Some(projects::Named { label: &section.label, root: Path::new(place), computer: None })
+    });
+    for (section, place) in sections.iter_mut().zip(told) {
+        if let Some(place) = place {
+            section.label = projects::with_place(&section.label, Some(&place));
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "session_groups_tests.rs"]
 mod tests;
@@ -486,6 +504,10 @@ mod tests;
 #[cfg(test)]
 #[path = "session_group_scratch_tests.rs"]
 mod scratch_tests;
+
+#[cfg(test)]
+#[path = "session_group_alike_tests.rs"]
+mod alike_tests;
 
 #[cfg(test)]
 mod text_folding_tests;
