@@ -2,6 +2,62 @@
 
 Cursio is in alpha, so a version can change how something works. These notes list what a person gets in each version, in the words of the window; what only the code can see is left out. Each version after the first begins with `In short`, a few lines that the card of an update in the window shows to a person who comes from an earlier version.
 
+## 0.1.0-alpha.13 - 2026-12-13
+
+### In short
+
+- Commands that agents ran show what they printed, and agents come back with their last messages
+- A folder or a disk that does not answer no longer holds a click, Settings or the Sessions list
+- Settings are plainer: one `Update automatically` choice, shorter names, and pages that a screen reader walks
+- Find counts every place in an answer, `Copy as Markdown` is new, and a very long message folds into a chip
+
+### Agents
+
+- Antigravity, Claude Code, Cursor Agent, Devin, Droid, Gemini CLI, Grok, Hermes Agent, OpenCode, omp, pi and dsh: the row of a command or a read shows what it printed and how it ended, with none of the agent's own header, wrapper, tags, line numbers, key hint or notices
+- Codex, Droid, Gemini CLI and Hermes Agent: a Thread that is opened again shows what its commands printed, the calls of Gemini CLI from its own chat file and the lines of a Hermes Agent write, where the live Thread showed them and the loaded one did not; a failed Hermes Agent turn is told as a failure and not as an answer
+- Every agent: a refused change is named by the words of the menu and not by the agent's ids, a call of a kind Cursio does not know gets the row of a tool of a server, a helper that was stopped reads differently from one that finished, and a helper that has been quiet for ten minutes says so
+- Every agent: an exit by a signal says what the signal was, a first install that has brought nothing for a minute is said, and the size of a first fetch is said once, with `Stop` kept in its place
+- Every agent: one sign of three dots, turning in step, tells work in the tabs, heads, rail and Board
+- Agents page: agents that only the login shell, nix, MacPorts or a version manager knows are found; an agent shows `Found` for a program that has only been seen, `Installed` once it ran, and why it cannot run when it cannot; agents that are not installed and were not asked for fold away
+- Agents page: each agent has an `Opens as` choice, a Thread or its Terminal, and a quiet second action on the tile of a new tab opens the other form once; `After a restart` says how it comes back: as it was started, without extra power, or its session alone
+- Agents page: `Bring in agents`, under `More`, lists what Cursio would write for each agent and where, writes nothing before you press, and `Take Cursio out of my agents` says where each agent keeps what comes out; both are in the palette
+- Devin and Droid: each mode says what it does, and Droid's modes are offered on its page
+- Devin and Gemini CLI: `/mcp` and `/logout` of Devin and `/extensions` and `/memory` of Gemini CLI run in the Thread, and the Thread says that Devin is signed out after `/logout`
+- Hermes Agent and Devin: an idle Thread sleeps and wakes by loading, as the others do
+- Hermes Agent: a refused turn says why in plain words, and the line of a slow start is one short sentence
+- pi: a Thread can branch from a chosen message, and a message that pi does not list or a branch that pi cancels is refused in plain words
+- Cursor Agent: the last messages of a Thread show while it loads
+- OpenCode: a refusal at the free limit is said in the sentence of its provider
+- dsh: the preview of a session shows when each message was said
+
+### Thread
+
+- Find counts each place that says the words, not each row, lights the place that is looked at more strongly, lights the words where they stand in an answer, and keeps the find bar in view over a long draft
+- `Copy` gives the words as the window shows them, `Copy as Markdown` is new, and the row of a command offers `Copy output`
+- A drag selects the lines of a block of code, `Command-A` in a Thread takes the answer that was clicked, and a drag in a text field snaps to whole letters
+- A message of 100 KB or more that comes into the field other than by a paste folds into a `Pasted text` chip, and the field stays quick
+- Diff hunks say `Keep` and `Undo`, a control that waits says why in a tip, `Undo` says why it is off for a turn when the disk could not keep its files, and a new file that git knows only by name is deleted when it is discarded
+- The review counts files, not cards, and drops a card that has been emptied
+- One calm page shows while a Thread opens: the bars and one dim line after 400 ms, so a quick open shows nothing, and the seconds and the ways out come together at 30 seconds
+- A folder or a disk that does not answer no longer holds the file chips of a message, the frame of a picture, the project menu, the lists of recent paths, `Back` and `Forward`, the file search, Settings, a click, the Sessions list or the project of every pane
+- Long Threads: each key, piece and idle wake does less work, rows far from the screen let go of what they made, long outputs draw in place, and the page stays still while a long answer comes into view
+- Saved panes, unsent words and stopped commands come back right in a Thread, and its messages stay on screen while its agent wakes
+- Sheets draw over the cards at the foot of a Thread, and choices show as a line or one list by their words, not as ragged chips
+- Direction marks no longer turn an answer or a file name round, and a line break or a tab in a file name shows as a return or a tab sign
+
+### The window
+
+- Settings: `Update automatically` is one choice, `Off`, `Look`, `Download` or `Install`, where there were three switches; `Reset window sizes` and `Forget saved answers` are on the Diagnostics page; a failed setting shows under the head of its page; every fold is called `Advanced`
+- Settings: the pages of Agents, Tools, Projects, Plugins, Keyboard, Appearance and Terminal are plainer, with shorter names and hints, and eight little-used rows left the Terminal page
+- Settings and Customize tell a screen reader what they are, and the arrows, `Home` and `End` walk the rows of Customize
+- Updates: Cursio reaches GitHub through the computer's proxy, says `No network` when it cannot find GitHub and `Not checked` when GitHub refuses the look, and says how a look failed
+- Terminal: the cursor can glide from cell to cell, `Tab menu` is now `Completion menu`, a flood of bells no longer freezes the window, the program of a closed tab is read slowly so a flood stops costing a core, and the history of a wide pane is capped by its memory
+- Every command has the same name in the menus, the palette and the keys, every menu line has a picture, `Move to` is one list, and port forwards can be closed and kept from the palette
+- Closing: the cross, the tab menu and `Close pane` say what a close does to the work in that tab, and work that runs asks once: stop it, keep it going for a while, or cancel
+- Sessions: a `Past sessions` line stands between the last tab of a project and its first past session, past sessions carry a clock, the filter finds sessions of other projects, and an empty list says so in one line
+- A pane of a Computer that cannot be reached names the Computer first in its head and says what to do when the connection ends with no word
+- The files panel has a `Fill` button in its head, the plate of the rail is softer on light looks, and the rows of lists, switches, menus and buttons light the same way
+
 ## 0.1.0-alpha.12 - 2026-12-12
 
 ### In short
