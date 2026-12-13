@@ -1870,6 +1870,7 @@ impl SettingsView {
                     .flex()
                     .items_center()
                     .gap(px(controls::SM))
+                    .px(px(controls::MD))
                     .child(field)
                     .child(named(
                         widgets::button("font-fallback-use", tr!("Use"), Kind::Secondary, theme)
