@@ -483,6 +483,18 @@ pub(crate) fn omp_code_of(tool_name: Option<&str>, input: Option<&Value>) -> Opt
     input.get(key).and_then(Value::as_str).map(str::trim).filter(|code| !code.is_empty()).map(str::to_string)
 }
 
+/// The tools of Claude Code whose rows say more than their input could: the hand-over of a helper's report (the report ends the helper's card, `child::HANDBACK`) and the calls that the Thread words itself
+/// (`chat_tools::NAMED_CALLS`: a listing of helpers, the resources of a server). Each is written without case, underscores and spaces, as the table reads a name.
+const CLAUDE_TOOLS_WITH_ROWS_OF_THEIR_OWN: &[&str] = &["subagenthandback", "listmcpresourcestool", "readmcpresourcetool", "listagents"];
+
+/// Whether a call of Claude Code is of a tool that its adapter has no words for. The adapter titles such a tool by its own name and by nothing else (`ToolSearch`, `Monitor`, `SendMessage`, `ScheduleWakeup`),
+/// where it has words for the tools that it knows (`Load skill: commit`, the command of a `Bash`); a tool of a server and a name that Cursio knows (`canonical_tool_name`) have their rows already.
+pub(super) fn is_unworded_claude_tool(title: &str, name: Option<&str>) -> bool {
+    let Some(name) = name.map(str::trim).filter(|name| !name.is_empty() && !name.starts_with("mcp__")) else { return false };
+    let plain: String = name.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    title.trim() == name && canonical_tool_name(name) == "Other" && !CLAUDE_TOOLS_WITH_ROWS_OF_THEIR_OWN.contains(&plain.as_str())
+}
+
 /// True when a tool output line indicates the tool was never executed because the run was aborted.
 pub(crate) fn is_never_ran_text(text: &str) -> bool {
     text.trim().starts_with("Tool was not executed because the run was aborted")

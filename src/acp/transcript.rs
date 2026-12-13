@@ -126,6 +126,9 @@ pub struct Tool {
     status: String,
     /// What the agent calls the tool, when it says (see `child::name_of`).
     name: Option<String>,
+    /// Whether the agent is Claude Code's adapter, which marks every telling of a call with the tool's name (`_meta.claudeCode.toolName`) and titles a tool that it has no words for by that name alone
+    /// (`dialect::is_unworded_claude_tool`).
+    claude_named: bool,
     /// How the card of the agent said this call in the shape that the window reads (`VendorAcpQuirks::reword_call`: `mcp__server__tool` for a tool of a server). The first words that the card gave stay: the agent
     /// may say what the call is in its first frame only, and may put its own title back in a later one.
     reworded: Option<crate::vendors::Reworded>,
@@ -474,6 +477,12 @@ impl Tool {
             .or_else(|| (!starts && self.kind == "other").then(|| dialect::omp_device_intent_of(self.name.as_deref(), self.input.as_ref())).flatten())
             // The code that omp ran where its call is titled by something else than the code (a cell of `eval`, a command that it worded by what it is for) is told beside the title, for the card of a command to hold.
             .or_else(|| (!starts && self.kind == "execute").then(|| dialect::omp_code_of(self.name.as_deref(), self.input.as_ref())).flatten().map(|code| cut(&code, MOST_CODE)))
+            // A call that Claude Code's adapter has no words for is titled by the tool's own name, and is told what it was given as a tool of a server is, so that its row says what the agent's own screen says of it (`ToolSearch`, `Monitor`).
+            .or_else(|| {
+                (!starts && self.kind == "other" && self.claude_named && dialect::is_unworded_claude_tool(&self.title, self.name.as_deref()))
+                    .then(|| child::args_of(self.input.as_ref()))
+                    .flatten()
+            })
             // A call of a kind that nothing of the Thread has a word for is told what it was given too, so that its row says it as the row of a tool of a server does.
             .or_else(|| (!starts && dialect::is_unheard_kind(&self.kind)).then(|| child::args_of(self.input.as_ref())).flatten());
         (self.title.clone(), kind, self.parent.clone(), self.agent.clone().filter(|agent| !agent.is_empty()), said)
@@ -2130,6 +2139,9 @@ impl Transcript {
         // update may leave it out), and what a child was sent to do is what its row is called where the agent only names the tool.
         if let Some(name) = child::name_of(update) {
             tool.name = Some(name);
+        }
+        if update.get("_meta").and_then(|meta| meta.get("claudeCode")).is_some_and(|code| text(code, "toolName").is_some()) {
+            tool.claude_named = true;
         }
         if tool.kind == "other" || text(update, "kind").is_some() {
             tool.kind = dialect::canonical_kind(Some(&tool.kind), tool.name.as_deref(), &tool.title, tool.input.as_ref());

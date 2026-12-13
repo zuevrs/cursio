@@ -990,6 +990,8 @@ mod omp_command_words;
 mod omp_eval_row;
 // A picture that a call of omp printed, told again from the session's messages.
 mod omp_picture_told_again;
+// A call of Claude Code that its adapter has no words for, told with what it was given.
+mod claude_unworded_tools;
 mod omp_fork_copy;
 mod instruction_files;
 mod plan_body;
