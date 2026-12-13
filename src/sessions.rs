@@ -174,6 +174,9 @@ mod prompts;
 mod prompts_hostile_tests;
 #[cfg(test)]
 mod prompts_earlier_tests;
+// What the arrow up of a Thread of Gemini CLI brings back from the chat files of the project (`prompts::gemini_prompts`).
+#[cfg(test)]
+mod prompts_gemini_tests;
 #[allow(unused_imports)]
 pub use prompts::{MOST_PROMPTS, Prompt, earlier_prompts, omp_prompts};
 // What "Write for me" leaves in an agent's own list of sessions: how it is told, left out of the lists and swept (`acp::write_within`).

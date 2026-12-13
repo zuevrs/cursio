@@ -33,7 +33,7 @@ pub(in crate::chat_ui) fn escape_twice(before: Option<Instant>, now: Instant) ->
     before.is_some_and(|before| now.saturating_duration_since(before) <= DOUBLE_ESCAPE)
 }
 
-/// Where the window of prompts reads them from: omp's own folder, which holds every session of every folder, or the files that Claude Code and Codex keep for the
+/// Where the window of prompts reads them from: omp's own folder, which holds every session of every folder, or the files that Claude Code, Codex and Gemini CLI keep for the
 /// project of the Thread (`recall_earlier`).
 enum PromptsFrom {
     Omp,
@@ -49,7 +49,7 @@ impl ChatView {
         self.earlier_source(cx).map(|(product, folder)| PromptsFrom::Project(product, folder))
     }
 
-    /// Opens the window of the prompts that were typed in omp's sessions, or in the project's sessions of Claude Code or Codex, at once, and reads them in the
+    /// Opens the window of the prompts that were typed in omp's sessions, or in the project's sessions of Claude Code, Codex or Gemini CLI, at once, and reads them in the
     /// background (the newest 500; the rest is a search of the sessions away). A Thread of omp on another computer has none of the files here, and says so. `words` go
     /// into the search.
     pub(in crate::chat_ui) fn open_history_sheet(&mut self, words: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -81,7 +81,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// `ctrl+r` in the field: the window of the prompts, in a Thread of omp, of Claude Code or of Codex, as the agent's own screen has it. Whether the key was the
+    /// `ctrl+r` in the field: the window of the prompts, in a Thread of omp, of Claude Code, of Codex or of Gemini CLI, as the agent's own screen has it. Whether the key was the
     /// Thread's (it is not, in the Thread of another agent, whose prompts are not read, and in a Thread that is not on this computer, whose files are not here).
     pub(in crate::chat_ui) fn open_history_by_key(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.prompts_from(cx).is_none() {
@@ -91,7 +91,7 @@ impl ChatView {
         true
     }
 
-    /// Reads the prompts of omp's session files, or of the project's sessions of Claude Code or Codex, off the window's thread and hands them to the sheet.
+    /// Reads the prompts of omp's session files, or of the project's sessions of Claude Code, Codex or Gemini CLI, off the window's thread and hands them to the sheet.
     fn read_prompts(&mut self, from: PromptsFrom, cx: &mut Context<Self>) {
         let (product, folder) = match from {
             PromptsFrom::Omp => {

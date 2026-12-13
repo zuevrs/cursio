@@ -1,7 +1,7 @@
 //! What the arrow up of a new Thread brings back from the project's earlier sessions. The agent's own screen brings back what was typed in the project's earlier
 //! sessions (Claude Code keeps it per working directory), and a Thread that was just opened has said nothing yet, so the arrow had nothing to bring. The prompts are
 //! read from the agent's own files (`sessions::earlier_prompts`: Claude Code's and Codex's, read and never written), off the window's thread, as soon as the Thread
-//! is shown and again when its rows are replaced by the session's, and go below what the Thread said itself (`Recall::seed_older`).
+//! is shown and again when its rows are replaced by the session's, and go below what the Thread said itself (`Recall::seed_older`). Gemini CLI's chats are read the same way.
 
 use super::*;
 use crate::sessions::{self, Homes, Product, SessionFormat};
@@ -33,7 +33,7 @@ pub(in crate::chat_ui) fn homes_for(_folder: &Path) -> Option<Homes> {
 }
 
 impl ChatView {
-    /// The agent of this Thread and the folder it works in, when the agent keeps its sessions in files that the prompts are read from (Claude Code, Codex) and
+    /// The agent of this Thread and the folder it works in, when the agent keeps its sessions in files that the prompts are read from (Claude Code, Codex, Gemini CLI) and
     /// they are on this computer (a Thread on another computer has none of them here).
     pub(in crate::chat_ui) fn earlier_source(&self, cx: &App) -> Option<(Product, PathBuf)> {
         if !self.local {
@@ -41,7 +41,7 @@ impl ChatView {
         }
         let terminal = self.terminal.read(cx);
         let product = Product::try_from(crate::vendors::by_name(&terminal.chat()?.who)?).ok()?;
-        if !matches!(product.spec().session.format, Some(SessionFormat::Claude | SessionFormat::Codex)) {
+        if !matches!(product.spec().session.format, Some(SessionFormat::Claude | SessionFormat::Codex)) && product != Product::Gemini {
             return None;
         }
         Some((product, terminal.cwd.clone().or_else(|| std::env::current_dir().ok())?))

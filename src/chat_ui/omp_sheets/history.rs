@@ -1,7 +1,7 @@
 //! The prompts that were typed in omp's sessions, as the picker lists them (`/history`, `ctrl+r` in the field of an omp Thread): the rows made
 //! of what `sessions::omp_prompts` reads, in the groups of the day, newest first. A row gives back the words of its prompt, which the Thread
 //! puts in its field in the place of what was there, and does not send (`build72_omp_windows_2` q2). The same window lists the prompts of the project's sessions
-//! in a Thread of Claude Code or of Codex (`sessions::earlier_prompts`, `ctrl+r` in the field, as the agent's own screen has it). Nothing here draws or reads a file.
+//! in a Thread of Claude Code, of Codex or of Gemini CLI (`sessions::earlier_prompts`, `ctrl+r` in the field, as the agent's own screen has it). Nothing here draws or reads a file.
 
 use super::picker::{Action, Column, Do, Group, Item, Layout, Props, Size};
 use super::resume::{DAYS, day_of};
@@ -22,7 +22,7 @@ pub(super) fn props(prompts: &[Prompt], now: SystemTime) -> Props {
     props_with(prompts, now, sessions::utc_offset(now))
 }
 
-/// The same window for the prompts of one project's sessions (a Thread of Claude Code or of Codex): the rows are the same, and the line under the title says whose they are.
+/// The same window for the prompts of one project's sessions (a Thread of Claude Code, of Codex or of Gemini CLI): the rows are the same, and the line under the title says whose they are.
 pub(super) fn project_props(prompts: &[Prompt], now: SystemTime) -> Props {
     Props { subtitle: tr!("Prompts from the sessions of this project").to_string(), ..props(prompts, now) }
 }

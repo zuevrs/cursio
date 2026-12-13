@@ -2,7 +2,7 @@
 //! They are read from the files that the Sessions panel lists (`vendors::omp`), in every folder of omp's home, and only from the newest of them: a
 //! long life of sessions is never read whole. The files are omp's own: they are read and never written.
 //!
-//! The same is read for one project from the files of Claude Code and of Codex (`earlier_prompts`): what the arrow up of a new Thread brings back, as the
+//! The same is read for one project from the files of Claude Code, of Codex and of Gemini CLI (`earlier_prompts`): what the arrow up of a new Thread brings back, as the
 //! agent's own screen brings back what was typed in the project's earlier sessions.
 //!
 //! What is left out: what the agents put in the place of words (`title_of`: a reminder, a caveat, a paste of AGENTS.md), anything that the shell's
@@ -68,10 +68,14 @@ fn newest_once<K: Hash + Eq>(mut found: Vec<Prompt>, most: usize, key: impl Fn(&
 
 /// The newest `most` prompts typed in the earlier sessions of the project at `root` that `product` kept in files under `homes`, newest first, each once. It is what
 /// the arrow up of a new Thread brings back below what was said in that Thread: Claude Code's own screen brings back what was typed in the project's earlier sessions
-/// (per working directory), and Codex's keeps a history of drafts. Only the files of Claude Code and of Codex are read here (omp's are `omp_prompts`): for any other
-/// agent it is empty. The files are the agent's own: read, never written, the newest `MOST_FILES` of them, and with the filters of `omp_prompts` (what a program put in
-/// the place of words, what looks like a secret and a paste are left out).
+/// (per working directory), Codex's keeps a history of drafts, and Gemini CLI's brings back what was typed in the project's earlier chats. Only the files of those three are read
+/// here (omp's are `omp_prompts`): for any other agent it is empty. The files are the agent's own: read, never written, the newest `MOST_FILES` of them, and with the filters of
+/// `omp_prompts` (what a program put in the place of words, what looks like a secret and a paste are left out).
 pub fn earlier_prompts(product: Product, root: &Path, homes: &Homes, most: usize) -> Vec<Prompt> {
+    // Gemini CLI keeps its chats in a folder of its own, which `homes` has no place for.
+    if product == Product::Gemini {
+        return crate::vendors::gemini_sessions::home().map(|home| gemini_prompts(&home, root, most)).unwrap_or_default();
+    }
     let spec = product.spec();
     let (Some(store), Some(format)) = (spec.sessions, spec.session.format) else { return Vec::new() };
     let shape = match format {
@@ -93,6 +97,25 @@ pub fn earlier_prompts(product: Product, root: &Path, homes: &Homes, most: usize
             break;
         }
         let mut in_file = session_prompts(shape, &file, modified);
+        in_file.reverse();
+        found.extend(in_file);
+        found = newest_once(found, most, str::to_owned);
+    }
+    found
+}
+
+/// `earlier_prompts` for Gemini CLI, which keeps one chat file for each session in a folder of its own (`vendors::gemini_sessions`): the same list, with the same filters and the same stop
+/// where no older file can change it. `home` is the program's folder.
+pub(super) fn gemini_prompts(home: &Path, root: &Path, most: usize) -> Vec<Prompt> {
+    let mut found: Vec<Prompt> = Vec::new();
+    for (modified, file) in crate::vendors::gemini_sessions::chats_of(home, root).into_iter().take(MOST_FILES) {
+        if found.len() >= most && found.last().is_some_and(|oldest| oldest.at >= modified) {
+            break;
+        }
+        let mut in_file: Vec<Prompt> = crate::vendors::gemini_sessions::typed_in(&file)
+            .into_iter()
+            .filter_map(|(words, at)| Some(Prompt { text: keep_words(&words)?, at: at.unwrap_or(modified) }))
+            .collect();
         in_file.reverse();
         found.extend(in_file);
         found = newest_once(found, most, str::to_owned);

@@ -203,9 +203,9 @@ fn ctrl_r_in_the_field_of_a_thread_of_omp_opens_it(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn ctrl_r_does_nothing_in_the_field_of_the_thread_of_an_agent_whose_prompts_are_not_read(cx: &mut TestAppContext) {
-    // Claude Code and Codex have the window too (`history_project_sheet`); the Thread of an agent that keeps no files of the kind has none: the key opens nothing and
-    // the field is left alone.
-    let mut events = vec![Event::Hello { who: "Gemini CLI".into(), cwd: "/w".into(), ready: true, session: Some("live-0001".into()) }];
+    // Claude Code, Codex and Gemini CLI have the window too (`history_project_sheet`); the Thread of an agent whose files are not read has none: the key opens nothing and
+    // the field is left alone. Mended to the NEW fact: this Thread was Gemini CLI's, whose chats are read now (`gemini_sessions::typed_in`); Droid keeps its own where nothing reads them.
+    let mut events = vec![Event::Hello { who: "Droid".into(), cwd: "/w".into(), ready: true, session: Some("live-0001".into()) }];
     events.extend(one_turn());
     let (_guard, handle, _terminal, view) = slash_window(cx, events);
     cx.update(crate::app::bind_keys);

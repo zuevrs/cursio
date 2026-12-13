@@ -23,9 +23,9 @@ use crate::asked::Said;
 use crate::chat::PreviewRow;
 use crate::sessions::Product;
 use serde_json::Value;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// `projects.json` is a line for each folder that the program was ever run in; one larger than this is no such file.
 const MOST_DOCUMENT: u64 = 1 << 20;
@@ -47,6 +47,12 @@ const TAIL: u64 = 256 << 10;
 
 /// The longest that the file that says whose a folder of chats is can be: a path.
 const MOST_ROOT: u64 = 4096;
+
+/// How much of one chat file is read for what was typed in it, from its beginning (`typed_in`).
+const MOST_TYPED_BYTES: u64 = 32 << 20;
+
+/// How long a line of a chat file may be and still be a message of the person's: the line of a tool that printed a book is nobody's words.
+const MOST_TYPED_LINE: usize = 1 << 20;
 
 // What this reader opened, on this test thread, in order.
 #[cfg(test)]
@@ -70,7 +76,7 @@ pub(crate) fn opened_in_test() -> Vec<PathBuf> {
 }
 
 /// The folder of Gemini CLI on this computer: `.gemini` in the home that `GEMINI_CLI_HOME` names, as the program treats that variable (`gemini::gemini_folder` reads it so), else `.gemini` in the person's own home.
-pub(super) fn home() -> Option<PathBuf> {
+pub(crate) fn home() -> Option<PathBuf> {
     let spec = Product::Gemini.spec();
     let home = match super::forced_effort::environment("GEMINI_CLI_HOME").filter(|root| !root.is_empty()) {
         Some(root) => spec.default_home_in(Path::new(&root)),
@@ -202,6 +208,28 @@ fn words_of(record: &Value) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
+/// What the person typed in a record of the user's, as the field of the program took it: the first of the parts of its `content` that has words of theirs in it (`words_of` joins them all, and a message that named a
+/// file with an `@` has the text of the file in the parts after the words), or the whole of a `content` that is a string. The note that Cursio puts before the words of a Thread's first message, as a part of its
+/// own or in the same one (`acp::after_the_note`), is not theirs. None where nothing of it is.
+fn typed_words_of(record: &Value) -> Option<String> {
+    let quirks = &super::gemini::ACP_QUIRKS;
+    let theirs = |text: &str| {
+        if quirks.is_replay_preamble(text) || quirks.is_replay_tool_answer(text) {
+            return None;
+        }
+        let mut rest = text;
+        while crate::acp::begins_with_the_note(rest) {
+            rest = crate::acp::after_the_note(rest)?;
+        }
+        (!rest.trim().is_empty()).then(|| rest.to_string())
+    };
+    match record.get("content")? {
+        Value::String(text) => theirs(text),
+        Value::Array(parts) => parts.iter().filter_map(|part| part.get("text").and_then(Value::as_str)).find_map(theirs),
+        _ => None,
+    }
+}
+
 /// A time that the program wrote, in seconds since 1970.
 fn seconds_of(word: &str) -> Option<u64> {
     crate::limits::rfc3339(word).and_then(|seconds| u64::try_from(seconds).ok())
@@ -272,6 +300,55 @@ pub(super) fn chat_files_in(home: &Path, root: &Path, id: &str) -> Vec<PathBuf> 
     }
     let ending = format!("-{first}.jsonl");
     newest_chats(&project.join("chats")).into_iter().filter(|file| file.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(&ending))).collect()
+}
+
+/// The chat files of the folder `root` in `home`, the newest first, each with the time it was written: the files that `sessions_in` lists, named and not opened, for what the arrow up of a new Thread brings
+/// back (`sessions::earlier_prompts`, which reads each with `typed_in`). Nothing for a folder that `projects.json` has no row for and for a folder of chats that is another folder's.
+pub(crate) fn chats_of(home: &Path, root: &Path) -> Vec<(SystemTime, PathBuf)> {
+    let Some(name) = project_name(home, root) else { return Vec::new() };
+    let project = home.join("tmp").join(name);
+    if !is_the_folder_of(&project, root) {
+        return Vec::new();
+    }
+    newest_chats(&project.join("chats")).into_iter().map(|file| (std::fs::metadata(&file).and_then(|meta| meta.modified()).unwrap_or(UNIX_EPOCH), file)).collect()
+}
+
+/// What the person typed in the chat file `file`, in the order of the file, each with the time its record says (none where it says none). A message of the user's is its first words that are the person's: what
+/// follows them in the record is what the program added (the files that an `@` named, as text), and the context that opens every file is no one's. A file that is not a main session's (a helper's), a line that was
+/// torn and a line too long to be words give nothing. The file is read as far as `MOST_TYPED_BYTES`, by lines, and only a line that names a user or a session is read as a record.
+pub(crate) fn typed_in(file: &Path) -> Vec<(String, Option<SystemTime>)> {
+    touch(file);
+    let Some(opened) = crate::session_index::open_regular(file) else { return Vec::new() };
+    let mut reader = BufReader::new(opened.take(MOST_TYPED_BYTES));
+    let mut typed = Vec::new();
+    let mut line: Vec<u8> = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        if line.len() > MOST_TYPED_LINE || !(mentions(&line, b"\"user\"") || mentions(&line, b"\"sessionId\"")) {
+            continue;
+        }
+        let bytes = line.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(line.as_slice());
+        let Ok(record) = serde_json::from_slice::<Value>(bytes) else { continue };
+        if record.get("sessionId").is_some() && record.get("kind").and_then(Value::as_str).is_some_and(|kind| kind != "main") {
+            return Vec::new();
+        }
+        if record.get("type").and_then(Value::as_str) != Some("user") {
+            continue;
+        }
+        let Some(words) = typed_words_of(&record) else { continue };
+        let at = record.get("timestamp").and_then(Value::as_str).and_then(seconds_of).and_then(|secs| crate::asked::time_of_millis(secs.checked_mul(1000)?));
+        typed.push((words, at));
+    }
+    typed
+}
+
+/// Whether `line` holds `word`.
+fn mentions(line: &[u8], word: &[u8]) -> bool {
+    line.windows(word.len()).any(|at| at == word)
 }
 
 /// The last `exchanges` exchanges of the session `id` of the folder `root`, the oldest first, read from the END of its chat file in `home` (`sessions::tail::tail_of`: a long file is not read from its top): what the

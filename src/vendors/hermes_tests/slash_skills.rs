@@ -78,7 +78,7 @@ fn the_folders_of_a_project_are_not_offered_where_the_agent_loads_them_only_for_
     let (dir, home, project) = stand("project");
     put(&project.join(".hermes/skills/devops/deploy/SKILL.md"), "Deploys.");
     put(&hermes().default_home_in(&home).join("skills/mlops/axolotl/SKILL.md"), "Trains.");
-    // The shared folder of a project is every agent's, and goes along as a file for an agent that does not know it as its own (`[Project]`).
+    // The shared folder of a project is counted as the project's own (`[Project]`), so it is offered as it is.
     put(&project.join(".agents/skills/shared/SKILL.md"), "Shared.");
 
     assert_eq!(
