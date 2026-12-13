@@ -15,6 +15,11 @@ fn ring(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) {
     settle(cx, scene);
 }
 
+/// What the card calls each program it names, and how it stands.
+fn told(cx: &mut TestAppContext, scene: &Scene) -> Vec<(String, Stand)> {
+    cx.read(|cx| scene.view.read(cx).close_ask.named().into_iter().map(|line| (line.who, line.stand)).collect())
+}
+
 /// The person marked the pane as unread.
 fn put_mark(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) {
     cx.update(|cx| scene.view.update(cx, |ws, cx| ws.mark_pane_unread(pane, cx)));
@@ -184,4 +189,23 @@ fn an_agent_that_stopped_with_an_error_while_nobody_looked_is_named_as_failed(cx
     close_tab(cx, &scene, 1, false);
     assert_eq!(tabs(cx, &scene), 3, "the first press closes nothing");
     assert_eq!(named(cx, &scene), vec![(FIRST + 1, Stand::Failed)], "the card of the Board says it failed, so the question does not say it finished");
+}
+
+#[gpui_kit::test]
+fn the_card_calls_each_pane_by_the_name_it_has_and_not_by_the_kind_of_its_agent(cx: &mut TestAppContext) {
+    let scene = open(cx, &[&[FIRST], &[FIRST + 1, FIRST + 2]]);
+    cx.update(|cx| {
+        scene.view.update(cx, |ws, _| {
+            ws.panes.get_mut(&(FIRST + 1)).expect("the pane is there").given_name = Some("builder".to_string());
+            ws.panes.get_mut(&(FIRST + 2)).expect("the pane is there").given_name = Some("reviewer".to_string());
+        })
+    });
+    set(cx, &scene, FIRST + 1, AgentState::Working, false);
+    set(cx, &scene, FIRST + 2, AgentState::Waiting, false);
+    close_tab(cx, &scene, 1, false);
+    assert_eq!(
+        told(cx, &scene),
+        vec![("reviewer".to_string(), Stand::Waiting), ("builder".to_string(), Stand::Working)],
+        "two agents of one kind are two lines that can be told apart, by the names the strip and the Board give them"
+    );
 }

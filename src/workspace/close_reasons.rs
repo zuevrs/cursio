@@ -87,11 +87,8 @@ impl Workspace {
                 let view = self.panes.get(&pane)?;
                 let busy = self.busy_in(&[pane], cx).pop();
                 let agent = agents.iter().find(|agent| agent.key.1 == pane);
-                let who = match (&busy, agent) {
-                    (Some((_, who)), _) => who.clone(),
-                    (None, Some(agent)) => agent.name.clone(),
-                    (None, None) => self.pane_name(pane, cx),
-                };
+                // The pane is called what the strip and the Board call it, so that three Claude Code agents of a Manager are three different lines.
+                let who = self.pane_name(pane, cx);
                 Some(Facts { pane, who, busy: busy.map(|(state, _)| state), agent: agent.is_some(), rings: view.attention, by_hand: self.unread_by_hand(pane), ended: ended_as(agent) })
             })
             .collect()
@@ -132,8 +129,8 @@ impl Workspace {
         started
             .into_iter()
             .filter_map(|pane| {
-                let (busy, who) = self.busy_in(&[pane], cx).pop()?;
-                Some(Facts { pane, who, busy: Some(busy), agent: true, rings: false, by_hand: false, ended: Stand::Unseen })
+                let (busy, _) = self.busy_in(&[pane], cx).pop()?;
+                Some(Facts { pane, who: self.pane_name(pane, cx), busy: Some(busy), agent: true, rings: false, by_hand: false, ended: Stand::Unseen })
             })
             .collect()
     }
