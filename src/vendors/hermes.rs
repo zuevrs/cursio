@@ -391,6 +391,13 @@ impl VendorAcpQuirks for HermesQuirks {
         OPENINGS.iter().any(|opening| line.starts_with(opening))
     }
 
+    /// How long `hermes acp` takes to answer `initialize` after it is spawned: the median of the eight starts of a Thread in real windows (2026-12-09 and 2026-12-12, the timeline's `initialized` minus
+    /// `hello`), 1,402 ms, from 0.95 to 1.72 s, so no start paid less than `workspace::warm::SLOW_FROM`. With its background service up, that is most of a Thread that opens in 2.5 s. A held adapter
+    /// saves only this: the service that `session/new` waits for when none runs (9 to 44 s, in four of the same starts) is not started ahead.
+    fn warm_initialize(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_millis(1400))
+    }
+
     /// SEEN on 0.23.6 (T26, `/loop 1m say ok`, the real wire): Hermes answers the command itself and ends that prompt at once, and from then on each wakeup comes with NO `session/prompt` open: a title, thoughts, the
     /// model's words and a `usage_update`. Taken for a turn of the agent's own, a wakeup is Working with its Stop; taken for nothing, it was words with no row of work, no Stop and a message refused meanwhile.
     fn starts_own_turns(&self, _initialize: &serde_json::Value) -> bool {

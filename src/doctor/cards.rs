@@ -32,7 +32,7 @@ const SEND_NOW_PRESS: &str = "stops the turn and sends the message";
 /// method that is not named here, or the other way round, so this table cannot go stale unseen.
 const QUIRKS: [(VendorId, &[&str]); 13] = [
     // Mended to the new fact (build226): `warm_initialize` is how long the adapter takes to answer `initialize`, written only on the cards whose
-    // adapters are slow enough to be held ahead of a switch to a Thread (Claude Code here, OpenCode and Cursor Agent below).
+    // adapters are slow enough to be held ahead of a switch to a Thread (Claude Code here, OpenCode, Cursor Agent and Hermes Agent below).
     // Mended to the new fact (b2387): `hidden_commands` names the twelve commands that Claude Code's adapter advertises and its own screen hides; the `/` menu leaves them out.
     (
         VendorId::Claude,
@@ -209,6 +209,8 @@ const QUIRKS: [(VendorId, &[&str]); 13] = [
             "replayed_change",
             // Mended to the new fact (the real runs of 2026-12-06 to 2026-12-12): `command_result` says that the result of its terminal tool (`terminal result`, then a bullet for the output, the code and its own notes) and of its tool that runs a program (`Exit code: N`, `Output:`) is what the command printed and its code, so the row says those and a command that failed says so.
             "command_result",
+            // Mended to the new fact (the starts of real windows, 2026-12-09 to 2026-12-12): Hermes Agent's card now gives `warm_initialize` (1.40 s, the median of eight starts), the time that makes holding its adapter for its next Thread worth it.
+            "warm_initialize",
         ],
     ),
     // Mended to the new fact (b5380): a call of a tool of Cursio's own server is titled `Run mcp_cursio_NAME`, and the card says it the way the window reads it (`reword_call`).

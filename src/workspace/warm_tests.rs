@@ -8,6 +8,7 @@ use std::time::Duration;
 const CLAUDE: Product = Product::Claude;
 const OPENCODE: Product = Product::OpenCode;
 const CURSOR: Product = Product::Cursor;
+const HERMES: Product = Product::Hermes;
 const CODEX: Product = Product::Codex;
 const OMP: Product = Product::Omp;
 
@@ -78,6 +79,11 @@ impl Scene {
     }
 
     fn plan(&self) -> Vec<Action> {
+        self.plan_by(&card)
+    }
+
+    /// The same, with the times that `card` gives in place of the table above: `app_card` is what the window asks, the cards of the agents themselves.
+    fn plan_by(&self, card: &dyn Fn(Product) -> Option<Duration>) -> Vec<Action> {
         let stamp = self.stamp;
         let stamp_now = move |_: Product, _: &Path| stamp;
         let world = World {
@@ -86,7 +92,7 @@ impl Scene {
             front: self.front,
             panes: &self.panes,
             held: &self.held,
-            card: &card,
+            card,
             on_screen: &|_| false,
             stamp_now: &stamp_now,
             cool_until: &self.cool,
@@ -161,8 +167,10 @@ fn the_cards_say_what_was_measured_and_no_other_card_says_anything() {
     assert_eq!(OPENCODE.spec().acp_quirks.warm_initialize(), Some(Duration::from_millis(2500)), "OpenCode answered in 2.5 s");
     // Mended to the new fact (the measurement of 2026-11-25): Cursor Agent's adapter answered in 1.31 s, and this list of the cards that say a number had two names.
     assert_eq!(CURSOR.spec().acp_quirks.warm_initialize(), Some(Duration::from_millis(1310)), "Cursor Agent answered in 1.31 s");
+    // Mended to the new fact (the eight starts of real windows, 2026-12-09 and 2026-12-12): Hermes Agent's adapter answered in 1.40 s at the median, and this list had three names.
+    assert_eq!(HERMES.spec().acp_quirks.warm_initialize(), Some(Duration::from_millis(1400)), "Hermes Agent answered in 1.4 s");
     for product in Product::all() {
-        if *product != CLAUDE && *product != OPENCODE && *product != CURSOR {
+        if *product != CLAUDE && *product != OPENCODE && *product != CURSOR && *product != HERMES {
             assert_eq!(product.spec().acp_quirks.warm_initialize(), None, "{product:?}: no number of its own is written down, so it is never held");
         }
     }
@@ -415,6 +423,133 @@ fn nothing_is_started_for_the_last_thread_while_the_setting_is_off_or_the_window
     assert_eq!(scene.plan(), []);
     scene.front = Front::Here;
     assert_eq!(scene.plan(), [start_for_last(CLAUDE)]);
+}
+
+// ---- every agent whose own card gives a time: one table for all of them, so that an agent that was measured later (Hermes Agent) has what the first three have
+
+/// The times that the cards of the agents give, which is what the window asks (`warm_watch`).
+fn app_card(product: Product) -> Option<Duration> {
+    product.spec().acp_quirks.warm_initialize()
+}
+
+/// The agents that the window holds an adapter for: those whose card gives a time that is worth a process.
+fn held_agents() -> Vec<Product> {
+    Product::all().iter().copied().filter(|product| app_card(*product).is_some_and(|time| time >= SLOW_FROM)).collect()
+}
+
+/// What the rule did to `held` in this turn, as the window does it: the adapters let go of are gone and the ones started are there, still starting.
+fn apply(held: &mut Vec<Held>, actions: &[Action], now: u64) {
+    for action in actions {
+        match action {
+            Action::Drop { product, .. } => held.retain(|one| one.product != *product),
+            Action::Start { product, folder, for_last } => held.push(Held { product: *product, folder: folder.clone(), began: secs(now), state: State::Starting, stamp: 7, alive: true, for_last: *for_last }),
+        }
+    }
+}
+
+#[test]
+fn hermes_agent_is_one_of_the_agents_that_the_window_holds_an_adapter_for() {
+    let agents = held_agents();
+    assert!(agents.contains(&HERMES), "its card gives a time: {agents:?}");
+    assert!(agents.contains(&CLAUDE) && agents.contains(&OPENCODE) && agents.contains(&CURSOR), "and so do the three before it: {agents:?}");
+    assert!(!agents.contains(&OMP), "omp answers at once");
+}
+
+#[test]
+fn the_thread_opened_last_has_one_adapter_held_for_the_next_thread_of_its_agent_whichever_the_agent_is() {
+    for product in held_agents() {
+        let mut scene = Scene::at(500);
+        scene.panes = vec![thread(product)];
+        scene.last = opened(product, 490);
+        assert_eq!(scene.plan_by(&app_card), [start_for_last(product)], "{product:?}: a Thread of it runs, and one adapter is held for the next");
+        scene.held = vec![held_for_last(product, State::Starting)];
+        assert_eq!(scene.plan_by(&app_card), [], "{product:?}: one that is being started is the one, and no second is asked for");
+        scene.held = vec![held_for_last(product, ready_since(450))];
+        assert_eq!(scene.plan_by(&app_card), [], "{product:?}: one that is ready is the one");
+    }
+}
+
+#[test]
+fn the_adapter_held_for_the_next_thread_is_let_go_of_at_the_same_times_for_every_agent() {
+    for product in held_agents() {
+        let mut scene = Scene::at(500);
+        scene.panes = vec![thread(product)];
+        scene.last = opened(product, 495);
+        scene.held = vec![held_for_last(product, State::Ready { since: secs(500) - UNUSED_AFTER + Duration::from_millis(1) })];
+        assert_eq!(scene.plan_by(&app_card), [], "{product:?}: one millisecond short of the time that nobody takes it for");
+        scene.held = vec![held_for_last(product, State::Ready { since: secs(500) - UNUSED_AFTER })];
+        assert_eq!(scene.plan_by(&app_card), [drop_for(product, Why::Unused), start_for_last(product)], "{product:?}: that time, and a Thread was opened a moment ago");
+        scene.held = vec![held_for_last(product, ready_since(450))];
+        scene.front = Front::Away { since: secs(500) - AWAY_FOR };
+        assert_eq!(scene.plan_by(&app_card), [], "{product:?}: the time away is not more than the time that is kept");
+        scene.front = Front::Away { since: secs(500) - AWAY_FOR - Duration::from_millis(1) };
+        assert_eq!(scene.plan_by(&app_card), [drop_for(product, Why::Away)], "{product:?}: a moment more, and nothing is started in its place");
+    }
+}
+
+#[test]
+fn the_thread_opened_last_takes_the_place_that_is_free_and_never_a_third() {
+    let agents = held_agents();
+    assert!(agents.len() >= 3, "the limit is told apart from the agents only with three: {agents:?}");
+    for product in &agents {
+        let others: Vec<Product> = agents.iter().copied().filter(|other| other != product).collect();
+        let mut scene = Scene::at(500);
+        scene.last = opened(*product, 490);
+        // One other agent holds an adapter for its quiet screen: one place is free, and it is the next Thread's.
+        scene.panes = vec![thread(*product), screen(others[0], 5)];
+        scene.held = vec![held(others[0], ready_since(450))];
+        assert_eq!(scene.plan_by(&app_card), [start_for_last(*product)], "{product:?}: one place is free");
+        // Two others hold one each: the next Thread of this agent has no place, and the quiet screens of the others ask for none beyond their own.
+        scene.panes = vec![thread(*product), screen(others[0], 5), screen(others[1], 5)];
+        scene.held = vec![held(others[0], ready_since(450)), held(others[1], ready_since(450))];
+        assert_eq!(scene.plan_by(&app_card), [], "{product:?}: two are held already, and they are not let go of to make room");
+    }
+}
+
+/// Hermes Agent's Thread is opened, then Claude Code's screen is quiet, then screens of two more agents are, then the Thread opened last is another agent's and Hermes Agent's again: at every
+/// turn the adapters that are held are two at the most and one for each agent, whatever the rule asks for, and what it asks is told too.
+#[test]
+fn two_held_agents_never_become_three_through_a_run_of_turns() {
+    /// One turn of the rule on what is held: what it asks is said, and then, whatever it asked, no more than two are held and one for each agent.
+    fn turn(now: u64, panes: Vec<Pane>, last: Option<Last>, want: Vec<Action>, held_now: &mut Vec<Held>) {
+        let mut scene = Scene::at(now);
+        scene.panes = panes;
+        scene.last = last;
+        scene.held = held_now.clone();
+        let actions = scene.plan_by(&app_card);
+        assert_eq!(actions, want, "turn at {now} s");
+        apply(held_now, &actions, now);
+        assert!(held_now.len() <= MOST_ALL, "turn at {now} s: {} are held, over the {MOST_ALL} that are allowed", held_now.len());
+        for one in held_now.iter() {
+            assert!(held_now.iter().filter(|other| other.product == one.product).count() <= MOST_PER_AGENT, "turn at {now} s: more than one for {:?}", one.product);
+        }
+    }
+    let mut held_now: Vec<Held> = Vec::new();
+    // A Thread of Hermes Agent was opened at 490: one adapter is held for its next.
+    turn(500, vec![thread(HERMES)], opened(HERMES, 490), vec![start_for_last(HERMES)], &mut held_now);
+    // A quiet screen of Claude Code takes the second place.
+    turn(502, vec![thread(HERMES), screen(CLAUDE, 9)], opened(HERMES, 490), vec![start(CLAUDE)], &mut held_now);
+    // Screens of OpenCode and Cursor Agent are quiet too, and each is slower to answer than Claude Code: there is no third place.
+    turn(504, vec![thread(HERMES), screen(CLAUDE, 11), screen(OPENCODE, 9), screen(CURSOR, 9)], opened(HERMES, 490), Vec::new(), &mut held_now);
+    // An OpenCode Thread is opened: it is the last now, so Hermes Agent's adapter goes and the place is OpenCode's.
+    turn(
+        510,
+        vec![thread(HERMES), thread(OPENCODE), screen(CLAUDE, 17)],
+        opened(OPENCODE, 505),
+        vec![drop_for(HERMES, Why::NotLast), start_for_last(OPENCODE)],
+        &mut held_now,
+    );
+    // And a Hermes Agent Thread again: the other way round.
+    turn(
+        520,
+        vec![thread(HERMES), thread(OPENCODE), screen(CLAUDE, 27)],
+        opened(HERMES, 515),
+        vec![drop_for(OPENCODE, Why::NotLast), start_for_last(HERMES)],
+        &mut held_now,
+    );
+    let mut kept: Vec<Product> = held_now.iter().map(|one| one.product).collect();
+    kept.sort_by_key(|product| product.key());
+    assert_eq!(kept, [CLAUDE, HERMES], "Claude Code's screen and Hermes Agent's next Thread hold the two places");
 }
 
 // ---- what lets one go: one test for each reason, and the list that walks them
