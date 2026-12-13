@@ -3,6 +3,7 @@
 //! copied is `paste_picture_file.rs`.
 
 use super::*;
+use crate::chat_ui::window_tests::format_keys::{field_with, say, undo, words};
 use crate::testkit::{chords, hostile};
 
 /// The keyboard is in the field, `text` is on the clipboard and the system's paste is pressed.
@@ -67,5 +68,23 @@ fn a_paste_of_hostile_words_is_the_words_in_the_field_as_they_are(cx: &mut TestA
         })
         .unwrap();
         assert!(said_so().is_empty(), "`{name}`: a paste sends nothing");
+    }
+}
+
+#[gpui_kit::test]
+fn one_step_of_undo_takes_a_paste_of_any_words_back_whole_and_leaves_what_stood_before_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = field_with(cx, "before ", 7..7);
+    for (name, text) in hostile::texts() {
+        if text.trim().is_empty() {
+            continue;
+        }
+        cx.update_window(handle, |_, window, cx| {
+            say(&view, "before ", 7..7, window, cx);
+            paste(window, cx, &view, &text);
+        })
+        .unwrap();
+        assert!(words(&view, cx) == format!("before {text}"), "`{name}`: the paste is in the field after what stood before it");
+        undo(cx, handle);
+        assert_eq!(words(&view, cx), "before ", "`{name}`: one step of undo takes the whole paste and nothing of what stood before it");
     }
 }
