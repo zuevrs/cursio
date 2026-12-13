@@ -4,6 +4,9 @@
 //! Option-P, Option-T and Option-O do the same for the model, for how much it thinks and for fast mode (`step_model`, `step_thinking`, `switch_fast`): each asks the agent as the menu of the model does, and
 //! is the Thread's only where the agent lists the thing, so that on any other the key types what the Option key types.
 //!
+//! Codex's own screen gives the same key to its collaboration mode (Default and Plan) and leaves the permission presets to its permissions page, so in a Codex Thread the key turns the plan on and off
+//! (`step_mode`) and the presets are chosen from the menu.
+//!
 //! The key is the Thread's only where there is something to step: an agent that lists no mode leaves Shift-Tab to the window (it moves the keyboard back, as it did). For every agent, with modes or
 //! none, the keyboard goes back from the field with Option-Shift-Tab (`field_back`, the row `chat-field-back` of the keymap). The mode that asks about
 //! nothing (`ModeKind::FullAccess`) is never stepped into, so that a key that is pressed again and again, and without looking, never takes the questions away; it is taken from the menu only.
@@ -31,6 +34,12 @@ impl ChatView {
     /// the agent lists no mode, or none but the one that is on, the key is for what it was before.
     pub(super) fn step_mode(&mut self, cx: &mut Context<Self>) -> bool {
         let setup = self.setup_for_count(cx);
+        // Where the plan is an option of its own beside the mode (Codex's collaboration mode), the key is the switch of the plan, as it is on the agent's own screen; a plan that is a value of the
+        // mode itself (Claude's) is one of the values that the walk below goes through.
+        if let Some(switch) = super::access::plan_of(&setup.who, &setup.footer, None).and_then(|plan| plan.plan).filter(|switch| !switch.in_mode) {
+            self.access_plan(&switch, None, cx);
+            return true;
+        }
         // omp's approval mode stands where a mode does, but a key that is pressed again and again, and without looking, never walks it: it is chosen from the menu.
         let Some(control) = setup.footer.mode.as_ref().filter(|control| control.id != omp_approval::ID) else {
             return false;

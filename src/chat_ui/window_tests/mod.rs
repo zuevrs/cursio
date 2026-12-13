@@ -885,6 +885,8 @@ mod foot_card_press_beside;
 mod key_steps;
 // The three keys that switch what the footer shows from the field: Option-P the model, Option-T how much it thinks, Option-O fast mode; only where the agent lists the thing.
 mod model_keys;
+// Shift-Tab in a Codex Thread turns the plan on and off, as Codex's own screen does, and asks for no other setting.
+mod codex_plan_key;
 // Find in the plan: the steps of the open plan that say what the Thread's find looks for are lit (b3569).
 mod plan_find;
 // The chip that says the branch is marked, and dims, while a switch of branch runs in the Thread's folder (b3413).
