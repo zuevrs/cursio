@@ -223,7 +223,7 @@ fn move_list(ws: &Workspace, pane: PaneId, cx: &gpui_kit::App) -> Vec<String> {
 }
 
 #[gpui_kit::test]
-fn tabs_with_one_name_are_numbered_in_the_move_to_list(cx: &mut TestAppContext) {
+fn tabs_with_one_name_are_told_apart_in_the_move_to_list_as_the_strip_tells_them(cx: &mut TestAppContext) {
     let (_guard, _handle, workspace) = window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         // The pane that is moved is in "main", with a pane beside it; "api" is the name of three other tabs.
@@ -237,18 +237,26 @@ fn tabs_with_one_name_are_numbered_in_the_move_to_list(cx: &mut TestAppContext) 
     });
     cx.update(|cx| {
         let ws = workspace.read(cx);
-        assert_eq!(move_list(ws, 31, cx), ["api", "web", "api 2", "api 3", "solo"]);
+        // MENDED to the new fact: a tab is called in this list as the strip and the Board call it (`api · 2`), and not by a count of the other tabs only (`api 2`).
+        assert_eq!(move_list(ws, 31, cx), ["api", "web", "api \u{b7} 2", "api \u{b7} 3", "solo"]);
         // The rows keep the names the scripts know them by: the place of the tab in the row.
         let keys: Vec<String> = ws.move_lines(31, cx).tabs.into_iter().map(|line| line.key).collect();
         assert_eq!(keys, ["move-1", "move-2", "move-3", "move-4", "move-5"]);
         // The only pane of a tab takes the tab with it, and each line says so at its end, in plain faint words, and not in its name.
-        assert_eq!(move_list(ws, 50, cx), ["main", "api", "web", "api 2", "api 3"]);
+        assert_eq!(move_list(ws, 50, cx), ["main", "api", "web", "api \u{b7} 2", "api \u{b7} 3"]);
         assert!(ws.move_lines(50, cx).tabs.iter().all(|line| line.note == "closes tab"), "every line of the only pane of a tab says it closes the tab");
         assert!(ws.move_lines(31, cx).tabs.iter().all(|line| line.note.is_empty()), "a pane that has a neighbour takes no tab with it");
-        // The numbers are of the list that is shown: a pane is not offered its own tab, so for one that is in the first "api" the others are
-        // "api" and "api 2".
-        assert_eq!(move_list(ws, 41, cx), ["main", "api", "api 2", "api 3", "solo"]);
-        assert_eq!(move_list(ws, 40, cx), ["main", "web", "api", "api 2", "solo"]);
+        // The numbers are the strip's, whichever tab the pane is in: a pane is not offered its own tab, so for one that is in the first "api" the others are the strip's "api · 2"
+        // and "api · 3" (they were "api" and "api 2", the second tab of that name under the first one's number).
+        assert_eq!(move_list(ws, 41, cx), ["main", "api", "api \u{b7} 2", "api \u{b7} 3", "solo"]);
+        assert_eq!(move_list(ws, 40, cx), ["main", "web", "api \u{b7} 2", "api \u{b7} 3", "solo"]);
+        // One name for a tab: each line of the list says what the strip says for that tab.
+        let said = ws.tab_titles(&ws.agents(cx), cx);
+        for pane in [31, 40, 41, 50] {
+            let own = ws.tab_of_pane(pane).expect("the pane is in a tab");
+            let others: Vec<String> = said.iter().enumerate().filter(|(ix, _)| *ix != own).map(|(_, title)| title.clone()).collect();
+            assert_eq!(move_list(ws, pane, cx), others, "the list of pane {pane} names the tabs as the strip does");
+        }
     });
 }
 
@@ -371,7 +379,7 @@ fn the_right_button_on_the_screen_opens_the_short_menu_and_move_to_opens_a_list_
     assert_eq!(drawn, ["pane-menu-break-out", "pane-menu-move-1", "pane-menu-move-2", "pane-menu-move-title"]);
     cx.update(|cx| {
         let menu = workspace.read(cx).pane_menu.as_ref().expect("the list is open");
-        assert_eq!(menu.says, "Move to: api, api 2, New tab");
+        assert_eq!(menu.says, "Move to: api, api \u{b7} 2, New tab");
         assert_eq!(menu.at, (300.0, 200.0), "in the place of the menu");
     });
     // A line of the list moves the pane (it stands beside the one that has the keyboard in that tab) and the menu is put away.

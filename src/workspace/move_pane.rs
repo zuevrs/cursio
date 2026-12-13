@@ -89,6 +89,16 @@ impl Workspace {
         self.tabs.iter().position(|tab| self.float.holds(tab, id))
     }
 
+    /// Every tab but the one at `from`, each with the name that a list of tabs gives it: the title that the strip and the Board say for it (`tab_titles`: `api` and `api · 2`, or what its agent was asked), so
+    /// that a tab is called one thing wherever it is told, and not "api 2" here for the one that the strip calls `api · 3` (counting the others only, the number moved with the tab that the pane is in).
+    /// `cut` shortens a name to the room of its list, before the last guard (`numbered`) tells apart two that still read alike.
+    pub(super) fn other_tab_names(&self, from: usize, cut: impl Fn(&str) -> String, cx: &gpui_kit::App) -> Vec<(usize, String)> {
+        let titles = self.tab_titles(&self.agents(cx), cx);
+        let others: Vec<usize> = (0..self.tabs.len()).filter(|ix| *ix != from).collect();
+        let names: Vec<String> = others.iter().map(|ix| cut(titles.get(*ix).map_or("", String::as_str))).collect();
+        others.into_iter().zip(numbered(&names)).collect()
+    }
+
     /// What the menu of a pane has besides what is done to its screen: zoom, a move to each other tab and a break out to a tab of its own (the list that "Move to…" opens), and the lines
     /// that float it.
     pub(super) fn move_lines(&self, id: PaneId, cx: &gpui_kit::App) -> Moves {
@@ -111,19 +121,11 @@ impl Workspace {
             ..MenuLine::new(hand.words(), float_key, crate::keymap::live::shown("pop-out-pane"), menus::LineDo::Pane(PaneDo::Float)).with_icon(float_icon)
         });
         moves.new_float = self.new_float_line(id);
-        let others: Vec<(usize, u64)> = self
-            .tabs
-            .iter()
-            .enumerate()
-            .filter(|(ix, _)| *ix != from)
-            .take(MENU_TABS)
-            .map(|(ix, tab)| (ix, tab.id))
-            .collect();
-        let names: Vec<String> = others.iter().map(|(ix, _)| menu_name(&self.tab_label(*ix, cx).0)).collect();
-        for ((ix, tab), name) in others.into_iter().zip(numbered(&names)) {
+        for (ix, name) in self.other_tab_names(from, menu_name, cx).into_iter().take(MENU_TABS) {
             // The only pane of a tab takes the tab with it: the line says so, in plain faint words at its end, and choosing it is the
             // asking for it.
             let note = if alone { tr!(CLOSES_TAB) } else { "" };
+            let tab = self.tabs[ix].id;
             moves.tabs.push(MenuLine { note, ..MenuLine::new(name, format!("move-{ix}"), "", menus::LineDo::Pane(PaneDo::MoveTo(tab))).with_icon(menus::picture::TAB) });
         }
         if !alone {

@@ -4,7 +4,7 @@
 //!
 //! What is arithmetic stands at the top, with its own tests; the window's part is `impl Workspace` under it.
 
-use super::move_pane::{CLOSES_TAB, numbered};
+use super::move_pane::CLOSES_TAB;
 use super::*;
 
 /// How long a name may be in the field's own words, `Move NAME to a tab`, before it is cut.
@@ -29,15 +29,13 @@ impl Workspace {
         self.tab_of_pane(id).is_some_and(|from| self.float.panes(&self.tabs[from]).len() == 1)
     }
 
-    /// The tabs that the pane `id` could go to, each with how many panes it has: every other tab of the window, in the order of the row, named as the list names them (a name that more than one tab has is numbered,
-    /// as in the menu of the pane). A window is one computer's, so every tab it has is a tab that the pane can go to.
+    /// The tabs that the pane `id` could go to, each with how many panes it has: every other tab of the window, in the order of the row, named as the strip names them (`other_tab_names`, the words
+    /// of the menu of the pane too). A window is one computer's, so every tab it has is a tab that the pane can go to.
     pub(super) fn pane_move_targets(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(u64, String, usize)> {
         let Some(from) = self.tab_of_pane(id) else {
             return Vec::new();
         };
-        let others: Vec<usize> = (0..self.tabs.len()).filter(|ix| *ix != from).collect();
-        let names: Vec<String> = others.iter().map(|ix| self.tab_label(*ix, cx).0).collect();
-        others.into_iter().zip(numbered(&names)).map(|(ix, name)| (self.tabs[ix].id, name, self.float.panes(&self.tabs[ix]).len())).collect()
+        self.other_tab_names(from, str::to_string, cx).into_iter().map(|(ix, name)| (self.tabs[ix].id, name, self.float.panes(&self.tabs[ix]).len())).collect()
     }
 
     /// Whether the pane `id` can be moved by words: there is another tab to put it in, or its tab has other panes, so that a tab can be made for it.
