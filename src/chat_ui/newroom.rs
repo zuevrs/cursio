@@ -35,6 +35,10 @@ pub(super) mod menus;
 /// agents there are to hand a session to; the Thread does not).
 pub(crate) type DoorSource = Rc<dyn Fn(&App) -> bool>;
 
+/// What the window tells a Thread of the plan of its agent, asked by the agent's name at each frame (`at_hand::Here`): whether the tab list says it at its foot, and whether the window knows that
+/// the agent asks for a sign-in.
+pub(crate) type LimitsSource = Rc<dyn Fn(&str, &App) -> crate::limits::at_hand::Here>;
+
 /// How the window names the way to the agent's own screen in the words of a Thread (`chat_offer::ScreenWay`): the head's button, or its key where the
 /// person hid the button.
 pub(crate) type ScreenWaySource = Rc<dyn Fn(&App) -> crate::chat_offer::ScreenWay>;
@@ -272,9 +276,9 @@ pub(super) struct Placing {
     screen_way: Option<ScreenWaySource>,
     /// Whether the window has a computer open besides this Mac (see `DoorSource`); none until the window has said: there is none.
     computers: Option<DoorSource>,
-    /// Whether the tab list at the side says the plan itself in this frame (see `DoorSource`, `limits_strip`): then the line under the field stands down. None until the window has said:
-    /// the list does not, and the line is there.
-    pub(super) list_limits: Option<DoorSource>,
+    /// Whether the tab list at the side says the plan of the Thread's agent itself in this frame (see `LimitsSource`, `limits_strip`): then the line under the field stands down. None until
+    /// the window has said: the list does not, and the line is there.
+    pub(super) list_limits: Option<LimitsSource>,
     /// How many Threads stand cut by a restart and offered to go on (see `CountSource`); none until the window has said: the Thread stands alone.
     cut: Option<CountSource>,
     /// Whether `Zoom pane` would do something for this pane now (see `DoorSource`, `give_up`); none until the window has said: it would.
@@ -441,9 +445,9 @@ impl ChatView {
         self.placing.computers = Some(source);
     }
 
-    /// The window tells how to ask whether the tab list beside the panes says the plan at its own foot in this frame. The plan is said in one place: where the list says it, the line
+    /// The window tells how to ask whether the tab list beside the panes says the plan of an agent at its own foot in this frame. The plan is said in one place: where the list says it, the line
     /// under the field is not drawn (`limits_strip::plan`).
-    pub fn set_list_limits_source(&mut self, source: DoorSource) {
+    pub fn set_list_limits_source(&mut self, source: LimitsSource) {
         self.placing.list_limits = Some(source);
     }
 

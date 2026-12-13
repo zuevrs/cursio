@@ -1,10 +1,10 @@
-//! Asking Antigravity for its quotas (a refresh sign for Antigravity, as `codex_ask` is one for Codex). Antigravity writes its quotas into no file that Cursio reads, so nothing is known of them until a person
-//! presses the sign on its card; then `agy -p /usage` is run once, with no terminal. That is a slash command that the CLI answers itself, and it prints a text report of what is left of each model's quota
+//! Asking Antigravity for its quotas (as `codex_ask` asks Codex). Antigravity writes its quotas into no file that Cursio reads, so nothing is known of them until it is asked: by the window itself
+//! (`at_hand::by_itself`) or by a press on the sign of its line or card; then `agy -p /usage` is run once, with no terminal. That is a slash command that the CLI answers itself, and it prints a text report of what is left of each model's quota
 //! (the CLI's own words for running one of those in a script: "run it as its own `--print /usage` invocation"). The report is read for the lines that say how much is used and when it resets, and what it said goes
 //! where `limits::read` takes what the agents said, so the card, the rail and the chip all show it.
 //!
-//! What it is NOT: no network of Cursio's own (it is Antigravity that asks its account), no credential read or kept here (the CLI reads its own), nothing written to disk, nothing started until a person presses the
-//! sign. Never in a test: a build for a test starts no program (`ask` there answers what the test said, or that Antigravity is not installed), the report is read by plain functions of its text (`quotas_in`, `read_report`),
+//! What it is NOT: no network of Cursio's own (it is Antigravity that asks its account), no credential read or kept here (the CLI reads its own), nothing written to disk, nothing started in a test, a script
+//! or a picture. Never in a test: a build for a test starts no program (`ask` there answers what the test said, or that Antigravity is not installed), the report is read by plain functions of its text (`quotas_in`, `read_report`),
 //! and `run` is tried with a stand-in that is a few lines of `sh`.
 //!
 //! What a line of the report must hold to be read. What the CLI answers in print mode is a record to a line (`record_of`, read from a real answer): four fields parted by tabs, the group of models, the name of the
@@ -76,6 +76,21 @@ impl Failure {
             Failure::Refused(said) if said.trim().is_empty() => tr!("Antigravity would not say").to_string(),
             Failure::Refused(said) => tr_f!("Antigravity said: {said}", said = crate::graphemes::head(said.trim(), SAID_SHOWN)),
             Failure::NothingUsed => tr!("No quota used yet in Antigravity").to_string(),
+        }
+    }
+}
+
+impl Failure {
+    /// What a place that says a plan needs of this failure (`at_hand::Outcome`), with `words` as the agent that was asked says it. An answer with nothing in it is an account with no plan to tell; an answer
+    /// with quotas that are all idle is a plan that nothing has used yet.
+    pub(crate) fn outcome(&self, words: String) -> super::at_hand::Outcome {
+        use super::at_hand::Outcome;
+        match self {
+            Failure::NotInstalled => Outcome::NotHere,
+            Failure::SignIn => Outcome::SignIn,
+            Failure::NoQuotas(said) if said.trim().is_empty() => Outcome::NoPlan,
+            Failure::NothingUsed => Outcome::NothingCounted,
+            Failure::Silent | Failure::NoQuotas(_) | Failure::Refused(_) => Outcome::Could(words),
         }
     }
 }
@@ -217,6 +232,10 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
 
 /// What follows an answer: what Antigravity said goes where `read` and the feed take it from, and what went wrong is kept for the card to say.
 fn settle(outcome: Result<Limits, Failure>, now: i64) {
+    super::at_hand::note("Antigravity", match &outcome {
+        Ok(_) => super::at_hand::Outcome::Told,
+        Err(failure) => failure.outcome(failure.words()),
+    });
     match outcome {
         Ok(told) => {
             let told = Limits { seen_at: if told.seen_at > 0 { told.seen_at } else { now }, ..told };
@@ -273,6 +292,7 @@ pub(crate) struct Answering {
 #[cfg(test)]
 impl Drop for Answering {
     fn drop(&mut self) {
+        super::at_hand::forget_all();
         ANSWER.with(|answer| *answer.borrow_mut() = None);
         with_book(|book| {
             book.asked = self.before.take();

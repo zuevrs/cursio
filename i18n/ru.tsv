@@ -1368,7 +1368,8 @@ A profile, or the agent used last	Профиль или агент, исполь
 Last used	Использованный последним
 # Settings: Usage and limits, Accounts, About, Diagnostics, macOS permissions, the SSH agent and the schemes of your own (src/settings_ui/accounts_page.rs, subscriptions_page.rs, about_*.rs, diagnostics_page.rs, permissions_*.rs, ssh_agent_block.rs, own_themes.rs, theme_*.rs)
 Reading the accounts.	Читаем аккаунты.
-No accounts yet. Add one on the Agents page.	Аккаунтов нет. Добавьте на странице «Агенты».
+No accounts yet.	Аккаунтов пока нет.
+Add account	Добавить аккаунт
 In use	Используется
 Next in line	Следующий по очереди
 Sign in again	Войти снова
@@ -3753,6 +3754,8 @@ Who can open the key file could not be read	Не удалось прочитат
 Put the line that `cat ~/.ssh/id_ed25519.pub` prints on the Mac where {word} stands, before you press Enter.	Вместо {word} вставьте строку, которую на Mac печатает `cat ~/.ssh/id_ed25519.pub`, прежде чем нажать Enter.
 Set up this PC	Настройка этого ПК
 Check this PC step by step.	Проверьте этот ПК шаг за шагом.
+What the agents used, and how limits are shown.	Что израсходовали агенты и как показаны лимиты.
+Accounts of your agents, and what they used.	Аккаунты ваших агентов и их расход.
 # src/workspace/forms.rs (a press of the switch that cannot switch says why)
 This pane's program has ended: there is no Thread or Terminal to show.	Программа этой панели завершилась: Треда и Терминала здесь уже нет.
 This pane's Computer is not answering: there is no Thread or Terminal to show yet.	Компьютер этой панели не отвечает: Треда и Терминала пока нет.
@@ -4518,7 +4521,6 @@ Agents read and write in small pieces of text, about three quarters of a word ea
 Last {days} days	Последние {days} дней
 
 # Settings: src/settings_ui/subscriptions_page/used.rs
-{tokens} tokens{money} · {}	{tokens} токенов{money} · {}
 Models	Модели
 Folders	Папки
 30 days	30 дней
@@ -7693,7 +7695,10 @@ Resets now	Сбрасывается сейчас
 {name} usage	Использование {name}
 {window} runs out in {time} at this pace	{window} закончится через {time} при таком темпе
 Used up faster than the time passes	Расходуется быстрее, чем идёт время
-Press the sign to ask {name} for what is left of its quotas.	Нажмите на знак, чтобы спросить у {name}, что осталось от его квот.
+Press the sign to read what is left.	Нажмите на знак, чтобы прочитать остаток.
+Press to read	Нажмите, чтобы прочитать
+Could not read	Не удалось прочитать
+Nothing used yet	Пока ничего не израсходовано
 # src/io_words.rs
 it is not text that Cursio can read	это не текст, который Cursio может прочитать
 it is a folder, not a file	это папка, а не файл
@@ -9705,7 +9710,6 @@ Ctrl-Opt-1 to 9 open the first nine tiles from any app	Ctrl-Opt-1 – 9 откр
 Trackpad taps	Отклик трекпада
 A soft tap when the rail stays out, and when a dragged divider reaches the middle	Мягкий отклик, когда полоса остаётся выдвинутой и когда перетаскиваемый разделитель доходит до середины
 A small plate slides out for a moment when an agent finishes or asks	Небольшая плашка ненадолго выезжает, когда агент закончил или спрашивает
-Each agent’s plan: what is used and when it resets.	Тариф каждого агента: сколько израсходовано и когда сброс.
 What Cursio finds on this computer.	Что Cursio находит на этом компьютере.
 
 # The Updates page, the calm About, Diagnostics and Permissions pages.
@@ -9777,7 +9781,6 @@ Undo goes back to a saved copy of the folder; without one, it reverses the turn'
 Limits under tabs	Лимиты под вкладками
 Messages	Сообщения
 Cursio has not seen this version yet	Cursio ещё не видел эту версию
-Codex tells in a session; Claude Code with limits on in Tools.	Codex сообщает в сессии; Claude Code — при включённых лимитах в Инструментах.
 Not installed: {count}	Не установлено: {count}
 Offer to compact	Предлагать сжать
 One quiet line at the foot of the tab list for each agent with a plan	Одна тихая строка внизу списка вкладок для каждого агента с тарифом
@@ -9786,7 +9789,6 @@ OpenCode, omp and Pi write only in the project and temp folders; the network sta
 Other agents	Остальные агенты
 Pin message	Закреплять сообщение
 Pin to-dos	Закреплять список дел
-Plans, usage and accounts of your agents.	Тарифы, расход и аккаунты ваших агентов.
 Queue waits for the turn to end; Steer goes into the turn, where the agent can	«Очередь» ждёт конца хода; «Направить» вставляет сообщение в ход, если агент так умеет
 Removes Cursio's status, skill and tools from every agent. It asks first.	Убирает статус, навык и инструменты Cursio у каждого агента. Сначала спросит.
 Resume agents	Возобновлять агентов
@@ -9810,7 +9812,6 @@ The agent's to-dos stay at the top of the Thread while you read.	Список д
 Thread briefing	Вводная для Треда
 Thread detail	Детали Треда
 Threads at once	Тредов одновременно
-What each agent says of its plan: how much of each window is used and when it resets. Read from the agents’ own files and programs on this computer.	Что каждый агент говорит о своём тарифе: сколько каждого окна использовано и когда оно сбросится. Читается из собственных файлов и программ агентов на этом компьютере.
 When a turn ends, the empty field shows in gray what you may write next. Tab takes it.	Когда ход кончается, пустое поле серым показывает, что можно написать дальше. Tab принимает.
 Where the Thread works: the folder and the branch in its head.	Где Тред работает: папка и ветка в его шапке.
 While the agent uses the computer, a card at the top right shows each window it sees.	Пока агент работает с компьютером, карточка справа вверху показывает каждое окно, которое он видит.

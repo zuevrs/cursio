@@ -42,13 +42,6 @@ pub(super) fn spent_said(config: &crate::config::Config, kinds: &sessions::Kinds
     }
 }
 
-/// What one agent used in the days of the switch, as the last line of its card: `182k tokens \u{b7} $1.20 \u{b7} last 7 days` (the money only where a price is known).
-pub(super) fn agent_line(config: &crate::config::Config, kinds: &sessions::Kinds, days: usize) -> String {
-    let tokens = sessions::tokens_said(kinds.total());
-    let money = kinds.cost(config.usage.prices()).map(|cost| format!(" \u{b7} {}{cost:.2}", config.usage.currency)).unwrap_or_default();
-    tr_f!("{tokens} tokens{money} \u{b7} {}", words::last_days(days).to_lowercase(), tokens = tokens, money = money)
-}
-
 /// What was used: the switch of the days, the figures, the money, the chart, the models and the folders. `place` is the computer they are of when it is not this one.
 pub(super) fn sections(subs: &Subs, spent: &Spent, config: &crate::config::Config, cx: &mut Context<super::SettingsView>, theme: Theme) -> Vec<AnyElement> {
     let spend = spent.of(subs.month);

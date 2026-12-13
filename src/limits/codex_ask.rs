@@ -1,10 +1,10 @@
-//! Asking Codex for its plan limits again (a refresh sign for Codex ONLY). Codex writes its limits into its session files (`limits::newest_codex`), and what a person last saw there may be an hour old; the sign on the card of the plan asks
-//! Codex itself, once, when it is pressed: a short-lived `codex app-server` is started with no terminal, told `initialize`, then `account/rateLimits/read`, and ended with what it
+//! Asking Codex for its plan limits again. Codex writes its limits into its session files (`limits::newest_codex`), and what a person last saw there may be an hour old; the window asks Codex itself, now and then
+//! (`at_hand::by_itself`) and at once when the sign of a line or a card is pressed: a short-lived `codex app-server` is started with no terminal, told `initialize`, then `account/rateLimits/read`, and ended with what it
 //! started. The answer goes into the same place the files' words go (`limits::read` takes the newer of the two), so the chip, the quiet line under the field, the rail and the
 //! card all say it.
 //!
 //! What it is NOT: no network of Cursio's own (it is Codex that asks its account), no credential read or kept here (Codex reads its own), nothing written to disk, nothing started
-//! until a person presses the sign, and no other agent (Claude Code tells its limits to its status line and has nothing to ask, OpenCode tells none, and omp's way is later).
+//! in a test, a script or a picture, and no other agent (Claude Code tells its limits to its status line and has nothing to ask, OpenCode tells none, and omp's way is later).
 //! Never in a test: a build for a test cannot start `codex` at all (`ask` there answers what the test said, or that Codex is not installed), and the conversation itself, `talk`,
 //! is a plain function of lines and a writer, so it is tested without a program; `run` is tried with a stand-in that is a few lines of `sh` (of PowerShell on Windows).
 
@@ -56,6 +56,19 @@ impl Failure {
             Failure::NoLimits => "No plan limits for this account".to_string(),
             Failure::Refused(said) if said.trim().is_empty() => "Codex would not say".to_string(),
             Failure::Refused(said) => format!("Codex said: {}", crate::graphemes::head(said.trim(), 40)),
+        }
+    }
+}
+
+impl Failure {
+    /// What a place that says a plan needs of this failure (`at_hand::Outcome`): an account with no plan limits has no plan to tell, and nothing is drawn for it.
+    pub(crate) fn outcome(&self) -> super::at_hand::Outcome {
+        use super::at_hand::Outcome;
+        match self {
+            Failure::NotInstalled => Outcome::NotHere,
+            Failure::SignIn => Outcome::SignIn,
+            Failure::NoLimits => Outcome::NoPlan,
+            Failure::Silent | Failure::Refused(_) => Outcome::Could(self.words()),
         }
     }
 }
@@ -181,6 +194,10 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
 
 /// What follows an answer: what Codex said goes where `read` and the feed take it from, and what went wrong is kept for the card to say.
 fn settle(outcome: Result<Limits, Failure>, now: i64) {
+    super::at_hand::note("Codex", match &outcome {
+        Ok(_) => super::at_hand::Outcome::Told,
+        Err(failure) => failure.outcome(),
+    });
     match outcome {
         Ok(told) => {
             let told = Limits { seen_at: if told.seen_at > 0 { told.seen_at } else { now }, ..told };
@@ -231,6 +248,7 @@ pub(crate) struct Answering {
 #[cfg(test)]
 impl Drop for Answering {
     fn drop(&mut self) {
+        super::at_hand::forget_all();
         ANSWER.with(|answer| *answer.borrow_mut() = None);
         keep(self.before.take());
         with_standing(|standing| *standing = Standing::Idle);

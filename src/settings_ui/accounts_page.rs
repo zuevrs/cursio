@@ -1,13 +1,14 @@
 //! The Accounts page (b2756, F19): every account of each agent in the order the rotation tries them, with a bar for each window it was told and a way to sign in to it again or out of it.
-//! It is also the page of the plans since the calm Settings: under the card of an agent's plan (`subscriptions_page::plan_cards`) stands the card of its accounts, and what follows is the
-//! three settings of the plans and what the agents used (`plan_foot`), so that one agent is one place and nothing is said on two pages.
+//! After the accounts stand what the plans leave to Settings (`plan_foot`): the three settings of the plans and what the agents used. The plans themselves are not on this page: what an agent's plan says,
+//! its refresh and its sign-in are at the foot of the tab list and under the field of a Thread (`controls::limits_card`), where a person looks.
 //!
 //! The page is a LOOK at what is there. The accounts, the switch that moves to the next one at a limit and the rotation itself are the Agents page's and the engine's
 //! (`catalogue_page::account_row`, `accounts::rotate_on_limit_with_error_in`); nothing is moved, picked or kept here. What the page adds is the one place where the accounts of an agent stand side by side:
 //! the one in use first, then the one the rotation moves to, then the others as it would try them, those close to a limit after the ready ones and those that are out last (`accounts::standing`). Each has the bars
 //! of the windows it was told (`limits_card::meter`, the very bar of the plan's card), when they were told if that was a while ago, and `Sign in again`, which opens the agent's own sign-in for that account in a new
 //! tab as `Add account` does (`account_row::sign_in`: the same line behind the variable that names the folder, nothing read out of the folder, no token touched). `Sign out` is the same door the other way
-//! (`sign_out`): the agent is asked over its own protocol where it says it can, and it is typed in a new tab where it signs out on its own screen.
+//! (`sign_out`): the agent is asked over its own protocol where it says it can, and it is typed in a new tab where it signs out on its own screen. Where no agent has an account yet, each agent that is here and can
+//! have one has an `Add account` of its own (`account_doors`), which opens the form of its page with the keyboard in it.
 //!
 //! What was read is kept, and read again out of the way of the window when the page is entered and every `EVERY` seconds while it is open: the files are small and local, a limit moves slowly, and a read on the
 //! window's thread at each frame would hold the page behind Codex's sessions. An agent that tells no windows (Cursor Agent, OpenCode, omp) is listed with its status alone and says so.
@@ -33,7 +34,9 @@ const SIGN_OUT_WITHIN: Duration = Duration::from_secs(25);
 
 /// What the page says while the first read has not come, and when no agent has an account.
 const READING: &str = tr_const!("Reading the accounts.");
-const NONE_YET: &str = tr_const!("No accounts yet. Add one on the Agents page.");
+const NONE_YET: &str = tr_const!("No accounts yet.");
+/// The door of an agent that has no account: it makes one.
+const ADD_ACCOUNT: &str = tr_const!("Add account");
 /// The words that find the cards of the agents.
 const ACCOUNT_WORDS: &str = "accounts account profile profiles sign in again out login logout limits limit bar five hour week month used left rotation next order quota switch move";
 /// The place of an account in the order, said at the right end of its row.
@@ -242,45 +245,61 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The items of the Accounts page, which is the one page of the agents' plans and accounts (the page of the plans has no row in the list of its own since): for each agent the card of its
-    /// plan (what is used, when it resets) where it has one, and the card of its accounts under it where it has some; then what follows the plans (`plan_foot`: the three settings and what was used).
+    /// The items of the Accounts page: the card of each agent's accounts in the order the rotation tries them (`Sign in again`, `Sign out`), then what the plans leave to Settings (`plan_foot`: the three
+    /// settings and what was used). Where no agent has an account yet, a door for each agent that can have one stands in the place of the cards (`account_doors`).
     pub(super) fn accounts_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = Vec::new();
-        if Self::plan_names().is_empty() {
-            items.push(Item::About(tr!(subscriptions_page::NOTHING_TOLD)));
-        }
-        let mut accounts: Vec<&Agent> = self.accounts_page.read.iter().flatten().collect();
-        for (name, card) in self.plan_cards() {
-            items.push(card);
-            if let Some(at) = accounts.iter().position(|agent| agent.product.name() == name) {
-                let agent = accounts.remove(at);
-                items.push(Item::Card { label: agent.product.name(), #[cfg(test)] words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() });
-            }
-        }
-        for agent in accounts {
+        for agent in self.accounts_page.read.iter().flatten() {
             items.push(Item::Card { label: agent.product.name(), #[cfg(test)] words: ACCOUNT_WORDS, body: self.accounts_card(agent, cx).into_any_element() });
         }
         match &self.accounts_page.read {
             None => items.push(Item::About(tr!(READING))),
-            Some(read) if read.is_empty() => items.push(Item::About(tr!(NONE_YET))),
+            Some(read) if read.is_empty() => items.extend(self.account_doors(cx)),
             Some(_) => {}
         }
         items.extend(self.plan_foot(cx));
         items
     }
 
-    /// What a search looks through on this page, which must be what `searchable(items)` makes of the page's items: the card of each agent's plan and of its accounts in the order they are drawn,
-    /// the three settings and the Used card (the lines that say nothing was read or none is there are not looked through).
-    pub(super) fn accounts_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let mut found = Vec::new();
-        let mut accounts: Vec<&'static str> = self.accounts_page.read.iter().flatten().map(|agent| agent.product.name()).collect();
-        for name in Self::plan_names() {
-            found.push((name, String::new(), subscriptions_page::PLAN_WORDS, None));
-            if let Some(at) = accounts.iter().position(|known| *known == name) {
-                found.push((accounts.remove(at), String::new(), ACCOUNT_WORDS, None));
+    /// Where no agent has an account yet: one row for each agent that is here and can have one, with the door that makes it. The press opens the page of that agent with the form of a new account open
+    /// and the keyboard in its field (`Add account`, as the head of the agent's page has it). The rows are no setting, so a search does not list them.
+    fn account_doors(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let can: Vec<Product> = self
+            .catalogue_entries()
+            .iter()
+            .filter(|entry| !entry.own && !crate::catalogue::is_folded(entry) && self.catalogue_state(&entry.id) != crate::catalogue::State::NotFound)
+            .filter_map(account_row::product_of)
+            .collect();
+        let mut items = vec![Item::About(tr!(NONE_YET))];
+        for product in can {
+            let name = format!("accounts-add-{}", accounts::product_slug(product));
+            let door = named(
+                widgets::button(SharedString::from(name.clone()), tr!(ADD_ACCOUNT), Kind::Quiet, self.theme)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.account_add_from_here(product, window, cx))),
+                move || name,
+            );
+            if let Item::Row(row) = self.calm_says(product.name(), None, ACCOUNT_WORDS, door) {
+                items.push(Item::Pointer(row));
             }
         }
-        found.extend(accounts.into_iter().map(|name| (name, String::new(), ACCOUNT_WORDS, None)));
+        // The doors are a card of their own: the rows that follow are settings, and one card for both read as one list.
+        if items.len() > 1 {
+            items.push(Item::Break);
+        }
+        items
+    }
+
+    /// `Add account` on the Accounts page: the page of the agent opens, with the form of a new account in front.
+    fn account_add_from_here(&mut self, product: Product, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_agent(product.spec().id, window, cx);
+        self.account_open_form(product, true, window, cx);
+    }
+
+    /// What a search looks through on this page, which must be what `searchable(items)` makes of the page's items: the card of each agent's accounts in the order they are drawn, the three settings and the
+    /// Used card (the lines that say nothing was read or none is there, and the doors of an empty page, are not looked through).
+    pub(super) fn accounts_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
+        let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> =
+            self.accounts_page.read.iter().flatten().map(|agent| (agent.product.name(), String::new(), ACCOUNT_WORDS, None)).collect();
         found.extend(self.plan_foot_searchable());
         found
     }

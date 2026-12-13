@@ -190,6 +190,10 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
 
 /// What follows an answer: what Cursor Agent said goes where `read` and the feed take it from, and what went wrong is kept for the card to say.
 fn settle(outcome: Result<Limits, Failure>, now: i64) {
+    super::at_hand::note("Cursor Agent", match &outcome {
+        Ok(_) => super::at_hand::Outcome::Told,
+        Err(failure) => failure.outcome(words(failure)),
+    });
     match outcome {
         Ok(told) => {
             let told = Limits { seen_at: if told.seen_at > 0 { told.seen_at } else { now }, ..told };
@@ -247,6 +251,7 @@ pub(crate) struct Answering {
 #[cfg(test)]
 impl Drop for Answering {
     fn drop(&mut self) {
+        super::at_hand::forget_all();
         ANSWER.with(|answer| *answer.borrow_mut() = None);
         with_book(|book| {
             book.asked = self.before.take();

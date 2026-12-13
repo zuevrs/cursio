@@ -1,21 +1,23 @@
 //! The subscription under the field, quietly (`build280_subscriptions_place`, the owner's A812: the Usage block leaves the Sessions panel and the plan has a place of its own, as
-//! MonoCode's: its line at the foot of the window, `0% 3h 30m · 0% 3d 5h`, and a press on it opens the card). ONE dim line under the field of a Thread whose agent told its limits on this
-//! computer: a small meter of the window that presses most, and the words of the two windows that press most, `5h 62% · Week 38%`, the most used first. A press opens the card of the plan over
-//! it (`calm_rows::left_menu`, which is `controls::limits_card`: the same card as the Subscriptions page of the settings, the chip of the bar and the row of the model's menu), so the line
-//! holds no number that the card does not.
+//! MonoCode's: its line at the foot of the window, `0% 3h 30m · 0% 3d 5h`, and a press on it opens the card). ONE dim line under the field of a Thread whose agent can tell its plan on this
+//! computer: a small meter of the window that presses most, and the words of the two windows that press most, `5h 62% · Week 38%`, the most used first. Where the agent has told no numbers yet
+//! the line says how it stands in the place where the numbers will stand (`Not read yet`, `Reading…`, `Press to read`, `Could not read`, `Nothing used yet`, `limits_card::state_words`), with
+//! the sign that asks again beside it. A press opens the card of the plan over it (`calm_rows::left_menu` and `plan_menu`, which are `controls::limits_card::card_for`: the same card as the
+//! foot of the tab list and the chip of the bar), so the line holds no number that the card does not.
 //!
-//! WHEN IT IS THERE is a rule as plain data (`plan`), so that every case is tested without a window: never in the empty Thread (the field stands alone there, and the creature with it), never
-//! where the agent told nothing (an agent with no limits to read, a file that cannot be read, both windows reset), never where the chip of the bar says it (from nine in ten used, and always
-//! for an agent with no model to choose: the line would say it twice), never where the tab list beside the panes says it at its foot (`limits_in_list`, `list_limits.rs`: the list says the
-//! plan of each agent once, in the same words, so the line under the field would be the same line a second time; with the list away, a window too narrow for it or the foot's line turned
-//! off, this line is the one place), and otherwise always: it comes with the first message and goes with no window crossing a number, so the field never moves for it. `FROM_PERCENT` is the
-//! one number that makes it a line that only comes when the plan is going.
+//! WHEN IT IS THERE is a rule as plain data (`plan`), so that every case is tested without a window: for the agent of the Thread when it can tell its plan (`at_hand::kind_of`), never where
+//! the agent has no plan to read (an account with no limits, a program that is not here), never where the chip of the bar says it (from nine in ten used, and always for an agent with no model
+//! to choose: the line would say it twice), never for an agent that asks for a sign-in (the card in the Thread is the door), never where the tab list beside the panes says it at its foot
+//! (`limits_in_list`, `list_limits.rs`: the list says the plan of each agent once, in the same words; with the list away, a window too narrow for it or the foot's line turned off, this line is the
+//! one place), and otherwise always: it comes with the Thread, the empty one too, and goes with no window crossing a number, so the field never moves for it. `FROM_PERCENT` is the one number
+//! that makes it a line that only comes when the plan is going.
 //!
 //! Its words are in the ink of the bar's labels; the figure of a window that is going (from three in four used, or faster than its time) is in the ink of a warning, the words' pair
 //! (`warn`), never a dot's token; the meter is a fill and takes the token of the rail's level, as every meter does.
 
 use super::*;
 use crate::controls::limits_card;
+use crate::limits::at_hand::{self, Kind, Tells};
 use crate::limits::{Part, Said};
 use crate::rail::Level;
 use crate::design::{Form, Shaped};
@@ -31,13 +33,13 @@ const METER_THICK: f32 = 4.0;
 
 /// What the rule is given about a Thread, as values.
 pub(super) struct Standing<'a> {
-    /// What the agent told of its windows on this computer (`limits::said_for`): none where it told nothing, or the Thread is on another computer.
+    /// How the agent of the Thread stands (`at_hand::kind_of`): none where it has no plan to read on this computer, where the Thread is on another computer, or where it has told nothing and is not on.
+    pub kind: Option<Kind>,
+    /// What the agent told of its windows on this computer (`limits::said_for`).
     pub said: Option<&'a Said>,
-    /// Nothing was said in the Thread yet (`States::fresh`).
-    pub empty_thread: bool,
     /// The chip of the bar says how much of the plan is left (`calm::plan`), and opens the same card.
     pub chip_in_bar: bool,
-    /// The tab list beside the panes says the plan at its own foot in this frame (the window knows: `Workspace::list_says_limits`), in the same words and the same card.
+    /// The tab list beside the panes says the plan of this agent at its own foot in this frame (the window knows: `Workspace::limits_here`), in the same words and the same card.
     pub list_says: bool,
 }
 
@@ -52,26 +54,39 @@ pub(super) struct Piece {
     pub level: Level,
 }
 
-/// What the line says: the windows it names, the most used first.
+/// What the line says: the windows it names, the most used first, or the state that stands in their place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Strip {
+    /// How the agent stands: `Told` has windows, every other state has words only.
+    pub kind: Kind,
     pub pieces: Vec<Piece>,
 }
 
 #[cfg(test)]
 impl Strip {
-    /// The words as they are read, with a middle dot between the windows (`5h 62% \u{b7} Week 38%`), for a test and for a picture's caption.
+    /// The words as they are read, with a middle dot between the windows (`5h 62% \u{b7} Week 38%`), or the words of the state, for a test and for a picture's caption.
     pub(super) fn words(&self) -> String {
+        if self.kind != Kind::Told {
+            return limits_card::state_words(self.kind).to_string();
+        }
         self.pieces.iter().map(|piece| format!("{} {}%", piece.label, piece.percent)).collect::<Vec<_>>().join(" \u{b7} ")
     }
 }
 
 /// The rule: what the line says for a Thread, or none where it is not there.
 pub(super) fn plan(standing: &Standing) -> Option<Strip> {
-    let said = standing.said?;
-    if standing.empty_thread || standing.chip_in_bar || standing.list_says {
+    let kind = standing.kind?;
+    // The list says the plan where it stands, once; and an agent that asks for a sign-in has the door in the card of its own Thread, not here.
+    if standing.list_says || kind == Kind::SignIn {
         return None;
     }
+    if kind != Kind::Told {
+        return Some(Strip { kind, pieces: Vec::new() });
+    }
+    if standing.chip_in_bar {
+        return None;
+    }
+    let said = standing.said?;
     let pieces: Vec<Piece> =
         limits_card::pressing(said, NAMED).into_iter().map(|(label, part)| Piece { label, percent: part.percent, level: Level::of(part) }).collect();
     // The first piece is the one that presses most: where even it is under the number the line is for, there is nothing to say. With `FROM_PERCENT` at 0 the line is always there and
@@ -81,7 +96,7 @@ pub(super) fn plan(standing: &Standing) -> Option<Strip> {
     if quiet {
         return None;
     }
-    Some(Strip { pieces })
+    Some(Strip { kind, pieces })
 }
 
 /// The window the meter draws: the one that presses most, which is the first the line names.
@@ -90,22 +105,33 @@ fn pressing_part(said: &Said) -> Option<&Part> {
 }
 
 impl ChatView {
-    /// The line under the field (see the top of this file): its meter and its words, in the one row of the footer. A press opens the card of the plan over it. Nothing is read for it but what
-    /// the chip and the card read. None where the rule says it is not there; the name is let go of then, so that a script does not find a box that is not drawn.
+    /// The line under the field (see the top of this file): its meter and its words, in the one row of the footer, or the state of the agent where it has told nothing. A press opens the card of the plan
+    /// over it. Nothing is read for it but what the chip and the card read. None where the rule says it is not there; the name is let go of then, so that a script does not find a box that is not drawn.
     pub(super) fn limits_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let setup = self.setup_for_count(cx);
-        let left = setup.left.as_ref()?;
+        // An agent that is not up, or whose Thread is on another computer, has no plan of this computer's to say.
+        if setup.who.is_empty() || !self.agent_is_here() {
+            return None;
+        }
+        let who = setup.who.clone();
+        let here = self.placing.list_limits.as_ref().map(|source| source(&who, cx)).unwrap_or_default();
         let standing = Standing {
-            said: Some(&left.said),
-            empty_thread: self.states.read(cx).fresh(cx),
-            chip_in_bar: calm::plan(&setup.facts()).has(slots::Slot::Left),
-            list_says: self.placing.list_limits.as_ref().is_some_and(|source| source(cx)),
+            kind: at_hand::kind_of(&who, here.signed_out).filter(|kind| here.says(*kind)),
+            said: setup.left.as_ref().map(|left| &left.said),
+            chip_in_bar: setup.left.is_some() && calm::plan(&setup.facts()).has(slots::Slot::Left),
+            list_says: here.in_list,
         };
         let strip = plan(&standing)?;
+        if strip.kind != Kind::Told {
+            return Some(self.limits_state(&who, strip.kind, cx));
+        }
+        let left = setup.left.as_ref()?;
         let part = pressing_part(&left.said)?;
-        let dim_ink = dim(theme);
-        let meter = limits_card::meter(part, Some(METER), METER_THICK, crate::design::Tone::Raised, &theme);
+        // Numbers that are old are drawn quietly with their age after them, as the foot of the tab list draws them, and the sign that asks again stands beside them where the agent can be asked.
+        let quiet = left.said.old.is_some();
+        let dim_ink = if quiet { theme.text_faint } else { dim(theme) };
+        let meter = limits_card::meter(part, Some(METER), METER_THICK, crate::design::Tone::Raised, &theme).when(quiet, |meter| meter.opacity(0.5));
         let mut words = div().flex().items_center().gap(px(S1)).text_size(px(META));
         // The figures as the bars say them: what is used, or what is left where the person asked for that (`limits_left`). The rule above goes by what is used.
         let parts = limits_card::pressing(&left.said, NAMED);
@@ -114,7 +140,7 @@ impl ChatView {
                 words = words.child(div().flex_none().text_color(dim_ink).child("\u{b7}"));
             }
             // The figure is in the ink of a warning where the window is going; the name of the window stays quiet.
-            let figure = if piece.level == Level::Ok { dim_ink } else { legible(theme.warn, theme) };
+            let figure = if piece.level == Level::Ok || quiet { dim_ink } else { legible(theme.warn, theme) };
             words = words.child(
                 div()
                     .flex_none()
@@ -127,6 +153,9 @@ impl ChatView {
                         _ => format!("{}%", piece.percent),
                     }))),
             );
+        }
+        if let Some(old) = &left.said.old {
+            words = words.child(div().flex_none().text_color(dim_ink).child(SharedString::from(old.clone())));
         }
         let bare = theme.pill_hover.opacity(0.0);
         let look = ButtonCustomVariant::new(cx).color(bare).foreground(dim_ink).hover(theme.pill_hover).active(crate::design::press(&theme));
@@ -143,12 +172,44 @@ impl ChatView {
             .child(div().flex().items_center().gap(px(S2)).child(meter).child(words));
         let tip = widgets::tip_with(tr!("Subscription").to_string(), left.tip.clone(), theme);
         let chip = widgets::list_button("chat-limits", button, Anchor::BottomLeft, calm_rows::left_menu(left, self.card_theme.clone(), CARD), tip);
-        Some(named(chip, || "chat-limits".to_string()).into_any_element())
+        let asks = at_hand::teller(&who).is_some_and(|teller| teller.tells != Tells::OnItsOwn);
+        let asking = crate::limits::ask_state_for(&who) == crate::limits::Ask::Asking;
+        let sign = (quiet && asks).then(|| limits_card::sign_small(LINE_STEM, &who, asking, crate::design::Tone::Raised, theme));
+        Some(div().flex().items_center().gap(px(S1)).child(named(chip, || "chat-limits".to_string())).children(sign).into_any_element())
+    }
+
+    /// The line for an agent that has told no numbers: how it stands, in words, where the numbers will stand, and the sign that asks again beside it where the agent can be asked. A press on the words opens the same
+    /// card as the numbers have (`calm_rows::plan_menu`).
+    fn limits_state(&self, who: &str, kind: Kind, cx: &mut Context<Self>) -> AnyElement {
+        let theme = self.theme;
+        let dim_ink = dim(theme);
+        let words = div().flex_none().text_size(px(META)).text_color(dim_ink).child(limits_card::state_words(kind));
+        let bare = theme.pill_hover.opacity(0.0);
+        let look = ButtonCustomVariant::new(cx).color(bare).foreground(dim_ink).hover(theme.pill_hover).active(crate::design::press(&theme));
+        let button = Button::new("chat-limits-pill")
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(CHIP))
+            .px(px(S2))
+            .shaped(Form::Chip)
+            .text_size(px(META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context("chat-limits"))
+            .child(words);
+        let tip = widgets::tip_with(tr!("Subscription").to_string(), limits_card::state_hint(who, kind), theme);
+        let chip = widgets::list_button("chat-limits", button, Anchor::BottomLeft, calm_rows::plan_menu(who, self.card_theme.clone(), CARD), tip);
+        // Claude Code tells by what it writes while it works and has nothing to ask: no sign for it.
+        let asks = at_hand::teller(who).is_some_and(|teller| teller.tells != Tells::OnItsOwn);
+        let sign = asks.then(|| limits_card::sign_small(LINE_STEM, who, kind == Kind::Reading, crate::design::Tone::Raised, theme));
+        div().flex().items_center().gap(px(S1)).child(named(chip, || "chat-limits".to_string())).children(sign).into_any_element()
     }
 }
 
 /// What the parts of the card that the line opens are named from: `chat-limits-card-head`, `chat-limits-card-0`, `chat-limits-card-refresh`.
 pub(super) const CARD: &str = "chat-limits-card";
+/// What the sign on the line itself is named from, where the line has no numbers: `chat-limits-line-refresh`.
+const LINE_STEM: &str = "chat-limits-line";
 
 #[cfg(test)]
 mod tests {
@@ -165,7 +226,11 @@ mod tests {
     }
 
     fn standing(said: Option<&Said>) -> Standing<'_> {
-        Standing { said, empty_thread: false, chip_in_bar: false, list_says: false }
+        Standing { kind: said.map(|_| Kind::Told), said, chip_in_bar: false, list_says: false }
+    }
+
+    fn stands(kind: Kind, list_says: bool) -> Option<Strip> {
+        plan(&Standing { kind: Some(kind), said: None, chip_in_bar: false, list_says })
     }
 
     fn words(said: &Said) -> Option<String> {
@@ -193,7 +258,7 @@ mod tests {
     #[test]
     fn from_nine_in_ten_the_chip_of_the_bar_says_it_and_the_line_does_not_say_it_twice() {
         let gone = said(Some(100), Some(40), None);
-        assert_eq!(plan(&Standing { said: Some(&gone), empty_thread: false, chip_in_bar: true, list_says: false }), None);
+        assert_eq!(plan(&Standing { kind: Some(Kind::Told), said: Some(&gone), chip_in_bar: true, list_says: false }), None);
         // The chip is what `calm::plan` decides, and it has the plan from the danger level of the rail: at 100 per cent, and at 90, and not at 89.
         for (percent, danger) in [(100, true), (90, true), (89, false)] {
             assert_eq!(Level::of(&part(percent, Pace::On)) == Level::Danger, danger, "{percent}");
@@ -212,18 +277,30 @@ mod tests {
         assert_eq!(plan(&standing(None)), None, "and no word of the agent is no line");
     }
 
+    /// The line under the field is the one place for the plan of the Thread's agent exactly where the list does not say it: the list has a line for the agent, or this has, never both.
     #[test]
     fn where_the_tab_list_says_the_plan_at_its_foot_the_line_under_the_field_is_not_a_second_one() {
         let told = said(Some(15), Some(38), None);
-        assert_eq!(plan(&Standing { said: Some(&told), empty_thread: false, chip_in_bar: false, list_says: true }), None, "the list says it once");
-        assert!(plan(&Standing { said: Some(&told), empty_thread: false, chip_in_bar: false, list_says: false }).is_some(), "and with no list that says it, this line is the one place");
+        assert_eq!(plan(&Standing { kind: Some(Kind::Told), said: Some(&told), chip_in_bar: false, list_says: true }), None, "the list says it once");
+        assert!(plan(&Standing { kind: Some(Kind::Told), said: Some(&told), chip_in_bar: false, list_says: false }).is_some(), "and with no list that says it, this line is the one place");
+        for kind in [Kind::Reading, Kind::NotRead, Kind::PressToRead, Kind::CouldNot, Kind::NothingCounted] {
+            assert_eq!(stands(kind, true), None, "{kind:?}: the list says the state as well");
+            assert_eq!(stands(kind, false).map(|strip| strip.kind), Some(kind), "{kind:?}: and where it does not, this line does");
+        }
+    }
+
+    /// The empty Thread is no exception any more (mended to the new fact: the plan of the agent is always on one of the two places, so that a collapsed list and a new Thread do not leave a person with none).
+    #[test]
+    fn the_empty_thread_has_the_line_too_where_the_list_does_not_say_it() {
+        let told = said(Some(15), Some(38), None);
+        assert!(plan(&standing(Some(&told))).is_some());
+        assert_eq!(stands(Kind::NotRead, false).map(|strip| strip.words()).as_deref(), Some(limits_card::state_words(Kind::NotRead)));
     }
 
     #[test]
-    fn the_empty_thread_has_no_line_and_the_first_message_brings_it() {
-        let told = said(Some(15), Some(38), None);
-        assert_eq!(plan(&Standing { said: Some(&told), empty_thread: true, chip_in_bar: false, list_says: false }), None);
-        assert!(plan(&Standing { said: Some(&told), empty_thread: false, chip_in_bar: false, list_says: false }).is_some());
+    fn an_agent_that_asks_for_a_sign_in_has_no_line_here_because_its_thread_has_the_card_that_is_the_door() {
+        assert_eq!(stands(Kind::SignIn, false), None);
+        assert_eq!(plan(&Standing { kind: None, said: None, chip_in_bar: false, list_says: false }), None, "an agent with no plan to read has none");
     }
 
     #[test]

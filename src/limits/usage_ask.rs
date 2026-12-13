@@ -2,9 +2,10 @@
 //! that Cursio reads, and neither protocol carries a figure of it, so the numbers come only from the command of the program itself, run with the person's own login and no terminal, as `cursor_ask` runs Cursor
 //! Agent's. What was read goes where `limits::read` takes what the agents said, so the card, the Thread's chip and the line before a limit show it.
 //!
-//! WHEN IT IS ASKED. On a press of the sign of a card, at once. By itself, when the Thread of the agent that is in front is at rest (`limits::ask_if_due`, once a tick of the window): so it is asked after a turn and
-//! when a Thread of the agent opens, never in the middle of a turn, and at most once in ten minutes whatever the answer was (what was asked is kept for that long, and a failure is kept as well, so a program
-//! that is not signed in is not started again each second). A failure of such an ask says nothing; a failure of a press is said in the head of the card for a moment.
+//! WHEN IT IS ASKED. On a press of the sign of a card, at once. By itself, from the window's own asking of the agents that are switched on (`at_hand::by_itself`, once a tick of the window, then `ask_if_due`):
+//! when the window opens, when the person comes back to it and about every nine minutes while it is in front, and never more than once in ten minutes whatever the answer was (what was asked is kept for that
+//! long, and a failure is kept as well, so a program that is not signed in is not started again each second). A failure of such an ask is not said in the head of the card (the line says `Could not read`);
+//! a failure of a press is said in the head of the card for a moment.
 //!
 //! WHAT IS NOT DONE. Grok's command needs its background service, and the first call that finds none starts it (it took 24 seconds to answer) and leaves it running, so Grok is asked only where its service already
 //! runs (its socket is in its folder): nothing is started for the sake of a limit. Only the command that reads is run: omp's other verbs of `usage` (they reset or invalidate what it keeps) and `accounts` are never asked,
@@ -32,7 +33,7 @@ use std::time::{Duration, Instant};
 const WITHIN: Duration = Duration::from_secs(45);
 /// How long what went wrong is said after a press: the card says it where its age stands, and it is not for ever (a person who signed in meanwhile presses again).
 const FAILURE_STAYS: Duration = Duration::from_secs(30);
-/// How long an answer, or a failure, is kept before the Thread asks again by itself: a press asks at once.
+/// How long an answer, or a failure, is kept before the window asks again by itself: a press asks at once.
 pub(super) const KEPT: Duration = Duration::from_secs(600);
 /// How much of what the program said the card tells: one quiet line of the head.
 const SAID_SHOWN: usize = 40;
@@ -158,7 +159,7 @@ pub(super) fn can_ask(name: &str) -> bool {
     Which::of(name).is_some()
 }
 
-/// Whether the program that the sign starts is on this computer and can answer: only then has the card of the agent anything to press, and only then does the Thread ask by itself. For Grok that is also
+/// Whether the program that the sign starts is on this computer and can answer: only then has the card of the agent anything to press, and only then does the window ask by itself. For Grok that is also
 /// its background service running (`service_is_up`): a call that finds none would start it. A build for a test is told by the test (`present_in_test`), so that a page that is drawn is the same on a computer
 /// that has the program and on one that has not.
 pub(super) fn installed(name: &str) -> bool {
@@ -249,8 +250,8 @@ pub(super) fn ask_now(name: &str) -> bool {
     Which::of(name).is_some_and(|which| start(which, true))
 }
 
-/// What the Thread does by itself once a tick, when the Thread of the agent in front is at rest: asks, unless the last question ended less than `KEPT` ago, one is out, or the program is not here. Its failure says
-/// nothing. Whether a question was started.
+/// What the window does by itself once a tick for an agent that is switched on (`at_hand::by_itself`): asks, unless the last question ended less than `KEPT` ago, one is out, or the program is not here. Its
+/// failure is not said in the head of a card. Whether a question was started.
 pub(super) fn ask_if_due(name: &str) -> bool {
     Which::of(name).is_some_and(|which| start(which, false))
 }
@@ -293,6 +294,10 @@ fn in_the_background(job: impl FnOnce() + Send + 'static) {
 /// What follows an answer: what the agent said goes where `read` and the feed take it from, and what went wrong is kept for the card to say where a person pressed the sign. Either way the time of the end is
 /// kept, so that the Thread does not ask again before `KEPT` has passed.
 fn settle(which: Which, outcome: Result<Limits, Failure>, now: i64, pressed: bool) {
+    super::at_hand::note(which.who(), match &outcome {
+        Ok(_) => super::at_hand::Outcome::Told,
+        Err(failure) => failure.outcome(words(which, failure)),
+    });
     match outcome {
         Ok(told) => {
             let told = Limits { seen_at: if told.seen_at > 0 { told.seen_at } else { now }, ..told };
@@ -355,6 +360,7 @@ pub(crate) struct Answering {
 #[cfg(test)]
 impl Drop for Answering {
     fn drop(&mut self) {
+        super::at_hand::forget_all();
         ANSWERS.with(|answers| answers.borrow_mut()[self.which.at()] = None);
         with_book(self.which, |book| {
             book.asked = self.before.take();

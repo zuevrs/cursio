@@ -107,7 +107,9 @@ impl Workspace {
                 chat.set_age_source(std::rc::Rc::new(move |cx: &gpui_kit::App, session: &str| quiet_for.upgrade()?.read(cx).session_age_of(session)), cx);
                 chat.set_compact_source(std::rc::Rc::new(move |cx: &gpui_kit::App| compact.upgrade().is_some_and(|workspace| workspace.read(cx).config.offer_compact)));
                 chat.set_started_source(std::rc::Rc::new(move |cx: &gpui_kit::App| started.upgrade()?.read(cx).started_by_of(id)));
-                chat.set_list_limits_source(std::rc::Rc::new(move |cx: &gpui_kit::App| list_limits.upgrade().is_some_and(|workspace| workspace.read(cx).list_says_limits())));
+                chat.set_list_limits_source(std::rc::Rc::new(move |who: &str, cx: &gpui_kit::App| {
+                    list_limits.upgrade().map(|workspace| workspace.read(cx).limits_here(who)).unwrap_or_default()
+                }));
                 chat.set_door_source(std::rc::Rc::new(move |cx: &gpui_kit::App| door.upgrade().is_some_and(|workspace| workspace.read(cx).has_head_door(id, cx))));
                 chat.set_menu_source(std::rc::Rc::new(move |cx: &gpui_kit::App| open.upgrade().is_some_and(|workspace| workspace.read(cx).pane_menu_is_open(id))));
                 chat.set_agents_source(std::rc::Rc::new(move |cx: &gpui_kit::App| agents.upgrade()?.read(cx).agent_list_for(id, cx)));

@@ -21,20 +21,20 @@ pub(super) fn line(near: &Near, left: bool) -> String {
 }
 
 impl Workspace {
-    /// Asks the agent of the Thread in front for the limits of its plan, once a tick of the window (`look_at_limits_at`): only Grok and omp, whose own programs print them (`limits::ask_if_due`), only while Cursio is
-    /// the app in front and this window is this computer's, and only for a Thread that is up and at rest, so that it is asked after a turn and when a Thread of the agent opens, never in the middle of a turn. It is
-    /// asked at most once in ten minutes and says nothing where the program cannot answer. Whether a question was started.
-    pub(super) fn ask_limits_in_front(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.machine.is_some() || !crate::limits::in_front() {
+    /// Asks the agents that can tell their plans by themselves, once a tick of the window (`look_at_limits_at`): of the agents that are switched on, here and not signed out, at most one that is due
+    /// (`limits::at_hand::by_itself`: when the window opens, when the person comes back to it, then about every nine minutes while it is in front; never one agent twice in five minutes, never two questions at once,
+    /// and nothing in a test, a script or a picture). The numbers are read on this Mac, so a window that is another computer's asks nothing. Whether a question was started.
+    pub(super) fn ask_limits_by_itself(&mut self) -> bool {
+        if self.machine.is_some() {
             return false;
         }
-        let Some(pane) = self.focused_pane().filter(|pane| pane.shows_chat()) else { return false };
-        let terminal = pane.terminal.clone();
-        let who = match terminal.read(cx).chat() {
-            Some(log) if log.ready && !log.over && log.working.is_none() => log.who.clone(),
-            _ => return false,
-        };
-        crate::limits::ask_if_due(&who)
+        let agents = self.agents_on();
+        let on: Vec<&'static str> = crate::limits::at_hand::TELLERS
+            .iter()
+            .map(|teller| teller.product.name())
+            .filter(|who| agents.iter().any(|(name, signed_out)| !signed_out && crate::agents::same_agent(name, who)))
+            .collect();
+        crate::limits::at_hand::by_itself(&on).is_some()
     }
 
     /// Looks at what the agents said of their limits, once a tick of the window (`look_at_limits_at`).

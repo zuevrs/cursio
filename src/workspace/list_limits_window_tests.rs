@@ -1,8 +1,10 @@
-//! The limits at the foot of the tab list (b2837, `list_limits.rs`): ONE line for each agent whose plan Cursio reads and that has told it, between the rows of the tabs and the foot's buttons. The rows
-//! give it their room (the list is as much shorter as the strip is tall, the foot stays where it was), nothing stands there while no agent has told or where the person turned the line off, a press
-//! on a line asks for the page of the plans, and in the narrowest column a line never reaches out of the column. A real window of GPUI's test platform with stand-in panes; what an agent told is the
-//! stand-in of `limits::told_in_test`, and nothing is read from the agents' files or written.
+//! The limits at the foot of the tab list (b2837, `list_limits.rs`): ONE line for each agent that is switched on and can tell its plan, between the rows of the tabs and the foot's buttons, in the state
+//! it is in (numbers, or the words of what stands in the way, with the sign that asks again on the line). The rows give it their room (the list is as much shorter as the strip is tall, the foot stays
+//! where it was), nothing stands there for an agent that has told nothing and is never asked, for one that is off, or where the person turned the line off, a press on a line opens the card of its plan, a press on its sign
+//! asks the agent, and in the narrowest column a line never reaches out of the column. A real window of GPUI's test platform with stand-in panes; which agents are on is what the test says (`on_in_test`),
+//! what an agent told is the stand-in of `limits::told_in_test`, the program that is asked is a stand-in of the test's own, and nothing is read from the agents' files or written.
 
+use super::agent_switch::on_in_test;
 use super::list_limits;
 use super::popover_kit::{click, spots};
 use super::sidebar_hide_tests::settle;
@@ -65,6 +67,7 @@ impl Drop for SayingLeft {
 
 #[gpui_kit::test]
 fn a_line_stands_between_the_rows_and_the_foot_for_an_agent_that_told_and_the_rows_give_it_their_room(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Claude Code", false)]);
     let (_guard, handle, ws, _clock) = scene(cx);
     let before = boxes(cx, handle, &ws);
     assert!(strip_names(&before).is_empty(), "no agent has told: no strip, and no name of one is left behind: {:?}", strip_names(&before));
@@ -93,6 +96,7 @@ fn a_line_stands_between_the_rows_and_the_foot_for_an_agent_that_told_and_the_ro
 
 #[gpui_kit::test]
 fn the_line_goes_where_the_person_turned_it_off_and_comes_back_with_the_key(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Claude Code", false)]);
     let _told = crate::testkit::limits::told_in_test("Claude Code", told(62, 38));
     let (_guard, handle, ws, _clock) = scene(cx);
     let on = boxes(cx, handle, &ws);
@@ -123,6 +127,7 @@ fn the_line_goes_where_the_person_turned_it_off_and_comes_back_with_the_key(cx: 
 /// What the window tells every Thread (`list_says_limits`): the plan is said in one place, so the Thread's own line stands down only where this line stands.
 #[gpui_kit::test]
 fn the_list_says_the_plans_for_the_threads_only_while_it_stands_beside_the_panes_with_its_line_on(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Claude Code", false)]);
     let _told = crate::testkit::limits::told_in_test("Claude Code", told(62, 38));
     let (_guard, handle, ws, _clock) = scene(cx);
     let says = |cx: &mut TestAppContext| cx.update(|cx| ws.read(cx).list_says_limits());
@@ -166,8 +171,10 @@ fn the_list_says_the_plans_for_the_threads_only_while_it_stands_beside_the_panes
     assert!(!says(cx), "the tabs lie along the top: no list, the Thread says the plan");
 }
 
+/// MENDED to the NEW fact (the plans left Settings): a press on a line opened Settings at the page of the plans and now opens the card of the plan over the line, where the sign and the door are.
 #[gpui_kit::test]
-fn a_press_on_a_line_asks_for_the_page_of_the_plans(cx: &mut TestAppContext) {
+fn a_press_on_a_line_opens_the_card_of_its_plan_and_leaves_settings_alone(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Codex", false)]);
     let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
     let (_guard, handle, ws, _clock) = scene(cx);
     let asked = Rc::new(RefCell::new(0_usize));
@@ -179,13 +186,142 @@ fn a_press_on_a_line_asks_for_the_page_of_the_plans(cx: &mut TestAppContext) {
             }
         })
     });
-    boxes(cx, handle, &ws);
+    let before = boxes(cx, handle, &ws);
+    assert!(!before.keys().any(|name| name.starts_with("limits-menu")), "no card before the press");
     click(cx, handle, "side-limits", "side-limits-codex");
-    assert_eq!(*asked.borrow(), 1, "one press, one ask for the page of the plans");
+    let after = boxes(cx, handle, &ws);
+    assert!(after.keys().any(|name| name.starts_with("limits-menu-head")), "the card of the plan is open: {:?}", after.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
+    assert!(after.keys().any(|name| name == "limits-menu-0"), "with a block for the first window");
+    assert_eq!(*asked.borrow(), 0, "Settings was not asked for");
+}
+
+/// What Antigravity says when it is asked: the 5 hours and the week.
+fn said_when_asked() -> limits::Limits {
+    let now = limits::now();
+    limits::Limits { five_hour: Some(limits::Window { used: 42.0, resets_at: now + 3 * 3600 }), week: Some(limits::Window { used: 61.0, resets_at: now + 4 * 86_400 }), month: None, seen_at: now, plan: None }
+}
+
+#[gpui_kit::test]
+fn an_agent_that_is_on_and_can_be_asked_has_its_line_before_it_has_told_with_the_sign_on_it_and_claude_code_has_none(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Claude Code", false), ("Codex", false), ("Antigravity", false), ("Cursor Agent", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let _cursor = crate::testkit::limits::cursor_present_in_test();
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let seen = boxes(cx, handle, &ws);
+    for who in ["codex", "antigravity", "cursor-agent"] {
+        assert!(seen.contains_key(&format!("side-limits-{who}")), "{who} is on and can tell: it has a line: {:?}", strip_names(&seen));
+        assert!(seen.contains_key(&format!("side-limits-{who}-refresh")), "{who}: with the sign that asks on the line");
+        assert!(!seen.contains_key(&format!("side-limits-{who}-meter")), "{who}: it has told nothing, so there is no meter");
+    }
+    assert!(!seen.contains_key("side-limits-claude-code"), "Claude Code tells by what it writes and has told nothing yet: nothing is drawn, and never a sign: {:?}", strip_names(&seen));
+}
+
+#[gpui_kit::test]
+fn an_agent_that_is_off_has_no_line_whatever_it_told_and_one_that_is_not_here_has_none_either(cx: &mut TestAppContext) {
+    let _told = crate::testkit::limits::told_in_test("Claude Code", told(62, 38));
+    // Nothing is on: the window's list has no agent.
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let seen = boxes(cx, handle, &ws);
+    assert!(strip_names(&seen).is_empty(), "no agent is on: {:?}", strip_names(&seen));
+    // Antigravity is on in the list, and its program is not on this computer.
+    let _on = on_in_test(&[("Antigravity", false)]);
+    let seen = boxes(cx, handle, &ws);
+    assert!(!seen.contains_key("side-limits-antigravity"), "its program is not here: no line, and nothing to press: {:?}", strip_names(&seen));
+}
+
+#[gpui_kit::test]
+fn a_press_on_the_sign_of_a_line_asks_the_agent_and_what_it_says_comes_to_the_line_in_place_of_the_sign(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let _answering = crate::testkit::limits::answer_antigravity_in_test(Ok(said_when_asked()));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let before = boxes(cx, handle, &ws);
+    assert!(before.contains_key("side-limits-antigravity-refresh") && !before.contains_key("side-limits-antigravity-window-0"), "not read yet: the sign and no numbers: {:?}", strip_names(&before));
+
+    click(cx, handle, "side-limits", "side-limits-antigravity-refresh");
+    let after = boxes(cx, handle, &ws);
+    assert!(after.contains_key("side-limits-antigravity-window-0") && after.contains_key("side-limits-antigravity-window-1"), "the 5 hours and the week are on the line: {:?}", strip_names(&after));
+    assert!(!after.contains_key("side-limits-antigravity-refresh"), "the numbers are fresh: the sign is gone: {:?}", strip_names(&after));
+}
+
+#[gpui_kit::test]
+fn an_agent_that_asks_for_a_sign_in_when_asked_has_a_door_on_its_line_and_no_sign(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let _answering = crate::testkit::limits::answer_antigravity_in_test(Err(crate::testkit::limits::AntigravityFailure::SignIn));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    boxes(cx, handle, &ws);
+    click(cx, handle, "side-limits", "side-limits-antigravity-refresh");
+    let seen = boxes(cx, handle, &ws);
+    assert!(seen.contains_key("side-limits-antigravity-words"), "the line says how it stands: {:?}", strip_names(&seen));
+    assert!(!seen.contains_key("side-limits-antigravity-refresh") && !seen.contains_key("side-limits-antigravity-window-0"), "a door has no sign and no numbers: {:?}", strip_names(&seen));
+}
+
+/// The press-only agent, which the card of Settings used to hold the sign of: its line has the sign, a failed press leaves the line to be pressed again, and what it says when pressed is on the line.
+#[gpui_kit::test]
+fn a_press_on_the_sign_of_cursor_agent_reads_its_plan_onto_its_line_and_a_failed_press_leaves_the_sign_for_another(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Cursor Agent", false)]);
+    let _here = crate::testkit::limits::cursor_present_in_test();
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let before = boxes(cx, handle, &ws);
+    assert!(before.contains_key("side-limits-cursor-agent-refresh") && !before.contains_key("side-limits-cursor-agent-window-0"), "pressed only: the sign and no numbers: {:?}", strip_names(&before));
+    {
+        let _answering = crate::testkit::limits::answer_cursor_in_test(Err(crate::testkit::limits::CursorFailure::Silent));
+        click(cx, handle, "side-limits", "side-limits-cursor-agent-refresh");
+        let failed = boxes(cx, handle, &ws);
+        assert_eq!(limits::at_hand::kind_of("Cursor Agent", false), Some(limits::at_hand::Kind::CouldNot), "it did not answer");
+        assert!(failed.contains_key("side-limits-cursor-agent-refresh") && !failed.contains_key("side-limits-cursor-agent-window-0"), "the sign stays and nothing is made up: {:?}", strip_names(&failed));
+    }
+    let _answering = crate::testkit::limits::answer_cursor_in_test(Ok(said_when_asked()));
+    click(cx, handle, "side-limits", "side-limits-cursor-agent-refresh");
+    let after = boxes(cx, handle, &ws);
+    assert!(after.contains_key("side-limits-cursor-agent-window-0") && after.contains_key("side-limits-cursor-agent-window-1"), "the 5 hours and the week are on the line: {:?}", strip_names(&after));
+}
+
+/// Grok and omp have a line only where their programs are here, and a press on the sign of one asks that one and no other.
+#[gpui_kit::test]
+fn grok_and_omp_have_a_line_where_their_programs_are_here_and_a_press_asks_the_one_that_was_pressed(cx: &mut TestAppContext) {
+    let (grok, omp) = (crate::sessions::Product::Grok.name(), crate::sessions::Product::Omp.name());
+    let stem = |who: &str| format!("side-limits-{}", crate::probe::slug(who, || "agent".to_string()));
+    let _on = on_in_test(&[(grok, false), (omp, false)]);
+    let (_guard, handle, ws, _clock) = scene(cx);
+    let absent = boxes(cx, handle, &ws);
+    assert!(!absent.contains_key(&stem(grok)) && !absent.contains_key(&stem(omp)), "their programs are not here: no line for either: {:?}", strip_names(&absent));
+
+    let _grok = crate::testkit::limits::usage_present_in_test(crate::testkit::limits::UsageWhich::Grok);
+    let _omp = crate::testkit::limits::usage_present_in_test(crate::testkit::limits::UsageWhich::Omp);
+    let _answering = crate::testkit::limits::answer_usage_in_test(crate::testkit::limits::UsageWhich::Omp, Ok(said_when_asked()));
+    let here = boxes(cx, handle, &ws);
+    for who in [grok, omp] {
+        assert!(here.contains_key(&stem(who)) && here.contains_key(&format!("{}-refresh", stem(who))), "{who}: the program is here and has said nothing: its line has the sign: {:?}", strip_names(&here));
+    }
+
+    click(cx, handle, "side-limits", &format!("{}-refresh", stem(omp)));
+    let after = boxes(cx, handle, &ws);
+    assert!(after.contains_key(&format!("{}-window-0", stem(omp))), "omp was pressed and told: {:?}", strip_names(&after));
+    assert!(!after.contains_key(&format!("{}-window-0", stem(grok))) && after.contains_key(&format!("{}-refresh", stem(grok))), "Grok was not asked: {:?}", strip_names(&after));
+}
+
+#[gpui_kit::test]
+fn the_card_whose_own_sign_finds_that_the_agent_asks_for_a_sign_in_has_the_door_to_it(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Antigravity", false)]);
+    let _agy = crate::testkit::limits::antigravity_present_in_test();
+    let _answering = crate::testkit::limits::answer_antigravity_in_test(Err(crate::testkit::limits::AntigravityFailure::SignIn));
+    let (_guard, handle, ws, _clock) = scene(cx);
+    boxes(cx, handle, &ws);
+    click(cx, handle, "side-limits", "side-limits-antigravity");
+    let open = boxes(cx, handle, &ws);
+    assert!(open.contains_key("limits-menu-refresh"), "the card of a line that is not read yet has the sign: {:?}", open.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
+    assert!(!open.contains_key("limits-menu-sign-in"), "nothing has said sign in yet, so no door");
+
+    click(cx, handle, "limits-menu", "limits-menu-refresh");
+    let after = boxes(cx, handle, &ws);
+    assert!(after.contains_key("limits-menu-sign-in"), "the answer was a sign-in: the card has the door to it: {:?}", after.keys().filter(|name| name.starts_with("limits-menu")).collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
 fn in_the_narrowest_column_a_line_never_reaches_out_of_the_column_and_the_first_window_is_always_seen(cx: &mut TestAppContext) {
+    let _on = on_in_test(&[("Claude Code", false)]);
     let _told = crate::testkit::limits::told_in_test("Claude Code", told(100, 100));
     let _left = SayingLeft::on();
     let (_guard, handle, ws, _clock) = scene(cx);

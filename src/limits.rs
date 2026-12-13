@@ -2185,9 +2185,11 @@ mod antigravity_ask;
 mod codex_ask;
 // The usage limit of the unified Cursor Agent's plan, which a person asks its program for (`cursor_ask.rs`).
 mod cursor_ask;
-// The limits of the plans of Grok and omp, which a person asks their own programs for, and which the Thread asks by itself when it is at rest (`usage_ask.rs`, read by `usage_json.rs`).
+// The limits of the plans of Grok and omp, which a person asks their own programs for, and which the window asks by itself (`usage_ask.rs`, read by `usage_json.rs`).
 mod usage_ask;
 mod usage_json;
+// Who can tell a plan, how each comes to tell it, how a place says how one stands, and when the window asks by itself (`at_hand.rs`).
+pub mod at_hand;
 // The agents whose own screen says what they used, and the commands that say it (b4767): the Subscriptions page names them; the window alone draws that card.
 pub mod own_usage;
 // The window's cards ask and say; the headless server has no card.
@@ -2206,7 +2208,7 @@ pub(crate) use antigravity_ask::{Failure as AntigravityFailure, answer_in_test a
 pub(crate) use antigravity_ask::Failure as CursorFailure;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use cursor_ask::{answer_in_test as answer_cursor_in_test, present_in_test as cursor_present_in_test};
-// And for the card of Grok's or omp's limits, which the Thread asks for by itself and a person asks again for: their reading and their failures are Antigravity's too.
+// And for the card of Grok's or omp's limits, which the window asks for by itself and a person asks again for: their reading and their failures are Antigravity's too.
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use usage_ask::{Which as UsageWhich, answer_in_test as answer_usage_in_test, present_in_test as usage_present_in_test};
 
@@ -2225,13 +2227,18 @@ pub fn can_ask_here(name: &str) -> bool {
 
 /// Starts asking the agent of this name, in a thread of its own so that the window goes on. False when it cannot be asked or a question of its own is already out.
 pub fn ask_now(name: &str) -> bool {
-    codex_ask::ask_now(name) || antigravity_ask::ask_now(name) || cursor_ask::ask_now(name) || usage_ask::ask_now(name)
+    let started = codex_ask::ask_now(name) || antigravity_ask::ask_now(name) || cursor_ask::ask_now(name) || usage_ask::ask_now(name);
+    if started {
+        // The window's own asking waits for a press as it waits for its own question (`at_hand::FLOOR`).
+        at_hand::pressed(name);
+    }
+    started
 }
 
-/// What the window does by itself, once a tick, for the Thread in front when it is at rest: Grok and omp are asked for the limits of their plans (`usage_ask`), at most once in ten minutes, and say nothing
-/// where they cannot answer. The others tell by their files or wait for a press. Whether a question was started.
-pub fn ask_if_due(name: &str) -> bool {
-    usage_ask::ask_if_due(name)
+/// What the window starts when it asks by itself (`at_hand::by_itself`): Codex and Antigravity, whose programs answer a read, and Grok and omp where their programs are here and not asked in the last ten minutes
+/// (`usage_ask::ask_if_due`, which never starts Grok's service). Cursor Agent keeps the press (`at_hand::TELLERS`).
+pub(crate) fn ask_by_itself_now(name: &str) -> bool {
+    codex_ask::ask_now(name) || antigravity_ask::ask_now(name) || usage_ask::ask_if_due(name)
 }
 
 /// Where asking the agent of this name stands: each of the three that can be asked has its own question, and the card of one says nothing of the other's.

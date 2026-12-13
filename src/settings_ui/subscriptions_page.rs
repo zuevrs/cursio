@@ -1,30 +1,23 @@
-//! The Subscriptions page (`build280_subscriptions_place`, the owner's A812): the one place for what the agents' plans say, the card of the line under the field of a Thread
-//! (`chat_ui/limits_strip.rs`) as a page. It has a card for each agent that has told its plan (the agent, the plan as the agent's own file words it, each window of 5 hours, of the
-//! week or of the month as `N% used` over a bar, when it resets, when it was read, and Codex's refresh sign), then what the Usage foot of the Sessions panel used to hold under
-//! them: `Used` (a switch of 7 and 30 days, today and all the days in tokens, what that would cost if paid per use, the days as a chart, the models and the folders).
+//! What follows the accounts on the Accounts page, and the whole of the Subscriptions page that scripts still open by its old name (`build280_subscriptions_place`, the owner's A812; the page has no row
+//! in the list): the three settings of the plans (`plan_settings`), the one line for the agents that say what they used on their own screens (`others_row`) and the `Used` card (a switch of 7 and 30 days,
+//! today and all the days in tokens, what that would cost if paid per use, the days as a chart, the models and the folders).
 //!
-//! The cards are `controls::limits_card::body`, the very block that the popover of the line draws, so what a person reads in the Thread is what the page says (one of them is
-//! asked for by one function). The numbers are read from `limits::said_for` at each frame, never kept here: the numbers that Codex says when it is asked again (the sign) are on
-//! the page as soon as they come. What was used is read out of the way of the window (`spend_read`), from the projects that the window in front was worked in last, once when
-//! the page is entered and again when what was read is a minute old.
+//! The plans themselves are NOT here. What an agent's plan says is at the foot of the tab list and under the field of a Thread, where it is refreshed and its sign-in is a door, and a press on either opens
+//! the card (`controls::limits_card`): a limit is never read, asked or connected in Settings. What was used is read out of the way of the window (`spend_read`), from the projects that the window in front
+//! was worked in last, once when the page is entered and again when what was read is a minute old.
 
 use super::*;
-use crate::controls::{card_kit, limits_card};
 use crate::{limits, sessions, spend_read};
 use std::time::Instant;
 
 mod models;
 mod used;
 
-/// The page's one sentence: what the page is, in the words of a person who has never met a limit.
-pub(super) const WHAT_IT_IS: &str = tr_const!("What each agent says of its plan: how much of each window is used and when it resets. Read from the agents\u{2019} own files and programs on this computer.");
-/// What the page says while no agent has told: how an agent comes to tell.
-pub(super) const NOTHING_TOLD: &str = tr_const!("Codex tells in a session; Claude Code with limits on in Tools.");
+/// The page's one sentence, which is also its lead (`page_leads`): what the page is for.
+pub(super) const WHAT_IT_IS: &str = tr_const!("What the agents used, and how limits are shown.");
 /// What a search lists the Used card as, and the words that find it.
 pub(super) const USED_LABEL: &str = tr_const!("Used");
 pub(super) const USED_WORDS: &str = "used tokens cost days week month chart models folders paid per use usage spend";
-/// The words that find the cards of the agents.
-pub(super) const PLAN_WORDS: &str = "subscription plan limits window five hour week month resets usage percent used remaining refresh";
 /// The row that turns every bar of a plan from what is used to what is left (`limits_left`, b2780): its title, the line under it and the words that find it.
 pub(super) const SHOW_LEFT: &str = tr_const!("Show what's left");
 pub(super) const SHOW_LEFT_ABOUT: &str = tr_const!("Bars say how much is left, not how much is used");
@@ -41,18 +34,11 @@ pub(super) const TASK_BUDGET_WORDS: &str = "task budget cost spend spent limit d
 pub(super) const OTHERS: &str = tr_const!("Other agents");
 pub(super) const OTHERS_OPEN: &str = tr_const!("Open Agents");
 pub(super) const OTHERS_WORDS: &str = "other agents own screen usage command stats";
-/// Said under the cards where the window in front is a Computer that is not this one: the plans are read from this computer's agents only.
+/// Said above the settings where the window in front is a Computer that is not this one: the plans are read from this computer's agents only.
 pub(super) const HERE_ONLY: &str = tr_const!("Plan limits are only read on this computer.");
 
 /// Said in the Used card where the window in front is a Computer that cannot be reached just now.
 pub(super) const AWAY: &str = tr_const!("That computer is not reached just now, so what its agents used is not told.");
-
-/// The agents whose plans Cursio reads, in the order of their cards (`limits::Shown` holds these two, which a test pins).
-pub(super) const PLAN_AGENTS: [&str; 2] = ["Claude Code", "Codex"];
-
-/// The agents that tell nothing of themselves and are asked when a person presses the sign of their card (`limits::can_ask`, `antigravity_ask`, `cursor_ask`). Their card stands after the others': with what they said
-/// once they were asked, and before that as a card of its own that says it has not been asked (`unasked_card`).
-pub(super) const ASKED_AGENTS: [&str; 2] = [tr_const!("Antigravity"), tr_const!("Cursor Agent")];
 
 /// What the agents used lately, and when that was read.
 pub(super) struct Spent {
@@ -83,38 +69,6 @@ pub(super) struct Subs {
     pub(super) source: spend_read::Source,
     pub(super) spent: Option<Spent>,
     pub(super) reading: Option<Task<()>>,
-}
-
-/// The agents whose own programs print the limits of their plan and that the Thread asks by itself when it is at rest (`limits::ask_if_due`): Grok and omp. Their card stands only once they have said numbers, after
-/// the others': a program that is not signed in or has no plan data shows nothing, and no card that says it has not been asked.
-fn asked_by_the_thread() -> [&'static str; 2] {
-    [crate::vendors::VendorId::Grok.spec().display_name, crate::vendors::VendorId::Omp.spec().display_name]
-}
-
-/// An agent that has told: its name and what it said, with the windows that are over already left out (`limits::said_for`).
-fn told_agents() -> Vec<(&'static str, limits::Said)> {
-    let by_the_thread = asked_by_the_thread();
-    PLAN_AGENTS.iter().chain(ASKED_AGENTS.iter()).chain(by_the_thread.iter()).filter_map(|name| Some((*name, limits::said_for(name)?))).collect()
-}
-
-/// The agents that are asked, have said nothing (or what they said has reset) and are on this computer: each has a card with the sign that asks it. An agent that is not installed has nothing to ask.
-fn unasked_agents(told: &[&str]) -> Vec<&'static str> {
-    ASKED_AGENTS
-        .iter()
-        .copied()
-        .filter(|name| !told.contains(name) && limits::can_ask_here(name))
-        .collect()
-}
-
-/// What an agent used in the days that are told of, alone: none when it used nothing, or is not one whose use is counted by name.
-pub(super) fn kinds_of(name: &str, all: &sessions::Kinds) -> Option<sessions::Kinds> {
-    let mut only = sessions::Kinds::default();
-    match sessions::Product::named(name)? {
-        sessions::Product::Claude => only.claude = all.claude,
-        sessions::Product::Codex => only.codex = all.codex,
-        _ => return None,
-    }
-    (only.total() > 0).then_some(only)
 }
 
 impl SettingsView {
@@ -173,40 +127,15 @@ impl SettingsView {
         cx.notify();
     }
 
-    /// The items of the Subscriptions page: its sentence, a card for each agent that has told, and the Used card. The page has no row in the list since the plans moved
-    /// to the Accounts page, which draws the same cards beside each agent's accounts (`accounts_items`); this is what the plans are when they are asked for by themselves.
+    /// The items of the Subscriptions page, which has no row in the list (the Accounts page draws the same `plan_foot` after the accounts): its sentence, which the head has said already, and what
+    /// `plan_foot` holds. The plans are not drawn in Settings.
     pub(super) fn subscription_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = vec![Item::About(tr!(WHAT_IT_IS))];
-        if told_agents().is_empty() {
-            items.push(Item::About(tr!(NOTHING_TOLD)));
-        }
-        items.extend(self.plan_cards().into_iter().map(|(_, card)| card));
         items.extend(self.plan_foot(cx));
         items
     }
 
-    /// The agents that have a card of their plan, in the order the cards are drawn: the ones that told it, then the ones that are asked and have said nothing.
-    pub(super) fn plan_names() -> Vec<&'static str> {
-        let told = told_agents();
-        let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
-        told.iter().map(|(name, _)| *name).chain(unasked_agents(&said_names)).collect()
-    }
-
-    /// The card of each agent that told its plan, then of each that waits to be asked, each with the agent's name.
-    pub(super) fn plan_cards(&self) -> Vec<(&'static str, Item)> {
-        let told = told_agents();
-        let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
-        let mut cards: Vec<(&'static str, Item)> = Vec::new();
-        for (name, said) in told {
-            cards.push((name, Item::Card { label: name, #[cfg(test)] words: PLAN_WORDS, body: self.plan_card(name, said).into_any_element() }));
-        }
-        for name in unasked_agents(&said_names) {
-            cards.push((name, Item::Card { label: name, #[cfg(test)] words: PLAN_WORDS, body: self.unasked_card(name).into_any_element() }));
-        }
-        cards
-    }
-
-    /// What follows the cards of the plans: where the figures are read from, the line for the agents that say it on their own screens, the three settings and the Used card.
+    /// What the plans leave to Settings: where the figures are read from, the line for the agents that say it on their own screens, the three settings and the Used card.
     pub(super) fn plan_foot(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let mut items = Vec::new();
         if self.subs.source.place.is_some() {
@@ -269,26 +198,14 @@ impl SettingsView {
         ]
     }
 
-    /// What the page says, for scripts and tests (`describe`): each plan that was told, then what the Used block says for the days of the switch, in the lines that the Usage foot's card said
-    /// them in (`usage cost: ...`, `usage model: ...`), so that what a script checked of the foot is checked of the page.
+    /// What the page says, for scripts and tests (`describe`): the agents that say it on their own screens, then what the Used block says for the days of the switch, in the lines that the Usage foot's
+    /// card said them in (`usage cost: ...`, `usage model: ...`), so that what a script checked of the foot is checked of the page.
     pub(super) fn subscriptions_describe(&self) -> String {
         use std::fmt::Write as _;
         if !matches!(self.page, Page::Subscriptions | Page::Accounts) {
             return String::new();
         }
         let mut out = String::new();
-        // The figures as the bars say them; where they say what is left the line says so once at its end.
-        let percent = |part: &Option<limits::Part>| part.as_ref().map_or_else(|| "-".to_string(), |part| format!("{}%", part.shown_percent()));
-        let left = if limits::showing_left() { " shown-as-left" } else { "" };
-        let told = told_agents();
-        let said_names: Vec<&str> = told.iter().map(|(name, _)| *name).collect();
-        let unasked = unasked_agents(&said_names);
-        // An agent that has not been asked has no figure to give: it has the line of a told one, with a dash for each window.
-        let nothing: Option<limits::Part> = None;
-        let told_figures = told.iter().map(|(name, said)| (*name, [&said.five, &said.week, &said.month]));
-        for (name, [five, week, month]) in told_figures.chain(unasked.iter().map(|name| (*name, [&nothing; 3]))) {
-            let _ = writeln!(out, "  subscription: {name}: 5h {}, week {}, month {}{left}", percent(five), percent(week), percent(month));
-        }
         // A line of the dump ends with its newline in the literal, as the lines of the Agents page do, so that the scan for English outside `tr!` knows it for a line for scripts.
         for own in limits::own_usage::installed() {
             out.push_str(&format!("  own usage: {}: {}\n", own.name, own.typed()));
@@ -320,44 +237,9 @@ impl SettingsView {
         out
     }
 
-    /// What a search looks through on this page: the cards' words, the three settings and the Used card.
+    /// What a search looks through on this page: the three settings and the Used card.
     pub(super) fn subscriptions_searchable(&self) -> Vec<(&'static str, String, &'static str, Option<&'static str>)> {
-        let mut found: Vec<(&'static str, String, &'static str, Option<&'static str>)> = Self::plan_names().into_iter().map(|name| (name, String::new(), PLAN_WORDS, None)).collect();
-        found.extend(self.plan_foot_searchable());
-        found
-    }
-
-    /// The card of one agent: the block of `limits_card::body` that the popover of the line draws, on the page's own card, with what the agent used in the days of the switch as
-    /// its last line.
-    fn plan_card(&self, name: &'static str, said: limits::Said) -> gpui_kit::Div {
-        let theme = self.theme;
-        let shown = limits::shown();
-        let told = shown.of(name);
-        let updated = told.and_then(|told| limits_card::updated_words(told.seen_at, limits::now()));
-        let plan = told.and_then(|told| told.plan.clone());
-        let ask = limits::can_ask(name).then(|| limits::ask_state_for(name));
-        let stem = format!("card-subscriptions-{}", probe::slug(name, || "agent".to_string()));
-        let tail: Vec<AnyElement> = ask.iter().map(|ask| limits_card::sign(&stem, name, *ask == limits::Ask::Asking, Tone::Card, theme)).collect();
-        let used = self.subs.spent.as_ref().and_then(|spent| {
-            let spend = spent.of(self.subs.month);
-            let kinds = kinds_of(name, &spend.all())?;
-            Some(used::agent_line(&self.config, &kinds, spend.days.len()))
-        });
-        let mark = crate::welcome_ui::agent_tile(theme, name, card_kit::TILE, None).into_any_element();
-        let body = limits_card::body(limits_card::Facts { name, said: &said, updated, ask, plan, used }, mark, tail, &stem, Tone::Card, &theme);
-        controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
-    }
-
-    /// The card of an agent that is asked and has said nothing: its head with the sign that asks it, and one line that says what the sign does. While it is asked, and when asking went wrong, the head says
-    /// so as the head of any card does; once it has said something the card is `plan_card` as the others are.
-    fn unasked_card(&self, name: &'static str) -> gpui_kit::Div {
-        let theme = self.theme;
-        let ask = limits::ask_state_for(name);
-        let stem = format!("card-subscriptions-{}", probe::slug(name, || "agent".to_string()));
-        let sign = limits_card::sign(&stem, name, ask == limits::Ask::Asking, Tone::Card, theme);
-        let mark = crate::welcome_ui::agent_tile(theme, name, card_kit::TILE, None).into_any_element();
-        let body = limits_card::unasked(name, &ask, mark, vec![sign], &stem, &theme);
-        controls::settings_card(&theme).p(px(controls::MD)).child(named(body, move || stem))
+        self.plan_foot_searchable()
     }
 
     /// The Used card: what the agents used in the days of the switch, as one card of the page. It says `Reading` until the first read has come.

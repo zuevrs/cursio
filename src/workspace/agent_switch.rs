@@ -640,6 +640,21 @@ impl Workspace {
             .collect()
     }
 
+    /// The agents of the window's list (`start_rows`: switched on in the menu of `+`, here and with a card of Cursio's), each with whether the window knows that it asks to sign in (the word `Sign in` of its row, or an
+    /// agent that said so: `signed_out_names`). What the foot of the tab list (`list_limits.rs`) and the window's own asking of the plans (`limits::at_hand`) need to know of who is on; the look is the
+    /// list's own, kept for a second. A build for a test has no agent on until the test says so (`on_in_test`): what is installed on the computer that runs it must not change what a test draws.
+    pub(super) fn agents_on(&self) -> Vec<(String, bool)> {
+        #[cfg(test)]
+        return ON_IN_TEST.with(|on| on.borrow().clone());
+        #[cfg(not(test))]
+        {
+            let list = self.start_rows(None, Lit::Shell);
+            let signed_out = self.signed_out_names(&self.start_kept.borrow().merged.entries);
+            let asks = |row: &agent_list::AgentRow| row.word == tr!("Sign in") || signed_out.iter().any(|who| agents::same_agent(who, &row.name));
+            list.rows.iter().filter(|row| row.word.is_empty() || row.word == tr!("Sign in")).map(|row| (row.name.clone(), asks(row))).collect()
+        }
+    }
+
     /// The person's table of the `+` menu with the agents that are folded into another (`catalogue::is_folded`: Cursor Agent where its program is Grok's too) hidden as well, so that one program is listed
     /// once. Hidden here means what it means for the person's own table: left out of the list except where a Thread is with it now. Only in the window of this Mac, whose files are the ones that were looked at.
     fn agent_menu_here(&self, entries: &[catalogue::Entry]) -> AgentMenu {
@@ -1135,6 +1150,30 @@ pub(super) fn model_goes_along(entry: &catalogue::Entry, model: &str) -> bool {
     let Some(vendor) = crate::vendors::by_name(&entry.name) else { return false };
     let spec = vendor.spec();
     crate::chat_ui::agent_tabs::carries(spec.terminal_model_flag_here().is_some(), crate::small_jobs::is_listed(spec.key, model))
+}
+
+// What a test says is on (`on_in_test`), for the window of its own thread: a build for a test has none on until it is said, so that what is installed on the computer that runs the test does not change what it draws.
+#[cfg(test)]
+thread_local! {
+    static ON_IN_TEST: std::cell::RefCell<Vec<(String, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What `on_in_test` hands back: while it is held, `Workspace::agents_on` says what the test said.
+#[cfg(test)]
+pub(super) struct OnInTest;
+
+#[cfg(test)]
+impl Drop for OnInTest {
+    fn drop(&mut self) {
+        ON_IN_TEST.with(|on| on.borrow_mut().clear());
+    }
+}
+
+/// For a test of the foot of the tab list or of the line under the field: these agents are on (each with whether it asks to sign in) while what this returns is held.
+#[cfg(test)]
+pub(super) fn on_in_test(agents: &[(&str, bool)]) -> OnInTest {
+    ON_IN_TEST.with(|on| *on.borrow_mut() = agents.iter().map(|(who, out)| (who.to_string(), *out)).collect());
+    OnInTest
 }
 
 #[cfg(test)]

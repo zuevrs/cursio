@@ -417,8 +417,8 @@ impl Workspace {
         }
         // The windows of a plan that are near their end are said in the Thread in front, once each (`limit_near.rs`): that needs no stop and no banner.
         self.look_at_near_limits(now, cx);
-        // Grok and omp tell the limits of their plans only when they are asked: the Thread in front that is theirs and at rest asks (`limit_near.rs`).
-        self.ask_limits_in_front(cx);
+        // The agents that tell the limits of their plans only when they are asked are asked by the window itself, one at a time and not often (`limit_near.rs`, `limits::at_hand`).
+        self.ask_limits_by_itself();
         if changed {
             self.touch(cx);
         }

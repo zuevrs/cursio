@@ -4,7 +4,6 @@
 
 use super::cursor_rows::into_view;
 use super::*;
-use crate::limits::{Pace, Part, Said};
 use crate::sessions::{self, ByModel, Kinds, Usage};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -48,11 +47,6 @@ fn feed(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Settings
 /// The names that are drawn with this prefix and that stand for a row (three dashes: `card-usage-model-0`, not its `-name`).
 fn rows(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> Vec<String> {
     drawn(cx, handle).0.keys().filter(|name| name.starts_with(prefix) && name.matches('-').count() == 3).cloned().collect()
-}
-
-fn told(percent: u32) -> Said {
-    let part = Part { percent, fill: percent as f32 / 100.0, pace: Pace::On, resets_in: "3h 30m".to_string(), at: "17:00".to_string() };
-    Said { five: Some(part.clone()), week: Some(part), month: None, resets: None, old: None }
 }
 
 #[gpui_kit::test]
@@ -122,11 +116,10 @@ fn what_a_script_reads_of_the_page_says_the_days_the_models_and_the_folders_and_
 }
 
 #[gpui_kit::test]
-fn a_computer_that_cannot_tell_says_why_and_a_plan_that_was_told_stands_over_the_used_block(cx: &mut TestAppContext) {
-    let _told = crate::testkit::limits::told_in_test("Codex", told(15));
+fn a_computer_that_cannot_tell_says_why(cx: &mut TestAppContext) {
+    // The pin that a told plan's card stands over the Used block is DELETED (the plans left Settings: no card is there to stand over it).
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
-    let boxes = drawn(cx, handle);
-    assert!(boxes.at("card-subscriptions-codex").bottom() <= boxes.at("card-usage-caption-used").y, "the plans first, then what was used");
+    drawn(cx, handle);
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             let empty = sessions::Spend::default();
@@ -147,15 +140,12 @@ fn a_computer_that_cannot_tell_says_why_and_a_plan_that_was_told_stands_over_the
 
 /// Every control of the page that the pointer presses is at least 24 points in both sides (`controls::HIT`); the boxes that are named for the scripts and are not pressed are not looked at.
 #[gpui_kit::test]
-fn every_control_of_the_used_block_and_of_a_card_is_a_hit_of_24_points(cx: &mut TestAppContext) {
-    let _told = crate::testkit::limits::told_in_test("Codex", told(40));
+fn every_control_of_the_used_block_is_a_hit_of_24_points(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     feed(cx, handle, &view, |_| {});
     let boxes = drawn(cx, handle);
     let mut small = Vec::new();
-    for name in
-        ["card-usage-7d", "card-usage-30d", "card-usage-models-more", "card-usage-model-0", "card-usage-folder-0", "card-subscriptions-codex-refresh"]
-    {
+    for name in ["card-usage-7d", "card-usage-30d", "card-usage-models-more", "card-usage-model-0", "card-usage-folder-0"] {
         let spot = boxes.at(name);
         if spot.w < controls::HIT - 0.05 || spot.h < controls::HIT - 0.05 {
             small.push(format!("{name}: {:.1} x {:.1}", spot.w, spot.h));

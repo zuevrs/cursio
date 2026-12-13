@@ -75,16 +75,10 @@ mod settings_stay_open;
 mod about;
 mod agents_update;
 mod command_line_row;
-// The Subscriptions page: what each agent says of its plan, and what the agents used (`build280_subscriptions_place`).
+// The Subscriptions page: the three rows of the plans, and what the agents used (`build280_subscriptions_place`).
 mod subscriptions;
 // What the Used block of that page says and how it answers: the lists, the money line, the words a script reads, a computer that cannot tell, the hits (`build280_subscriptions_place`).
 mod subscriptions_used;
-// The card of Antigravity, which tells nothing of itself and is asked by the sign on its card.
-mod subscriptions_antigravity;
-// The card of the unified Cursor Agent, whose program prints its plan's usage limit and is asked by the sign on its card.
-mod subscriptions_cursor;
-// The cards of Grok and omp, whose own programs print the limits of the plan: none until they have said numbers.
-mod subscriptions_grok_omp;
 mod project_choice;
 // What stands outside the scroller of a page (the choice of project, the foot of a form) stands in the column of the rows in a window wider than the column.
 mod strips_in_the_column;

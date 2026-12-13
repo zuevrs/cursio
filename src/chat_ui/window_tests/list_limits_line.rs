@@ -1,6 +1,6 @@
 //! The plan is said in ONE place (`limits_strip`, `Workspace::list_says_limits`): where the tab list beside the panes says it at its own foot, in the same words of the same agent, the line under
 //! the field of a Thread is not drawn; where the list does not say it (it is away, the window is too narrow for it, the tabs lie along the top or the foot's line is turned off) the line is the one
-//! place. The window answers by a closure, so here the answer is a switch of the test's own; no agent runs, the Thread is told by hand, and what the agent told of its plan is what the test says.
+//! place. The window answers by a closure (asked with the agent's name), so here the answer is a switch of the test's own; no agent runs, the Thread is told by hand, and what the agent told of its plan is what the test says.
 
 use super::message_time::{boxes, pass, size_to};
 use super::*;
@@ -27,7 +27,7 @@ fn the_line_under_the_field_stands_down_while_the_list_says_the_plan_and_is_ther
     size_to(cx, handle, 860.0, 760.0);
     let list_says = Rc::new(Cell::new(false));
     let asked = list_says.clone();
-    cx.update(|cx| view.update(cx, |view, _| view.set_list_limits_source(Rc::new(move |_: &gpui_kit::App| asked.get()))));
+    cx.update(|cx| view.update(cx, |view, _| view.set_list_limits_source(Rc::new(move |_: &str, _: &gpui_kit::App| crate::limits::at_hand::Here { in_list: asked.get(), ..Default::default() }))));
 
     pass(cx, handle, &view, 500);
     assert!(boxes(cx, handle).contains_key("chat-limits"), "no list says the plan: the line under the field is the one place");
@@ -51,7 +51,7 @@ fn a_plan_that_is_nearly_gone_still_has_its_chip_in_the_bar_when_the_list_says_t
     let said = Event::User { text: "hello".into(), queued: false, files: Vec::new() };
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, said]);
     size_to(cx, handle, 860.0, 760.0);
-    cx.update(|cx| view.update(cx, |view, _| view.set_list_limits_source(Rc::new(|_: &gpui_kit::App| true))));
+    cx.update(|cx| view.update(cx, |view, _| view.set_list_limits_source(Rc::new(|_: &str, _: &gpui_kit::App| crate::limits::at_hand::Here { in_list: true, ..Default::default() }))));
     pass(cx, handle, &view, 500);
     let found = boxes(cx, handle);
     assert!(found.contains_key("chat-plan-left"), "a plan that is nearly gone is a warning in the bar, and the list's line does not take it away: {:?}", found.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());

@@ -53,19 +53,14 @@ fn the_customize_sheet_has_no_lead_because_it_is_no_page_of_the_list_and_its_bod
 }
 
 #[test]
-fn a_page_that_opens_with_a_sentence_of_its_own_says_it_once_either_as_the_lead_or_in_a_shorter_one_and_the_rest_after_it() {
-    // MENDED to the NEW fact (the calm shape, a lead is at most ten words on one line): Agents, Tools, Cursio plugins and Projects have a first sentence that short, and it is their lead as it was; the
-    // first sentence of Usage and limits is too long, so the head says a short one of its own and the page's line goes on from the sentence that it replaces.
+fn a_page_that_opens_with_a_sentence_of_its_own_says_it_once_as_the_lead_and_the_rest_after_it() {
+    // MENDED to the NEW fact (the plans left Settings): the line of Usage and limits is one short sentence, which is its lead, as the first sentence of Agents, Tools, Cursio plugins and Projects is theirs.
+    // The way that the head said a shorter sentence of its own, over a first one that was too long, is gone with the sentence.
     for (page, own) in own_lines() {
         let lead = page_leads::lead_of(page);
         let rest = page_leads::after_lead(page, own);
-        if own.starts_with(lead) {
-            assert_eq!(format!("{lead} {rest}").trim_end(), own, "{}: the lead and what follows it are the line, no word lost and none said twice", page.title());
-        } else {
-            let first = own.split_once(". ").map_or(own, |(first, _)| first);
-            assert!(!first.is_empty() && calm::words_of(first) > calm::PURPOSE_WORDS_MOST, "{}: a page says a lead of its own only where its first sentence is too long for one: {first}", page.title());
-            assert!(own.ends_with(rest), "{}: what follows is the end of the line", page.title());
-        }
+        assert!(own.starts_with(lead), "{}: the lead is the first sentence of the line: {lead} | {own}", page.title());
+        assert_eq!(format!("{lead} {rest}").trim_end(), own, "{}: the lead and what follows it are the line, no word lost and none said twice", page.title());
         assert!(!rest.starts_with(' '), "{}: what follows the lead starts at its first word", page.title());
     }
     // A line that was one sentence is nothing once the head has said its lead; the others keep their second part.
@@ -81,8 +76,8 @@ fn a_page_that_opens_with_a_sentence_of_its_own_says_it_once_in_russian_too_and_
         assert_ne!(page_leads::lead_of(page), said, "{}: the lead is still in English in a window that speaks Russian", page.title());
     }
     // A lead that is English over a body line that is Russian is not found at the start of that line, so the line would be drawn whole under it: the page would say the
-    // thing twice, in two languages. Usage and limits is left out: its head says a sentence of its own, shorter than the first one of its line.
-    for (page, own) in own_lines().into_iter().filter(|(page, _)| *page != Page::Subscriptions) {
+    // thing twice, in two languages.
+    for (page, own) in own_lines() {
         let (own, lead) = (tr!(own), page_leads::lead_of(page));
         assert!(own.starts_with(lead), "{}: the lead is not the start of the line that the page draws: {lead} | {own}", page.title());
         assert_eq!(format!("{lead} {}", page_leads::after_lead(page, own)).trim_end(), own, "{}", page.title());

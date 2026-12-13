@@ -214,7 +214,7 @@ impl SettingsView {
     }
 
     /// The form of a new account is opened for `product` with the keyboard in it, or put away with its field emptied.
-    pub(super) fn account_open_form(&mut self, product: Product, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::settings_ui) fn account_open_form(&mut self, product: Product, open: bool, window: &mut Window, cx: &mut Context<Self>) {
         let page = &mut self.catalogue.accounts;
         page.said = None;
         page.renaming = None;

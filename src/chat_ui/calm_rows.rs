@@ -107,35 +107,26 @@ impl ChatView {
     }
 }
 
-/// The card of the plan's limits of the agent in `left` (`controls::limits_card`): its mark and name, when it told, and a block for each window it told, as the list beside the row
+/// The card of the plan's limits of the agent in `left` (`controls::limits_card::card_for`, the one drawing of the plan at any state): its mark and name, when it told, and a block for each window it told, as the list beside the row
 /// of the plan and as the menu of the chip in the bar. The blocks are `chat-plan-left-{n}`, the first window it told being the first. It is one disabled item of the menu, drawn in
 /// `live` at every frame. What the agent told is read again at each frame (`limits::said_for`, `limits::shown`) and what the chip knew when the menu opened is only what stands in
-/// its place: the numbers that Codex says when it is asked for them again (the sign `chat-plan-left-refresh`, only where `limits::can_ask`) are on the card as soon as they come.
+/// its place: the numbers that an agent says when it is asked for them again (the sign `chat-plan-left-refresh`, only where `limits::can_ask`) are on the card as soon as they come.
 pub(super) fn left_card(left: &LeftChip, live: LiveTheme, stem: &'static str) -> PopupMenuItem {
-    let (who, said, updated, plan) = (left.who.clone(), left.said.clone(), left.updated.clone(), left.plan.clone());
-    crate::controls::menu_item(move |_, _| {
-        let theme = live.get();
-        let name = crate::sessions::Product::named(&who).map_or(who.clone(), |product| product.name().to_string());
-        let mark = crate::welcome_ui::agent_tile(theme, &name, crate::controls::card_kit::TILE, None).into_any_element();
-        let said = crate::limits::said_for(&who).unwrap_or_else(|| said.clone());
-        let shown = crate::limits::shown();
-        let told = shown.of(&who);
-        let told_at = told.and_then(|told| crate::controls::limits_card::updated_words(told.seen_at, crate::limits::now()));
-        let updated = told_at.or_else(|| updated.clone());
-        let plan = told.and_then(|told| told.plan.clone()).or_else(|| plan.clone());
-        let ask = crate::limits::can_ask(&who).then(|| crate::limits::ask_state_for(&who));
-        let tail: Vec<AnyElement> =
-            ask.iter().map(|ask| crate::controls::limits_card::sign(stem, &who, *ask == crate::limits::Ask::Asking, crate::design::Tone::Floating, theme)).collect();
-        crate::controls::limits_card::body(crate::controls::limits_card::Facts { name: &name, said: &said, updated, ask, plan, used: None }, mark, tail, stem, crate::design::Tone::Floating, &theme)
-    })
-    .disabled(true)
+    let held = crate::controls::limits_card::Fallback { said: left.said.clone(), updated: left.updated.clone(), plan: left.plan.clone() };
+    crate::controls::limits_card::card_item(left.who.clone(), Some(held), None, live, stem)
 }
 
-/// The list beside the row of the plan in the model's menu, the menu of the chip in the bar and the popover of the line under the field: the card of what the agent told (`left_card`),
-/// its parts named from `stem` (the chip and the row say `chat-plan-left`, the line says `chat-limits-card`).
+/// The list beside the row of the plan in the model's menu and the menu of the chip in the bar: the card of what the agent told (`left_card`), its parts named from `stem` (the chip and the row say
+/// `chat-plan-left`).
 pub(super) fn left_menu(left: &LeftChip, live: LiveTheme, stem: &'static str) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let left = left.clone();
     move |menu, _, _| menu.min_w(px(LEFT_MENU_MIN)).max_w(px(OTHER_MENU_MAX)).item(left_card(&left, live.clone(), stem))
+}
+
+/// The popover of the line under the field for an agent that has told no numbers: the same card (`controls::limits_card::card_for`), with what the agent's state says in the place of the windows.
+pub(super) fn plan_menu(who: &str, live: LiveTheme, stem: &'static str) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let who = who.to_string();
+    move |menu, _, _| menu.min_w(px(LEFT_MENU_MIN)).max_w(px(OTHER_MENU_MAX)).item(crate::controls::limits_card::card_item(who.clone(), None, None, live.clone(), stem))
 }
 
 /// The rows below the second hairline of the model's menu: for each row that the rule says (`calm::Calm::lower`) its words and what it does

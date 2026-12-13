@@ -6,17 +6,19 @@
 //! The bar is a fill, so its colour is a DOT token (`done`, `waiting`, `danger`, by the same level as the rail's bars: `rail::Level`), never the accent. The card reaches no
 //! network: the agent told these numbers a while ago and the card says how long (`Updated 4m ago`). The agents that can be asked again, Codex, Antigravity and Cursor Agent (`limits::can_ask`), have a refresh
 //! sign at the head's right end (`sign`): a press asks Codex's own server, or the own CLI of Antigravity or of Cursor Agent, once, and the head says that it is asking, or why it could not (`head_note`). Claude Code tells its limits
-//! in its status line and has nothing to ask, so its card has no sign. An agent that is asked and has said nothing yet has the head and the sign alone (`unasked`).
+//! in its status line and has nothing to ask, so its card has no sign. An agent that has told nothing yet has the head, the sign and one plain line of what stands in the way (`plain`).
 
 use super::card_kit::{self, Lead, Row};
 use crate::design::{self, Tone};
+use crate::limits::at_hand::{self, Kind, Outcome};
 use crate::limits::{Ask, Pace, Part, Said};
 use crate::rail::Level;
 use crate::scale::px;
+use crate::sessions::Product;
 use crate::theme::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::StatefulInteractiveElement as _;
-use gpui_kit::{AnyElement, Div, FontWeight, Hsla, IntoElement, ParentElement, SharedString, Styled, div};
+use gpui_kit::{AnyElement, Div, FontWeight, Hsla, InteractiveElement as _, IntoElement, MouseButton, ParentElement, SharedString, Styled, div};
 use crate::design::{Form, Shaped};
 
 /// How tall the bar of a window is: the thin one of the rail's meters, a little taller so that a block reads as a block.
@@ -34,8 +36,6 @@ pub struct Facts<'a> {
     pub ask: Option<Ask>,
     /// The plan as the agent's own file words it (`plus`, `pro`), where the agent says it (Codex does, Claude Code does not): the head says it before the age.
     pub plan: Option<String>,
-    /// What the agent used in the days that the page of the subscriptions is at (`12.4M · $18.20`), as the last quiet line of the card; none in a popover, which reads no sessions.
-    pub used: Option<String>,
 }
 
 /// The three windows that an agent can tell.
@@ -89,7 +89,7 @@ pub fn plan_words(plan: Option<&str>) -> Option<String> {
 pub fn head_note(name: &str, plan: Option<&str>, updated: Option<&str>, ask: Option<&Ask>) -> Option<String> {
     match ask {
         Some(Ask::Asking) => Some(tr_f!("Asking {name}\u{2026}", name = name)),
-        Some(Ask::Failed(words)) => Some(words.clone()),
+        Some(Ask::Failed(words)) => Some(on_the_line(words)),
         _ => {
             let words: Vec<String> = plan_words(plan).into_iter().chain(updated.map(|ago| tr_f!("Updated {ago}", ago = ago))).collect();
             (!words.is_empty()).then(|| words.join(" \u{b7} "))
@@ -97,15 +97,39 @@ pub fn head_note(name: &str, plan: Option<&str>, updated: Option<&str>, ask: Opt
     }
 }
 
+/// How many chars a quiet line of the card holds at the most. A line that does not wrap is a floor under the width of the menu that holds it (the menu measures it as one line), so what an
+/// agent said is cut here, with an ellipsis, rather than left to stand out of the card at its right.
+const LINE_MOST: usize = 44;
+
+/// `words` as one line of the card: the start of them that fits, with an ellipsis where they are longer.
+fn on_the_line(words: &str) -> String {
+    if crate::graphemes::head(words, LINE_MOST).len() == words.len() {
+        return words.to_string();
+    }
+    format!("{}\u{2026}", crate::graphemes::head(words, LINE_MOST - 1).trim_end())
+}
+
 /// The sign that asks the agent for its limits again: a refresh arrow at the head's right end. It waits (not pressable) while a question is out, and `stem` names it for a script
 /// (`{stem}-refresh`). A press asks Codex through `limits::ask_now` (`who` is the agent's name as the window says it) and looks at the window again at once, so that the head says
 /// it is asking, and again when the answer has come or has not, so that it says what the answer was: the card reads `limits::said_for` and `limits::ask_state` at each frame.
 pub fn sign(stem: &str, who: &str, asking: bool, on: Tone, theme: Theme) -> AnyElement {
-    let (name, who) = (format!("{stem}-refresh"), who.to_string());
-    let button = super::icon_button(SharedString::from(name.clone()), crate::assets::RELOAD, theme)
+    let name = format!("{stem}-refresh");
+    sign_of(super::icon_button(SharedString::from(name.clone()), crate::assets::RELOAD, theme), name, who, asking, on, false)
+}
+
+/// The same sign for the line of a list (`workspace/list_limits.rs`): the small button, drawn 16 points and found in 24, that does not pass its press on to the line it stands in.
+pub fn sign_small(stem: &str, who: &str, asking: bool, on: Tone, theme: Theme) -> AnyElement {
+    let name = format!("{stem}-refresh");
+    sign_of(super::small_button(SharedString::from(name.clone()), crate::assets::RELOAD, theme), name, who, asking, on, true)
+}
+
+fn sign_of(button: super::IconButton, name: String, who: &str, asking: bool, on: Tone, in_a_line: bool) -> AnyElement {
+    let who = who.to_string();
+    let button = button
         .on(on)
         .disabled(asking)
         .tip(if asking { tr!("Asking") } else { tr!("Refresh") }, None)
+        .when(in_a_line, |button| button.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()))
         .on_click(move |_, window, cx| ask_again(&who, window, cx));
     crate::probe::named(button, move || name).into_any_element()
 }
@@ -217,7 +241,7 @@ fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, them
 /// `mark` is the agent's own mark (the caller draws it: the card never draws a logo of its own), `tail` the buttons that stand at the head's right end (the refresh `sign`, the way back), `stem` names the
 /// parts for a script (`{stem}-head`, `{stem}-five-block`, ...), and `on` is the tone of what the card stands on.
 pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, on: Tone, theme: &Theme) -> Div {
-    let Facts { name, said, updated, ask, plan, used } = facts;
+    let Facts { name, said, updated, ask, plan } = facts;
     let mut head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));
     if let Some(note) = head_note(name, plan.as_deref(), updated.as_deref(), ask.as_ref()) {
         head = head.note(note);
@@ -254,44 +278,120 @@ pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &st
                     .child(div().min_w_0().truncate().child(words)),
             )
         })
-        .when_some(used, |this, used| {
-            this.child(
-                crate::probe::named(
-                    div().w_full().min_w_0().truncate().text_size(px(card_kit::NOTE)).line_height(px(card_kit::NOTE_LINE)).text_color(theme.text_faint).child(SharedString::from(used)),
-                    {
-                        let name = format!("{stem}-used");
-                        move || name
-                    },
-                ),
-            )
-        })
 }
 
-/// The card of an agent that can be asked and has said nothing yet (Antigravity tells nothing of itself): its head with the sign at the right end, and one quiet line under it that says what the sign does.
-/// While it is asked, and when asking went wrong, the head says so as it does on any card. `mark`, `tail` and `stem` are as `body` has them; the line is named `{stem}-unasked`.
-pub fn unasked(name: &str, ask: &Ask, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, theme: &Theme) -> Div {
+/// The card of an agent that has told no numbers: its head with the sign at the right end, one quiet line under it that says what stands in the way (or what the sign does), and under the line the button of the door
+/// to a sign-in where the agent asks for one. The line is named `{stem}-unasked`. For the half minute after a failed ask the head says what went wrong, and the line does not say it again beside it.
+#[allow(clippy::too_many_arguments)]
+pub fn plain(name: &str, ask: &Ask, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, theme: &Theme, words: String, door: Option<AnyElement>) -> Div {
     let mut head = Row::new(Lead::Mark(mark), tr_f!("{name} usage", name = name)).parts(format!("{stem}-head"));
-    if let Some(note) = head_note(name, None, None, Some(ask)) {
+    let note = head_note(name, None, None, Some(ask));
+    let words = on_the_line(&words);
+    let again = note.as_deref() == Some(words.as_str());
+    if let Some(note) = note {
         head = head.note(note);
     }
     if !tail.is_empty() {
         head = head.tail(div().flex().items_center().gap(px(design::XS)).children(tail));
     }
-    let line = crate::probe::named(
-        div()
-            .w_full()
-            .min_w_0()
-            .truncate()
-            .text_size(px(card_kit::NOTE))
-            .line_height(px(card_kit::NOTE_LINE))
-            .text_color(theme.text_faint)
-            .child(SharedString::from(tr_f!("Press the sign to ask {name} for what is left of its quotas.", name = name))),
-        {
-            let name = format!("{stem}-unasked");
-            move || name
-        },
-    );
-    div().w_full().flex().flex_col().gap(px(design::SM)).child(head.build(theme)).child(line)
+    let line = (!again).then(|| {
+        crate::probe::named(
+            div().w_full().min_w_0().truncate().text_size(px(card_kit::NOTE)).line_height(px(card_kit::NOTE_LINE)).text_color(theme.text_faint).child(SharedString::from(words)),
+            {
+                let name = format!("{stem}-unasked");
+                move || name
+            },
+        )
+    });
+    div().w_full().flex().flex_col().gap(px(design::SM)).child(head.build(theme)).children(line).children(door.map(|door| div().w_full().flex().justify_start().child(door)))
+}
+
+/// What a press on the card's door does: the window starts the agent's own sign-in in a new tab.
+pub type Door = std::rc::Rc<dyn Fn(&mut gpui_kit::Window, &mut gpui_kit::App)>;
+
+/// How wide a menu that holds a plan's card is at the least, so that a window's sentence stands on one line, and at the most (the width of the Thread's own menus).
+pub const MENU_MIN: f32 = 300.0;
+pub const MENU_MAX: f32 = 320.0;
+
+/// What a place knew of an agent's numbers when it opened its card: they stand in where the agent's own are gone since (a window that has reset).
+#[derive(Clone, Debug)]
+pub struct Fallback {
+    pub said: Said,
+    pub updated: Option<String>,
+    pub plan: Option<String>,
+}
+
+/// What the card says under its head for an agent that told no numbers, by how it stands (`at_hand::Kind`): one plain line, in the words that the pages already have.
+fn state_line(name: &str, kind: Kind, could: Option<&str>) -> String {
+    match kind {
+        Kind::Told | Kind::Reading | Kind::NotRead | Kind::PressToRead => tr!("Press the sign to read what is left.").to_string(),
+        Kind::SignIn => tr_f!("Sign in to {who} to refresh", who = name),
+        Kind::CouldNot => could.map_or_else(|| tr_f!("{who} did not answer", who = name), str::to_string),
+        Kind::NothingCounted => tr_f!("No usage counted yet in {who}", who = name),
+    }
+}
+
+/// The button of the door: `Sign in`, named `{stem}-sign-in`.
+fn door_button(door: &Door, stem: &str, theme: Theme) -> AnyElement {
+    let (name, door) = (format!("{stem}-sign-in"), door.clone());
+    let button = card_kit::row_button(SharedString::from(name.clone()), tr!("Sign in"), crate::widgets::Kind::Primary, theme).on_click(move |_, window, cx| door(window, cx));
+    crate::probe::named(button, move || name).into_any_element()
+}
+
+/// The card of the plan of the agent `who` as it stands now, read afresh at each frame: the numbers where the agent told them (`body`), and where it has not, its head with the sign and one line of what is the matter
+/// (`plain`), and, where the card says that the agent asks for a sign-in (its last answer did) and the place gave a `door`, the button that goes to the agent's own sign-in. It is the one drawing of the foot of the
+/// tab list, the line under the field and the chip of the bar; `fallback` is what the place knew when it opened, which stands in where the agent's numbers are gone since.
+pub fn card_for(who: &str, fallback: Option<&Fallback>, door: Option<&Door>, stem: &str, on: Tone, theme: &Theme) -> Div {
+    let name = Product::named(who).map_or(who.to_string(), |product| product.name().to_string());
+    let mark = crate::welcome_ui::agent_tile(*theme, &name, card_kit::TILE, None).into_any_element();
+    let shown = crate::limits::shown();
+    let told = shown.of(who);
+    let updated = told.and_then(|told| updated_words(told.seen_at, crate::limits::now())).or_else(|| fallback.and_then(|held| held.updated.clone()));
+    let plan = told.and_then(|told| told.plan.clone()).or_else(|| fallback.and_then(|held| held.plan.clone()));
+    let ask = crate::limits::can_ask(who).then(|| crate::limits::ask_state_for(who));
+    let tail: Vec<AnyElement> = ask.iter().map(|ask| sign(stem, who, *ask == Ask::Asking, on, *theme)).collect();
+    match crate::limits::said_for(who).or_else(|| fallback.map(|held| held.said.clone())) {
+        Some(said) => body(Facts { name: &name, said: &said, updated, ask, plan }, mark, tail, stem, on, theme),
+        None => {
+            let kind = at_hand::kind_of(who, false).unwrap_or(Kind::NotRead);
+            let could = match at_hand::outcome_of(who) {
+                Some(Outcome::Could(words)) => Some(words),
+                _ => None,
+            };
+            let door = door.filter(|_| kind == Kind::SignIn).map(|door| door_button(door, stem, *theme));
+            let standing = ask.unwrap_or(Ask::Idle);
+            plain(&name, &standing, mark, tail, stem, theme, state_line(&name, kind, could.as_deref()), door)
+        }
+    }
+}
+
+/// The item of a menu that is the plan's card of `who`, drawn afresh at each frame (`card_for`) in the theme `live` holds, its parts named from `stem`. It is disabled: the card is no row to pick, and its buttons
+/// are its own.
+pub fn card_item(who: String, fallback: Option<Fallback>, door: Option<Door>, live: std::rc::Rc<std::cell::Cell<Theme>>, stem: &'static str) -> gpui_kit::component::menu::PopupMenuItem {
+    super::menu_item(move |_, _| card_for(&who, fallback.as_ref(), door.as_ref(), stem, Tone::Floating, &live.get())).disabled(true)
+}
+
+/// The words of a line that has no numbers (the foot of the tab list and the line under the field): one for each state, the first thing that a person reads there.
+pub fn state_words(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Told => "",
+        Kind::Reading => tr!("Reading\u{2026}"),
+        Kind::NotRead => tr!("Not read yet"),
+        Kind::PressToRead => tr!("Press to read"),
+        Kind::SignIn => tr!("Sign in"),
+        Kind::CouldNot => tr!("Could not read"),
+        Kind::NothingCounted => tr!("Nothing used yet"),
+    }
+}
+
+/// What resting the pointer on a line that has no numbers says: the same plain line that the card has under its head (`state_line`), with the agent's own words where it did not answer.
+pub fn state_hint(who: &str, kind: Kind) -> String {
+    let name = Product::named(who).map_or(who.to_string(), |product| product.name().to_string());
+    let could = match at_hand::outcome_of(who) {
+        Some(Outcome::Could(words)) => Some(words),
+        _ => None,
+    };
+    state_line(&name, kind, could.as_deref())
 }
 
 /// The windows that the agent told, in the order the card draws them.

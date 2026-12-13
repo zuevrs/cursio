@@ -1,5 +1,5 @@
-//! The Subscriptions page of the settings (`subscriptions_page.rs`, `build280_subscriptions_place`, the owner's A812): a card for each agent that told its plan, the very block that the line under the
-//! field of a Thread opens, and the Used block that the foot of the Sessions panel held. The windows are GPUI's test platform: no project is told, so no folder of an agent is read, what an agent
+//! The Subscriptions page of the settings (`subscriptions_page.rs`, `build280_subscriptions_place`, the owner's A812): the three rows of the plans and the Used block that the foot of the Sessions panel held.
+//! No plan is drawn on it (the foot of the tab list and the line under the field of a Thread say them). The windows are GPUI's test platform: no project is told, so no folder of an agent is read, what an agent
 //! tells is the stand-in of `limits::told_in_test`, and nothing is written.
 
 use super::*;
@@ -49,39 +49,32 @@ fn items_of(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Sett
 }
 
 #[gpui_kit::test]
-fn with_no_plan_told_the_page_says_how_one_comes_to_be_told_and_has_the_used_block_and_no_card_of_a_plan(cx: &mut TestAppContext) {
+fn the_page_has_its_sentence_the_three_rows_of_the_plans_and_the_used_block_and_no_card_of_a_plan(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
     let boxes = drawn(cx, handle);
     // Mended to the new fact: the plans are on Accounts, beside each agent's accounts, so Usage and limits has no row in the list of pages (it is reached by its old name, by a link and by the Used block's own doors).
     assert!(!boxes.has("page-subscriptions"), "the page has no row in the list: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(!boxes.has("card-subscriptions-claude-code") && !boxes.has("card-subscriptions-codex"), "nobody told a plan: no card of one");
-    // Mended to the new fact (b2780): the one switch of the page, `Show what's left` (a row, so `items_of` says `?`), stands between the way to be told and the Used block.
-    // Mended again to the new fact (b2837): a second switch, `Limits under tabs`, stands under it.
-    // Mended a third time to the new fact (7f0e17a35): a third row, `Task budget` (what a Task may cost before its agent is stopped), stands under the two switches.
+    // Mended to the new fact (the plans left Settings): the line that said how an agent comes to tell is gone with the cards, so the sentence is followed by the three rows (`Show what's left`, `Limits under
+    // tabs` and `Task budget`; a row, so `items_of` says `?`) and the Used block.
     assert_eq!(
         items_of(cx, handle, &view),
-        [subscriptions_page::WHAT_IT_IS, subscriptions_page::NOTHING_TOLD, "?", "?", "?", subscriptions_page::USED_LABEL],
-        "the sentence, the way to be told, the two switches and the Task budget, and the Used block"
+        [subscriptions_page::WHAT_IT_IS, "?", "?", "?", subscriptions_page::USED_LABEL],
+        "the sentence, the two switches and the Task budget, and the Used block"
     );
     assert!(boxes.has("card-usage-7d") && boxes.has("card-usage-30d"), "the Used block has its switch of the days: {:?}", boxes.0.keys().collect::<Vec<_>>());
     assert!(boxes.has("card-usage-day-6") && !boxes.has("card-usage-day-7"), "and the chart of a week, seven columns");
 }
 
 #[gpui_kit::test]
-fn an_agent_that_told_its_plan_has_a_card_with_a_block_for_each_window_and_the_refresh_sign_is_codexs_alone(cx: &mut TestAppContext) {
-    for (name, stem, sign, other) in
-        [("Claude Code", "card-subscriptions-claude-code", false, "card-subscriptions-codex"), ("Codex", "card-subscriptions-codex", true, "card-subscriptions-claude-code")]
-    {
+fn a_plan_that_an_agent_told_is_not_drawn_in_settings_because_the_foot_and_the_thread_say_it(cx: &mut TestAppContext) {
+    for name in ["Claude Code", "Codex"] {
         let _told = crate::testkit::limits::told_in_test(name, told(15, 33));
         let (_guard, handle, view) = settings_window(cx, Page::Subscriptions, &Config::default());
         let boxes = drawn(cx, handle);
-        let names = || boxes.0.keys().collect::<Vec<_>>();
-        assert!(boxes.has(stem), "{name}: its card is on the page: {:?}", names());
-        assert!(boxes.has(&format!("{stem}-0")) && boxes.has(&format!("{stem}-1")), "{name}: the 5 hours and the week, a block each: {:?}", names());
-        assert!(!boxes.has(&format!("{stem}-2")), "{name}: no third window was told");
-        assert_eq!(boxes.has(&format!("{stem}-refresh")), sign, "{name}: the sign that asks again is Codex's alone: {:?}", names());
-        assert!(!boxes.has(other), "{name}: the other agent told nothing and has no card");
-        assert_eq!(items_of(cx, handle, &view)[..2], [subscriptions_page::WHAT_IT_IS, name], "{name}: the sentence, then its card (no word of how to be told)");
+        let stem = format!("card-subscriptions-{}", name.to_lowercase().replace(' ', "-"));
+        assert!(!boxes.0.keys().any(|key| key.starts_with(&stem)), "{name}: a plan has no card here, however it was told: {:?}", boxes.0.keys().collect::<Vec<_>>());
+        assert_eq!(items_of(cx, handle, &view).len(), 5, "{name}: the page holds what it held with no plan told");
     }
 }
 
@@ -122,12 +115,13 @@ fn the_window_says_which_days_the_switch_was_left_at_and_where_the_page_reads_fr
 }
 
 #[gpui_kit::test]
-fn a_search_for_the_plan_or_for_what_was_used_finds_the_page(cx: &mut TestAppContext) {
+fn a_search_for_what_was_used_finds_the_page_and_a_told_plan_is_no_row_of_it(cx: &mut TestAppContext) {
     let (_guard, _handle, view) = settings_window(cx, Page::Appearance, &Config::default());
     // The Used card is always on the page, so what it is searched by finds the page even when no agent has told.
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Subscriptions));
     assert!(rows.iter().any(|row| row.0 == subscriptions_page::USED_LABEL && row.2.contains("tokens") && row.2.contains("cost")), "{rows:?}");
+    // Mended to the new fact (the plans left Settings): a plan that was told is a row of no page any more.
     let _told = crate::testkit::limits::told_in_test("Codex", told(15, 33));
     let rows = cx.update(|cx| view.read(cx).searchable_of(Page::Subscriptions));
-    assert!(rows.iter().any(|row| row.0 == "Codex" && row.2.contains("resets") && row.2.contains("five hour")), "a told plan is a row, found by its windows: {rows:?}");
+    assert!(!rows.iter().any(|row| row.0 == "Codex"), "a told plan is not looked through in Settings: {rows:?}");
 }
