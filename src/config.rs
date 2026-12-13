@@ -1418,7 +1418,8 @@ where
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct TerminalConfig {
-    /// Lines kept above the screen.
+    /// Lines kept above the screen. A pane so wide that this many lines would take more than a quarter of a gigabyte of memory keeps
+    /// fewer: the 10,000 lines of the default are kept whole up to 1,118 columns, 100,000 lines up to 111.
     pub scrollback: usize,
     /// Whether Option sends Escape-prefixed keys, as shells expect.
     #[serde(deserialize_with = "deserialize_option_as_meta")]

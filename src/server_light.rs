@@ -147,11 +147,12 @@ impl PaneInner {
     pub(super) fn lighten(&mut self) -> usize {
         let rows = self.term.history_size().saturating_sub(KEEP);
         let cold = Cold::pack(self.term.grid(), rows);
+        let kept = osc::rows_kept(self.scrollback, self.term.columns());
         let grid = self.term.grid_mut();
         // Dropping the oldest rows is what `update_history` does when the limit is lower than what is held; the limit is then put back
         // to what the pane has, and no row is made. The rows are freed at once and not kept for the next lines (`truncate`).
         grid.update_history(KEEP);
-        grid.update_history(self.scrollback);
+        grid.update_history(kept);
         grid.truncate();
         self.light.cold = Some(cold);
         rows
@@ -163,13 +164,14 @@ impl PaneInner {
         let Some(cold) = self.light.cold.take() else {
             return;
         };
+        let kept = osc::rows_kept(self.scrollback, self.term.columns());
         let grid = self.term.grid_mut();
         // The limit is raised by the rows to come back, and `initialize_all` adds that many blank rows at the old end; the packed rows are
         // written into them, and the limit is put back to what the pane has.
         grid.update_history(grid.history_size() + cold.rows);
         grid.initialize_all();
         cold.unpack(grid);
-        grid.update_history(self.scrollback);
+        grid.update_history(kept);
         grid.truncate();
         self.light.used = Instant::now();
     }

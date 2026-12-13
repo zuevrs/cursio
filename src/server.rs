@@ -3195,7 +3195,7 @@ impl Server {
         let events = Events::default();
         let scrollback = spec.scrollback.min(100_000);
         let term = Term::new(
-            osc::emulator(scrollback, Osc52::CopyPaste),
+            osc::emulator(osc::rows_kept(scrollback, size.cols as usize), Osc52::CopyPaste),
             &GridSize(size.cols as usize, size.rows as usize),
             events.clone(),
         );
@@ -6428,6 +6428,8 @@ fn resize(pane: &Pane, inner: &mut PaneInner, size: Size) {
         // is resizing it is at work in it, so the grace is counted from here also for a pane that was whole (see `server_light`).
         inner.wake();
         inner.used_now();
+        // The history is allowed what the new width costs (`osc::rows_kept`) before its rows are wrapped again.
+        osc::fit_history(&mut inner.term, inner.scrollback, size.cols as usize);
         // A console of Windows paints its screen again at a new size, over the lines of the history that a taller grid would show (`os_pty::resize_grid`).
         #[cfg(windows)]
         crate::os_pty::resize_grid(&mut inner.term, size.cols as usize, size.rows as usize);
@@ -7765,6 +7767,11 @@ mod keep_tests;
 #[cfg(test)]
 #[path = "server_keep_pace_tests.rs"]
 mod keep_pace_tests;
+
+/// What the width of a pane does to its history: fewer rows when it is made wider, more when it is made narrower, and no more than its width allows when it is woken.
+#[cfg(test)]
+#[path = "server_history_tests.rs"]
+mod history_tests;
 
 /// The tape of an agent's pane: which panes have one, what is put on it, and what the saving thread does about the tapes.
 #[path = "server_tape.rs"]

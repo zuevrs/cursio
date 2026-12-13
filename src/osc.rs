@@ -43,6 +43,82 @@ pub fn emulator(scrollback: usize, osc52: Osc52) -> Config {
     }
 }
 
+/// How many bytes one cell of the emulator's grid takes. Every row of a history holds a cell for each column of the
+/// pane, blank or not, so a row costs this much for each column.
+pub const CELL_BYTES: usize = std::mem::size_of::<alacritty_terminal::term::cell::Cell>();
+
+/// The most that the history of ONE terminal may take, in bytes of its cells: a quarter of a gigabyte. A pane has two
+/// terminals, the server's and its window's, so it holds this much twice, and a pane that is wide has rows that cost
+/// more: 100,000 rows (the largest setting) at the 165 columns of a window of the usual size took 400 MB in the server
+/// and 430 MB in the window. A pane up to 111 columns wide keeps all 100,000 rows, and the default of 10,000 rows is
+/// kept whole at any width up to 1,118 columns.
+pub const HISTORY_BYTES: usize = 256 << 20;
+
+/// How many rows of history a terminal `columns` wide keeps when its person asked for `wanted`: the rows that were
+/// asked for, or the rows that `HISTORY_BYTES` holds at that width when they are fewer. The setting is not changed by
+/// this: it is what a pane of that width can afford.
+pub fn rows_kept(wanted: usize, columns: usize) -> usize {
+    rows_within(ceiling(), wanted, columns)
+}
+
+/// `rows_kept` for any ceiling of `bytes`.
+pub fn rows_within(bytes: usize, wanted: usize, columns: usize) -> usize {
+    wanted.min(bytes / (columns.max(1) * CELL_BYTES))
+}
+
+/// Sets the history of `term` to what `columns` allow of `wanted` rows, for a terminal that is about to be made
+/// `columns` wide (`Term::resize`): before it and not after, so that a history that is too long for the new width is
+/// cut at the old rows and not wrapped again first, and one that is allowed more is let grow as the rows wrap. A
+/// terminal that is already `columns` wide has it right. On the alternate screen the history that counts is the other
+/// grid's, which only a full set of options reaches: it is left for the next resize.
+pub fn fit_history<T: EventListener>(term: &mut Term<T>, wanted: usize, columns: usize) {
+    use alacritty_terminal::grid::Dimensions as _;
+
+    if term.columns() == columns || term.mode().contains(TermMode::ALT_SCREEN) {
+        return;
+    }
+    let grid = term.grid_mut();
+    grid.update_history(rows_kept(wanted, columns));
+    // The rows that were cut are freed at once and not kept for the next lines (see `server_light`).
+    grid.truncate();
+}
+
+/// What `rows_kept` divides: `HISTORY_BYTES`, and in a test whatever that test says for its own thread
+/// (`with_ceiling`), so that the places that apply it are tried with a few kilobytes and not with a quarter of a
+/// gigabyte.
+fn ceiling() -> usize {
+    #[cfg(test)]
+    {
+        if let Some(bytes) = TEST_CEILING.with(std::cell::Cell::get) {
+            return bytes;
+        }
+    }
+    HISTORY_BYTES
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_CEILING: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Runs `run` with a ceiling of `bytes` for the history of every terminal that this thread makes, resizes or lightens,
+/// and puts the ceiling back after it, also when it panics.
+#[cfg(test)]
+pub(crate) fn with_ceiling<R>(bytes: usize, run: impl FnOnce() -> R) -> R {
+    struct Back(Option<usize>);
+    impl Drop for Back {
+        fn drop(&mut self) {
+            TEST_CEILING.with(|ceiling| ceiling.set(self.0));
+        }
+    }
+    let _back = Back(TEST_CEILING.with(|ceiling| ceiling.replace(Some(bytes))));
+    run()
+}
+
+#[cfg(test)]
+#[path = "osc_history_tests.rs"]
+mod history_tests;
+
 /// What ends a word for a double click: blanks, brackets and braces, quotes, a comma, a semicolon, a pipe, a backtick,
 /// and the vertical line of a box. Nothing that is in a path (`/ . - _ ~ + @ %`) or in a URL (`: ? & = # %`) does, so
 /// that `~/src/cursio.rs:12:5` and `https://example.com/a?b=c#d` are each taken whole, and a word between quotes is

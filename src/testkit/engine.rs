@@ -147,6 +147,9 @@ pub(crate) mod plugin_scaffold {
 pub(crate) mod plugin_scenes {
     pub(crate) use crate::plugin_scenes::{scenes_in, scenes_on};
 }
+pub(crate) mod osc {
+    pub(crate) use crate::osc::with_ceiling;
+}
 pub(crate) mod procinfo {
     pub(crate) use crate::procinfo::{HomePin, home_is_pinned_in_test, pin_home_in_test};
     #[cfg(windows)]

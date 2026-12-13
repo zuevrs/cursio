@@ -28,7 +28,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufReader, Write as _};
 #[cfg(unix)]
 use std::os::unix::net::UnixStream;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 // Where the standard library has no Unix socket the same name is the loopback socket with a key (`os_socket`).
 #[cfg(windows)]
 use crate::os_socket::Stream as UnixStream;
@@ -356,6 +356,9 @@ pub struct Sink {
     /// How many of the server's pictures of the pane were put in (`restore`): a window that said its size again counts them to know whether
     /// the answer came (`cede`).
     restores: AtomicU64,
+    /// How many rows of history the pane's terminal is meant to keep before the width cuts them (`keeps`; none until the window has said, and then the
+    /// terminal is left as it is): what a picture of another width is given room for.
+    history: AtomicUsize,
 }
 
 /// What a sink knows of the conversation that its pane may hold.
@@ -388,7 +391,15 @@ impl Sink {
             chatter: Mutex::new(Chatter::default()),
             first_screen: AtomicBool::new(false),
             restores: AtomicU64::new(0),
+            history: AtomicUsize::new(0),
         })
+    }
+
+    /// Says how many rows of history the pane's terminal is meant to keep, before the width of the pane cuts them (`osc::rows_kept`): the person's rows, or the few that
+    /// a terminal holds while it is out of sight. A picture of the pane that is another width than the terminal is put in at the width that it has, and with the room for
+    /// that many rows.
+    pub fn keeps(&self, rows: usize) {
+        self.history.store(rows, Ordering::Relaxed);
     }
 
     /// Says how big a cell of the pane is in points, as the window draws it: a picture that a program puts on the screen covers as many rows and
@@ -527,6 +538,10 @@ impl Sink {
             let mut term = self.term.lock();
             let (cols, rows) = (cols.clamp(1, MOST_COLS) as usize, rows.clamp(1, MOST_ROWS) as usize);
             if term.columns() != cols || term.screen_lines() != rows {
+                let kept = self.history.load(Ordering::Relaxed);
+                if kept > 0 {
+                    osc::fit_history(&mut term, kept, cols);
+                }
                 term.resize(GridSize { cols, rows });
             }
             parser.advance(&mut *term, pieces.next().unwrap_or_default());

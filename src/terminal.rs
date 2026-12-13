@@ -718,7 +718,7 @@ impl Terminal {
         let wake_pending = Arc::new(AtomicBool::new(false));
         let proxy = Proxy::buffered(tx, inbox.clone(), wake_pending.clone());
         let term = Term::new(
-            emulator(scrollback),
+            emulator(crate::osc::rows_kept(scrollback, cols as usize)),
             &GridSize {
                 cols: cols as usize,
                 rows: rows as usize,
@@ -727,6 +727,7 @@ impl Terminal {
         );
         let term = Arc::new(FairMutex::new(term));
         let sink = Sink::new(term.clone(), proxy);
+        sink.keeps(scrollback);
         let images = sink.images.clone();
         session.register(id, sink.clone());
 
@@ -2401,6 +2402,7 @@ impl Terminal {
                 }
                 crate::cede::Step::Flip => {}
             }
+            crate::osc::fit_history(&mut term, self.history_wanted(), cols as usize);
             #[cfg(windows)]
             crate::os_pty::resize_grid(&mut term, cols as usize, rows as usize);
             #[cfg(not(windows))]
@@ -2416,6 +2418,7 @@ impl Terminal {
             self.cede.reset(self.sink.restores());
             let mut term = self.term.lock();
             if term.columns() != cols as usize || term.screen_lines() != rows as usize {
+                crate::osc::fit_history(&mut term, self.history_wanted(), cols as usize);
                 #[cfg(windows)]
                 crate::os_pty::resize_grid(&mut term, cols as usize, rows as usize);
                 #[cfg(not(windows))]
@@ -2912,6 +2915,7 @@ impl Terminal {
             return false;
         }
         self.light = true;
+        self.sink.keeps(LIGHT_LINES);
         let offset = {
             let mut term = self.term.lock();
             let offset = self.without_title_news(|| lighten_term(&mut term));
@@ -2936,6 +2940,7 @@ impl Terminal {
             return;
         }
         self.light = false;
+        self.sink.keeps(self.scrollback);
         // Nothing is behind what is held while it is less than all that was kept: only a history that
         // came up to it may have lost lines (and the server has them).
         let cut = {
@@ -2987,6 +2992,11 @@ impl Terminal {
     /// How many lines of history are held here.
     pub fn history(&self) -> usize {
         self.term.lock().history_size()
+    }
+
+    /// The rows of history that this terminal is meant to keep before the width of the pane cuts them (`osc::rows_kept`): the person's rows, or the few that it holds while it is out of sight.
+    fn history_wanted(&self) -> usize {
+        if self.light { LIGHT_LINES } else { self.scrollback }
     }
 
     /// Forgets the history and has the shell redraw its prompt at the top.
@@ -3517,7 +3527,8 @@ pub(crate) fn prepare_restore_term<T: alacritty_terminal::event::EventListener>(
     scrollback: usize,
 ) -> bool {
     let cut = history_was_cut(term.history_size());
-    term.set_options(emulator(scrollback));
+    let width = term.columns();
+    term.set_options(emulator(crate::osc::rows_kept(scrollback, width)));
     cut
 }
 
@@ -3563,6 +3574,11 @@ impl Drop for Terminal {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_size_tests.rs"]
 mod size_tests;
+
+/// The rows of history that the width of a pane allows (`osc::rows_kept`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "terminal_history_tests.rs"]
+mod history_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "terminal_smooth_resize_tests.rs"]

@@ -483,7 +483,7 @@ impl Server {
         let master = pty::adopt_master(state.master_fd).map_err(|error| format!("pane {}: {}", state.id, crate::io_words::why(&error)))?;
         let size = Size { cols: state.cols, rows: state.rows, cell_w: state.cell_w, cell_h: state.cell_h };
         let events = Events::default();
-        let mut term = Term::new(osc::emulator(state.scrollback, Osc52::CopyPaste), &GridSize(size.cols as usize, size.rows as usize), events.clone());
+        let mut term = Term::new(osc::emulator(osc::rows_kept(state.scrollback, size.cols as usize), Osc52::CopyPaste), &GridSize(size.cols as usize, size.rows as usize), events.clone());
         let mut parser = Processor::new();
         parser.advance(&mut term, screen);
         // What drawing the screen again made the terminal say (a title, a bell) is not news: the title is the one that was carried, and nothing rang.
