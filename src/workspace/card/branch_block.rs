@@ -632,8 +632,8 @@ impl Workspace {
             .into_any_element()
     }
 
-    /// The Branch view as a popover over the field of a Thread, standing on the chip it opened from, where the panel has no room. A click
-    /// beside it, or Escape, puts it away.
+    /// The Branch view as a popover over the field of a Thread, standing on the chip it opened from, where the panel has no room; under the chip where the chip is too high in the window to leave room
+    /// over it. A click beside it, or Escape, puts it away.
     pub(in crate::workspace) fn render_branch_popover(&self, size: (f32, f32), cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let pop = self.files.card.ship.popover.as_ref()?;
         let root = self.branch_folder_of(pop.pane)?;
@@ -642,7 +642,7 @@ impl Workspace {
         let width = (size.0 - 16.0).clamp(240.0, 340.0);
         // The chip says where it was drawn in real points; the window is laid out in design points.
         let left = crate::scale::design(f32::from(pop.from.left())).min(size.0 - width - 8.0).max(8.0);
-        let bottom = (size.1 - crate::scale::design(f32::from(pop.from.top())) + 6.0).max(8.0);
+        let chip = (crate::scale::design(f32::from(pop.from.top())), crate::scale::design(f32::from(pop.from.bottom())));
         let tip = self.branch_conflict_tip(&root);
         // The card has the page of a commit too, with the first files of it and how many it leaves out (`commit_page::MOST_IN_CARD`).
         let (block, high) = match self.commit_page_of(&root, &plan, Some(commit_page::MOST_IN_CARD)) {
@@ -654,7 +654,6 @@ impl Workspace {
         let card = anatomy::frame(&theme, design::Tone::Floating)
             .absolute()
             .left(px(left))
-            .bottom(px(bottom))
             .w(px(width))
             // Every part of the block has one fixed height, so the card is as tall as the plan says and the same on every frame.
             .h(px(high))
@@ -662,6 +661,10 @@ impl Workspace {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
             .child(block);
+        let card = match stand(chip, high, size.1) {
+            Stand::Over(bottom) => card.bottom(px(bottom)),
+            Stand::Under(top) => card.top(px(top)),
+        };
         let card = probe::named(card, || "branch-card".to_string());
         let focus = self.files.card.ship.focus.clone();
         Some(
@@ -681,5 +684,51 @@ impl Workspace {
                 .child(popover_kit::arrive(card, "branch-popover"))
                 .into_any_element(),
         )
+    }
+}
+
+/// Where the card of the popover stands against the chip that it opened from, in design points.
+#[derive(Debug, PartialEq)]
+pub(in crate::workspace) enum Stand {
+    /// With its foot this far from the window's foot.
+    Over(f32),
+    /// With its top this far from the window's top.
+    Under(f32),
+}
+
+/// Where a card `high` tall stands in a window `window` high, for a chip that was drawn from `chip.0` to `chip.1`. The card stands with its foot 6 points over the chip where the window has room for it
+/// there. The chip in a pane's head is high in the window, and says only where it was pressed (a point, at the middle of the chip): a card stood over it would be drawn out of the window with its
+/// controls out of reach, so it hangs under the chip instead, clear of the half of the chip below the press, and in the window as far as the window's height allows.
+pub(in crate::workspace) fn stand(chip: (f32, f32), high: f32, window: f32) -> Stand {
+    let (top, bottom) = chip;
+    if top - 6.0 - high >= 8.0 {
+        Stand::Over((window - top + 6.0).max(8.0))
+    } else {
+        Stand::Under((bottom + crate::controls::HIT / 2.0 + 6.0).min(window - high - 8.0).max(8.0))
+    }
+}
+
+#[cfg(test)]
+mod stand_tests {
+    use super::*;
+
+    /// A card of the height that a plan with a pull request has, and a window that it fits in.
+    const HIGH: f32 = 278.0;
+    const WINDOW: f32 = 700.0;
+
+    #[test]
+    fn the_card_stands_over_a_chip_that_leaves_room_over_it() {
+        let Stand::Over(foot) = stand((600.0, 624.0), HIGH, WINDOW) else { panic!("a chip low in the window has room over it") };
+        assert!(WINDOW - foot <= 600.0 && WINDOW - foot - HIGH >= 0.0, "the card ends over the chip and is in the window: its foot is {foot} from the window's");
+    }
+
+    #[test]
+    fn the_card_hangs_under_a_chip_that_is_too_high_to_leave_room_over_it_and_stays_in_the_window() {
+        // The chip in the head of a pane at the top: pressed at its middle, which is the whole box that it gives.
+        let Stand::Under(top) = stand((65.0, 65.0), HIGH, WINDOW) else { panic!("a chip high in the window has no room over it") };
+        assert!(top > 65.0 && top + HIGH <= WINDOW, "the card is under the press and ends in the window: its top is {top}");
+        // In a window too short for the card under the chip, it is never put over the window's top.
+        let Stand::Under(top) = stand((65.0, 65.0), HIGH, 280.0) else { panic!("a chip high in the window has no room over it") };
+        assert!(top >= 0.0, "the card begins in the window: {top}");
     }
 }

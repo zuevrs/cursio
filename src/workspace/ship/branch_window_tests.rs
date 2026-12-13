@@ -564,7 +564,9 @@ fn in_a_window_too_narrow_for_the_panel_the_chain_opens_a_popover_with_the_same_
     // height less that gap, and the card (`branch_card_window_tests`) is as tall as `card_height` says.
     let told = crate::workspace::card::branch_view::height(&plan) - 8.0;
     assert!((at[3] - told).abs() < 1.0, "the block of the popover is as tall as the plan says ({told}): {at:?}");
-    assert!(at[1] + at[3] <= chip[1] + 0.5, "and stands over the chip it opened from: {at:?} over {chip:?}");
+    // Mended to the new fact: the chip is in the head of the pane, high in the window, so there is no room over it for the card and it hangs under the chip (`card::branch_block::stand`).
+    // This used to say "over the chip", and the card stood there, drawn out of the top of the window, since only its width was looked at.
+    assert!(at[1] >= chip[1] + chip[3] - 0.5 && at[1] + at[3] <= 700.5, "and hangs under the chip it opened from, in the window: {at:?} under {chip:?}");
 
     // Escape puts it away, and the chip is where it was.
     let escape = gpui_kit::KeyDownEvent { keystroke: gpui_kit::Keystroke::parse("escape").expect("a key"), is_held: false, prefer_character_input: false };

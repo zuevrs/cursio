@@ -34,10 +34,22 @@ fn with_the_popover_open(cx: &mut TestAppContext, name: &str) -> (StandIn, PathB
 #[gpui_kit::test]
 fn a_press_in_the_thread_beside_the_popover_puts_it_away(cx: &mut TestAppContext) {
     let (_gh, repo, scene) = with_the_popover_open(cx, "press-away");
-    // The top of the pane, far from the card that stands over the field.
-    click_at(cx, scene.handle, 180.0, 40.0);
+    // The card hangs under the chip in the head of the pane, so the Thread's room beside it is the room under it: a press there, in the middle of the card's width.
+    let card = spots(cx, scene.handle, "branch-")["branch-card"];
+    click_at(cx, scene.handle, card[0] + card[2] / 2.0, card[1] + card[3] + 60.0);
     frame(cx, &scene);
     assert!(!popover_is_open(cx, &scene), "a press beside the popover puts it away");
+    let _ = fs::remove_dir_all(&repo);
+}
+
+/// The chip stands in the head of the pane, high in the window, and the card that it opens is in the window with all of it. A card that stood over the chip was drawn out of the top of the window: its
+/// controls were out of reach, and a press at the top of the pane landed on the part of it that was left.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_popover_from_the_chip_in_the_head_stands_inside_the_window(cx: &mut TestAppContext) {
+    let (_gh, repo, scene) = with_the_popover_open(cx, "press-inside");
+    let card = spots(cx, scene.handle, "branch-")["branch-card"];
+    assert!(card[0] >= 0.0 && card[1] >= 0.0 && card[0] + card[2] <= 480.0 && card[1] + card[3] <= 700.0, "the whole card is in the window of 480 by 700: {card:?}");
     let _ = fs::remove_dir_all(&repo);
 }
 
