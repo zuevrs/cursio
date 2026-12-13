@@ -59,6 +59,9 @@ mod zoom_tests;
 // A new blank tab does not bring the web view in front of the window's empty page while its own blank page loads.
 #[cfg(all(test, feature = "offscreen"))]
 mod blank_tab_tests;
+// A page that did not load is called by its address, not by the title of the page before it.
+#[cfg(all(test, feature = "offscreen"))]
+mod failed_name_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod search_tests;
 
@@ -171,7 +174,7 @@ pub(super) fn window_said() -> Vec<String> {
 
 /// What a tab is called on its chip: the page's title, or where it is, or `New tab`.
 fn tab_label(page: &PageState) -> String {
-    let title = page.title.trim();
+    let title = page.own_title().trim();
     if !title.is_empty() {
         return title.to_string();
     }
@@ -576,7 +579,7 @@ impl Workspace {
         let Some(native) = self.browser.native.as_ref().filter(|native| native.source == Source::Person) else { return };
         let index = native.tabs.iter().position(|tab| tab.id == native.current).unwrap_or(0);
         if let Some(tab) = native.tabs.get(index) {
-            self.browser.at = At { tab: index, url: tab.page.url.clone(), title: tab.page.title.clone(), loading: tab.page.loading };
+            self.browser.at = At { tab: index, url: tab.page.url.clone(), title: tab.page.own_title().to_string(), loading: tab.page.loading };
         }
     }
 

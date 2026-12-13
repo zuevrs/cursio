@@ -64,6 +64,12 @@ pub enum Change {
 
 #[cfg(any(target_os = "macos", all(windows, feature = "native-browser"), test))]
 impl PageState {
+    /// What the page calls itself, where it is a page: its title, and nothing for an address that did not load. The title that is left from the page before is not the name of a load that
+    /// failed (the card in its place says `Can't reach` and the address), so a tab, a chip and the foot take the address that was asked for where they find no title.
+    pub fn own_title(&self) -> &str {
+        if self.failed.is_some() { "" } else { self.title.as_str() }
+    }
+
     /// Takes a change in. A page that starts loading has not failed (yet), and one that is told to a new address forgets the failure of the old.
     pub fn apply(&mut self, change: Change) {
         match change {

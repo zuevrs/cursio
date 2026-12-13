@@ -261,3 +261,18 @@ fn a_failure_is_forgotten_when_the_page_goes_on_to_another_address_or_loads_agai
     page.apply(Change::Loading(true));
     assert!(page.failed.is_none(), "a page that loads again has not failed yet");
 }
+
+#[test]
+fn a_page_that_did_not_load_has_no_title_of_its_own_and_the_title_of_the_page_before_it_is_not_its_name() {
+    let mut page = PageState::default();
+    page.apply(Change::Url("https://a.example/".to_string()));
+    page.apply(Change::Title("A".to_string()));
+    assert_eq!(page.own_title(), "A", "a page that loaded is called what it says");
+    page.apply(Change::Url("https://b.example/".to_string()));
+    page.apply(Change::Failed("the connection was refused".to_string()));
+    assert_eq!(page.own_title(), "", "the address that did not open is no page of A's");
+    assert_eq!(page.title, "A", "what the system last said of the title is kept, as it says nothing again for a page that has the same one");
+    page.apply(Change::Loading(true));
+    page.apply(Change::Title("B".to_string()));
+    assert_eq!(page.own_title(), "B", "a page that loads is called what it says again");
+}
