@@ -17,4 +17,5 @@ mod hostile_keys;
 mod hostile_paste;
 mod hostile_size;
 mod mixed_clipboard;
+mod offer_odd_letters;
 mod send_too_long;
