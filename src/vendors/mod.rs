@@ -1751,7 +1751,8 @@ pub trait VendorAcpQuirks: Send + Sync {
 
     /// Why this agent's start is long, in words that are true of EVERY start of it and not only the first: the line under the count of a Thread that waits for the agent says them, where it would say what a first
     /// start of any agent with a long start takes (`first_start_words`, said once for each run, by the first Thread). Hermes Agent starts a background gateway of its own when none is running, and that is
-    /// most of a start after the first (SEEN on 0.23.6: about 34 of the 47 seconds of one). A card that says nothing keeps the words of a first start.
+    /// most of a start after the first (SEEN on 0.23.6: about 34 of the 47 seconds of one). A card that says nothing keeps the words of a first start. The words are plain and short, as the line
+    /// under a count is, and are asked through `tr!` where they are said.
     fn slow_start_reason(&self) -> Option<&'static str> {
         None
     }

@@ -7623,6 +7623,7 @@ after {took}	спустя {took}
 {agent} stopped	{agent} остановился
 waiting for its background service to start	ждём запуска его фоновой службы
 Its folder is gone: {name}	Его папки больше нет: {name}
+Hermes starts a background service first. That can take a minute, and longer the first time.	Hermes сначала запускает фоновую службу. Это может занять минуту, а в первый раз дольше.
 Not resumed: something else is running in this pane.	Не возобновлено: в этой панели уже что-то запущено.
 Not resumed: reconnecting. Try again when it is back.	Не возобновлено: идёт переподключение. Повторите, когда связь вернётся.
 Not resumed: Cursio does not know how to start this agent again.	Не возобновлено: Cursio не знает, как снова запустить этого агента.

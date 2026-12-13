@@ -292,7 +292,7 @@ fn says_long_first_start(key: &'static str, view: gpui_kit::EntityId, cx: &mut A
 /// true of every start of that agent and so is said by every Thread of it; else the words of a FIRST start, which only the first Thread of the run says (`first_to_say`, asked only then).
 fn long_start_line(card: &crate::vendors::VendorSpec, first_to_say: impl FnOnce() -> bool) -> Option<String> {
     match card.acp_quirks.slow_start_reason() {
-        Some(reason) => Some(reason.to_string()),
+        Some(reason) => Some(tr!(reason).to_string()),
         None => first_to_say().then(|| first_start_words(card.typical_start_secs)),
     }
 }
@@ -587,7 +587,7 @@ impl RenderOnce for Starting {
             // that line too, so that the seconds do not read as a hang. The first install of an adapter that Cursio makes (`pi`) has no such card and keeps the line alone.
             // What the agent printed last stands under both: a dependency sync that goes on for minutes is the start that most needs the one sign of life (`Event::Printing` is told while the install lasts too).
             return printed_under(match long_start_card(&self.who, self.command.as_deref()).and_then(|card| card.acp_quirks.slow_start_reason()) {
-                Some(reason) => stacked(line, under(reason.to_string())),
+                Some(reason) => stacked(line, under(tr!(reason).to_string())),
                 None => line.into_any_element(),
             });
         }

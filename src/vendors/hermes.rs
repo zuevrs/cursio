@@ -365,7 +365,7 @@ impl VendorAcpQuirks for HermesQuirks {
     /// took minutes (the third start in one new root answered after 151 s at a load of 5 to 9, the two before it ended at 240 s: 10.5 minutes in all; 331 s alone at a load of 10). The Thread tells this line under the count of every start of it
     /// that goes past six seconds, and under the line that says it is getting itself ready.
     fn slow_start_reason(&self) -> Option<&'static str> {
-        Some("Hermes first starts a background gateway of its own, unless one is already running, and the first start of a new data root sets up its own dependencies. That can take up to a minute, and minutes for a new data root.")
+        Some(tr_const!("Hermes starts a background service first. That can take a minute, and longer the first time."))
     }
 
     /// The same fact in the few words that the line over the rows says after five seconds (the timeline of a window of 2026-12-09: 35 s and 46 s between `session/new` sent and the answer after a long idle, 1.6 s a minute
