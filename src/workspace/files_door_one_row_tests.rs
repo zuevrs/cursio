@@ -73,6 +73,9 @@ fn open(cx: &mut TestAppContext, width: f32, panes: &[PaneId], hidden: &[&str], 
             terminal.hears(&[crate::chat::Event::Reset, crate::chat::Event::Hello { who: "OpenCode".into(), cwd: "/w/100".into(), ready: true, session: Some("sess-100".into()) }], cx);
         });
     });
+    // The window is in front, as it is while a person points in it: the top row of a window that conceals it comes for a pointer only then (`notify::window_active`, which a script's `active yes`
+    // turns on the same way), and with it the head of the first card, so a window that is never in front by itself, as an offscreen one is not, had nothing to point at.
+    crate::notify::pretend_active(Some(true));
     cx.run_until_parked();
     settle(cx);
     (guard, handle, view)
@@ -130,6 +133,12 @@ fn card_is_open(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool 
 fn picture(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str, pane: PaneId) -> Option<bool> {
     let id = ElementId::NamedChild(Arc::new(ElementId::from((name, pane))), "picture".into());
     cx.update_window(handle, |_, window, _| window.try_find(id).map(|part| part.visible())).expect("the window is open")
+}
+
+/// Whether the picture of a button of the head is drawn, by what `picture` says: it waits for the head's group and the group is pointed at, or it waits for no group (the head is drawn whole, as it
+/// is while the window's top row is in, `pane_view`'s `buttons`).
+fn shown_in_the_head(picture: Option<bool>) -> bool {
+    picture != Some(false)
 }
 
 /// The names that the last frame drew inside this box, from the left.
@@ -222,8 +231,10 @@ fn the_files_door_is_clear_at_rest_drawn_with_the_pointer_on_the_head_and_never_
     let head = on_the_head_of(cx, handle, 100);
     point_on_the_head(cx, handle, head);
     let pointed = boxes(cx, handle);
-    assert_eq!(picture(cx, handle, "pane-files", 100), Some(true), "the pointer on the head brings it, with the head's other signs");
-    assert_eq!(picture(cx, handle, "bar-more", 100), Some(true));
+    // MENDED to the new fact (`chrome`, A1374: the head of a card at the window's top comes and goes with the row of the window's buttons): the pointer that came down onto the head from the gutter has the row in,
+    // and a head that is drawn whole with the row waits for no group (`picture` says none), where a head that the row does not hold is drawn by the pointer on it (`Some(true)`). Either way the door is drawn.
+    assert!(shown_in_the_head(picture(cx, handle, "pane-files", 100)), "the pointer on the head brings it, with the head's other signs");
+    assert!(shown_in_the_head(picture(cx, handle, "bar-more", 100)), "and the window's door");
     for name in THE_SIGNS {
         assert_eq!(at_rest[name], pointed[name], "{name}: nothing jumps when the pointer comes");
     }
