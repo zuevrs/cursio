@@ -102,6 +102,8 @@ mod hostile_tests;
 mod long_lists_tests;
 #[cfg(test)]
 mod added_then_deleted_tests;
+#[cfg(test)]
+mod stage_steps_tests;
 /// Who owns a file, by the CODEOWNERS file of the repository: only a window narrows a list by it.
 #[cfg(feature = "gui")]
 pub mod owners;
