@@ -83,6 +83,9 @@ mod person_command_tests;
 // What the model thought, in a session that is loaded again.
 #[cfg(test)]
 mod thought_replay_tests;
+// A compaction that pi made earlier, in a session that is loaded again.
+#[cfg(test)]
+mod compaction_replay_tests;
 
 /// The words of the refusal that asks a person to sign in: the adapter's own (`pi-acp`), so that the Thread says the same on both roads.
 const SIGN_IN_WORDS: &str = "Authentication required: Configure an API key or log in with an OAuth provider.";
@@ -633,7 +636,8 @@ fn said_in(content: Option<&Value>) -> Option<String> {
 
 /// What was said in a session, as the updates that a load tells before it is answered: the person's words, pi's thoughts and answers, and the row of each tool call with what it came to, in the order
 /// they stand in `get_messages` (the adapter tells the same, from the same answer), what an extension showed as a row of its own (`extension_message_rows`) and a command that the person ran on pi's
-/// screen (`person_command_rows`). A message of another kind (a summary) is not told, and of a very long session only the latest `MOST_REPLAYED` messages are.
+/// screen (`person_command_rows`), and the note of a compaction that pi made. A message of another kind (the summary of a branch) is not told, and of a very long session only the latest `MOST_REPLAYED`
+/// messages are.
 fn replay(messages: &[Value], session: &str, to: &mut Outs) {
     // The arguments of a call, kept from the message that made it until the message that holds its result.
     let mut calls: HashMap<String, (String, Value)> = HashMap::new();
@@ -669,6 +673,15 @@ fn replay(messages: &[Value], session: &str, to: &mut Outs) {
                     to.update(session, call);
                     to.update(session, result);
                 }
+            }
+            // A compaction that pi made earlier in the session: the note that a compaction ends with while the Thread watches one, where pi draws its summary in a box. The summary is not told: it is
+            // a page of the model's own, and a note that held all of it would bury the words that follow.
+            "compactionSummary" => {
+                let mut update = json!({"sessionUpdate": "compaction_update", "status": "completed"});
+                if let Some(before) = message.get("tokensBefore").and_then(Value::as_u64) {
+                    update["tokensBefore"] = json!(before);
+                }
+                to.update(session, update);
             }
             // A command that the person ran on pi's screen: the row of a command, where pi draws a box.
             "bashExecution" => {

@@ -308,8 +308,8 @@ fn a_load_tells_what_was_said_in_the_session_before_it_is_answered_and_a_resume_
         json!({"role": "assistant", "content": [{"type": "text", "text": "Two files."}]}),
         json!({"role": "user", "content": [{"type": "text", "text": "read "}, {"type": "text", "text": "a.txt"}, {"type": "image", "data": "AAAA", "mimeType": "image/png"}]}),
         json!({"role": "toolResult", "toolCallId": "call-2", "toolName": "read", "isError": true, "content": [{"type": "text", "text": "no such file"}]}),
-        // Kinds that are not told: a summary and a message with nothing in it. A command that the person ran themselves is told as the row of a command (`person_command_rows`), and the thought of an answer
-        // as a thought (`thought_replay_tests`): this pin said that neither was told, and says the new fact.
+        // A message with nothing in it is not told. A compaction is told as its note (`compaction_replay_tests`), a command that the person ran themselves as the row of a command (`person_command_rows`)
+        // and the thought of an answer as a thought (`thought_replay_tests`): this pin said that none of the three was told, and says the new facts.
         json!({"role": "compactionSummary", "summary": "earlier"}),
         json!({"role": "bashExecution", "command": "pwd", "output": "/work"}),
         json!({"role": "assistant", "content": []}),
@@ -322,14 +322,14 @@ fn a_load_tells_what_was_said_in_the_session_before_it_is_answered_and_a_resume_
     }).collect();
     let told: Vec<&str> = order.iter().map(String::as_str).collect();
     assert_eq!(
-        told[..11],
+        told[..12],
         [
             "user_message_chunk", "agent_thought_chunk", "agent_message_chunk", "tool_call", "tool_call_update", "agent_message_chunk", "user_message_chunk", "tool_call", "tool_call_update",
-            "tool_call", "tool_call_update",
+            "compaction_update", "tool_call", "tool_call_update",
         ],
         "what was said comes in the order it was said: {told:?}"
     );
-    assert_eq!(told[11], "answer 1", "and the load is answered after it, not before: {told:?}");
+    assert_eq!(told[12], "answer 1", "and the load is answered after it, not before: {told:?}");
     let updates = updates(&wire.kept);
     assert_eq!(updates[0]["content"]["text"], "list the files");
     assert_eq!(updates[1]["content"]["text"], "I will look.", "pi's thoughts are told again, before the words that they came with");
@@ -341,7 +341,8 @@ fn a_load_tells_what_was_said_in_the_session_before_it_is_answered_and_a_resume_
     assert!(updates[4]["content"].to_string().contains("a.txt"));
     assert_eq!(updates[6]["content"]["text"], "read a.txt", "the words of a message of blocks are its text blocks, joined");
     assert_eq!((updates[8]["status"].as_str(), updates[7]["rawInput"].is_null()), (Some("failed"), true), "a call whose arguments were never seen is a row all the same: {updates:?}");
-    assert_eq!((updates[9]["rawInput"]["command"].as_str(), updates[10]["status"].as_str()), (Some("pwd"), Some("completed")), "a command that the person ran on pi's screen is the row of a command");
+    assert_eq!(updates[9]["status"], "completed", "a compaction that pi made earlier has its note");
+    assert_eq!((updates[10]["rawInput"]["command"].as_str(), updates[11]["status"].as_str()), (Some("pwd"), Some("completed")), "a command that the person ran on pi's screen is the row of a command");
     // A resume goes on from the session and says none of it.
     let mut resumed = Wire::started_in(SESSION);
     resumed.pi.history = wire.pi.history.clone();
