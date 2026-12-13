@@ -22,7 +22,7 @@ fn a_file_that_is_named_by_the_namespace_of_devices_is_not_asked_for_and_not_off
     let root = std::env::var("SystemRoot").expect("a Windows has its own folder");
     let device = format!(r"\\.\{root}\win.ini");
     assert!(Path::new(&device).is_file(), "{device} is win.ini by the namespace of devices");
-    let folder = crate::testkit::scratch::fresh("suggest-device");
+    let folder = crate::testkit::scratch::fresh_project("suggest-device");
     let (files, _) = derive_suggestions(&log_of(&folder, std::slice::from_ref(&device)));
     assert!(files.is_empty(), "a path of the namespace of devices is not offered, as the disk is not asked about it: {files:?}");
     // The same file in the spelling of a drive, and in the long one, is a file of this computer and is offered, as before (one at a time: the two are one file for the field).
@@ -36,7 +36,7 @@ fn a_file_that_is_named_by_the_namespace_of_devices_is_not_asked_for_and_not_off
 /// time of the network's own time-out if the disk were asked, and it is said at once by the words of the path).
 #[test]
 fn a_path_of_a_share_that_is_not_the_folder_of_the_thread_is_not_offered() {
-    let folder = crate::testkit::scratch::fresh("suggest-share");
+    let folder = crate::testkit::scratch::fresh_project("suggest-share");
     let paths: Vec<String> = [r"\\evil.example\share\a.rs", "//evil.example/share/a.rs", r"\\?\UNC\evil.example\share\a.rs"].iter().map(|path| path.to_string()).collect();
     let took = std::time::Instant::now();
     let (files, _) = derive_suggestions(&log_of(&folder, &paths));

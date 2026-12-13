@@ -33,7 +33,7 @@ fn turn_of(calls: usize, root: &str) -> chat::ChatLog {
 
 #[test]
 fn the_files_that_a_long_turn_names_are_looked_for_on_the_disk_a_bounded_number_of_times_for_each_update() {
-    let root = crate::testkit::scratch::fresh("suggest-cost");
+    let root = crate::testkit::scratch::fresh_project("suggest-cost");
     let root = root.to_string_lossy().into_owned();
     let asked = fixed("thread_view/suggestions_files_gone", 200).grow(|calls| {
         let log = turn_of(calls, &root);
@@ -55,7 +55,7 @@ fn the_files_that_a_long_turn_names_are_looked_for_on_the_disk_a_bounded_number_
 
 #[test]
 fn the_files_that_the_last_calls_name_are_offered_and_one_named_far_back_among_files_that_are_gone_is_not() {
-    let dir = crate::testkit::scratch::fresh("suggest-bound");
+    let dir = crate::testkit::scratch::fresh_project("suggest-bound");
     for name in ["old.rs", "recent.rs", "newest.rs"] {
         std::fs::write(dir.join(name), "pub fn it() {}\n").unwrap();
     }

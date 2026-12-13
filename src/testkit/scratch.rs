@@ -135,6 +135,15 @@ pub fn fresh(name: &str) -> PathBuf {
     })
 }
 
+/// A new project folder for a test: `project` inside a new folder of the test's own (`fresh`). What asks the disk about a project is keyed by the folder that holds it
+/// (`stuck_disk::looked_in`: the paths of one mount are one place, and a question that is out for a place turns the next one away at once), so a project straight under the
+/// shared temporary folder is one place for every test of the process that asks at the same moment. Inside a folder of its own, a project is a place that no other test asks.
+pub fn fresh_project(name: &str) -> PathBuf {
+    let project = fresh(name).join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    project
+}
+
 /// A new empty folder for a test that binds a socket called `socket` in it, removed when the thread of the test ends, as `fresh` does:
 /// `cursio-NAME-PID-N` under the temporary folder, or `/tmp/cursio-t-PID-N` where that would put the socket past `SOCKET_ROOM` bytes
 /// (`Scratch::for_socket_in`). A test names the socket it will bind so that the longest name it uses is the one that is measured.
