@@ -135,6 +135,24 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "the wait has an end (the tip's delay) and the fade is `TIP_IN` long; a tip that is shown and still asks nothing",
     },
+    // A tip that comes into sight (`Tip::comes_into_sight`) draws the window once more, so that a layer that gives way to a tip in sight is asked again with the tip in it.
+    Row {
+        file: "src/widgets.rs",
+        calls: 1,
+        what: "a tooltip that comes into sight: one more frame, for the layers that give way to a tip in sight",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "`note_in_sight` is true the first time a tip is drawn and false at every frame after it, so a tip that stands asks nothing",
+    },
+    // The panel of files that fills the window glides between its card and the room it fills (`render_files_fill`).
+    Row {
+        file: "src/workspace/files_fill.rs",
+        calls: 1,
+        what: "the panel of files on its way between its card and the room it fills: the next frame until it is at its box",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "the glide is a short spring that ends by itself, and nothing asks while the panel stands in either place; where motion is not wanted, or a script steps the clock, the panel is at its end at once and nothing asks",
+    },
     Row {
         file: "src/widgets/tip_travel.rs",
         calls: 1,
