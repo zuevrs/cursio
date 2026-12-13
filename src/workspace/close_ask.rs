@@ -26,6 +26,17 @@ const MARGIN: f32 = 8.0;
 const TALLEST: f32 = 360.0;
 /// How many programs the card names before it says how many more there are.
 pub(super) const MOST: usize = 5;
+
+/// Where the card that asks about a row of the LIST hangs, as its middle and its top in design points: beside the list, level with the row's top, as the card of a row stands
+/// (`beside_card`: Rex Beta opens its cards at the list's edge with the other rows in view), so that the row that is dimmed and the rows under it are read while the question is up. Where there is no
+/// room beside the list (a window about as wide as the list) it hangs just under the row. It is never over the row it asks about.
+pub(super) fn beside_row(row: crate::layout::Rect, list: crate::layout::Rect, at_right: bool, wide: f32, window_width: f32) -> (f32, f32) {
+    let gap = beside_card::GAP;
+    let left = if at_right { list.x - gap - wide } else { list.right() + gap };
+    let fits = if at_right { left >= MARGIN } else { left + wide + MARGIN <= window_width };
+    if fits { (left + wide / 2.0, row.y) } else { (row.x + row.w / 2.0, row.bottom() + gap) }
+}
+
 /// How clear the tab is while the card asks about it: the tab is seen, and what is asked is not the tab's.
 pub(super) const DIM: f32 = 0.45;
 
@@ -143,7 +154,8 @@ struct Ask {
     keep: Option<u32>,
     /// Whether `Don't ask again` is ticked.
     never: bool,
-    /// Where the card hangs from, in the window's points: under the chip of the tab in the strip, at the pointer where the tabs are a list.
+    /// Where the card hangs from, in the window's points: under the chip of the tab in the strip, beside the list level with its row where the tabs are a list (`beside_row`), and at the
+    /// pointer only where the row is not known.
     at: (f32, f32),
     /// What has the keyboard while the question is open, so that a key that comes is not typed into the pane under it.
     focus: FocusHandle,
@@ -247,9 +259,19 @@ impl Workspace {
             None
         };
         let (rows, more) = rows(lines);
-        let at = match self.chip_box(ix) {
-            Some(chip) => (chip.x + chip.w / 2.0, chip.y + chip.h + 6.0),
-            None => {
+        let at = match (self.chip_box(ix), self.sidebar.beside.row_box(self.tabs[ix].id)) {
+            (Some(chip), _) => (chip.x + chip.w / 2.0, chip.y + chip.h + 6.0),
+            // A row of the list that the pointer is on: beside the list, level with the row.
+            (None, Some(spot)) => {
+                let design = |real: gpui_kit::Pixels| crate::scale::design(f32::from(real));
+                let row = crate::layout::Rect::new(design(spot.origin.x), design(spot.origin.y), design(spot.size.width), design(spot.size.height));
+                let view = crate::scale::viewport(window);
+                let (width, height) = (f32::from(view.width), f32::from(view.height));
+                let (list, at_right) = (self.list_width(width), self.list_at_right());
+                let edge = crate::layout::Rect::new(if at_right { width - list } else { 0.0 }, 0.0, list, height);
+                beside_row(row, edge, at_right, CARD_WIDTH.min((width - 2.0 * MARGIN).max(0.0)), width)
+            }
+            (None, None) => {
                 let pointer = window.mouse_position();
                 (crate::scale::design(f32::from(pointer.x)), crate::scale::design(f32::from(pointer.y)))
             }

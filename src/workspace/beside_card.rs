@@ -101,6 +101,11 @@ impl Beside {
         self.drawn.borrow_mut().clear();
     }
 
+    /// The box that the list's row of the tab `tab` was painted in last, in real points, while the pointer is on that row: the one row whose box is written down.
+    pub(super) fn row_box(&self, tab: u64) -> Option<gpui_kit::Bounds<gpui_kit::Pixels>> {
+        self.spot.get().filter(|(key, _)| *key == Key::Row(tab)).map(|(_, bounds)| bounds)
+    }
+
     /// The row `key` has a card in this frame.
     pub(super) fn register(&self, key: Key) {
         self.drawn.borrow_mut().insert(key);

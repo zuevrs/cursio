@@ -19,6 +19,8 @@ mod pane_gone;
 mod reasons;
 // The card names the agents that the closed pane started, which closing ends with it.
 mod workers;
+// Where the card hangs where the tabs are a list: beside it, never over the row it asks about.
+mod place;
 
 // Numbers that no other test gives a pane.
 const FIRST: PaneId = 9900;
