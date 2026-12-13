@@ -213,6 +213,10 @@ fn read_when_faded(ink: gpui_kit::Hsla, pane: gpui_kit::Hsla, amount: f32) -> f3
     crate::theme::contrast(crate::theme::over(gpui_kit::Hsla { a: ink.a * (1.0 - amount), ..ink }, pane), pane)
 }
 
+/// The grain a look's quiet inks are made in: `theme::firm` raises an ink's alpha by this much at a time until it
+/// reads its floor on every surface it lies on, so two looks' readings can only agree to about one step's worth.
+const INK_STEP: f32 = 0.02;
+
 #[test]
 fn a_pane_that_is_not_in_front_keeps_its_words_in_a_light_look_as_in_a_dark_one_at_the_default() {
     use crate::glass_style::{Platform, Strength};
@@ -231,7 +235,11 @@ fn a_pane_that_is_not_in_front_keeps_its_words_in_a_light_look_as_in_a_dark_one_
         for ((what, was), (_, now)) in inks(&dark).into_iter().zip(inks(&light)) {
             let (dark_reads, light_reads) = (read_when_faded(was, pane(&dark), by_dark), read_when_faded(now, pane(&light), by_light));
             // As much as a dark look keeps, up to the 4.5 that words are asked: the primary ink of a light look is not a brighter white and reads less than a dark look's on the same fade, and that is no fault.
-            if light_reads < dark_reads.min(4.5) - 0.05 {
+            // Held to the new fact: a look makes its inks on its own surfaces, one `INK_STEP` of alpha at a time, so when a
+            // surface is changed on purpose (the picked row of Light was made softer) its quiet inks move by a step and
+            // the two looks part by what a step is worth. That grain is no fault; more than a step is a light look gone flatter.
+            let grain = light_reads - read_when_faded(gpui_kit::Hsla { a: now.a - INK_STEP, ..now }, pane(&light), by_light);
+            if light_reads < dark_reads.min(4.5) - grain {
                 wrong.push(format!("{name}: {what} of a pane that is not in front read {light_reads:.2} to 1 in a light look and {dark_reads:.2} in a dark one"));
             }
         }
