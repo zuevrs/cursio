@@ -417,6 +417,8 @@ pub(super) fn said_line(column: Column, words: &Words) -> String {
             return rail::Look::Error.word().to_string();
         }
         match (column, words.files) {
+            // A card whose own agent works lies here for its family, or for a pane of its tab that rang: it does not say that it needs you, which its foot would then contradict.
+            (Column::NeedsInput, _) if words.look == Some(rail::Look::Working) => rail::Look::Working.word().to_string(),
             (Column::NeedsInput, _) => rail::Look::Waiting.word().to_string(),
             (Column::Working, _) => rail::Look::Working.word().to_string(),
             // A card that is done and has said nothing (a shell in a tab says none) has no sentence of its own: the filler would be the same
@@ -1486,6 +1488,8 @@ mod tests {
         assert_eq!(said_line(Column::NeedsInput, &no_question), "Done.");
         let nothing = Words { last: None, ..no_question };
         assert_eq!(said_line(Column::NeedsInput, &nothing), "Needs you");
+        // The head of a family lies in this lane for the helpers that ask, while its own agent works: its foot says `Working for 2s`, so its words do not say `Needs you` over it.
+        assert_eq!(said_line(Column::NeedsInput, &Words { look: Some(rail::Look::Working), ..nothing }), "Working");
         let failed = Words { look: Some(rail::Look::Error), ..nothing };
         assert_eq!(said_line(Column::NeedsInput, &failed), "Failed");
         // Work in hand: what the agent did last, else what it said, else that it works.
