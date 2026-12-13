@@ -99,6 +99,15 @@ pub fn is_offline(sentence: &str) -> bool {
     sentence == NO_NETWORK || sentence.starts_with(NOT_REACHED)
 }
 
+/// Whether a sentence of a look that got no newest version says that GitHub itself answered, with a refusal of its own (a rate limit, a server that is down, no such page): the computer is online, and the
+/// Updates page must not say that it is not. A reason that says nothing was heard (no address, a refused or lost connection, no answer in time, a secure connection that failed) is the computer's own, and so is
+/// an answer that could not be read or was sent somewhere else, which is how a network that wants a sign-in answers.
+pub fn github_answered(sentence: &str) -> bool {
+    let Some(why) = sentence.strip_prefix(NOT_REACHED).and_then(|rest| rest.strip_prefix(": ")) else { return false };
+    let cause = split_trouble(why).map_or(why, |(cause, ..)| cause);
+    cause == AN_ERROR || cause == NO_PAGE || cause.starts_with(GITHUB_CODE)
+}
+
 /// Whether a sentence of `said` only repeats what the row of Cursio on the Updates page says in its own word: a newest that is out (`Update available`), one that is not newer (`Up to date`) or a look
 /// that could not reach GitHub (`Offline`). The page leaves such a sentence out of the line under `Last checked`; the notice still says it.
 pub fn is_in_the_rows(sentence: &str) -> bool {

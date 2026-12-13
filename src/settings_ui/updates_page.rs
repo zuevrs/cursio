@@ -64,7 +64,7 @@ const NOT_CHECKED_HINT: &str = tr_const!("Press Check now");
 pub(super) enum Says {
     /// The look is off.
     Off,
-    /// The look has not had an answer yet.
+    /// The look has not had an answer yet, or GitHub refused it in its own words (the line under the name says which).
     NotChecked,
     /// A press of `Check now` is out and has no answer yet.
     Checking,
@@ -258,6 +258,8 @@ impl SettingsView {
             None => match self.about.checked.as_deref() {
                 // A press is out and has no answer yet: the row says that it looks, with the version that runs under its name, where the answer will say it too, so that the row keeps its height.
                 _ if self.about.checking => (Says::Checking, installed),
+                // GitHub answered with a refusal of its own: the computer is online, so the row does not say that it is not.
+                Some(sentence) if crate::update_check::now::github_answered(sentence) => (Says::NotChecked, offline_reason(sentence)),
                 Some(sentence) if crate::update_check::now::is_offline(sentence) => (Says::Offline, offline_reason(sentence)),
                 _ if self.about.answered == 0 => (Says::NotChecked, tr!(NOT_CHECKED_HINT).to_string()),
                 _ => (Says::UpToDate, installed),

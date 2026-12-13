@@ -119,6 +119,27 @@ fn a_name_that_does_not_resolve_is_no_network_and_every_other_reason_keeps_its_w
 }
 
 #[test]
+fn a_look_that_github_refused_is_not_offline_and_one_that_heard_nothing_of_github_is() {
+    let told = |why: &str| said(&Answer::Nothing, Some(why), INSTALLED);
+    // GitHub answered: a rate limit, a server that is down, no such page, and a refusal that curl itself ended on.
+    for head in ["HTTP/2 403 \r\n\r\n", "HTTP/2 429 \r\n\r\n", "HTTP/2 503 \r\n\r\n", "HTTP/2 404 \r\n\r\n"] {
+        let sentence = told(&head_words(head));
+        assert!(now::github_answered(&sentence) && now::is_offline(&sentence), "{head:?} comes to {sentence:?}");
+    }
+    let sentence = told(&now::look_trouble(Some(22), &Route::Direct));
+    assert!(now::github_answered(&sentence), "{sentence:?}");
+    // Nothing was heard of GitHub, or what came is what a network that wants a sign-in sends: the computer's own trouble.
+    let heard_nothing = [curl_words(Some(7)), curl_words(Some(28)), curl_words(Some(35)), curl_words(Some(56)), head_words("HTTP/2 301 \r\n\r\n"), head_words(""), now::look_trouble(Some(28), &Route::Direct)];
+    for why in heard_nothing {
+        let sentence = told(&why);
+        assert!(now::is_offline(&sentence) && !now::github_answered(&sentence), "{why:?} comes to {sentence:?}");
+    }
+    assert!(!now::github_answered(&told(&curl_words(Some(6)))), "no address is no network");
+    assert!(!now::github_answered(&said(&Answer::Nothing, None, INSTALLED)), "no reason is none");
+    assert!(!now::github_answered("Cursio is up to date (0.1.0-alpha.3)") && !now::github_answered("0.1.0-alpha.4 is out"));
+}
+
+#[test]
 fn what_curl_says_is_in_lower_case_words_with_no_number_where_it_has_a_name() {
     assert_eq!(curl_words(Some(6)), "the address of GitHub could not be found");
     assert_eq!(curl_words(Some(7)), "the connection was refused");
