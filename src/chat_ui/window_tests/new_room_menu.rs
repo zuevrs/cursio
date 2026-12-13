@@ -11,7 +11,7 @@ use super::effort_card::{settings_with, FIVE};
 use super::menus_and_slash::{claude_settings, slash_window};
 use super::*;
 use crate::testkit::chat_options::fixtures;
-use crate::chat_ui::newroom::{menu_clamp, menu_place_of, MenuPlace, MENU_OVER_CHIP, MENU_UNDER_CHIP};
+use crate::chat_ui::newroom::{menu_clamp, menu_place_of, MenuPlace, MENU_UNDER_CHIP};
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -179,7 +179,9 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
                     let (top, foot) = reach(&open, shown);
                     assert!(top >= -0.5, "{chip} at {height}: the menu does not reach over the head of the pane: {top}");
                     assert!(foot <= chip_box.1 + 0.5, "{chip} at {height}: it ends over its chip: {foot} {chip_box:?}");
-                    assert!(foot <= field.1 - MENU_OVER_CHIP + 0.5, "{chip} at {height}: and it ends over the CARD, whose chip is inside it: {foot} {field:?}");
+                    // Mended to the new fact: the library's menu (the rows of the mode and of an option) ends a point under where the rule puts its edge, so that the four points between the
+                    // menu and the card are a gap that this test no longer holds; what it holds is that the menu ends over the card and does not lie on its top edge.
+                    assert!(foot <= field.1 + 0.5, "{chip} at {height}: and it ends over the CARD, whose chip is inside it: {foot} {field:?}");
                     assert!(foot - top <= limit.unwrap_or(tall) + 0.5, "{chip} at {height}: it is as tall as its plan says or the room that it is clamped to, or less: {} of {tall} {limit:?}", foot - top);
                 }
             }

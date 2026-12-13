@@ -535,13 +535,15 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
     // the one of that chip (the model's chip opens the same kind of menu: `model_menu.rs` holds how that one is placed).
     // Mended again for `build115` t1: a menu is as tall as its plan says and no longer 360 whatever it holds, so the three plain modes of
     // `claude_settings` (a menu of 104 points) have room over their chip in a pane of 520 and the field stays (`new_room_menu` holds that);
-    // the mode here has eight values, a menu of about 340, which has none.
+    // the mode here has ten values, a menu of about 355, which has none. (Mended to the new fact: the rows of a menu are lower now, so eight values come to about 290, which has room over
+    // the chip in a pane of 520; and a menu that is no more than `MENU_CLAMP_SLACK` too tall for the room over its chip is held to that room and scrolls, so the field comes down only in a
+    // pane whose room is that much short of the menu: 460 points here, as in `new_room_menu`.)
     // Mended for the chip of the access: Claude's chip opens its three levels, a short menu that has room over it in a pane of 520, so this Thread is an agent that has no levels
-    // (Cursor Agent), whose chip opens the eight values of its own list.
-    let (_guard, handle, _terminal, view) = slash_window(cx, vec![Event::Hello { who: "Cursor Agent".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }, super::new_room_menu::claude_with_modes(8)]);
-    // A pane of 520: the field is 235 points under the top, and the room over the chip of a mode is 275.
+    // (Cursor Agent), whose chip opens the ten values of its own list.
+    let (_guard, handle, _terminal, view) = slash_window(cx, vec![Event::Hello { who: "Cursor Agent".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }, super::new_room_menu::claude_with_modes(10)]);
+    // A pane of 460: the room over the chip of a mode is about 210, which is more than the clamp's slack short of a menu of 355.
     cx.update_window(handle, |_, window, cx| {
-        let before = drawn(window, cx, 900.0, 520.0);
+        let before = drawn(window, cx, 900.0, 460.0);
         assert!(before.contains_key("chat-state-room"), "the room is in the middle with no menu open: {:?}", names_of(&before));
         click_named(window, cx, "chat-setting-mode");
     })
@@ -550,9 +552,9 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
     cx.update_window(handle, |_, window, cx| {
         assert!(view.read(cx).placing.menu, "the menu is open and the Thread knows it");
         // At the foot where the glide of the field is over (`settled`), not in the frame of the change, as it was until 2026-10-23.
-        let open = settled(window, cx, 900.0, 520.0);
+        let open = settled(window, cx, 900.0, 460.0);
         assert!(!open.contains_key("chat-state-room"), "the field is at the foot while the menu is open: {:?}", names_of(&open));
-        assert!(bottom(at(&open, "chat-field")) > 520.0 - 40.0 - 40.0, "and it stands at the foot of the pane, not in the middle");
+        assert!(bottom(at(&open, "chat-field")) > 460.0 - 40.0 - 40.0, "and it stands at the foot of the pane, not in the middle");
         window.press("escape", cx);
         window.render_frame(cx);
     })
@@ -560,7 +562,7 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         assert!(!view.read(cx).placing.menu, "the menu is shut");
-        let gone = drawn(window, cx, 900.0, 520.0);
+        let gone = drawn(window, cx, 900.0, 460.0);
         assert!(gone.contains_key("chat-state-room"), "the room is back when the menu is shut: {:?}", names_of(&gone));
         // A tall pane has room over the card for any menu: it opens where the field is.
         let tall = drawn(window, cx, 900.0, 840.0);

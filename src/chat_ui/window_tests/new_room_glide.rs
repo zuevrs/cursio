@@ -274,13 +274,15 @@ fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is
     let _clock = widgets::step_clock_in_test();
     // Mended for `build16_form_calm`: the bar has a chip of the mode only while it is not the usual, so this Thread is in Plan.
     // Mended again for `build115` t1: a menu is as tall as its plan says (`newroom::menus`) and the field comes down only for one that has no
-    // room over its chip, so the mode has eight values here (a menu of about 340) where `claude_settings` has three (104, which fits at 520).
+    // room over its chip, so the mode has ten values here (a menu of about 355) where `claude_settings` has three (104, which fits at 520). (Mended to the new fact: the rows of a menu are
+    // lower now, so eight values come to about 290, which fits over the chip at 520 and the field does not come down for it; and a menu that is no more than `MENU_CLAMP_SLACK` too tall for the
+    // room over its chip is held to that room and scrolls, so the field comes down only in a pane whose room is that much short of the menu: 460 points here, as in `new_room_menu`.)
     // Mended for the chip of the access: Claude's chip opens its three levels (a short menu that fits over the chip at 520), so this Thread is an agent that has no levels
-    // (Cursor Agent), whose chip opens the eight values of its own list.
-    let (_guard, handle, _terminal, view) = slash_window(cx, vec![Event::Hello { who: "Cursor Agent".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }, super::new_room_menu::claude_with_modes(8)]);
+    // (Cursor Agent), whose chip opens the ten values of its own list.
+    let (_guard, handle, _terminal, view) = slash_window(cx, vec![Event::Hello { who: "Cursor Agent".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }, super::new_room_menu::claude_with_modes(10)]);
     let middle = cx
         .update_window(handle, |_, window, cx| {
-            sized(&view, window, cx, 900.0, 520.0);
+            sized(&view, window, cx, 900.0, 460.0);
             let middle = frame(&view, window, cx, 0);
             click_named(window, cx, "chat-setting-mode");
             middle
@@ -312,7 +314,7 @@ fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is
         let need = menu_list_for(tall, 0.0) + S2;
         assert!(tops[0] >= need - 1.0 && tops[0] > middle.field.0, "the card is {} under the top and the menu needs {need}: {tops:?}", tops[0]);
         let foot = samples.last().unwrap().1;
-        assert!(!foot.room && 520.0 - foot.field.1 < 40.0, "and it ends at the foot: {foot:?}");
+        assert!(!foot.room && 460.0 - foot.field.1 < 40.0, "and it ends at the foot: {foot:?}");
     })
     .unwrap();
 }
