@@ -119,3 +119,25 @@ fn what_is_typed_in_is_what_the_field_holds_and_what_a_restart_gives_back(cx: &m
         assert!(back == kept, "`{name}`: {} bytes were kept and {} came back", kept.len(), back.len());
     }
 }
+
+/// The keys that take a word take a whole Russian word, and the space that leads to it goes with it, as they do for a word of Latin letters: the rule is Unicode's for words, and a letter with a mark of stress (the mark is a
+/// part of its letter) is no word of its own.
+#[gpui_kit::test]
+fn the_keys_that_take_a_word_take_a_whole_russian_word_and_the_space_that_leads_to_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = field_with(cx, "", 0..0);
+    // The words, whether the caret stands at their end (else at their start), the key, and what the field holds after one press and after the next.
+    let table: [(&str, bool, &str, &str, &str); 5] = [
+        ("привет мир", true, WORD_BACK, "привет ", ""),
+        ("привет мир", true, "ctrl-w", "привет ", ""),
+        ("привет мир", false, WORD_FORWARD, " мир", ""),
+        ("приве\u{301}т мир", true, WORD_BACK, "приве\u{301}т ", ""),
+        ("Достопримечательность в Москве", true, WORD_BACK, "Достопримечательность в ", "Достопримечательность "),
+    ];
+    for (text, at_the_end, key, once, twice) in table {
+        assert_eq!(put(cx, handle, &view, text, at_the_end), text, "the field holds the words as they were given");
+        press(cx, handle, key);
+        assert_eq!(words(&view, cx), once, "{key} over {text:?}");
+        press(cx, handle, key);
+        assert_eq!(words(&view, cx), twice, "{key} again over {text:?}");
+    }
+}
