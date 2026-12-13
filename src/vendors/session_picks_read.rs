@@ -227,9 +227,32 @@ fn folders() -> Option<(PathBuf, PathBuf)> {
     Some((below("XDG_DATA_HOME", ".local/share")?, below("XDG_STATE_HOME", ".local/state")?))
 }
 
+/// What the variable `name` says where the agent is started: the process's own word and, where it has none, the one that the person's login shell exports (`moved_homes`), which a window that was opened
+/// from the Dock does not have. An empty word is no word.
+fn word_of(name: &str) -> Option<String> {
+    super::forced_effort::environment(name)
+        .or_else(|| crate::moved_homes::from_the_shell(name).and_then(|way| way.into_string().ok()))
+        .filter(|word| !word.is_empty())
+}
+
+/// OpenCode's database as the agent finds it, for its data folder `data` and what its own variable says (`opencode::DATABASE_VARIABLE`): no word is `opencode.db` in `data`, `:memory:` is a database that
+/// no file holds (so none to read), and any other word is the file, which is below `data` where it is not from the root.
+pub(super) fn database_in(data: &Path, word: Option<&str>) -> Option<PathBuf> {
+    match word.filter(|word| !word.is_empty()) {
+        None => Some(data.join("opencode.db")),
+        Some(":memory:") => None,
+        Some(word) => Some(data.join(word)),
+    }
+}
+
+/// The database of the agent on this computer, in the data folder `data`: where its variable puts it (`database_in`).
+fn database(data: &Path) -> Option<PathBuf> {
+    database_in(data, word_of(super::opencode::DATABASE_VARIABLE).as_deref())
+}
+
 fn opencode(look: &Look, since: u64) -> Found {
     let Some((data, state)) = folders() else { return Found::default() };
-    let said = newest_user_message(&data.join("opencode.db"), look.session).filter(|said| said.at >= since);
+    let said = database(&data).and_then(|db| newest_user_message(&db, look.session)).filter(|said| said.at >= since);
     // `model.json` is one file for every screen of the agent on the machine: with another screen up it is not known to be this one's (`Look::alone`).
     let stored = stored_picks(&state.join("model.json")).filter(|stored| look.alone && stored.at >= since + STORED_GRACE);
     found_in_store(said, stored)
@@ -270,9 +293,10 @@ pub(crate) fn is_safe_id(session: &str) -> bool {
     !session.is_empty() && session.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
 }
 
-/// OpenCode's database, where the agent keeps it on this computer (`XDG_DATA_HOME` where that says one, else under the person's home): none where the file is not there.
+/// OpenCode's database, where the agent keeps it on this computer (`OPENCODE_DB` where that says one, else `opencode.db` in the data folder that `XDG_DATA_HOME` or the person's home gives): none where
+/// the file is not there.
 pub(crate) fn opencode_db() -> Option<PathBuf> {
-    folders().map(|(data, _)| data.join("opencode.db")).filter(|db| db.is_file())
+    folders().and_then(|(data, _)| database(&data)).filter(|db| db.is_file())
 }
 
 /// Whether the program that reads the database is on this computer (the Mac has one; Windows has none, and the card then says it reads nothing).

@@ -93,6 +93,11 @@ pub const DRAFT_FRAME: DraftFrame = DraftFrame {
 /// is one copy in the program.
 const PLUGIN_JS: &str = include_str!("../../extensions/opencode.js");
 
+/// The variable of OpenCode's own that moves its database (read in the program's own text, 2.4.5: no word is `opencode.db` in its data folder, `:memory:` is a database that no file holds, and any other word
+/// is the file, below the data folder where it is not from the root). The reads of the sessions follow it (`session_picks_read::database_in`), and the login shell is asked for it as it is for a folder
+/// (`moved_homes::HOMES`), so that a window that was opened from the Dock reads the database that the person's own terminal writes.
+pub(crate) const DATABASE_VARIABLE: &str = "OPENCODE_DB";
+
 pub static SPEC: VendorSpec = VendorSpec {
     id: VendorId::OpenCode,
     key: "opencode",

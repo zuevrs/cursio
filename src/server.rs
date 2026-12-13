@@ -8509,6 +8509,11 @@ mod placing_tests;
 #[path = "server_place_apart_tests.rs"]
 mod placing_apart_tests;
 
+/// That a long prompt said to a pane arrives whole and once: one paste with the Return by itself after it for a program that takes pastes, and each line end as one Return for one that takes none.
+#[cfg(test)]
+#[path = "server_say_whole_tests.rs"]
+mod say_whole_tests;
+
 /// How the server turns into another build of itself with every pane running: the gate, the news to the windows, the file that is handed over and the program put over the server (`Request::Upgrade`).
 #[path = "server_swap.rs"]
 mod swap;

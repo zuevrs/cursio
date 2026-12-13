@@ -1,5 +1,5 @@
 //! The folders that a person moved their agents' files to with a variable of their shell (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `OMP_CODING_AGENT_DIR`, `PI_CODING_AGENT_DIR`: the ones that the cards of
-//! the agents name for their folders, and no others). The shell of a terminal reads the person's startup files, so an agent that is started in it finds its folder where the person put it. A window that
+//! the agents name for their folders, and `OPENCODE_DB`, which moves the file of OpenCode's database, and no others). The shell of a terminal reads the person's startup files, so an agent that is started in it finds its folder where the person put it. A window that
 //! was opened from the Dock was not started by that shell and has none of the variables: it would list the sessions of the default folder, look for the sign-in there, and put the skills and the hooks
 //! that Cursio installs where the agent does not look. The login shell is asked once, off the thread that draws, for the variables that it exports, and what it says is what Cursio reads wherever it
 //! reads these names (`var_os`). A value that the process has itself always wins: a window that was started from a terminal, a script, a test.
@@ -13,9 +13,10 @@ use std::path::Path;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-/// The variables that name an agent's folder, which a person may have moved and which this window reads: each is one of `config_env_vars` of a card (a test says so), so that none that no card
-/// documents is ever asked for. A place that reads an agent's folder reads these through `var_os`.
-pub(crate) const HOMES: &[&str] = &["CLAUDE_CONFIG_DIR", "CODEX_HOME", "OMP_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR"];
+/// The variables that name an agent's folder, which a person may have moved and which this window reads: each is one of `config_env_vars` of a card, or the variable that moves a card's database
+/// (a test says so), so that none that no card documents is ever asked for. A place that reads an agent's folder reads these through `var_os`.
+pub(crate) const HOMES: &[&str] =
+    &["CLAUDE_CONFIG_DIR", "CODEX_HOME", "OMP_CODING_AGENT_DIR", "PI_CODING_AGENT_DIR", crate::vendors::opencode::DATABASE_VARIABLE];
 
 /// What starts a line of the shell's answer that is one of ours (a startup file may print before it).
 const MARK: &str = "cursio-home:";

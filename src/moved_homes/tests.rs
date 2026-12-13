@@ -32,7 +32,12 @@ fn said_by(shell: &Path) -> HashMap<String, OsString> {
 
 #[test]
 fn the_names_that_are_asked_are_each_a_variable_that_a_card_documents_and_a_plain_name() {
-    let documented: Vec<&str> = crate::vendors::all().iter().flat_map(|vendor| vendor.spec().config_env_vars.iter().copied()).collect();
+    // The list gained OpenCode's variable for its database, which its card names as `DATABASE_VARIABLE` and not among the variables of its folders: a name is still asked for only where a card names it.
+    let documented: Vec<&str> = crate::vendors::all()
+        .iter()
+        .flat_map(|vendor| vendor.spec().config_env_vars.iter().copied())
+        .chain([crate::vendors::opencode::DATABASE_VARIABLE])
+        .collect();
     for name in HOMES {
         assert!(documented.contains(name), "{name} is named by no card, so it is not asked for");
         assert!(is_a_name(name), "{name}");
@@ -41,7 +46,7 @@ fn the_names_that_are_asked_are_each_a_variable_that_a_card_documents_and_a_plai
     once.sort_unstable();
     once.dedup();
     assert_eq!(once.len(), HOMES.len(), "each name is asked once");
-    for card in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR"] {
+    for card in ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "PI_CODING_AGENT_DIR", "OPENCODE_DB"] {
         assert!(HOMES.contains(&card), "{card} is asked for");
     }
 }

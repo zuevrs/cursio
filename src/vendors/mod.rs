@@ -262,6 +262,9 @@ mod session_picks_hostile_tests;
 // What the readers of the five newer agents make of the shapes that were seen of their records, and of words that no agent writes.
 #[cfg(test)]
 mod session_picks_newer_tests;
+// Where OpenCode's database is when its own variable moves it, and the one table of every agent's variable that moves its folder.
+#[cfg(test)]
+mod moved_database_tests;
 // A Claude Code session that opens with the summary of a compaction is called by what the person asked, whatever words the summary has.
 #[cfg(test)]
 mod claude_compact_head_tests;

@@ -162,6 +162,9 @@ pub fn run_said(program: &Path, args: &[&str], within: Duration) -> (Ran, String
     if let Some(path) = crate::catalogue::path_for_agent_at(program) {
         command.env("PATH", path);
     }
+    // The agent is asked as it is in the person's own terminal: with the folders that they moved its files to, which a window that was opened from the Dock does not have (`moved_homes`), or its answer
+    // is the one of its default folder (signed out, for a person who is signed in). The probes run on threads of their own and never the one that draws, so the shell is waited for where it is still being asked.
+    command.envs(crate::moved_homes::moved_for(crate::moved_homes::START_PATIENCE));
     // A program with no terminal of its own cannot disturb ours, and its group can be ended whole.
     crate::os_process::lead_session(&mut command);
     let mut child = match command.spawn() {
@@ -707,6 +710,8 @@ mod tests {
     mod many_agents;
     // A program that is asked its version and nothing else, for the page of the agents: it ran, or why it did not.
     mod runs;
+    // The folders that the person moved an agent's files to are given to the agent when it is asked.
+    mod moved_folders;
 
     #[test]
     fn one_program_that_has_two_names_has_one_row_on_the_first_screen() {
