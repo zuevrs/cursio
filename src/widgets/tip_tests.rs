@@ -50,8 +50,8 @@ fn the_run_of_tooltips_is_warm_while_one_is_up_and_for_the_warm_window_after_the
     let mut shown = Tip::new("Split right".into(), None, None, Theme::new(crate::theme::Appearance::Dark), false);
     drop(Tip::new("Never drawn".into(), None, None, Theme::new(crate::theme::Appearance::Dark), false));
     assert!(!tip_warm_now(), "a tooltip that was never drawn did not make a run");
-    shown.comes_into_sight();
-    shown.comes_into_sight();
+    shown.note_in_sight();
+    shown.note_in_sight();
     assert!(tip_warm_now(), "one is up (and drawn twice is one)");
     drop(shown);
     assert!(tip_warm_now(), "the last went this instant");

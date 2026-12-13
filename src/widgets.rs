@@ -958,11 +958,19 @@ impl Tip {
     /// The card is being drawn: from now on, when the tooltip goes, the next one is the next of a run (`tip_goes`). The window is drawn once more, so that a layer that gives way to a tip in
     /// sight (`tip_in_sight`) is asked again with the tip in it.
     fn comes_into_sight(&mut self, window: &Window) {
-        if !self.in_sight {
-            self.in_sight = true;
-            tip_comes();
+        if self.note_in_sight() {
             window.request_animation_frame();
         }
+    }
+
+    /// The run of tooltips takes this one in: true the first time only, which is when the window is asked for one more frame. The run needs no window, so a test can say it alone.
+    fn note_in_sight(&mut self) -> bool {
+        let first = !self.in_sight;
+        if first {
+            self.in_sight = true;
+            tip_comes();
+        }
+        first
     }
 }
 
