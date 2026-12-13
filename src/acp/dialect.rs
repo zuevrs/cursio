@@ -468,6 +468,21 @@ pub(crate) fn omp_device_intent_of(tool_name: Option<&str>, input: Option<&Value
         .map(str::to_string)
 }
 
+/// The code that omp ran where its call is titled by something else than the code: the cell of `eval` (`code`), and the command of its shell where the title is what the call is for (the
+/// `i` that omp traces, which the bridge keeps in the input of the call, so a call that has one is omp's and its command stands beside it and not in it). The card of a command holds that
+/// line, so a person can read what ran. Nothing where the title is the command (no `i`) or the call has no code.
+pub(crate) fn omp_code_of(tool_name: Option<&str>, input: Option<&Value>) -> Option<String> {
+    let input = input?;
+    let key = if tool_name.is_some_and(|name| name.eq_ignore_ascii_case("eval")) {
+        "code"
+    } else if input.get("i").or_else(|| input.get("intent")).and_then(Value::as_str).is_some_and(|words| !words.trim().is_empty()) {
+        "command"
+    } else {
+        return None;
+    };
+    input.get(key).and_then(Value::as_str).map(str::trim).filter(|code| !code.is_empty()).map(str::to_string)
+}
+
 /// True when a tool output line indicates the tool was never executed because the run was aborted.
 pub(crate) fn is_never_ran_text(text: &str) -> bool {
     text.trim().starts_with("Tool was not executed because the run was aborted")

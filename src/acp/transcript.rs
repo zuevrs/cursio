@@ -472,6 +472,8 @@ impl Tool {
                     .flatten()
             })
             .or_else(|| (!starts && self.kind == "other").then(|| dialect::omp_device_intent_of(self.name.as_deref(), self.input.as_ref())).flatten())
+            // The code that omp ran where its call is titled by something else than the code (a cell of `eval`, a command that it worded by what it is for) is told beside the title, for the card of a command to hold.
+            .or_else(|| (!starts && self.kind == "execute").then(|| dialect::omp_code_of(self.name.as_deref(), self.input.as_ref())).flatten().map(|code| cut(&code, MOST_CODE)))
             // A call of a kind that nothing of the Thread has a word for is told what it was given too, so that its row says it as the row of a tool of a server does.
             .or_else(|| (!starts && dialect::is_unheard_kind(&self.kind)).then(|| child::args_of(self.input.as_ref())).flatten());
         (self.title.clone(), kind, self.parent.clone(), self.agent.clone().filter(|agent| !agent.is_empty()), said)
@@ -648,6 +650,8 @@ const MOST_SIGHTED: usize = 64;
 const MOST_BEFORE: u64 = 256 * 1024;
 /// How long the text of a whole write may be for it to be told as a change where the agent tells none (`Tool::told_as_diff`): a longer one is told by its first lines and the words that the rest is left out.
 const MOST_WRITTEN: usize = 1024 * 1024;
+/// How many characters of the code of a call are told beside its title (`Tool::facts`): the card of a command shows a cell of code, not a program, and a window is told it at each change.
+const MOST_CODE: usize = 4000;
 /// How many notes of the agent's own making (its notices, its compactions, the links it opens) one turn tells as rows, of each of the two kinds, the
 /// quiet and the red. A runaway agent that writes a notice for each of a million rounds of a loop would give the Thread a row for each, and the
 /// window a list to draw and a server a history to keep; a real turn has a handful. The red ones are counted apart, so that a flood of quiet notes never

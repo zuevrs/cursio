@@ -1540,6 +1540,10 @@ pub(super) fn message_updates(inner: &Value) -> Vec<Value> {
                     for block in blocks {
                         if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
                             content.push(json!({"type": "content", "content": {"type": "text", "text": text}}));
+                        } else if block.get("type").and_then(Value::as_str) == Some("image")
+                            && let Some(picture) = picture_block(block)
+                        {
+                            content.push(picture);
                         }
                     }
                 }
@@ -1690,7 +1694,8 @@ pub fn tool_kind(tool_name: &str) -> &'static str {
         "rm" | "delete" => "delete",
         "mv" | "move" => "move",
         "grep" | "find" | "ast_grep" => "search",
-        "bash" | "python" | "ssh" => "execute",
+        // `eval` runs a cell of code, as `python` did before it, and is a command to the Thread as that was.
+        "bash" | "python" | "ssh" | "eval" => "execute",
         "think" | "todo" | "todo_write" => "think",
         "fetch" | "render_mermaid" => "fetch",
         "web_search" => crate::activity::WEB_SEARCH,
@@ -1744,7 +1749,22 @@ pub fn tool_title(tool_name: &str, args: &Value, intent: Option<&str>) -> String
             return format!("{tool_name}: {arg}");
         }
     }
+    if tool_name == "eval"
+        && let Some(label) = eval_label(args)
+    {
+        return format!("{tool_name}: {label}");
+    }
     tool_name.to_string()
+}
+
+/// The longest label of a cell of `eval` that a title says, in characters: a first line of code can be as long as a file.
+const MOST_EVAL_LABEL: usize = 120;
+
+/// What a cell of `eval` is called, which it has no key of the others for: the short label that omp asks the model to give it (`title`), and where it gave none the first line of the code that has
+/// words in it. The code itself is told beside the title (`dialect::omp_code_of`).
+fn eval_label(args: &Value) -> Option<String> {
+    let first_line = |key: &str| args.get(key).and_then(Value::as_str).and_then(|words| words.lines().map(str::trim).find(|line| !line.is_empty()));
+    first_line("title").or_else(|| first_line("code")).map(|line| super::transcript::cut(line, MOST_EVAL_LABEL))
 }
 
 /// Extracts the secondary `Tool.args` text for an `omp` tool call:
@@ -1793,11 +1813,7 @@ pub fn tool_content(result: &Value) -> Vec<Value> {
                     let text = block.get("text").and_then(Value::as_str)?;
                     (!text.is_empty()).then(|| json!({"type": "content", "content": {"type": "text", "text": text}}))
                 }
-                Some("image") => {
-                    let data = block.get("data").and_then(Value::as_str)?;
-                    let mime = block.get("mimeType").and_then(Value::as_str).unwrap_or("image/png");
-                    Some(json!({"type": "content", "content": {"type": "image", "data": data, "mimeType": mime}}))
-                }
+                Some("image") => picture_block(block),
                 _ => None,
             })
             .collect();
@@ -1809,6 +1825,14 @@ pub fn tool_content(result: &Value) -> Vec<Value> {
         return vec![json!({"type": "content", "content": {"type": "text", "text": text}})];
     }
     Vec::new()
+}
+
+/// A picture that omp's content holds (`{"type": "image", "data", "mimeType"}`: a page that was read, a chart that a cell drew) as the content block that the Thread draws; none for a block
+/// with no data. A call says it so where it ran and where it is told again from the session's messages, so that a picture is not lost on the way back.
+fn picture_block(block: &Value) -> Option<Value> {
+    let data = block.get("data").and_then(Value::as_str)?;
+    let mime = block.get("mimeType").and_then(Value::as_str).unwrap_or("image/png");
+    Some(json!({"type": "content", "content": {"type": "image", "data": data, "mimeType": mime}}))
 }
 
 /// Converts an `ExtensionUiRequest` dialog (`select`, `confirm`, `input`, `editor`) into an ACP

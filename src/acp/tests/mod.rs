@@ -986,6 +986,10 @@ mod omp_stats_facts;
 mod omp_live_intent;
 // What the row of a command of omp's says over `--mode rpc`: the lines it printed and its code, and none of omp's notices.
 mod omp_command_words;
+// The code that omp ran: a cell of its `eval`, and a command that it words by what it is for.
+mod omp_eval_row;
+// A picture that a call of omp printed, told again from the session's messages.
+mod omp_picture_told_again;
 mod omp_fork_copy;
 mod instruction_files;
 mod plan_body;
