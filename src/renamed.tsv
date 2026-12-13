@@ -22,7 +22,6 @@ cmd:Select the last output	cmd:Select last output
 cmd:Copy the last output	cmd:Copy last output
 cmd:Select output under the pointer	cmd:Select hovered output
 cmd:Tab list: agents only	cmd:Show agents only
-cmd:Tab list: every tab	cmd:Show every tab
 cmd:Split pane left	cmd:Split left
 cmd:Split pane up	cmd:Split up
 cmd:Split pane best fit	cmd:Split best fit
