@@ -133,3 +133,32 @@ fn a_copied_picture_over_fifty_megabytes_is_refused_in_words_and_its_path_is_not
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn a_screenshot_that_is_refused_is_called_pasted_image_and_not_by_the_hash_of_its_file(cx: &mut TestAppContext) {
+    use crate::testkit::scratch::Made;
+    let said = vec![Event::Hello { who: "dsh".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-paste-name".into()) }, Event::Takes { image: false }];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    // A tail of this process's own (a decoder stops at the end of the picture), so that the file kept for the picture is this test's alone.
+    let mut bytes = PNG.to_vec();
+    bytes.extend_from_slice(format!("{}-called-in-words", std::process::id()).as_bytes());
+    let mut made = Made::default();
+    cx.update_window(handle, |_, window, cx| {
+        paste_item(window, cx, &view, ClipboardItem::new_image(&gpui_kit::Image::from_bytes(gpui_kit::ImageFormat::Png, bytes)));
+        let offered = view.read(cx).path_offers.clone();
+        assert_eq!(offered.len(), 1, "the screenshot is offered as its path, as a dropped picture is");
+        made.add(&offered[0]);
+        assert!(Path::new(&offered[0]).file_name().is_some_and(|name| name.to_string_lossy().starts_with("pasted-")), "the file is named by what it is made of: {offered:?}");
+        let said = notes(&terminal, cx);
+        assert!(said.iter().any(|line| line == "dsh takes no pictures, so Pasted image was not attached"), "the words call it what its chip would: {said:?}");
+        assert!(!said.iter().any(|line| line.contains("pasted-")), "none of them gives the name of its file: {said:?}");
+        assert_eq!(called_in_words(Path::new(&offered[0])), "Pasted image", "and so does the pill that offers its path");
+        assert_eq!(called_in_words(&picture_named("holiday.png")), "holiday.png", "a file that is no pasted picture is called by its own name");
+    })
+    .unwrap();
+}
+
+/// A path that no file is at, with this name in a folder that is not the one of pasted pictures.
+fn picture_named(name: &str) -> PathBuf {
+    std::env::temp_dir().join("called-in-words").join(name)
+}

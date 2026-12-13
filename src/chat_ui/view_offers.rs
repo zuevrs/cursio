@@ -1322,7 +1322,7 @@ impl ChatView {
         // had no room.
         let (mut said, mut more, mut no_room, mut no_room_elements) = (0, 0, 0, 0);
         for path in paths {
-            let name = path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
+            let name = called_in_words(path);
             // A path that cannot be read goes with nothing and says why: a file that is gone since the person picked it, a name that is not text. A folder is no file and is for the words
             // of the message (`path_words`), and loses nothing.
             let Some(text) = path.to_str() else {
@@ -1860,8 +1860,7 @@ impl ChatView {
         // A picture that was not attached, offered as its path: a pill with no fill at rest and a tone under the pointer, which puts the path in the words.
         let path_offers = self.path_offers.iter().enumerate().map(|(ix, path)| {
             let view = view.clone();
-            let name = Path::new(path).file_name().map_or_else(|| path.clone(), |name| name.to_string_lossy().into_owned());
-            let label = tr_f!("Add the path of {name}", name = name);
+            let label = tr_f!("Add the path of {name}", name = called_in_words(Path::new(path)));
             named(
                 div()
                     .id(("chat-path-offer", ix))

@@ -62,3 +62,24 @@ fn where_an_agent_has_a_plan_mode_to_switch_the_slash_is_the_windows_own_and_whe
     let claude = thread_of("Claude", vec![model()]);
     assert_eq!(said(&claude, &[], "/plan"), Said::Cannot("Claude has no plan mode to switch.".to_string()));
 }
+
+#[test]
+fn plan_typed_whole_is_a_row_of_the_screen_and_the_first_so_that_return_takes_no_command_that_has_the_word_in_its_words() {
+    // omp's own `/security` has `plan` in its hint and in its words (the recorded list of its RPC mode, `src/acp/tests/wires/omp-18.13.3-rpc-pong.jsonl`), and its Return used to put it in the field.
+    let security = Command { name: "security".into(), about: "Plan, run, inspect and compare scans".into(), hint: Some("<plan|scan|status|cancel>".into()) };
+    let talk = Talk { commands: vec![security], ..thread_of("omp", vec![model()]) };
+    let first = |talk: &Talk, typed: &str| offers(talk, &[], typed, 40).into_iter().next();
+    assert!(matches!(first(&talk, "plan"), Some(Offer::TerminalOnly(away)) if away.name == "plan"), "the whole word is the row of omp's screen, and the one that Return takes");
+    assert!(matches!(first(&talk, "pla"), Some(Offer::Command(command)) if command.name == "security"), "a part of the word is a part of a word, and nothing is made of it");
+    // The row is the screen's, so where there is no screen to go to it is no row, and what Return does is what it did: the Thread says where the mode is.
+    let no_screen = Talk { screen: false, ..talk.clone() };
+    assert!(matches!(first(&no_screen, "plan"), Some(Offer::Command(command)) if command.name == "security"));
+    assert!(matches!(said(&no_screen, &[], "/plan"), Said::Held("plan")));
+    // The agent's own command of the name is what was typed: it stays the row, and nothing of the screen's stands before it.
+    let advertised = Talk { commands: vec![Command { name: "plan".into(), about: String::new(), hint: None }], ..talk.clone() };
+    assert!(matches!(first(&advertised, "plan"), Some(Offer::Command(command)) if command.name == "plan"));
+    // dsh has its Plan mode on its screen too, and says it the same way.
+    let dsh = thread_of("dsh", vec![model()]);
+    assert!(matches!(said(&dsh, &[], "/plan"), Said::Away("plan")));
+    assert!(matches!(first(&dsh, "plan"), Some(Offer::TerminalOnly(away)) if away.name == "plan"));
+}

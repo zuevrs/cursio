@@ -1078,14 +1078,32 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
         }
     }
     let (near, far): (Vec<_>, Vec<_>) = ranked_slash(&theirs, &kept, &typed).into_iter().partition(|(rank, _)| *rank < APART);
-    rows.extend(near.into_iter().map(|(_, offer)| offer));
+    let mut screen: Vec<Offer> = Vec::new();
     if !typed.is_empty() {
         let (terminal, door) = (talk.screen, door_of(talk));
-        rows.extend(
+        screen.extend(
             screen_only(talk)
                 .filter(|name| name.starts_with(typed.as_str()) && !taken(name) && !talk.has(skills, name) && Sheet::listed(talk, name).is_none())
                 .map(|name| Offer::TerminalOnly(Away { name, terminal, door })),
         );
+        // A command of the window's own that this Thread has no switch for and whose place is the agent's screen (`/plan` of omp and of dsh, `said`) is a row of the screen's like any other,
+        // where the whole word is typed: without it the menu holds only commands that have the word among their words, and Return would put one of them in the field.
+        if talk.screen
+            && let Said::Held(name) | Said::Away(name) = said(talk, skills, &format!("/{typed}"))
+            && name == typed
+            && !screen.iter().any(|row| matches!(row, Offer::TerminalOnly(away) if away.name == name))
+        {
+            screen.insert(0, Offer::TerminalOnly(Away { name, terminal, door }));
+        }
+    }
+    // A name of the agent's screen that is typed whole stands before the commands that only have the letters in their names or words: Return is for what was typed.
+    let whole = screen.iter().any(|row| matches!(row, Offer::TerminalOnly(away) if away.name == typed));
+    if whole {
+        rows.extend(screen);
+        rows.extend(near.into_iter().map(|(_, offer)| offer));
+    } else {
+        rows.extend(near.into_iter().map(|(_, offer)| offer));
+        rows.extend(screen);
     }
     rows.extend(apart);
     rows.extend(far.into_iter().map(|(_, offer)| offer));

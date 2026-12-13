@@ -587,7 +587,7 @@ impl ChatView {
             if !meta.is_file() {
                 continue;
             }
-            let name = path.file_name().map_or_else(|| text.to_string(), |name| name.to_string_lossy().into_owned());
+            let name = called_in_words(path);
             if let Some(words) = refusal_words(&name, meta.len(), no_images && is_picture(path), &who) {
                 self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
                 continue;

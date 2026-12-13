@@ -1139,6 +1139,13 @@ fn pasted_names(paths: &[&str], dir: &Path) -> Vec<Option<String>> {
         .collect()
 }
 
+/// What a line of words calls one file: the name of its file, but a picture that was pasted is `Pasted image`, as its chip says (`pasted_names`), and not the hash
+/// that its file is named by, which the person never saw.
+fn called_in_words(path: &Path) -> String {
+    let own = || path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |name| name.to_string_lossy().into_owned());
+    path.to_str().and_then(|text| pasted_names(&[text], &pasted_dir()).pop().flatten()).unwrap_or_else(own)
+}
+
 /// What goes along with a message as a file in `dir`, named `stem-` and what it is made of: see `keep_picture`, which is this for
 /// a picture, and is the way of every file that the window makes for a message.
 fn keep_file(bytes: &[u8], stem: &str, extension: &str, dir: &Path) -> std::io::Result<PathBuf> {
