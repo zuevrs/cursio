@@ -167,7 +167,12 @@ impl Workspace {
         match &ask.standing {
             None => (vec![(tr!("Looking at what is in it\u{2026}").to_string(), Line::Plain)], false),
             Some(Err(problem)) => (vec![(sentence(problem), Line::Bad)], false),
-            Some(Ok((state, _))) => (archive_lines(state, working, ask.merged_pr, &self.task_programs(&ask.here.root, cx)), archive_risky(state, ask.merged_pr)),
+            Some(Ok((state, _))) => {
+                let mut lines = archive_lines(state, working, ask.merged_pr, &self.task_programs(&ask.here.root, cx));
+                // What git ignores goes with the folder and is no part of what `state` counts: it is said here, last, and changes neither the button nor the colour of the others.
+                lines.extend(self.ignored_line(&ask.here.root));
+                (lines, archive_risky(state, ask.merged_pr))
+            }
         }
     }
 
@@ -175,7 +180,7 @@ impl Workspace {
     pub(super) fn archive_task_body(&self, ask: &ArchiveTask, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (lines, risky) = self.archive_task_lines(ask, cx);
-        let ready = matches!(ask.standing, Some(Ok(_))) && !ask.working && !self.build.busy();
+        let ready = matches!(ask.standing, Some(Ok(_))) && !ask.working && !self.build.busy() && !self.build.looking(&ask.here.root);
         let build_rows = self.archive_build_rows(ask, cx);
         let cancel = probe::named(
             widgets::button("task-archive-cancel", tr!("Cancel"), widgets::Kind::Secondary, theme)

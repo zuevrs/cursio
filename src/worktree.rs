@@ -56,6 +56,10 @@ pub use name::name_for;
 pub mod size;
 #[cfg(test)]
 mod size_tests;
+/// The files that git ignores in a Task's Worktree, which go with it when it is archived (the Archive Task question says which, as `State` says what git lists).
+pub mod ignored;
+#[cfg(test)]
+mod ignored_tests;
 /// Cleaning away the Worktree of a Task some days after its pull request was merged, only where Archive Task calls it safe (b872). The window
 /// alone does it, while it is open, so the headless server has no part of it.
 pub mod clean;

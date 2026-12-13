@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::design;
+use crate::worktree::ignored::{self, Ignored};
 use crate::worktree::size::{self, Cleared, Size, Sizes};
 
 /// How high the card's line of sizes is: a row of the quiet kind, smaller than the one over it.
@@ -30,12 +31,21 @@ pub(in crate::workspace) struct Build {
     clearing: Option<(PathBuf, Task<()>)>,
     /// What the last clearing said in the sheet: the folder it was about, the words, and whether it is a failure or a refusal.
     said: Option<(PathBuf, String, bool)>,
+    /// The files that git ignores in a folder, once they are looked at for the sheet (`None` where git gave no answer).
+    ignored: HashMap<PathBuf, Option<Ignored>>,
+    /// The look at them that goes on, by folder (held so that it is not stopped).
+    looking: HashMap<PathBuf, Task<()>>,
 }
 
 impl Build {
     /// The sizes of the Worktree at `root`, once they are known and it is one that Cursio made.
     pub(in crate::workspace) fn sizes(&self, root: &Path) -> Option<Sizes> {
         self.sizes.get(root).copied().flatten()
+    }
+
+    /// Whether the look at the files that git ignores in the Worktree at `root` is still going on: the sheet does not take it away before it says which go.
+    pub(in crate::workspace) fn looking(&self, root: &Path) -> bool {
+        self.looking.contains_key(root)
     }
 
     /// Whether a clearing is going on now (for any folder).
@@ -91,8 +101,36 @@ impl Workspace {
     /// The sheet that takes a Task away was opened: what was known of this folder is forgotten (a sheet's numbers are its own) and it is measured.
     pub(super) fn build_for_sheet(&mut self, root: &Path, cx: &mut Context<Self>) {
         self.build.sizes.remove(root);
+        self.build.ignored.remove(root);
         self.build.said = None;
         self.build_measure(root, cx);
+        self.build_look_ignored(root, cx);
+    }
+
+    /// Looks at the files that git ignores in the Worktree at `root` away from the window's thread, and puts what it finds in the table when it ends: the
+    /// sheet says which of them go with the Task, and holds its button until it does. Not for a Worktree on a Computer, whose folder this window has no hold of.
+    fn build_look_ignored(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if self.machine.is_some() {
+            return;
+        }
+        let asked = root.to_path_buf();
+        let work = cx.spawn(async move |this, cx| {
+            let at = asked.clone();
+            let found = cx.background_executor().spawn(async move { ignored::look_at(&at, size::Limits::default()) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.build.looking.remove(&asked);
+                this.build.ignored.insert(asked, found);
+                cx.notify();
+            });
+        });
+        self.build.looking.insert(root.to_path_buf(), work);
+    }
+
+    /// The line of the Archive Task sheet that says which files that git ignores go with the Worktree, and its colour: a warning where a person may
+    /// miss them. None before they are looked at and where there are none.
+    pub(super) fn ignored_line(&self, root: &Path) -> Option<(String, Line)> {
+        let (words, matters) = ignored::said(self.build.ignored.get(root))?;
+        Some((words, if matters { Line::Warning } else { Line::Plain }))
     }
 
     /// The quiet line of the Branch view's card for a Task's folder: how much room it takes. None for a folder that is not a Task's, before it

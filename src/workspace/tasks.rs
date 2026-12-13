@@ -241,6 +241,10 @@ impl Workspace {
         let Some(Dialog::Archive(ask)) = &mut self.task else {
             return;
         };
+        // The question has not yet said which of the files that git ignores go with the folder (the button is dim, and so is the key).
+        if self.build.looking(&ask.here.root) {
+            return;
+        }
         let (state, main) = match &ask.standing {
             Some(Ok((state, main))) if !ask.working => (state.clone(), main.clone()),
             _ => return,

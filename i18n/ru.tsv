@@ -2657,6 +2657,13 @@ Cleaned the Worktree of {name}: nobody had used it for {days}. {branches}	Очи
 Cleaned {count} idle Worktrees of Tasks: {names}. {branches}	Очищено неиспользуемых рабочих деревьев задач: {count} ({names}). {branches}
 The idle Worktree of {name} stays: {why}.	Неиспользуемое рабочее дерево {name} остаётся: {why}.
 {count} idle Worktrees stay, as something in them would be lost: {names}.	Неиспользуемые рабочие деревья остаются, потому что в них можно что-то потерять: {count} ({names}).
+# src/worktree/ignored.rs
+at least {count} build files	не меньше {count} файлов сборки
+at least {count} other files	не меньше {count} других файлов
+{n} build file	{n} файл сборки	{n} файла сборки	{n} файлов сборки
+{n} other file	{n} другой файл	{n} других файла	{n} других файлов
+Files that git ignores go too: {list}.	Файлы, которые игнорирует git, удалятся вместе с ним: {list}.
+Files that git ignores go too.	Файлы, которые игнорирует git, удалятся вместе с ним.
 # src/worktree/include.rs
 {FILE} has more than {most} patterns: the rest are not used	В {FILE} больше {most} шаблонов: остальные не используются
 git lists more than {most} files that are not its own: {FILE} looked at the first	git перечисляет больше {most} неотслеживаемых файлов: {FILE} просмотрел только первые
