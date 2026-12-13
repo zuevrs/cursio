@@ -83,6 +83,12 @@ fn calls(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map(|text| text.lines().count()).unwrap_or(0)
 }
 
+/// How many times the `curl` is run for one reading of the registry that the road refuses: the request and the new tries that follow it (`update_check::retry::PAUSES`).
+#[cfg(unix)]
+fn runs_of_a_refused_reading() -> usize {
+    1 + crate::update_check::retry::PAUSES.len()
+}
+
 /// The Agents page with the list of Claude Code and Codex in it, and a card that reads this folder's file.
 #[cfg(unix)]
 fn the_page(cx: &mut TestAppContext, dir: &Path) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
@@ -294,7 +300,8 @@ fn no_network_and_no_copy_says_so_in_one_quiet_line_and_leaves_the_list_alone(cx
     let dir = stand_in("offline", None);
     let (_guard, handle, view) = the_page(cx, &dir);
     let boxes = open_the_card(cx, handle, &view);
-    assert_eq!(calls(&dir), 1);
+    // MENDED to the new fact (the registry is read through the road's own retry, `transport::asked`): a reading that the road refuses is made again twice before it is given up, so the one reading runs the `curl` three times.
+    assert_eq!(calls(&dir), runs_of_a_refused_reading());
     assert!(boxes.has("agents-find-says") && !boxes.has("agents-find-search") && !boxes.has("agents-find-row-zeta"), "one line and no rows");
     let seen = said(cx, &view);
     assert!(seen.contains("  find: 0 agents, 0 left out, no file, No network\n"), "{seen}");
@@ -303,7 +310,7 @@ fn no_network_and_no_copy_says_so_in_one_quiet_line_and_leaves_the_list_alone(cx
     press(cx, handle, &view, "agents-find-open");
     cx.run_until_parked();
     open_the_card(cx, handle, &view);
-    assert_eq!(calls(&dir), 2, "with no copy, opening asks again");
+    assert_eq!(calls(&dir), 2 * runs_of_a_refused_reading(), "with no copy, opening asks again, and again as often");
 }
 
 #[cfg(unix)]
@@ -322,7 +329,8 @@ fn no_network_with_an_old_copy_shows_the_copy_with_its_age_in_quiet_words(cx: &m
     std::fs::write(&kept, value.to_string()).unwrap();
     online(&dir, false);
     let boxes = open_the_card(cx, handle, &view);
-    assert_eq!(calls(&dir), 2, "the old copy is asked for again, and the network refuses");
+    // MENDED to the new fact (see the test above): the first reading ran the `curl` once, and the one that the network refuses runs it as often as a refused reading does.
+    assert_eq!(calls(&dir), 1 + runs_of_a_refused_reading(), "the old copy is asked for again, and the network refuses");
     assert!(boxes.has("agents-find-row-zeta") && boxes.has("agents-find-add-zeta"), "the copy is listed");
     let seen = said(cx, &view);
     assert!(seen.contains(", No network\n"), "{seen}");
