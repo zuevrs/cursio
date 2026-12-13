@@ -959,7 +959,7 @@ fn offer_icon(offer: &Offer) -> &'static str {
             "agent-" => assets::BOT,
             _ => assets::GLOBE,
         },
-        Offer::Builtin(_) | Offer::Pick(_) => assets::COMMAND,
+        Offer::Builtin(_) | Offer::Pick(_) | Offer::Cannot(_) => assets::COMMAND,
         Offer::TerminalOnly(_) => assets::PROMPT,
         Offer::Window(_) => assets::HISTORY,
         // Whose it is: the mark of its agent, as the Sessions card and the search wear it.

@@ -812,8 +812,8 @@ pub static SPEC: VendorSpec = VendorSpec {
     model_list: super::model_list::ModelList::None { why: "`devin models list` exists and its output was never seen, so nothing reads it" },
     // The commands of Devin's own screen, from the slash commands of its page of commands and flags (a copy saved on 2026-11-18, in the page's order), but the ones that the window answers first
     // (`/btw`, `/clear`, `/fast`, `/fork`, `/mode`, `/model`, `/new`, `/plan`, `/revert`) and the names of the common list (`chat_offer::TERMINAL_ONLY`: `/hooks`, `/mcp`, `/config`, `/resume`, ...).
-    // `/ask` is on it: the window's own `/ask` switches an ask mode that a Thread has to switch (`chat_offer::has_ask_mode`), and Devin's card names none, so the name is its screen's, which asks
-    // one question there; where a Thread's footer lists an ask mode the window's own answers first, as it does for Cursor Agent. A name that the agent says it has stays the agent's all the same
+    // `/ask` is on it, and is the window's own as well: the window's `/ask` switches an ask mode that a Thread has to switch (`chat_offer::has_ask_mode`), and Devin's `MODE_LOOK` names one, so the
+    // window answers first, as it does for Cursor Agent; the name stays listed for its screen, which asks one question there. A name that the agent says it has stays the agent's all the same
     // (`Talk::has`), and `chat_offer::four_pages_tests` walks the page word by word.
     screen_only: &[
         "normal", "code", "accept-edits", "smart", "ask", "bypass", "yolo", "dangerous", "autonomous", "fusion", "continue", "steps", "ls", "list-sessions", "rename",

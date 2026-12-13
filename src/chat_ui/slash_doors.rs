@@ -144,7 +144,7 @@ pub(super) fn woven(mut rows: Vec<Offer>, talk: &Talk, skills: &[Skill], typed: 
     ours.sort_by_key(|(rank, _, _)| *rank);
     rows.retain(|row| !matches!(row, Offer::TerminalOnly(away) if ours.iter().any(|(_, door, _)| door.names().iter().any(|name| name.eq_ignore_ascii_case(away.name)))));
     let mut doors: Vec<Option<Door>> = vec![None; rows.len()];
-    let at = rows.iter().take_while(|row| matches!(row, Offer::Builtin(_) | Offer::Window(_) | Offer::Settings(_))).count();
+    let at = rows.iter().take_while(|row| matches!(row, Offer::Builtin(_) | Offer::Window(_) | Offer::Settings(_) | Offer::Cannot(_))).count();
     let (after_rows, after_doors) = (rows.split_off(at), doors.split_off(at));
     rows.extend(ours.iter().map(|(_, door, name)| Offer::Command(Command { name: (*name).to_string(), about: door.about().to_string(), hint: None })));
     doors.extend(ours.iter().map(|(_, door, _)| Some(*door)));

@@ -173,6 +173,12 @@ impl ChatView {
                 self.open_sheet(*sheet, "", window, cx);
                 true
             }
+            // A command that this Thread cannot run says why, as the same line sent does (`run_typed`), and no other row is run in its place.
+            Offer::Cannot(refusal) => {
+                self.quiet(&refusal.why, cx);
+                self.spent(&text, window, cx);
+                true
+            }
             _ => false,
         };
         // A row that opened a window over the Thread (omp's models, its sessions, its settings) gave the keyboard to the window's search, and it

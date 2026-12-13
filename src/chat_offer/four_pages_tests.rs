@@ -16,7 +16,10 @@ pub(super) fn walk_the_page(id: VendorId, screen: &[&'static str], window: &[&'s
     let talk = thread_of(card, &ADVERTISED);
     for &name in screen {
         for text in typed_forms(name) {
-            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{who}: {text:?} is a command of its screen, and the Thread has none of it");
+            // Mended to the new fact: Devin's card lists an ask mode (`mode_look`), so its `/ask` is the window's own, and a Thread that has not heard its modes yet (the stand-in has none) says that
+            // there is none to switch. The card still lists the name, for the screen where no mode is listed.
+            let expected = if name == "ask" && has_ask_mode(&talk) { Said::Cannot(cannot(Builtin::Ask, &talk)) } else { Said::Away(name) };
+            assert_eq!(said(&talk, &[], &text), expected, "{who}: {text:?} is a command of its screen, and the Thread has none of it");
         }
     }
     assert_eq!(card.screen_only, screen, "{who}: the card lists the names of its page that the window does not answer, in the page's order, and no other");
@@ -49,7 +52,7 @@ fn every_word_of_antigravitys_page_is_said_where_it_is_or_answered_by_the_window
     walk_the_page(VendorId::Antigravity, &card_list, ANTIGRAVITY_WINDOW);
 }
 
-/// Devin's page (`devin_commands_flags`, the slash commands): `/ask` is on it, and is the window's own only where the agent has an ask mode to switch, which Devin has not.
+/// Devin's page (`devin_commands_flags`, the slash commands): `/ask` is on it, and is the window's own where the agent has an ask mode to switch, which Devin's card says it has (`mode_look`).
 const DEVIN_SCREEN: &[&str] = &[
     "normal", "code", "accept-edits", "smart", "ask", "bypass", "yolo", "dangerous", "autonomous", "fusion", "continue", "steps", "ls", "list-sessions", "rename", "title", "rename-session",
     "recap", "rm-session", "export", "exit", "quit", "workspace", "workspaces", "add-dir", "undo-add-dir", "remove-dir", "help", "shortcuts", "bug", "upgrade", "login-status", "org", "copy",
@@ -64,13 +67,18 @@ fn every_word_of_devins_page_is_said_where_it_is_or_answered_by_the_window_and_n
 }
 
 #[test]
-fn ask_is_a_door_where_the_agent_has_no_ask_mode_and_stays_the_windows_where_it_has_one() {
-    // `/ask` asks one question in Devin's own screen; Devin has no ask mode that the window switches, so the word is the screen's. Cursor Agent has one, and there it is the window's.
-    assert_eq!(said(&thread_of(VendorId::Devin.spec(), &ADVERTISED), &[], "/ask why is the build red"), Said::Away("ask"));
-    assert!(
-        matches!(said(&thread_of(VendorId::Cursor.spec(), &ADVERTISED), &[], "/ask why is the build red"), Said::Own(Builtin::Ask, _) | Said::Cannot(_)),
-        "Cursor Agent's /ask is the window's own"
-    );
+fn ask_is_the_windows_own_where_the_agent_has_an_ask_mode_and_the_agents_words_where_it_has_none() {
+    // Mended to the new fact: Devin's card lists an ask mode (`mode_look`), so its `/ask` is the window's own as Cursor Agent's is, and `/ask` is no longer a door to its screen. Where its Thread has
+    // heard no modes yet (the stand-in has none) the Thread says that there is none to switch, and where it has heard its own it switches the one that it lists. An agent whose card names none
+    // keeps `/ask` as words for its model.
+    let ask = "/ask why is the build red";
+    for id in [VendorId::Devin, VendorId::Cursor] {
+        let early = thread_of(id.spec(), &ADVERTISED);
+        assert_eq!(said(&early, &[], ask), Said::Cannot(cannot(Builtin::Ask, &early)), "{}: its card has an ask mode that its Thread has not heard yet", id.spec().display_name);
+    }
+    let heard = Talk { settings: crate::chat_options::fixtures::learned(&crate::chat_options::fixtures::devin()), ..thread_of(VendorId::Devin.spec(), &ADVERTISED) };
+    assert_eq!(said(&heard, &[], ask), Said::Own(Builtin::Ask, "why is the build red".to_string()), "Devin lists an ask mode in its session start");
+    assert_eq!(said(&thread_of(VendorId::Claude.spec(), &ADVERTISED), &[], ask), Said::Agent, "Claude Code's card names no ask mode: the words are for its model");
 }
 
 /// Gemini CLI's page (`gemini_main_docs_commands`, less `?`, which is a mark and no name that a card can list): its table's names and aliases.

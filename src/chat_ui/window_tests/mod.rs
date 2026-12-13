@@ -418,6 +418,7 @@ mod latest_pill_press;
 mod pill_while_scrolling;
 mod scroll_changes;
 mod omp_plan_held;
+mod typed_whole_command;
 mod switch_way_held;
 mod plan_of_its_turn;
 mod roster_after_turn;

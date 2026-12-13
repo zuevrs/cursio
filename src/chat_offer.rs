@@ -195,6 +195,9 @@ pub enum Offer {
     Git(GitRef),
     /// A subagent that the person keeps as a file (`@agent-`, Claude Code's `.claude/agents`): `@agent-NAME ` is put in the field as words, and Claude Code asks the model to use it.
     Agent(Skill),
+    /// A command of the window's own that was typed whole and that this Thread cannot run now (`/fork` before a message, `/ask` where the agent has no ask mode): it stands first, greyed, with
+    /// its reason, and choosing it says the reason and runs no other row.
+    Cannot(Cannot),
 }
 
 /// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
@@ -223,6 +226,7 @@ impl Offer {
             Offer::Thread(_) => String::new(),
             Offer::Git(git) => format!("@git:{} ", git.name),
             Offer::Agent(agent) => format!("@{}{} ", AGENT_HINT.word, agent.name),
+            Offer::Cannot(refusal) => format!("/{} ", refusal.name),
         }
     }
 
@@ -247,6 +251,7 @@ impl Offer {
             Offer::Git(git) if git.kind == GitKind::Commit && !git.subject.is_empty() => git.subject.clone(),
             Offer::Git(git) => git.name.clone(),
             Offer::Agent(agent) => format!("@{}{}", AGENT_HINT.word, agent.name),
+            Offer::Cannot(refusal) => format!("/{}", refusal.name),
         }
     }
 
@@ -279,6 +284,7 @@ impl Offer {
                 if git.about.is_empty() { lead.to_string() } else { format!("{lead} \u{b7} {}", git.about) }
             }
             Offer::Agent(agent) => agent.about.clone(),
+            Offer::Cannot(refusal) => refusal.why.clone(),
         }
     }
 
@@ -353,7 +359,7 @@ impl Offer {
     /// with no part of its own it broke the run of the Thread's rows, and the head `Thread` was said again over the rows after it.
     pub fn section(&self) -> Option<Section> {
         match self {
-            Offer::Builtin(_) | Offer::Window(_) | Offer::Settings(_) => Some(Section::Thread),
+            Offer::Builtin(_) | Offer::Window(_) | Offer::Settings(_) | Offer::Cannot(_) => Some(Section::Thread),
             Offer::Command(_) | Offer::Skill(_) => Some(Section::Agent),
             Offer::TerminalOnly(_) => Some(Section::Terminal),
             Offer::Thread(_) => Some(Section::Threads),
@@ -436,6 +442,17 @@ const APART: u8 = 4;
 fn scattered(typed: &str, name: &str) -> bool {
     let mut rest = name.chars();
     typed.chars().all(|letter| rest.any(|have| have == letter))
+}
+
+/// Whether the row of a command of the window's own goes with what was typed by the letters alone that stand apart in its name (`/frk` in `/fireworks`: the fifth rank). Such a row is a guess:
+/// a Return that moved the pick nowhere does not run it (`ChatView::offer_accept`), and the person who moves onto it, by an arrow or the pointer, does.
+pub fn only_apart(offer: &Offer, typed: &str) -> bool {
+    let typed = crate::fold::lower(typed);
+    match offer {
+        Offer::Builtin(own) => rank_of(&typed, own.name, "") == Some(APART),
+        Offer::Window(sheet) => rank_of(&typed, sheet.name(), "") == Some(APART),
+        _ => false,
+    }
 }
 
 /// `rank_of` as it was before the letters apart were a rank: the lists of `@` (commits, branches, symbols) are cut by it still, for a few letters scattered through the subject of a
@@ -684,6 +701,15 @@ pub struct Own {
     pub name: &'static str,
     /// Where it stands now, in a few words, for the small tag after its name.
     pub now: Option<String>,
+}
+
+/// A command of the window's own that this Thread cannot run now, as a row of the menu (`Offer::Cannot`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cannot {
+    /// The name that was typed.
+    pub name: &'static str,
+    /// Why, in the words that the Thread says when the same line is sent (`cannot`).
+    pub why: String,
 }
 
 /// One value of a setting, as a row under a command that lists them.
@@ -1107,6 +1133,11 @@ pub fn offers(talk: &Talk, skills: &[Skill], typed: &str, most: usize) -> Vec<Of
     }
     rows.extend(apart);
     rows.extend(far.into_iter().map(|(_, offer)| offer));
+    // A command of the window's own that was typed whole and that this Thread cannot run stands first, greyed with its reason: the rows that are left only have its letters in their names or words
+    // (`/fork` has them in `fireworks`), and Return on the first of them would run what was never typed.
+    if let Some(refusal) = refusal(talk, skills, &typed) {
+        rows.insert(0, Offer::Cannot(refusal));
+    }
     rows.truncate(most);
     rows
 }
@@ -1229,6 +1260,20 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         Builtin::Commit => tr!("This folder has no git repository to commit in.").to_string(),
         Builtin::Compact | Builtin::Diff | Builtin::Side | Builtin::Shell | Builtin::Fireworks => tr_f!("/{name} is not available in this Thread.", name = which.names()[0]),
     }
+}
+
+/// The command of the window's own that `typed` is the whole name of, with the words that say why this Thread cannot run it now: what `said` answers to the same line, and for `/ask` in a Thread whose
+/// agent has no ask mode, where `said` leaves the word to the agent, the words of `cannot` as well. None where the Thread can run it, where the agent or a skill has a command of the name, and where the
+/// name is the agent's screen's (`said` is `Away`, `Held` or `Sheet`): that row is its own and stands first without help.
+fn refusal(talk: &Talk, skills: &[Skill], typed: &str) -> Option<Cannot> {
+    let which = Builtin::named(typed)?;
+    let name = which.names().iter().copied().find(|own| own.eq_ignore_ascii_case(typed))?;
+    let why = match said(talk, skills, &format!("/{typed}")) {
+        Said::Cannot(why) => why,
+        Said::Agent if which == Builtin::Ask && !talk.has(skills, typed) => cannot(which, talk),
+        _ => return None,
+    };
+    Some(Cannot { name, why })
 }
 
 /// The command of the window's own that `name` is in this Thread by the word of the agent's own screen for it (`Builtin::alias_in`), where the Thread can run it now.
@@ -1853,6 +1898,8 @@ mod origin_tests;
 mod shell_words_tests;
 #[cfg(test)]
 mod scattered_letters_tests;
+#[cfg(test)]
+mod typed_whole_tests;
 // The saved pages of four agents' commands walked word by word (b4757).
 #[cfg(test)]
 mod four_pages_tests;

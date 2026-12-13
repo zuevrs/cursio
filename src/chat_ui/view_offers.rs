@@ -1060,8 +1060,10 @@ impl ChatView {
             self.accept_door(door, window, cx);
             return;
         }
-        // What the window runs (a command of its own, a value of one, a screen of the agent's) is run and not written into the field.
-        if self.accept_slash(&offer, window, cx) {
+        // What the window runs (a command of its own, a value of one, a screen of the agent's) is run and not written into the field, unless it only goes with the word by letters that stand apart in
+        // its name and the pick never moved to it: that is a guess, so its name is put in the field to be seen, and the Return after it runs it.
+        let guess = at.is_none() && chosen == 0 && chat_offer::only_apart(&offer, &word.typed);
+        if !guess && self.accept_slash(&offer, window, cx) {
             return;
         }
         let text = self.composer.read(cx).value().to_string();
@@ -1088,7 +1090,7 @@ impl ChatView {
             Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
             Offer::Git(git) => self.read_context(context::Want::Git(git.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
-            Offer::File(_) | Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) | Offer::Agent(_) => {}
+            Offer::File(_) | Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) | Offer::Agent(_) | Offer::Cannot(_) => {}
             Offer::Settings(_) => self.open_settings(window, cx),
             Offer::Thread(earlier) => self.read_thread(earlier, cx),
         }
@@ -1175,10 +1177,11 @@ impl ChatView {
                 .truncate()
                 .text_size(px(ROW))
                 .when(
-                    matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::TerminalOnly(_)),
+                    matches!(offer, Offer::Command(_) | Offer::Skill(_) | Offer::Symbol(_) | Offer::Settings(_) | Offer::Builtin(_) | Offer::TerminalOnly(_) | Offer::Cannot(_)),
                     |this| this.font_family(self.mono.clone()),
                 )
-                .text_color(theme.text)
+                // A command that this Thread cannot run is greyed, as its reason is.
+                .text_color(if matches!(offer, Offer::Cannot(_)) { dim(theme) } else { theme.text })
                 .child(SharedString::from(title));
             let name_box = if thread { named(name_box, move || format!("offer-{at}-name")).into_any_element() } else { name_box.into_any_element() };
             let tail = match offer {
