@@ -46,8 +46,10 @@ pub(super) fn put_away(rest: &mut Vec<(Product, usize)>, product: Product) {
     rest.retain(|(asked, _)| *asked != product);
 }
 
-/// What the line that brings the sessions says: the agent, and how many files stand behind the rows (a count that a file with nothing asked in it makes a little too high).
+/// What the line that brings the sessions says: the agent, and how many files stand behind the rows (a count that a file with nothing asked in it makes a little too high). The count has
+/// its thousands told apart as every count of the window has (`diff::thousands`): `5,000`, and not `5000` beside the counts that are told otherwise.
 fn bring_words(name: &str, left: usize, open: bool) -> String {
+    let left = crate::diff::thousands(left);
     if open {
         tr_f!("Show more sessions of {name} ({left})", name = name, left = left)
     } else {
@@ -144,6 +146,13 @@ mod tests {
         assert_eq!(stops_of(&lines, &one), [Tail::Rest("codex".into())], "an agent that the list is narrowed to keeps its line and the others lose theirs");
         let states = Filter { states: [session_stands::Posture::Works].into(), ..Filter::default() };
         assert!(stops_of(&lines, &states).is_empty());
+    }
+
+    #[test]
+    fn the_count_of_the_files_behind_the_rows_has_its_thousands_told_apart_as_every_count_of_the_window_has() {
+        assert!(bring_words("Claude Code", 5000, false).contains("(5,000)"));
+        assert!(bring_words("Claude Code", 1234, true).contains("(1,234)"));
+        assert!(bring_words("Claude Code", 80, false).contains("(80)"), "a count under a thousand stays as it was");
     }
 
     #[test]
