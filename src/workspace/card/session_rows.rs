@@ -1072,6 +1072,9 @@ impl Workspace {
         let theme = self.theme;
         let field = cx.new(|cx| Field::new(tr!("Filter sessions"), theme, 12.5, window, cx));
         cx.subscribe_in(&field, window, |_, _, _: &FieldEvent, _, cx| cx.notify()).detach();
+        // The ends and the pages of the rows under the line are the keys of the list, which the line has no use for (`Field::list_keys`).
+        let this = cx.weak_entity();
+        field.update(cx, |field, _| field.list_keys(move |key, window, cx| this.update(cx, |this, cx| this.rows_key_from_filter(key, window, cx)).unwrap_or(false)));
         self.files.card.filter = Some(field);
     }
 
@@ -2239,6 +2242,23 @@ impl Workspace {
         }
     }
 
+    /// The end or a page of the rows, asked of a filter that stands above them (`Field::list_keys`): the keyboard goes into the rows as the arrow down puts it there, and to the stop that the key
+    /// names. Where no row is listed the answer is no, and the key is the filter's.
+    pub(in crate::workspace) fn rows_key_from_filter(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.enter_session_rows(window, cx) {
+            return false;
+        }
+        let Some(root) = self.sessions_root() else {
+            return true;
+        };
+        let sessions = self.running_shown(&root, cx).len() + self.shown_earlier_rows(&root, cx).len();
+        let total = sessions + self.sessions_tail(&root, cx).len();
+        let next = controls::step(0, key, total, controls::PAGE);
+        self.walked_to(next, sessions);
+        cx.notify();
+        true
+    }
+
     /// Handles keyboard navigation inside the Sessions panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, `Left`/`Right` fold, `Return`/`Space` open, `Esc` back to pane).
     pub(super) fn sessions_list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
@@ -3399,3 +3419,7 @@ mod session_agent_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "held_key_tests.rs"]
 mod held_key_tests;
+// The ends and the pages of the rows, asked of the filter above them: the chord of the end of the text goes into the rows (`rows_key_from_filter`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_filter_ends_tests.rs"]
+mod session_filter_ends_tests;

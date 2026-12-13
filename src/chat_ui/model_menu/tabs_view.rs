@@ -114,6 +114,9 @@ impl AgentTabs {
                 cx.stop_propagation();
             }
         });
+        // The ends of the list and its pages are the keys of the list under the field (`Field::list_keys`); Home and End stay the field's.
+        let listed = cx.weak_entity();
+        field.update(cx, |field, _| field.list_keys(move |key, _, cx| listed.update(cx, |tabs, cx| tabs.list_keyed(key, cx)).unwrap_or(false)));
         // The field is the place where a script's `type` says its words, once the keyboard is in it, as the list's own field is.
         let (focus, known) = (field.read(cx).focus.clone(), field.downgrade());
         let told = view.clone();
@@ -397,6 +400,17 @@ impl AgentTabs {
         }
         self.show_lit();
         cx.notify();
+    }
+
+    /// An end of the list or a page on, from the field: the light goes to the first or the last row, or a page away, and stops there. False where the list has no row, and the key is the field's.
+    fn list_keyed(&mut self, key: &'static str, cx: &mut Context<Self>) -> bool {
+        let plan = self.plan(cx);
+        let rows: Vec<usize> = plan.iter().enumerate().filter(|(_, entry)| entry.is_row()).map(|(ix, _)| ix).collect();
+        let Some(lit) = agent_tabs::edge_lit(&rows, self.lit, key) else { return false };
+        self.lit = Some(lit);
+        self.show_lit();
+        cx.notify();
+        true
     }
 
     fn select_down(&mut self, _: &SelectDown, _: &mut Window, cx: &mut Context<Self>) {

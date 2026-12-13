@@ -2163,6 +2163,22 @@ impl Workspace {
         true
     }
 
+    /// The end or a page of the files, asked of the filter that stands above them (`Field::list_keys`): the keyboard goes into the list as the arrow down puts it there, and the pick to the file
+    /// that the key names. Where no file is listed (or an older turn stands in place of them) the answer is no, and the key is the filter's.
+    pub(in crate::workspace) fn changes_key_from_filter(&mut self, key: &'static str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.files.card.changes_scope == ReviewScope::Uncommitted && self.turn_past_shown() {
+            return false;
+        }
+        if self.ship_visual_rows().is_empty() {
+            return false;
+        }
+        self.focus_changes_panel(window, cx);
+        let total = self.ship_visual_rows().len();
+        self.files.card.change_pick = controls::step(self.files.card.change_pick, key, total, controls::PAGE);
+        cx.notify();
+        true
+    }
+
     /// Handles keyboard navigation inside the Changes panel list (`Up`/`Down`/`Home`/`End`/`PageUp`/`PageDown`, a letter goes to the next file that begins with it, `Left`/`Right` fold, `Return`/`Space` preview, `Esc` back to pane, or puts the panel back where it fills the window).
     pub(super) fn changes_list_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.changes_letter(event, cx) {

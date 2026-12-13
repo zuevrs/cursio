@@ -104,6 +104,9 @@ impl Workspace {
             // The word is put in when the foot has told how much room the field has (below): a field that has none for it says nothing, never a cut letter.
             let field = cx.new(|cx| Field::new("", theme, 12.5, window, cx));
             cx.subscribe_in(&field, window, |_, _, _: &FieldEvent, _, cx| cx.notify()).detach();
+            // The past rows under the filter have their ends and their pages as the arrow down has them: the keyboard goes into the rows (`Field::list_keys`).
+            let this = cx.weak_entity();
+            field.update(cx, |field, _| field.list_keys(move |key, window, cx| this.update(cx, |this, cx| this.rows_key_from_filter(key, window, cx)).unwrap_or(false)));
             self.sidebar.foot = Some(field);
         }
         let word = word_fits(self.sidebar.foot_room.get());

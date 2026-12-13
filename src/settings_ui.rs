@@ -1471,6 +1471,9 @@ impl SettingsView {
         let machine_name = cx.new(|cx| Field::new(tr!("Name"), theme, 13.0, window, cx));
         let machine_host = cx.new(|cx| Field::new(tr!(page_words::MACHINE_HOST_HINT), theme, 13.0, window, cx));
         let search = cx.new(|cx| Field::new(tr!("Search Settings"), theme, 13.0, window, cx));
+        // What was found is a list under the line: its ends and its pages are asked for from the line (`Field::list_keys`), and the arrows are heard in `key_down`.
+        let this = cx.weak_entity();
+        search.update(cx, |field, _| field.list_keys(move |key, _, cx| this.update(cx, |this, cx| this.result_list_key(key, cx)).unwrap_or(false)));
         let terminal_command = cx.new(|cx| {
             let mut field = Field::new(tr!("A program, like fish or tmux"), theme, 13.0, window, cx);
             field.preset(&config.terminal_command, window, cx);
@@ -5538,6 +5541,18 @@ impl SettingsView {
             });
         }));
         cx.notify();
+    }
+
+    /// The keyboard goes to an end of what was found, or a page on, from the line that it was looked for in. Not used where nothing was found: the key is the line's then.
+    fn result_list_key(&mut self, key: &'static str, cx: &mut Context<Self>) -> bool {
+        if self.results_shown.is_empty() {
+            return false;
+        }
+        self.cursor = controls::step(self.cursor, key, self.results_shown.len(), controls::PAGE);
+        // The lines that were found are the children of the body, in order: the one that is lit is brought into sight, where a jump to an end would leave it out of it.
+        self.scroll.scroll_to_item(self.cursor);
+        cx.notify();
+        true
     }
 
     /// The keyboard goes to the next or the last of what was found.

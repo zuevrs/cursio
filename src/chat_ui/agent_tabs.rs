@@ -550,6 +550,13 @@ pub(super) fn next_lit(rows: &[usize], lit: Option<usize>, down: bool) -> Next {
     }
 }
 
+/// Where the keys that go to an end of the list or by a page (`controls::step`: `home`, `end`, `pageup`, `pagedown`) leave the light, from the line `lit` among `rows`, the places in the plan of the lines
+/// that can be lit: a row of the list, with nothing lit counted as the first. The walk stops at the ends, where an arrow comes off the list (`next_lit`). None where the list has no row.
+pub(super) fn edge_lit(rows: &[usize], lit: Option<usize>, key: &str) -> Option<usize> {
+    let at = lit.and_then(|lit| rows.iter().position(|&ix| ix == lit)).unwrap_or(0);
+    rows.get(crate::controls::step(at, key, rows.len(), crate::controls::PAGE)).copied()
+}
+
 /// How tall the head is when its list shows `rows` rows: the row of tabs, a hairline, the field's row and the list (a row and its gap each, less the gap after the last).
 pub(super) fn head_height(rows: usize) -> f32 {
     TAB_BOX + 1.0 + WELL + rows as f32 * ROW_PITCH - 2.0

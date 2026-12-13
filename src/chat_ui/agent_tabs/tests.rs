@@ -644,3 +644,18 @@ fn a_tab_knows_the_line_that_starts_its_agent_and_the_thread_s_own_agent_that_is
     let Tab::Agent(own) = &unlisted.items[unlisted.own] else { panic!("an agent") };
     assert!(own.own && own.command.is_empty(), "{own:?}");
 }
+
+#[test]
+fn the_ends_and_the_pages_of_a_tabs_list_stay_in_its_rows_and_stop_at_them() {
+    // The plan has lines between the rows (a heading, a rule), so the places of the rows are not 0, 1, 2 and so on.
+    let rows: Vec<usize> = (0..25).map(|n| n * 2 + 1).collect();
+    assert_eq!(edge_lit(&rows, Some(rows[7]), "home"), Some(rows[0]));
+    assert_eq!(edge_lit(&rows, Some(rows[7]), "end"), Some(rows[24]));
+    assert_eq!(edge_lit(&rows, Some(rows[7]), "pagedown"), Some(rows[17]));
+    assert_eq!(edge_lit(&rows, Some(rows[20]), "pagedown"), Some(rows[24]), "a page stops at the last row");
+    assert_eq!(edge_lit(&rows, Some(rows[7]), "pageup"), Some(rows[0]), "and a page back at the first");
+    assert_eq!(edge_lit(&rows, None, "end"), Some(rows[24]), "with nothing lit the end is still the last row");
+    assert_eq!(edge_lit(&rows, None, "pagedown"), Some(rows[10]), "and a page counts from the first row");
+    assert_eq!(edge_lit(&rows, Some(rows[7]), "up"), Some(rows[7]), "a key that is not an end or a page leaves the light where it is");
+    assert_eq!(edge_lit(&[], None, "end"), None, "a list with no row has nowhere to go");
+}

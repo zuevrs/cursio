@@ -114,6 +114,45 @@ fn down_and_return_take_the_next_word_and_escape_puts_the_list_away_and_leaves_t
     assert!(closed.get(), "Escape with the list shut is the sheet's own");
 }
 
+// Home and End are the first and the last word of the list, and a page goes as many words as the list shows (eight) and stops at the ends: with five words a page is the whole list.
+#[gpui_kit::test]
+fn home_goes_to_the_first_word_of_the_list(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = terminal(cx);
+    let (picked, _closed, _listening) = heard(cx, &view);
+    into_view(cx, handle, &view, "select-option-as-meta");
+    click(cx, handle, "select-option-as-meta");
+    tap(cx, handle, "home");
+    tap(cx, handle, "enter");
+    assert_eq!(picked.borrow().as_slice(), [Pick::OptionKey(config::OptionKey::Alt)], "Home went to the first word and Return took it");
+}
+
+#[gpui_kit::test]
+fn a_page_back_from_the_last_word_stops_on_the_first_and_does_not_come_round(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = terminal(cx);
+    let (picked, _closed, _listening) = heard(cx, &view);
+    into_view(cx, handle, &view, "select-option-as-meta");
+    click(cx, handle, "select-option-as-meta");
+    // The keys start on the word that is chosen, Auto, the last of the five.
+    tap(cx, handle, "pageup");
+    tap(cx, handle, "enter");
+    assert_eq!(picked.borrow().as_slice(), [Pick::OptionKey(config::OptionKey::Alt)], "a page back from the last word is the first, and Return took it");
+}
+
+#[gpui_kit::test]
+fn end_and_a_page_on_go_to_the_last_word_and_stay_there(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = terminal(cx);
+    let (picked, _closed, _listening) = heard(cx, &view);
+    into_view(cx, handle, &view, "select-option-as-meta");
+    click(cx, handle, "select-option-as-meta");
+    // Return on the word that is chosen (Auto, the last) only puts the list away: any other word that the keys came to would be taken.
+    tap(cx, handle, "home");
+    tap(cx, handle, "end");
+    tap(cx, handle, "pagedown");
+    tap(cx, handle, "enter");
+    assert!(picked.borrow().is_empty(), "the keys came to the last word and stayed, and no other was taken: {:?}", picked.borrow());
+    assert!(!drawn(cx, handle).has("option-as-meta-alt"), "the list is put away");
+}
+
 #[gpui_kit::test]
 fn name_it_on_the_computers_page_has_the_look_of_the_select_chip(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Computers, &Config::default());

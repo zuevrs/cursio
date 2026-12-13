@@ -987,3 +987,5 @@ mod permissions_drag;
 mod updates_look_again;
 // The two resets behind `More` on the Diagnostics page ask once before they act, and a look at the computer drops a question that is open.
 mod diagnostics_resets;
+// The lines that a search found take the chords of the ends and the pages from the field above them, and the field keeps its caret.
+mod list_ends;

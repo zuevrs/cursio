@@ -149,6 +149,20 @@ fn the_chord_again_moves_the_highlight_round_the_end_and_shift_goes_the_other_wa
 }
 
 #[gpui_kit::test]
+fn home_and_end_light_the_first_and_the_last_agent_and_letting_go_takes_the_one_that_is_lit(cx: &mut TestAppContext) {
+    let scene = three_used_in_turn(cx);
+    chord(cx, &scene, control(), "ctrl-tab");
+    assert_eq!(list(cx, &scene).map(|(_, at)| at), Some(1));
+    chord(cx, &scene, control(), "ctrl-end");
+    assert_eq!(list(cx, &scene).map(|(_, at)| at), Some(2), "End lights the last agent");
+    chord(cx, &scene, control(), "ctrl-home");
+    assert_eq!(list(cx, &scene).map(|(_, at)| at), Some(0), "Home lights the first");
+    chord(cx, &scene, control(), "ctrl-end");
+    mods(cx, &scene, Modifiers::none());
+    assert_eq!(front(cx, &scene), 0, "the agent that the light was on, the one used longest ago, is where the window is");
+}
+
+#[gpui_kit::test]
 fn control_shift_tab_opens_the_list_on_the_agent_used_longest_ago(cx: &mut TestAppContext) {
     let scene = three_used_in_turn(cx);
     chord(cx, &scene, control_shift(), "ctrl-shift-tab");

@@ -1305,8 +1305,22 @@ impl Workspace {
         let theme = self.theme;
         let field = cx.new(|cx| Field::new(tr!("Find a file"), theme, 12.5, window, cx));
         cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, _, cx| this.search_changed(cx)).detach();
+        // The ends and the pages of the files that were found are the keys of the list under the line, which the line has no use for (`Field::list_keys`); the arrows are `search_key`'s.
+        let this = cx.weak_entity();
+        field.update(cx, |field, _| field.list_keys(move |key, _, cx| this.update(cx, |this, cx| this.found_list_key(key, cx)).unwrap_or(false)));
         self.files.search = Some(field.clone());
         field
+    }
+
+    /// The pick goes to an end of the files that were found, or a page on, from the line they were looked for in. Not used where nothing was found: the key is the line's then.
+    fn found_list_key(&mut self, key: &'static str, cx: &mut Context<Self>) -> bool {
+        if self.files.found.is_empty() {
+            return false;
+        }
+        self.files.pick = controls::step(self.files.pick, key, self.files.found.len(), controls::PAGE);
+        self.files.results.scroll_to_item(self.files.pick);
+        cx.notify();
+        true
     }
 
     /// What was typed to find a file.

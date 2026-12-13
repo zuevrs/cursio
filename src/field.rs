@@ -7,7 +7,7 @@
 
 use crate::whole_letters::WholeLetters as _;
 use crate::theme::Theme;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -22,6 +22,10 @@ pub enum FieldEvent {
 }
 
 impl EventEmitter<FieldEvent> for Field {}
+
+/// What a list under the line does with the keys that it takes from the line (`list_keys`): it is told the key in the words of `controls::step` (`home`, `end`, `pageup`, `pagedown`) and says
+/// whether it used the key up.
+type ListKeys = Rc<dyn Fn(&'static str, &mut Window, &mut gpui_kit::App) -> bool>;
 
 /// The view of a line of text. The keys that edit are the library's; the rest
 /// (enter, escape, the arrows up and down, tab) are left to whoever holds the
@@ -39,6 +43,8 @@ pub struct Field {
     ghost: Option<SharedString>,
     /// Whether letters were marked in the line when it last told of a step. Shared with the listener of the keys (`_keys`), which asks the line nothing while it is false.
     composing: Rc<Cell<bool>>,
+    /// The list that stands under the line, where it has one (`list_keys`). Shared with the listener of the keys (`_keys`).
+    list_keys: Rc<RefCell<Option<ListKeys>>>,
     _changes: Subscription,
     /// The line is drawn again when the caret moves, so that the dimmed rest goes where the caret is anywhere but at the end of the text.
     _caret: Subscription,
@@ -89,11 +95,22 @@ impl Field {
         };
         // A composition that the system lets go of (a switch of input source, a click away) tells nobody either: the line is read again when the next key comes (`settle`). Nothing is asked of
         // the line by a key while no composition was seen in it.
+        let list_keys: Rc<RefCell<Option<ListKeys>>> = Rc::new(RefCell::new(None));
         let keys = {
-            let (this, composing) = (cx.weak_entity(), composing.clone());
-            cx.intercept_keystrokes(move |_, window, cx| {
+            let (this, composing, list_keys, focus) = (cx.weak_entity(), composing.clone(), list_keys.clone(), focus.clone());
+            cx.intercept_keystrokes(move |event, window, cx| {
                 if composing.get() {
                     this.update(cx, |field, cx| field.settle(window, cx)).ok();
+                    return;
+                }
+                // The line binds the chords of the start and the end of its text, which a list under it takes for its ends: they are asked for before the bindings are, as the palette does for Home and End.
+                let taken = list_keys.borrow().clone();
+                if let Some(take) = taken
+                    && focus.is_focused(window)
+                    && let Some(key) = crate::controls::list_key(&event.keystroke.key, &event.keystroke.modifiers)
+                    && take(key, window, cx)
+                {
+                    cx.stop_propagation();
                 }
             })
         };
@@ -107,6 +124,7 @@ impl Field {
             font_size,
             ghost: None,
             composing,
+            list_keys,
             _changes: changes,
             _caret: caret,
             _keys: keys,
@@ -115,6 +133,13 @@ impl Field {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// A list stands under the line and takes the keys that the line has no use for (`controls::list_key`): the chord of the start and the end of the text (Control and Home or End, Command and Up
+    /// or Down on a Mac) for the ends of the list, and PageUp and PageDown for its pages. `take` is asked while the line has the keyboard, and the key is the list's when it says it used it up; with
+    /// nothing in the list it says no, and the line has the key as it always had. Home and End stay the line's own.
+    pub fn list_keys(&mut self, take: impl Fn(&'static str, &mut Window, &mut gpui_kit::App) -> bool + 'static) {
+        *self.list_keys.borrow_mut() = Some(Rc::new(take));
     }
 
     /// What was said is read again; whoever listens is told if it is different.

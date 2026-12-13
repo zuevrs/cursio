@@ -350,7 +350,8 @@ pub(super) enum Means {
 /// What the key named `key` (GPUI's name of it) means, with the modifiers held down, when the search has words (`searching`). `platform` is the system's secondary
 /// modifier (Command on a Mac, Control on a PC: `windows::secondary`), and `control` the one that is the other system's (`windows::other_than_secondary`).
 /// Up and Down are the sheet's wherever the keyboard is, since the search is one line and has no use for them; Home and End are the
-/// sheet's only when the search is empty (they move the caret of the field otherwise).
+/// sheet's only when the search is empty (they move the caret of the field otherwise), or with the system's secondary modifier held: that is the chord of the start and the end of the text on a PC (Control and Home or End),
+/// as Command and Up or Down are a Mac's.
 pub(super) fn means(key: &str, shift: bool, control: bool, platform: bool, alt: bool, searching: bool) -> Means {
     if control || alt {
         return Means::Pass;
@@ -362,8 +363,8 @@ pub(super) fn means(key: &str, shift: bool, control: bool, platform: bool, alt: 
         "down" => Means::Last,
         "pageup" => Means::PageUp,
         "pagedown" => Means::PageDown,
-        "home" if !searching => Means::First,
-        "end" if !searching => Means::Last,
+        "home" if platform || !searching => Means::First,
+        "end" if platform || !searching => Means::Last,
         "enter" if platform => Means::PickOther,
         "enter" if !shift => Means::Pick,
         "tab" if !shift => Means::Scope,
@@ -513,6 +514,8 @@ mod tests {
         assert_eq!(means("up", false, true, false, false, false), Means::Pass);
         assert_eq!(means("escape", false, false, false, true, false), Means::Pass);
         assert_eq!(means("up", false, false, true, false, false), Means::First);
+        assert_eq!(means("home", false, false, true, false, true), Means::First, "the chord of the start of the text is the sheet's with words in the search");
+        assert_eq!(means("end", false, false, true, false, true), Means::Last);
         assert_eq!(means("down", false, false, true, false, false), Means::Last);
     }
 }

@@ -240,6 +240,9 @@ impl Workspace {
             cx.notify();
         })
         .detach();
+        // The ends and the pages of the files that are left are the keys of the list under the line, which the line has no use for (`Field::list_keys`); the arrow down is `changes_filter_key`'s.
+        let this = cx.weak_entity();
+        field.update(cx, |field, _| field.list_keys(move |key, window, cx| this.update(cx, |this, cx| this.changes_key_from_filter(key, window, cx)).unwrap_or(false)));
         self.files.card.changes_filter.field = Some(field);
     }
 

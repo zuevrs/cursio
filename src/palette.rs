@@ -4653,9 +4653,12 @@ impl Palette {
                 }
                 return;
             }
-            // Home and End light the first and the last row of the list, with words typed or not (`edge_taken`). The field binds both, so they are asked for before the bindings are, as Tab is.
-            if (key.key == "home" || key.key == "end") && !held.modified() {
-                if this.update(cx, |palette, cx| palette.edge_taken(key.key == "home", window, cx)).unwrap_or(false) {
+            // Home and End light the first and the last row of the list, with words typed or not (`edge_taken`). The field binds both, so they are asked for before the bindings are, as Tab is. So are the
+            // chords that a list under a field takes for the same ends (Control and Home or End, Command and Up or Down on a Mac: `controls::list_key`), which the field binds for the ends of its text.
+            let chord = controls::list_key(&key.key, held).filter(|chord| matches!(*chord, "home" | "end"));
+            if chord.is_some() || (!held.modified() && (key.key == "home" || key.key == "end")) {
+                let first = chord.map_or(key.key == "home", |chord| chord == "home");
+                if this.update(cx, |palette, cx| palette.edge_taken(first, window, cx)).unwrap_or(false) {
                     cx.stop_propagation();
                 }
                 return;
@@ -8327,3 +8330,6 @@ mod door_order_tests;
 
 #[cfg(test)]
 mod nothing_words_tests;
+// A command whose title is the typed whole stands first, above the rows that only have the words in their keywords or their second line.
+#[cfg(test)]
+mod whole_title_tests;

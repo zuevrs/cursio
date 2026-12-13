@@ -64,3 +64,34 @@ fn with_words_in_the_field_home_and_end_go_to_the_ends_of_the_list(cx: &mut Test
     press(cx, handle, "home");
     assert_eq!(lit(cx, &view), (0, count), "and Home the first");
 }
+
+/// What is typed in the one search.
+fn palette_text(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
+    cx.update(|cx| view.read(cx).palette.as_ref().map(|palette| palette.read(cx).typed(cx)).expect("the one search is open"))
+}
+
+// The chord that a field has for the start and the end of its text is the list's under it (Command and Up or Down on a Mac, Control and Home or End on a PC: `controls::list_key`), so a person
+// with words in the field has the ends of the list without Home and End, which are the list's here as well (above).
+#[gpui_kit::test]
+fn the_chords_of_the_start_and_the_end_of_the_text_light_the_ends_of_the_list(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx);
+    press(cx, handle, "cmd-p");
+    press(cx, handle, "e d g e");
+    let (_, count) = lit(cx, &view);
+    assert!(count >= 3, "the three tabs are found: {count}");
+    press(cx, handle, "cmd-down");
+    assert_eq!(lit(cx, &view), (count - 1, count), "Command and Down light the last row");
+    press(cx, handle, "cmd-up");
+    assert_eq!(lit(cx, &view), (0, count), "Command and Up light the first");
+    assert_eq!(palette_text(cx, &view), "edge", "the words are as they were typed");
+}
+
+// The caret stays the field's: the arrows move it and the chords of the list do not.
+#[gpui_kit::test]
+fn the_field_still_moves_its_caret_and_the_chords_of_the_list_leave_it_where_it_is(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx);
+    press(cx, handle, "cmd-p");
+    press(cx, handle, "e d g e");
+    press(cx, handle, "left cmd-down x");
+    assert_eq!(palette_text(cx, &view), "edgxe", "Left moved the caret before the last letter, and Command and Down left it there");
+}

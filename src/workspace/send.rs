@@ -553,13 +553,13 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The keys of the list of agents: the arrows move, Enter picks, and a number picks that one.
+    /// The keys of the list of agents: the arrows move, Home and End go to its ends, PageUp and PageDown by a page, Enter picks, and a number picks that one.
     pub(super) fn pick_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(pick) = self.pick.as_mut() else { return };
-        let last = pick.choices.len().saturating_sub(1);
         match event.keystroke.key.as_str() {
-            "down" | "tab" | "j" => pick.cursor = (pick.cursor + 1).min(last),
-            "up" | "k" => pick.cursor = pick.cursor.saturating_sub(1),
+            key @ ("down" | "tab" | "j" | "up" | "k" | "home" | "end" | "pageup" | "pagedown") => {
+                pick.cursor = pick_cursor(key, pick.cursor, pick.choices.len());
+            }
             "enter" => {
                 let at = pick.cursor;
                 cx.stop_propagation();
@@ -580,9 +580,41 @@ impl Workspace {
     }
 }
 
+/// Where a key that moves in the list of agents leaves its cursor: the arrows (and Tab, J and K) a place at a time and stopping at the ends, the end keys and the pages as `controls::step` has them.
+fn pick_cursor(key: &str, at: usize, len: usize) -> usize {
+    match key {
+        "down" | "tab" | "j" => (at + 1).min(len.saturating_sub(1)),
+        "up" | "k" => at.saturating_sub(1),
+        _ => controls::step(at, key, len, controls::PAGE),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_of_agents_goes_a_place_at_a_time_to_its_ends_and_by_pages_and_stops_there() {
+        // (key, from, to) in a list of twenty-five agents.
+        for (key, at, to) in [
+            ("down", 0, 1),
+            ("down", 24, 24),
+            ("tab", 3, 4),
+            ("j", 3, 4),
+            ("up", 3, 2),
+            ("up", 0, 0),
+            ("k", 3, 2),
+            ("home", 9, 0),
+            ("end", 9, 24),
+            ("pagedown", 9, 19),
+            ("pagedown", 20, 24),
+            ("pageup", 9, 0),
+            ("pageup", 19, 9),
+        ] {
+            assert_eq!(pick_cursor(key, at, 25), to, "{key} from {at}");
+        }
+        assert_eq!(pick_cursor("end", 0, 0), 0, "a list of none has only the place 0");
+    }
 
     #[test]
     fn the_nearest_agent_of_the_tab_takes_the_words_then_the_one_the_keyboard_is_in_or_the_only_one_then_a_list_then_a_new_thread() {

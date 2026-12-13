@@ -179,13 +179,15 @@ impl Workspace {
         }
     }
 
-    /// The keys of the open list that the chord is not: the arrows and Tab move, Enter takes the row. Escape is the overlay's own.
+    /// The keys of the open list that the chord is not: the arrows and Tab move, Home and End go to the first and the last agent, Enter takes the row. Escape is the overlay's own. The page keys are not
+    /// the list's: with Control held they are the next and the previous tab on a PC.
     pub(super) fn recent_agents_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let Some(open) = self.recent.as_mut() else { return };
         let len = open.rows.len();
         match event.keystroke.key.as_str() {
             "down" | "j" => open.at = step(len, open.at, true),
             "up" | "k" => open.at = step(len, open.at, false),
+            key @ ("home" | "end") => open.at = controls::step(open.at, key, len, controls::PAGE),
             "tab" => open.at = step(len, open.at, !event.keystroke.modifiers.shift),
             "enter" => {
                 let at = open.at;

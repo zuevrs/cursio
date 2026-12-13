@@ -1848,6 +1848,45 @@ pub fn walk_page(key: &str, at: usize, count: usize, page: usize) -> Option<usiz
     }
 }
 
+/// Where Home, End, PageUp and PageDown leave the place that is lit, from `from` in a list of `len` places where a page is `page` places: Home is the first place and End the last, and the pages stop at the ends
+/// (`walk`, `walk_page`). Every other key leaves the place where it was, so a list that takes its arrows its own way hands the rest of its keys here. A list of none has the place 0 only, and a
+/// `from` past the end is the last place.
+pub fn step(from: usize, key: &str, len: usize, page: usize) -> usize {
+    let from = from.min(len.saturating_sub(1));
+    match key {
+        "home" | "end" => walk(key, from, len, false),
+        _ => walk_page(key, from, len, page),
+    }
+    .unwrap_or(from)
+}
+
+/// The key that a list under a text field takes for itself, in the words of `step` (`home`, `end`, `pageup`, `pagedown`), or None for a key that the field keeps. The field has Home and End for the caret,
+/// so the list takes the chord of the start and the end of the text instead: Control with Home or End, and on a Mac Command with Up or Down (a Mac has no Home and End keys on its own keyboard). PageUp
+/// and PageDown alone are the list's, since a line of text has no use for them. With Shift or Alt too, or the modifier of the other system, a key is the field's.
+pub fn list_key(key: &str, held: &gpui_kit::Modifiers) -> Option<&'static str> {
+    list_key_as(crate::keymap::windows::windows_keys(), key, held)
+}
+
+/// `list_key` for a window of a PC (`pc`) or not, so that one test says both.
+pub fn list_key_as(pc: bool, key: &str, held: &gpui_kit::Modifiers) -> Option<&'static str> {
+    // The Function flag is not a modifier here: a Mac sets it on the page keys and the arrows, as it does for Home and End.
+    if !(held.control || held.platform || held.alt || held.shift) {
+        return match key {
+            "pageup" => Some("pageup"),
+            "pagedown" => Some("pagedown"),
+            _ => None,
+        };
+    }
+    if !crate::keymap::windows::secondary_alone_as(pc, held) {
+        return None;
+    }
+    match (pc, key) {
+        (true, "home") | (false, "up") => Some("home"),
+        (true, "end") | (false, "down") => Some("end"),
+        _ => None,
+    }
+}
+
 /// The key context of a stop of the Tab key that is a control of the library: a button of the library keeps its own focus handle, so the
 /// window cannot ask it who it is, and `stop_context("chat-attach")` on the control puts `stop=chat-attach` on the keyboard's path, which
 /// `stop_here` reads. No key is bound in it: it is there so that a test and a script can say where the keyboard is.
@@ -2185,7 +2224,11 @@ impl RenderOnce for Select {
                     if key == "escape" {
                         put_away(cx);
                         cx.stop_propagation();
-                    } else if let Some(to) = walk(key, state.read(cx).cursor, count, event.is_held) {
+                        return;
+                    }
+                    // From the row that the keys are on: Home and End go to the first and the last, and a page goes as many rows as the list shows and stops at the ends.
+                    let at = state.read(cx).cursor;
+                    if let Some(to) = walk(key, at, count, event.is_held).or_else(|| walk_page(key, at, count, SELECT_ROWS)) {
                         state.update(cx, |state, cx| {
                             state.cursor = to;
                             state.scroll.scroll_to_item(to);
@@ -2424,6 +2467,10 @@ mod press_scale_tests;
 #[cfg(test)]
 #[path = "controls/fade_turn_tests.rs"]
 mod fade_turn_tests;
+// Home, End and the page keys for a list, and the chords that a list under a text field takes from the field.
+#[cfg(test)]
+#[path = "controls/step_tests.rs"]
+mod step_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with
