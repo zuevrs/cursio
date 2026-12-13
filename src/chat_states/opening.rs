@@ -7,8 +7,8 @@
 //! - the first `quiet_start::LOADING_AFTER` (400 ms): nothing, so that a session that comes at once shows no page at all;
 //! - from there: `Opening Claude Code…`, or `Loading 12 of 340` once rows have come;
 //! - from `wait_ladder::STILL_AT` (10 s): `Still opening Claude Code…`, with no count of seconds yet;
-//! - from `wait_ladder::WAYS_AT` (30 s): the seconds, and with them the ways out of a session that is slow to open (`Try again`, `Open in Terminal`). A count of seconds is shown only where
-//!   there is something to do about a long wait.
+//! - from `wait_ladder::WAYS_AT` (30 s): the seconds, and with them the ways out of a session that is slow to open (`Try again`, and `Open in Terminal` where the agent has a screen). A count of
+//!   seconds is shown only where there is something to do about a long wait.
 //!
 //! A session that another program holds is no wait but a problem: it has its own card from the first moment, and is not in this table.
 
@@ -54,6 +54,14 @@ pub(super) struct Page {
     pub line: Line,
     /// The ways out that stand under it: none before `wait_ladder::WAYS_AT`.
     pub ways: &'static [Way],
+}
+
+impl Page {
+    /// The ways that stand under the line for an agent that has a screen of its own to go to (`screen`) or has none: `Open in Terminal` is no way out of the wait of an agent that has nowhere to
+    /// send a person (dsh without the profile of its screen, or on another Computer), as it is not on the card of a session that cannot be shown. `Try again` is a way of every agent.
+    pub(super) fn doors(&self, screen: bool) -> Vec<Way> {
+        self.ways.iter().copied().filter(|way| screen || *way != Way::OpenInTerminal).collect()
+    }
 }
 
 /// What the page of a session that is asked for shows when the wait is `age` old, or none while the quiet of the open is on (`quiet_start::loading_young_for`: `kept` is whether this run
@@ -131,5 +139,15 @@ mod tests {
             let counted = matches!(page.line, Line::StillFor(_) | Line::Rows { secs: Some(_), .. });
             assert_eq!(counted, !page.ways.is_empty(), "at {ms} ms the seconds and the ways come together: {page:?}");
         }
+    }
+
+    /// `Open in Terminal` is a way only where the agent has a screen to go to, `Try again` is a way of every agent, and before its time neither is.
+    #[test]
+    fn the_terminal_is_no_way_out_of_the_wait_of_an_agent_that_has_no_screen() {
+        let late = page_at(WAYS_AT, true, true, 0, None).expect("a page");
+        assert_eq!(late.doors(true), vec![Way::TryAgain, Way::OpenInTerminal]);
+        assert_eq!(late.doors(false), vec![Way::TryAgain]);
+        let young = page_at(WAYS_AT - MS, true, true, 0, None).expect("a page");
+        assert!(young.doors(true).is_empty() && young.doors(false).is_empty());
     }
 }

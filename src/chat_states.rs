@@ -753,11 +753,18 @@ impl States {
             let cold = self.cold_resume_now(who, cx).then(|| {
                 named(div().text_size(px(META)).text_color(dim).child(SharedString::from(tr!(words::COLD_RESUME))), || "chat-state-cold".to_string()).into_any_element()
             });
-            let hang = (page.ways.contains(&LadderWay::TryAgain) && page.ways.contains(&LadderWay::OpenInTerminal)).then(|| {
-                hanging(vec![ways_row(vec![
-                    self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session), cx),
-                    self.button("chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx),
-                ])])
+            // The door to the agent's own screen is there for every agent that has one to go to, as it is on the card of a session that cannot be shown.
+            let screen = Product::named(who).is_none_or(|product| product.has_screen(self.local));
+            let doors = page.doors(screen);
+            let hang = (!doors.is_empty()).then(|| {
+                let buttons = doors
+                    .into_iter()
+                    .map(|door| match door {
+                        LadderWay::OpenInTerminal => self.button("chat-state-terminal", tr!(words::OPEN_IN_TERMINAL), Way::Terminal, cx),
+                        _ => self.button("chat-state-retry", tr!(words::TRY_AGAIN), Way::Resume(session.clone()), cx),
+                    })
+                    .collect();
+                hanging(vec![ways_row(buttons)])
             });
             (div().min_w_0().child(SharedString::from(page.line.words(who))).into_any_element(), cold, hang)
         };
@@ -767,19 +774,13 @@ impl States {
             .gap(px(S1))
             .child(named(div().min_w_0().text_size(px(ROW)).text_color(dim).child(line), || "chat-state-words".to_string()))
             .children(cold);
-        // The bars come first and the words under them; both are as wide as the bars, and the block is in the middle of the pane. The lines to come are drawn only here, and when the first row
-        // is there the list is drawn and this is not: they are gone in that frame, and nothing fades.
-        let block = div()
-            .relative()
-            .w_full()
-            .max_w(px(SKELETON_WIDTH))
-            .flex()
-            .flex_col()
-            .gap(px(S4))
-            .child(paced_skeleton(theme))
-            .child(text)
-            .children(hang.map(|hang| div().absolute().top_full().left_0().right_0().pt(px(S3)).child(hang)));
-        named(Self::centred().child(block), || "chat-state-loading".to_string()).into_any_element()
+        // The bars are the one thing of the page that stands still: they are in the middle of the pane and nothing that is said moves them. The words and the ways hang under them, out of the flow
+        // and as wide as the bars, so that a line that grows or wraps (the seconds, the longer words of another language), the clause of a cold resume that is told a moment late and the ways that
+        // come at `WAYS_AT` push nothing up. The lines to come are drawn only here, and when the first row is there the list is drawn and this is not.
+        let hung = div().absolute().top_full().left_0().right_0().pt(px(S4)).flex().flex_col().gap(px(S3)).child(text).children(hang);
+        let block = div().relative().w_full().max_w(px(SKELETON_WIDTH)).child(paced_skeleton(theme)).child(hung);
+        // It comes as what comes up comes (`widgets::arrive`: a fade, and a rise of a few points where motion is wanted), and not as a box that is there from one frame to the next.
+        named(Self::centred().child(widgets::arrive(block, "chat-state-loading-arrives")), || "chat-state-loading".to_string()).into_any_element()
     }
 
     /// The card of a Thread that did not open, or whose program is not installed: the one thing in the room. It says so, says why in
@@ -2045,6 +2046,8 @@ mod start_matrix_tests;
 mod start_timeout_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod cold_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod opening_window_tests;
 #[cfg(test)]
 mod switch_account_here_tests;
 #[cfg(test)]
