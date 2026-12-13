@@ -509,12 +509,23 @@ const STREWN_WORDS_SPAN: usize = 20;
 /// asks of it for a query that is one word.
 fn title_match(wanted: &Wanted, title: &str) -> Option<(i32, bool)> {
     let (score, intended) = wanted.score(title)?;
-    let score = if intended {
+    Some((as_title(wanted, title, score, intended), intended))
+}
+
+/// What the `score` of the letters in `title` is worth as the score of a title (`title_match`), once it is known whether they were read as intended.
+fn as_title(wanted: &Wanted, title: &str, score: i32, intended: bool) -> i32 {
+    if intended {
         FIRM + score + if wanted.is_exactly(title) { EXACT } else if wanted.is_begun_by(title) { BEGUN } else { 0 }
     } else {
         score.clamp(1, 80)
-    };
-    Some((score, intended))
+    }
+}
+
+/// `as_title` for the name of a file, where the name without its extension counts as the whole name: `card` is all of `card.rs`, as it is all of a title that is `Card`.
+fn as_file_name(wanted: &Wanted, name: &str, score: i32, intended: bool) -> i32 {
+    let as_it_is = as_title(wanted, name, score, intended);
+    let stem = name.rfind('.').filter(|&dot| dot > 0).map(|dot| &name[..dot]);
+    if intended && stem.is_some_and(|stem| wanted.is_exactly(stem)) { as_it_is.max(FIRM + score + EXACT) } else { as_it_is }
 }
 
 fn title_score(wanted: &Wanted, title: &str) -> Option<i32> {
@@ -815,11 +826,17 @@ fn score_path(wanted: &Wanted, at: usize, path: &str) -> Option<Match> {
     // What cannot be found in the whole path cannot be found in its end.
     let (whole, intended) = wanted.score(path)?;
     let name = &path[path.rfind('/').map_or(0, |slash| slash + 1)..];
-    let by_name = if name.len() == path.len() { Some(whole) } else { title_score(wanted, name) };
+    // A file in the root is its own name, and is scored as one as a file in a folder is: by the letters alone it stood a hundred points under the same name one folder down.
+    let by_name = if name.len() == path.len() { Some((whole, intended)) } else { wanted.score(name) };
+    let by_name_score = by_name.map_or(i32::MIN, |(score, intended)| as_file_name(wanted, name, score, intended));
     let by_path = if intended { FIRM - 50 + whole } else { whole.clamp(1, 60) };
-    let by_name_score = by_name.unwrap_or(i32::MIN);
-    Some(Match { at, score: by_name_score.max(by_path), in_title: by_name_score >= by_path })
+    // Of two names that score alike the one in the shallower place is the likelier meaning, as a shorter title is (`length_cost`): each folder on the way costs a point.
+    let depth = path.bytes().filter(|&byte| byte == b'/').count().min(MOST_DEPTH) as i32;
+    Some(Match { at, score: by_name_score.max(by_path) - depth, in_title: by_name_score >= by_path })
 }
+
+/// How many folders on the way to a file cost it a point of its place in the list (`score_path`): deeper than this the tree is no likelier less meant.
+const MOST_DEPTH: usize = 8;
 
 /// Ranks `paths` for `query`, narrowing from the candidate indices in `prev` when `query` only grew
 /// (its non-space lowercased letters extend the previous query's letters).
@@ -1550,6 +1567,9 @@ mod text_folding_windows_tests;
 // A query of several words finds the row that has them all, in any order (`tab new` is `New tab`).
 #[cfg(test)]
 mod terms_tests;
+
+#[cfg(test)]
+mod path_order_tests;
 
 #[cfg(test)]
 mod ascii_tests;
