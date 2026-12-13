@@ -88,7 +88,9 @@ fn the_edge_of_the_field_and_of_the_box_is_the_form_border_lit_by_the_pointer_or
                 view.set_theme(theme, cx);
                 view.sync(cx);
             });
-            let (ground, rest, lit) = (theme.form_fill(), theme.form_border(), theme.form_border_lit());
+            // Mended to the new fact: the field and the box that edits a message are filled with the one fill of the blocks round the field (`design::block_fill`), which is the panel's on the glass and
+            // the form's own pocket (`Theme::form_fill`) in every other look.
+            let (ground, rest, lit) = (design::block_fill(&theme), theme.form_border(), theme.form_border_lit());
             assert_ne!(rest, lit, "{look}: the two borders are two colours");
             let focus = view.read(cx).focus.clone();
 
