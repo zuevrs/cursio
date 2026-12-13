@@ -268,11 +268,11 @@ impl Workspace {
         [
             div()
                 .flex_none()
-                .child(mark::tile_with(lerp(tabs::DISC, CHIP_TILE, slide), tint, face, status, theme, move || {
+                .child(mark::tile_with(lerp(tabs::DISC, CHIP_TILE, slide), tint, face, status, theme, move |sign| {
                     if head {
-                        crate::work_motion::dots(crate::work_motion::Place::Head, line_up, theme, (HEAD_MARK, id))
+                        crate::work_motion::mark(crate::work_motion::Place::Head, sign, line_up, theme.working(), crate::work_motion::Beat::own((HEAD_MARK, id)))
                     } else {
-                        crate::work_motion::dots(crate::work_motion::Place::Elsewhere, false, theme, (CHIP_MARK, id))
+                        crate::work_motion::mark(crate::work_motion::Place::Elsewhere, sign, false, theme.working(), crate::work_motion::Beat::own((CHIP_MARK, id)))
                     }
                 }))
                 .into_any_element(),

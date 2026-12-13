@@ -1,89 +1,33 @@
-//! What moves while an agent works, and where (A829: the work of one agent was told by too many things that move, and the rail's own was a circle).
+//! The mark of an agent at work: ONE sign, the same wherever the window tells that an agent works (his A1395: the creature of the app's mark was drawn as a status, and drawn differently in
+//! every place: a small dark one on the corner of a tab's head, a round dot on a tab in front, a large one on the rail's tile).
 //!
-//! One agent's work was told five times in one window, in three looks of motion: the dots that turned over the corner of the tab's mark, the same
-//! dots on the mark in the pane's head, the shimmer of the live line at the end of the Thread, the pill over the field with dots and a shimmer of
-//! its own, and, beside the window, the rail's ring. Now ONE thing moves for the Thread that is in front, the live line (`chat_ui::live_line`).
-//! The marks of its tab and of its head and the dot of its pill stand still in the box that the mark had, so that nothing jumps when it stops. A tab
-//! that is not in front keeps its sign turning, for nothing else tells that it works; an agent in its own screen and a turn that waits to be sent again
-//! have no live line, so what tells them goes on moving; and the rail, which has no other word for it, moves the same mark as the others, so that the
-//! product has one kind of motion.
+//! The sign is three small dots that light one after the other, as Rex Beta tells the work of a tab (b3316, his A1065a): in the box of the mark, a turn in 1.2 s, each dot 0.2 s behind the one
+//! before it, coming in over 0.18 s. It is told by shape and by motion and not by a colour, so it is in the ink of work (`Theme::working`) everywhere, and every other state keeps its steady
+//! dot (`mark::Status`). It has two sizes that follow what it stands beside (`Size`): at the corner of a tile of 20 points and more, or before a line of words, it is Rex's own; at the corner of a
+//! small tile, or beside the word of a row, it is a little smaller. The creature of the app's mark (`pebble`) is the app's own mark, in the menu bar and in the launch, and is never a status.
 //!
-//! The mark is the creature of the app's own mark (`pebble`: its outline with the two eyes cut out of it), in the ink of work, and it is ONE: the same creature on the live line,
-//! in the head of a pane, in the pill, in the rail, on the card of a review and on the eye under a turn that is reviewed. It is alive in one loop of less than two seconds
-//! (`CREATURE_LOOP`): its eyes look to one side and then to the other and shut for a blink, and its body never changes. Where motion is not wanted it stands still in the same box,
-//! looking ahead (`Eyes::AHEAD`); where the system asks for less motion it stands so and its ink pulses slowly (`widgets::quiet`), as the dot that it took the place of did.
+//! What moves is one rule, `moves_for`, a plain function that a test reads. One thing moves for the Thread that is in front: its live line (`chat_ui::live_line`, the swept word, which is words and
+//! not an icon), so the marks of its tab, its head and its pill stand still in the same box (A829); a tab that is not in front, an agent in its own screen, a helper, the rail and the card of a
+//! review have no live line to lean on, and their mark moves. Where motion is not wanted (`widgets::moves`) the mark stands in the same box with its dots lit alike, so that nothing jumps when it
+//! stops, and where the system asked for less motion it pulses slowly in its opacity (`widgets::quiet`), as a busy mark does everywhere else.
 //!
-//! The mark of a TAB at work is not the creature (b3316, his A1065a; Rex Beta tells the work of a tab by three small dots that light one after the other): `sign`, three dots of
-//! 3.5 points in the box of the mark, a turn in 1.2 s, each dot 0.2 s behind the one before it, coming in over 0.18 s. A tab's tile does not breathe either (`workspace::tab_pulse`):
-//! the sign is the one thing that moves for it.
-//!
-//! `moves_for` is the one rule, a plain function that a test reads; `dots` and `rail_dots` draw what it says. A thing that moves while an agent
-//! works is a `Place` here.
-//!
-//! The live line has no mark: it is the swept word alone, as Cursor's live row is (the creature that stood in front of its words was taken away when the Thread was set beside Cursor's).
-//! It is its own place, so the Thread in front is still told by ONE thing that moves, and the verb asks `widgets::moves` and `moves_for(Place::Line, ..)`.
+//! `mark` is the one function that draws it, for every `Place` and `Size`. The rail redraws itself at its own beats (a mark that asked its window for every frame would cost the app more than the
+//! rest of the rail) and tells the time to it (`Beat::Rail`); every other place asks its window for the frames by a timer (`Beat::Own`). The live line has no mark: it is its own place, so the
+//! Thread in front is still told by ONE thing that moves, and the verb asks `widgets::moves` and `moves_for(Place::Line, ..)`.
 
-use crate::pebble;
 use crate::scale::px;
-use crate::theme::Theme;
 use crate::widgets;
-use gpui_kit::{Animation, AnimationExt as _, AnyElement, Bounds, Div, ElementId, FillOptions, Hsla, IntoElement, ParentElement, PathBuilder, PathStyle, Pixels, Point, Styled, Window, div, point};
+use gpui_kit::{Animation, AnimationExt as _, AnyElement, Div, ElementId, Hsla, IntoElement, ParentElement, Styled, div};
 use std::time::Duration;
 
-/// How wide the box of the mark that tells work is, in points: the creature, the sign of a tab and the creature that stands still in their place.
+/// How wide the box of the mark that tells work is at its larger size, in points (`Size::Tile`): the dots of the sign, and the pie of a program's number that takes its place.
 pub const MARK: f32 = 12.0;
 
-/// How long one loop of the creature takes, the most that a loop may take: the eyes look to the left, then to the right, and shut for a blink, and the loop begins again.
-pub const CREATURE_LOOP: Duration = Duration::from_millis(1900);
-
-/// How far the eyes go to a side, in the points of the pebble's canvas: the pebble is about twelve across, and an eye is 1.8 across, so that an eye that looks to a side is still well inside it.
-const LOOK_REACH: f64 = 1.6;
-
-/// How much of their length the eyes keep when they are shut: a blink leaves a line, so that the creature does not lose its face.
-const SHUT: f32 = 0.08;
-
-/// The loop of the eyes, as the stops it passes: when (in milliseconds into the loop), where the eyes look then (-1 is all the way to the left, 1 all the way to the right) and how much of
-/// their length is open (1 is open, `SHUT` is a blink). Between two stops the eyes are eased from the one to the next; the last stop is the first again, `CREATURE_LOOP` later.
-const LOOP: [(u64, f32, f32); 11] = [
-    (0, 0.0, 1.0),
-    (300, 0.0, 1.0),
-    (450, -1.0, 1.0),
-    (850, -1.0, 1.0),
-    (1100, 1.0, 1.0),
-    (1450, 1.0, 1.0),
-    (1550, 0.0, 1.0),
-    (1650, 0.0, 1.0),
-    (1710, 0.0, SHUT),
-    (1810, 0.0, SHUT),
-    (1900, 0.0, 1.0),
-];
-
-/// How the eyes of the creature stand at a moment: which way they look (-1 to the left, 1 to the right, 0 ahead) and how much of their length is open.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Eyes {
-    pub look: f32,
-    pub open: f32,
-}
-
-impl Eyes {
-    /// Looking ahead and open: how the creature stands where it does not move, and where its loop begins.
-    pub const AHEAD: Eyes = Eyes { look: 0.0, open: 1.0 };
-}
-
-/// How the eyes stand `elapsed` into the motion clock (`widgets::clock_elapsed`): the loop goes round every `CREATURE_LOOP`, and between two of its stops the eyes ease from the one to the next.
-pub fn eyes_at(elapsed: Duration) -> Eyes {
-    let at = (elapsed.as_nanos() % CREATURE_LOOP.as_nanos()) as f64 / 1_000_000.0;
-    let next = LOOP.iter().position(|(time, ..)| *time as f64 > at).unwrap_or(LOOP.len() - 1).max(1);
-    let (from, to) = (LOOP[next - 1], LOOP[next]);
-    let share = ((at - from.0 as f64) / (to.0 - from.0) as f64).clamp(0.0, 1.0) as f32;
-    let eased = share * share * (3.0 - 2.0 * share);
-    Eyes { look: from.1 + (to.1 - from.1) * eased, open: from.2 + (to.2 - from.2) * eased }
-}
-
-/// How many dots the sign of a tab at work has, how wide each is and how far apart they stand, in points. Three of 3.5 and the gap of 1.25 make 13 points in a box of 12: the half
-/// point at each end is only air.
+/// How many dots the sign has.
 pub const SIGN_DOTS: usize = 3;
+/// How wide each dot is at the larger size, in points. Three of 3.5 and the gap of 1.25 make 13 points in a box of 12: the half point at each end is only air.
 pub const SIGN_DOT: f32 = 3.5;
+/// How far apart the dots stand at the larger size, in points.
 const SIGN_GAP: f32 = 1.25;
 /// How long the sign takes for one turn, how long a dot is behind the one before it, and how long the sign takes to come in when it first appears (Rex Beta's own numbers).
 pub const SIGN_TURN: Duration = Duration::from_millis(1200);
@@ -94,6 +38,63 @@ const SIGN_LOW: f32 = 0.3;
 const SIGN_HIGH: f32 = 0.85;
 const SIGN_UP: f32 = 0.25;
 const SIGN_DOWN: f32 = 0.5;
+/// How clear every dot is where the sign stands still: as clear as a dot at its height, so that the mark that stopped is read as work and not as a faint dot of an idle agent.
+const SIGN_STILL: f32 = SIGN_HIGH;
+
+/// How big the sign is: two sizes, which follow what it stands beside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Size {
+    /// At the corner of a small tile (under `TILE_LEAST` points: an agent's tile in a row) and beside the words of a card's note or of a folded tab's chip: dots of 2.5 points in a box of 10.
+    Row,
+    /// At the corner of a tile of `TILE_LEAST` points and more (a tab, a head, the chip of a floating pane, the rail's tile) and before a line of words that has room for it (the pill, the head of a
+    /// review's card, a row of the palette): Rex Beta's own, dots of 3.5 points in a box of 12.
+    Tile,
+}
+
+/// The smallest tile whose corner has the larger sign (the chip of a floating pane is the smallest of them): a smaller one, the 16 points of an agent's tile in a row, would be half covered by it.
+pub const TILE_LEAST: f32 = 18.0;
+
+impl Size {
+    /// Every size, so that a test can ask each of them.
+    #[cfg(test)]
+    pub const ALL: [Size; 2] = [Size::Row, Size::Tile];
+
+    /// The size that a corner of a tile `host` points across has: the one rule, so that two tiles of one size never carry two signs.
+    pub fn of_tile(host: f32) -> Size {
+        if host < TILE_LEAST { Size::Row } else { Size::Tile }
+    }
+
+    /// How wide and how high the box of the sign is, in points: the same whether the sign moves or stands still.
+    pub const fn across(self) -> f32 {
+        match self {
+            Size::Row => 10.0,
+            Size::Tile => MARK,
+        }
+    }
+
+    /// How far the box stands out of the corner of its tile, at the top and at the right, in points (`mark::tile_at`): its middle a point in from the corner, where the dot of every other state of a
+    /// tile has its own. The pie of a program's number fills the box and reaches this far; the dots of the sign (in the middle of the box) reach less than a point past the card. A chip or a row that
+    /// holds a card must leave that much room round it, or the mark is cut.
+    pub fn out(self) -> f32 {
+        self.across() / 2.0 - 1.0
+    }
+
+    /// How wide each dot is, in points.
+    const fn dot(self) -> f32 {
+        match self {
+            Size::Row => 2.5,
+            Size::Tile => SIGN_DOT,
+        }
+    }
+
+    /// How far apart the dots stand, in points.
+    const fn gap(self) -> f32 {
+        match self {
+            Size::Row => 1.0,
+            Size::Tile => SIGN_GAP,
+        }
+    }
+}
 
 /// Where the window tells that an agent works by something that can move.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +103,7 @@ pub enum Place {
     Tab,
     /// The mark in the head of a pane, and of a floating pane.
     Head,
-    /// The dot of the pill on the top edge of the field.
+    /// The mark of the pill on the top edge of the field.
     Pill,
     /// The word of the live line at the end of the Thread: the one thing that moves for the Thread in front.
     Line,
@@ -111,7 +112,7 @@ pub enum Place {
     /// The mark of an agent that is not the Thread in front: a helper in the family bar, a card of the pile of parked panes, the chip of a floating pane.
     Elsewhere,
     /// The head of the card of a review that reads, and the eye under the turn that is reviewed: the reviewer is another agent at work, whom no live line of the Thread tells, so the
-    /// creature moves there wherever the Thread stands.
+    /// mark moves there wherever the Thread stands.
     Review,
 }
 
@@ -136,115 +137,31 @@ impl Place {
 }
 
 /// Whether the work told at `place` moves. `in_front` says that the Thread it belongs to is in front with its live line up: the line is then the one
-/// thing that moves for it, and the marks of its tab and head and the dot of its pill stand still. Where it is not (a tab at the back, an agent in its
+/// thing that moves for it, and the marks of its tab and head and the mark of its pill stand still. Where it is not (a tab at the back, an agent in its
 /// own screen, a Thread whose line does not stand because the provider is asked again), the mark is the only thing that tells the work, and it moves.
 /// The rail, the marks of other agents and the card of a review have no live line to lean on, and move.
 pub fn moves_for(place: Place, in_front: bool) -> bool {
-    #[cfg(feature = "offscreen")]
-    match drawn_way() {
-        DrawnWay::Today => return true,
-        DrawnWay::B => return matches!(place, Place::Line | Place::Rail | Place::Elsewhere | Place::Review),
-        DrawnWay::A => {}
-    }
     match place {
         Place::Line | Place::Rail | Place::Elsewhere | Place::Review => true,
         Place::Tab | Place::Head | Place::Pill => !in_front,
     }
 }
 
-/// Which of the three looks that were drawn for the owner a picture takes: `a` is the one built above, `b` leaves every mark of a tab and of a head and the pill
-/// still, in front or not, so that only the live line and the rail move, and `today` is what the window did before, every mark moving. Only the build that
-/// draws pictures reads it (`CURSIO_WORK_WAY`, `offscreen`), so that the three pictures of one scene come from one program; the app has the one way.
-#[cfg(feature = "offscreen")]
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum DrawnWay {
-    A,
-    B,
-    Today,
+/// Where a mark gets the time of its loop from.
+#[derive(Clone, Debug)]
+pub enum Beat {
+    /// The mark asks its window for the frames it needs, by a timer (`Motion::PULSE_FPS` a second, never at every refresh of the display) for as long as it is drawn; `id` tells it from the
+    /// others of the window and is the end of its probe name. A run that steps motion by hand asks for none and draws the step of its own clock.
+    Own(ElementId),
+    /// The host redraws itself at its own beats and says what time of the loop it is: the rail's, which keeps one timer for all its tiles. Its probe name ends in `rail`.
+    Rail(Duration),
 }
 
-#[cfg(feature = "offscreen")]
-fn drawn_way() -> DrawnWay {
-    static WAY: std::sync::OnceLock<DrawnWay> = std::sync::OnceLock::new();
-    *WAY.get_or_init(|| match std::env::var("CURSIO_WORK_WAY").as_deref() {
-        Ok("b") => DrawnWay::B,
-        Ok("today") => DrawnWay::Today,
-        _ => DrawnWay::A,
-    })
-}
-
-/// The word that a box says of its mark, in the probe name: the creature moves, or it stands still.
-fn look_of(turns: bool) -> &'static str {
-    if turns { "turning" } else { "still" }
-}
-
-/// The creature's body, as one closed line of the pebble's canvas, made once: the outline that the menu bar and the launch reveal draw is the same.
-fn body() -> &'static [(f32, f32)] {
-    static BODY: std::sync::OnceLock<Vec<(f32, f32)>> = std::sync::OnceLock::new();
-    BODY.get_or_init(pebble::outline)
-}
-
-/// The creature drawn in `bounds`, in `colour`, with its eyes as `eyes` say: the outline of the pebble and the two eyes cut out of it (filled by the rule of odd and even, as the launch reveal
-/// fills it), as tall as the box and in the middle of it. The outline is the same at every moment; only the eyes are not.
-fn paint_creature(bounds: Bounds<Pixels>, colour: Hsla, eyes: Eyes, window: &mut Window) {
-    let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
-    if width < 1.0 || height < 1.0 {
-        return;
+impl Beat {
+    /// A mark that asks its window for its own frames, told from the others of the window by `id`.
+    pub fn own(id: impl Into<ElementId>) -> Beat {
+        Beat::Own(id.into())
     }
-    let unit = width.min(height) / pebble::HEIGHT;
-    let (middle_x, middle_y) = (f32::from(bounds.origin.x) + width / 2.0, f32::from(bounds.origin.y) + height / 2.0);
-    let put = |line: &[(f32, f32)]| -> Vec<Point<Pixels>> {
-        line.iter().map(|&(x, y)| point(gpui_kit::px(middle_x + (x - pebble::MIDDLE.0) * unit), gpui_kit::px(middle_y + (pebble::MIDDLE.1 - y) * unit))).collect()
-    };
-    let mut path = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::even_odd()));
-    path.add_polygon(&put(body()), true);
-    for (x, y, length, across, lean) in pebble::MARK_EYES {
-        let eye = (x + f64::from(eyes.look) * LOOK_REACH, y, length, across, lean);
-        path.add_polygon(&put(&pebble::pill(eye, eyes.open)), true);
-    }
-    if let Ok(path) = path.build() {
-        window.paint_path(path, colour);
-    }
-}
-
-/// The creature in a box of `size` points, with its eyes as they are told: the box is as it is whether the creature moves or not.
-fn creature(size: f32, colour: Hsla, eyes: Eyes) -> Div {
-    div().relative().flex_none().size(px(size)).child(gpui_kit::canvas(|_, _, _| {}, move |bounds, (), window, _| paint_creature(bounds, colour, eyes, window)).absolute().size_full())
-}
-
-/// The creature that is alive: its eyes as `eyes` say, which the caller took from the motion clock for this frame (`eyes_at`), and the frames that come after asked for by a timer,
-/// `Motion::PULSE_FPS` a second, for as long as it is drawn (the eyes go from one side to the other in a quarter of a second, and a display's refresh is more than that is worth). A run that
-/// steps motion by hand asks for none and draws the pose of its own clock in each frame it draws.
-fn alive(size: f32, colour: Hsla, eyes: Eyes, id: ElementId) -> AnyElement {
-    let creature = creature(size, colour, eyes);
-    if widgets::step_mode() {
-        return creature.into_any_element();
-    }
-    let ask = Animation::new(CREATURE_LOOP).repeat().with_max_fps(widgets::Motion::paced(widgets::Motion::PULSE_FPS));
-    creature.with_animation(ElementId::NamedChild(std::sync::Arc::new(id), "creature".into()), ask, |creature, _| creature).into_any_element()
-}
-
-/// The mark that stands at the corner of a tile, or beside a name, while its agent works: the creature, alive, (for a tab, the sign of three dots, `sign`) where `moves_for` says so and
-/// motion is wanted (`widgets::moves`), else the creature standing still in the same box (`creature`), pulsing slowly where the system asked for less motion (`widgets::quiet`). Its probe
-/// name is `work-turning-ID` or `work-still-ID` (`work-still-tab-mark-3`), so that a script and a window test read which of the two is drawn; every name of a mark begins with `work-`
-/// and is a picture of 12 points, which the walks of the hit areas (`chat_ui::hit_tests`, `workspace::rules_tests::hit_tests`) list as not pressed.
-pub fn dots(place: Place, in_front: bool, theme: Theme, id: impl Into<ElementId>) -> AnyElement {
-    let id = id.into();
-    let turns = widgets::moves() && moves_for(place, in_front);
-    // Less motion keeps a slow pulse of the creature's opacity where it would have been alive (b3406); the name still says `still`, since nothing steps.
-    let pulses = !widgets::moves() && moves_for(place, in_front);
-    let label = id.clone();
-    let mark = match (turns, place) {
-        (true, Place::Tab) => sign(theme.working(), id),
-        // The sign of a tab that does not move (a run with no motion, a tab in front whose live line tells the work) is ONE dot, as every other state at the corner of a tile is, and not the creature
-        // standing still: that was ten points of grey that touched the rays of the logo under it (the judge's row 9 of `pack_heads_cards_and_overlays_1201`, `list_badges`).
-        (false, Place::Tab) if pulses => widgets::quiet(still_sign(theme.working()), id),
-        (false, Place::Tab) => still_sign(theme.working()).into_any_element(),
-        (true, _) => alive(MARK, theme.working(), eyes_at(widgets::clock_elapsed()), id),
-        (false, _) if pulses => widgets::quiet(creature(MARK, theme.working(), Eyes::AHEAD), id),
-        (false, _) => creature(MARK, theme.working(), Eyes::AHEAD).into_any_element(),
-    };
-    crate::probe::named(div().flex_none().child(mark), move || format!("work-{}-{label}", look_of(turns))).into_any_element()
 }
 
 /// How clear dot `dot` (0 to 2, from the left) of the sign is `elapsed` into the motion clock: it rises from `SIGN_LOW` to `SIGN_HIGH` in the first quarter of its turn, falls back in the
@@ -265,52 +182,62 @@ pub fn sign_level(dot: usize, elapsed: Duration) -> f32 {
     from + (to - from) * share * share * (3.0 - 2.0 * share)
 }
 
-/// The sign of a tab at work where nothing moves: the one dot that every state of a tile's corner is (`widgets::STATUS_DOT`), in the box of the mark (`MARK`), so that what stands beside it
-/// does not move when the sign begins to turn.
-fn still_sign(colour: Hsla) -> Div {
-    div().flex_none().size(px(MARK)).flex().items_center().justify_center().child(widgets::dot(colour, widgets::STATUS_DOT))
+/// The word that a box says of its mark, in the probe name: the sign moves, or it stands still.
+fn look_of(turns: bool) -> &'static str {
+    if turns { "turning" } else { "still" }
 }
 
-/// The three dots of the sign as they stand at `elapsed`, in `colour`, in the box of the mark (`MARK`).
-fn sign_row(colour: Hsla, elapsed: Duration) -> Div {
+/// The three dots as they are lit, in `ink`, in the box of `size`: `level` says how clear dot 0, 1 and 2 are. The box is as it is whether the sign moves or not.
+fn row(size: Size, ink: Hsla, level: impl Fn(usize) -> f32) -> Div {
     div()
         .flex_none()
-        .size(px(MARK))
+        .size(px(size.across()))
         .flex()
         .items_center()
         .justify_center()
-        .gap(px(SIGN_GAP))
-        .children((0..SIGN_DOTS).map(|dot| widgets::dot(colour.opacity(sign_level(dot, elapsed)), SIGN_DOT)))
+        .gap(px(size.gap()))
+        .children((0..SIGN_DOTS).map(|dot| widgets::dot(ink.opacity(level(dot)), size.dot())))
 }
 
-/// The sign of a tab at work, drawn where `moves_for` says it moves: a frame is asked for by a timer, `Motion::PULSE_FPS` a second, for as long as it is drawn (the light goes along
-/// the row in 1.2 s, and a slower pace would show it in steps), and not in a run that steps motion by hand, which draws the step of its own clock. It comes in over `SIGN_IN`
-/// when it first appears, so that a tab that begins to work does not flash.
-pub fn sign(colour: Hsla, id: ElementId) -> AnyElement {
-    let row = sign_row(colour, widgets::clock_elapsed());
+/// The sign that turns by its window's own frames: a frame is asked for by a timer, `Motion::PULSE_FPS` a second, for as long as it is drawn (the light goes along the row in 1.2 s, and a slower
+/// pace would show it in steps), and not in a run that steps motion by hand, which draws the step of its own clock. It comes in over `SIGN_IN` when it first appears, so that an agent that begins
+/// to work does not flash.
+fn turning(size: Size, ink: Hsla, id: ElementId) -> AnyElement {
+    let elapsed = widgets::clock_elapsed();
+    let drawn = row(size, ink, move |dot| sign_level(dot, elapsed));
     let alive = if widgets::step_mode() {
-        row.into_any_element()
+        drawn.into_any_element()
     } else {
         let ask = Animation::new(SIGN_TURN).repeat().with_max_fps(widgets::Motion::paced(widgets::Motion::PULSE_FPS));
-        row.with_animation(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "sign".into()), ask, |row, _| row).into_any_element()
+        drawn.with_animation(ElementId::NamedChild(std::sync::Arc::new(id.clone()), "sign".into()), ask, |drawn, _| drawn).into_any_element()
     };
     widgets::eased(widgets::moves(), div().flex_none().child(alive), ElementId::NamedChild(std::sync::Arc::new(id), "sign-in".into()), SIGN_IN, |sign: Div, done| sign.opacity(done))
 }
 
-/// The same for the rail, which redraws itself at its own beats (a creature that asked its window for every frame would cost the app more than the rest of
-/// the rail): the creature as the loop stands at `clock`. Less motion keeps the slow pulse here as it does in `dots` (b3891), which asks for its own few frames a second. Its probe name is
-/// `work-turning-rail` or `work-still-rail`.
-pub fn rail_dots(theme: Theme, clock: Duration) -> AnyElement {
-    let turns = widgets::moves() && moves_for(Place::Rail, false);
-    let pulses = !widgets::moves() && moves_for(Place::Rail, false);
-    let mark = if turns {
-        creature(MARK, theme.working(), eyes_at(clock)).into_any_element()
-    } else if pulses {
-        widgets::quiet(creature(MARK, theme.working(), Eyes::AHEAD), "work-rail")
-    } else {
-        creature(MARK, theme.working(), Eyes::AHEAD).into_any_element()
+/// The mark that tells an agent at work, in `ink` (`Theme::working`, or the ink of the row it stands on): the sign of three dots, drawn where `moves_for(place, in_front)` says it moves and
+/// motion is wanted (`widgets::moves`), else standing still in the same box with its dots lit alike, pulsing slowly where the system asked for less motion (`widgets::quiet`). Its probe name is
+/// `work-turning-ID` or `work-still-ID` (`work-still-tab-mark-3`), so that a script and a window test read which of the two is drawn; every name of a mark begins with `work-` and is a picture
+/// of the box of its size, which the walks of the hit areas (`chat_ui::hit_tests`, `workspace::rules_tests::hit_tests`) list as not pressed.
+pub fn mark(place: Place, size: Size, in_front: bool, ink: Hsla, beat: Beat) -> AnyElement {
+    let moves = moves_for(place, in_front);
+    let turns = widgets::moves() && moves;
+    // Less motion keeps a slow pulse of the sign's opacity where it would have been alive (b3406); the name still says `still`, since nothing steps.
+    let pulses = !widgets::moves() && moves;
+    let (label, id) = match &beat {
+        Beat::Own(id) => (id.to_string(), id.clone()),
+        Beat::Rail(_) => ("rail".to_string(), ElementId::from("work-rail")),
     };
-    crate::probe::named(div().flex_none().child(mark), move || format!("work-{}-rail", look_of(turns))).into_any_element()
+    let drawn = if turns {
+        match beat {
+            Beat::Own(id) => turning(size, ink, id),
+            Beat::Rail(clock) => row(size, ink, |dot| sign_level(dot, clock)).into_any_element(),
+        }
+    } else if pulses {
+        widgets::quiet(row(size, ink, |_| SIGN_STILL), id)
+    } else {
+        row(size, ink, |_| SIGN_STILL).into_any_element()
+    };
+    crate::probe::named(div().flex_none().child(drawn), move || format!("work-{}-{label}", look_of(turns))).into_any_element()
 }
 
 #[cfg(test)]
@@ -324,29 +251,32 @@ mod tests {
     #[cfg(feature = "offscreen")]
     use gpui_kit::{AppContext as _, Context, Render, TestAppContext, Window, WindowOptions};
 
-    /// The marks side by side in one window: the creature that moves, the one that stands still in its place, and the rail's.
+    /// The marks side by side in one window: the sign that moves, the one that stands still in its place, the rail's, and each of them at the smaller size.
     #[cfg(feature = "offscreen")]
     struct Side;
 
     #[cfg(feature = "offscreen")]
     impl Render for Side {
         fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-            let theme = Theme::new(Appearance::Dark);
+            let ink = Theme::new(Appearance::Dark).working();
+            let own = |place, size, in_front, id: &'static str| mark(place, size, in_front, ink, Beat::Own(id.into()));
             div()
                 .flex()
                 .items_center()
                 .gap(gpui_kit::px(8.0))
-                .child(dots(Place::Tab, false, theme, "side-back"))
-                .child(dots(Place::Tab, true, theme, "side-front"))
-                .child(dots(Place::Head, false, theme, "side-head"))
-                .child(rail_dots(theme, Duration::from_millis(350)))
+                .child(own(Place::Tab, Size::Tile, false, "side-back"))
+                .child(own(Place::Tab, Size::Tile, true, "side-front"))
+                .child(own(Place::Head, Size::Tile, false, "side-head"))
+                .child(own(Place::Elsewhere, Size::Row, false, "side-row-back"))
+                .child(own(Place::Pill, Size::Row, true, "side-row-front"))
+                .child(mark(Place::Rail, Size::Tile, false, ink, Beat::Rail(Duration::from_millis(350))))
         }
     }
 
-    /// Nothing jumps when a mark stops: the creature that stands still is in the box of the one that moves, whichever of the places draws it.
+    /// Nothing jumps when a mark stops: the sign that stands still is in the box of the one that moves, whichever of the places draws it and at whichever size.
     #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
-    fn the_creature_that_stands_still_takes_the_box_of_the_one_that_moves(cx: &mut TestAppContext) {
+    fn the_sign_that_stands_still_takes_the_box_of_the_one_that_moves(cx: &mut TestAppContext) {
         let _guard = crate::probe::lock_window();
         cx.update(|cx| {
             gpui_kit::init(cx);
@@ -359,9 +289,17 @@ mod tests {
         }
         let (handle, _view) = cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Side)).expect("a window"));
         cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-        for name in ["work-turning-side-back", "work-still-side-front", "work-turning-side-head", "work-turning-rail"] {
+        let boxes = [
+            ("work-turning-side-back", Size::Tile),
+            ("work-still-side-front", Size::Tile),
+            ("work-turning-side-head", Size::Tile),
+            ("work-turning-side-row-back", Size::Row),
+            ("work-still-side-row-front", Size::Row),
+            ("work-turning-rail", Size::Tile),
+        ];
+        for (name, size) in boxes {
             let (_, _, width, height, ..) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is drawn: {}", crate::probe::all()));
-            assert_eq!((width, height), (MARK, MARK), "{name} has the box of a mark");
+            assert_eq!((width, height), (size.across(), size.across()), "{name} has the box of its size");
         }
         let (back, front) = (crate::probe::drawn_of("work-turning-side-back"), crate::probe::drawn_of("work-still-side-front"));
         assert_eq!(back.map(|(_, y, _, h, ..)| (y, h)), front.map(|(_, y, _, h, ..)| (y, h)), "on one line, the same height");
@@ -387,28 +325,13 @@ mod tests {
     }
 
     #[test]
-    fn the_loop_of_the_eyes_is_two_seconds_at_the_most_and_its_last_stop_is_its_first() {
-        assert!(CREATURE_LOOP <= Duration::from_secs(2), "one loop, and not more than two seconds: {CREATURE_LOOP:?}");
-        assert_eq!(LOOP[0].0, 0, "it begins at its beginning");
-        assert_eq!(u128::from(LOOP[LOOP.len() - 1].0), CREATURE_LOOP.as_millis(), "and ends at the end of the loop");
-        assert_eq!((LOOP[0].1, LOOP[0].2), (LOOP[LOOP.len() - 1].1, LOOP[LOOP.len() - 1].2), "where the eyes are when it ends is where they were when it began");
-        assert!(LOOP.windows(2).all(|pair| pair[0].0 < pair[1].0), "the stops come one after the other");
-    }
-
-    #[test]
-    fn the_loop_comes_round_and_is_the_same_each_time() {
-        for millis in (0..1900).step_by(37) {
-            let (first, later) = (eyes_at(Duration::from_millis(millis)), eyes_at(Duration::from_millis(millis + 1900 * 3)));
-            assert_eq!(first, later, "{millis} ms into the first loop and into the fourth");
-        }
-        assert_eq!(eyes_at(Duration::ZERO), Eyes::AHEAD, "the loop begins looking ahead, as the creature stands where it does not move");
-    }
-
-    #[test]
-    fn the_eyes_keep_to_their_range_whatever_the_time() {
-        for millis in (0..4000).step_by(3) {
-            let eyes = eyes_at(Duration::from_millis(millis));
-            assert!((-1.0..=1.0).contains(&eyes.look) && (SHUT - 1e-5..=1.0 + 1e-5).contains(&eyes.open), "{millis} ms: {eyes:?}");
+    fn a_tile_that_is_larger_never_gets_the_smaller_sign_and_the_dots_always_fit_their_box() {
+        let hosts = [8.0_f32, 12.0, 16.0, TILE_LEAST - 0.5, TILE_LEAST, 24.0, 32.0, 64.0];
+        let across: Vec<f32> = hosts.iter().map(|host| Size::of_tile(*host).across()).collect();
+        assert!(across.windows(2).all(|pair| pair[0] <= pair[1]), "the sign grows with the tile and never shrinks: {across:?}");
+        for size in Size::ALL {
+            let dots = SIGN_DOTS as f32 * size.dot() + (SIGN_DOTS - 1) as f32 * size.gap();
+            assert!(dots <= size.across() + 1.0, "{size:?}: the dots take {dots} of a box of {}", size.across());
         }
     }
 

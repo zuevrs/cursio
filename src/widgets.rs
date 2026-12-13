@@ -1917,7 +1917,7 @@ fn banded_glyph(path: &'static str, tile: f32, bands: [gpui_kit::Hsla; GLYPH_BAN
 /// on a tile of 20 and up to 9 on a larger one, which touched the rays of the logo under it).
 pub const STATUS_DOT: f32 = 6.0;
 /// The box that dot stands in, in points: 14 across, the dot in the middle of it, as Cursor's `AgentStatusDot` has it. The box hangs at the corner of the tile so that its middle is a point in from the
-/// corner, the place the sign of work has always been in (`mark::WORKING_OUT`), so that every state of a tile stands at the same place and the dot is clear of the picture on the tile.
+/// corner, the place the sign of work stands in (`work_motion::Size::out`), so that every state of a tile stands at the same place and the dot is clear of the picture on the tile.
 pub const STATUS_BOX: f32 = 14.0;
 
 /// How a tile or a disc says how its agent stands: one dot at its corner, in the colour of the state, in its own box (`STATUS_BOX`). No ring goes round it.
@@ -2636,8 +2636,8 @@ mod tests {
         assert!((shimmer_phase(ms(1450)) - 0.5).abs() < 1e-5, "periodic in subsequent cycles");
     }
 
-    // The test that stood here pinned the frames of the dotted loader (eight 3x3 masks, a step each 175 ms). The loader is gone: the mark that tells work is the creature of the app's mark
-    // (`work_motion`), whose loop is read there, as a sequence. A pin of the look of a picture that a deliberate change took away is deleted and not mended.
+    // The test that stood here pinned the frames of the dotted loader (eight 3x3 masks, a step each 175 ms). The loader is gone: the mark that tells work is the sign of three dots
+    // (`work_motion`), whose levels are read there, as a sequence. A pin of the look of a picture that a deliberate change took away is deleted and not mended.
 
     #[test]
     fn a_colour_mixed_with_another_goes_from_the_one_to_the_other() {

@@ -163,8 +163,8 @@ fn stack_of(look: Look, sample: &Sample, at: usize, theme: Theme) -> Div {
         let card = if slot.depth == 0 {
             // The sign is asked as the bar asks for it: a tab in front keeps its sign still, so this page does not ask for a frame after frame while it is open.
             let in_front = sample.front;
-            mark::tile_at(slot.place, tint, face, status, theme, colour, move || {
-                crate::work_motion::dots(crate::work_motion::Place::Tab, in_front, theme, ("tab-icons-preview-mark", at))
+            mark::tile_at(slot.place, tint, face, status, theme, colour, move |sign| {
+                crate::work_motion::mark(crate::work_motion::Place::Tab, sign, in_front, theme.working(), crate::work_motion::Beat::Own(("tab-icons-preview-mark", at).into()))
             })
         } else {
             widgets::brand_card_in(slot.place, tint, face, None, colour, theme)

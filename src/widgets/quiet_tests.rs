@@ -145,7 +145,8 @@ struct RailMark;
 impl Render for RailMark {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark);
-        div().size_full().flex().items_center().justify_center().child(crate::work_motion::rail_dots(theme, Duration::ZERO))
+        let mark = crate::work_motion::mark(crate::work_motion::Place::Rail, crate::work_motion::Size::Tile, false, theme.working(), crate::work_motion::Beat::Rail(Duration::ZERO));
+        div().size_full().flex().items_center().justify_center().child(mark)
     }
 }
 

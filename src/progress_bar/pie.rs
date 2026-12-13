@@ -1,8 +1,8 @@
 //! The pie of a program that says how far it has got (`progress.rs`, with `bar` beside it; b3330, his A1065a, Rex Beta's picture of a tab at work): a thin ring round a small
 //! disc whose sector grows clockwise from the top as far as the number says, in the colour of how the program stands (`tone`), and a whole disc at 100. A program that goes round
-//! and cannot say how far has no pie: it has the travelling dots (`work_motion::dots`), which the caller draws. Two places draw it, each its own way: the head of a tab's hover
-//! card (the pie and the number beside it), and the mark of a tab at work in the list, where the dots of the work stand. The strip says the same number with the ring on the card
-//! of the pane that says it (`progress_ring`, b3328), so its dots stay the dots of the work.
+//! and cannot say how far has no pie: it has the sign of three dots (`work_motion::mark`), which the caller draws. Two places draw it, each its own way: the head of a tab's hover
+//! card (the pie and the number beside it), and the mark of a tab at work in the list, where the sign of the work stands. The strip says the same number with the ring on the card
+//! of the pane that says it (`progress_ring`, b3328), so its sign stays the sign of the work.
 //!
 //! This file is the geometry, in short straight pieces, so that a test reads the very points a picture is drawn from, and the element that draws them. The two shares of the box
 //! are Rex Beta's, read from its code: the ring's line is 0.11 of the box and the sector's radius 0.30 of it. The arc and the share of a turn that a number is are the one of

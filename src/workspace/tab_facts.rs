@@ -1157,7 +1157,10 @@ impl FactsCard {
         });
         match shown.filter(|shown| crate::progress_bar::pie::fraction(*shown).is_some()) {
             Some(shown) => crate::progress_bar::pie::sign(shown, &theme, &format!("card-{}", self.tab)).into_any_element(),
-            None => crate::work_motion::dots(crate::work_motion::Place::Tab, in_front, theme, ("tab-card-sign", self.tab as u64)),
+            None => {
+                use crate::work_motion::{Beat, Place, Size};
+                crate::work_motion::mark(Place::Tab, Size::Row, in_front, theme.working(), Beat::Own(("tab-card-sign", self.tab as u64).into()))
+            }
         }
     }
 }

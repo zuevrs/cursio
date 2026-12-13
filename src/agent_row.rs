@@ -287,14 +287,19 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
     let end = match said.word {
         Some(word) => {
             // The dot of how it stands comes before the word, in the colour of the mark's dot: the word is read in `word_colour`, which is the ink that reads as text.
-            let dot = row.dot.then_some(row.status).flatten().map(|status| status.colour(theme));
+            let dot = row.dot.then_some(row.status).flatten();
             if let Some(name) = names.word.as_deref() {
                 note_inks(name, ink, None);
-                if let Some(colour) = dot {
-                    note_inks(&format!("{name}-dot"), colour, None);
+                if let Some(status) = dot {
+                    note_inks(&format!("{name}-dot"), status.colour(theme), None);
                 }
             }
-            let dot = dot.map(|colour| crate::widgets::dot(colour, STATE_DOT));
+            let work_id = format!("{}-work", names.word.as_deref().unwrap_or(&row.name));
+            let dot = dot.map(|status| match status {
+                // An agent at work has the sign of work before its word, as it has at the corner of its tile, and not a dot.
+                Status::Working => crate::work_motion::mark(crate::work_motion::Place::Elsewhere, crate::work_motion::Size::Row, false, status.colour(theme), crate::work_motion::Beat::own(work_id)),
+                other => crate::widgets::dot(other.colour(theme), STATE_DOT).into_any_element(),
+            });
             let word = named(
                 div().flex_none().text_size(px(END_SIZE)).text_color(ink).when(loud, |this| this.font_weight(FontWeight::MEDIUM)).child(SharedString::from(word)),
                 names.word,

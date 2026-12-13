@@ -640,7 +640,7 @@ impl ChatView {
             div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(tr!("Working")).into_any_element()
         };
         Some(
-            pill.child(crate::work_motion::dots(crate::work_motion::Place::Pill, told, theme, "chat-working-spin"))
+            pill.child(crate::work_motion::mark(crate::work_motion::Place::Pill, crate::work_motion::Size::Tile, told, theme.working(), crate::work_motion::Beat::own("chat-working-spin")))
                 .child(label)
                 .when_some(verb, |this, (verb, rest)| {
                     let verb: AnyElement = if turns {

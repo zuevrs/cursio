@@ -1,27 +1,27 @@
 //! The sign of a tab that is at work (b3316, his A1065a). The tile of the tab used to breathe (t5, `build65_tabs_park_splits_dnd`; Tern's tnFaceLive: the plate and its picture faded
 //! from clear to a fifth and back over 2.4 s, each tab 200 ms behind the one before it, so that a wave went along the row); Rex Beta does not, it draws three small dots that light
 //! one after the other, and the person was asked which of the two they wanted. Now the plate stands as it is and the work of a tab is told by ONE sign at the corner of its front
-//! card: `work_motion::sign`, or, where a program of the tab says how far it has got, the pie of that number (`progress_bar::pie`, b3330). A tab whose Thread is the one in front with
-//! its live line up tells its work by that line, and the sign stands as one still dot (`work_motion::moves_for`); so it does where motion is not wanted.
+//! card: `work_motion::mark`, or, where a program of the tab says how far it has got, the pie of that number (`progress_bar::pie`, b3330). A tab whose Thread is the one in front with
+//! its live line up tells its work by that line, and the sign stands still in the same box (`work_motion::moves_for`); so it does where motion is not wanted.
 
 use super::*;
 use crate::mark::Status;
 use crate::progress::Shown;
 use crate::progress_bar::pie;
-use crate::work_motion::{self, Place};
+use crate::work_motion::{self, Beat, Place, Size};
 
 /// What stands at the corner of a tab's card while its agent is at work: the pie of the number that a program of the tab says, where one does (b3330), else the sign of the work
-/// (`work_motion::dots` for a tab). A number is a fact and not a motion, so the pie is drawn for the tab in front and where motion is not wanted too.
-fn at_work(in_front: bool, shown: Option<Shown>, theme: Theme, id: gpui_kit::ElementId) -> gpui_kit::AnyElement {
+/// (`work_motion::mark` for a tab, of the size that the corner of its card has: `sign`). A number is a fact and not a motion, so the pie is drawn for the tab in front and where motion is not wanted too.
+fn at_work(sign: Size, in_front: bool, shown: Option<Shown>, theme: Theme, id: gpui_kit::ElementId) -> gpui_kit::AnyElement {
     match shown.filter(|shown| pie::fraction(*shown).is_some()) {
-        Some(shown) => div().flex_none().child(pie::view(shown, &theme, &id.to_string(), work_motion::MARK)).into_any_element(),
-        None => work_motion::dots(Place::Tab, in_front, theme, id),
+        Some(shown) => div().flex_none().child(pie::view(shown, &theme, &id.to_string(), sign.across())).into_any_element(),
+        None => work_motion::mark(Place::Tab, sign, in_front, theme.working(), Beat::Own(id)),
     }
 }
 
 /// The tile of the tab as it is drawn, for a card of `place` (`build147`: the front card of a stack is 24 x 20 and the one of a pile in the list is 20 x 20 with cards behind it):
 /// `mark::tile_at` with what stands at its corner while the tab is at work (`at_work`). `colour` is whether the icon shows its colour (`tab_icon_colour`: `mark::colour_shows`).
-/// `in_front` is whether the Thread of the tab is the one in front with its live line up (`Workspace::line_up_in_front`, A829): then the sign is a still dot, because the one line of the
+/// `in_front` is whether the Thread of the tab is the one in front with its live line up (`Workspace::line_up_in_front`, A829): then the sign stands still, because the one line of the
 /// Thread tells the work. `shown` is how far a program of the tab says it has got, where one does: the pie of it takes the place of the sign at the corner (b3330). Only the list gives
 /// one; the strip gives none, since it says the number with the ring on the card (b3328).
 #[allow(clippy::too_many_arguments)]
@@ -39,7 +39,7 @@ pub(super) fn tile_at(
     // The grid's Mark column: a state whose mark is turned off has no dot on the tile, and with `tab_status` off no tab has one (`notify::marks`).
     let status = crate::notify::marks::keep_on_tab(status);
     let id = id.into();
-    mark::tile_at(place, tint, face, status, theme, colour, move || at_work(in_front, shown, theme, id))
+    mark::tile_at(place, tint, face, status, theme, colour, move |sign| at_work(sign, in_front, shown, theme, id))
 }
 
 impl Workspace {

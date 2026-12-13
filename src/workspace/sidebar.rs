@@ -3499,7 +3499,7 @@ impl Workspace {
         let theme = self.theme;
         // The card in front is the strip's (24 x 20), so the title of the picture stands where the tab's own title stood. It has no mark, so nothing is drawn at its corner.
         let place = mark::stack::front(mark::stack::STRIP);
-        div().flex_none().child(mark::tile_at(place, row.tint, row.face.clone(), None, theme, row.colour, || div().into_any_element()))
+        div().flex_none().child(mark::tile_at(place, row.tint, row.face.clone(), None, theme, row.colour, |_| div().into_any_element()))
     }
 
     // ---- the menu of a tab -------------------------------------------------

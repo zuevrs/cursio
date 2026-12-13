@@ -231,12 +231,9 @@ fn worded_with(agent: &Agent, word: String) -> SharedString {
 pub struct Pill {
     state: Entity<RailState>,
     focus: FocusHandle,
-    /// When the rings began to move: where they are in their turn follows
-    /// from how long ago that was.
-    since: Instant,
-    /// Whether the rings are being moved. They move a step at a time, a few
-    /// times a second: a ring that asked the window for every frame there is
-    /// would cost the app more than all the rest of it.
+    /// Whether the signs of work are being moved. They move a step at a time,
+    /// a frame of the pulse film each: a sign that asked the window for every
+    /// frame there is would cost the app more than all the rest of it.
     ticking: bool,
     /// Where the top of the lit square is, in points from the top of the column of slots (`slot_top`): ONE plate that glides from the tile whose
     /// card was open to the one whose card is open now, on the Settle spring (`design::springs::SETTLE`, 135 ms to its far end). In points and
@@ -258,9 +255,20 @@ pub struct Pill {
     _watch: Subscription,
 }
 
-/// How often the creature of the rail is drawn again: its eyes change a few times in a loop of under two seconds (`work_motion::eyes_at`), and a beat that came more often would cost
-/// more than it shows.
-const TICK: Duration = Duration::from_millis(80);
+/// How often the sign of work in the rail is drawn again: one frame of the pulse's film (`Motion::PULSE_FPS` a second, as every other loop of the window asks), since the light of the sign
+/// changes in every frame of its turn (`work_motion::sign_level`); a beat that came more often would cost more than it shows. `beat` stretches it where the machine is on its battery.
+const TICK: Duration = Duration::from_millis(42);
+
+/// The time between two beats now: `TICK` at the full pace of the loops, longer where `Motion::paced` says the machine should go slower.
+fn beat() -> Duration {
+    let (full, now) = (crate::widgets::Motion::PULSE_FPS, crate::widgets::Motion::paced(crate::widgets::Motion::PULSE_FPS));
+    if now >= full { TICK } else { TICK.mul_f32(full / now.max(1.0)) }
+}
+
+/// The mark that tells an agent at work in the rail: the sign of every other place (`work_motion::mark`), `sign` big, drawn at the time `clock` of the rail's own loop.
+fn work_sign(sign: crate::work_motion::Size, theme: Theme, clock: Duration) -> gpui_kit::AnyElement {
+    crate::work_motion::mark(crate::work_motion::Place::Rail, sign, false, theme.working(), crate::work_motion::Beat::Rail(clock))
+}
 
 impl Pill {
     pub fn new(state: Entity<RailState>, cx: &mut Context<Self>) -> Self {
@@ -272,7 +280,6 @@ impl Pill {
         let mut this = Pill {
             state,
             focus,
-            since: Instant::now(),
             ticking: false,
             plate: None,
             over: None,
@@ -364,17 +371,16 @@ impl Pill {
         heads.iter().take(shown).any(|agent| matches!(status_of(agent), Some(crate::mark::Status::Working)))
     }
 
-    /// Starts the rings if there are some that move and they are still, and
-    /// lets them stop when there are none.
+    /// Starts the beat if there are signs that move and it is still, and
+    /// lets it stop when there are none.
     fn keep_moving(&mut self, cx: &mut Context<Self>) {
         if self.ticking || !self.moving(cx) {
             return;
         }
         self.ticking = true;
-        self.since = Instant::now();
         cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor().timer(TICK).await;
+                cx.background_executor().timer(beat()).await;
                 let go = this.update(cx, |this, cx| {
                     if !this.moving(cx) {
                         this.ticking = false;
@@ -426,12 +432,12 @@ fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, them
         let tile = if tile_fill(bare, &paint, theme).is_none() {
             open_tile(size, paint, face_of(agent), shown, theme, clock)
         } else {
-            crate::mark::tile_with(size, agent.tint(), face_of(agent), shown, theme, || crate::work_motion::rail_dots(theme, clock))
+            crate::mark::tile_with(size, agent.tint(), face_of(agent), shown, theme, move |sign| work_sign(sign, theme, clock))
         };
         // An agent that sleeps is a quieter tile with a crescent at its corner, in the place of the disc of the others: it asks for no one. What it finished and nobody has seen is news and keeps its
         // disc (a result that waited for the person's return would turn into a crescent after half an hour, and the rail would no longer tell which of them to read), over the quiet tile.
         let sleeps = agent.sleeping().filter(|_| own);
-        let disc = |status| corner::view(status, theme, design::fill(&theme, Tone::Floating), || crate::work_motion::rail_dots(theme, clock));
+        let disc = |status| corner::view(status, theme, design::fill(&theme, Tone::Floating), || work_sign(crate::work_motion::Size::Tile, theme, clock));
         return match (sleeps, status.filter(|_| own)) {
             // Neither the crescent nor the disc is a child of the quiet tile: it would be as quiet as the tile.
             (Some(sleep), status) => div()
@@ -499,7 +505,7 @@ fn neutral_ground(paint: &widgets::Painted, theme: Theme) -> bool {
 }
 
 /// The tile of the agent whose slot is the open one, with no ground, no rim and no lift of its own: the glyph and the mark at the corner (a dot, or
-/// the ring that turns) are where `mark::tile_at` puts them on the tile that has a ground.
+/// the sign of work) are where `mark::tile_at` puts them on the tile that has a ground.
 fn open_tile(
     size: f32,
     paint: widgets::Painted,
@@ -513,7 +519,10 @@ fn open_tile(
     let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
     let tile = widgets::tile_painted(size, paint, face, dot);
     match status {
-        Some(Status::Working) => tile.child(div().absolute().top(px(-5.0)).right(px(-5.0)).child(crate::work_motion::rail_dots(theme, clock))),
+        Some(Status::Working) => {
+            let sign = crate::work_motion::Size::of_tile(size);
+            tile.child(div().absolute().top(px(-sign.out())).right(px(-sign.out())).child(work_sign(sign, theme, clock)))
+        }
         _ => tile,
     }
 }
@@ -574,7 +583,7 @@ fn item(
         let mut tile = rail_tile(agent, TILE as f32, status_of(agent), theme, clock, bare);
         // The computer it is on, when that is not this Mac: a few letters on the tile's top left corner, for the same pane number and the same
         // program on two computers are two items that look alike. (build161 item 2: they stand on the TILE's corners, as the state's dot and the
-        // ring that turns do, and not on the slot's, which are 4 points farther out now that the tile is a size up in it.)
+        // sign of work do, and not on the slot's, which are 4 points farther out now that the tile is a size up in it.)
         if let Some(chip) = chip {
             tile = tile.child(
                 div()
@@ -703,7 +712,7 @@ fn ground_of(top: Option<f32>, ix: usize) -> f32 {
     far * far * (3.0 - 2.0 * far)
 }
 
-/// How far the letters of a computer and the number of helpers stand out of the corner of the tile they are on (the ring that turns is 5 out
+/// How far the letters of a computer and the number of helpers stand out of the corner of the tile they are on (the sign of work is 5 out
 /// of its corner too). Not called `CORNER`: the corner lint (`look_rules`) finds a const by its name across the program, and a second `CORNER` of
 /// another value makes the cards' `anatomy::CORNER` ambiguous for it.
 const STANDS_OUT: f32 = 5.0;
@@ -919,7 +928,8 @@ impl Render for Pill {
         let dot = rail::sliver_dot(&rail::Tally::of(&state.agents)).and_then(|look| crate::notify::marks::status_of(look, true));
         let (shown, more) = rail::seats(agents.len());
         let pill = self.state.clone();
-        let clock = if crate::widgets::moves() { self.since.elapsed() } else { Duration::ZERO };
+        // The signs of the rail turn by the motion clock that every sign of the window reads, so that the rail and the tabs light their dots together.
+        let clock = if crate::widgets::moves() { crate::widgets::clock_elapsed() } else { Duration::ZERO };
         // The lit square: one plate, on the tile whose card is open. It comes where it is to be at once, and goes from tile to tile along the pill.
         let now = widgets::now();
         // Files that were dragged over a tile are over, let go or gone from the rail: the tile lets go of the square, and the shell is told (a drag that leaves a

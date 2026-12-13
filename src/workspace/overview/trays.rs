@@ -97,9 +97,6 @@ const SUMMARY_H: f32 = 18.0;
 const BUTTONS_H: f32 = anatomy::ROW;
 const FOOT_H: f32 = BUTTONS_H;
 const REST_H: f32 = CARD_PAD + TITLE_H + design::XS + SUMMARY_H + design::SM + FOOT_H + CARD_PAD;
-/// How wide the ring of work is in the foot of a card, in the box of a picture (`controls::ICON_SMALL`): a little under the box, as the pictures of the other states fill about as much of theirs, and as wide as the
-/// ring that the head of the rail's card has before the same word.
-const FOOT_RING: f32 = 10.0;
 /// The width of a card's inside from which its foot has room for the project and the Computer after the state's words and a button: 12 for the picture, 6, the words of a card that has waited a few
 /// minutes (about 82), 6, the `Answer` button (76), 6 and a short project name (about 40), and the air that the spacer keeps (6). Under it the foot says the state, the counts and the buttons and no more:
 /// a project cut to `…` said nothing, and it was the words of the state that paid for it. The narrowest card the Board has (`TRAY_MIN`) is under it.
@@ -344,7 +341,7 @@ fn hex_of(colour: Hsla) -> String {
 /// head of a family (a manager) whose foot counts the panes under it has the alert when any of them asks or failed, whatever it does itself,
 /// for its foot says how they stand: the check is for a card of which nothing asks and nothing failed. `family` is how the panes under the
 /// card stand where its foot says it (`counted_in_foot`: nothing for a card that began none, nor for a head whose cards stand under it and say
-/// how each stands). A card at work has no picture of its own: it has the ring that every place tells work with (`Foot::Ring`).
+/// how each stands). A card at work has no picture of its own: it has the sign that every place tells work with (`Foot::Work`).
 fn foot_glyph(column: Column, asks: bool, failed: bool, family: Count) -> Foot {
     if family.asking > 0 || family.failed > 0 || failed {
         return Foot::Glyph(assets::ALERT);
@@ -352,28 +349,28 @@ fn foot_glyph(column: Column, asks: bool, failed: bool, family: Count) -> Foot {
     match column {
         Column::NeedsInput if asks => Foot::Glyph(assets::ALERT),
         Column::NeedsInput => Foot::Glyph(assets::CHECK),
-        Column::Working => Foot::Ring,
+        Column::Working => Foot::Work,
         Column::ReviewReady => Foot::Glyph(assets::EYE),
         Column::IdleDone => Foot::Glyph(assets::CHECK),
     }
 }
 
-/// What stands before the words of a card's foot: the ring of work for an agent at work (`mark::rings`, the one function that says which states it is: its tile in the rail wears it at the corner and the head of
+/// What stands before the words of a card's foot: the sign of work for an agent at work (`mark::works`, the one function that says which states it is: its tile in the rail wears it at the corner and the head of
 /// its card beside the tile draws it before the word), and for every other state the picture of where it stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Foot {
-    Ring,
+    Work,
     Glyph(&'static str),
 }
 
 /// The picture that a card is drawn with at its foot: `foot_glyph`, except that the check is for an agent that finished (S3-12: a card
 /// with a check and nothing else was a plain shell). `state` is how the agent that the card tells of stands. One that has said nothing (no
-/// turn behind it) has a dash, the picture of nothing yet, where it would have had the check, and one that is at work has the ring of work
+/// turn behind it) has a dash, the picture of nothing yet, where it would have had the check, and one that is at work has the sign of work
 /// of the tray of what is at work, also in the first tray where a pane that rang puts it with the others that want a look.
 fn foot_picture(column: Column, asks: bool, failed: bool, state: Option<rail::Look>, family: Count) -> Foot {
     match (foot_glyph(column, asks, failed, family), state) {
         (Foot::Glyph(assets::CHECK), Some(rail::Look::Idle)) => Foot::Glyph(assets::MINUS),
-        (Foot::Glyph(assets::CHECK), Some(look)) if crate::mark::rings(look) => Foot::Ring,
+        (Foot::Glyph(assets::CHECK), Some(look)) if crate::mark::works(look) => Foot::Work,
         (foot, _) => foot,
     }
 }
@@ -394,7 +391,7 @@ pub(super) fn card_looks(looks: &[(PaneId, rail::Look)], failed: Option<PaneId>)
 /// The name of what stands before the words of a card's foot, for a script (`describe`).
 fn foot_glyph_name(foot: Foot) -> &'static str {
     match foot {
-        Foot::Ring => "work",
+        Foot::Work => "work",
         Foot::Glyph(assets::ALERT) => "alert",
         Foot::Glyph(assets::CHECK) => "check",
         Foot::Glyph(assets::EYE) => "eye",
@@ -964,18 +961,18 @@ impl Workspace {
             .line_clamp(1)
             .text_ellipsis()
             .child(SharedString::from(row.says.clone().unwrap_or_default()));
-        // What stands before the words: the ring of work for an agent at work, in the box of a picture and in the ink of the other pictures of the foot (it is beside quiet words, and a ring in the text's own
+        // What stands before the words: the sign of work for an agent at work, in the box of a picture and in the ink of the other pictures of the foot (it is beside quiet words, and a sign in the text's own
         // colour drew the eye before them), else the picture of the state.
         let sign = match (face.sleep, foot_picture(column, face.asks, face.failed, face.state, face.family)) {
             // A card that sleeps has the crescent where a card that is done has its check, in the ink of the other pictures of the foot.
             (Some(_), _) => glyph(assets::MOON, controls::ICON_SMALL, picture_ink).into_any_element(),
-            (None, Foot::Ring) => div()
+            (None, Foot::Work) => div()
                 .size(px(controls::ICON_SMALL))
                 .flex_none()
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(crate::mark::work_ring(FOOT_RING, picture_ink))
+                .child(crate::work_motion::mark(crate::work_motion::Place::Elsewhere, crate::work_motion::Size::Row, false, picture_ink, crate::work_motion::Beat::own(("board-foot-work", id))))
                 .into_any_element(),
             (None, Foot::Glyph(path)) => glyph(path, controls::ICON_SMALL, picture_ink).into_any_element(),
         };
@@ -1299,21 +1296,21 @@ mod tests {
         assert_eq!(foot_glyph(Column::NeedsInput, true, false, none), Foot::Glyph(assets::ALERT));
         assert_eq!(foot_glyph(Column::NeedsInput, false, true, none), Foot::Glyph(assets::ALERT));
         assert_eq!(foot_glyph(Column::NeedsInput, false, false, none), Foot::Glyph(assets::CHECK), "an agent that ended unseen is done, not in trouble");
-        // MENDED to the new fact (the one way to say Working): the tray of what is at work has the ring of work, which was the play of a run.
-        assert_eq!(foot_glyph(Column::Working, false, false, none), Foot::Ring);
+        // MENDED to the new fact (the one way to say Working): the tray of what is at work has the sign of work, which was the play of a run.
+        assert_eq!(foot_glyph(Column::Working, false, false, none), Foot::Work);
         assert_eq!(foot_glyph(Column::ReviewReady, false, false, none), Foot::Glyph(assets::EYE));
         assert_eq!(foot_glyph(Column::IdleDone, false, false, none), Foot::Glyph(assets::CHECK));
     }
 
     #[test]
-    fn a_card_whose_agent_works_has_the_ring_of_work_in_every_tray_and_no_other_state_has_it() {
+    fn a_card_whose_agent_works_has_the_sign_of_work_in_every_tray_and_no_other_state_has_it() {
         let none = Count::default();
-        // The one function (`mark::rings`) decides which states are the ring, and the foot asks it for the card that is not in the tray of what works.
+        // The one function (`mark::works`) decides which states are the sign of work, and the foot asks it for the card that is not in the tray of what works.
         for look in [rail::Look::Working, rail::Look::Waiting, rail::Look::Done, rail::Look::Idle, rail::Look::Error] {
             let foot = foot_picture(Column::NeedsInput, false, look == rail::Look::Error, Some(look), none);
-            assert_eq!(foot == Foot::Ring, crate::mark::rings(look), "{look:?}: {foot:?}");
+            assert_eq!(foot == Foot::Work, crate::mark::works(look), "{look:?}: {foot:?}");
         }
-        assert_eq!(foot_picture(Column::Working, false, false, Some(rail::Look::Working), none), Foot::Ring);
+        assert_eq!(foot_picture(Column::Working, false, false, Some(rail::Look::Working), none), Foot::Work);
         assert_eq!(foot_picture(Column::NeedsInput, true, false, Some(rail::Look::Waiting), none), Foot::Glyph(assets::ALERT), "what asks keeps its alert");
         assert_eq!(foot_picture(Column::IdleDone, false, false, Some(rail::Look::Idle), none), Foot::Glyph(assets::MINUS), "what has said nothing keeps its dash");
     }
@@ -1359,12 +1356,12 @@ mod tests {
         // A manager that works or is done has the alert as well when its panes ask: its foot says how they stand.
         assert_eq!(foot_glyph(Column::Working, false, false, family(1, 1, 0, 0)), alert);
         assert_eq!(foot_glyph(Column::IdleDone, false, false, family(0, 0, 1, 1)), alert);
-        assert_eq!(foot_glyph(Column::Working, false, false, family(2, 0, 0, 0)), Foot::Ring);
+        assert_eq!(foot_glyph(Column::Working, false, false, family(2, 0, 0, 0)), Foot::Work);
         assert_eq!(foot_glyph(Column::IdleDone, false, false, family(0, 0, 0, 2)), check);
         // A manager that asks itself has it too, with or without a family.
         assert_eq!(foot_glyph(Column::NeedsInput, true, false, family(0, 0, 0, 2)), alert);
         assert_eq!(
-            [Foot::Glyph(assets::ALERT), Foot::Glyph(assets::CHECK), Foot::Ring, Foot::Glyph(assets::EYE)].map(foot_glyph_name),
+            [Foot::Glyph(assets::ALERT), Foot::Glyph(assets::CHECK), Foot::Work, Foot::Glyph(assets::EYE)].map(foot_glyph_name),
             ["alert", "check", "work", "eye"],
             "a script is told which one"
         );

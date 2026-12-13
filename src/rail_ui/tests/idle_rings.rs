@@ -1,5 +1,5 @@
-//! A rail with nothing on it that turns asks for no frames. The ring of an agent at work turns a step at each `TICK`; the mark of an agent
-//! that waits for an answer is a dot that stays, and the agents behind the `+N` chip have no tile at all. The tick that turns the rings
+//! A rail with nothing on it that turns asks for no frames. The sign of an agent at work is drawn again at each `TICK`; the mark of an agent
+//! that waits for an answer is a dot that stays, and the agents behind the `+N` chip have no tile at all. The tick that draws the signs
 //! used to go on for any agent that waited too, and so redrew the pill twelve times a second all through a night with a question left open.
 
 use super::*;
@@ -45,8 +45,8 @@ fn beats(cx: &mut gpui_kit::TestAppContext, beats: u32) {
     }
 }
 
-/// Seconds of beats: two seconds of the tick is 25 of them.
-const TWO_SECONDS: u32 = 25;
+/// Seconds of beats: two seconds of the tick is 48 of them.
+const TWO_SECONDS: u32 = 48;
 
 #[gpui_kit::test]
 fn an_agent_that_waits_for_an_answer_leaves_the_rail_still(cx: &mut gpui_kit::TestAppContext) {
@@ -59,12 +59,12 @@ fn an_agent_that_waits_for_an_answer_leaves_the_rail_still(cx: &mut gpui_kit::Te
 }
 
 #[gpui_kit::test]
-fn the_ring_of_an_agent_at_work_still_turns_a_step_at_each_beat(cx: &mut gpui_kit::TestAppContext) {
+fn the_sign_of_an_agent_at_work_is_drawn_again_at_each_beat(cx: &mut gpui_kit::TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let (_state, notes) = pill_over(vec![agent(1, Look::Working), agent(2, Look::Waiting)], cx);
     beats(cx, TWO_SECONDS);
-    assert!(notes.get() >= TWO_SECONDS - 2, "a ring that turns is drawn again at each beat: {} frames in two seconds", notes.get());
+    assert!(notes.get() >= TWO_SECONDS - 2, "a sign that moves is drawn again at each beat: {} frames in two seconds", notes.get());
     rail::clear_slot_controls();
 }
 
@@ -87,7 +87,7 @@ fn the_beat_stops_when_the_work_ends_and_begins_again_with_the_next(cx: &mut gpu
     notes.set(0);
     beats(cx, TWO_SECONDS);
     assert_eq!(notes.get(), 0, "waiting, it is still");
-    // The answer comes and the agent goes on: the ring is turning again within a beat.
+    // The answer comes and the agent goes on: the sign moves again within a beat.
     look(&state, Look::Working, cx);
     notes.set(0);
     beats(cx, 5);
@@ -96,7 +96,7 @@ fn the_beat_stops_when_the_work_ends_and_begins_again_with_the_next(cx: &mut gpu
 }
 
 #[gpui_kit::test]
-fn agents_at_work_behind_the_more_chip_have_no_ring_to_turn(cx: &mut gpui_kit::TestAppContext) {
+fn agents_at_work_behind_the_more_chip_have_no_sign_to_move(cx: &mut gpui_kit::TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     // More agents than the pill has seats for: the tiles that are drawn are all idle, and those at work are the ones the chip counts.
@@ -104,7 +104,7 @@ fn agents_at_work_behind_the_more_chip_have_no_ring_to_turn(cx: &mut gpui_kit::T
     let agents: Vec<Agent> = (1..=12u32).map(|pane| agent(pane, if (pane as usize) <= shown { Look::Idle } else { Look::Working })).collect();
     let (_state, notes) = pill_over(agents, cx);
     beats(cx, TWO_SECONDS);
-    assert_eq!(notes.get(), 0, "no tile that is drawn has a ring, so nothing turns on the rail");
+    assert_eq!(notes.get(), 0, "no tile that is drawn has a sign, so nothing moves on the rail");
     rail::clear_slot_controls();
 }
 
@@ -119,13 +119,13 @@ fn a_rail_at_rest_asks_for_no_frames_whatever_work_is_going_on_and_turns_again_w
             cx.notify();
         });
     };
-    // At rest the rail is the sliver, which draws nothing that turns: the beat that finds no ring on the screen is the last one.
+    // At rest the rail is the sliver, which draws nothing that moves: the beat that finds no sign on the screen is the last one.
     tuck(&state, true, cx);
     beats(cx, 2);
     notes.set(0);
     beats(cx, TWO_SECONDS);
-    assert_eq!(notes.get(), 0, "two agents at work and the rail at rest: {} frames in two seconds, and no ring to turn", notes.get());
-    // A plate that comes out of it is a tile that is done or asks, and no ring either: the work behind it is not drawn.
+    assert_eq!(notes.get(), 0, "two agents at work and the rail at rest: {} frames in two seconds, and no sign to move", notes.get());
+    // A plate that comes out of it is a tile that is done or asks, and no sign either: the work behind it is not drawn.
     state.update(cx, |state, cx| {
         state.agents[1].look = Look::Done;
         state.peek = Some(rail::peek::Peek { key: (None, 2), kind: rail::peek::Kind::Done, count: 1, took: None });
@@ -135,7 +135,7 @@ fn a_rail_at_rest_asks_for_no_frames_whatever_work_is_going_on_and_turns_again_w
     notes.set(0);
     beats(cx, TWO_SECONDS);
     assert_eq!(notes.get(), 0, "a plate is out and the other agent works: {} frames in two seconds", notes.get());
-    // The pointer comes and the rail is the pill: the ring of the agent at work turns again within a beat.
+    // The pointer comes and the rail is the pill: the sign of the agent at work moves again within a beat.
     state.update(cx, |state, _| state.peek = None);
     tuck(&state, false, cx);
     notes.set(0);

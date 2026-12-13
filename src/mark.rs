@@ -193,7 +193,7 @@ pub enum Status {
     /// It finished while the user was elsewhere and has not been looked at: a dot like the others, in the colour of done,
     /// which is the quiet one (nothing is asked of the user but to read what it did).
     Unseen,
-    /// It is at work: the dotted loader (`work_motion`: it turns, or stands still where the Thread in front tells the work by its own line).
+    /// It is at work: the sign of three dots (`work_motion`: it moves, or stands still in the same box where the Thread in front tells the work by its own line).
     Working,
 }
 
@@ -258,21 +258,12 @@ impl Status {
             Status::Working => self.colour(theme),
         }
     }
-
-    /// Whether this state is told by the ring of work (`work_ring`) in the places that tell a state by a mark of their own: the corner of a tile in the rail, the head of the card beside it and the
-    /// foot of a card on the Board. Only an agent at work is, so that one state is one drawing there; every other state keeps the sign it has in each place (a disc, a dot, a picture). Every kind is named, so
-    /// that a new one has to say which it is.
-    pub fn is_ring(self) -> bool {
-        match self {
-            Status::Working => true,
-            Status::Needs | Status::Failed | Status::Limit | Status::Unseen => false,
-        }
-    }
 }
 
-/// `Status::is_ring` for a place that has the look of its agent and not the mark (the head of a rail card, the foot of a card on the Board): the ONE function that says whether a state is told by the ring of work.
-pub fn rings(look: crate::rail::Look) -> bool {
-    Status::of(look, false).is_some_and(Status::is_ring)
+/// Whether an agent that looks as `look` says is at work, for a place that has the look of its agent and not the mark (the head of a rail card, the foot of a card on the Board): the ONE function that
+/// says whether the sign of work (`work_motion`) is drawn there, so that an agent at work is told by the same mark in those places as at the corner of its tile.
+pub fn works(look: crate::rail::Look) -> bool {
+    Status::of(look, false) == Some(Status::Working)
 }
 
 /// How one pane stands as to sleep, which is all that the lists of tabs ask of it (`Sleep::of_panes`).
@@ -380,28 +371,9 @@ impl Sleep {
     }
 }
 
-/// How thick the ring of work is, as a share of its width: the ring at the corner of a rail tile is 1.5 points in 11, and a ring of another size keeps that look at its own size.
-const WORK_RING_LINE: f32 = 1.5 / 11.0;
-
-/// The ring that tells an agent at work: hollow, `size` points across and in `colour` (the colour of work, `Status::colour`), with nothing inside it. It is the still frame of the rail's loader (`rail_ui::corner`),
-/// and the head of a rail card and the foot of a Board card draw work with this same ring in the room of their own sign, so that an agent at work is not a ring in one place, a dot in another and a play
-/// in a third.
-pub fn work_ring(size: f32, colour: gpui_kit::Hsla) -> gpui_kit::Div {
-    use crate::design::{Form, Shaped as _};
-    use gpui_kit::{Styled as _, div};
-    let line = (size * WORK_RING_LINE).max(1.0);
-    let ring = gpui_kit::BoxShadow { color: colour, offset: gpui_kit::point(crate::scale::px(0.0), crate::scale::px(0.0)), blur_radius: crate::scale::px(0.0), spread_radius: crate::scale::px(line), inset: true };
-    div().size(crate::scale::px(size)).flex_none().shaped(Form::Round).shadow(vec![ring])
-}
-
-/// How far the mark of a tab that is at work (the sign of three dots, the dotted loader or the pie of a program's number) stands out of the corner of its card, at the top and at the
-/// right, in points (`tile_at`). The box is 12 points and the grid takes 10 of them, so what is seen of it reaches `WORKING_OUT - 1` past the card; the pie fills the box and reaches
-/// `WORKING_OUT`, and the dots of the sign (3.5 points, in the middle of the box) reach less than a point. A chip or a row that holds a card must leave that much room round it, or the mark is cut.
-pub const WORKING_OUT: f32 = 5.0;
-
 /// The tile of an agent or a shell, the one component of it in the tabs, the rows, the rail and the cards: a rounded square (6 points
 /// of corner up to 24 across, 10 above) of the agent's colour with its plain glyph on it, no line round it, and how it stands as one
-/// mark at its corner: a dot, or while it is at work the dotted loader that turns (`work_motion`; `id` tells that one from the others).
+/// mark at its corner: a dot, or while it is at work the sign of three dots (`work_motion`; `id` tells that one from the others).
 pub fn tile(
     size: f32,
     tint: impl Into<crate::widgets::Tint>,
@@ -411,24 +383,24 @@ pub fn tile(
     id: impl Into<gpui_kit::ElementId>,
 ) -> gpui_kit::Div {
     let id = id.into();
-    tile_with(size, tint, face, status, theme, move || crate::work_motion::dots(crate::work_motion::Place::Elsewhere, false, theme, id))
+    tile_with(size, tint, face, status, theme, move |sign| crate::work_motion::mark(crate::work_motion::Place::Elsewhere, sign, false, theme.working(), crate::work_motion::Beat::Own(id)))
 }
 
-/// The same where the mark of the work is drawn by the caller: the rail steps its own loader at its own beats, because a mark that asked
-/// its window for every frame would cost the app more than all the rest of it, and a head or a tab says whether its Thread is in front.
+/// The same where the mark of the work is drawn by the caller, which is told the size of the sign that the tile's corner has (`work_motion::Size::of_tile`, so that no two places pick their own): the rail
+/// steps its own sign at its own beats, because a mark that asked its window for every frame would cost the app more than all the rest of it, and a head or a tab says whether its Thread is in front.
 pub fn tile_with(
     size: f32,
     tint: impl Into<crate::widgets::Tint>,
     face: crate::widgets::Face,
     status: Option<Status>,
     theme: crate::theme::Theme,
-    working: impl FnOnce() -> gpui_kit::AnyElement,
+    working: impl FnOnce(crate::work_motion::Size) -> gpui_kit::AnyElement,
 ) -> gpui_kit::Div {
     tile_in(size, tint, face, status, theme, true, working)
 }
 
 /// The tile of a tab: `tile_with` where the rule of `tab_icon_colour` has said whether the colour shows (`colour_shows`). How the tab stands
-/// (the dot, the loader at work) keeps its colour either way: a state is not a colour of the icon.
+/// (the dot, the sign at work) keeps its colour either way: a state is not a colour of the icon.
 pub fn tile_in(
     size: f32,
     tint: impl Into<crate::widgets::Tint>,
@@ -436,7 +408,7 @@ pub fn tile_in(
     status: Option<Status>,
     theme: crate::theme::Theme,
     colour: bool,
-    working: impl FnOnce() -> gpui_kit::AnyElement,
+    working: impl FnOnce(crate::work_motion::Size) -> gpui_kit::AnyElement,
 ) -> gpui_kit::Div {
     tile_at(crate::widgets::Place::square(size), tint, face, status, theme, colour, working)
 }
@@ -450,7 +422,7 @@ pub fn tile_at(
     status: Option<Status>,
     theme: crate::theme::Theme,
     colour: bool,
-    working: impl FnOnce() -> gpui_kit::AnyElement,
+    working: impl FnOnce(crate::work_motion::Size) -> gpui_kit::AnyElement,
 ) -> gpui_kit::Div {
     use gpui_kit::{ParentElement, Styled, div};
     // The card is drawn alone, and the dot or the sign of work stands BESIDE it in a box of the card's size, not inside it (the judge's row 9 of `pack_heads_cards_and_overlays_1201`): a card of
@@ -458,7 +430,10 @@ pub fn tile_at(
     let card = crate::widgets::brand_card_in(place, tint, face, None, colour, theme);
     let badge = match status {
         None => return card,
-        Some(Status::Working) => div().absolute().top(crate::scale::px(-WORKING_OUT)).right(crate::scale::px(-WORKING_OUT)).child(working()),
+        Some(Status::Working) => {
+            let sign = crate::work_motion::Size::of_tile(place.w.min(place.h));
+            div().absolute().top(crate::scale::px(-sign.out())).right(crate::scale::px(-sign.out())).child(working(sign))
+        }
         Some(other) => crate::widgets::status_dot(other.colour(theme)),
     };
     div().relative().w(crate::scale::px(place.w)).h(crate::scale::px(place.h)).flex_none().child(card).child(badge)
@@ -478,18 +453,27 @@ pub fn colour_shows(rule: crate::config::TabIconColour, front_tab: bool, front_p
 }
 
 /// The same mark with no tile under it, for what stands for several tiles or for none (the chip of folded tabs, a line of words): a
-/// dot, or the dotted loader of a tab at work (the one that the tabs' own tiles have, `work_motion`).
+/// dot, or the sign of a tab at work (the one that the tabs' own tiles have, `work_motion`).
 pub fn alone(status: Status, theme: crate::theme::Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit::AnyElement {
     alone_in(status, false, theme, id)
 }
 
-/// `alone`, for a line that knows whether its Thread is the one in front with its live line up: then the loader of the work stands still
-/// (`work_motion::moves_for`), because the line says it. Every other state is the bead of `widgets::glossy_dot` (the flat seven point disc that stood here is gone).
+/// `alone`, for a line that knows whether its Thread is the one in front with its live line up: then the sign of the work stands still
+/// (`work_motion::moves_for`), because the line says it. Every other state is the bead of `widgets::glossy_dot` (the flat seven point disc that stood here is gone), in a box of the sign's own
+/// size, so that what stands beside it does not move when the state changes.
 pub fn alone_in(status: Status, in_front: bool, theme: crate::theme::Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit::AnyElement {
-    use gpui_kit::IntoElement;
+    use crate::work_motion::{Beat, Place, Size};
+    use gpui_kit::{IntoElement, ParentElement, Styled, div};
     match status {
-        Status::Working => crate::work_motion::dots(crate::work_motion::Place::Tab, in_front, theme, id),
-        other => crate::widgets::glossy_dot(other.colour(theme), theme.appearance == crate::theme::Appearance::Dark).into_any_element(),
+        Status::Working => crate::work_motion::mark(Place::Tab, Size::Row, in_front, theme.working(), Beat::Own(id.into())),
+        other => div()
+            .flex_none()
+            .size(crate::scale::px(Size::Row.across()))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(crate::widgets::glossy_dot(other.colour(theme), theme.appearance == crate::theme::Appearance::Dark))
+            .into_any_element(),
     }
 }
 
@@ -1129,9 +1113,9 @@ mod shell_ink_tests;
 // How many cards a stack holds from `tab_icon_count`, and the room each place has for them (b3483).
 #[cfg(test)]
 mod stack_count_tests;
-// Which states are told by the ring of work, in the one function that says it.
+// Which states are told by the sign of work, in the one function that says it.
 #[cfg(test)]
-mod work_ring_tests;
+mod work_tests;
 // What the marks of three agents are, as the window serves and draws them (they were asked in the tests of `vendors`).
 #[cfg(test)]
 mod vendor_marks_tests;

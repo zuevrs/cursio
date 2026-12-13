@@ -1371,7 +1371,8 @@ mod translations {
         // 490 to 492 (the scanner of this file said so).
         // Lowered by 1 where every request of the update check is built in one place (`update_check/transport.rs`): the name that a request gives itself (`Cursio`) was written in
         // one more file and is written once: 492 to 491 (the scanner of this file said so).
-        ("Other window files", 491),
+        // Lowered by 1 where the sign of three dots took the place of the creature and the rings that told work (`work_motion.rs`): a bare word of the old drawing is gone: 491 to 490 (the scanner of this file said so).
+        ("Other window files", 490),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         // Lowered by 7 with the one folded row over what stands under an agent (his A991g, 2026-11-18): the block `Agents`, its rows and the line of the subagents that a turn started went out of the card, and what the

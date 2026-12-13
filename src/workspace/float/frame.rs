@@ -453,8 +453,8 @@ impl Workspace {
         [
             div()
                 .flex_none()
-                .child(mark::tile_with(tabs::DISC, tint, face, status, theme, move || {
-                    crate::work_motion::dots(crate::work_motion::Place::Head, line_up, theme, (HEAD_MARK, id))
+                .child(mark::tile_with(tabs::DISC, tint, face, status, theme, move |sign| {
+                    crate::work_motion::mark(crate::work_motion::Place::Head, sign, line_up, theme.working(), crate::work_motion::Beat::own((HEAD_MARK, id)))
                 }))
                 .into_any_element(),
             div()

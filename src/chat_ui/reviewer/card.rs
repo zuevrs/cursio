@@ -1,7 +1,7 @@
 //! The card of a review, under the turn it is of. It stands under the strip of the turn's last answer, in the column of the answer, as
 //! one card of the window's anatomy (`design::card`): its name (`Reviewed by Codex`), what the reviewer found (the first paragraph of its answer, or all of it once `Open` was
 //! pressed), and its own actions at its bottom right with the main one last: `Dismiss`, `Open` and `Send to Claude Code`. A review that is still reading shows that it is at work: the
-//! mark that tells work everywhere in the window (the creature, `work_motion`) and the seconds since the press, from the first frame, after its name (`Reviewing with Codex · 12s`);
+//! mark that tells work everywhere in the window (the sign of three dots, `work_motion`) and the seconds since the press, from the first frame, after its name (`Reviewing with Codex · 12s`);
 //! under its name it says `Starting Codex…` until the reviewer's pane is up and what it reads after, and its foot has ONE button, `Stop`, which says what it does. One that could not be
 //! done says why in the colour of a failure, and its foot has `Dismiss`.
 //!
@@ -125,7 +125,7 @@ fn button(name: String, label: String, act: Act, id: u64, theme: Theme, view: &W
 }
 
 /// The seconds of a review that reads and the mark that tells work, after the name, in the head's own row: the seconds are plain words in digits of one width (`motion::tabular`), which a
-/// second changes where they stand, and the mark is the creature of the window (`work_motion::dots`), in the box that it has wherever it stands. Both go in the frame that has the answer.
+/// second changes where they stand, and the mark is the sign of the window (`work_motion::mark`), in the box that it has wherever it stands. Both go in the frame that has the answer.
 fn counting(id: u64, secs: u64, theme: Theme) -> Vec<AnyElement> {
     let words = seconds_words(secs);
     let says = crate::probe::slug(&words, || "seconds".to_string());
@@ -137,7 +137,7 @@ fn counting(id: u64, secs: u64, theme: Theme) -> Vec<AnyElement> {
         .font_features(crate::chat_ui::motion::tabular())
         .child(SharedString::from(format!("\u{b7} {words}")));
     let seconds = named(named(seconds, move || format!("chat-review-secs-{id}")), move || format!("chat-review-secs-{id}-{says}"));
-    let mark = crate::work_motion::dots(crate::work_motion::Place::Review, true, theme, ("chat-review-mark", id));
+    let mark = crate::work_motion::mark(crate::work_motion::Place::Review, crate::work_motion::Size::Tile, true, theme.working(), crate::work_motion::Beat::own(("chat-review-mark", id)));
     vec![seconds.into_any_element(), mark]
 }
 

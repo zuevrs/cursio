@@ -202,7 +202,7 @@ impl Rows {
     }
 
     /// The end of the row of a tab or a pane whose agent stands in some way: the mark of its state, the one the tab list at the side wears (`mark::Status`), and how long it has stood so, a minute at
-    /// a time as that list says it (`sidebar::age`). What works is the sign of three dots, which turns where motion is wanted; every other mark is one dot, and a Thread that finished and was seen has
+    /// a time as that list says it (`sidebar::age`). What works is the sign of three dots, which moves where motion is wanted; every other mark is one dot, and a Thread that finished and was seen has
     /// its age alone. A tab that sleeps has the crescent that every list of tabs has for it before them, quiet (`mark::Sleep::ink`), so that a Thread that finished and was let go of is not read as one that
     /// is done. On the lit row the mark is written in the pick's light ink, as its words are: a colour of its own would be a colour on the accent.
     fn state_view(&self, standing: Standing, row: usize, quiet: Hsla) -> Option<AnyElement> {
@@ -220,12 +220,13 @@ impl Rows {
         let sign = status.map(|status| {
             let colour = if chosen { theme.on_pick } else { status.colour(theme) };
             let id = ("palette-work", row);
-            match (status, chosen) {
-                (crate::mark::Status::Working, false) => crate::work_motion::dots(crate::work_motion::Place::Tab, false, theme, id),
-                (crate::mark::Status::Working, true) if crate::widgets::moves() => crate::work_motion::sign(colour, id.into()),
+            use crate::work_motion::{Beat, Place, Size};
+            match status {
+                // The lit row keeps the one sign too, in the pick's light ink: where motion is not wanted it stands still in the same box.
+                crate::mark::Status::Working => crate::work_motion::mark(Place::Tab, Size::Tile, false, colour, Beat::Own(id.into())),
                 _ => div()
                     .flex_none()
-                    .size(px(crate::work_motion::MARK))
+                    .size(px(Size::Tile.across()))
                     .flex()
                     .items_center()
                     .justify_center()

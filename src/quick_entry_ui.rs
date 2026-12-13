@@ -492,7 +492,7 @@ impl QuickEntryView {
                     (None, Some(path)) => Face::Logo(path),
                     (None, None) => Face::Initials(agent.monogram()),
                 };
-                mark::tile_with(size, agent.tint(), face, None, theme, || div().into_any_element()).into_any_element()
+                mark::tile_with(size, agent.tint(), face, None, theme, |_| div().into_any_element()).into_any_element()
             }
             (None, Target::NewTask) => quiet_tile(assets::SQUARE_PEN, size, theme),
             (None, _) => quiet_tile(assets::CHAT, size, theme),

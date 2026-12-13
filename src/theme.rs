@@ -978,8 +978,8 @@ impl Theme {
         (7..=60).map(|percent| mix(pane, text, percent as f32 / 100.0)).find(|line| contrast(*line, pane) >= OUTLINE_LEAST).unwrap_or(edge)
     }
 
-    /// How work is told, once for the whole window (`rail_ui::tone` and `mark::Status::colour` are this): the ring that turns is in the
-    /// quiet words' colour, and the dot that stands still where there is no motion (reduced motion, a scripted run) is in the text's own
+    /// How work is told, once for the whole window (`rail_ui::tone` and `mark::Status::colour` are this): the sign of three dots that moves is
+    /// in the quiet words' colour, and the one that stands still where there is no motion (reduced motion, a scripted run) is in the text's own
     /// colour, so that it is not taken for the faint dot of an idle agent. The accent is for what you can press; work is told by motion.
     pub fn working(&self) -> Hsla {
         if crate::widgets::moves() { self.text_dim } else { self.text }

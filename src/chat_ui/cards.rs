@@ -2594,7 +2594,7 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
             let lit = action == Action::Copy && copied;
             // The mark lies over the button, in its middle, and takes no press: the button under it is the eye that opens the list as ever.
             let mark = going.map(|_| {
-                div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(crate::work_motion::dots(crate::work_motion::Place::Review, true, theme, ("msg-review-mark", ix)))
+                div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().child(crate::work_motion::mark(crate::work_motion::Place::Review, crate::work_motion::Size::Tile, true, theme.working(), crate::work_motion::Beat::own(("msg-review-mark", ix))))
             });
             div().relative().flex_none().shaped(Form::Round).when(lit, |this| this.bg(theme.pill_active)).child(button).children(mark).into_any_element()
         })

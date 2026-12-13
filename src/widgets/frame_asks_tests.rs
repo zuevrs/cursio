@@ -81,25 +81,16 @@ const ROWS: &[Row] = &[
         rate: Rate::Timer(Motion::PULSE_FPS),
         reason: "a breath is slow, and the pace of film shows no step in it; GPUI's `repeat` alone would redraw the view at every refresh",
     },
-    // The creature of the app's mark, which is the one mark that tells work (`work_motion::alive`: the live line's, the head's, the pill's, the rail's, the card of a review's).
+    // His A1065a (b3316): the sign of work (`work_motion::mark`), three dots that light one after the other, which is the one mark that tells work in every place of the window (his A1395).
     Row {
         file: "src/work_motion.rs",
         calls: 2,
-        what: "the creature that tells work, whose eyes look to the left and to the right and blink in a loop of under two seconds",
-        when: When::Seen,
-        rate: Rate::Timer(Motion::PULSE_FPS),
-        reason: "the eyes go from one side to the other in a quarter of a second, and the 12 a second of the dots that it took the place of would show that in steps; it asks only while it is \
-                 drawn, where motion is wanted (`widgets::moves`) and the clock is not stepped by hand, and by a timer, never at the refresh of the display",
-    },
-    // His A1065a (b3316): the sign of a tab at work (`work_motion::sign`), three dots that light one after the other.
-    Row {
-        file: "src/work_motion.rs",
-        calls: 2,
-        what: "the sign of three dots that light one after the other over a tab that is at work, a turn in 1.2 s",
+        what: "the sign of three dots that light one after the other over an agent that is at work, a turn in 1.2 s",
         when: When::Seen,
         rate: Rate::Timer(Motion::PULSE_FPS),
         reason: "the light goes along three dots and the clearness of each dot changes in every frame of a 1.2 s turn, so the 12 a second of the grid would show it in steps and 24 does not; it asks \
-                 only while a tab at work is drawn, where motion is wanted (`widgets::moves`) and the clock is not stepped by hand, and by a timer, never at the refresh of the display",
+                 only while the sign is drawn where it moves (`work_motion::moves_for`), where motion is wanted (`widgets::moves`) and the clock is not stepped by hand, and by a timer, never at the refresh of the display; \
+                 the rail draws its own sign at the beats of its one timer instead and asks nothing here",
     },
     Row {
         file: "src/widgets/shimmer.rs",
@@ -821,7 +812,6 @@ fn every_row_says_what_it_is_and_why_that_is_right() {
 fn the_rows_of_the_timers_are_the_numbers_of_the_code() {
     let asked = |file: &str, what: &str| ROWS.iter().find(|row| row.file == file && row.what.starts_with(what)).map(|row| row.rate);
     assert_eq!(asked("src/widgets.rs", "the pulse"), Some(Rate::Timer(Motion::PULSE_FPS)));
-    assert_eq!(asked("src/work_motion.rs", "the creature that tells work"), Some(Rate::Timer(Motion::PULSE_FPS)));
     assert_eq!(asked("src/work_motion.rs", "the sign of three dots"), Some(Rate::Timer(Motion::PULSE_FPS)));
     assert_eq!(asked("src/widgets/shimmer.rs", "the word that shimmers"), Some(Rate::Timer(SHIMMER_FPS)));
     // The ripples of the window with no tab are pinned beside their own code (`empty_window_tests`): the pace of the pulse.

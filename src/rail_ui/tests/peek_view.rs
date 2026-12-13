@@ -153,7 +153,7 @@ fn a_peek_asks_the_window_for_no_frames_of_its_own(cx: &mut gpui_kit::TestAppCon
         let counted = notes.clone();
         cx.observe(&strip.pill, move |_, _| counted.set(counted.get() + 1)).detach();
     });
-    for _ in 0..25 {
+    for _ in 0..48 {
         cx.executor().advance_clock(TICK);
         cx.run_until_parked();
     }

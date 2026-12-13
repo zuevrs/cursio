@@ -4,9 +4,8 @@
 //! tone, so that it is read at a glance and not as a speck on a picture. The states that want a person (`Needs`, `Failed`, `Limit`) have a thin RING
 //! standing out of the halo in the same colour; the landing's ring grows and fades, and here it is drawn still, because a picture of a state must not
 //! depend on when it was taken and a strip that asked for frames would cost the window more than it says. `Unseen` (it finished and nobody looked) is the
-//! disc alone, the quiet one. `Working` keeps the dotted loader of the app, in a halo of its own; where motion is not wanted (a picture, reduced motion) the loader
-//! stands still as the ring of work (`mark::work_ring`, which the head of the card beside the tile and the foot of a card on the Board draw too), because a disc on the quietest state would read as a
-//! badge that asks for something.
+//! disc alone, the quiet one. `Working` is the sign of work that every other place of the window has (`work_motion`), in a halo of its own; where motion is not wanted (a picture, reduced
+//! motion) it stands still in the same box, because a disc on the quietest state would read as a badge that asks for something.
 
 use super::*;
 use crate::mark::Status;
@@ -27,23 +26,21 @@ pub(super) const RING_SHARE: f32 = 0.55;
 /// What a state draws at the corner, as data: a test pins it for every state and the drawing reads it, so that a new state has to say what it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Corner {
-    /// A disc of the state's colour (the loader of work is drawn in its place while motion is wanted).
+    /// A disc of the state's colour (the sign of work is drawn in its place).
     pub disc: bool,
     /// The thin ring that stands out of the halo: only where a person is wanted.
     pub ring: bool,
-    /// The loader's own still frame, a hollow ring: only work, which is what goes round.
-    pub hollow: bool,
 }
 
 /// What `status` draws at the corner of its tile.
 pub(super) fn corner_of(status: Status) -> Corner {
     match status {
         // What wants the person: the disc and its echo. A limit that ends by itself is as pressing as a failure and is drawn in the amber of waiting.
-        Status::Needs | Status::Failed | Status::Limit => Corner { disc: true, ring: true, hollow: false },
+        Status::Needs | Status::Failed | Status::Limit => Corner { disc: true, ring: true },
         // It finished while the person was elsewhere: nothing is asked but to read it, so the disc stands alone.
-        Status::Unseen => Corner { disc: true, ring: false, hollow: false },
-        // At work: the loader, which is no disc and has no ring, and where it stands still it is a hollow ring.
-        Status::Working => Corner { disc: false, ring: false, hollow: true },
+        Status::Unseen => Corner { disc: true, ring: false },
+        // At work: the sign of work, which is no disc and has no ring, and where it stands still it is the same box with its dots lit alike.
+        Status::Working => Corner { disc: false, ring: false },
     }
 }
 
@@ -59,15 +56,13 @@ pub(super) fn reach(corner: Corner) -> f32 {
 }
 
 /// The mark of `status` to stand on a tile: absolutely placed on the tile's top right corner, so it is the LAST child of the tile and is over its glyph.
-/// `plate` is the tone the halo is drawn in, the strip's; `working` is the loader of the work, which only a state that works asks for.
+/// `plate` is the tone the halo is drawn in, the strip's; `working` is the sign of the work, which only a state that works asks for.
 pub(super) fn view(status: Status, theme: Theme, plate: Hsla, working: impl FnOnce() -> AnyElement) -> gpui_kit::Div {
     let corner = corner_of(status);
     let colour = status.colour(theme);
     let inner = match status {
-        Status::Working if widgets::moves() => working(),
-        // Where motion is not wanted the loader is the ring of work at the size of the discs (the one that the head of the card and the Board's foot draw, `mark::work_ring`),
-        // not the speck that stands in its box (5 of 12 points) and not a disc that would read as a badge.
-        _ if corner.hollow => crate::probe::named(crate::mark::work_ring(DISC, colour), || "work-still-rail".into()).into_any_element(),
+        // The sign is told by its shape and not by a colour, and it is the same box whether it moves or stands still, so it is asked for in both cases.
+        Status::Working => working(),
         _ => widgets::dot(colour, DISC).into_any_element(),
     };
     let size = across(corner);
@@ -85,7 +80,7 @@ pub(super) fn view(status: Status, theme: Theme, plate: Hsla, working: impl FnOn
         .child(halo(plate, inner))
 }
 
-/// The halo of a mark: the round box in the strip's tone that cuts what stands in it (the disc, the loader, the crescent) out of the tile.
+/// The halo of a mark: the round box in the strip's tone that cuts what stands in it (the disc, the sign of work, the crescent) out of the tile.
 fn halo(plate: Hsla, inner: impl IntoElement) -> gpui_kit::Div {
     div().size(px(DISC + 2.0 * HALO)).flex_none().flex().items_center().justify_center().shaped(Form::Round).bg(plate).child(inner)
 }

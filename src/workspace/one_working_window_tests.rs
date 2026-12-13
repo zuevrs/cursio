@@ -1,8 +1,8 @@
 //! One agent's work is told by ONE thing that moves (A829, `work_motion`). The Thread in front, while its live line stands, tells it by that line: the mark of
-//! its tab, the mark in its pane's head and the dot of its pill stand as one still dot of the working colour in the box that the turning dots had, and the pill keeps
+//! its tab, the mark in its pane's head and the dot of its pill stand as the sign of work still, in the box that the moving one had, and the pill keeps
 //! its place, its words and its time. A tab that is not in front keeps its dots turning, so does a pane whose Thread is not what it shows (the agent's own screen is) and
 //! a Thread whose line does not stand because omp waits to ask the provider again; and with the system asked for less motion nothing turns anywhere. What is read is the
-//! names that a frame draws (`probe`: `work-turning-ID` or `work-still-ID`, from `work_motion::dots`), the words that shimmer in it and where they stand (`widgets::shimmer_painted`, `shimmer_painted_at`), and what asked for a frame
+//! names that a frame draws (`probe`: `work-turning-ID` or `work-still-ID`, from `work_motion::mark`), the words that shimmer in it and where they stand (`widgets::shimmer_painted`, `shimmer_painted_at`), and what asked for a frame
 //! (`widgets::idle_frames_tests`). Time is the window's own clock, pinned by the test. No agent runs: each Thread is told what a session would tell it.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -148,7 +148,7 @@ pub(super) fn frame(cx: &mut TestAppContext, scene: &Scene) -> Frame {
     Frame { names: probe::all(), shimmers: crate::widgets::shimmer_painted().len(), words }
 }
 
-/// The name that `work_motion::dots` gives the mark of the tab at `ix`, the head of `pane`, and the pill, in the way it is drawn.
+/// The name that `work_motion::mark` gives the mark of the tab at `ix`, the head of `pane`, and the pill, in the way it is drawn.
 pub(super) fn tab_mark(scene: &Scene, ix: usize, way: &str) -> String {
     format!("work-{way}-tab-mark-{}", scene.tabs[ix])
 }
@@ -246,7 +246,7 @@ fn where_motion_is_not_wanted_nothing_turns_or_shimmers_anywhere(cx: &mut TestAp
     };
     assert!(!seen.names.contains("work-turning-"), "nothing turns when the system was asked for less: {}", seen.names);
     assert_eq!(seen.shimmers, 0, "and no word shimmers");
-    assert!(seen.draws(&tab_mark(&scene, 0, "still")) && seen.draws(&tab_mark(&scene, 1, "still")), "every mark is a still dot, in front or behind: {}", seen.names);
+    assert!(seen.draws(&tab_mark(&scene, 0, "still")) && seen.draws(&tab_mark(&scene, 1, "still")), "every mark is the sign standing still, in front or behind: {}", seen.names);
     assert!(seen.draws("chat-live-line"), "and the line is there whole, as it is in every run without motion: {}", seen.names);
 }
 

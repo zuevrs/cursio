@@ -2147,8 +2147,8 @@ impl Workspace {
                         })
                         // While the pane's other form is on its way the mark breathes (`switch_wait`), and the tile, the name and the words stay drawn meanwhile.
                         .when_some(waiting.as_ref().and_then(switch_wait::Wait::mark), |this, strength| this.opacity(strength))
-                        .child(mark::tile_with(tabs::DISC, tile.tint, tile.face, tile_status, theme, move || {
-                            crate::work_motion::dots(crate::work_motion::Place::Head, line_up, theme, ("pane-head-mark", id))
+                        .child(mark::tile_with(tabs::DISC, tile.tint, tile.face, tile_status, theme, move |sign| {
+                            crate::work_motion::mark(crate::work_motion::Place::Head, sign, line_up, theme.working(), crate::work_motion::Beat::own(("pane-head-mark", id)))
                         })),
                     move || format!("pane-head-tile-{id}"),
                 ),

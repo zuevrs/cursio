@@ -1,4 +1,4 @@
-//! A review that reads is seen to be at work. Its card shows the mark that tells work everywhere in the window (the creature, `work_motion`) and the seconds since the press, from the
+//! A review that reads is seen to be at work. Its card shows the mark that tells work everywhere in the window (the sign of three dots, `work_motion`) and the seconds since the press, from the
 //! first frame, plain and in digits of one width (`Reviewing with Codex · 12s`), and under its name what the reviewer is doing: `Starting Codex…` until its pane is up and what it reads after.
 //! The card reads no clock: the window tells it the seconds, so these tests move the motion clock and read the words from the names of the boxes. When the review ends the mark and the seconds
 //! go in the frame that draws the answer, and nothing beside them moves. No agent runs: the reviewer is a stand-in pane and what it says is told by hand.
