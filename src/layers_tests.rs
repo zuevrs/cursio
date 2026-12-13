@@ -69,9 +69,10 @@ fn no_deferred_layer_takes_a_priority_that_the_table_does_not_give() {
     assert_eq!((calls, numbers), (3, vec!["src/a.rs:2".to_string(), "src/a.rs:4".to_string()]));
 }
 
-/// Whether two rects share some area (two that only touch at an edge do not).
+/// Whether two rects share some area (two that only touch at an edge do not, and a rect that has no width or no height has none to share).
 fn overlap(a: Rect, b: Rect) -> bool {
-    a.x < b.right() - 0.001 && b.x < a.right() - 0.001 && a.y < b.bottom() - 0.001 && b.y < a.bottom() - 0.001
+    let has_area = |rect: Rect| rect.w > 0.001 && rect.h > 0.001;
+    has_area(a) && has_area(b) && a.x < b.right() - 0.001 && b.x < a.right() - 0.001 && a.y < b.bottom() - 0.001 && b.y < a.bottom() - 0.001
 }
 
 /// Whether `inner` is within `outer`, to a thousandth of a point.

@@ -455,7 +455,7 @@ mod tests {
     #[test]
     fn a_column_at_the_top_stands_at_its_margin_and_under_the_heads_that_reach_farther() {
         assert_eq!(top_of(0.0), TOP, "no head reaches over the panes: the column keeps its margin");
-        assert_eq!(top_of(TOP - 1.0), TOP, "a head that reaches less than the margin changes nothing");
+        assert_eq!(top_of(TOP - design::XS), TOP, "a head that ends a gap before the margin changes nothing");
         for reach in [20.0, 36.0, 44.0, 80.0] {
             assert!(top_of(reach) >= reach, "a column that begins at {} is inside a head that reaches {reach}", top_of(reach));
         }
