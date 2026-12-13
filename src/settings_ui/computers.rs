@@ -25,7 +25,7 @@ pub(super) const MORE_ID: &str = "computers";
 pub(super) const ANSWER_ROOM: f32 = 34.0;
 
 /// What the button that puts Cursio on a computer says when it is rested on: what it does, since the strip has room for one sentence.
-const INSTALL_TOOLTIP: &str = tr_const!("Copies this Cursio to ~/.local/bin/cursio there, if it is the same kind of computer");
+const INSTALL_TOOLTIP: &str = tr_const!("Copies this Cursio to ~/.local/bin/cursio, if the computer is the same kind");
 
 /// What the row `Only online` says under its title (his A1046c), and what the search matches it against: the page's row and the search's table share them. The line says what the switch does in the page's one
 /// sentence: no full stop, no more than 72 letters.
@@ -128,7 +128,7 @@ pub(super) fn no_agent_there(name: &str) -> String {
 pub(super) const NAME_TAKEN: &str = tr_const!("There is one with that name already");
 
 /// A sentence for a place that may wrap it: its last two words are joined by a no-break space, so that no word is left alone on the
-/// last line (P3-16 of the third audit: at 640 points `is.` stood by itself under "Cursio is not on that computer. Install it there,
+/// last line (P3-16 of the third audit: at 640 points `is.` stood by itself under "Cursio is not on that computer. Install it,
 /// or tell Cursio where it").
 pub(super) fn glued_end(text: &str) -> String {
     match text.rsplit_once(' ') {
@@ -365,7 +365,7 @@ impl Extras {
     pub(super) fn new(theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Extras {
         let field = |hint: &str, window: &mut Window, cx: &mut Context<SettingsView>| cx.new(|cx| Field::new(hint.to_string(), theme, 13.0, window, cx));
         let port_here = field(tr!("Port here"), window, cx);
-        let port_there = field(tr!("Port there (the same)"), window, cx);
+        let port_there = field(tr!("Same port there"), window, cx);
         let port_label = field(tr!("Label, if any"), window, cx);
         let path_here = field(&tr_f!("On {}: a file to send, or the folder to fetch into (Downloads)", crate::this_computer::in_a_sentence()), window, cx);
         let path_there = field(tr!("On that computer: where it goes, or the file to fetch"), window, cx);
@@ -701,7 +701,7 @@ impl SettingsView {
 
     // ---- put this Cursio there, or go back ---------------------------------------------------------------------
 
-    /// Update there (and Roll back): the build that is run there is changed to this one (or to the one before), and the
+    /// Update Cursio (and Roll back): the build that is run there is changed to this one (or to the one before), and the
     /// next connection uses it. What runs there now is not ended: the settings say so, and offer to reconnect.
     pub(super) fn update_machine(&mut self, name: &str, back: bool, cx: &mut Context<Self>) {
         if matches!(self.computers.updates.get(name), Some(Updating::Busy(_))) || self.asking(name) {
@@ -992,7 +992,8 @@ impl SettingsView {
     }
 
     /// Types into a field under a computer, as a script does: `port-here`, `port-there`, `port-label`, `path-here`,
-    /// `path-there`, and `rename` (the box of a computer's new name). What was in it is replaced.
+    /// `path-there`, `rename` (the box of a computer's new name), and the two of the form that adds one, `name` and `host`. `plugin` is the
+    /// field of the Plugins page that takes a link. What was in it is replaced.
     pub fn type_field(&mut self, which: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let field = match which {
             "port-here" => &self.computers.port_here,
@@ -1001,6 +1002,12 @@ impl SettingsView {
             "path-here" => &self.computers.path_here,
             "path-there" => &self.computers.path_there,
             "rename" => &self.computers.rename,
+            "name" => &self.machine_name,
+            "host" => &self.machine_host,
+            "plugin" => match &self.plugins.install_field {
+                Some(field) => field,
+                None => return,
+            },
             _ => return,
         }
         .clone();
@@ -1251,7 +1258,7 @@ impl SettingsView {
         )
     }
 
-    /// The floating menu of a reached computer: Check, Watch, Agents, Update there, Ports, and Files.
+    /// The floating menu of a reached computer: Check, Watch, Agents, Update Cursio, Ports, and Files.
     fn computer_menu_layer(&self, name: &str, ix: usize, at: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let shown = self.computers.open.as_ref().filter(|(open, _)| open == name).map(|(_, block)| *block);
@@ -1363,7 +1370,7 @@ impl SettingsView {
                 ),
             )
             .child(
-                menu_item(("update-machine", ix), format!("update-machine-{ix}"), tr!("Update there").into(), behind, asking).on_click(
+                menu_item(("update-machine", ix), format!("update-machine-{ix}"), tr!("Update Cursio").into(), behind, asking).on_click(
                     cx.listener(move |this, _: &ClickEvent, _, cx| {
                         this.computers.menu = None;
                         this.update_machine(&update_name, false, cx);
@@ -1464,7 +1471,8 @@ impl SettingsView {
                 let (word, color, why) = match (&state, on) {
                     (_, false) => (tr!("off").to_string(), theme.text_faint, None),
                     (None, true) if forward::is_closed(name, local) => (tr!("closed, back at the next start").to_string(), theme.text_dim, None),
-                    (None, true) => (tr!("starts when the computer is open").to_string(), theme.text_dim, None),
+                    // The sentence over the list says when a forward starts; a word on every row would say it again and cut the port and the label.
+                    (None, true) => (String::new(), theme.text_dim, None),
                     (Some(forward::State::Listening), _) => (tr!("listening").to_string(), theme.ok, None),
                     (Some(forward::State::Starting), _) => (tr!("starting\u{2026}").to_string(), theme.text_dim, None),
                     (Some(forward::State::Lost(why)), _) => (tr!("lost, trying again").to_string(), theme.warn, Some(why.clone())),
@@ -1499,7 +1507,7 @@ impl SettingsView {
                                         label.as_ref().map(|label| format!("  {label}")).unwrap_or_default()
                                     ))),
                             )
-                            .child(div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(word)))
+                            .when(!word.is_empty(), |row| row.child(div().flex_none().text_size(px(12.0)).text_color(color).child(SharedString::from(word))))
                             .when(failed, |row| {
                                 row.child(named(
                                     widgets::chip(("forward-retry", local as usize), tr!("Try again"), false, theme).on_click(cx.listener(
@@ -1539,7 +1547,7 @@ impl SettingsView {
             .flex_col()
             .gap(px(controls::SM))
             .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr_f!(
-                "Ports of {name} on {}, open while {name} is",
+                "Ports of {name} shown on {}, while {name} is open",
                 crate::this_computer::in_a_sentence(), name = name
             ))))
             .children(rows)
@@ -1585,9 +1593,7 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap(px(controls::SM))
-            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr_f!(
-                "Send a file to {name} or fetch one. Nothing is written over without asking.", name = name
-            ))))
+            .child(div().text_size(px(12.0)).text_color(theme.text_dim).child(tr!("Nothing is written over without asking")))
             .child(self.text_box("files-here", &self.computers.path_here, false, window, cx))
             .child(self.text_box("files-there", &self.computers.path_there, false, window, cx))
             .when(!offers.is_empty(), |column| {
@@ -1614,14 +1620,16 @@ impl SettingsView {
                     .items_center()
                     .gap(px(controls::SM))
                     .child(named(
-                        widgets::button(("send-file", ix), tr!("Send \u{2192}"), Kind::Secondary, theme)
+                        widgets::button(("send-file", ix), tr!("Send file"), Kind::Secondary, theme)
                             .disabled(!idle || here.is_empty())
+                            .when(!idle || here.is_empty(), |button| button.tooltip(if idle { tr!("Type a path first") } else { tr!("A file is moving") }))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.start_moving(&send_name, transfer::Direction::Send, cx))),
                         move || format!("send-file-{ix}"),
                     ))
                     .child(named(
-                        widgets::button(("fetch-file", ix), tr!("\u{2190} Fetch"), Kind::Secondary, theme)
+                        widgets::button(("fetch-file", ix), tr!("Fetch file"), Kind::Secondary, theme)
                             .disabled(!idle)
+                            .when(!idle, |button| button.tooltip(tr!("A file is moving")))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.start_moving(&fetch_name, transfer::Direction::Fetch, cx))),
                         move || format!("fetch-file-{ix}"),
                     ))
@@ -2096,8 +2104,8 @@ impl SettingsView {
             Standing::Reached(put) => match (self.builds.get(name).filter(|build| build.is_behind()), put) {
                 (Some(build), _) => {
                     let sentence = match build {
-                        remote::Build::Other(id) => tr_f!("Another build of Cursio is there ({id}; this is {})", crate::BUILD, id = id),
-                        _ => tr!("An older Cursio is there.").to_string(),
+                        remote::Build::Other(id) => tr_f!("{name} has another build of Cursio: {id}, not {}", crate::BUILD, id = id, name = name),
+                        _ => tr_f!("{name} has an older Cursio", name = name),
                     };
                     Told { mend: Some(Mend::Update), ..said(sentence, theme.warn) }
                 }
@@ -2166,9 +2174,9 @@ impl SettingsView {
                     .map(|told| {
                         let mend = match told.mend {
                             Some(Mend::TryAgain) => " | Try again",
-                            Some(Mend::Install) => " | Install there",
+                            Some(Mend::Install) => " | Install Cursio",
                             Some(Mend::Wake(_)) => " | Wake",
-                            Some(Mend::Update) => " | Update there",
+                            Some(Mend::Update) => " | Update Cursio",
                             Some(Mend::SeeHow) => " | See what to do",
                             Some(Mend::SetUp(_)) => " | Set up in a Terminal tab",
                             None => "",
@@ -2207,7 +2215,7 @@ impl SettingsView {
             )
             .into_any_element(),
             Mend::Install => named(
-                widgets::button(("install-machine", ix), tr!("Install there"), Kind::Secondary, theme)
+                widgets::button(("install-machine", ix), tr!("Install Cursio"), Kind::Secondary, theme)
                     .tooltip(tr!(INSTALL_TOOLTIP))
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.install_machine(&name, cx))),
                 move || format!("install-machine-{ix}"),
@@ -2227,7 +2235,7 @@ impl SettingsView {
             )
             .into_any_element(),
             Mend::Update => named(
-                widgets::button(("behind-machine", ix), tr!("Update there"), Kind::Secondary, theme)
+                widgets::button(("behind-machine", ix), tr!("Update Cursio"), Kind::Secondary, theme)
                     .disabled(asking)
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.update_machine(&name, false, cx))),
                 move || format!("behind-machine-{ix}"),
@@ -2672,24 +2680,14 @@ impl SettingsView {
         let theme = self.theme;
         let said = self.there_said.get(name);
         let busy = self.there_busy.as_ref().filter(|(machine, _)| machine == name).map(|(_, agent)| *agent);
-        let mut block = div()
-            .ml(px(controls::LG))
-            .mt(px(controls::HAIR))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(controls::XS))
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(theme.text_dim)
-                    .child(SharedString::from(tr_f!(
-                        "Lets Cursio see when the agents on {name} work, wait or are done. Set up keeps the old file beside it.", name = name
-                    ))),
-            );
+        let mut block = div().ml(px(controls::LG)).mt(px(controls::HAIR)).flex_none().flex().flex_col().gap(px(controls::XS));
+        // The sentence about `Set up` is for the list that has one: a computer that is being asked, or did not answer, has no such button to be told of.
+        let about = div().text_size(px(12.0)).text_color(theme.text_dim).child(SharedString::from(tr_f!(
+            "Lets Cursio see when the agents on {name} work, wait or are done. Set up keeps the old file beside it.", name = name
+        )));
         match self.there.get(name) {
             None | Some(There::Looking) => {
-                block = block.child(controls::state_block(controls::Phase::Loading, controls::Room::Panel, tr!("Looking for agents there\u{2026}"), &theme));
+                block = block.child(controls::state_block(controls::Phase::Loading, controls::Room::Panel, tr_f!("Looking for agents on {name}\u{2026}", name = name), &theme));
             }
             Some(There::Unsaid(why)) => {
                 let (again, mono) = (name.to_string(), SharedString::from(self.config.font.family.clone()));
@@ -2698,11 +2696,26 @@ impl SettingsView {
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.look_there(&again, cx)),
                 );
                 block = block.child(
-                    controls::StateBlock::failed(controls::Room::Panel, tr!("The agents there did not answer"), controls::Why::said(why, mono), retry, &theme)
+                    controls::StateBlock::failed(controls::Room::Panel, tr_f!("The agents on {name} did not answer", name = name), controls::Why::said(why, mono), retry, &theme)
                         .hint(tr!("Check that Cursio answers on that computer")),
                 );
             }
+            Some(There::Mute { older }) => {
+                let again = name.to_string();
+                let retry = controls::Way::retry(
+                    format!("there-try-again-{}", probe::slug(name, || "computer".to_string())),
+                    cx.listener(move |this, _: &ClickEvent, _, cx| this.look_there(&again, cx)),
+                );
+                // Nothing that a program said is left to show, and a line in the window's own words under a title in the same words would say it twice: the title says what happened, the line what to do.
+                let (title, next) = if *older {
+                    (tr_f!("Cursio on {name} is older and cannot say what is set up", name = name), tr!("Update Cursio, then try again"))
+                } else {
+                    (tr_f!("The agents on {name} did not answer", name = name), tr!("Check that Cursio answers on that computer"))
+                };
+                block = block.child(controls::StateBlock::failed(controls::Room::Panel, title, controls::Why::plain(next), retry, &theme));
+            }
             Some(There::Seen(entries)) => {
+                block = block.child(about);
                 let mut absent: Vec<&'static str> = Vec::new();
                 for (ix, entry) in entries.iter().enumerate() {
                     if entry.standing == welcome::Standing::Absent {

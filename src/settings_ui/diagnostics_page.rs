@@ -484,7 +484,11 @@ impl SettingsView {
                     Ink::Quiet
                 };
                 let probe = format!("diagnostics-plugin-{}", probe::slug(&line.id, || "plugin".to_string()));
-                more.push(row(kept(line.title()), Some((line.diagnosis.clone(), if line.ok { Ink::Quiet } else { Ink::Care })), PLUGIN_WORDS, Control::Word { text: line.status.clone(), ink, probe }));
+                // The word at the right is the state; the line under the name says what to do, and is left out where it would only say the state again.
+                let state = line.status.split(':').next().unwrap_or(&line.status).trim().to_string();
+                let advice = line.diagnosis.strip_prefix(&format!("{state}: ")).unwrap_or(&line.diagnosis);
+                let said = (advice != state).then(|| (advice.to_string(), if line.ok { Ink::Quiet } else { Ink::Care }));
+                more.push(row(kept(line.title()), said, PLUGIN_WORDS, Control::Word { text: state, ink, probe }));
             }
         }
         // The agents that are here, once the look is in: the version and the hooks of each.
@@ -623,9 +627,11 @@ impl SettingsView {
             Part::About(about) => Item::About(about),
             Part::Trouble(words) => Item::Trouble(SharedString::from(words)),
             Part::Row(planned) => {
+                // The two rows whose line IS the value (how many agents are here, where the server keeps its files) are drawn under the name; a quiet line that only says what a row does is a tip on it.
+                let drawn = planned.words == AGENT_WORDS || planned.words == FOLDER_WORDS;
                 let detail = planned.detail.map(|(words, ink)| (one_line(&words), self.diagnostics_ink(ink)));
                 let control = self.diagnostics_control(planned.control, cx);
-                self.calm_told(planned.title, detail, planned.words, control)
+                calm::drawn_if(self.calm_told(planned.title, detail, planned.words, control), drawn)
             }
             Part::Live(view) => Item::Card { label: view.title(), #[cfg(test)] words: view.words(), body: self.live_card(view, window, cx).into_any_element() },
             Part::ServerLog => self.server_log_item(cx),

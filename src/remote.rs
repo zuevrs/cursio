@@ -299,7 +299,7 @@ pub const NOT_THERE: &str = "Cursio is not installed on that computer, or is not
 /// The one line that a computer's row says when Cursio is not on it. It is short on purpose: the row has the width of the card and
 /// this is the sentence that carries the way on, and a longer one (`NOT_THERE` and what to do) was cut in the middle of its last
 /// words at the edge of the card (`P2-12`). The words of the config (`command`) are in `Needs::hint`, for the command line.
-pub const NOT_ON_THE_COMPUTER: &str = tr_const!("Cursio is not on that computer. Install it there, or tell Cursio where it is.");
+pub const NOT_ON_THE_COMPUTER: &str = tr_const!("Cursio is not on that computer. Install it, or tell Cursio where it is.");
 
 /// What is said when a computer prints text as a login begins and never gets to the line that says Cursio is there: Cursio cannot tell
 /// that text from its own conversation, so it will not talk through it, and what mends it is in the person's own files there.
@@ -472,10 +472,10 @@ impl Needs {
                  (a computer that was set up again, a new address), find out first; then `ssh-keygen -R {bare}`, \
                  and connect from a terminal once to trust the new key."
             ),
-            Needs::Cursio => format!("{NOT_THERE} Install it there, or give its place as `command` in the config."),
+            Needs::Cursio => format!("{NOT_THERE} Install it, or give its place as `command` in the config."),
             Needs::Build => format!(
                 "The session server on {host} was made by another Cursio than this one. Put this one there \
-                 (Settings, Computers, Update there), and end the old server with `ssh {host} cursio --kill-server`: \
+                 (Settings, Computers, Update Cursio), and end the old server with `ssh {host} cursio --kill-server`: \
                  the programs it runs end with it."
             ),
         }
@@ -559,15 +559,18 @@ pub fn row_state(needs: Option<Needs>, reached: bool, asked: bool, host: &str) -
             Some(tr_f!("Add your key to {host}", host = host)),
             Some(Needs::Login.hint(host)),
         ),
+        // The line says what is the matter; what stands behind `Show how` adds to it and does not say it again (`Needs::hint` is the whole of it, for the places that have no line).
         Some(Needs::HostKey { changed: true }) => (
             "Host key changed",
             Some(tr_f!("The key of {bare} is not the one on record. Someone may be between you and it.", bare = bare)),
-            Some(Needs::HostKey { changed: true }.hint(host)),
+            Some(format!(
+                "If the computer was set up again or has a new address: `ssh-keygen -R {bare}`, then connect from a terminal once to trust the new key. If not, find out why first."
+            )),
         ),
         Some(Needs::HostKey { changed: false }) => (
             "Unknown host key",
             Some(tr_f!("Connect to {host} in a terminal once to trust its key.", host = host)),
-            Some(Needs::HostKey { changed: false }.hint(host)),
+            Some("ssh asks once whether to trust it: say yes.".to_string()),
         ),
         Some(Needs::Cursio) => ("Cursio is not there yet", Some(tr!(NOT_ON_THE_COMPUTER).to_string()), None),
         Some(Needs::Build) => (

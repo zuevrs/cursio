@@ -179,8 +179,8 @@ impl SettingsView {
                 detail = detail.child(div().flex().flex_col().gap(px(2.0)).children(declared));
             }
         }
-        // What went wrong, whole; what a plugin that changed has to say; why this Cursio will not turn it on.
-        if let Some(line) = plugin_words::failure_line(&plugin.status) {
+        // What went wrong stands under the name already, and here whole only when that line had to be cut; then what a plugin that changed has to say, and why this Cursio will not turn it on.
+        if let Some(line) = plugin_words::failure_line(&plugin.status).filter(|line| line.chars().count() > calm::HINT_CHARS_MOST) {
             detail = detail.child(div().text_color(theme.danger).child(SharedString::from(line)));
         }
         if matches!(plugin.status, PluginStatus::NeedsApproval) {

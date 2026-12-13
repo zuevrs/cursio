@@ -2922,7 +2922,7 @@ fn keys_missing(host: &str) -> String {
     } else {
         tr_f!(
             "This Thread is not heard: the session server on {host} is from an older Cursio and gives Threads no key. \
-             Update Cursio on {host} (Settings, Computers, Update there), and end the old server with \
+             Update Cursio on {host} (Settings, Computers, Update Cursio), and end the old server with \
              `ssh {host} cursio --kill-server`: the programs it runs end with it.",
             host = host
         )

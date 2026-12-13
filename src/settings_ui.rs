@@ -1060,6 +1060,8 @@ enum There {
     Seen(Vec<welcome::Entry>),
     /// It could not say, and why.
     Unsaid(String),
+    /// It answered, and the answer has nothing of the agents in it: Cursio there is older and does not know the question (`older`), or it knew it and said nothing.
+    Mute { older: bool },
 }
 
 /// A row that goes with what is searched for: where it is, what it says, and the letters of its name that were looked for.
@@ -2439,6 +2441,7 @@ impl SettingsView {
             match self.there.get(name) {
                 None | Some(There::Looking) => out.push_str(&format!("  agents there: {name}: looking\n")),
                 Some(There::Unsaid(why)) => out.push_str(&format!("  agents there: {name}: unsaid: {why}\n")),
+                Some(There::Mute { older }) => out.push_str(&format!("  agents there: {name}: {}\n", if *older { "older" } else { "mute" })),
                 Some(There::Seen(entries)) => {
                     let list: Vec<String> = entries
                         .iter()
@@ -2831,14 +2834,12 @@ impl SettingsView {
                     Ok(done) if done.code == 0 => {
                         let entries = welcome::parse_lines(&done.stdout);
                         if entries.is_empty() {
-                            There::Unsaid(tr!("Cursio there did not say how the agents are").to_string())
+                            There::Mute { older: false }
                         } else {
                             There::Seen(entries)
                         }
                     }
-                    Ok(_) => There::Unsaid(
-                        tr!("Cursio there is older and cannot say what is set up: bring it up to date with Update there").to_string(),
-                    ),
+                    Ok(_) => There::Mute { older: true },
                     Err(why) => There::Unsaid(why.to_string()),
                 };
                 this.there.insert(name, now);

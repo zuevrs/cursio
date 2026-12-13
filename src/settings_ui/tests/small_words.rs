@@ -6,7 +6,7 @@ use super::*;
 #[test]
 fn a_sentence_that_may_wrap_keeps_its_last_two_words_together() {
     let said = computers::glued_end(remote::NOT_ON_THE_COMPUTER);
-    assert_eq!(said, "Cursio is not on that computer. Install it there, or tell Cursio where it\u{a0}is.");
+    assert!(said.ends_with("where it\u{a0}is."), "{said:?}");
     // The same words to the eye and to anything that looks them up: only the one space is not a break.
     assert_eq!(said.replace('\u{a0}', " "), remote::NOT_ON_THE_COMPUTER);
     assert_eq!(computers::glued_end("Ready"), "Ready");

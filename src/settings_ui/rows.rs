@@ -166,6 +166,9 @@ pub(crate) const RENAMED: &[(&str, &str)] = &[
     // The Terminal and Keyboard pages: the menu of completions, the key that answers the agents that wait, and the keys of the panes, which one voice now names.
     ("Tab menu", "Completion menu"),
     ("Answer agents", "Answer waiting agents"),
+    // The rows at the foot of Agents and About say how far they go: the older names are the start of the new ones, and the synonyms of `rows.tsv` keep them besides.
+    ("Take Cursio out", "Take Cursio out of agents"),
+    ("Remove Cursio", "Remove Cursio from this Mac"),
 ];
 
 /// The title of the row of the Keyboard page that is drawn only while Cursio has an icon in the menu bar (`general_page::menu_bar_click_applies`), in English as the table has it.

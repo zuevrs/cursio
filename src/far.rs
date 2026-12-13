@@ -2064,7 +2064,7 @@ mod tests {
         assert!(r2.cpu.is_some());
 
         // An older far server that does not know `op: "load"` replies with the unknown-question error,
-        // which `is_older` recognises and maps to `MeterState::Update` ("Update Cursio there for meters").
+        // which `is_older` recognises and maps to `MeterState::Update`.
         let old_reply: Told = serde_json::from_str(r#"{"id":17,"error":"this program does not know that question"}"#).unwrap();
         let err = old_reply.error.unwrap();
         assert!(is_older(&err));
@@ -2072,7 +2072,7 @@ mod tests {
         if is_older(&err) {
             ring.mark_update();
         }
-        assert_eq!(ring.state_at(1000).words(), "Update Cursio there for meters");
+        assert_eq!(ring.state_at(1000), crate::loadmeter::MeterState::Update);
     }
 
     #[test]

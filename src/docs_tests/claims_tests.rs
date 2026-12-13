@@ -55,7 +55,7 @@ const WORDS: &[(&str, &str)] = &[
     ("Keep all", "src/chat_ui/cards.rs"),
     ("Create pull request", "src/workspace/card/branch_view.rs"),
     ("Resolve conflicts", "src/workspace/card/branch_view.rs"),
-    ("Install there", "src/settings_ui/computers.rs"),
+    ("Install Cursio", "src/settings_ui/computers.rs"),
     ("Show Thread", "src/workspace/forms.rs"),
     ("Show Terminal", "src/workspace/forms.rs"),
     ("New Thread", "src/app.rs"),

@@ -516,7 +516,7 @@ impl Workspace {
             Some(machine) => tr_f!("The Cursio on {machine} is older than this one", machine = machine),
             None => tr!("The Cursio on that computer is older than this one").to_string(),
         };
-                let update = Way::new("files-update-there", tr!("Update there"), cx.listener(|this, _: &ClickEvent, _, cx| {
+                let update = Way::new("files-update-there", tr!("Update Cursio"), cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.computer_do(crate::settings_ui::Computing::Update, cx)
                 }));
                 StateBlock::failed(Room::Panel, title, why, update, &theme)

@@ -200,7 +200,7 @@ You get the shells and agents of another machine, a Mac mini, a Linux server or 
 
 1. Check that `ssh` reaches the machine with the keys you already use. Nothing else is needed between the two.
 2. Add it in Settings, Computers, or in `config.toml`: a `[[machine]]` with a `name` and a `host`. The names of your own `~/.ssh/config` hosts are offered in the palette.
-3. Put Cursio there: Settings, Computers, *Install there*. `cursio doctor --machines` says whether each computer can be reached and which Cursio it has.
+3. Put Cursio there: Settings, Computers, *Install Cursio*. `cursio doctor --machines` says whether each computer can be reached and which Cursio it has.
 4. Open the Computer from the palette. ⌃⌘] and ⌃⌘[ go to the next and the previous Computer.
 5. When it drops, the chip says Reconnecting, its panes are veiled and typing is refused, never sent late. Cursio tries again by itself.
 

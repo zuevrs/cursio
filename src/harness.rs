@@ -26,7 +26,8 @@
 //! swipepx 6 300 40    a trackpad's points ACROSS at a point (positive: the fingers go right); a swipe is `begin`, some steps and `end`, with `alt` held for all
 //! scrollbench 120 60 7 400 300 /tmp/b.txt   COUNT frames, HZ a second, a trackpad of DY points before each: what a frame costs while a pane
 //!                     scrolls by the pixel (the figures of `bench`, with the median of the thread's CPU time too)
-//! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it)
+//! settingsfield port-here 3000   type in a field under a computer in the settings (replacing what was in it); `name` and `host` are the
+//!                     two of the form that adds a computer, `plugin` the field of the Plugins page that takes a link
 //! sshanswer hunter2   type in the card of a question that ssh asks while a computer is reached (`ssh_ask_ui`; a yes or a no has its buttons)
 //! ctl theme-1 [first] tap the control that has this name (an offscreen build;
 //!                     `controls /tmp/c.txt` lists them, with where they are;
@@ -2058,7 +2059,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "settingsfield" => {
                     // `settingsfield port-here 3000`: what is typed in a field under a computer (port-here, port-there,
-                    // port-label, path-here, path-there), instead of what was in it.
+                    // port-label, path-here, path-there, rename, name, host, plugin), instead of what was in it.
                     let (which, text) = rest.split_once(' ').unwrap_or((rest, ""));
                     let (which, text) = (which.to_string(), unescape(text));
                     if let Ok(Some((target, view))) = shell.read_with(cx, |shell, _| shell.settings_target(first)) {

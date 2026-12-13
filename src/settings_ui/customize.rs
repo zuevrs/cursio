@@ -41,7 +41,7 @@ use crate::design::{Form, Lit, Shaped};
 /// What the page says of itself, at its head.
 const LEAD: &str = tr_const!("What your agents can use, in one place.");
 /// The one rule of what Cursio writes, under the list.
-const FOOT: &str = tr_const!("Cursio changes an agent's own files only when you give a thing, take it back, switch one of an agent's servers on or off or tell Codex to trust a program. Everything else on this page is read, never changed.");
+const FOOT: &str = tr_const!("Cursio changes an agent's files only when you ask; the rest is read, never changed");
 /// More words that find the page in the settings' own search.
 const WORDS: &str = "customize skills mcp servers rules commands prompts prompt hooks subagents plugins agents claude codex cursor omp pi opencode gemini give take library";
 /// The most rows of a pill that are drawn at once: a search or an agent narrows the rest, and a line under the list says so.

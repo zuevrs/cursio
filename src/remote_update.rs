@@ -12,7 +12,7 @@
 //! and everything that is asked of it goes through `remote::Ssh`, so that a test answers in its place.
 //!
 //! A Computer whose entry says a `command` runs THAT program, and never the build kept here (`remote::remote_command_with`), so an update
-//! cannot change what it runs: the window refuses it (Update there, `settings_ui`), and so does `cursio machine update NAME`
+//! cannot change what it runs: the window refuses it (Update Cursio, `settings_ui`), and so does `cursio machine update NAME`
 //! (`update_machine_with`). It asks nothing of the Computer, does not connect, and says `NAME runs PATH: the update did not change it`
 //! (`own_program_words`); its document has `sent` and `up_to_date` both false, and it ends with 1, where it said `up_to_date: true` for such a
 //! Computer before `fix129` because the build that it looked at was the one in `~/.cursio/bin`, which nothing there runs. This is the smaller of

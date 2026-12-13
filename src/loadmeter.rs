@@ -371,11 +371,11 @@ pub enum MeterState {
 impl MeterState {
     pub fn words(&self) -> String {
         match self {
-            MeterState::Live(clock) => format!("Live {clock}"),
-            MeterState::Waiting => "Waiting for metrics".to_string(),
-            MeterState::Stale => "Stale reading".to_string(),
-            MeterState::Offline => "Computer offline".to_string(),
-            MeterState::Update => "Update Cursio there for meters".to_string(),
+            MeterState::Live(clock) => tr_f!("Live {clock}", clock = clock),
+            MeterState::Waiting => tr!("Waiting for metrics").to_string(),
+            MeterState::Stale => tr!("Stale reading").to_string(),
+            MeterState::Offline => tr!("Computer offline").to_string(),
+            MeterState::Update => tr!("Update Cursio for meters").to_string(),
         }
     }
 }

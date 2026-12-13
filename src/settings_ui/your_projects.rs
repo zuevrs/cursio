@@ -13,7 +13,7 @@ pub(super) const YOURS_TITLE: &str = tr_const!("Your projects");
 pub(super) const YOURS_WORDS: &str = "projects project rename name call called logo icon emoji mark label folder list default agent branch remove";
 
 /// What the list says while the window lists no project.
-pub(super) const NO_PROJECT: &str = tr_const!("No project yet. Open a folder.");
+pub(super) const NO_PROJECT: &str = tr_const!("No project yet. Open a folder, or add a folder of projects below.");
 
 /// What the list knows of the projects: the ones the window lists (the window says them when the settings open, and again when the file changes), and the one whose line is open.
 #[derive(Default)]

@@ -162,7 +162,7 @@ fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mu
     click(cx, handle, "machine-row-0");
     let shut = drawn(cx, handle);
     assert!(!shut.has("machine-how-0") && !shut.has("machine-raw-0"), "a second press puts the first line away");
-    // A computer that has no Cursio is the one whose advice is the sentence itself: it has Install there, and under its line, Try again too.
+    // A computer that has no Cursio is the one whose advice is the sentence itself: it has Install Cursio, and under its line, Try again too.
     // The page is taken down to its line first, as a script would scroll: the first computer's advice and its raw text are open and push the lines under them down, and on a PC (whose
     // fonts make them taller than a Mac's) the line of the fourth is under the fold of the body, where a press lands on nothing.
     let (line, body) = (raw.at("machine-row-3"), raw.at("settings-body"));
@@ -300,17 +300,17 @@ fn a_computer_that_was_just_added_keeps_its_strip_and_the_steps_under_the_form_s
     })
     .expect("the window is open");
     let page = settled(cx, handle);
-    assert!(page.has("machine-told-0") && page.has("install-machine-0"), "its sentence and Install there stay: {:?}", page.0.keys().collect::<Vec<_>>());
+    assert!(page.has("machine-told-0") && page.has("install-machine-0"), "its sentence and Install Cursio stay: {:?}", page.0.keys().collect::<Vec<_>>());
     assert!(page.has("machine-steps") && page.at("machine-steps").h <= 26.0, "the steps are one line of marks: {:?}", page.0.get("machine-steps"));
     assert!(said(cx, &view).contains("connecting: bare, steps done missing todo"), "{}", said(cx, &view));
-    // The one button that mends it is the one of the strip, beside the sentence: there is no second Install there under the form.
+    // The one button that mends it is the one of the strip, beside the sentence: there is no second Install Cursio under the form.
     let (told, install) = (page.at("machine-told-0"), page.at("install-machine-0"));
     assert!(install.x >= told.right() - 0.5 && install.y >= page.at("machine-row-0").bottom() - 1.0, "{told:?} {install:?}");
     assert!(page.at("machine-steps").y > install.bottom(), "the steps are under the list, with the form: {:?}", page.0.get("machine-steps"));
 }
 
 /// "What is asked of a computer from outside opens its line": a palette item (Forward a port) puts the keyboard in a field that is under
-/// the line, and Update there shows how it goes under it. Neither may leave the line shut with what it asked for not drawn (the Files
+/// the line, and Update Cursio shows how it goes under it. Neither may leave the line shut with what it asked for not drawn (the Files
 /// card's Download goes the same way as Forward: `computers3_gui.sh` fetches through it).
 #[gpui_kit::test]
 fn what_is_asked_of_a_computer_from_outside_opens_its_line(cx: &mut TestAppContext) {
@@ -326,6 +326,6 @@ fn what_is_asked_of_a_computer_from_outside_opens_its_line(cx: &mut TestAppConte
     assert!(forwarding.has("forget-machine-1") && !forwarding.has("forget-machine-2"), "the line of that computer is open, and no other");
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.update_machine("away", false, cx))).expect("the window is open");
     let updating = settled(cx, handle);
-    assert!(updating.has("forget-machine-2"), "Update there opens the line that it goes on under");
+    assert!(updating.has("forget-machine-2"), "Update Cursio opens the line that it goes on under");
     assert!(said(cx, &view).contains("update away: failed: away runs Cursio from"), "{}", said(cx, &view));
 }

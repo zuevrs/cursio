@@ -896,7 +896,7 @@ Found {}: {} and {more} more	Найдено {}: {} и ещё {more}
 Found {}: {}	Найдено {}: {}
 # Settings: the Projects page: the list of projects, the Worktrees, the branch and the caps (src/settings_ui/your_projects.rs, your_projects_remove.rs, worktree_*.rs, cap_rows.rs, branch_prefix_row.rs, row_fields.rs)
 Your projects	Ваши проекты
-No project yet. Open a folder.	Проектов пока нет. Откройте папку.
+No project yet. Open a folder, or add a folder of projects below.	Проектов пока нет. Откройте папку или добавьте ниже папку с проектами.
 A name has {} letters at most	В названии не больше {} букв
 A logo has {} characters at most	В логотипе не больше {} символов
 A name and a logo are one line of text	Название и логотип — это одна строка текста
@@ -1149,8 +1149,7 @@ e.g., send, submit	например, send, submit
 Advanced	Дополнительно
 {other} uses that already	Это уже использует {other}
 A name, and what starts it: both are needed	Нужны и название, и то, что его запускает
-Cursio there did not say how the agents are	Cursio на том компьютере не сообщил, как дела у агентов
-Cursio there is older and cannot say what is set up: bring it up to date with Update there	Cursio на том компьютере устарел и не может сказать, что настроено: обновите его кнопкой «Обновить» там
+Cursio on {name} is older and cannot say what is set up	Cursio на {name} устарел и не может сказать, что настроено
 Taken away	Убрано
 Given: it takes them up the next time it starts	Выдано: он подхватит их при следующем запуске
 Add	Добавить
@@ -1255,7 +1254,7 @@ Without a line here Cursio starts {line}.	Без строки здесь Cursio 
 
 # Settings: Customize (the sheet of what the agents can use), the Teach rows and the plugins (src/settings_ui/customize.rs, teach_page.rs, plugins_page.rs, catalogue_page.rs)
 What your agents can use, in one place.	Всё, чем могут пользоваться ваши агенты, — в одном месте.
-Cursio changes an agent's own files only when you give a thing, take it back, switch one of an agent's servers on or off or tell Codex to trust a program. Everything else on this page is read, never changed.	Cursio меняет собственные файлы агента, только когда вы что-то выдаёте, забираете, включаете или выключаете один из серверов агента или говорите Codex доверять программе. Всё остальное на этой странице только читается и никогда не меняется.
+Cursio changes an agent's files only when you ask; the rest is read, never changed	Cursio меняет файлы агента, только когда вы просите; остальное только читается
 Add skill	Добавить навык
 Add server	Добавить сервер
 Open folder	Открыть папку
@@ -1527,12 +1526,12 @@ The ssh configuration could not be opened: {}	Не удалось открыть
 # Settings: the Computers page, the readout of the swipe and the rest of the page rows (src/settings_ui/computers.rs, terminal_page.rs, page_leads.rs, ...)
 Your computers	Ваши компьютеры
 Add a computer	Добавить компьютер
-Copies this Cursio to ~/.local/bin/cursio there, if it is the same kind of computer	Копирует этот Cursio в ~/.local/bin/cursio на том компьютере, если он такого же типа
+Copies this Cursio to ~/.local/bin/cursio, if the computer is the same kind	Копирует этот Cursio в ~/.local/bin/cursio, если компьютер такого же типа
 That address is not valid: use user@host or an ssh config name	Недопустимый адрес: используйте user@host или имя из ssh config
 Already added	Уже добавлен
 Already added as {}…	Уже добавлен как {}…
 Port here	Порт здесь
-Port there (the same)	Порт там (тот же)
+Same port there	Тот же порт там
 Label, if any	Метка, если нужна
 On {}: a file to send, or the folder to fetch into (Downloads)	На {}: файл для отправки или папка, куда получить (Загрузки)
 On that computer: where it goes, or the file to fetch	На том компьютере: куда положить или какой файл получить
@@ -1555,17 +1554,18 @@ Watch this computer	Следить за этим компьютером
 Watch	Следить
 Keeps its agents on the rail when no tab is open	Держит его агентов на боковой полосе, когда ни одна вкладка не открыта
 Update there	Обновить там
+Keeps its agents on the rail when closed	Держит его агентов на боковой полосе, когда он закрыт
+Update Cursio	Обновить Cursio
 Files	Файлы
 off	выкл.
-starts when the computer is open	запускается, когда компьютер открыт
 listening	слушает
 starting…	запускается…
 lost, trying again	потеряно, пробуем снова
-Ports of {name} on {}, open while {name} is	Порты {name} на {}: открыты, пока открыт {name}
+Ports of {name} shown on {}, while {name} is open	Порты {name}, показанные на {}, пока {name} открыт
 Forward	Вперёд
-Send a file to {name} or fetch one. Nothing is written over without asking.	Отправьте файл на {name} или получите его. Ничего не перезаписывается без вопроса.
-Send →	Отправить →
-← Fetch	← Получить
+Nothing is written over without asking	Ничего не перезаписывается без вопроса
+Send file	Отправить файл
+Fetch file	Получить файл
 Asking {machine}…	Спрашиваем {machine}…
 Go on	Продолжить
 Stopping…	Останавливаем…
@@ -1580,16 +1580,16 @@ Installing…	Устанавливаем…
 Offline	Не в сети
 Asking {host}…	Спрашиваем {host}…
 Putting Cursio on {host}…	Ставим Cursio на {host}…
-Another build of Cursio is there ({id}; this is {})	Там другая сборка Cursio ({id}; эта — {})
 Add your key to {host}	Добавьте свой ключ на {host}
 The key of {bare} is not the one on record. Someone may be between you and it.	Ключ {bare} не совпадает с записанным. Возможно, кто-то вклинился между вами и компьютером.
 Connect to {host} in a terminal once to trust its key.	Один раз подключитесь к {host} в Терминале, чтобы принять его ключ.
-Cursio is not on that computer. Install it there, or tell Cursio where it is.	Cursio нет на этом компьютере. Установите его там или укажите, где он лежит.
+Cursio is not on that computer. Install it, or tell Cursio where it is.	Cursio нет на этом компьютере. Установите его или укажите, где он лежит.
 The session server on {host} was made by another Cursio than this one.	Сервер сессий на {host} создан другой сборкой Cursio, не этой.
 {host} cannot be reached. Is it on, and is the network up?	{host} недоступен. Он включён? Есть сеть?
-An older Cursio is there.	Там более старый Cursio.
+{name} has another build of Cursio: {id}, not {}	На {name} другая сборка Cursio: {id}, а не {}
+{name} has an older Cursio	На {name} более старый Cursio
 Cursio is installed at {put} and answers	Cursio установлен в {put} и отвечает
-Install there	Установить там
+Install Cursio	Установить Cursio
 Wake	Разбудить
 See what to do	Посмотреть, что делать
 Set up in a Terminal tab	Настроить во вкладке терминала
@@ -1603,8 +1603,8 @@ Recent SSH hosts	Недавние SSH-хосты
 Connect	Подключиться
 Name it	Назовите его
 Lets Cursio see when the agents on {name} work, wait or are done. Set up keeps the old file beside it.	Позволяет Cursio видеть, когда агенты на {name} работают, ждут или закончили. Настройка сохраняет старый файл рядом.
-Looking for agents there…	Ищем агентов там…
-The agents there did not answer	Агенты там не ответили
+Looking for agents on {name}…	Ищем агентов на {name}…
+The agents on {name} did not answer	Агенты на {name} не ответили
 Check that Cursio answers on that computer	Проверьте, что Cursio отвечает на том компьютере
 Not found on {}: {}	Не найдено на {}: {}
 No agent found on {name}. Install one in a Terminal there: Settings, Agents shows how.	На {name} агентов не найдено. Установите его там в Терминале: как это сделать, показано в настройках, на странице «Агенты».
@@ -8152,7 +8152,7 @@ the session server said something that is not a welcome	сервер сесси�
 the server that holds your panes did not end in time	сервер, который держит ваши панели, не завершился вовремя
 {words}, so the panes still run	{words}, поэтому панели продолжают работать
 This Thread is not heard: the session server here is from an older Cursio and gives Threads no key. End it with `cursio --kill-server` (the programs it runs end with it), and start the Thread again.	Этот Тред не прослушивается: сервер сессий здесь от более старой версии Cursio и не выдаёт Тредам ключ. Завершите его командой `cursio --kill-server` (запущенные им программы завершатся вместе с ним) и запустите Тред заново.
-This Thread is not heard: the session server on {host} is from an older Cursio and gives Threads no key. Update Cursio on {host} (Settings, Computers, Update there), and end the old server with `ssh {host} cursio --kill-server`: the programs it runs end with it.	Этот Тред не прослушивается: сервер сессий на {host} от более старой версии Cursio и не выдаёт Тредам ключ. Обновите Cursio на {host} (Настройки, Компьютеры, «Обновить там») и завершите старый сервер командой `ssh {host} cursio --kill-server`: запущенные им программы завершатся вместе с ним.
+This Thread is not heard: the session server on {host} is from an older Cursio and gives Threads no key. Update Cursio on {host} (Settings, Computers, Update Cursio), and end the old server with `ssh {host} cursio --kill-server`: the programs it runs end with it.	Этот Тред не прослушивается: сервер сессий на {host} от более старой версии Cursio и не выдаёт Тредам ключ. Обновите Cursio на {host} (Настройки, Компьютеры, «Обновить там») и завершите старый сервер командой `ssh {host} cursio --kill-server`: запущенные им программы завершатся вместе с ним.
 # src/size_note.rs
 Another window resized this pane to {columns} × {rows}. Use this window's size	Другое окно изменило размер этой панели до {columns} × {rows}. Использовать размер этого окна
 Another window set {columns} × {rows}. Use mine	Другое окно задало {columns} × {rows}. Взять мой размер
@@ -8993,7 +8993,7 @@ Copies of agent files: beside each agent file that Cursio changed, NAME.cursio-b
 Keys in agents' own settings that you set through Cursio: the model roles of omp (config.yml in ~/.omp/agent) and four keys of Codex's ~/.codex/config.toml	Ключи в собственных настройках агентов, которые вы задали через Cursio: роли моделей в omp (config.yml в ~/.omp/agent) и четыре ключа в ~/.codex/config.toml у Codex
 Checkpoints in your projects: commits under refs/cursio/checkpoints/ in each project's own .git	Контрольные точки в ваших проектах: коммиты в refs/cursio/checkpoints/ в собственном .git каждого проекта
 The Worktrees of your Tasks (the folder PROJECT-worktrees/TASK next to a project) and their cursio/TASK branches	Рабочие деревья ваших Задач (папка PROJECT-worktrees/TASK рядом с проектом) и их ветки cursio/TASK
-Builds on each Computer that you gave one with Install there (Settings, Computers)	Сборки на каждом компьютере, которому вы поставили её кнопкой «Установить там» (Настройки, Компьютеры)
+Builds on each Computer that you gave one with Install Cursio (Settings, Computers)	Сборки на каждом компьютере, которому вы поставили её кнопкой «Установить Cursio» (Настройки, Компьютеры)
 Pictures from Point at the screen	Картинки из «Указать на экран»
 Spotlight's names of your newest Threads (up to 300, with the agent and the project)	Названия ваших новейших Тредов в Spotlight (до 300, с агентом и проектом)
 What macOS keeps of your Privacy answers, under the name of the app	Что macOS хранит из ваших ответов в разделе «Конфиденциальность» под именем приложения
@@ -9751,7 +9751,7 @@ Issue report	Отчёт о проблеме
 Where these settings are kept; paste the path into an editor	Где хранятся эти настройки; путь можно вставить в редактор
 Server folder	Папка сервера
 Copy diagnostics	Копировать диагностику
-Out of your agents, off this Mac, panes ended, app to the Trash; it asks first	Из агентов, с этого Mac, панели завершены, приложение в Корзину; сначала спросит
+Out of your agents, panes ended, app to the Trash; it asks first	Из агентов, панели завершены, приложение в Корзину; сначала спросит
 Startup, new tabs and sleep.	Запуск, новые вкладки и сон.
 Which Cursio runs, and where to find help.	Какой Cursio запущен и где искать помощь.
 Cursio and your agents: what runs and what is newest.	Cursio и ваши агенты: что запущено и что новее всего.
@@ -9818,7 +9818,7 @@ Other agents	Остальные агенты
 Pin message	Закреплять сообщение
 Pin to-dos	Закреплять список дел
 Queue waits for the turn to end; Steer goes into the turn, where the agent can	«Очередь» ждёт конца хода; «Направить» вставляет сообщение в ход, если агент так умеет
-Removes Cursio's status, skill and tools from every agent. It asks first.	Убирает статус, навык и инструменты Cursio у каждого агента. Сначала спросит.
+Removes its status, skill and tools from each agent. It asks first.	Убирает статус, навык и инструменты из каждого агента. Сначала спросит.
 Resume agents	Возобновлять агентов
 Return sends, Shift-Return adds a line; or Command-Return sends, Return adds one.	Return отправляет, Shift-Return добавляет строку; или Command-Return отправляет, Return добавляет строку.
 Run update lines	Запускать строки обновления
@@ -9965,3 +9965,11 @@ Stop and close	Остановить и закрыть
 Close and keep running	Закрыть и оставить работать
 Don’t ask again	Больше не спрашивать
 These tabs are in a folder that is not a project	Эти вкладки лежат в папке, которая не проект
+Type a path first	Сначала введите путь
+A file is moving	Файл передаётся
+Live {clock}	Онлайн {clock}
+Waiting for metrics	Ждём данные
+Stale reading	Данные устарели
+Computer offline	Компьютер офлайн
+Update Cursio for meters	Обновите Cursio, чтобы видеть нагрузку
+Update Cursio, then try again	Обновите Cursio и попробуйте снова

@@ -210,8 +210,8 @@ pub const PLACES: &[Row] = &[
             "far-builds",
             After::Stays,
             Place::Spread,
-            tr_const!("Builds on each Computer that you gave one with Install there (Settings, Computers)"),
-            &["**Install there**"],
+            tr_const!("Builds on each Computer that you gave one with Install Cursio (Settings, Computers)"),
+            &["**Install Cursio**"],
         )
     },
     row("pictures", After::Stays, Place::Folder(pictures_folder), tr_const!("Pictures from Point at the screen"), &["~/Library/Caches/Cursio/points"]),

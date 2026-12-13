@@ -28,13 +28,13 @@ pub(in crate::settings_ui) mod stand_in_tests;
 mod leave_logic_tests;
 
 /// The title of the row at the foot of More on the Agents page, what is said under it and the words that find it.
-pub(super) const AGENTS_TITLE: &str = tr_const!("Take Cursio out");
-pub(super) const AGENTS_ABOUT: &str = tr_const!("Removes Cursio's status, skill and tools from every agent. It asks first.");
+pub(super) const AGENTS_TITLE: &str = tr_const!("Take Cursio out of agents");
+pub(super) const AGENTS_ABOUT: &str = tr_const!("Removes its status, skill and tools from each agent. It asks first.");
 pub(super) const AGENTS_WORDS: &str = "take out remove uninstall all every agents hooks skill link tools mcp status line claude undo set up cursio";
 
 /// The same for the row at the foot of the first card of About.
-pub(super) const MAC_TITLE: &str = tr_const!("Remove Cursio");
-pub(super) const MAC_ABOUT: &str = tr_const!("Out of your agents, off this Mac, panes ended, app to the Trash; it asks first");
+pub(super) const MAC_TITLE: &str = tr_const!("Remove Cursio from this Mac");
+pub(super) const MAC_ABOUT: &str = tr_const!("Out of your agents, panes ended, app to the Trash; it asks first");
 pub(super) const MAC_WORDS: &str = "remove uninstall delete erase trash app quit cursio mac agents hooks login item server panes completions command link";
 
 /// What a window that keeps its data apart is told by either sheet.
@@ -316,7 +316,7 @@ impl Which {
     fn title(self) -> &'static str {
         match self {
             Which::Agents => tr!(AGENTS_TITLE),
-            Which::Mac => tr!("Remove Cursio from this Mac"),
+            Which::Mac => tr!(MAC_TITLE),
         }
     }
 }

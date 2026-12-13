@@ -26,7 +26,7 @@ fn a_computer_has_its_name_and_what_to_do_first_on_one_line_and_its_tools_under_
     click(cx, handle, "machine-row-0");
     let opened = drawn(cx, handle);
     assert!(opened.has("forget-machine-0") && !opened.has("open-machine-0") && !opened.has("more-machine-0"), "{:?}", opened.0.keys().collect::<Vec<_>>());
-    // Once reached, Open, the row menu button, and Remove sit on one line under the line, and the menu offers Watch, Agents, Update there, Ports and Files.
+    // Once reached, Open, the row menu button, and Remove sit on one line under the line, and the menu offers Watch, Agents, Update Cursio, Ports and Files.
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
             view.standing.insert("box".into(), Standing::Reached(None));
@@ -166,7 +166,7 @@ fn computer_meter_line_shows_each_of_the_five_state_words_and_spark_bars(cx: &mu
             off_ring.mark_offline();
             view.computers.meters.insert("offbox".into(), off_ring);
 
-            // 5. Update Cursio there for meters
+            // 5. Update Cursio for meters
             view.standing.insert("oldbox".into(), Standing::Reached(None));
             let mut old_ring = Ring::default();
             old_ring.mark_update();
@@ -195,7 +195,7 @@ fn computer_meter_line_shows_each_of_the_five_state_words_and_spark_bars(cx: &mu
     assert!(told.contains("meters waitbox (computer-meters-waitbox): CPU \u{2014}, Memory \u{2014}, Disk \u{2014} | Waiting for metrics"), "{told}");
     assert!(told.contains("meters stalebox (computer-meters-stalebox): CPU 41%, Memory 59%, Disk 73% | Stale reading"), "{told}");
     assert!(told.contains("meters offbox (computer-meters-offbox): CPU \u{2014}, Memory \u{2014}, Disk \u{2014} | Computer offline"), "{told}");
-    assert!(told.contains("meters oldbox (computer-meters-oldbox): CPU \u{2014}, Memory \u{2014}, Disk \u{2014} | Update Cursio there for meters"), "{told}");
+    assert!(told.contains(&format!("meters oldbox (computer-meters-oldbox): CPU \u{2014}, Memory \u{2014}, Disk \u{2014} | {}", crate::loadmeter::MeterState::Update.words())), "{told}");
 }
 
 
@@ -308,7 +308,7 @@ fn computer_rows_hold_still_when_a_computer_answers_and_offer_row_menu_and_unfol
     let with_raw = drawn(cx, handle);
     assert!(with_raw.has("machine-raw-1"), "what ssh said is under the press");
 
-    // Opening the menu on the reached computer reveals Watch, Agents, Update there, Ports and Files without moving add-machine.
+    // Opening the menu on the reached computer reveals Watch, Agents, Update Cursio, Ports and Files without moving add-machine.
     // The two open lines are taller by the row of the picture and the switch for the tab list (b3510, b3512), so the button of the menu may be under the
     // window's edge: the page is taken to it before the place of add-machine is read, and the press lands on the button and not on what is on top of it.
     super::keyboard_page::point_at(cx, handle, &view, "more-machine-2");
