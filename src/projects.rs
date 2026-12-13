@@ -1524,5 +1524,5 @@ mod one_line_tests;
 // What to say beside the name of a project that another project of the list is called as well.
 mod apart;
 // The lists of the window name projects with these; the plain build has no window, and so no one that takes them.
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+#[allow(unused_imports)]
 pub use apart::{Named, tell_apart, told_by, with_place};
