@@ -47,7 +47,7 @@ fn a_session_that_is_asked_for_is_a_wait_from_the_first_frame_and_not_a_new_thre
     // The program says which session it asks for.
     let told = start(vec![hello(false, Some("old-1"))], &StartFacts::default());
     assert_eq!(told.phase, StartPhase::Loading);
-    assert!(told.covers && told.hides_the_list && !told.field_in_middle && !told.room_is_alive, "{told:?}");
+    assert!(told.covers && told.hides_the_list() && !told.field_in_middle && !told.room_is_alive, "{told:?}");
     // The pane knows it before the program has said a word.
     let knows = StartFacts { asks_for_a_session: true, ..StartFacts::default() };
     let unheard = start(vec![hello(false, None)], &knows);
@@ -68,7 +68,7 @@ fn a_session_that_loaded_and_told_nothing_waits_for_the_look_and_then_is_what_it
     assert_eq!((looking.phase, &looking.state), (StartPhase::Loading, &State::Loading { waiting: None }));
     let kept = start(events(), &StartFacts { content: Some(true), ..StartFacts::default() });
     assert_eq!((kept.phase, &kept.state), (StartPhase::Ready, &State::Silent { only_resumed: false }));
-    assert!(kept.covers && !kept.hides_the_list, "{kept:?}");
+    assert!(kept.covers && !kept.hides_the_list(), "{kept:?}");
     let empty = start(events(), &StartFacts { content: Some(false), ..StartFacts::default() });
     assert_eq!(empty.state, State::Plain);
     assert!(empty.plain_fresh, "a session with nothing in it is the plain room: {empty:?}");
@@ -83,14 +83,14 @@ fn a_session_that_would_not_open_fails_and_a_program_that_is_gone_ends() {
     let facts = StartFacts { ended: Some(Ended::stopped(Some(1))), ..StartFacts::default() };
     let failed = start(vec![hello(false, Some("old-1")), Event::Note { text: "no session: nope".into(), bad: true }, Event::Over], &facts);
     assert_eq!(failed.phase, StartPhase::Failed);
-    assert!(failed.covers && failed.hides_the_list && !failed.field_in_middle, "{failed:?}");
+    assert!(failed.covers && failed.hides_the_list() && !failed.field_in_middle, "{failed:?}");
     let gone = start(vec![hello(true, None), Event::Over], &facts);
     assert_eq!(gone.phase, StartPhase::Ended);
-    assert!(!gone.covers && !gone.hides_the_list && !gone.field_in_middle, "an ended Thread keeps its rows and has a band: {gone:?}");
+    assert!(!gone.covers && !gone.hides_the_list() && !gone.field_in_middle, "an ended Thread keeps its rows and has a band: {gone:?}");
     let missing = StartFacts { ended: Some(Ended { code: None, why: Why::NotInstalled }), ..StartFacts::default() };
     let none = start(vec![hello(false, None)], &missing);
     assert_eq!(none.phase, StartPhase::Ended);
-    assert!(none.covers && none.hides_the_list && !none.field_in_middle, "a program that is not there has a card of its own: {none:?}");
+    assert!(none.covers && none.hides_the_list() && !none.field_in_middle, "a program that is not there has a card of its own: {none:?}");
 }
 
 #[test]
@@ -135,8 +135,8 @@ fn whatever_the_events_a_wait_or_a_failure_never_has_the_field_in_the_middle() {
                         };
                         let read = Start::of(Some(&room), &facts);
                         tried += 1;
-                        assert!(!(read.field_in_middle && read.hides_the_list), "events {code} of {len}, {facts:?}: {read:?}");
-                        assert!(!read.hides_the_list || read.covers, "events {code} of {len}, {facts:?}: {read:?}");
+                        assert!(!(read.field_in_middle && read.hides_the_list()), "events {code} of {len}, {facts:?}: {read:?}");
+                        assert!(!read.hides_the_list() || read.covers, "events {code} of {len}, {facts:?}: {read:?}");
                         assert_eq!(read.phase == StartPhase::Failed, matches!(read.state, State::Failed { .. }), "{read:?}");
                     }
                 }

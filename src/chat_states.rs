@@ -475,7 +475,7 @@ impl States {
     /// Whether what is drawn here is all that is shown, the list of messages not being: while the session is asked for (what the
     /// agent tells of it as it goes is not shown before it is all there), when it could not be had, and when its program is not installed.
     pub fn hides_the_list(&self, cx: &App) -> bool {
-        self.start(cx).hides_the_list
+        self.start(cx).hides_the_list()
     }
 
     /// The state, in a line, for a test to read.

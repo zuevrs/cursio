@@ -1275,6 +1275,14 @@ pub trait VendorAcpQuirks: Send + Sync {
         false
     }
 
+    /// Whether the refusal of a NEW session says that the services that the agent starts for a session did not start (Cursor Agent: `Internal error` with the reason `Failed to
+    /// initialize session services`). That is the load of the machine and not a fault of the agent, and nothing of the session was made, so the engine asks for it again once, in
+    /// silence. `said` is the failure as the Thread words it, the message and the reason together. A card says its own agent's words and no other's: the same few words from another
+    /// agent are a failure like any other, and are said at once.
+    fn start_failed_for_services(&self, _said: &str) -> bool {
+        false
+    }
+
     /// Normalizes a vendor-specific shell command output (`omp`'s `$ cmd` echo, `Wall time:` footer, and `Command exited with code N`),
     /// returning `(kept_content_blocks, exit_code)`.
     fn normalize_shell_output(

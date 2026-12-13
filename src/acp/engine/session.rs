@@ -1212,12 +1212,13 @@ impl Engine {
     }
 
     /// Whether a failed start is asked for again by itself, and the ask is put off by a short pause (b888): a NEW session that the agent answered with the failure of
-    /// its own services (`failed_its_services`), the first time it is said since the program was started. Nothing is told to a window and nothing is shown, so the Thread
+    /// its own services (the words of its card: `VendorAcpQuirks::start_failed_for_services`; an agent whose card says none is never asked again by them), the first time
+    /// it is said since the program was started. Nothing is told to a window and nothing is shown, so the Thread
     /// goes on saying that it starts; the second failure is not asked for again and goes on to be said as any failure of a start is. A session that is gone back to
     /// (`session/load`, a resume, a fork, a Thread that wakes) is not made new by this: it has its own failures and its own ways.
     fn starts_again_after(&mut self, failure: &Failure) -> bool {
         let new = self.opts.resume.is_none() && self.opts.fork.is_none() && self.forked.is_none() && !self.waking;
-        if !new || self.retries >= SERVICES_RETRIES || !failed_its_services(failure) {
+        if !new || self.retries >= SERVICES_RETRIES || !self.vendor().is_some_and(|card| card.acp_quirks.start_failed_for_services(&failure.said())) {
             return false;
         }
         self.retries += 1;

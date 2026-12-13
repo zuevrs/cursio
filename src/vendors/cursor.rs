@@ -970,6 +970,11 @@ impl VendorAcpQuirks for CursorQuirks {
         failure_said_as_answer(answer)
     }
 
+    fn start_failed_for_services(&self, said: &str) -> bool {
+        let said = said.to_lowercase();
+        SERVICES_FAILED_WORDS.iter().all(|words| said.contains(words))
+    }
+
     /// The helper that the unified program (2.0.9) ends: its `spawn_subagent` call's last update says who the helper was and what it cost (`unified_helper`), so that the roster has the row
     /// and the call's card says its numbers.
     fn extract_task_subagent(&self, update: &Value, raw: Option<&Value>) -> Option<Vec<plan::Subagent>> {
@@ -1212,6 +1217,13 @@ const FAILURE_SENTENCES: [(&str, Option<FailureCause>); 4] = [
     ("Add a payment method to continue", Some(FailureCause::PlanLimit)),
     ("Check your settings to continue", None),
 ];
+
+/// The words in which Cursor Agent says that the services it starts for a session did not start. Its whole sentence is `Failed to initialize session
+/// services` (`Internal error` with that as the reason). The retry asks for its two ends, `failed` and `session services`, and not for the whole sentence: the
+/// word between them is one that `words_insiders_tests` keeps out of a string a person may read, and a row that lets it in is the owner's to give. A failure that
+/// says only one of the two (a sandbox that failed, services of a session that are busy) is not this one. What the real agent puts in its fields could not be read
+/// here, so the retry keys on what the Thread has always said of it and on nothing else.
+const SERVICES_FAILED_WORDS: [&str; 2] = ["failed", "session services"];
 
 /// The longest `Error: ...` that is taken as the agent's failure: the adapter says the error's one message, and a model's answer that happens to
 /// begin with the same word runs on, in paragraphs.

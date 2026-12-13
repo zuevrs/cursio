@@ -2,9 +2,12 @@
 //! load of about 40): a real Cursor Agent answered `session/new` with an internal error whose reason is `Failed to initialize session services`, the Thread
 //! said `no session: Internal error (Failed to initialize session services)`, and the same start a minute later was fine. Nothing of the session was made, so
 //! the request is asked once more after a short pause and nothing is said of it; what fails again is the failure of the start as it always was, and no other
-//! failure of a start is asked again (a refused login, a program that is missing, a model that the agent does not have).
+//! failure of a start is asked again (a refused login, a program that is missing, a model that the agent does not have). The words are those of the card of Cursor Agent
+//! (`VendorAcpQuirks::start_failed_for_services`), so no other agent is asked again by them.
 
+use super::dialect_helpers::thread_of;
 use super::*;
+use crate::vendors::VendorId;
 
 /// What the agent said: the message and, under it, the reason (`Failure::said` joins them as the Thread's words).
 fn services_failed(id: u64) -> Value {
@@ -15,9 +18,14 @@ fn answered(id: u64) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "result": {"sessionId": "s1"}})
 }
 
-/// A Thread whose agent has said hello and is asked for a session.
+/// A Thread of Cursor Agent, whose card says the sentence of services, that has said hello and is asked for a session.
 fn asking() -> Talk {
-    let mut talk = Talk::new(chatty());
+    asking_as(thread_of(VendorId::Cursor))
+}
+
+/// The same for the agent that `options` start.
+fn asking_as(options: Options) -> Talk {
+    let mut talk = Talk::new(options);
     up_with(&mut talk, json!({}));
     assert_eq!(talk.sent_methods(), ["initialize", "session/new"]);
     talk
@@ -95,15 +103,30 @@ fn a_start_that_fails_twice_in_a_row_ends_with_the_second_failure_said_once_and_
     assert!(failures(&later).is_empty(), "it is not said again: {later:?}");
 }
 
+/// What an agent says when it refuses a session: the code, the message and, under it, the reason.
+fn said(code: i64, message: &str, details: Option<&str>) -> Value {
+    let mut error = json!({"code": code, "message": message});
+    if let Some(details) = details {
+        error["data"] = json!({"details": details});
+    }
+    error
+}
+
+/// A start that the agent refuses with `error` is said at once, in the words that `words` begin with, and is never asked for again.
+fn is_said_at_once(mut talk: Talk, what: &str, error: Value, words: &str) {
+    talk.heard();
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": error}));
+    let told = talk.heard();
+    let said_now = failures(&told);
+    assert_eq!(said_now.len(), 1, "{what}: said at once, with no pause: {told:?}");
+    assert!(said_now[0].starts_with(words.split(';').next().unwrap()), "{what}: {said_now:?}");
+    assert!(told.contains(&chat::Event::Over), "{what}: {told:?}");
+    pass(&mut talk, Duration::from_secs(120));
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new"], "{what}: it is not asked again");
+}
+
 #[test]
 fn a_start_that_fails_for_any_other_reason_is_not_asked_again_and_is_said_at_once() {
-    let said = |code: i64, message: &str, details: Option<&str>| {
-        let mut error = json!({"code": code, "message": message});
-        if let Some(details) = details {
-            error["data"] = json!({"details": details});
-        }
-        error
-    };
     for (what, error, words) in [
         ("a login that is refused", said(-32000, "Authentication required", None), "no session: Authentication required; Fake Agent 1.2 wants you signed in and offers no way: start it by hand"),
         ("a program that is missing", said(-32603, "Internal error", Some("spawn cursor-agent ENOENT")), "no session: Internal error (spawn cursor-agent ENOENT)"),
@@ -113,23 +136,28 @@ fn a_start_that_fails_for_any_other_reason_is_not_asked_again_and_is_said_at_onc
         ("another thing that failed to start", said(-32603, "Internal error", Some("Failed to initialize the sandbox")), "no session: Internal error (Failed to initialize the sandbox)"),
         ("services of the session that are busy and have not failed", said(-32603, "Internal error", Some("Session services are busy")), "no session: Internal error (Session services are busy)"),
         ("a bad request", said(-32602, "Invalid params", Some("cwd must be absolute")), "no session: Invalid params (cwd must be absolute)"),
+        // The sentence of Cursor Agent's services is Cursor Agent's: an agent whose card does not say it has a failure like any other.
+        ("the sentence of Cursor Agent's services, from an agent whose card does not say it", said(-32603, "Internal error", Some("Failed to initialize session services")), "no session: Internal error (Failed to initialize session services)"),
     ] {
-        let mut talk = asking();
-        talk.heard();
-        talk.hears(json!({"jsonrpc": "2.0", "id": 2, "error": error}));
-        let told = talk.heard();
-        let said_now = failures(&told);
-        assert_eq!(said_now.len(), 1, "{what}: said at once, with no pause: {told:?}");
-        assert!(said_now[0].starts_with(words.split(';').next().unwrap()), "{what}: {said_now:?}");
-        assert!(told.contains(&chat::Event::Over), "{what}: {told:?}");
-        pass(&mut talk, Duration::from_secs(120));
-        assert_eq!(talk.sent_methods(), ["initialize", "session/new"], "{what}: it is not asked again");
+        is_said_at_once(asking_as(chatty()), what, error, words);
+    }
+}
+
+#[test]
+fn cursor_agent_is_asked_again_for_its_own_sentence_and_for_no_near_one() {
+    for (what, error, words) in [
+        ("services that failed for another reason", said(-32603, "Internal error", Some("Failed to start the sandbox services")), "no session: Internal error (Failed to start the sandbox services)"),
+        ("another thing that failed to start", said(-32603, "Internal error", Some("Failed to initialize the sandbox")), "no session: Internal error (Failed to initialize the sandbox)"),
+        ("services of the session that are busy and have not failed", said(-32603, "Internal error", Some("Session services are busy")), "no session: Internal error (Session services are busy)"),
+        ("an internal error that says nothing of its services", said(-32603, "Internal error", None), "no session: Internal error"),
+    ] {
+        is_said_at_once(asking(), what, error, words);
     }
 }
 
 #[test]
 fn going_back_to_a_session_that_fails_the_same_way_is_said_as_it_was_for_this_asks_only_for_a_new_start() {
-    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..chatty() });
+    let mut talk = Talk::new(Options { resume: Some("sess-9".into()), ..thread_of(VendorId::Cursor) });
     up_with(&mut talk, json!({"loadSession": true}));
     assert_eq!(talk.sent_methods(), ["initialize", "session/load"]);
     talk.heard();

@@ -50,8 +50,6 @@ pub struct Start {
     pub fresh: bool,
     /// Whether that empty room is the plain one: no state, and the Thread did not begin anew.
     pub plain_fresh: bool,
-    /// Whether what is drawn is all that is shown, the list of messages not being: while the session is asked for, when it could not be had, and when its program is not installed.
-    pub hides_the_list: bool,
     /// Whether the field stands in the middle of the pane (`field_wants_middle`).
     pub field_in_middle: bool,
     /// Whether the room has its animation, the field of glyphs behind it (`room_is_alive`).
@@ -65,7 +63,6 @@ impl Start {
         let fresh = log.is_some_and(|log| is_fresh(log, &state));
         let plain_fresh = fresh && matches!(state, State::Plain);
         let covers = fresh || !matches!(state, State::Plain | State::Anew | State::Ended(Ended { why: Why::Stopped | Why::TimedOut | Why::NotReady(_) | Why::Refused | Why::NotStarted, .. }));
-        let hides_the_list = matches!(state, State::Loading { .. } | State::Failed { .. } | State::Ended(Ended { why: Why::NotInstalled, .. }));
         let field_in_middle = field_wants_middle(plain_fresh, log.is_some_and(starts_quietly), covers, facts.began_anew, facts.went_back);
         let alive = room_is_alive(plain_fresh, log.is_some_and(starts_empty), covers, facts.began_anew);
         let phase = match &state {
@@ -75,7 +72,13 @@ impl Start {
             _ if log.is_some_and(|log| !log.ready && !log.over) => StartPhase::Opening,
             _ => StartPhase::Ready,
         };
-        Start { phase, state, covers, fresh, plain_fresh, hides_the_list, field_in_middle, room_is_alive: alive }
+        Start { phase, state, covers, fresh, plain_fresh, field_in_middle, room_is_alive: alive }
+    }
+
+    /// Whether what is drawn is all that is shown, the list of messages not being: while the session is asked for or looked into (`Loading`), when it could not be had
+    /// (`Failed`), and when its program is not installed.
+    pub fn hides_the_list(&self) -> bool {
+        matches!(self.phase, StartPhase::Loading | StartPhase::Failed) || matches!(self.state, State::Ended(Ended { why: Why::NotInstalled, .. }))
     }
 }
 
