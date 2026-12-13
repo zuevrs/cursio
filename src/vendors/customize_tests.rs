@@ -240,6 +240,8 @@ const OLD_SCAN: &[(&str, &str, Option<VendorId>)] = &[
     ("H", ".omp/skills", Some(VendorId::Omp)),
     ("H", ".omp/agent/skills", Some(VendorId::Omp)),
     ("H", ".pi/agent/skills", Some(VendorId::Pi)),
+    // Mended to the NEW fact (Hermes Agent's skills in its Thread's `/` menu): one place more, the last of the person's side, and none of Hermes Agent's folders of a project. The pin ended at `.pi/agent/skills`.
+    ("H", ".hermes/skills", Some(VendorId::Hermes)),
 ];
 
 #[test]

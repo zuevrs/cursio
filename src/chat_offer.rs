@@ -1527,12 +1527,13 @@ pub fn no_update_words(who: &str, way: ScreenWay) -> String {
 
 /// The skills and commands that were found in the folders of the agents (and of the project), as the `/` menu offers them: not the
 /// rules, which nobody runs. `who` is the agent of the conversation: what is its own is typed as it is, what is another's has its file
-/// go along with the message.
+/// go along with the message, except what an agent keeps in such numbers that no other Thread lists it (`NativeSource::own_thread_only`).
 pub fn skills(found: &[NativeItem], who: &str) -> Vec<Skill> {
     let own = own_source(who);
     found
         .iter()
         .filter(|item| matches!(item.kind, NativeKind::Command | NativeKind::Skill))
+        .filter(|item| !item.source.own_thread_only() || Some(item.source) == own)
         .map(|item| Skill {
             name: item.name.clone(),
             about: crate::graphemes::head(item.description.lines().next().unwrap_or_default().trim(), 100).to_string(),

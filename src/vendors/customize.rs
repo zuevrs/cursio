@@ -332,7 +332,7 @@ pub struct Read {
 
 /// The order that the scan has always taken the agents in. It matters where one skill is linked into several folders (the first folder that
 /// is read names the agent that owns it, `discover_native` keeps one entry for each file).
-const SLASH_ORDER: [Step; 8] = [
+const SLASH_ORDER: [Step; 9] = [
     Step::Card(VendorId::Claude),
     Step::Card(VendorId::Cursor),
     Step::Shared(Kind::Skills),
@@ -340,6 +340,7 @@ const SLASH_ORDER: [Step; 8] = [
     Step::Card(VendorId::OpenCode),
     Step::Card(VendorId::Omp),
     Step::Card(VendorId::Pi),
+    Step::Card(VendorId::Hermes),
     Step::Shared(Kind::Rules),
 ];
 

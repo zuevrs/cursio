@@ -13,6 +13,7 @@ mod home;
 mod launcher;
 mod sign_in;
 mod skills;
+mod slash_skills;
 mod slices;
 mod look;
 mod power;

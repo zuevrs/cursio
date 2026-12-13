@@ -57,7 +57,8 @@ fn its_sessions_are_not_read_and_its_wake_is_load_because_a_recorded_go_back_sho
     // Mended to the new fact (a real Hermes Agent 0.23.2, 2026-11-25: its protocol forked a session that a protocol run began and one that its own screen began): `fork` is `Acp`; the pin said `No`. No flag of its SCREEN
     // forks a session, which is what `Acp` says (a Thread forks it over `session/fork`), and `in_a_thread` and `wire` are as they were.
     assert_eq!((spec.session.fork, spec.session.in_a_thread, spec.session.wire), (ForkOnScreen::Acp, InAThread::Never, "hermes"), "it forks a session over its protocol (no flag of its screen does), and its sessions are never read in a Thread's own folder");
-    assert!(spec.session.format.is_none() && spec.session.native_source.is_none());
+    // Mended to the NEW fact (its skills in the `/` menu of its Thread): its skills are its own there, so the card names whose folders they are. The pin said that it named none.
+    assert!(spec.session.format.is_none() && spec.session.native_source == Some(crate::library::NativeSource::Hermes));
     assert!(spec.side.is_none(), "it can fork a session, and none of its modes is known to only read");
     // Mended to the new fact (a real Hermes Agent 1.0.0, 2026-12-11, `traces/hermes/hermes_resume.jsonl`, read by `wake_traces_tests`): a second process went back to the session of an earlier one by `session/load`, the replayed
     // rows came before its answer and the next answer held the word that only the first turn had been given, so the card says `Load`; the pin said `Never` and that it comes back with nothing.

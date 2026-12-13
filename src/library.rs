@@ -1637,6 +1637,8 @@ impl Library {
 const MAX_NATIVE_ITEMS: usize = 500;
 /// The most bytes read from a single native skill, command or rule file.
 const MAX_NATIVE_FILE: u64 = 256 * 1024;
+/// The most category folders of one place that `scan_skill_categories` enters, as many as the Customize view enters of one agent's.
+const MOST_CATEGORIES: usize = 500;
 
 /// What kind of native artifact was found in an agent's or project's folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -1657,6 +1659,7 @@ pub enum NativeSource {
     Plugin,
     OpenCode,
     Pi,
+    Hermes,
 }
 
 impl NativeSource {
@@ -1671,7 +1674,14 @@ impl NativeSource {
             NativeSource::Plugin => "[Plugin]",
             NativeSource::OpenCode => "[OpenCode]",
             NativeSource::Pi => "[Pi]",
+            NativeSource::Hermes => "[Hermes]",
         }
+    }
+
+    /// Whether what is found under this source is offered in a Thread of that agent only. Hermes Agent seeds some hundred skills of its own into its folder, and the `/` menu of every other
+    /// agent that listed them all would bury the few that a person wrote.
+    pub fn own_thread_only(self) -> bool {
+        matches!(self, NativeSource::Hermes)
     }
 }
 
@@ -1746,13 +1756,14 @@ pub fn discover_native(project_root: Option<&Path>, home: &Path) -> Vec<NativeIt
         };
         match place.shape {
             Shape::SkillDirs => scan_skill_dirs(&place.path, source, place.project, &mut seen_paths, &mut items),
+            Shape::SkillCategories => scan_skill_categories(&place.path, source, place.project, &mut seen_paths, &mut items),
             Shape::Files(suffixes) => scan_flat_markdown(&place.path, suffixes, kind, source, place.project, &mut seen_paths, &mut items),
             Shape::File => {
                 let stem = place.path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
                 scan_single_file(&place.path, &stem, kind, source, place.project, &mut seen_paths, &mut items);
             }
-            // A level of categories is read by the Customize view alone: no place of it is offered to the `/` menu (a place is, only where its card says `slash`).
-            Shape::SkillCategories | Shape::FromCard | Shape::PluginList | Shape::PluginCache | Shape::HookEvents(_) => {}
+            // What a card reads in a way of its own (its servers, its plugins, its hooks) is the Customize view's alone: a place is offered to the `/` menu only where its card says `slash`.
+            Shape::FromCard | Shape::PluginList | Shape::PluginCache | Shape::HookEvents(_) => {}
         }
     }
 
@@ -1921,6 +1932,27 @@ fn scan_skill_dirs(
         }
         if let Some(item) = parse_native_file(&skill_md, &stem, NativeKind::Skill, source, project_scoped) {
             items.push(item);
+        }
+    }
+}
+
+/// The skills of a folder that keeps them one level below a category (`skills/mlops/axolotl/SKILL.md`, Hermes Agent's): those of the folder itself first, then those of each folder in it, in the order of
+/// their names, and nothing deeper. A skill is named by its own folder and never by its category, as the Customize view lists the same folders (`Lister::skill_categories`).
+fn scan_skill_categories(
+    dir: &Path,
+    source: NativeSource,
+    project_scoped: bool,
+    seen: &mut BTreeSet<PathBuf>,
+    items: &mut Vec<NativeItem>,
+) {
+    scan_skill_dirs(dir, source, project_scoped, seen, items);
+    for entry in sorted_dir_entries(dir).into_iter().take(MOST_CATEGORIES) {
+        if items.len() >= MAX_NATIVE_ITEMS {
+            break;
+        }
+        let category = entry.path();
+        if category.is_dir() {
+            scan_skill_dirs(&category, source, project_scoped, seen, items);
         }
     }
 }

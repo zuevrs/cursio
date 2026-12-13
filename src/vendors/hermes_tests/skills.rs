@@ -48,7 +48,10 @@ fn its_skills_are_read_from_the_three_folders_its_page_names_below_a_category_an
         [(Base::Agent, "skills"), (Base::Project, ".hermes/skills"), (Base::Project, ".agents/skills")],
         "its own folder, and the two that its page names for a project: `.agents/skills` of the home is not named"
     );
-    assert!(place.spots.iter().all(|spot| spot.shape == Shape::SkillCategories && !spot.slash), "the level of categories is read, and the `/` menu is offered none of it");
+    assert!(place.spots.iter().all(|spot| spot.shape == Shape::SkillCategories), "the level of categories is read in all three");
+    // Mended to the NEW fact (its skills in the `/` menu of its Thread): the agent's own folder is offered to the `/` menu as well, since Hermes advertises no skill and runs a typed `/NAME`; the two folders of a project
+    // are only listed, for its page says that a project's skills load where the person has trusted the project. The pin said that the `/` menu was offered none of it.
+    assert_eq!(place.spots.iter().map(|spot| spot.slash).collect::<Vec<_>>(), [true, false, false]);
     assert!(!place.shared, "its own spots, and not the whole set that several agents share (`.agent/skills` is not named)");
     assert_eq!(card.customize.unread_reason(Kind::Skills), None, "a kind that is read has no reason to give");
     // The cell reads and the card gives none: the page does not say whether a link that leaves `skills/` is followed, so no skill of Cursio's is put there, and no reason is said that it has no folder.

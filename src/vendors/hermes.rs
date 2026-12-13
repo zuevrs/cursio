@@ -76,9 +76,11 @@ const CUSTOMIZE: super::customize::Customize = {
         // and `.agents/skills/`. The page puts a skill one level below a CATEGORY folder (`~/.hermes/skills/mlops/axolotl/SKILL.md`, and the bundled and hub-installed skills are all so), so the places are read
         // in the shape that lists that level (`Shape::SkillCategories`: the skills of the place itself and of each folder in it, named as any skill is and never by its category). The page does not say
         // whether a link that leaves `skills/` is followed, so `skills_subdir` stays none: the cell READS and the card gives no skill (`customize_tests.rs` names the cards that read skills and give none).
-        // `.agents/skills` is named among the project's folders only, so the home's is not listed.
+        // `.agents/skills` is named among the project's folders only, so the home's is not listed. The agent's own folder is offered to the `/` menu of its Thread as well: Hermes advertises 14 commands and no
+        // skill, yet "every installed skill is automatically available as a slash command" (the same page), and a skill in a category folder of a private home, typed as `/NAME`, was run by its adapter over ACP
+        // (SEEN on 2026-12-06). The project's two folders are not offered: the page says a project's skills load only where the person has trusted the project, which no ACP session tells.
         skills: Cell::Has(Place::of(&[
-            Spot::new(Base::Agent, "skills", Shape::SkillCategories),
+            Spot::slash(Base::Agent, "skills", Shape::SkillCategories),
             Spot::new(Base::Project, ".hermes/skills", Shape::SkillCategories),
             Spot::new(Base::Project, ".agents/skills", Shape::SkillCategories),
         ])),
@@ -948,7 +950,8 @@ pub static SPEC: VendorSpec = VendorSpec {
         resume_words: &["hermes", "--resume"],
         format: None,
         fork: super::session_facts::ForkOnScreen::Acp,
-        native_source: None,
+        // Its skills are typed as `/NAME` in its Thread and are its own there (`chat_offer::skills`); no other Thread lists them (`NativeSource::own_thread_only`).
+        native_source: Some(crate::library::NativeSource::Hermes),
         wire: "hermes",
         in_a_thread: super::session_facts::InAThread::Never,
         fork_at_a_message: false,
