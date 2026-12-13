@@ -270,6 +270,7 @@ impl SettingsView {
         self.catalogue_ask_bad(cx);
         self.catalogue_ask_health(cx);
         self.heard_ask(cx);
+        self.fetch_watch(cx);
         let signing: Vec<String> = SIGNING.lock().map(|mut signing| std::mem::take(&mut *signing)).unwrap_or_default();
         for id in signing {
             self.catalogue_check(&id, cx);
@@ -892,6 +893,15 @@ impl SettingsView {
             return place.for_adapters();
         }
         crate::adapters::Where::of_window()
+    }
+
+    /// The folder of the adapters whose fetches this page looks at (`adapters::ahead`): this computer's, or, in a test, the home that the test made.
+    pub(super) fn adapter_home(&self) -> std::path::PathBuf {
+        #[cfg(all(test, feature = "offscreen"))]
+        if let Some(place) = &self.catalogue.health_place {
+            return place.for_adapters().home;
+        }
+        crate::adapters::home()
     }
 
     /// A test's page, told where to look and looking there at once: the same look, at the home that the test made, now and after each step.

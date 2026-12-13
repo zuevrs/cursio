@@ -8,8 +8,8 @@ use crate::testkit::scratch::Scratch;
 use crate::testkit::stage;
 
 /// A stand-in `npm`: `view` says `latest`, `install --prefix DIR PACKAGE@VERSION` writes the package where a real install does, and every call is
-/// one line of `log`. The words in a file `fail` make an install end with them, as npm does when the registry cannot be reached, and `path` keeps
-/// the `PATH` that the last call ran with.
+/// one line of `log`. The words in a file `fail` make an install end with them, as npm does when the registry cannot be reached, a file `hold` keeps an
+/// install waiting for as long as it is there (its process number is in `pid`), and `path` keeps the `PATH` that the last call ran with.
 #[cfg(unix)]
 const NPM: &str = r#"#!/bin/sh
 here=$(dirname "$0")
@@ -18,6 +18,8 @@ echo "$PATH" > "$here/path"
 case "$1" in
   view) cat "$here/latest"; exit 0 ;;
   install)
+    echo $$ > "$here/pid"
+    while [ -f "$here/hold" ]; do sleep 0.05; done
     if [ -f "$here/fail" ]; then cat "$here/fail" >&2; exit 1; fi
     shift
     prefix=""; spec=""
@@ -44,14 +46,14 @@ exit 3
 /// The newest version on the stand-in's registry: no card pins it.
 const NEWEST: &str = "9.9.9";
 
-struct Machine {
-    root: Scratch,
-    bin: PathBuf,
+pub(super) struct Machine {
+    pub(super) root: Scratch,
+    pub(super) bin: PathBuf,
 }
 
 impl Machine {
     #[cfg(unix)]
-    fn new(name: &str) -> Machine {
+    pub(super) fn new(name: &str) -> Machine {
         let root = Scratch::new(name);
         root.create();
         let bin = root.join("bin");
@@ -66,7 +68,7 @@ impl Machine {
     /// The same on a Windows: `npx` and `node` are batch files that end well, and `npm` is the batch file that a real one is, handing what it is given to the program that stands for it beside it
     /// (the one of `adapters::tests`, which says the `PATH` of its last call in `path` too).
     #[cfg(windows)]
-    fn new(name: &str) -> Machine {
+    pub(super) fn new(name: &str) -> Machine {
         use crate::testkit::stage_windows::{batch, built};
         let root = Scratch::new(name);
         root.create();
@@ -80,25 +82,25 @@ impl Machine {
         Machine { root, bin }
     }
 
-    fn w(&self) -> Where {
+    pub(super) fn w(&self) -> Where {
         Where { home: self.root.join("adapters"), path: self.bin.clone().into() }
     }
 
-    fn log(&self) -> String {
+    pub(super) fn log(&self) -> String {
         fs::read_to_string(self.bin.join("log")).unwrap_or_default()
     }
 
     /// How many calls of `npm VERB` the stand-in has had.
-    fn asked(&self, verb: &str) -> usize {
+    pub(super) fn asked(&self, verb: &str) -> usize {
         self.log().lines().filter(|line| line.split_whitespace().next() == Some(verb)).count()
     }
 
     /// Puts words in a file of the stand-in's folder (`fail`: the install ends with them).
-    fn set(&self, file: &str, text: &str) {
+    pub(super) fn set(&self, file: &str, text: &str) {
         fs::write(self.bin.join(file), text).unwrap();
     }
 
-    fn unset(&self, file: &str) {
+    pub(super) fn unset(&self, file: &str) {
         let _ = fs::remove_file(self.bin.join(file));
     }
 }

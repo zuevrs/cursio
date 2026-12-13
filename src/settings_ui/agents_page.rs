@@ -29,6 +29,9 @@ pub(in crate::settings_ui) mod bring_in;
 #[cfg(test)]
 mod bring_in_tests;
 pub(in crate::settings_ui) mod press;
+pub(in crate::settings_ui) mod switch_on;
+#[cfg(test)]
+mod switch_on_tests;
 use press::{Begin, Course, Press, Presses};
 
 /// What Cursio can put into an agent.
@@ -734,6 +737,8 @@ pub(super) struct SetUp {
     /// its files are the adapters' and not the agent's.
     task: Option<Task<()>>,
     move_tasks: HashMap<welcome::Agent, Task<()>>,
+    /// The look at the fetches of adapters that go on in the background (`fetch_watch`): there while one does.
+    fetch_watch: Option<Task<()>>,
     /// The agent whose `Take out` was pressed once, with what taking Cursio out would change (`take_out_look`): the press after it does it, and `Cancel` lets it go. Nothing is written by the
     /// first press, so the lines are what a person reads before they say yes.
     looking: Option<(welcome::Agent, Vec<String>)>,
@@ -931,6 +936,10 @@ impl SettingsView {
         }
         let on = doing != Doing::TakeOut;
         let set_up = doing == Doing::SetUp;
+        // Setting an agent up is putting it on: its adapter is put on this computer too, so that its first Thread does not wait for npm.
+        if set_up {
+            self.put_adapters_on(vec![VendorId::from(agent).spec().key], cx);
+        }
         if set_up && !self.config.tell_agents && skill_agent(agent).is_some_and(Who::can_take_hint) {
             self.pick(Pick::TellAgents(true), cx);
         }
@@ -979,6 +988,42 @@ impl SettingsView {
     /// adapter that goes on or is done; the one that goes on first, else the one that ended last, while it is kept.
     pub(super) fn setup_told(&self, agent: welcome::Agent) -> Option<&press::Record> {
         self.setup.presses.told(agent, self.setup.presses.now())
+    }
+
+    /// The adapters of these agents (by the cards' keys) are put on this computer in the background, once each (`adapters::ahead`: one that goes on is joined and one that is in place is not
+    /// made again), and the page looks at them go (`fetch_watch`).
+    pub(super) fn put_adapters_on(&mut self, names: Vec<&'static str>, cx: &mut Context<Self>) {
+        for name in &names {
+            crate::adapters::install_in_background(name);
+        }
+        if !names.is_empty() {
+            self.fetch_watch(cx);
+        }
+    }
+
+    /// While a fetch of an adapter goes on in the background the page looks at it once a second: a row says `Setting up…` meanwhile (`row_working`), and the facts of the page are read again
+    /// when the last of them ends, so that the row says how the agent stands then. A test has no clock to wait for.
+    pub(super) fn fetch_watch(&mut self, cx: &mut Context<Self>) {
+        let home = self.adapter_home();
+        if cfg!(test) || self.setup.fetch_watch.is_some() || !crate::adapters::ahead::going_in(&home) {
+            return;
+        }
+        self.setup.fetch_watch = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let going = crate::adapters::ahead::going_in(&home);
+                let alive = this.update(cx, |this, cx| {
+                    if !going {
+                        this.setup.fetch_watch = None;
+                        this.catalogue_ask_health(cx);
+                    }
+                    cx.notify();
+                });
+                if !going || alive.is_err() {
+                    break;
+                }
+            }
+        }));
     }
 
     /// `Move now` of the line under a row was pressed: the adapter that this Cursio uses is put beside the one that is on this computer, away from the interface's

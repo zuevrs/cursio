@@ -179,9 +179,9 @@ pub fn run() {
     // ssh's own names are read now, out of the window's way, so that the palette and the settings have them the first
     // time they are opened (`machines::KeptHosts`).
     std::thread::spawn(|| drop(crate::machines::read_ssh_hosts()));
-    // The adapter of each npm agent that the person has is put on this computer now, quietly and at a low priority, so that the first Thread of
+    // The adapter of each npm agent that the person has, and has on (not hidden, and opening as a Thread), is put on this computer now, quietly and at a low priority, so that the first Thread of
     // that agent does not wait for npm (`adapters::install_ahead`, build81 b4). Not in a scripted window: it never reaches for the network.
-    crate::adapters::install_ahead();
+    crate::adapters::install_ahead(crate::adapters::ahead::on_in(&config));
 
     let application = harness::application(scripted).with_assets(assets::Assets);
     // The Dock icon was clicked while the window was away.
@@ -233,6 +233,12 @@ pub fn run() {
         // driver (Windows, `pdf_pages`): it goes out before the window does. Not a Mac's, which keeps nothing of it.
         cx.on_app_quit(|_| {
             crate::pdf_pages::leave();
+            async {}
+        })
+        .detach();
+        // A fetch of an adapter that goes on in the background ends with the window: npm is in a group of its own and would go on after it.
+        cx.on_app_quit(|_| {
+            crate::adapters::ahead::end_all();
             async {}
         })
         .detach();

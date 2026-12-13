@@ -2494,6 +2494,9 @@ impl SettingsView {
 
     fn pick(&mut self, pick: Pick, cx: &mut Context<Self>) {
         self.problem = None;
+        // An agent that this pick puts on has its adapter put on this computer now, so that its first Thread does not wait for npm (`adapters::ahead`).
+        let put_on = agents_page::switch_on::put_on_by(&pick, &self.config);
+        self.put_adapters_on(put_on, cx);
         // A change of the page is another answer than the one that `Restore` of the Keyboard page waits for.
         self.keys_page.restore_asked = false;
         if self.recording.is_some() {

@@ -43,15 +43,29 @@ pub fn stop_fetch() {
     STOP_IN_TEST.with(|stop| stop.set(true));
 }
 
-/// Whether a Stop has been asked for since the start began.
+thread_local! {
+    /// The end that a window asks of the fetch that runs on this thread (`ahead`): its wait for npm ends as a Stop ends it, when the window goes.
+    static ENDED_BY: std::cell::RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// This thread's fetch is ended when `flag` is set (`ahead::end_all`), and no longer when it is none.
+pub(super) fn end_when(flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) {
+    ENDED_BY.with(|slot| *slot.borrow_mut() = flag);
+}
+
+fn ended_by_the_window() -> bool {
+    ENDED_BY.with(|slot| slot.borrow().as_ref().is_some_and(|flag| flag.load(Ordering::SeqCst)))
+}
+
+/// Whether a Stop has been asked for since the start began, or the window that this fetch is for was closed.
 #[cfg(not(test))]
 pub(super) fn stop_wanted() -> bool {
-    STOP_ASKED.load(Ordering::SeqCst)
+    STOP_ASKED.load(Ordering::SeqCst) || ended_by_the_window()
 }
 
 #[cfg(test)]
 pub(super) fn stop_wanted() -> bool {
-    STOP_IN_TEST.with(Cell::get)
+    STOP_IN_TEST.with(Cell::get) || ended_by_the_window()
 }
 
 /// A Stop that was asked for a start that is over is no Stop of the next one: each start forgets it as it begins.

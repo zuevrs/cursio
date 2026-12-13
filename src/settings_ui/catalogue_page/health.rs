@@ -129,6 +129,14 @@ pub(in crate::settings_ui) fn said_with_press(said: Option<Said>, told: Option<&
     }
 }
 
+/// What a fetch of an adapter that a window made ahead of the first Thread says when it failed: the Thread's own plain words for the cause, with what to do (`adapter_words`). None for a cause
+/// that no person can do anything about (a wait that was too long, an end that no npm word explains, npm itself not found): the first Thread says what it finds in its own words.
+pub(in crate::settings_ui) fn fetch_failed_words(who: &str, failed: &crate::adapters::Failed) -> Option<String> {
+    use crate::adapters::Reason;
+    let reason = failed.reason.filter(|reason| matches!(reason, Reason::Certificate | Reason::Offline | Reason::ProxyLogin | Reason::Registry | Reason::DiskFull | Reason::NoRight))?;
+    Some(crate::thread_states::adapter_words::line(who, reason))
+}
+
 /// What the model is given of an agent in this window: what the look at the computer found, with what the page knows laid over it. A program that the
 /// page finds (through the person's shell too) is here whatever the look at the programs' folders found, how Check left the agent says whether it is
 /// signed in, and a newer version is the one that the About page's own record says, which the head draws. `said` is what the agent said when it was checked: an agent
@@ -188,12 +196,28 @@ impl SettingsView {
     fn row_said(&self, entry: &Entry, health: &Health, head: &Head, leave_hooks: bool) -> Option<Said> {
         let extension = crate::vendors::by_name(&entry.name).is_some_and(|vendor| agents_health::is_extension(vendor.spec()));
         let agent = agents_page::follows(entry);
-        let told = agent.and_then(|agent| self.setup_told(agent)).and_then(|record| told_of(record.press, &record.course, record.fresh, extension));
+        let told = agent
+            .and_then(|agent| self.setup_told(agent))
+            .and_then(|record| told_of(record.press, &record.course, record.fresh, extension))
+            .or_else(|| self.fetch_told(entry));
         // From the card's Set up until the facts are read again they are of the files as they were before it, and the head no longer says the hooks (it says `Setting up...`, then
         // `Ready` by the files): a line of `Hooks are not installed` would stand under the row for that moment, with a button for the act that the row is doing, and take its height from
         // the row below it (b1461). So the hooks are left out until they are read again, as they were while the head said them; another fact that is wrong keeps its line.
         let held = (leave_hooks || agent.is_some_and(|agent| self.setup_unread(agent))).then_some(Of::Hooks);
         said_with_press(said_without(health, head, held), told.as_ref())
+    }
+
+    /// Whether the window is putting this agent's adapter on the computer in the background now (`adapters::ahead`): its row says `Setting up…` meanwhile, as it does while its files are changed.
+    pub(super) fn adapter_fetching(&self, entry: &Entry) -> bool {
+        crate::vendors::by_name(&entry.name).is_some_and(|vendor| crate::adapters::ahead::going_for(&self.adapter_home(), vendor.spec().key))
+    }
+
+    /// The line under a row that says why the window could not put this agent's adapter on the computer ahead of its first Thread, which tries by itself all the same: only where npm's own words
+    /// gave a cause that a person can do something about (`fetch_failed_words`), for ten minutes, and not once the adapter is in place.
+    fn fetch_told(&self, entry: &Entry) -> Option<Told> {
+        let card = crate::vendors::by_name(&entry.name)?.spec();
+        let crate::adapters::ahead::Standing::Failed(failed) = crate::adapters::ahead::standing(&self.adapter_home(), card.key)? else { return None };
+        Some(Told { kind: Of::Adapter, words: fetch_failed_words(card.display_name, &failed)?, going: false, fresh: true })
     }
 
     /// What the last try of a button of this row said went wrong, as ONE line: the first cause that the try gave, after the title that only the opened panel

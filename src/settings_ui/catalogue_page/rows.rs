@@ -149,7 +149,7 @@ impl SettingsView {
 
     /// What the agent is doing now: being asked (Check), or having its files changed (Set up, Take out).
     pub(super) fn row_working(&self, entry: &Entry, line: &Line) -> Option<&'static str> {
-        working_of(self.catalogue_busy(&entry.id), line.follows.and_then(|agent| self.setup_busy(agent)))
+        working_of(self.catalogue_busy(&entry.id), line.follows.and_then(|agent| self.setup_busy(agent))).or_else(|| self.adapter_fetching(entry).then(|| tr!("Setting up\u{2026}")))
     }
 
     /// How the agent stands: what `stand_of` says of its program, unless the look at the program found a version that its card knows not to work, and

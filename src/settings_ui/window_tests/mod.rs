@@ -611,6 +611,8 @@ mod agents_health_fix_buttons;
 mod agents_health_fix_said;
 mod agents_health_fix_each;
 mod agents_health_fix_adapter;
+// The adapter of an agent that a person puts on is fetched at once, and the row of the agent says so while it goes and why where it failed.
+mod agent_adapter_fetch;
 mod agents_health_comes_back;
 mod agents_refused_line;
 mod agents_press_keeps;

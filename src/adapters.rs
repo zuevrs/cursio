@@ -1535,20 +1535,11 @@ pub fn move_to_pin(w: &Where, adapter: &Adapter) -> Result<String, Failed> {
     }))
 }
 
-/// Puts the adapter of this agent on this computer in the background, so that its first Thread does not wait for it (what the welcome's
-/// Continue does for each agent it gives a Thread to). Nothing is told and nothing is waited for. A test and a scripted window never reach
-/// for the network.
+/// Puts the adapter of this agent on this computer in the background, so that its first Thread does not wait for it: what the welcome's Continue does for each agent it gives a Thread to, and
+/// what Settings does when the person puts an agent on (`ahead::fetch_for`). Nothing is waited for; a fetch that goes on is joined and one that is done is not made again. A test and a
+/// scripted window never reach for the network.
 pub fn install_in_background(name: &str) {
-    if cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some() || off() {
-        return;
-    }
-    let Some(adapter) = known().into_iter().find(|adapter| adapter.name == name) else { return };
-    std::thread::spawn(move || {
-        let w = Where::of_window();
-        if tools_in(&w.path).is_ok() {
-            let _ = ensure(&w, &adapter, &mut |_| {});
-        }
-    });
+    ahead::fetch_for(name);
 }
 
 /// The agents whose adapter a window puts on this computer as it starts (`install_ahead`): each that goes through a package, whose adapter is not in place
@@ -1604,20 +1595,20 @@ fn install_quietly(w: &Where, adapter: &Adapter) -> Result<Looked, Failed> {
     done
 }
 
-/// What a window does as it starts, out of its way: the adapter of each agent that the person has and whose adapter is not the one this Cursio uses (none
-/// here yet, or another version than the pinned one) is put on this computer, one after the other, so that the first Thread of that agent does not wait for
+/// What a window does as it starts, out of its way: the adapter of each agent that the person has and has on (`on`: `ahead::on_in`, the agents that are not hidden and open as a Thread) and whose
+/// adapter is not the one this Cursio uses (none here yet, or another version than the pinned one) is put on this computer, one after the other, so that the first Thread of that agent does not wait for
 /// npm (build81_thread_ready_start, `b4`: the first Thread of Claude Code in a fresh home took 53.8 s of its 55 s there) and a pinned adapter moves within
 /// minutes of the window starting, with no Thread needed (A741). Not in a test and not in a scripted window (they never reach for the network), and not
 /// where the person turned the direct start off. A Thread that starts while it goes on joins it (`Lock::take`). The older folders whose day is over go first (`sweep_all`), for every agent.
-pub fn install_ahead() {
+pub fn install_ahead(on: Vec<&'static str>) {
     if cfg!(test) || std::env::var_os("CURSIO_SCRIPT").is_some() || off() {
         return;
     }
-    let _ = std::thread::Builder::new().name("adapters-ahead".into()).spawn(|| {
+    let _ = std::thread::Builder::new().name("adapters-ahead".into()).spawn(move || {
         let w = Where::of_window();
         // First, because it is quick: the person's own program is asked its version, so that no Thread pays the system's first look at a file that was just updated.
         ahead::ask_own_versions(&w);
-        let _ = put_ahead(&w, &|adapter| been_here(&w, adapter));
+        let _ = put_ahead(&w, &|adapter| on.contains(&adapter.name) && been_here(&w, adapter));
     });
 }
 
@@ -1628,7 +1619,7 @@ pub(crate) fn put_ahead(w: &Where, been_here: &dyn Fn(&Adapter) -> bool) -> Vec<
     sweep_all(&w.home, SystemTime::now());
     // The versions that no program runs from and that are not the newest go at the start, whatever the time of their folders says (`remove_old`).
     remove_old(&w.home);
-    wanted_ahead(w, been_here).into_iter().map(|adapter| (adapter.name, install_quietly(w, &adapter))).collect()
+    wanted_ahead(w, been_here).into_iter().map(|adapter| (adapter.name, ahead::quietly(w, &adapter))).collect()
 }
 
 /// Looks for a newer one in the background, once a day (an adapter with a pin has none to look for: its pin is put in place if it is not, the way a window does as
@@ -2080,6 +2071,3 @@ mod still_tests;
 #[path = "adapters_idle_tests.rs"]
 mod idle_tests;
 
-#[cfg(test)]
-#[path = "adapters_ahead_tests.rs"]
-mod ahead_tests;

@@ -80,7 +80,7 @@ pub fn slug(name: &str) -> String {
 
 /// The id of an entry that is a card's: the slug of its name, except for a card that was renamed, which keeps the id that its old name made: the id is what a person's saved order and hidden agents
 /// of the `+` menu and the agent used last in a folder say, so a new name never makes a new one (Grok became Grok Build, and its key is the id it had; `agents::FORMER_NAMES` has the names).
-fn id_of_known(name: &str) -> String {
+pub(crate) fn id_of_known(name: &str) -> String {
     let renamed = crate::vendors::VendorId::Grok.spec();
     if name.trim().eq_ignore_ascii_case(renamed.display_name) { renamed.key.to_string() } else { slug(name) }
 }
