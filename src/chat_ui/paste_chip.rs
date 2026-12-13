@@ -414,3 +414,5 @@ mod hostile_tests;
 mod big_tests;
 #[cfg(test)]
 mod draft_tests;
+#[cfg(test)]
+mod whole_tests;
