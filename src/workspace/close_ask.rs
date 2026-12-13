@@ -56,6 +56,10 @@ pub(super) enum Stand {
     Program,
     /// A command that the agent of a Thread left running.
     Left,
+    /// An agent stopped with an error that the person has not looked at: it reads before what finished well.
+    Failed,
+    /// An agent stopped at the limit of its plan and the person has not looked: nothing is broken (`mark::Status::Limit`).
+    Limit,
     Unseen,
     /// The person marked the pane as unread (`unread_marks.rs`).
     Marked,
@@ -78,6 +82,8 @@ impl Stand {
             Stand::Working => tr!("is still working"),
             Stand::Program => tr!("is running"),
             Stand::Left => tr!("was left running"),
+            Stand::Failed => tr!("has failed, and you have not looked yet"),
+            Stand::Limit => tr!("has reached its limit, and you have not looked yet"),
             Stand::Unseen => tr!("has finished, and you have not looked yet"),
             Stand::Marked => tr!("is marked as unread"),
             Stand::Output => tr!("has new output you have not seen"),
@@ -94,6 +100,8 @@ impl Stand {
         match self {
             Stand::Waiting => mark::Status::Needs,
             Stand::Working | Stand::Program | Stand::Left => mark::Status::Working,
+            Stand::Failed => mark::Status::Failed,
+            Stand::Limit => mark::Status::Limit,
             Stand::Unseen | Stand::Marked | Stand::Output => mark::Status::Unseen,
         }
     }

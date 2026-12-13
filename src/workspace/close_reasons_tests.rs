@@ -8,7 +8,7 @@ use super::*;
 
 /// A pane that holds nothing to be asked about: a shell that did not ring.
 fn quiet(pane: PaneId) -> Facts {
-    Facts { pane, who: format!("pane {pane}"), busy: None, agent: false, rings: false, by_hand: false }
+    Facts { pane, who: format!("pane {pane}"), busy: None, agent: false, rings: false, by_hand: false, ended: Stand::Unseen }
 }
 
 /// An agent at rest that was looked at.
@@ -27,6 +27,16 @@ fn works(pane: PaneId) -> Facts {
 /// An agent that ended its turn while nobody looked.
 fn ended(pane: PaneId) -> Facts {
     Facts { rings: true, ..agent(pane) }
+}
+
+/// An agent that stopped with an error while nobody looked.
+fn failed(pane: PaneId) -> Facts {
+    Facts { ended: Stand::Failed, ..ended(pane) }
+}
+
+/// An agent that stopped at the limit of its plan while nobody looked.
+fn limited(pane: PaneId) -> Facts {
+    Facts { ended: Stand::Limit, ..ended(pane) }
 }
 
 /// A shell that rang, or a program of it ended, while nobody looked.
@@ -129,4 +139,35 @@ fn the_two_new_states_have_the_dot_of_what_was_not_looked_at_and_words_of_their_
     assert_eq!(Stand::Output.status(), mark::Status::Unseen);
     assert!(Stand::Waiting.runs() && Stand::Working.runs(), "what waits and what works is running");
     assert!(![Stand::Unseen, Stand::Marked, Stand::Output].iter().any(|stand| stand.runs()), "what was not looked at is not");
+}
+
+#[test]
+fn an_agent_that_stopped_with_an_error_nobody_saw_is_named_as_failed_and_not_as_finished() {
+    // The card of the Board says `Failed` of it, so the question must not say that it finished.
+    assert_eq!(named(false, &[failed(1)]), vec![(1, Stand::Failed)]);
+    assert_eq!(named(false, &[limited(1)]), vec![(1, Stand::Limit)], "a plan's limit is told as the limit, nothing is broken");
+    assert_eq!(
+        named(true, &[works(1), failed(2), limited(3), ended(4)]),
+        vec![(1, Stand::Working), (2, Stand::Failed), (3, Stand::Limit), (4, Stand::Unseen)],
+        "beside a busy agent in the tab in front each is named as it ended"
+    );
+    assert_eq!(named(true, &[failed(1)]), Vec::<(PaneId, Stand)>::new(), "alone in the tab in front it is looked at: no reason");
+    assert_eq!(
+        named(false, &[ended(1), failed(2), works(3), waits(4)]),
+        vec![(4, Stand::Waiting), (3, Stand::Working), (2, Stand::Failed), (1, Stand::Unseen)],
+        "what waits first, what works, what failed, and what finished well last"
+    );
+    assert_eq!(named(false, &[Facts { rings: false, ..failed(1) }]), Vec::<(PaneId, Stand)>::new(), "a failure that was looked at is no reason");
+    assert_eq!(named(false, &[Facts { by_hand: true, ..failed(1) }]), vec![(1, Stand::Marked)], "a mark by hand is the one line, as it was");
+}
+
+#[test]
+fn a_failure_has_words_and_a_dot_of_its_own_and_runs_nothing() {
+    let all = [Stand::Waiting, Stand::Working, Stand::Program, Stand::Left, Stand::Failed, Stand::Limit, Stand::Unseen, Stand::Marked, Stand::Output];
+    let words: std::collections::HashSet<&str> = all.into_iter().map(Stand::words).collect();
+    assert_eq!(words.len(), all.len(), "a state, a sentence");
+    assert!(Stand::Failed.words().contains("failed") && !Stand::Failed.words().contains("finished"));
+    assert_eq!(Stand::Failed.status(), mark::Status::Failed);
+    assert_eq!(Stand::Limit.status(), mark::Status::Limit, "the limit of a plan is never drawn as what is broken");
+    assert!(!Stand::Failed.runs() && !Stand::Limit.runs(), "closing ends nothing that runs");
 }

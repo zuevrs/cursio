@@ -176,3 +176,12 @@ fn a_pane_asks_for_itself_alone_where_its_tab_is_not_in_front_and_not_at_all_whe
     assert!(!is_open(cx, &scene), "no card is asked for a pane in the tab in front");
     assert_eq!(cx.read(|cx| scene.view.read(cx).tabs[0].root.leaves()), vec![FIRST], "it is closed");
 }
+
+#[gpui_kit::test]
+fn an_agent_that_stopped_with_an_error_while_nobody_looked_is_named_as_failed(cx: &mut TestAppContext) {
+    let scene = open(cx, &[&[FIRST], &[FIRST + 1], &[FIRST + 2]]);
+    set(cx, &scene, FIRST + 1, AgentState::Error, true);
+    close_tab(cx, &scene, 1, false);
+    assert_eq!(tabs(cx, &scene), 3, "the first press closes nothing");
+    assert_eq!(named(cx, &scene), vec![(FIRST + 1, Stand::Failed)], "the card of the Board says it failed, so the question does not say it finished");
+}

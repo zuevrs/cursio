@@ -3,7 +3,7 @@
 //! same card, and each reason is a line of it:
 //!
 //! - an agent waits for the person (`Stand::Waiting`), and one is still working (`Stand::Working`), as in any tab;
-//! - an agent ended its turn and the person has not looked yet: an answer that was not seen (`Stand::Unseen`);
+//! - an agent ended its turn and the person has not looked yet: an answer that was not seen (`Stand::Unseen`), or a failure that was not seen (`Stand::Failed`, and `Stand::Limit` where it stopped at the limit of its plan);
 //! - the person marked the pane as unread (`Stand::Marked`, `unread_marks.rs`);
 //! - a pane that is no agent's rang, or a program in it ended, since the person looked: new output (`Stand::Output`).
 //!
@@ -33,6 +33,8 @@ pub(super) struct Facts {
     pub rings: bool,
     /// Whether it rings because the person marked it.
     pub by_hand: bool,
+    /// How an agent that rings ended, which is what its line says: it finished (`Unseen`), failed (`Failed`) or stopped at the limit of its plan (`Limit`).
+    pub ended: Stand,
 }
 
 /// The lines that closing names for the panes whose facts are `panes`, in the order the panes came in (`close_ask::rows` puts them in the order they are read).
@@ -46,7 +48,7 @@ pub(super) fn reasons(in_front: bool, panes: &[Facts]) -> Vec<Line> {
     if in_front {
         // Nothing but what is busy is a reason where the person is looking, and an agent that ended unseen is named only beside one that is.
         if !lines.is_empty() {
-            let ended: Vec<Line> = panes.iter().filter(|facts| facts.busy.is_none() && facts.rings && facts.agent && !facts.by_hand).map(|facts| line(facts, Stand::Unseen)).collect();
+            let ended: Vec<Line> = panes.iter().filter(|facts| facts.busy.is_none() && facts.rings && facts.agent && !facts.by_hand).map(|facts| line(facts, facts.ended)).collect();
             lines.extend(ended);
         }
         return lines;
@@ -55,10 +57,19 @@ pub(super) fn reasons(in_front: bool, panes: &[Facts]) -> Vec<Line> {
         if facts.by_hand {
             lines.push(line(facts, Stand::Marked));
         } else if facts.rings && facts.busy.is_none() {
-            lines.push(line(facts, if facts.agent { Stand::Unseen } else { Stand::Output }));
+            lines.push(line(facts, if facts.agent { facts.ended } else { Stand::Output }));
         }
     }
     lines
+}
+
+/// How the agent of a pane ended its turn, as its line says it: the card of the Board says `Failed` of a run that stopped with an error, so the question does not say it finished.
+fn ended_as(agent: Option<&rail::Agent>) -> Stand {
+    match agent {
+        Some(agent) if rail::stopped_at_limit(agent.look, agent.message.as_deref()) => Stand::Limit,
+        Some(agent) if agent.look == rail::Look::Error => Stand::Failed,
+        _ => Stand::Unseen,
+    }
 }
 
 impl Workspace {
@@ -81,7 +92,7 @@ impl Workspace {
                     (None, Some(agent)) => agent.name.clone(),
                     (None, None) => self.pane_name(pane, cx),
                 };
-                Some(Facts { pane, who, busy: busy.map(|(state, _)| state), agent: agent.is_some(), rings: view.attention, by_hand: self.unread_by_hand(pane) })
+                Some(Facts { pane, who, busy: busy.map(|(state, _)| state), agent: agent.is_some(), rings: view.attention, by_hand: self.unread_by_hand(pane), ended: ended_as(agent) })
             })
             .collect()
     }
@@ -122,7 +133,7 @@ impl Workspace {
             .into_iter()
             .filter_map(|pane| {
                 let (busy, who) = self.busy_in(&[pane], cx).pop()?;
-                Some(Facts { pane, who, busy: Some(busy), agent: true, rings: false, by_hand: false })
+                Some(Facts { pane, who, busy: Some(busy), agent: true, rings: false, by_hand: false, ended: Stand::Unseen })
             })
             .collect()
     }

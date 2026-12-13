@@ -1949,6 +1949,8 @@ Name the group	Назовите группу
 is waiting for your answer	ждёт вашего ответа
 is still working	ещё работает
 has finished, and you have not looked yet	закончил, а вы ещё не смотрели
+has failed, and you have not looked yet	завершился сбоем, а вы ещё не смотрели
+has reached its limit, and you have not looked yet	дошёл до лимита, а вы ещё не смотрели
 Go to pane	Перейти к панели
 and {n} more	и ещё {n}	и ещё {n}	и ещё {n}
 Close this tab?	Закрыть эту вкладку?
