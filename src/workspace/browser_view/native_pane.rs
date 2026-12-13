@@ -62,6 +62,9 @@ mod blank_tab_tests;
 // A page that did not load is called by its address, not by the title of the page before it.
 #[cfg(all(test, feature = "offscreen"))]
 mod failed_name_tests;
+// However many tabs a pane has, the plus and the tab in front stay inside it.
+#[cfg(all(test, feature = "offscreen"))]
+mod tab_row_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod search_tests;
 
@@ -150,6 +153,8 @@ pub(super) struct Native {
     believed: Option<web::Believed>,
     /// The rows under the address field (`native_pane/suggest.rs`).
     suggest: suggest::Suggest,
+    /// The row of the tabs' chips, where it is scrolled to.
+    chips: tab_chip::Row,
 }
 
 #[cfg(test)]
@@ -462,6 +467,7 @@ impl Workspace {
             picking: false,
             believed: None,
             suggest: Self::native_suggest_new(window, cx),
+            chips: tab_chip::Row::default(),
         });
         self.browser.native_failed = false;
         self.native_open_tab(None, window, cx);
@@ -1202,7 +1208,8 @@ impl Workspace {
     }
 
     /// The chips of the person's tabs, the plus, and the chip that goes to the agent's browser where it has one. None where there is one tab and no such chip (`strip_wanted`): the head's
-    /// address says the page, and the plus is in the head's right group (`native_newtab`).
+    /// address says the page, and the plus is in the head's right group (`native_newtab`). The chips are a row that scrolls where they do not fit, and the plus and the agent's chip stand
+    /// after it, so that neither is ever pushed out of the pane (`tab_chip::Row`).
     fn native_tabs(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let theme = self.theme;
         let (chips, current): (Vec<(TabId, String)>, TabId) = match self.browser.native.as_ref() {
@@ -1213,15 +1220,10 @@ impl Workspace {
             return None;
         }
         let names = tab_chip::Names { chip: "native-tab", close: "native-tab-close" };
-        Some(div()
-            .flex_none()
-            .h(px(tab_chip::TAB_STRIP))
-            .px(px(design::SM))
-            .flex()
-            .items_center()
-            .gap(px(design::XS))
-            .overflow_hidden()
-            .children(chips.into_iter().map(|(id, label)| {
+        let front = chips.iter().position(|(id, _)| *id == current);
+        let chips = chips
+            .into_iter()
+            .map(|(id, label)| {
                 tab_chip::tab_chip(
                     names,
                     id as usize,
@@ -1234,7 +1236,18 @@ impl Workspace {
                         cx.stop_propagation();
                     }),
                 )
-            }))
+            })
+            .collect();
+        let row = self.browser.native.as_ref()?.chips.of("native-tabs", front, chips);
+        Some(div()
+            .flex_none()
+            .h(px(tab_chip::TAB_STRIP))
+            .px(px(design::SM))
+            .flex()
+            .items_center()
+            .gap(px(design::XS))
+            .overflow_hidden()
+            .child(row)
             .child(self.native_newtab(None, cx))
             .child(div().flex_1())
             .children(self.native_agent_chip(cx)))

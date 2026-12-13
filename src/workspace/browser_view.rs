@@ -418,6 +418,8 @@ pub(super) struct Browser {
     native_failed: bool,
     /// An agent opened a page while no pane had made the person's own pages yet: the draw that makes them begins on the agent's browser (`native_begin`) and takes this.
     agent_first: bool,
+    /// The row of the chips of the agent's browser's tabs, where it is scrolled to.
+    chips: tab_chip::Row,
 }
 
 impl Browser {
@@ -463,6 +465,7 @@ impl Browser {
             native_seen: None,
             native_failed: false,
             agent_first: false,
+            chips: tab_chip::Row::default(),
         }
     }
 }
@@ -2742,15 +2745,11 @@ impl Workspace {
         }
         let theme = self.theme;
         let names = tab_chip::Names { chip: "browser-tab", close: "browser-tab-close" };
-        Some(div()
-            .flex_none()
-            .h(px(tab_chip::TAB_STRIP))
-            .px(px(design::SM))
-            .flex()
-            .items_center()
-            .gap(px(design::XS))
-            .overflow_hidden()
-            .children(self.browser.tabs.iter().map(|tab| {
+        let chips = self
+            .browser
+            .tabs
+            .iter()
+            .map(|tab| {
                 let n = tab.n;
                 tab_chip::tab_chip(
                     names,
@@ -2764,7 +2763,18 @@ impl Workspace {
                         cx.stop_propagation();
                     }),
                 )
-            }))
+            })
+            .collect();
+        let front = self.browser.tabs.iter().position(|tab| tab.current);
+        Some(div()
+            .flex_none()
+            .h(px(tab_chip::TAB_STRIP))
+            .px(px(design::SM))
+            .flex()
+            .items_center()
+            .gap(px(design::XS))
+            .overflow_hidden()
+            .child(self.browser.chips.of("browser-tabs", front, chips))
             .child(self.browser_newtab(None, cx)))
     }
 
