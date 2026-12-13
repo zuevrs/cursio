@@ -110,7 +110,8 @@ fn a_count_of_agents_takes_the_russian_form_of_its_count_and_a_short_list_is_nam
         let _speaking = crate::testkit::i18n::forced::speak(lang);
         plan::told(agents, &[]).expect("a line")
     };
-    assert_eq!(said(Lang::En, &five), "Cursio is set up for 5 agents. You can undo it in Settings, Agents.");
+    // Mended to the new words: the English line said `You can undo it` before the notices were put in plainer words.
+    assert_eq!(said(Lang::En, &five), "Cursio is set up for 5 agents. Undo it in Settings, Agents.");
     // Mended to the new fact: the line names Settings and its page in Russian, in the case that the sentence needs (в Настройках, the page «Агенты»).
     assert_eq!(said(Lang::Ru, &five), "Cursio настроен для: 5 агентов. Отменить можно в Настройках, на странице «Агенты».");
     assert_eq!(said(Lang::Ru, &five[..4]), "Cursio настроен для: 4 агента. Отменить можно в Настройках, на странице «Агенты».");

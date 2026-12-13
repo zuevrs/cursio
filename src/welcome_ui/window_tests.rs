@@ -437,10 +437,11 @@ fn the_switch_is_on_to_begin_with_and_a_press_on_it_or_on_its_words_turns_it_off
 fn continue_gives_each_agent_that_is_ready_what_the_set_up_switch_gives_it_and_says_so_once(cx: &mut TestAppContext) {
     let rows = vec![ready(Agent::Claude), ready(Agent::Codex), away(Agent::Cursor)];
     let (home, places, heard) = told_after_continue(cx, rows, "continue");
-    // Said once, as one quiet line that names the agents and where it is undone; the note at the start of a session is to be turned on.
+    // Said once, as one quiet line that names the agents and where it is undone; the note at the start of a session is to be turned on. The words of this line and of the ones that follow
+    // are mended to the new fact: `Undo it in Settings, Agents.` and `try again in Settings, Agents.` (they said `You can undo it` and `you can try again` before the notices were put in plainer words).
     assert_eq!(
         heard,
-        [Heard::Continued { told: Some("Cursio is set up for Claude Code and Codex. You can undo it in Settings, Agents.".into()), note: true }]
+        [Heard::Continued { told: Some("Cursio is set up for Claude Code and Codex. Undo it in Settings, Agents.".into()), note: true }]
     );
     for (agent, folder) in [("claude", ".claude"), ("codex", ".codex")] {
         assert!(home.join(folder).join("skills/cursio/SKILL.md").exists(), "{agent}: the skill is linked in its own folder");
@@ -574,7 +575,7 @@ fn an_agent_that_is_not_ready_is_never_written_to_and_the_ones_that_are_ready_ar
     let (home, _places, heard) = told_after_continue(cx, rows, "not-ready");
     assert_eq!(
         heard,
-        [Heard::Continued { told: Some("Cursio is set up for Codex. You can undo it in Settings, Agents.".into()), note: true }]
+        [Heard::Continued { told: Some("Cursio is set up for Codex. Undo it in Settings, Agents.".into()), note: true }]
     );
     assert!(home.join(".codex/skills/cursio/SKILL.md").exists());
     assert!(!home.join(".claude").exists() && !home.join(".cursor").exists(), "an agent that is signed out or away is left as it is");
@@ -588,7 +589,7 @@ fn an_agent_that_takes_no_note_is_set_up_without_the_note_being_asked_for(cx: &m
     let (home, _places, heard) = told_after_continue(cx, vec![ready(Agent::Omp), away(Agent::Claude)], "no-note");
     assert_eq!(
         heard,
-        [Heard::Continued { told: Some("Cursio is set up for omp. You can undo it in Settings, Agents.".into()), note: false }]
+        [Heard::Continued { told: Some("Cursio is set up for omp. Undo it in Settings, Agents.".into()), note: false }]
     );
     assert!(home.join(".omp/agent/skills/cursio/SKILL.md").exists());
     finish(&home);
@@ -665,7 +666,7 @@ fn a_folder_that_cannot_be_written_keeps_the_welcome_open_says_which_agent_and_w
     assert_eq!(
         *heard.borrow(),
         [Heard::Continued {
-            told: Some("Cursio is set up for Codex. Claude Code could not be set up: you can try again in Settings, Agents.".into()),
+            told: Some("Cursio is set up for Codex. Claude Code could not be set up: try again in Settings, Agents.".into()),
             note: true
         }]
     );
@@ -712,7 +713,7 @@ fn escape_after_a_failure_goes_on_and_says_what_was_set_up_and_what_was_not(cx: 
     assert_eq!(
         *heard.borrow(),
         [Heard::Continued {
-            told: Some("Cursio is set up for Codex. Claude Code could not be set up: you can try again in Settings, Agents.".into()),
+            told: Some("Cursio is set up for Codex. Claude Code could not be set up: try again in Settings, Agents.".into()),
             note: true
         }]
     );
@@ -737,7 +738,7 @@ fn turning_the_switch_off_after_a_failure_lets_the_failure_go_and_continue_close
     // What was set up before the failure is still said once; Claude Code is not named as a failure the person turned away from.
     assert_eq!(
         *heard.borrow(),
-        [Heard::Continued { told: Some("Cursio is set up for Codex. You can undo it in Settings, Agents.".into()), note: true }]
+        [Heard::Continued { told: Some("Cursio is set up for Codex. Undo it in Settings, Agents.".into()), note: true }]
     );
     finish(&home);
 }
@@ -760,7 +761,7 @@ fn a_setting_that_cannot_be_saved_is_said_and_the_next_continue_goes_on_without_
     press_where_it_is(cx, handle, "welcome-next", 1);
     assert_eq!(
         heard.borrow()[1],
-        Heard::Continued { told: Some("Cursio is set up for Claude Code and Codex. You can undo it in Settings, Agents.".into()), note: false }
+        Heard::Continued { told: Some("Cursio is set up for Claude Code and Codex. Undo it in Settings, Agents.".into()), note: false }
     );
     // Esc after it is the same way out.
     cx.update(|cx| view.update(cx, |view, cx| view.fail("the config file cannot be written".into(), cx)));
