@@ -173,6 +173,9 @@ impl Sheet {
     fn new(theme: Theme, mono: SharedString, setup: Setup, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search = cx.new(|cx| Field::new(tr!("Search omp's settings"), theme, 12.5, window, cx));
         let changes = cx.subscribe_in(&search, window, |this, _, _: &FieldEvent, _, cx| this.searched(cx));
+        // The settings that are listed are a list under the line: its ends and its pages are asked for from the line (`Field::list_keys`), and the arrows are `key_down`'s.
+        let this = cx.weak_entity();
+        search.update(cx, |field, _| field.list_keys(move |key, window, cx| this.update(cx, |sheet, cx| sheet.edge(key, window, cx)).unwrap_or(false)));
         let Setup { runner, machine, foot, form, models, roles } = setup;
         let mut sheet = Sheet {
             theme,
@@ -410,6 +413,11 @@ impl Sheet {
                 self.step(if key == "down" { 1 } else { -1 }, window, cx);
                 cx.stop_propagation();
             }
+            // Home and End are the first and the last row, and the page keys a page on, where the keyboard is on the list: the fields keep them for their text, and the search takes the chords instead.
+            "home" | "end" | "pageup" | "pagedown" if plain && !keys.modifiers.shift && on_list => {
+                self.edge(key, window, cx);
+                cx.stop_propagation();
+            }
             "left" | "right" if plain && !keys.modifiers.shift && on_list => {
                 self.nudge(if key == "right" { 1 } else { -1 }, cx);
                 cx.stop_propagation();
@@ -493,6 +501,22 @@ impl Sheet {
         window.focus(&self.focus, cx);
         self.scroll.scroll_to_item(self.child_of(next));
         cx.notify();
+    }
+
+    /// An end of the list or a page on (`controls::step`): the light goes to the first or the last row that is listed, or a page away, and stops there; the keyboard goes to the list, as an arrow takes it.
+    /// False where no row is listed, and the key is the field's.
+    fn edge(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let ids = self.visible();
+        if ids.is_empty() {
+            return false;
+        }
+        let at = self.cursor.as_ref().and_then(|cursor| ids.iter().position(|id| id == cursor)).unwrap_or(0);
+        let next = controls::step(at, key, ids.len(), controls::PAGE);
+        self.cursor = Some(ids[next].clone());
+        window.focus(&self.focus, cx);
+        self.scroll.scroll_to_item(self.child_of(next));
+        cx.notify();
+        true
     }
 
     /// Enter on a row: a switch flips, a number or a text is edited, and the menu of an enum with many choices opens.
