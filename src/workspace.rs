@@ -523,6 +523,11 @@ mod warm_watch_account_tests;
 // The same, the window's side: the agent that a press of New Thread takes is the one that is held for (b2408).
 #[cfg(all(test, feature = "offscreen"))]
 mod warm_first_watch_tests;
+// The way back from an agent's screen takes the held adapter, for each agent that holds one; a switch to a Thread that is alive starts nothing.
+#[cfg(all(test, feature = "offscreen"))]
+mod warm_back_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod switch_alive_tests;
 // `Continue from a summary`: a new session of the same agent in the pane's place, with a summary in its field (`build55_carry_on_summary`).
 mod carry_summary;
 #[cfg(all(test, feature = "offscreen"))]

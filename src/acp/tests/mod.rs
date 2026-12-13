@@ -218,6 +218,8 @@ mod settings_parity;
 // A starter whose first session comes late (Hermes Agent), and a past Thread whose replay is slow to begin: what the Thread tells and what the agent is sent, in order.
 mod slow_load;
 mod slow_starter;
+// A window that comes to a Thread whose adapter is alive is told it from memory and asks the agent nothing.
+mod alive_thread;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {
