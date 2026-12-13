@@ -53,6 +53,32 @@ const INBOX_SLICE: Duration = Duration::from_millis(4);
 const INBOX_REST: Duration = Duration::from_millis(1);
 /// How many events are applied between two looks at the clock: one look costs less than any one of them.
 const INBOX_CHUNK: usize = 32;
+/// How many bytes of chat text are applied between two looks at the clock, whatever the number of events: a Thread told again holds events of tens of kilobytes (a long answer, the text of a
+/// command), and `INBOX_CHUNK` of those are megabytes to read and apply before the clock is looked at, far past the slice.
+const INBOX_CHUNK_BYTES: usize = 256 * 1024;
+
+/// What an event of the inbox weighs against `INBOX_CHUNK_BYTES`: the text of a chat event, which is what a told Thread is made of. Nothing else counts: a title, a bell or a size is small.
+fn inbox_weight(event: &Incoming) -> usize {
+    match event {
+        Incoming::Chat(json) => json.len(),
+        _ => 0,
+    }
+}
+
+/// How many of the events at the front of the inbox, with these weights, are applied before the clock is looked at again: at most `INBOX_CHUNK` of them and at most `INBOX_CHUNK_BYTES` of
+/// text. The first is always taken, however large it is, so that the pump never stops at an event that no chunk could hold; none is cut. Nothing for no events.
+fn chunk_length(weights: impl IntoIterator<Item = usize>) -> usize {
+    let mut taken = 0;
+    let mut bytes = 0usize;
+    for weight in weights.into_iter().take(INBOX_CHUNK) {
+        if taken > 0 && bytes.saturating_add(weight) > INBOX_CHUNK_BYTES {
+            break;
+        }
+        bytes = bytes.saturating_add(weight);
+        taken += 1;
+    }
+    taken
+}
 
 /// What a pane says when the session that its agent was started to go back to is not there: what happened and the one thing to do, and the cause on a line of its own below
 /// (`carry_on::missing_session_note` says the same where the agent is not started at all).
@@ -3473,8 +3499,9 @@ impl Terminal {
     }
 
     /// `flush_incoming` for the pane's pump: what came is applied in order for `budget` at most, and what is left stands at the front of the inbox for the next slice. A saved Thread told
-    /// again from its first row is one burst of tens of thousands of events, and all of them were applied before the window drew or took a key. At least one chunk of events is always
-    /// applied, so that a budget of nothing still makes way. Whether some events are left.
+    /// again from its first row is one burst of tens of thousands of events, and all of them were applied before the window drew or took a key. The clock is looked at after each chunk,
+    /// which is bounded by the number of its events and by the bytes of their text (`chunk_length`). At least one chunk of events is always applied, so that a budget of nothing still
+    /// makes way. Whether some events are left.
     fn flush_incoming_within(&mut self, budget: Duration, cx: &mut Context<Self>) -> bool {
         if !self.light {
             apply_restored_offset(self.id, &self.term);
@@ -3490,7 +3517,8 @@ impl Terminal {
         let began = Instant::now();
         let mut rest = batch.into_iter();
         loop {
-            let chunk: Vec<Incoming> = rest.by_ref().take(INBOX_CHUNK).collect();
+            let length = chunk_length(rest.as_slice().iter().map(inbox_weight));
+            let chunk: Vec<Incoming> = rest.by_ref().take(length).collect();
             self.handle_events(chunk, cx);
             if rest.len() == 0 {
                 return false;

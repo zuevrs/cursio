@@ -106,3 +106,61 @@ fn a_burst_that_fits_the_budget_is_one_slice_and_the_full_flush_takes_all_of_it_
     assert_eq!(waiting(cx, &terminal), 0, "`flush_incoming` is the whole of the inbox, as the callers that read what the pane holds expect");
     assert_eq!(said(cx, &terminal).len(), burst * 2);
 }
+
+#[test]
+fn a_chunk_is_bounded_by_its_events_and_by_the_bytes_of_their_text_and_always_takes_the_first_event() {
+    assert_eq!(chunk_length([]), 0, "no events, no chunk");
+    assert_eq!(chunk_length(std::iter::repeat_n(100, 100)), INBOX_CHUNK, "small events: their number is the bound");
+    assert_eq!(chunk_length(std::iter::repeat_n(0, 100)), INBOX_CHUNK, "events of no weight (a title, a bell) are bound by their number too");
+    assert_eq!(chunk_length(std::iter::repeat_n(100, 5)), 5, "fewer events than the bound are all of the chunk");
+
+    let sixty = 60 * 1024;
+    let fit = INBOX_CHUNK_BYTES / sixty;
+    assert!((2..INBOX_CHUNK).contains(&fit), "events of sixty kilobytes are a few to a chunk and not all {INBOX_CHUNK} of them");
+    assert_eq!(chunk_length(std::iter::repeat_n(sixty, 100)), fit, "as many as the bytes hold");
+
+    let half = INBOX_CHUNK_BYTES / 2;
+    assert_eq!(chunk_length([half, half, 1]), 2, "a chunk that fills the bytes to the last one is whole, and the next event is not in it");
+    assert_eq!(chunk_length([half, half + 1]), 1, "one byte over leaves the event out, and does not cut it");
+    assert_eq!(chunk_length([10, 10, INBOX_CHUNK_BYTES, 10]), 2, "an event that no room is left for begins the next chunk");
+    assert_eq!(chunk_length([INBOX_CHUNK_BYTES * 40, 1, 1]), 1, "the first event is taken however large, and so the pump never stops at one");
+    assert_eq!(chunk_length([usize::MAX, usize::MAX]), 1, "the weights are added without overflow");
+}
+
+#[test]
+fn a_told_thread_of_three_thousand_turns_is_taken_in_chunks_that_hold_every_event_once_and_none_past_the_bounds() {
+    // What one turn tells: the person's words, an answer in pieces, a command and what it printed, a long reply.
+    let turn = [120, 60, 80, 2_000, 150, 40_000, 90, 300, 60 * 1024, 70];
+    let weights: Vec<usize> = (0..3000).flat_map(|_| turn).collect();
+    assert_eq!(weights.len(), 30_000, "thirty thousand events");
+    let (mut at, mut chunks) = (0, 0);
+    while at < weights.len() {
+        let length = chunk_length(weights[at..].iter().copied());
+        assert!(length >= 1, "a chunk takes at least one event, or the pump never gets to the end");
+        assert!(length <= INBOX_CHUNK, "a chunk of {length} events is over the bound of {INBOX_CHUNK}");
+        let bytes: usize = weights[at..at + length].iter().sum();
+        assert!(length == 1 || bytes <= INBOX_CHUNK_BYTES, "a chunk of {length} events holds {bytes} bytes, over {INBOX_CHUNK_BYTES}");
+        at += length;
+        chunks += 1;
+    }
+    assert_eq!(at, weights.len(), "every event is in a chunk, once and in order");
+    assert!(chunks >= weights.len().div_ceil(INBOX_CHUNK), "no chunk is larger than the bound, so there are at least {} of them", weights.len().div_ceil(INBOX_CHUNK));
+}
+
+#[gpui_kit::test]
+fn a_burst_of_long_events_is_applied_a_chunk_of_bytes_at_a_time_in_order(cx: &mut TestAppContext) {
+    let (_session, terminal) = pane(93, cx);
+    begin(cx, &terminal);
+    let burst: Vec<String> = (0..10).map(|at| format!("{at:02} {}", "x".repeat(60 * 1024))).collect();
+    put_in_inbox(cx, &terminal, burst.clone());
+
+    // Sixty kilobytes of text and a little more for each event: four of them are under the bytes of a chunk and five are over.
+    assert!(slice(cx, &terminal, Duration::ZERO), "events are left");
+    assert_eq!(said(cx, &terminal), burst[..4], "the first chunk is four events, though the bound of events is {INBOX_CHUNK}");
+    assert_eq!(waiting(cx, &terminal), 6);
+    assert!(slice(cx, &terminal, Duration::ZERO));
+    assert_eq!(said(cx, &terminal), burst[..8], "the next four follow the first four");
+    assert!(!slice(cx, &terminal, Duration::ZERO), "the last two make the last chunk, and nothing is left");
+    assert_eq!(said(cx, &terminal), burst, "every event is in, once and in order");
+    assert_eq!(waiting(cx, &terminal), 0);
+}
