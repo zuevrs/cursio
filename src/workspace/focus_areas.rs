@@ -48,7 +48,7 @@ impl Area {
 }
 
 /// The area `delta` places on from `here` among those that are `shown` (in the order of the window), round the ends. A keyboard that is in none of
-/// them (a sheet has it, the palette) starts from the panes, which is where it comes back to.
+/// them (a sheet has it, the palette) starts from the panes, which is where a sheet gives it back; the palette gives it back to where it took it from (`Workspace::dismiss_palette`).
 pub(super) fn step(shown: &[Area], here: Option<Area>, delta: isize) -> Option<Area> {
     if shown.is_empty() {
         return None;
