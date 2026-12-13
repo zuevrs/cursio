@@ -44,12 +44,12 @@ fn with_option(mut said: Value, id: &str, value: Value) -> Value {
 
 /// What the rule says of a Thread that has told nothing of its context and its plan, and has no door and no plugins.
 fn at_rest(footer: &Footer) -> Calm {
-    calm::plan(&Facts { footer, usage: None, left: None, door: None, plugins: &[], foot_behind: &[] })
+    calm::plan(&Facts { footer, usage: None, left: None, door: None, plugins: &[], behind: &[] })
 }
 
 /// The same, for a foot line that has no room for the chip of the mode: it left the chip behind its overflow (`slots::Plan::behind`), so the menu of the model is the way to the mode.
 fn cramped(footer: &Footer) -> Calm {
-    calm::plan(&Facts { footer, usage: None, left: None, door: None, plugins: &[], foot_behind: &[Slot::Mode] })
+    calm::plan(&Facts { footer, usage: None, left: None, door: None, plugins: &[], behind: &[Slot::Mode] })
 }
 
 fn used(percent: u64) -> Usage {
@@ -138,7 +138,7 @@ fn a_thread_that_has_told_everything_has_three_chips_in_the_bar_and_every_other_
     // The busiest Thread: omp, with its context a tenth full, the plan told and plenty left, the door to its sheet and two plugins.
     let footer = footer_of("omp", &fixtures::omp_reasoning());
     let (usage, left, plugins) = (used(12), calm_left(), two_plugins());
-    let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: Some("omp settings"), plugins: &plugins, foot_behind: &[] });
+    let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: Some("omp settings"), plugins: &plugins, behind: &[] });
     // MENDED: the access chip and the ring are in the bar too (the plan, the gear and the buttons are rows of the menu still).
     assert_eq!(plan.bar, vec![Slot::Model, Slot::Mode, Slot::Ring], "the model, the access and the ring, where the old bar had those, the plan, the gear and two buttons");
     assert_eq!(
@@ -147,7 +147,7 @@ fn a_thread_that_has_told_everything_has_three_chips_in_the_bar_and_every_other_
         "the plan, the door and the plugins, in the order that the bar had them: the context has no row, the ring is its one door (the owner's A870), and the mode has none either while its chip is in the foot line (A933d)"
     );
     // MENDED for the owner's A933d: where the foot line has no room for the access chip the row of the mode comes back, first, where it stood.
-    let narrow = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: Some("omp settings"), plugins: &plugins, foot_behind: &[Slot::Mode] });
+    let narrow = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: Some("omp settings"), plugins: &plugins, behind: &[Slot::Mode] });
     assert_eq!(narrow.lower, vec![Lower::Mode, Lower::Left, Lower::Door, Lower::Plugin(0), Lower::Plugin(1)], "the mode first, as it was, where its chip has no room");
 }
 
@@ -184,17 +184,17 @@ fn the_ring_is_in_the_bar_at_every_figure_and_the_menu_has_no_row_of_the_context
     let footer = footer_of("Claude", &fixtures::claude_code());
     for percent in [0, 12, 74, 75, 80, 95, 100, 140] {
         let usage = used(percent);
-        let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[], foot_behind: &[] });
+        let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[], behind: &[] });
         // The owner's A870: the card of the context opens from the ring, so the menu has no second door to it (`Lower` has no row of the context).
         assert!(plan.has(Slot::Ring), "{percent} per cent full");
     }
     // An agent that says only what it cost (no size to be a part of): the ring stands for it, as words, and the menu has no row of its cost either.
     let cost = Usage { used: 0, size: 0, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) };
-    let plan = calm::plan(&Facts { footer: &footer, usage: Some(&cost), left: None, door: None, plugins: &[], foot_behind: &[] });
+    let plan = calm::plan(&Facts { footer: &footer, usage: Some(&cost), left: None, door: None, plugins: &[], behind: &[] });
     assert!(plan.has(Slot::Ring), "{plan:?}");
     // And an agent that said nothing of either has neither.
     let nothing = Usage { used: 0, size: 0, cost: None };
-    let plan = calm::plan(&Facts { footer: &footer, usage: Some(&nothing), left: None, door: None, plugins: &[], foot_behind: &[] });
+    let plan = calm::plan(&Facts { footer: &footer, usage: Some(&nothing), left: None, door: None, plugins: &[], behind: &[] });
     assert!(!plan.has(Slot::Ring), "{plan:?}");
 }
 
@@ -202,9 +202,9 @@ fn the_ring_is_in_the_bar_at_every_figure_and_the_menu_has_no_row_of_the_context
 fn how_much_of_the_plan_is_left_is_in_the_bar_only_where_it_is_nearly_gone() {
     let footer = footer_of("Claude", &fixtures::claude_code());
     let (calm_one, danger) = (calm_left(), nearly_gone());
-    let plan = calm::plan(&Facts { footer: &footer, usage: None, left: Some(&calm_one), door: None, plugins: &[], foot_behind: &[] });
+    let plan = calm::plan(&Facts { footer: &footer, usage: None, left: Some(&calm_one), door: None, plugins: &[], behind: &[] });
     assert!(!plan.has(Slot::Left) && plan.lower.contains(&Lower::Left), "plenty left is a row: {plan:?}");
-    let plan = calm::plan(&Facts { footer: &footer, usage: None, left: Some(&danger), door: None, plugins: &[], foot_behind: &[] });
+    let plan = calm::plan(&Facts { footer: &footer, usage: None, left: Some(&danger), door: None, plugins: &[], behind: &[] });
     assert!(plan.has(Slot::Left) && plan.lower.contains(&Lower::Left), "nearly gone is a chip, and the row has the words too: {plan:?}");
 }
 
@@ -227,7 +227,7 @@ fn an_agent_that_has_no_chip_of_the_model_has_nothing_taken_out_of_its_bar() {
     let footer = chat_options::footer("", &items);
     assert!(footer.model.is_none(), "no name and no model: no chip of the model");
     let (usage, left, plugins) = (used(12), calm_left(), two_plugins());
-    let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: None, plugins: &plugins, foot_behind: &[] });
+    let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: None, plugins: &plugins, behind: &[] });
     assert!(plan.lower.is_empty(), "no menu of the model, no lower rows: {plan:?}");
     for slot in [Slot::Mode, Slot::Menu(0), Slot::Ring, Slot::Left, Slot::Plugin(0), Slot::Plugin(1)] {
         assert!(plan.has(slot), "{slot:?} stays where it was: {:?}", plan.bar);
@@ -250,7 +250,7 @@ fn no_control_that_the_old_bar_had_is_left_without_a_way_to_it_for_any_agent_in_
                 for left in &lefts {
                     for door in doors {
                         for plugins in &plugin_sets {
-                            let plan = calm::plan(&Facts { footer: &footer, usage: usage.as_ref(), left: left.as_ref(), door, plugins, foot_behind: &[] });
+                            let plan = calm::plan(&Facts { footer: &footer, usage: usage.as_ref(), left: left.as_ref(), door, plugins, behind: &[] });
                             let reachable = |slot: Slot, row: Lower| plan.has(slot) || plan.lower.contains(&row);
                             let state = format!("{case}, moved off the usual: {mode_on}, usage {usage:?}, left {left:?}, door {door:?}, {} plugins", plugins.len());
                             seen += 1;
@@ -258,7 +258,7 @@ fn no_control_that_the_old_bar_had_is_left_without_a_way_to_it_for_any_agent_in_
                             if footer.mode.is_some() {
                                 assert!(reachable(Slot::Mode, Lower::Mode), "{state}: the mode");
                                 // The chip is the one door to it while the foot line holds the chip (the owner's A933d); where that line has no room, the row is the way, and the fact is never lost.
-                                let behind = calm::plan(&Facts { footer: &footer, usage: usage.as_ref(), left: left.as_ref(), door, plugins, foot_behind: &[Slot::Mode] });
+                                let behind = calm::plan(&Facts { footer: &footer, usage: usage.as_ref(), left: left.as_ref(), door, plugins, behind: &[Slot::Mode] });
                                 assert!(behind.lower.contains(&Lower::Mode), "{state}: the mode, where its chip has no room");
                                 assert!(!plan.lower.contains(&Lower::Mode), "{state}: and no second door to it where the chip is");
                             }
@@ -282,7 +282,7 @@ fn no_control_that_the_old_bar_had_is_left_without_a_way_to_it_for_any_agent_in_
                                 assert!(plan.lower.contains(&Lower::Plugin(place)), "{state}: plugin {place}");
                             }
                             // And a row says the same words whichever way it is asked: the key of each row is its own.
-                            let facts = Facts { footer: &footer, usage: usage.as_ref(), left: left.as_ref(), door, plugins, foot_behind: &[] };
+                            let facts = Facts { footer: &footer, usage: usage.as_ref(), left: left.as_ref(), door, plugins, behind: &[] };
                             let keys: Vec<String> = plan.lower.iter().filter_map(|row| calm::row_words(*row, &facts)).map(|words| words.key).collect();
                             let mut once = keys.clone();
                             once.sort();
@@ -324,7 +324,7 @@ fn moved_off_the_usual(mut said: Value) -> Value {
 fn the_words_of_a_row_are_the_agents_own_and_each_is_known_by_the_name_of_the_control_that_it_took_the_place_of() {
     let footer = footer_of("omp", &fixtures::omp_reasoning());
     let (usage, left, plugins) = (used(42), calm_left(), two_plugins());
-    let facts = Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: Some("omp settings"), plugins: &plugins, foot_behind: &[] };
+    let facts = Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: Some("omp settings"), plugins: &plugins, behind: &[] };
     let words = |row: Lower| calm::row_words(row, &facts).unwrap_or_else(|| panic!("words for {row:?}"));
     let mode = words(Lower::Mode);
     assert_eq!((mode.key.as_str(), mode.also.as_deref(), mode.label.as_str()), ("mode", Some("chat-opt-mode"), "Mode"), "{mode:?}");

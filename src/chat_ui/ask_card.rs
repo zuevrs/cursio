@@ -121,10 +121,10 @@ const OVER: f32 = 81.0;
 /// And what it puts under the pane: the padding of the pane's body (10), the border of its card (1) and the inset of the window (12).
 const UNDER: f32 = 23.0;
 
-/// What the card is filled with: the fill of the field under it, so that the two are of one family, a lit surface on the pane. (Raised is
-/// the pane itself in a dark scheme: a card of it would not stand off.)
+/// What the card is filled with: the one fill of the blocks round the field (`design::block_fill`), so that the card and the field under it are of one family, a lit surface on the pane
+/// (and on the Glass a panel that lets the desktop through). (Raised is the pane itself in a dark scheme: a card of it would not stand off.)
 pub(super) fn ground(theme: Theme) -> gpui_kit::Hsla {
-    field_ground(theme)
+    design::block_fill(&theme)
 }
 
 /// What a thing on the card is filled with in a state: a step of the text's colour over the card's own ground.
@@ -153,7 +153,7 @@ pub(super) fn dropping(style: StyleRefinement, theme: Theme) -> StyleRefinement 
 /// this colour and not in a tone's own, because the card's fill is the field's and no rung of the ladder: where it is hardly a step from
 /// the pane's (a Light look) this is the one line that tells the card from the pane under it, and a test holds it to that in every scheme.
 pub(super) fn edge(theme: Theme) -> gpui_kit::Hsla {
-    theme.outline_of(ground(theme))
+    design::block_edge(&theme)
 }
 
 /// The colour of the ring that the card is drawn with (`frame`): the ring of a card of the table (`design::CARD`), 12 per cent of the text mixed into the card's own fill (30

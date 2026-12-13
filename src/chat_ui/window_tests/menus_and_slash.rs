@@ -369,9 +369,9 @@ pub(super) fn crowded_bar() -> Vec<Event> {
     vec![Event::Settings { items }, Event::Usage { used: 80_000, size: 100_000, cost: None }]
 }
 
-/// The widest pane of these in which the crowded bar has the sandbox behind its three dots, drawn: the window is left at that width. Mended with build305 (the owner's A910, way C): the
-/// model is in the card, and the foot line is ONE line of 24 whose first two controls are the access and the ring, so a pane of 360 points keeps the sandbox and has the approval
-/// alone behind the dots (it had the sandbox, the approval, the ring and the voice there with the model's chip in the foot row).
+/// The widest pane of these in which the crowded bar has the sandbox behind its three dots, drawn: the window is left at that width. Mended with build305 (the owner's A910, way C) and
+/// for the owner's A1395: the model, the mode and the ring are in the card's row, which is the one row of 24 that the line under the card was, so the width that first pushes the sandbox behind
+/// the dots is found by looking, not by a number.
 pub(super) fn crowded_pane(window: &mut Window, cx: &mut App) -> f32 {
     [360.0f32, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0, 220.0, 200.0, 180.0]
         .into_iter()
@@ -921,11 +921,11 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
         assert!(lit.contains_key("chat-setting-fast-mode") && lit.contains_key("chat-opt-fast-mode-mark"), "Fast mode is on: {:?}", names_with(&lit, "chat-"));
         // The plan is no chip of the bar, and the mode is the chip of the access, which stands whatever the mode is.
         assert!(!lit.contains_key("chat-setting-collaboration_mode") && lit.contains_key("chat-setting-mode"), "the plan is not a chip and the access is: {:?}", names_with(&lit, "chat-"));
-        let (fast, model, foot) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"], lit["chat-foot-line"]);
-        // Mended with build305 (the owner's A910, way C): the model's chip is in the card's row and the foot line has the settings, so Fast mode is a chip of that line: as high as its chips
-        // (24, `field::FOOT_CHIP`), in the middle of it and under the model's chip. (Before: a chip like the model, as high, on the same row, before it.)
-        assert!((fast.3 - field::FOOT_CHIP).abs() <= 0.5 && ((fast.1 + fast.3 / 2.0) - (foot.1 + foot.3 / 2.0)).abs() <= 1.0, "it is a chip of the foot line: as high as its chips, in the middle of it: {fast:?} {foot:?}");
-        assert!(fast.1 >= model.1 + model.3 - 0.5, "under the model's chip, which is in the card: {fast:?} {model:?}");
+        let (fast, model) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"]);
+        // Mended to the new fact (the owner's A1395: the line under the card is gone): Fast mode is a chip of the card's bar, as high as its chips, in the middle of the model's chip
+        // and before it.
+        assert!((fast.3 - slots::HEIGHT).abs() <= 0.5 && ((fast.1 + fast.3 / 2.0) - (model.1 + model.3 / 2.0)).abs() <= 1.0, "it is a chip of the card's bar: as high as its chips, in the line of the model's: {fast:?} {model:?}");
+        assert!(fast.0 + fast.2 <= model.0 + 0.5, "before the model's chip: {fast:?} {model:?}");
         assert!(fast.2 < 100.0, "a short word and not `Fast mode: On`: {fast:?}");
     })
     .unwrap();
@@ -1440,10 +1440,6 @@ fn a_thread_whose_agent_ended_has_its_band_over_its_field_and_the_list_above_giv
     let (then, now) = (before["chat-transcript"], after["chat-transcript"]);
     let room = field.1 - (band.1 + band.3);
     assert!((then.3 - now.3 - (band.3 + room)).abs() <= 1.0, "the list is {} shorter, the band is {} high and the room is {room}: {then:?} then {now:?}", then.3 - now.3, band.3);
-    // Mended to the new fact (his A1109: the foot row is the one row under the field, and no strip hangs under it): the row under the field that stays is the foot line.
-    if let (Some(then), Some(now)) = (before.get("chat-foot-line"), after.get("chat-foot-line")) {
-        assert!(same_box(*then, *now), "{then:?} then {now:?}");
-    }
     // One line and two buttons, no pill that says the same: the old pill is the band now.
     assert!(after.contains_key("chat-ended-line") && after.contains_key("chat-ended-resume") && after.contains_key("chat-ended-terminal"), "{after:?}");
     let line = after["chat-ended-line"];

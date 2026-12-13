@@ -21,8 +21,6 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     // (`fix2_board_names` owns the Board and the Manager's rows).
     ("board-answer*", "fix2_board_names: the Answer button of a Board card is 51 x 18 (board.rs)"),
     ("session-family-toggle-*", "fix2_board_names: the fold line under a Manager in Sessions is 188 x 13 (card/family_rows.rs)"),
-    // The chain in the foot of a Thread's card: one button that is 20 high (as high as the line it stands in), and the parts inside it are cut to the room it has.
-    ("chat-where-*", "the computer, the folder and the branch inside the chain of a Thread's foot (chat-where, 20 high), which takes the press: words to read"),
     // Words and pictures that are shown, not pressed.
     ("overview-word-*", "the heading of a column of the Board: words"),
     ("overview-count-*", "the count in a column's heading: a number to read"),
@@ -52,9 +50,6 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
     ("chat-input", "the line of text inside the field, a box as wide as the room the controls leave it and one line high: the card round it (chat-field, 40 high as one row, 72 and more stacked) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 24 high), which takes the press"),
-    ("chat-place-words", "the words inside the quiet chip after the chain (chat-place, 20 high: `This Mac` or the name of the Computer), which takes the press"),
-    ("chat-place-mark", "a laptop or a server before the words of that chip, 12 across (`field::foot_mark`, fix473): a picture to look at, and the chip takes the press"),
-    ("chat-place-caret", "the caret after the words of that chip, 12 across: a picture to look at, and the chip takes the press"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),
     ("chat-head-*", "the mark and name of the agent over its turn (20 high): words to read, named so that a script can tell who said a turn"),
     ("msg-row-*", "the keyboard stop of a message, the same box as `chat-said-*` and `msg-box-*`: the words to read and select, which the keys walk (Shift-F10 opens its menu)"),

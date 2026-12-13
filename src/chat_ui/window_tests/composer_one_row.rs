@@ -40,37 +40,35 @@ fn at(boxes: &Boxes, name: &str) -> (f32, f32, f32, f32) {
     *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn: {:?}", names_with(boxes, "chat-")))
 }
 
-/// A Thread that the window told where its folder stands (a branch of it), so that it has the chain that says where it works.
+/// A Thread that the window told where its folder stands (a branch of it), so that the head can say where it works.
 fn with_chain(cx: &mut TestAppContext, view: &Entity<ChatView>) {
     view.update(cx, |view, _| view.set_where_source(Rc::new(|_: &gpui_kit::App| Some(WhereNow { branch: Some("main".into()), worktree: false }))));
 }
 
-/// How many chips say the folder in what is drawn: the folder of the row over the field of an empty Thread and the folder of the chain in the bar.
+/// How many chips say the folder in what is drawn: the folder of the row over the field of an empty Thread (the chain of the bar that said it again is gone, and the head says it for a Thread
+/// that has begun).
 fn folders(boxes: &Boxes) -> usize {
     ["chat-new-folder", "chat-where-folder"].iter().filter(|name| boxes.contains_key(**name)).count()
 }
 
 #[gpui_kit::test]
-fn the_path_stands_once_in_an_empty_thread_at_every_width_and_in_a_thread_with_words(cx: &mut TestAppContext) {
+fn the_path_stands_once_in_an_empty_thread_at_every_width_and_the_thread_with_words_leaves_it_to_the_head(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = slash_window(cx, vec![hello("Claude Code"), super::menus_and_slash::claude_settings("default")]);
     with_chain(cx, &view);
     for (width, height) in [(900.0f32, 700.0f32), (700.0, 600.0), (520.0, 600.0), (420.0, 600.0), (400.0, 600.0), (320.0, 600.0)] {
         let boxes = cx.update_window(handle, |_, window, cx| settled_at(window, cx, width, height)).unwrap();
         assert!(boxes.contains_key("chat-state-room"), "{width}x{height}: the empty Thread has its field in the middle: {:?}", names_with(&boxes, "chat-"));
-        // (Mended for his A994 on b1900: in a pane under 420 the chain is the branch's name alone, the narrow Thread's door to the Branch view, and the folder is the head's to say there.)
-        let alone = view.read_with(cx, |view, _| view.narrow_class()) < crate::chat_ui::narrow::Class::Wide;
-        assert_eq!(folders(&boxes), usize::from(!alone), "{width}x{height}: the folder is said once, in the foot line's chain and not in a row over the field too (and not at all where the chain is the branch alone): {:?}", names_with(&boxes, "chat-"));
-        // (Mended for build305, the owner's A910, way C: the row over the field is gone at every width and the chain stands in the foot line at every width, so it is the chain that says it.)
-        assert!(boxes.contains_key("chat-where"), "{width}x{height}: the chain says it at every width: {:?}", names_with(&boxes, "chat-"));
-        assert!(!boxes.contains_key("chat-new-folder") && !boxes.contains_key("chat-new-branch"), "{width}x{height}: and the row over the field is gone: {:?}", names_with(&boxes, "chat-new-"));
+        // Mended to the new fact (the owner's A1395): the line under the card and its chain are gone, and the row over the field of an empty Thread is the one place that says the folder;
+        // it was gone at every width while the chain said it, and it never says it twice.
+        assert!(folders(&boxes) <= 1, "{width}x{height}: the folder is said once at most: {:?}", names_with(&boxes, "chat-"));
+        assert!(!boxes.contains_key("chat-where") && !boxes.contains_key("chat-where-folder"), "{width}x{height}: no chain is drawn by the Thread: {:?}", names_with(&boxes, "chat-where"));
     }
-    // The first message: the row is gone with the room, and the chain is what says it.
+    // The first message: the row is gone with the room, and the head of the pane is what says the folder.
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::User { text: "go on".into(), queued: false, files: Vec::new() }, Event::Started], cx));
         let boxes = settled_at(window, cx, 900.0, 700.0);
         assert!(!boxes.contains_key("chat-state-room"), "the field is at the foot");
-        assert_eq!(folders(&boxes), 1, "{:?}", names_with(&boxes, "chat-"));
-        assert!(boxes.contains_key("chat-where-folder"));
+        assert_eq!(folders(&boxes), 0, "{:?}", names_with(&boxes, "chat-"));
     })
     .unwrap();
 }

@@ -155,10 +155,10 @@ pub(in crate::settings_ui) const SHOW_TIPS_WORDS: &str = "tips tip hint hints li
 pub(in crate::settings_ui) const SCRATCH_THREADS: &str = tr_const!("Scratch folder");
 pub(in crate::settings_ui) const SCRATCH_THREADS_ABOUT: &str = tr_const!("A Thread started with no project works in a folder made for it, not in your home.");
 pub(in crate::settings_ui) const SCRATCH_THREADS_WORDS: &str = "scratch thread threads folder folders own project projects home no start started new made temporary turn into project files agent writes";
-/// Whether a Thread has its status bar in the foot line under the field (`show_status_bar`, b3559): where it works and where the work will run.
+/// Whether the head of a Thread says where it works (`show_status_bar`, b3559): the folder and the branch, and the door they are to the Branch view.
 pub(in crate::settings_ui) const SHOW_STATUS_BAR: &str = tr_const!("Status bar");
-pub(in crate::settings_ui) const SHOW_STATUS_BAR_ABOUT: &str = tr_const!("Where the Thread works and runs: the folder, the branch and the computer.");
-pub(in crate::settings_ui) const SHOW_STATUS_BAR_WORDS: &str = "status bar line foot footer branch folder worktree git where works runs run computer mac place chain thread chat field hide show under segment";
+pub(in crate::settings_ui) const SHOW_STATUS_BAR_ABOUT: &str = tr_const!("Where the Thread works: the folder and the branch in its head.");
+pub(in crate::settings_ui) const SHOW_STATUS_BAR_WORDS: &str = "status bar line head header branch folder worktree git where works thread chat hide show door pull request dot";
 
 /// The three blocks at the end of the fold, by what a search lists them as.
 pub(in crate::settings_ui) const ADD_AGENT: &str = tr_const!("Add an agent\u{2026}");

@@ -240,7 +240,7 @@ fn a_list_of_offers_that_brings_the_field_down_glides_with_it_and_is_never_over_
     assert!(middle.room && middle.list.is_none() && middle.field.0 < tall + S2, "the card is where a list would reach over the head: {middle:?} and a list of {tall}");
     let down = cx.update_window(handle, |_, window, cx| timeline(&view, window, cx, &TIMES)).unwrap();
     let (first, foot) = (down[0].1, down.last().unwrap().1);
-    assert!(!foot.room && 520.0 - foot.field.1 < 40.0 + field::FOOT_ROW, "it ends at the foot, where it is in every Thread: {foot:?}");
+    assert!(!foot.room && 520.0 - foot.field.1 < 40.0, "it ends at the foot, where it is in every Thread: {foot:?}");
     // The list is under the head from the first frame to the last, and stands on the card (8 points over it) wherever the card is; the card
     // is held where the list allows, so it begins at the highest place that the list can stand in.
     for (ms, seen) in &down {
@@ -290,8 +290,9 @@ fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is
     assert!(middle.room);
     cx.update_window(handle, |_, window, cx| {
         assert!(view.read(cx).placing.menu, "the menu is open and the Thread knows it");
-        // The chips stand 8 under the top of the card where it is the one row (a pane of 700 is wide enough) and 44 under it where it is stacked.
-        let chip_under = field::chip_under(view.read(cx).row.shape);
+        // The chip stands in the card, 8 under its top where it is the one row (a pane of 700 is wide enough) and lower where it is stacked (mended to the new fact, the owner's A1395:
+        // it stood in the line under the card), and a menu clears the CARD, so what it keeps clear is the card from its top.
+        let chip_under = field::model_under_in(view.read(cx).row.shape, field::rest_height(view.read(cx).row.shape));
         // The boxes that are read are those of the frame that was drawn last, so the menu is measured in each frame as it is drawn.
         let (mut at, mut samples) = (0, Vec::new());
         for ms in TIMES {
@@ -302,16 +303,16 @@ fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is
         }
         for (ms, seen, under, over) in &samples {
             assert!((under - chip_under).abs() <= 1.0, "at {ms} ms the chip is on the card: {under} under it: {seen:?}");
-            assert!((0.0..=MENU_OVER_CHIP + 12.0).contains(over), "at {ms} ms the menu ends {over} over its chip, which it rides with: {seen:?}");
+            assert!((0.0..=chip_under + MENU_OVER_CHIP + 12.0).contains(over), "at {ms} ms the menu ends {over} over its chip, which it rides with: {seen:?}");
         }
         let tops: Vec<f32> = samples.iter().map(|(_, seen, ..)| seen.field.0).collect();
         assert!(tops.windows(2).all(|pair| pair[1] >= pair[0] - 0.01), "the field goes down: {tops:?}");
         // The card is held where the menu is under the head from the first frame: the card is as far under the top as the menu is tall.
         let tall = view.read(cx).open_menu().expect("the menu is open").1;
-        let need = menu_list_for(tall, chip_under) + S2;
+        let need = menu_list_for(tall, 0.0) + S2;
         assert!(tops[0] >= need - 1.0 && tops[0] > middle.field.0, "the card is {} under the top and the menu needs {need}: {tops:?}", tops[0]);
         let foot = samples.last().unwrap().1;
-        assert!(!foot.room && 520.0 - foot.field.1 < 40.0 + field::FOOT_ROW, "and it ends at the foot: {foot:?}");
+        assert!(!foot.room && 520.0 - foot.field.1 < 40.0, "and it ends at the foot: {foot:?}");
     })
     .unwrap();
 }
@@ -376,7 +377,7 @@ fn a_resize_on_the_way_moves_the_place_the_field_goes_to_and_the_move_goes_on(cx
     // The card goes on to the foot of the taller window.
     let end = cx.update_window(handle, |_, window, cx| timeline(&view, window, cx, &[0, 140, 400])).unwrap();
     let foot = end.last().unwrap().1;
-    assert!(foot.field.1 > 700.0 - 40.0 - field::FOOT_ROW && foot.field.0 > foot_600.field.0 + 50.0, "the card ends at the foot of the taller window: {foot:?}");
+    assert!(foot.field.1 > 700.0 - 40.0 && foot.field.0 > foot_600.field.0 + 50.0, "the card ends at the foot of the taller window: {foot:?}");
     // The way that was left at 60 ms is the way that is left after the resize: the move did not begin again (that would be all of the way)
     // and it was not over (that would be none of it), and the way that is left is the one that the curve gives.
     let left_before = at_60.field.0 - foot_600.field.0;

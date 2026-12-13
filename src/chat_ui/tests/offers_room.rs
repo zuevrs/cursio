@@ -6,22 +6,20 @@ use super::new_room_menu::{block_of, card_under_top};
 use crate::chat_ui::field::{self, Shape};
 use crate::chat_ui::newroom::covers_head;
 
-/// The list of offers (`@` and `/`, t2) stands over the card as every list does. Mended for the foot row (A868 to A874): the block of the room is the card and the foot row
-/// under it (`field::FOOT_ROOM`: the gap under the card and the line), with nothing over the card, so the room under the card is the room over it and the
-/// foot row's room more; the list is still opened over the field and not
+/// The list of offers (`@` and `/`, t2) stands over the card as every list does. Mended to the new fact (the owner's A1395: the line under the card is gone, and nothing holds room under
+/// the card): the block of the room is the card alone, with nothing over the card, so the room under the card is the room over it; the list is still opened over the field and not
 /// down, so the one rule is `covers_head`, and this holds it to the pane heights from which a list of the most rows clears the head: the list twice, the two `S2` and the block of the room.
 #[test]
-fn the_list_of_offers_has_the_foot_rows_room_more_under_the_field_than_over_it_and_the_one_rule_that_keeps_it_over_the_head_is_covers_head() {
+fn the_list_of_offers_has_as_much_room_under_the_field_as_over_it_and_the_one_rule_that_keeps_it_over_the_head_is_covers_head() {
     use crate::chat_ui::newroom::list_height;
     use crate::chat_ui::{OFFERS_SHOWN, S2};
     for shape in [Shape::Stacked, Shape::OneRow] {
-        // The card, and the foot row that stands under it.
         let card = field::rest_height(shape);
         for height in 300..=1200 {
             let height = height as f32;
             let over = card_under_top(height, shape) - S2;
             let under = height - (card_under_top(height, shape) + card) - S2;
-            assert!((under - (over + field::FOOT_ROOM)).abs() <= 0.01, "{shape:?} at {height}: {under} under the card, {over} over it, and the foot row's room is the difference");
+            assert!((under - over).abs() <= 0.01, "{shape:?} at {height}: {under} under the card, {over} over it");
         }
         for heads in 0..=3 {
             for rows in 1..=OFFERS_SHOWN {

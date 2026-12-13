@@ -1145,14 +1145,14 @@ impl ChatView {
             // The lines under the words that the system calls wrong, over the field (`view_spell`).
             .children(spell_layer);
         let input = named(input, || "chat-input".to_string());
-        // What goes along the bottom control bar of the card, with no rule above it (the field is one card): the `+` attachment button at the left, and the voice and the
-        // Send/Stop button at the right, one row of 24 point controls (`slots`). The model, the settings, where the Thread works and the ring of the context are the foot row
-        // under the card (`foot_row`). In the one row the text is the bar's own control, between the `+` and the voice; in the stacked card it stands over the bar, with nothing
-        // above the bar (the text has its own room over it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
+        // What goes along the bottom control bar of the card, with no rule above it (the field is one card): the `+` attachment button at the left, then the mode where the agent has one,
+        // and the model, the ring of the context, the voice and the Send/Stop button at the right, one row of 24 point controls (`slots`); where the Thread works is its head's. In the one
+        // row the text is the bar's own control, between the `+` and the voice; in the stacked card it stands over the bar, with nothing above the bar (the text has its own room over it)
+        // and `field::BOTTOM` under, as the numbers of `field.rs` say.
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
         let frame = self.footer_frame(cx);
-        let bar = self.bar(clip, voice, action.into_any_element(), inside, &frame, cx);
+        let bar = self.bar(clip, voice, action.into_any_element(), inside, agent_up && !working, &frame, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
@@ -1186,8 +1186,6 @@ impl ChatView {
         // stand in one row.
         let band_height = field::rest_height(self.row.rest);
         let band = self.states.update(cx, |states, cx| states.band(band_height, cx));
-        // The foot row under the card (`slots::Bar::new` with `foot`): the same in an empty Thread and in one with messages, and none where a band stands in the card's place.
-        let foot_row = if band.is_none() { self.foot_row(agent_up && !working, if one_row { field::SEND_INSET } else { 0.0 }, &frame, cx) } else { None };
         // The working line and the pills of the row are ONE row that stands over the field's top edge, the working line first (`foot_chips`): as wide as the field, its pills
         // `POD_AIR` over the field, with nothing under them and no ground of its own (Cursor's row, not a band docked on the field: his A1146). It is no part of the flow, so nothing
         // moves when a pill comes or goes, and it stands in the same place whatever it holds.
@@ -1366,15 +1364,10 @@ impl ChatView {
                             .children(offers)
                             .children(hung)
                             .child(div().w_full().min_w_0().relative().flex().flex_col().children(over.card).child(field).children(over.line))
-                            // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROOM`): one line of 20 (`field::FOOT_ROW`) with the chips in the middle of it, and `field::FOOT_GAP`
-                            // of room between it and the card's lower edge, which is the margin over its box (the box itself stays the line). Its box ends
-                            // where the card's row does, `SIDE_CONTROLS` in, and the chips are planned for that width. The ring ends where the Send ends (A933e), `SEND_INSET` further in under the one row
-                            // (his A1037g): those 4 points are the ring's own, kept by the bar where the line has room (`slots::Bar::soft_end`), so that they never put a chip behind the overflow.
-                            .child(named(div().w_full().min_w_0().flex_none().mt(px(field::FOOT_GAP)).h(px(field::FOOT_ROW)).pl(px(field::FOOT_LEFT)).pr(px(field::SIDE_CONTROLS)).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )
-                // Under the card, with no card of its own: the computer of a Thread whose link is not up, and the line of the subscription. What the Thread was given stands in the foot row above.
+                // Under the card, with no card of its own, only where it has something to say: the computer of a Thread whose link is not up, and the line of the subscription.
                 .children(footer),
         )
         // How tall the composer is, for the window to put a note over it (`field_room`).

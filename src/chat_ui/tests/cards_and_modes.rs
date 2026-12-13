@@ -147,10 +147,9 @@ use super::*;
             let field = field_ground(theme);
             for tone in ModeTone::ALL {
                 let (ink, fill, hover) = mode_chip_look(tone, theme);
-                // The chip of one kind of the foot line (the owner's A959, P8) has no fill, at rest or under the pointer, and stands on the pane under the field, in an ink that lets some of the
-                // text's own through (`field::foot_ink`): the ink is read as it comes out over that ground. The mode that does what it likes has its own fill and its own solid ink, read on the field as before.
-                let base = if tone.hue(theme).is_none() { pane(theme) } else { field };
-                for (what, ground) in [("fill", over(fill, base)), ("fill when pointed at", over(hover, base))] {
+                // Mended to the new fact (the owner's A1395: the line under the card is gone): every chip of the mode stands in the card, on the field's ground. The chip of the quiet kind has
+                // no fill at rest and the wash of the pointer under it; the mode that does what it likes has its own fill and its own ink.
+                for (what, ground) in [("fill", over(fill, field)), ("fill when pointed at", over(hover, field))] {
                     let got = contrast(over(ink, ground), ground);
                     if got < READABLE {
                         wrong.push(format!("{}: the words of a {tone:?} mode on its {what} are {got:.2}", scheme.name));
@@ -733,12 +732,13 @@ Final paragraph";
             let field = field_ground(theme);
             let (quiet, no_fill) = left_chip_look(false, theme);
             assert_eq!(no_fill.a, 0.0, "{}: no fill while there is plenty", scheme.id);
-            // Mended to the new fact (the owner's A959, P8): the quiet label of the bar has the ink of the foot line, the text at three quarters of itself (`field::foot_ink`), no longer `dim`.
-            assert_eq!(quiet, field::foot_ink(theme).rest, "{}: the ink of every quiet label of the bar", scheme.id);
+            // Mended to the new fact (the owner's A1395: the line under the card is gone, and its quieter ink with it): the quiet label of the bar is `dim` again, as the other quiet words
+            // of the card.
+            assert_eq!(quiet, theme.text_dim, "{}: the ink of every quiet label of the bar", scheme.id);
             let (ink, fill) = left_chip_look(true, theme);
             assert!(fill.a > 0.0 && fill.h == theme.danger.h, "{}: nearly gone is filled with the red of the rail's bars", scheme.id);
-            // The quiet chip stands on the pane under the field, in an ink that lets some of the text through: it is read as it comes out over the pane.
-            for (what, ink, ground) in [("quiet", quiet, pane(theme)), ("nearly gone", ink, over(fill, field))] {
+            // The quiet chip stands in the card, on the field's ground: it is read as it comes out over it.
+            for (what, ink, ground) in [("quiet", quiet, field), ("nearly gone", ink, over(fill, field))] {
                 let got = contrast(over(ink, ground), ground);
                 if got < READABLE {
                     wrong.push(format!("{}: the {what} chip is {got:.2}", scheme.name));

@@ -1225,9 +1225,6 @@ pub enum ChatEvent {
     /// The name of the agent in the row over the field of the empty Thread was pressed: the hand-off door that the head of the pane has, at the
     /// place given (the foot of what was pressed).
     HandOff(gpui_kit::Point<gpui_kit::Pixels>),
-    /// The chip over the field that says where the branch stands was pressed: the window shows the Branch view, and gets the box the chip was
-    /// drawn in for a popover that opens from it where the panel at the right has no room.
-    Branch(gpui_kit::Bounds<gpui_kit::Pixels>),
     /// An offer of the ask of a pane of that roster was pressed (`family_bar`): the window presses it as the Board's card presses the same
     /// offer (`Workspace::family_choose`), and nothing is typed into the pane.
     FamilyChoose(u32, crate::family::Press),
@@ -1794,9 +1791,6 @@ pub struct ChatView {
     /// The quiet line of tips under the field of the empty Thread (the switch `Show tips in a new Thread` of the settings: what the file says when the Thread is made, and what the settings
     /// say after that, `set_show_tips`), and what it keeps of its change from one tip to the next (`tips`).
     tips: tips::Tips,
-    /// Whether the foot line has the status bar (the switch `Show the status bar in a Thread` of the settings: what the file says when the Thread is made, and what the settings say after that,
-    /// `set_show_status_bar`): the chain of where the Thread works and the chips of where it runs (`slots::foot_row`).
-    show_status_bar: bool,
     /// The models that were starred for each agent the Thread has met (`model_stars`): what the config says when the Thread is made, and what the
     /// window says after that (`set_model_stars`).
     stars: model_stars::Book,
@@ -2500,7 +2494,6 @@ impl ChatView {
             computer_card_on: config_of_the_thread().computer_card(),
             spell: view_spell::Spell::new(config_of_the_thread().spell_check()),
             tips: tips::Tips::of(config_of_the_thread().show_tips),
-            show_status_bar: config_of_the_thread().show_status_bar,
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
             hidden: config_of_the_thread().model_hidden.clone(),
             starts: config_of_the_thread().agent_start.clone(),

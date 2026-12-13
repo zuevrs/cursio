@@ -752,7 +752,7 @@ pub enum Pick {
     /// Whether the empty Thread has its quiet line of tips under the field (`show_tips`, on unless the file says off, b3395): written both ways, as the other switches are. The cross of the
     /// line writes it off too (`Workspace::tips_dismissed`).
     ShowTips(bool),
-    /// Whether a Thread has its status bar in the foot line under the field (`show_status_bar`, on unless the file says off, b3559): written both ways, as the other switches are.
+    /// Whether the head of a Thread says where it works (`show_status_bar`, on unless the file says off, b3559): written both ways, as the other switches are.
     ShowStatusBar(bool),
     /// How far the layers of the scenes that the plugin `plugin` gives follow the pointer (`parallax` in `[plugin.ID]`, b2700): this computer's own file, in the plugin's own table where the plugin's other
     /// settings are, and nothing of the plugin is asked.

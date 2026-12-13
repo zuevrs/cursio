@@ -366,60 +366,31 @@ impl ChatView {
     /// The chip: the branch glyph, `This folder` or `New worktree`, and a caret, a button that opens the menu under itself. It is a stop of the Tab key. While
     /// the worktree is made it is a label and cannot be pressed.
     pub(super) fn isolation_door(&self, isolation: &Isolation, cx: &mut Context<Self>) -> AnyElement {
-        self.isolation_button(isolation, false, cx)
-    }
-
-    /// The chip as a control of the foot line under the field (`slots::Slot::Isolation`), for a Thread whose foot line has the chain of where it works (`where_chain`): the same chip and the
-    /// same menu, as high as the other chips of the line (24) and in their size of words, and listed behind the overflow as its menu where the room is short. A Thread with no chain (one
-    /// that works in no folder, or a foot line with no room for it: `branch_chip::CHAIN_FROM` is 0, so no width of a pane takes it away) has it in the row over the field, where it
-    /// stood. None where the chip does not stand (`stands`).
-    pub(super) fn isolation_entry(&mut self, cx: &mut Context<Self>) -> Option<slots::Entry> {
-        if self.shows_room_row(cx) {
-            return None;
-        }
-        let small = self.narrow_class() <= narrow::Class::Small;
-        self.isolation_ask(cx);
-        let isolation = self.isolation_now(cx).filter(|isolation| stands(isolation, small))?;
-        let listing = menu(isolation.clone(), self.card_theme.clone(), cx.entity().downgrade());
-        Some(slots::Entry::new(slots::Slot::Isolation, self.isolation_button(&isolation, true, cx)).listed(listing))
-    }
-
-    /// The chip of `isolation_door`, in the row over the field (`in_bar` false) or in the bar under the field (true).
-    fn isolation_button(&self, isolation: &Isolation, in_bar: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let ink = dim(theme);
-        // In the foot line the chip is of its one kind (`field::foot_ink`): no fill at rest or under the pointer, and a picture and words that take the ink of the button and light up with it.
-        let picture = if in_bar { field::foot_picture(assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme) } else { glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, ink) };
-        // The words of the line under the field are the line's own size (`field::foot_words`); the chip in the row over the field keeps the size of a row.
+        let picture = glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, ink);
         let words = SharedString::from(isolation.chip_words());
-        let words = if in_bar { field::foot_words(words).min_w_0().truncate() } else { div().min_w_0().truncate().pb(px(2.0 * field::x_lift(ROW))).child(words) };
+        let words = div().min_w_0().truncate().pb(px(2.0 * field::x_lift(ROW))).child(words);
         let parts = vec![picture.into_any_element(), named(words, || "chat-isolation-words".to_string()).into_any_element()];
-        let look = if in_bar {
-            field::foot_variant(theme, cx)
-        } else {
-            ButtonCustomVariant::new(cx)
-                .color(theme.pill_hover.opacity(0.0))
-                .foreground(ink)
-                .hover(design::hover(&theme, Tone::Raised))
-                .active(design::pressed(&theme, Tone::Raised))
-        };
+        let look = ButtonCustomVariant::new(cx)
+            .color(theme.pill_hover.opacity(0.0))
+            .foreground(ink)
+            .hover(design::hover(&theme, Tone::Raised))
+            .active(design::pressed(&theme, Tone::Raised));
         let view = cx.entity().downgrade();
         let button = Button::new(("isolation", 0usize))
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
-            .h(px(if in_bar { field::FOOT_CHIP } else { crate::controls::HIT }))
-            .px(px(if in_bar { S2 } else { newroom::PART_SIDE }))
-            // In the bar the chip is 20 high, where the control's corner would be a capsule: it takes the ladder's small one (6); the row of the menu is 24 and keeps the control's.
-            .shaped(Form::Chip)
-            .when(!in_bar, |button| button.shaped(Form::Control))
-            .text_size(px(if in_bar { META } else { ROW }))
+            .h(px(crate::controls::HIT))
+            .px(px(newroom::PART_SIDE))
+            .shaped(Form::Control)
+            .text_size(px(ROW))
             .disabled(isolation.making.is_some())
             .dropdown_caret(true)
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-isolation".to_string()))
             .children(parts);
-        let button = if in_bar { field::foot_chip(button, theme) } else { button };
         let button = button.dropdown_framed(Anchor::TopLeft, menu(isolation.clone(), self.card_theme.clone(), view));
         named(div().flex_none().max_w_full().min_w_0().child(button), || "chat-isolation".to_string()).into_any_element()
     }

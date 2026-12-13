@@ -8,7 +8,8 @@
 //!
 //! - the FRAME (`Seat::frame`): one corner of the ladder, one fill, one edge, the seat's room all round (`Measures::room`), and nothing else. There are three seats, because
 //!   there are three places a card stands: `Seat::Thread`, among the rows of the Thread, is the box of the user's own words (`Form::Card`, `card_ground`,
-//!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`field_ground`, `Theme::outline_of`), so a card that
+//!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`design::block_fill`, `design::block_edge`: the panel of
+//!   the Glass and the form's pocket in every other look), so a card that
 //!   sits on the field is of the field's family in its fill and its edge, and of the Thread's cards in its corner: EVERY card of the Thread is a `Form::Card`, in the rows, at the end
 //!   of an answer and over the field alike (ask, failed turn, queue, plan, helpers), so the Thread has one corner; `Seat::Turn`, at the end of an answer, is Cursor's own card of the files
 //!   that the turn changed: quieter than the box of the user's words, and measured by its own `Measures` (`TURN_MEASURES`). The seats share everything under the frame.
@@ -170,11 +171,11 @@ impl Seat {
         }
     }
 
-    /// What the card is filled with, solid.
+    /// What the card is filled with: solid, except the card over the field, which is the one recipe of the blocks round the field (`design::block_fill`) and lets the desktop through on the Glass.
     pub(super) fn ground(self, theme: Theme) -> gpui_kit::Hsla {
         match self {
             Seat::Thread => card_ground(theme),
-            Seat::Field => field_ground(theme),
+            Seat::Field => design::block_fill(&theme),
             // The pane's own tone with a hair of the text over it in a dark look; in a light one the paper, which is a step off the pane already.
             Seat::Turn if theme.appearance == crate::theme::Appearance::Dark => mix(pane(theme), theme.text, TURN_STEP),
             Seat::Turn => card_ground(theme),
@@ -188,7 +189,17 @@ impl Seat {
     pub(super) fn edge(self, theme: Theme) -> gpui_kit::Hsla {
         match self {
             Seat::Thread => user_box::edge(&theme),
-            Seat::Field | Seat::Turn => theme.outline_of(self.ground(theme)),
+            Seat::Field => design::block_edge(&theme),
+            Seat::Turn => theme.outline_of(self.ground(theme)),
+        }
+    }
+
+    /// What a row of the card is lit with while the pointer is on it: the wash of the window over the card's fill as one solid colour, and on a card that lets the desktop through
+    /// (`design::block_hover`) the wash itself, which stays see-through.
+    pub(super) fn hover(self, theme: Theme) -> gpui_kit::Hsla {
+        match self {
+            Seat::Field => design::block_hover(&theme),
+            Seat::Thread | Seat::Turn => design::hover_over(&theme, self.ground(theme)),
         }
     }
 
@@ -439,7 +450,7 @@ impl Row {
     pub(super) fn element(self, seat: Seat, theme: Theme, grow: bool) -> AnyElement {
         let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, shown, ways, kept_by, press, stop, marks, name_mark, under, whole, over, faint, path } = self;
         let m = seat.measures();
-        let wash = design::hover_over(&theme, seat.ground(theme));
+        let wash = seat.hover(theme);
         let group: SharedString = format!("{}-{}-row", id.0, id.1).into();
         // The rows of a card that is quiet are in the quiet ink, the row that says what is left unsaid is a step under it, and the pointer lifts it to the quiet ink.
         let quiet_ink = if quiet || m.quiet_rows { dim(theme) } else { theme.text };
@@ -676,7 +687,7 @@ impl Head {
     fn element(self, seat: Seat, theme: Theme) -> AnyElement {
         let Head { id, title, sign, count, before, chips, note, actions, press, tip, stop, marks, title_marks, lead_marks, note_marks, title_ink, wraps } = self;
         let m = seat.measures();
-        let wash = design::hover_over(&theme, seat.ground(theme));
+        let wash = seat.hover(theme);
         let mut head = div()
             .id(id)
             .w_full()

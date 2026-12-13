@@ -9784,7 +9784,7 @@ Thread detail	Детали Треда
 Threads at once	Тредов одновременно
 What each agent says of its plan: how much of each window is used and when it resets. Read from the agents’ own files and programs on this computer.	Что каждый агент говорит о своём тарифе: сколько каждого окна использовано и когда оно сбросится. Читается из собственных файлов и программ агентов на этом компьютере.
 When a turn ends, the empty field shows in gray what you may write next. Tab takes it.	Когда ход кончается, пустое поле серым показывает, что можно написать дальше. Tab принимает.
-Where the Thread works and runs: the folder, the branch and the computer.	Где Тред работает и запускается: папка, ветка и компьютер.
+Where the Thread works: the folder and the branch in its head.	Где Тред работает: папка и ветка в его шапке.
 While the agent uses the computer, a card at the top right shows each window it sees.	Пока агент работает с компьютером, карточка справа вверху показывает каждое окно, которое он видит.
 While working	Во время работы
 While you read an answer, a card at the top shows the message it answers.	Пока вы читаете ответ, карточка вверху показывает сообщение, на которое он отвечает.

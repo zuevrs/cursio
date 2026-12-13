@@ -1,12 +1,12 @@
-//! The foot of the card as the window draws it and a hand uses it: the chain that says where the Thread works, the access chip with its menu of three levels and the switch of the plan,
-//! the ring of the context, and the line that says the folder is on another branch than the Thread. What each is made from is data and is
+//! The row of the card as the window draws it and a hand uses it: the access chip with its menu of three levels and the switch of the plan, the ring of the context, the door that the
+//! Thread gives the head of the pane to say where it works, and the line that says the folder is on another branch than the Thread. What each is made from is data and is
 //! tested with no window in `tests/composer_row_rule.rs`; these read what the window draws of it and what a press does. No agent runs: the Thread is told by hand.
 
 use super::*;
 use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::branch_chip::{BranchChip, BranchTone, WhereNow};
 use crate::chat_ui::calm::{self, RingTone};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 fn hello(who: &str) -> Event {
@@ -57,9 +57,9 @@ fn the_access_chip_is_there_for_the_usual_too_and_its_menu_is_three_levels_and_a
     let chip = *boxes.get("chat-opt-mode").unwrap_or_else(|| panic!("the chip is there at the usual: {:?}", names_with(&boxes, "chat-")));
     assert_eq!(boxes["chat-setting-mode"], chip, "and it keeps both its names");
     assert!(boxes.contains_key("chat-access-words") && boxes.contains_key("chat-opt-mode-mark"), "the lock and the word: {:?}", names_with(&boxes, "chat-"));
-    // (Mended for the foot row, A868 to A874: the access chip leads the foot row under the card, before the model; the voice is in the card.)
+    // (Mended to the new fact, the owner's A1395: the line under the card is gone and the access chip leads the card's own row, before the model.)
     let field = boxes["chat-field"];
-    assert!(chip.0 < boxes["chat-setting-model"].0 && chip.1 >= field.1 + field.3, "first in the foot row, before the model and under the card: {boxes:?}");
+    assert!(chip.0 < boxes["chat-setting-model"].0 && chip.1 >= field.1 - 0.5 && chip.1 + chip.3 <= field.1 + field.3 + 0.5, "first in the card's row, before the model and inside the card: {boxes:?}");
     click(cx, handle, "chat-setting-mode");
     let open = seen(cx, handle);
     let rows: Vec<_> =
@@ -183,7 +183,7 @@ fn the_ring_is_in_the_bar_at_every_fill_with_no_number_and_not_where_the_agent_s
             let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
             let ring = *boxes.get("chat-context-ring").unwrap_or_else(|| panic!("{percent}%: the ring is in the bar: {:?}", names_with(&boxes, "chat-")));
             let (model, field) = (boxes["chat-setting-model"], boxes["chat-field"]);
-            assert!(model.0 + model.2 <= ring.0 + 0.5 && ring.1 >= field.1 + field.3, "{percent}%: after the model, at the end of the foot row under the card");
+            assert!(model.0 + model.2 <= ring.0 + 0.5 && ring.1 >= field.1 - 0.5 && ring.1 + ring.3 <= field.1 + field.3 + 0.5, "{percent}%: after the model, at the end of the card's row (mended: the line under the card is gone)");
             ring.2
         })
         .collect();
@@ -230,118 +230,19 @@ pub(super) fn thread_on(cx: &mut TestAppContext, branch: &str, pull_request: Opt
 }
 
 #[gpui_kit::test]
-fn the_chain_stands_after_the_plus_says_folder_and_branch_and_is_the_old_chip_one_step_wider(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view, _now) = thread_on(cx, "feature/chain", Some(BranchChip { words: "#13 \u{b7} 2 checks running".into(), tone: Some(BranchTone::Waiting) }));
-    let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
-    let chain = *boxes.get("chat-where").unwrap_or_else(|| panic!("the chain is drawn: {:?}", names_with(&boxes, "chat-")));
-    assert_eq!(boxes["chat-above-branch"], chain, "the old name is the same box: one chip, not two");
-    // (Mended for build305, the owner's A910, way C: the chain is a chip of the FOOT line under the card, after the access chip, 24 high like every chip of that line; the `+` and the
-    // model's chip are the card's own controls in the row above it.)
-    let (field, access, model) = (boxes["chat-field"], boxes["chat-opt-mode"], boxes["chat-setting-model"]);
-    assert!(chain.1 >= field.1 + field.3 - 0.5 && access.0 + access.2 <= chain.0 + 0.5, "after the access chip, in the foot line under the card: {access:?} {chain:?} {field:?}");
-    assert!(chain.0 + chain.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "inside the card's inner edge: {chain:?} {field:?}");
-    assert!(model.1 + model.3 <= field.1 + field.3 + 0.5, "and the model's chip is in the card, over the line: {model:?} {field:?}");
-    assert!(boxes.contains_key("chat-where-folder") && boxes.contains_key("chat-where-branch"), "{:?}", names_with(&boxes, "chat-where"));
-    assert!((chain.3 - field::FOOT_CHIP).abs() < 0.5, "as high as the other chips of the foot line: {chain:?}");
-    assert!(!boxes.contains_key("chat-foot-chip-branch"), "and the chip over the field is gone: {:?}", names_with(&boxes, "chat-foot-chip"));
-}
-
-#[gpui_kit::test]
-fn a_press_on_the_chain_asks_for_the_branch_view_where_a_folder_that_is_no_repository_has_a_label(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view, now) = thread_on(cx, "feature/chain", None);
-    let pressed = Rc::new(Cell::new(0));
-    let counted = pressed.clone();
-    let _listening = cx.update(|cx| {
-        cx.subscribe(&view, move |_, event: &ChatEvent, _| {
-            if matches!(event, ChatEvent::Branch(_)) {
-                counted.set(counted.get() + 1);
-            }
-        })
-    });
-    step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
-    click(cx, handle, "chat-where");
-    assert_eq!(pressed.get(), 1, "one press, one ask of the window for the Branch view");
-    // The folder is no repository: the chain is the folder alone and a press does nothing.
+fn the_door_for_the_head_says_folder_and_branch_opens_the_branch_view_in_a_repository_and_is_a_label_where_the_folder_is_none(cx: &mut TestAppContext) {
+    // Mended to the new fact (the owner's A1395): the chain was a chip of the line under the card and is the pane head's now (`ChatView::where_door`, drawn by the workspace), so what is read
+    // here is what the Thread tells the head: its words, whether a press opens the Branch view, and the dot of the pull request.
+    let (_guard, _handle, _terminal, view, now) = thread_on(cx, "feature/chain", Some(BranchChip { words: "#13 \u{b7} 2 checks running".into(), tone: Some(BranchTone::Waiting) }));
+    let door = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).where_door(cx)).expect("the Thread has a door for the head");
+    let on = door(cx);
+    assert!(on.opens, "a folder on a branch opens the Branch view");
+    assert_eq!(on.tone, Some(BranchTone::Waiting), "the dot is the pull request's");
+    assert!(on.more.contains("feature/chain") && on.more.ends_with("#13 \u{b7} 2 checks running"), "the tip has the branch and the pull request: {}", on.more);
+    // The folder is no repository: the door is a label with the folder alone and a press does nothing.
     *now.borrow_mut() = WhereNow::default();
-    let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
-    assert!(boxes.contains_key("chat-where-folder") && !boxes.contains_key("chat-where-branch"), "{:?}", names_with(&boxes, "chat-where"));
-    click(cx, handle, "chat-where");
-    assert_eq!(pressed.get(), 1, "a label is not pressed");
-}
-
-#[gpui_kit::test]
-fn the_chain_stays_at_every_width_shrinks_from_the_right_and_the_model_is_in_the_card_whatever_it_does(cx: &mut TestAppContext) {
-    // (Mended for build305, the owner's A910, way C: the chain was gone under 420 points to give the model its room in the bar; the model is in the card's row now and the foot line is a
-    // line of its own with the whole card's width, so the chain stays at 400, cut from the right, and the model and the send are never what it takes room from.)
-    let long = "feature/".to_string() + &"x".repeat(60);
-    let (_guard, handle, _terminal, view, _now) = thread_on(cx, &long, None);
-    let narrow = step(cx, handle, |window, cx| drawn_at(window, cx, 400.0));
-    assert!(narrow.contains_key("chat-where"), "under 420 the chain is still in the foot line: {:?}", names_with(&narrow, "chat-"));
-    // (Mended to the new fact, the owner's A959, P2: with nothing written the round button in Send's place is the microphone.)
-    assert!(narrow.contains_key("chat-setting-model") && narrow.contains_key("chat-voice"));
-    let mut last = f32::MAX;
-    for width in [1_100.0, 900.0, 700.0, 560.0, 480.0, 420.0, 400.0, 340.0, 300.0] {
-        let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, width));
-        assert!(boxes.contains_key("chat-setting-model") && boxes.contains_key("chat-voice"), "{width}: the model and the round button in Send's place are never given up");
-        let Some(chain) = boxes.get("chat-where").copied() else { continue };
-        let field = boxes["chat-field"];
-        assert!(chain.0 + chain.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{width}: the chain ends inside the card's inner edge: {chain:?} {field:?}");
-        assert!(chain.2 <= last + 0.5, "{width}: it only gets narrower as the pane does: {} after {last}", chain.2);
-        last = chain.2;
-        // (Mended for his A994 on b1900: in a pane under 420 the chip is the branch's name alone, the narrow Thread's door to the Branch view, so there is no folder to keep its word there.)
-        if view.read_with(cx, |view, _| view.narrow_class()) < crate::chat_ui::narrow::Class::Wide {
-            assert!(!boxes.contains_key("chat-where-folder") && boxes.contains_key("chat-where-branch"), "{width}: the branch alone in a narrow pane: {:?}", names_with(&boxes, "chat-where"));
-            continue;
-        }
-        let (folder, branch) = (boxes["chat-where-folder"], boxes.get("chat-where-branch").copied());
-        if let Some(branch) = branch {
-            assert!(branch.2 >= 0.0 && folder.2 > 0.0, "{width}: the folder keeps its word while the branch gives up its letters first: {folder:?} {branch:?}");
-        }
-    }
-}
-
-/// How many times the Thread asked the window for the Branch view.
-fn branch_asks(cx: &mut TestAppContext, view: &Entity<ChatView>) -> (Rc<Cell<usize>>, gpui_kit::Subscription) {
-    let pressed = Rc::new(Cell::new(0));
-    let counted = pressed.clone();
-    let listening = cx.update(|cx| {
-        cx.subscribe(view, move |_, event: &ChatEvent, _| {
-            if matches!(event, ChatEvent::Branch(_)) {
-                counted.set(counted.get() + 1);
-            }
-        })
-    });
-    (pressed, listening)
-}
-
-#[gpui_kit::test]
-fn a_narrow_thread_keeps_a_door_to_the_branch_view_the_chip_is_the_branch_alone_and_a_press_opens_the_view(cx: &mut TestAppContext) {
-    // His A994 on b1900: under 420 points of pane the narrow Thread keeps the chip, and the chip says the branch's name alone.
-    let (_guard, handle, _terminal, view, now) = thread_on(cx, "feature/chain", None);
-    let (pressed, _listening) = branch_asks(cx, &view);
-    for width in [380.0f32, 300.0, 240.0] {
-        let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, width));
-        assert!(view.read_with(cx, |view, _| view.narrow_class()) < crate::chat_ui::narrow::Class::Wide, "{width} is a narrow pane");
-        assert!(boxes.contains_key("chat-where"), "{width}: the door is there: {:?}", names_with(&boxes, "chat-"));
-        assert!(boxes.contains_key("chat-where-branch"), "{width}: the branch's name is what the chip says: {:?}", names_with(&boxes, "chat-where"));
-        assert!(!boxes.contains_key("chat-where-folder") && !boxes.contains_key("chat-where-computer"), "{width}: and nothing else of the chain: {:?}", names_with(&boxes, "chat-where"));
-    }
-    click(cx, handle, "chat-where");
-    assert_eq!(pressed.get(), 1, "a press on the narrow chip asks the window for the Branch view, as the chain does");
-    // A worktree has no branch of its own to say: the word that the chain says in its place.
-    *now.borrow_mut() = WhereNow { branch: None, worktree: true };
-    let tree = step(cx, handle, |window, cx| drawn_at(window, cx, 300.0));
-    assert!(tree.contains_key("chat-where-branch") && !tree.contains_key("chat-where-folder"), "the word of a worktree, alone: {:?}", names_with(&tree, "chat-where"));
-    // A wide pane has the chain, folder and branch, as it always had.
-    on_branch(&now, "feature/chain");
-    let wide = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
-    assert!(wide.contains_key("chat-where-folder") && wide.contains_key("chat-where-branch"), "{:?}", names_with(&wide, "chat-where"));
-    // A folder that is on no branch has no door to keep: the narrow pane has the folder alone, and a press does nothing.
-    *now.borrow_mut() = WhereNow::default();
-    let label = step(cx, handle, |window, cx| drawn_at(window, cx, 300.0));
-    assert!(label.contains_key("chat-where-folder") && !label.contains_key("chat-where-branch"), "{:?}", names_with(&label, "chat-where"));
-    click(cx, handle, "chat-where");
-    assert_eq!(pressed.get(), 1, "a label is not pressed");
+    let label = door(cx);
+    assert!(!label.opens, "a label is not pressed");
 }
 
 // ---- the line that says the folder is on another branch
@@ -394,13 +295,15 @@ fn a_message_that_was_sent_moves_the_thread_so_the_line_goes_and_a_thread_that_i
 
 #[gpui_kit::test]
 fn a_worktree_has_no_line_and_neither_has_a_thread_with_no_source_or_no_repository(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view, now) = thread_on(cx, "cursio/fix-parser", None);
+    let (_guard, handle, _terminal, view, now) = thread_on(cx, "cursio/fix-parser", None);
     *now.borrow_mut() = WhereNow { branch: Some("cursio/fix-parser".into()), worktree: true };
     step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
     *now.borrow_mut() = WhereNow { branch: Some("cursio/another".into()), worktree: true };
     let tree = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
     assert!(notice_in(&tree).is_none(), "a Worktree's branch is its own: {:?}", names_with(&tree, "chat-"));
-    assert!(tree.contains_key("chat-where-branch"), "and the chain says Worktree where the branch would be");
+    // Mended to the new fact (the owner's A1395): the chain is the head's now, and what it says to the head is read from the Thread.
+    let door = cx.update(|cx| view.read(cx).where_door(cx)).expect("the Thread has a door for the head");
+    assert!(door.opens && door.more.contains("Worktree"), "and the head's door says Worktree where the branch would be: {}", door.more);
     *now.borrow_mut() = WhereNow::default();
     assert!(notice_in(&step(cx, handle, |window, cx| drawn_at(window, cx, 860.0))).is_none(), "no repository, no line");
     // No source: a Thread the window never told where the folder stands has no chain and no line (the window lock is held by one window at a time).

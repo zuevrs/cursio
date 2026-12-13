@@ -577,7 +577,7 @@ impl ChatView {
         self.chrome(div().w_full().min_w_0().p(px(S2)).flex().flex_col().items_start().gap(px(S1)).children(rows).into_any_element())
     }
 
-    /// What a body that has no card of its own is given: the ground of the field, the corner of a tray and its edge.
+    /// What a body that has no card of its own is given: the one fill and hairline of the blocks round the field (`design::block_fill`), and the corner of a tray.
     pub(super) fn chrome(&self, body: AnyElement) -> AnyElement {
         let theme = self.theme;
         div()
@@ -585,8 +585,8 @@ impl ChatView {
             .min_w_0()
             .overflow_hidden()
             .shaped(Form::Card)
-            .bg(field_ground(theme))
-            .edged(design::edge_on(&theme, field_ground(theme)))
+            .bg(design::block_fill(&theme))
+            .edged(design::block_edge(&theme))
             .child(body)
             .into_any_element()
     }
@@ -607,6 +607,8 @@ impl ChatView {
             .bottom(relative(1.0))
             .mb(px(POD_AIR + clear))
             .shaped(Form::Card)
+            // A tray floats over the Thread's own words, so what is in it is laid on a solid ground: the blocks in it let the desktop through on the Glass, and the words of the Thread must not.
+            .bg(gpui_kit::Hsla { a: 1.0, ..theme.field_ground() })
             .shadow(design::CARD.shadow.of(&theme))
             .occlude()
             .on_mouse_up_out(MouseButton::Left, self.shut_by_a_press_away(cx))

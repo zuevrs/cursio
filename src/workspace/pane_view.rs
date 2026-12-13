@@ -1020,10 +1020,11 @@ impl Workspace {
             .and_then(head_sentence)
             .filter(|_| !asking && keeps_line);
         let waits_for_a_person = matches!(self.link_as_shown(cx), crate::session::Condition::Stuck { .. });
+        let says_where = self.head_says_where(shows_chat);
         let quiet = quiet_words(
             ended_words(exited, lost, reconnecting, waits_for_a_person, self.machine.as_deref()).or_else(|| self.replay_words(id, cx)),
-            dir,
-            branch,
+            dir.filter(|_| says_where),
+            branch.filter(|_| says_where),
             sentence,
         );
         let helpers = if exited.is_none() && !lost {
@@ -1646,10 +1647,11 @@ impl Workspace {
         let replay_said = if ended_is_said || waiting.is_some() { None } else { self.replay_words(id, cx) };
         let replaying = replay_said.is_some();
         // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane, or the wait, or the replay.
+        let says_where = self.head_says_where(shows_chat);
         let mut words = quiet_words(
             ended.or_else(|| waiting.as_ref().map(|wait| wait.words.clone())).or(replay_said),
-            dir,
-            branch.clone(),
+            dir.filter(|_| says_where),
+            branch.clone().filter(|_| says_where),
             said_message.clone(),
         );
         // The way out stands after the words, quieter still, where the head has room for it (the sentence is the first piece that a narrow head gives up).
@@ -2452,6 +2454,19 @@ impl Workspace {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" \u{b7} ");
+                // In a Thread whose folder is on a branch or in a worktree the folder and the branch are the door to its Branch view (the line under the card held that chip once), the tip says
+                // where it runs and how its pull request stands, and the dot of the pull request, where it has one, stands after them. The line still comes with the head and goes with it.
+                let door = self
+                    .panes
+                    .get(&id)
+                    .filter(|pane| pane.shows_chat() && waiting.is_none() && !place.is_empty() && words.branch.is_some())
+                    .and_then(|pane| pane.chat.as_ref())
+                    .and_then(|chat| chat.read(cx).where_door(cx))
+                    .filter(|door| door.opens);
+                if door.is_none() {
+                    probe::forget_named("chat-where");
+                    probe::forget_named("chat-above-branch");
+                }
                 with_head(
                     div()
                         .flex_1()
@@ -2465,9 +2480,41 @@ impl Workspace {
                         // The window has no title bar of its own to take it by: in one row the free part of a head in the top row does it, as the bar's did.
                         .when(self.heads_the_window(id), crate::caption::drags_the_window)
                         .when(!place.is_empty(), |line| {
-                            let said = div().min_w_0().truncate().text_color(if focused { theme.text_dim } else { theme.text_faint }).child(SharedString::from(place));
+                            let ink = if focused { theme.text_dim } else { theme.text_faint };
+                            let said = div().min_w_0().truncate().text_color(ink).child(SharedString::from(place));
                             // While the pane's other form is on its way these are the words of the wait, which a script reads as it read the card's (`switch-cover-card`).
-                            line.child(if waiting.is_some() { probe::named(said, || "switch-cover-card".to_string()) } else { said })
+                            if waiting.is_some() {
+                                return line.child(probe::named(said, || "switch-cover-card".to_string()));
+                            }
+                            let Some(door) = door.clone() else {
+                                return line.child(said);
+                            };
+                            let button = div()
+                                .id(("pane-where", id))
+                                .min_w_0()
+                                .h(px(crate::controls::HIT))
+                                .flex()
+                                .items_center()
+                                .gap(px(6.0))
+                                .cursor_pointer()
+                                .hover(move |style| style.text_color(theme.text))
+                                .when(!menu_open, |button| button.tooltip(widgets::tip_with(door.path.clone(), door.more.clone(), theme)))
+                                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    let from = gpui_kit::Bounds::new(event.position(), gpui_kit::size(px(0.0), px(0.0)));
+                                    this.branch_open(id, from, window, cx);
+                                }))
+                                .child(said)
+                                // The lines that the offer to commit reads, in the colours of the Changes card, after the branch.
+                                .children(door.lines.and_then(|(added, removed)| super::card::counts_text(Some(&crate::diff::Count { added, removed, binary: false }), theme)))
+                                .children(door.tone.map(|tone| widgets::dot(crate::chat_ui::branch_dot(tone, theme), 6.0).flex_none()));
+                            // While a switch of branch runs in the folder the words dim and come back, so that the wait is seen.
+                            // The chain keeps the names that it had in the line under the card, both of them: it is the same control, moved.
+                            let button = probe::named(probe::named(button, || "chat-where".to_string()), || "chat-above-branch".to_string());
+                            if door.busy {
+                                return line.child(widgets::waiting(probe::named(button, || "chat-where-busy".to_string()), "chat-where-wait"));
+                            }
+                            line.child(button)
                         })
                         .when_some(words.sentence.clone().filter(|_| fit.sentence != ChipFit::Hidden), |line, sentence| {
                             let said = div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence));

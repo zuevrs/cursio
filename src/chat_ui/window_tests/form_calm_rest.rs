@@ -7,14 +7,13 @@
 use super::*;
 use crate::testkit::chat_options::fixtures;
 
-// (Mended for the foot row, A868 to A874: `assert_the_bar` lists the card's row, from the left, and then the foot row's.)
-// (Mended with build305, the owner's A910, way C: the model's chip is in the card's row between the `+` and the voice, so it is the second control of the list.)
+// (Mended to the new fact, the owner's A1395: `assert_the_bar` lists the card's row from the left, and the access chip and the ring are in it, the access before the model and the ring after it.)
 // (Mended to the new fact, the owner's A959, P2: with nothing written the voice is the round button in Send's place and there is no `chat-send` in these lists.)
 const AT_REST: [&str; 3] = ["chat-attach", "chat-setting-model", "chat-voice"];
-/// The same for an agent that has a mode: the access chip is the first of the foot line under the card, whatever the mode is.
-const WITH_MODE: [&str; 4] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode"];
-/// The same with the context told: the ring ends the foot line, whatever the figure is.
-const WITH_CONTEXT: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode", "chat-usage"];
+/// The same for an agent that has a mode: the access chip stands before the model, whatever the mode is.
+const WITH_MODE: [&str; 4] = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-voice"];
+/// The same with the context told: the ring stands after the model, whatever the figure is.
+const WITH_CONTEXT: [&str; 5] = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -157,13 +156,13 @@ fn the_plan_that_is_nearly_gone_is_a_chip_of_the_foot_line_under_the_card_and_on
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         assert!(boxes.contains_key("chat-plan-left"), "a plan that is nearly gone is told: {:?}", names_with(&boxes, "chat-"));
-        // Mended with build305 (the owner's A910, way C; it was "after the model", in the same bar): the model's chip is IN the card's row now, and the chips that the bar kept beside it stand in the
-        // foot line under the card, which is one line of `field::FOOT_ROW` with its chips `field::FOOT_CHIP` high. The plan that is nearly gone is one of them, after the access chip, and the model is over it.
-        let (model, left, foot) = (boxes["chat-setting-model"], boxes["chat-plan-left"], boxes["chat-foot-line"]);
-        assert!(left.1 >= foot.1 - 0.5 && left.1 + left.3 <= foot.1 + foot.3 + 0.5 && (left.3 - field::FOOT_CHIP).abs() <= 0.5, "the plan is a chip of the foot line: {left:?} {foot:?}");
-        assert!(model.1 + model.3 <= foot.1 + 0.5, "the model is in the card, over the foot line that has the plan: {model:?} {foot:?}");
+        // Mended to the new fact (the owner's A1395: the line under the card is gone): the plan that is nearly gone is a chip of the card's row, which is then the stacked card, and it
+        // stands before the access chip at the left of the row.
+        let (model, left, card) = (boxes["chat-setting-model"], boxes["chat-plan-left"], boxes["chat-field"]);
+        assert!(left.1 >= card.1 - 0.5 && left.1 + left.3 <= card.1 + card.3 + 0.5 && (left.3 - slots::HEIGHT).abs() <= 0.5, "the plan is a chip of the card's row: {left:?} {card:?}");
+        assert!(model.1 >= card.1 - 0.5 && model.1 + model.3 <= card.1 + card.3 + 0.5, "and the model is in the card with it: {model:?} {card:?}");
         if let Some(access) = boxes.get("chat-setting-mode") {
-            assert!(access.0 + access.2 <= left.0 + 1.0, "after the access chip: {access:?} {left:?}");
+            assert!(left.0 + left.2 <= access.0 + 1.0, "before the access chip: {access:?} {left:?}");
         }
     });
 }

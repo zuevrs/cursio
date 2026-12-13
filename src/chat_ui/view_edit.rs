@@ -556,8 +556,6 @@ impl ChatView {
         let control = frame.setup.footer.model.as_ref()?;
         let (live, view) = (self.card_theme.clone(), cx.entity().downgrade());
         let at = frame.setup.settings.iter().position(|setting| setting.id == control.id).unwrap_or(frame.setup.settings.len());
-        // The place and the list are told as the field's own call tells them (`model_entry`), so that a menu from this chip is told from the foot line's.
-        self.placing_model(at);
         self.model_list_seen(cx, control);
         Some(self.model_chip(cx, control, at, super::view_hunks::Chip::Whole, &frame.extras, &live, &view))
     }

@@ -79,10 +79,11 @@ fn tab_goes_from_the_field_through_every_control_of_the_bar_in_the_order_of_the_
         to_the_field(window, cx, &view);
         assert_eq!(at(window, &view, cx), "field");
         let seen = tabbed(window, cx, &view);
-        // The bar is read from the top and from the left (A868 to A874): the card's row, the plus, the model (in the card since the owner's A910, way C, build305) and the round button that
-        // ends the row, and then the foot line under it, the access and the ring of the context at its end. Mended to the new fact (the owner's A959, P2): with nothing written the round button
-        // in Send's place is the microphone, so the voice is the last of the card's row and there is no send; the next walk, with words written, has the send after the bare voice.
-        let bar = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode", "chat-usage"];
+        // The bar is read from the top and from the left (A868 to A874): the card's row, the plus, the mode, the model, the ring of the context and the round button that ends the row.
+        // Mended to the new fact (the owner's A1395: the line under the card is gone, and the mode and the ring stand in the card's row, before the voice, not after it): with nothing
+        // written the round button in Send's place is the microphone (the owner's A959, P2), so the voice is the last of the row and there is no send; the next walk, with words written,
+        // has the send after the bare voice.
+        let bar = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"];
         for name in bar {
             assert!(boxes.contains_key(name), "{name} is drawn: {:?}", names_with(&boxes, "chat-"));
             assert!(seen.iter().any(|one| one == name), "Tab stops at {name}: {seen:?}");
@@ -106,7 +107,7 @@ fn tab_goes_from_the_field_through_every_control_of_the_bar_in_the_order_of_the_
         let boxes = drawn_wide(window, cx);
         to_the_field(window, cx, &view);
         let seen = tabbed(window, cx, &view);
-        let bar = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode", "chat-usage"];
+        let bar = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice", "chat-send"];
         for name in bar {
             assert!(boxes.contains_key(name), "{name} is drawn with words written: {:?}", names_with(&boxes, "chat-"));
             assert!(seen.iter().any(|one| one == name), "Tab stops at {name} with words written: {seen:?}");
@@ -469,8 +470,8 @@ const WAYS: &[Way] = &[
         name: "the list behind the overflow of a narrow pane",
         width: 360.0,
         open: |window, cx, view| enter_on("chat-more")(window, cx, view),
-        // Mended with build305 (the owner's A910, way C): the `+` and the voice stand in the card and the access in the foot line, so what is behind the overflow of a pane of 360 points is the
-        // approval alone, whose rows are the list that is open (it was `chat-more-attach`, `chat-more-mode` and the like, the rows of what the old bar left out).
+        // Mended with build305 (the owner's A910, way C) and again for the owner's A1395: the `+`, the mode, the model, the ring and the voice stand in the card's row, so what is behind the
+        // overflow of a pane of 360 points is the settings that do not fit (it was `chat-more-attach`, `chat-more-mode` and the like, the rows of what the old bar left out).
         shown: |boxes, _| !names_with(boxes, "chat-more-").is_empty() || boxes.contains_key("chat-setting-approval-ask"),
     },
 ];

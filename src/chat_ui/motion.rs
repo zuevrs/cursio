@@ -611,6 +611,40 @@ pub(super) fn tray_moves() -> bool {
     !cfg!(test) && widgets::moves()
 }
 
+/// Whether the card that asks takes its room from the list by degrees (`ask_dock::room_comes`): where `tray_moves` says the cards above the field come up, and in a test that watches
+/// the frames in which the rows go up with it (`room_by_degrees_in_test`), which turns it on for as long as it holds the guard.
+pub(super) fn room_moves() -> bool {
+    #[cfg(test)]
+    {
+        if ROOM_IN_TEST.with(std::cell::Cell::get) {
+            return widgets::moves();
+        }
+    }
+    tray_moves()
+}
+
+#[cfg(test)]
+thread_local! {
+    static ROOM_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What `room_by_degrees_in_test` gives back: the room of the card that asks is by degrees until it is let go.
+#[cfg(test)]
+pub(super) struct RoomByDegrees(bool);
+
+#[cfg(test)]
+impl Drop for RoomByDegrees {
+    fn drop(&mut self) {
+        ROOM_IN_TEST.with(|on| on.set(self.0));
+    }
+}
+
+/// Turns on, for a test, the room that a card takes from the list by degrees, which `tray_moves` keeps off in every test so that a click at the box where a card will be does not miss it.
+#[cfg(test)]
+pub(super) fn room_by_degrees_in_test() -> RoomByDegrees {
+    RoomByDegrees(ROOM_IN_TEST.with(|on| on.replace(true)))
+}
+
 /// How clear a new line of streamed thought is `age` after it came: nothing at its moment, clearing to all of it over `Tempo::CHUNK_IN` on its curve. The answer's own streamed
 /// text (`Item::Said`) is not drawn here: its words come in over `Tempo::WORD_IN` from 0, by the text view of the library (`reveal::fade`).
 pub(super) fn chunk_alpha(age: Duration) -> f32 {

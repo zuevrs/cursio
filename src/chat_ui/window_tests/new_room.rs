@@ -458,8 +458,7 @@ fn a_list_that_would_reach_over_the_head_brings_the_field_down_and_it_is_back_wh
         assert!(list.1 >= -0.5, "the list stands inside the pane and does not reach over its head: {list:?}");
         assert!(!open.contains_key("chat-state-room"), "the field is not in the middle: {:?}", names_of(&open));
         let field = at(&open, "chat-field");
-        // (Mended for the foot row, A868 to A874: the foot row's room stands under the card, so the card is `field::FOOT_ROW` higher than the 40 that stood under it.)
-        assert!(520.0 - bottom(field) < 40.0 + field::FOOT_ROW, "it is at the foot, where it is in every Thread: {field:?}");
+        assert!(520.0 - bottom(field) < 40.0, "it is at the foot, where it is in every Thread: {field:?}");
         assert!(bottom(list) <= field.1 + 0.5, "with the list over it");
         assert!((list.3 - view.read(cx).open_list_height().expect("a list is open")).abs() <= 1.5, "the height that the rule is given is the height that is drawn: {list:?}");
         view.update(cx, |view, cx| view.offer_close(cx));
@@ -553,7 +552,7 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
         // At the foot where the glide of the field is over (`settled`), not in the frame of the change, as it was until 2026-10-23.
         let open = settled(window, cx, 900.0, 520.0);
         assert!(!open.contains_key("chat-state-room"), "the field is at the foot while the menu is open: {:?}", names_of(&open));
-        assert!(bottom(at(&open, "chat-field")) > 520.0 - 40.0 - field::FOOT_ROW, "and the foot row's room is under it");
+        assert!(bottom(at(&open, "chat-field")) > 520.0 - 40.0 - 40.0, "and it stands at the foot of the pane, not in the middle");
         window.press("escape", cx);
         window.render_frame(cx);
     })
@@ -588,19 +587,19 @@ fn the_chip_of_the_footer_is_where_the_menu_rule_says_it_is(cx: &mut TestAppCont
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 840.0);
         let (field, chip) = (at(&boxes, "chat-field"), at(&boxes, "chat-setting-mode"));
-        // The chips are the foot line's: they stand `chip_under` under the top of the card, as far as the card is high and the gap that the line keeps under it. The pin of that distance as
-        // the height of the one row (the line was right under the card, no gap) is DELETED: it is a number of the look, and the gap changed it. What is read is the rule's own.
-        let under = field::chip_under(view.read(cx).row.shape);
-        assert!((chip.1 - field.1 - under).abs() <= 1.0, "the chip is {} under the card, the rule says so: {field:?} {chip:?}", chip.1 - field.1);
+        // Mended to the new fact (the owner's A1395: the line under the card is gone): the chip is a control of the card's row and stands in the card, `field::model_under_in` under its top, as
+        // the rule says (a menu clears the CARD, and `model_menu_gap` holds it from the chip by that distance).
+        let under = field::model_under_in(view.read(cx).row.shape, field.3);
+        assert!((chip.1 - field.1 - under).abs() <= 1.0, "the chip is {} under the card's top, the rule says so: {field:?} {chip:?}", chip.1 - field.1);
         click_named(window, cx, "chat-setting-mode");
     })
     .unwrap();
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         let open = drawn(window, cx, 900.0, 840.0);
-        let (chip, last) = (at(&open, "chat-setting-mode"), at(&open, "chat-setting-mode-plan"));
-        let over = chip.1 - bottom(last);
-        assert!((0.0..=super::super::newroom::MENU_OVER_CHIP + 6.0).contains(&over), "the menu ends {over} over its chip: {chip:?} {last:?}");
+        let (card, last) = (at(&open, "chat-field"), at(&open, "chat-setting-mode-plan"));
+        let over = card.1 - bottom(last);
+        assert!((0.0..=super::super::newroom::MENU_OVER_CHIP + 6.0).contains(&over), "the menu ends {over} over the card that its chip stands in: {card:?} {last:?}");
     })
     .unwrap();
 }
@@ -692,7 +691,7 @@ fn a_thread_with_something_in_it_and_the_states_that_are_not_the_plain_room_keep
         assert!(!boxes.contains_key("chat-new-folder") && !boxes.contains_key("chat-new-agent"), "{what}: no row of the new room: {:?}", names_of(boxes));
         assert!(what.contains("anew") || !boxes.contains_key("chat-state-room"), "{what}: no room of the new Thread: {:?}", names_of(boxes));
         if let Some(field) = boxes.get("chat-field") {
-            assert!(height - bottom(*field) < 60.0 + field::FOOT_ROW, "{what}: the field is at the foot, with the foot row's room under it (A868 to A874): {field:?}");
+            assert!(height - bottom(*field) < 60.0, "{what}: the field is at the foot: {field:?}");
         }
     };
     // Something said.

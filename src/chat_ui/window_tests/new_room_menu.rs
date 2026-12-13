@@ -11,8 +11,7 @@ use super::effort_card::{settings_with, FIVE};
 use super::menus_and_slash::{claude_settings, slash_window};
 use super::*;
 use crate::testkit::chat_options::fixtures;
-use crate::chat_ui::field;
-use crate::chat_ui::newroom::{menu_clamp, menu_place, menu_place_of, MenuPlace, MENU_OVER_CHIP, MENU_UNDER_CHIP};
+use crate::chat_ui::newroom::{menu_clamp, menu_place_of, MenuPlace, MENU_OVER_CHIP, MENU_UNDER_CHIP};
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -108,14 +107,12 @@ pub(super) fn claude_with_modes(rows: usize) -> Event {
 /// the name that their values are known by.
 const MENUS: [(&str, &str); 3] = [("chat-setting-model", "chat-model-menu"), ("chat-setting-mode", "chat-setting-mode-"), ("chat-setting-sandbox", "chat-setting-sandbox-")];
 
-/// What the rule says of the menu of `chip` that is `tall`, for a card whose top is `field_top` and that is `card` high, in a pane `height` high, and the room that the menu is held to where it has no
-/// place and is clamped to the room there is (`menu_clamp`): the model's chip is a control INSIDE the card (`field::model_under`) and its menu clears the CARD (`ChatView::chip_geometry`: the card is
-/// the thing the menu is held from), every other chip is a chip of the foot line under it (`field::chip_under`, 24 high), and only the model's menu is clamped, so the field stays for it where the
-/// room is a row or two short. (Mended: the model's menu was held from the chip, which is eight points inside the card, and lay over the card's rim by that much.)
-fn rule(chip: &str, field_top: f32, height: f32, tall: f32, shape: field::Shape, card: f32) -> (MenuPlace, Option<f32>) {
-    if chip != "chat-setting-model" {
-        return (menu_place(field_top, height - field_top, tall, field::chip_under(shape)), None);
-    }
+/// What the rule says of the menu of a chip that is `tall`, for a card whose top is `field_top` and that is `card` high, in a pane `height` high, and the room that the menu is held to where it has no
+/// place and is clamped to the room there is (`menu_clamp`): every chip is a control INSIDE the card (`field::model_under`) and its menu clears the CARD (`ChatView::chip_geometry`: the card is
+/// the thing the menu is held from), and every menu is clamped, so the field stays for it where the room is a row or two short. (Mended to the new fact, the owner's A1395: only the
+/// model's chip stood in the card; the others stood in the line under it, and their menus were not clamped. And before that the model's menu was held from the chip, which is eight points
+/// inside the card, and lay over the card's rim by that much.)
+fn rule(field_top: f32, height: f32, tall: f32, card: f32) -> (MenuPlace, Option<f32>) {
     let (under, high) = (0.0, card);
     match menu_place_of(field_top, height - field_top, tall, under, high) {
         MenuPlace::Glide => menu_clamp(field_top, height - field_top, tall, under, high).map_or((MenuPlace::Glide, None), |(place, room)| (place, Some(room))),
@@ -148,20 +145,20 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
             let (field, chip_box) = (at(&before, "chat-field"), at(&before, chip));
             cx.update_window(handle, |_, window, cx| click_named(window, cx, chip)).unwrap();
             cx.run_until_parked();
-            let (open, way, tall, shape) = cx
+            let (open, way, tall) = cx
                 .update_window(handle, |_, window, cx| {
                     let (way, tall) = view.read(cx).open_menu().unwrap_or_else(|| panic!("{chip} at {height}: the menu is open and the Thread knows it"));
-                    (settled(window, cx, 700.0, height), way, tall, view.read(cx).row.shape)
+                    (settled(window, cx, 700.0, height), way, tall)
                 })
                 .unwrap();
             // Where the menu has its place is the rule's own, from the measures of the frame before it opened.
-            let (wanted, limit) = rule(chip, field.1, height, tall, shape, field.3);
+            let (wanted, limit) = rule(field.1, height, tall, field.3);
             assert_eq!(way, wanted, "{chip} at {height}: the place is what the rule says of the room");
             match way {
                 MenuPlace::Glide => {
                     came_down += 1;
                     assert!(!open.contains_key("chat-state-room"), "{chip} at {height}: with no room for the menu the field comes down");
-                    assert!(height - bottom(at(&open, "chat-field")) < 40.0 + crate::chat_ui::field::FOOT_ROW, "{chip} at {height}: to the foot, with the foot row's room under the card");
+                    assert!(height - bottom(at(&open, "chat-field")) < 40.0, "{chip} at {height}: to the foot");
                 }
                 MenuPlace::Below => {
                     kept += 1;
@@ -170,9 +167,7 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
                     assert!(open.contains_key("chat-state-room"), "{chip} at {height}: and the room stands in the middle");
                     let (top, foot) = reach(&open, shown);
                     assert!(top >= bottom(chip_box) - 0.5, "{chip} at {height}: a menu that opens down begins under its chip: {top} {chip_box:?}");
-                    if chip == "chat-setting-model" {
-                        assert!(top >= bottom(field) + MENU_UNDER_CHIP - 0.5, "{chip} at {height}: and the model's clears the card, whose chip is inside it: {top} {field:?}");
-                    }
+                    assert!(top >= bottom(field) + MENU_UNDER_CHIP - 0.5, "{chip} at {height}: and it clears the card, whose chip is inside it: {top} {field:?}");
                     assert!(foot <= height + 0.5, "{chip} at {height}: and ends inside the pane: {foot}");
                     assert!(foot - top <= limit.unwrap_or(tall) + 0.5, "{chip} at {height}: it is as tall as its plan says or the room that it is clamped to, or less: {} of {tall} {limit:?}", foot - top);
                 }
@@ -184,9 +179,7 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
                     let (top, foot) = reach(&open, shown);
                     assert!(top >= -0.5, "{chip} at {height}: the menu does not reach over the head of the pane: {top}");
                     assert!(foot <= chip_box.1 + 0.5, "{chip} at {height}: it ends over its chip: {foot} {chip_box:?}");
-                    if chip == "chat-setting-model" {
-                        assert!(foot <= field.1 - MENU_OVER_CHIP + 0.5, "{chip} at {height}: and the model's ends over the CARD, whose chip is eight points inside it: {foot} {field:?}");
-                    }
+                    assert!(foot <= field.1 - MENU_OVER_CHIP + 0.5, "{chip} at {height}: and it ends over the CARD, whose chip is inside it: {foot} {field:?}");
                     assert!(foot - top <= limit.unwrap_or(tall) + 0.5, "{chip} at {height}: it is as tall as its plan says or the room that it is clamped to, or less: {} of {tall} {limit:?}", foot - top);
                 }
             }
@@ -203,23 +196,24 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
 
 #[gpui_kit::test]
 fn a_pane_that_is_too_low_for_the_menu_brings_the_field_down_and_it_is_back_when_the_menu_is_shut(cx: &mut TestAppContext) {
-    // Ten values of a mode, each with a note of a line: a menu of about 355, which has room over its chip from a pane of about 680 points. (An agent that has no levels, as
-    // Cursor Agent: the chip of Claude opens its three levels, a short menu.)
+    // Ten values of a mode, each with a note of a line: a menu of about 355, which has room over its chip from a pane of about 760 points, and is held to the room (and scrolls) in a pane
+    // that is not much lower. In a pane of 460 the room over the card is far less than the menu, and the field comes down. (An agent that has no levels, as Cursor Agent: the chip of
+    // Claude opens its three levels, a short menu.) Mended to the new fact (the owner's A1395): the pane was 560, and the mode's menu is clamped to the room there as the model's is.
     let (_guard, handle, _terminal, view) = room_of(cx, "Cursor Agent", footer(10));
-    let before = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 560.0)).unwrap();
+    let before = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 460.0)).unwrap();
     let field = at(&before, "chat-field");
     cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-setting-mode")).unwrap();
     cx.run_until_parked();
     let (way, tall) = cx.update_window(handle, |_, _, cx| view.read(cx).open_menu().expect("the menu is open")).unwrap();
-    assert!(way == MenuPlace::Glide && (300.0..=360.0).contains(&tall), "no room in a pane of 560 for a menu that is taller than the pane's room over its chip: {way:?} {tall}");
-    let open = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 560.0)).unwrap();
+    assert!(way == MenuPlace::Glide && (300.0..=360.0).contains(&tall), "no room in a pane of 460 for a menu that is taller than the pane's room over its chip: {way:?} {tall}");
+    let open = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 460.0)).unwrap();
     assert!(!open.contains_key("chat-state-room"), "the field is not in the middle");
     assert!(at(&open, "chat-field").1 > field.1 + 40.0, "it is lower than it was: {field:?} {:?}", at(&open, "chat-field"));
     let first = at(&open, "chat-setting-mode-default");
     assert!(first.1 - 5.0 >= -0.5, "and the menu clears the head over the field at the foot: {first:?}");
     cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();
     cx.run_until_parked();
-    let after = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 560.0)).unwrap();
+    let after = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 460.0)).unwrap();
     assert!((at(&after, "chat-field").1 - field.1).abs() <= 0.5, "and it is back in the middle when the menu is shut");
     // In a tall pane the same menu has its place over its chip and the field does not move.
     let tall_before = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 840.0)).unwrap();

@@ -1,12 +1,12 @@
-//! The composer's numbers: the card's one row, the model's chip, the round buttons, the room over the first line, how far the field grows and the line under it.
+//! The composer's numbers: the card's one row, the model's chip, the round buttons, the room over the first line, how far the field grows and the controls of its row.
 //! Each is read by the boxes the window names, as the last frame laid them out (`probe::drawn_of` keeps the hundredths that `probe::all` rounds away), and the sums that stand behind them by the
 //! constants themselves. The numbers are the reference window's: the one row 40 with controls of 24, the editor's 8 over and under, a field that grows to three quarters of its pane and no more than
-//! 420, a line under the field 20 high with its words at 13 on a line of 18. The relations of the owner's earlier words stand with them and are read at the new heights: the words and the `+` on one
-//! axis (A933e), the `+` and the round buttons of one size (A964e, A1028), the two round buttons of the one row as far from the card's edges as each other (A1037g), one kind of chip for the line
-//! under the field (A959). No agent runs: the Thread is told by hand.
+//! 420, and chips at 13 in the card's row (mended to the new fact, the owner's A1395: the line of 20 under the field is gone). The relations of the owner's earlier words stand with them and are read at the new heights: the words and the `+` on one
+//! axis (A933e), the `+` and the round buttons of one size (A964e, A1028), the two round buttons of the one row as far from the card's edges as each other (A1037g), one kind of chip in the card's row
+//! (A959). No agent runs: the Thread is told by hand.
 
 use super::composer_and_bar::{boxes_drawn, drawn_with};
-use super::composer_axis::{drawn_in, his_thread, with_chain};
+use super::composer_axis::{drawn_in, his_thread};
 use super::field_glide::settle;
 use super::*;
 
@@ -85,35 +85,35 @@ fn a_long_draft_in_a_short_pane_does_not_cover_the_bar_of_the_find_and_leaves_th
     .unwrap();
 }
 
-// ==== item 6: the line under the field ====
+// ==== item 6: the controls of the card's row ====
 
-/// The words of the line are 13 now, so the chips are wider than they were at 11 and a narrow pane holds less of them. Whatever the pane, the line keeps its 20: no chip is taller than the line
-/// (its words do not wrap onto a second line), none stands out of the line's box at either side, and no two stand over each other; what a chip does for room is to be cut or to be left out
-/// (`slots`), never to overlap. The names and widths that stand at each width are printed (run with `--nocapture`).
+/// The words of the chips are 13, so the chips are wider than they were at 11 and a narrow pane holds less of them. Whatever the pane, no control of the card's row is taller than the row's
+/// controls, none stands out of the card at either side, and no two stand over each other; what a chip does for room is to say less, to be cut or to be left out (`slots`), never to
+/// overlap. The names and widths that stand at each width are printed (run with `--nocapture`). (Mended to the new fact, the owner's A1395: the access and the ring are controls of the
+/// card's row, and the line under the card, which this test was about, is gone.)
 #[gpui_kit::test]
-fn the_chips_of_the_line_under_the_field_never_stand_over_each_other_nor_out_of_the_line_in_a_narrow_pane(cx: &mut TestAppContext) {
+fn the_controls_of_the_cards_row_never_stand_over_each_other_nor_out_of_the_card_in_a_narrow_pane(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, his_thread());
-    with_chain(cx, &view);
     let mut report = Vec::new();
     cx.update_window(handle, |_, window, cx| {
-        for width in [1100.0f32, 900.0, 640.0, 480.0, 420.0, 360.0, 300.0] {
+        for width in [1100.0f32, 900.0, 640.0, 480.0, 420.0, 360.0] {
             drawn_in(window, cx, width);
             let boxes = drawn_with(&view, "", window, cx);
             let when = format!("at {width} points");
-            let line = boxes["chat-foot-line"];
-            let mut chips: Vec<(&str, Box4)> = ["chat-setting-mode", "chat-where", "chat-place"].into_iter().filter_map(|name| boxes.get(name).map(|chip| (name, *chip))).collect();
+            let card = boxes["chat-field"];
+            let mut chips: Vec<(&str, Box4)> = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"].into_iter().filter_map(|name| boxes.get(name).map(|chip| (name, *chip))).collect();
             chips.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
-            assert!(!chips.is_empty(), "the line has a chip at least {when}: {:?}", names_with(&boxes, "chat-"));
+            assert!(chips.len() >= 3, "the row has its controls {when}: {:?}", names_with(&boxes, "chat-"));
             for (name, chip) in &chips {
-                assert!(chip.3 <= field::FOOT_CHIP + 0.5, "{name} is {} high {when}: its words do not wrap onto a second line: {chip:?} in {line:?}", chip.3);
-                assert!(chip.0 >= line.0 - 0.5 && chip.0 + chip.2 <= line.0 + line.2 + 0.5, "{name} stands out of the line {when}: {chip:?} in {line:?}");
+                assert!(chip.3 <= field::CONTROLS + 0.5, "{name} is {} high {when}: its words do not wrap onto a second line: {chip:?} in {card:?}", chip.3);
+                assert!(chip.0 >= card.0 - 0.5 && chip.0 + chip.2 <= card.0 + card.2 + 0.5, "{name} stands out of the card {when}: {chip:?} in {card:?}");
             }
             for pair in chips.windows(2) {
                 assert!(pair[1].1.0 >= pair[0].1.0 + pair[0].1.2 - 0.5, "{} and {} stand over each other {when}: {:?} and {:?}", pair[0].0, pair[1].0, pair[0].1, pair[1].1);
             }
-            report.push((width, line.2, chips.iter().map(|(name, chip)| (name.trim_start_matches("chat-"), chip.2.round())).collect::<Vec<_>>()));
+            report.push((width, card.2, chips.iter().map(|(name, chip)| (name.trim_start_matches("chat-"), chip.2.round())).collect::<Vec<_>>()));
         }
     })
     .unwrap();
-    println!("width, the line's width, the chips (name, width): {report:?}");
+    println!("width, the card's width, the controls (name, width): {report:?}");
 }

@@ -31,10 +31,10 @@ fn a_quiet_turn() -> Vec<Event> {
     ]
 }
 
-/// What the strip over the field draws, by name: its row, its chips, the first chip's dot and words, and the card that one of the chips has open. The line at the foot of the field
-/// (`chat-foot-line`, the model and the settings) is the field's and not the strip's, and `chat-footer-N` is the foot of a row of the list.
+/// What the strip over the field draws, by name: its row, its chips, the first chip's dot and words, and the card that one of the chips has open. `chat-footer-N` is the foot of a row of
+/// the list.
 fn strip(boxes: &Boxes) -> Vec<String> {
-    names_with(boxes, "chat-foot-").into_iter().filter(|name| name != "chat-foot-line").collect()
+    names_with(boxes, "chat-foot-")
 }
 
 #[gpui_kit::test]

@@ -76,7 +76,7 @@ pub(super) const MENU_OVER_CHIP: f32 = 4.0;
 /// How far under its chip a menu of the footer begins where it opens down: the same four points as over it.
 pub(super) const MENU_UNDER_CHIP: f32 = MENU_OVER_CHIP;
 
-/// How far from the model's chip its menu is held, so that the menu clears the edge of the CARD that the chip stands in: `MENU_OVER_CHIP` over the card's top where it opens over, or
+/// How far from a chip of the card's row its menu is held, so that the menu clears the edge of the CARD that the chip stands in: `MENU_OVER_CHIP` over the card's top where it opens over, or
 /// `MENU_UNDER_CHIP` under the card's foot where it opens under. The chip is inside the card (8 points in, `field::model_under_in`), and a menu held 4 points from the chip lay over the
 /// card's rim by the rest (`g_model_many`, `g_model_claude`). `card` is how high the card is now, which a stacked card's chip, on its bottom row, follows.
 pub(super) fn model_menu_gap(place: MenuPlace, shape: field::Shape, card: f32) -> f32 {
@@ -95,8 +95,8 @@ pub(super) const MENU_CLAMP_LEAST: f32 = 168.0;
 pub(super) const MENU_CLAMP_SLACK: f32 = 120.0;
 
 /// A menu of the footer `menu` tall, as the list of offers that reaches as far up from the card's top (`covers_head` asks about both the same
-/// way): it ends `MENU_OVER_CHIP` over a chip that is `chip_under` under the card's top (`field::chip_under` for the foot line's chips; for the model's chip in the card nothing, since
-/// its menu clears the card, not the chip: `chip_geometry`), and a list begins `S2` over it.
+/// way): it ends `MENU_OVER_CHIP` over a chip that is `chip_under` under the card's top (for a chip in the card nothing, since its menu clears the card, not the chip:
+/// `chip_geometry`), and a list begins `S2` over it.
 pub(super) fn menu_list_for(menu: f32, chip_under: f32) -> f32 {
     menu + MENU_OVER_CHIP - chip_under - S2
 }
@@ -123,16 +123,15 @@ impl MenuPlace {
 
 /// Where a menu `menu` tall opens from a chip of the footer. `anchor` is how far under the top of the pane the card of the field stands (what
 /// `stand` is given too) and `below` how far the foot of the pane is under the top of that card, both in points of the design. The chip is
-/// `chip_under` under the card's top (`field::chip_under` of the card's shape, or none for the model's, whose menu clears the card: `chip_geometry`) and as high as the chip; a menu is `MENU_OVER_CHIP` over
+/// `chip_under` under the card's top (none for a chip of the card, whose menu clears the card: `chip_geometry`) and as high as the chip; a menu is `MENU_OVER_CHIP` over
 /// it or `MENU_UNDER_CHIP` under it, and it stays inside the pane: over its chip where it clears the head, else under its chip where it clears
-/// the foot, else neither. The first is the same condition as `covers_head` for a list of `menu_list_for(menu, chip_under)` and no lift. The window asks `menu_place_of` (the model's chip
-/// in the card is not as high as the chips of the foot line); this one is for a chip of the foot line, and the tests ask it.
+/// the foot, else neither. The first is the same condition as `covers_head` for a list of `menu_list_for(menu, chip_under)` and no lift. The window asks `menu_place_of`; the tests ask this one.
 #[cfg(test)]
 pub(super) fn menu_place(anchor: f32, below: f32, menu: f32, chip_under: f32) -> MenuPlace {
-    menu_place_of(anchor, below, menu, chip_under, field::FOOT_CHIP)
+    menu_place_of(anchor, below, menu, chip_under, slots::HEIGHT)
 }
 
-/// `menu_place` for a chip that is `chip` points high: the chips of the foot line are `field::FOOT_CHIP`, the model's chip in the card is `slots::HEIGHT`.
+/// `menu_place` for a chip that is `chip` points high: the chips of the card's row are `slots::HEIGHT`.
 pub(super) fn menu_place_of(anchor: f32, below: f32, menu: f32, chip_under: f32, chip: f32) -> MenuPlace {
     let over = anchor + chip_under - MENU_OVER_CHIP;
     let under = below - chip_under - chip - MENU_UNDER_CHIP;
@@ -299,9 +298,6 @@ pub(super) struct Placing {
     dropped: bool,
     /// A menu of the footer (the model, the mode, another setting) is open (`open` says which, and how it was told to open).
     pub(super) menu: bool,
-    /// The place of the model's chip among the settings, as the last frame made it (`ChatView::placing_model`): its chip is in the card, and a menu that opens from it stands over
-    /// the card that the chip is in, not over a chip in the foot line (`menu_way`, `model_menu_gap`).
-    pub(super) model_at: Cell<Option<usize>>,
     /// The menu of the footer that is open, while one is: it keeps the place it opened in until it is shut (`menu_way`).
     open: Option<OpenMenu>,
     /// Whether the field stood in the middle of the pane in the last frame: the chips of the footer are built before the stand of this frame is
@@ -633,23 +629,18 @@ impl ChatView {
     /// of the pane, over its chip or under it (`menu_place`). A menu that has one does not move the field.
     fn menu_list(&self) -> Option<f32> {
         let open = self.placing.open.filter(|open| open.way == MenuPlace::Glide)?;
-        Some(menu_list_for(open.tall, self.chip_geometry(open.at).0))
+        Some(menu_list_for(open.tall, self.chip_geometry().0))
     }
 
-    /// The place of the model's chip among the settings is told to the placing of menus, so that a menu of that chip is told from the foot line's (`chip_geometry`).
-    pub(super) fn placing_model(&self, at: usize) {
-        self.placing.model_at.set(Some(at));
+    /// How far under the top of the card the thing that the menu of a chip clears begins, and how high it is: every chip stands in the card (in the row or in the bottom row of
+    /// the stacked card) and its menu clears the CARD, so the card is the thing (`model_menu_gap` holds the menu that far from the chip).
+    fn chip_geometry(&self) -> (f32, f32) {
+        (0.0, self.card_now())
     }
 
-    /// How far under the top of the card the thing that the menu of the chip `at` clears begins, and how high it is: the model's chip stands in the card (in the row or in the bottom row of
-    /// the stacked card) and its menu clears the CARD, so for it the card is the thing (`model_menu_gap` holds the menu that far from the chip); every other chip stands in the foot
-    /// line right under the card.
-    fn chip_geometry(&self, at: usize) -> (f32, f32) {
-        if self.placing.model_at.get() == Some(at) {
-            (0.0, self.card_now())
-        } else {
-            (field::chip_under(self.row.shape), field::FOOT_CHIP)
-        }
+    /// How far over the top of a chip of the card's row a list is held where it opens over the chip, so that it clears the card's top edge (`model_menu_gap`).
+    pub(super) fn above_card_gap(&self) -> f32 {
+        model_menu_gap(MenuPlace::Above, self.row.shape, self.card_now())
     }
 
     /// How high the card is now, in points of the design: as the last frame drew it, and at rest in its shape before one did.
@@ -668,7 +659,7 @@ impl ChatView {
         let marks = &self.placing.marks;
         match (self.placing.middle, marks.top.get(), marks.anchor.get(), self.rest.marks.pane_bottom()) {
             (true, Some(top), Some(card), Some(foot)) => {
-                let (under, chip) = self.chip_geometry(at);
+                let (under, chip) = self.chip_geometry();
                 menu_place_of(crate::scale::design(card - top), crate::scale::design(foot - card), menu, under, chip)
             }
             _ => MenuPlace::Above,
@@ -696,16 +687,16 @@ impl ChatView {
         (self.menu_way(at, tall(most)), most, tall(most))
     }
 
-    /// Where the menu of the model's chip `at` that fits neither over its chip nor under it opens instead (`menu_clamp`), and how tall it is let be there: the menu of every other chip
-    /// is as it was. A menu that has a place is not touched. The model's chip has two menus, the first menu (`model_chip`) and, where the agent has nothing else to show, its one list
-    /// (`setting_chip_as`, held to the room by `model_menu::chip_list_menu`), and both are asked here (the owner's A984a: the list was left out and brought the field down).
-    pub(super) fn menu_clamped(&self, at: usize, way: MenuPlace, tall: f32) -> (MenuPlace, Option<f32>) {
-        if way != MenuPlace::Glide || self.placing.model_at.get() != Some(at) {
+    /// Where the menu of a chip that fits neither over its chip nor under it opens instead (`menu_clamp`), and how tall it is let be there. A menu that has a place is not touched. The
+    /// model's chip has two menus, the first menu (`model_chip`) and, where the agent has nothing else to show, its one list (`setting_chip_as`, held to the room by
+    /// `model_menu::chip_list_menu`), and both are asked here (the owner's A984a: the list was left out and brought the field down).
+    pub(super) fn menu_clamped(&self, _at: usize, way: MenuPlace, tall: f32) -> (MenuPlace, Option<f32>) {
+        if way != MenuPlace::Glide {
             return (way, None);
         }
         let marks = &self.placing.marks;
         let (true, Some(top), Some(card), Some(foot)) = (self.placing.middle, marks.top.get(), marks.anchor.get(), self.rest.marks.pane_bottom()) else { return (way, None) };
-        let (under, chip) = self.chip_geometry(at);
+        let (under, chip) = self.chip_geometry();
         match menu_clamp(crate::scale::design(card - top), crate::scale::design(foot - card), tall, under, chip) {
             Some((place, room)) => (place, Some(room)),
             None => (way, None),
@@ -1039,17 +1030,6 @@ impl ChatView {
         .into_any_element()
     }
 
-    /// Whether the row over the field stands: only where the foot line under the field does not say the same. Where the foot line has the chain of where the Thread works
-    /// (`where_chain`, and the last frame drew it: `slots::Measured::chain`) the folder, the branch and the place stood twice, once over the field and once under it, and the chip
-    /// that says where the work will run is a control of the foot line (the owner's A868). The chain stands at EVERY width now (`branch_chip::CHAIN_FROM` is 0: it shrinks from the right
-    /// and never goes, his A910, way C: an empty Thread and one with messages are one look), so in a window the row over the field is gone at every width; design57 left it at 420
-    /// points, where the chain did not stand. It stays for a Thread with no agent (its one door to choose one), and where there is no chain to say (a pane that has no source of
-    /// where its work runs, or no folder: a unit test's pane, never the window's), and for a foot line that had no room for it, where it is the only place that says the folder.
-    pub(super) fn shows_room_row(&self, cx: &App) -> bool {
-        let agentless = self.terminal.read(cx).chat().is_some_and(|log| log.agentless);
-        agentless || self.where_chain(cx).is_none() || self.row.foot_seen.borrow().as_ref().is_some_and(|seen| !seen.chain)
-    }
-
     /// Whether a sheet is up over the Thread: the settings of omp, or the picker (omp's sessions and models). Both are modal.
     pub(super) fn a_sheet_is_up(&self) -> bool {
         self.omp_sheet.is_some() || self.picker_sheet.is_some()
@@ -1078,10 +1058,9 @@ impl ChatView {
         let stands = row_stands_now(&self.rest.marks, marks, lift);
         marks.stood.set(stands);
         let height_mark = self.height_mark(lift, cx);
-        // The row is drawn where the pane has the room for it WHOLE (`stands`: the measure of the frames, which does not depend on whether the row is there, so `Marks::stood` keeps `stands` and
-        // not this) and where the foot line under the card does not say the same (`shows_room_row`): in a window the chain of the foot line says the folder, the branch and the place, and the
-        // card stands alone in the middle, with the 8 points over it and under it that the block gives first of all (`gap_over`, `gap_under`).
-        let draws_row = stands && self.shows_room_row(cx);
+        // The row is drawn where the pane has the room for it WHOLE (`stands`: the measure of the frames): it is the one place that says the folder, the branch and where the work runs in an
+        // empty Thread, and the place where they are chosen (the line under the card is gone, the owner's A1395).
+        let draws_row = stands;
         let block = named(
             div()
                 .flex_initial()

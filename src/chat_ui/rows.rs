@@ -1682,7 +1682,7 @@ pub(super) fn edit_row(
         .shaped(Form::Composer)
         // The box is the field's twin: the field's own fill and corner, and its edge, which is the overlay below (the field's resting edge, and one step firmer while the keyboard is in
         // the words), where it was the tone and the edge of his message and the ring of 3 : 1 while the keyboard was in it.
-        .bg(field_ground(theme))
+        .bg(crate::design::block_fill(&theme))
         // Escape closes the box and stops there: it is not the stop of the agent.
         .capture_action(move |_: &Escape, window, cx| {
             on_escape.update(cx, |this, cx| this.close_edit(Some(window), cx)).ok();

@@ -23,6 +23,15 @@ use std::rc::Rc;
 mod lost_answer;
 mod permit_words;
 
+/// The card that asks with the room round it, as the list gives it up: where the card comes (`comes`) and motion is wanted (`motion::room_moves`) it grows from no height to its
+/// own over `Tempo::LEAVE`, the time in which the rows go to where the end is to be (`rest::Room`). It has no height in the frame in which it comes (the kit measures a body once it has drawn
+/// it), so no row moves then, and each frame after that takes a part of the room and the rows go up with it, together; before, the whole height of the card was taken from the list in
+/// that one frame and every row of a tall pane was lifted at once (b6454). A card that does not come (the next question of a set, and where motion is not wanted) is as it is.
+fn room_comes(card: AnyElement, ask: usize, comes: bool) -> AnyElement {
+    let moving = (comes && super::motion::room_moves()).then_some(super::motion::Moving { epoch: 0, from: 0.0, open: true });
+    super::motion::reveal(card, ("ask-dock-room", ask), moving, crate::widgets::Tempo::LEAVE)
+}
+
 /// How long a card whose answer went waits for the agent to take it before it can be pressed again (an agent that does not take what it was
 /// sent would otherwise leave a card that nothing can be done with).
 const SENT_WAIT: Duration = Duration::from_millis(2500);
@@ -675,10 +684,13 @@ impl ChatView {
             return Some(div().w_full().pb(px(super::foot_card::GAP)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
         let card = ask_card::card(&spec, &draft, look, &words, cx);
+        let comes = ask_card::comes_up(&spec, &draft);
+        // The card with the room under it that it keeps from the field. Where it comes, it takes that room from the list by degrees, over the time that the rows take to go to their
+        // place (`room_comes`): all of it in the frame in which it came lifted every row of a tall pane at once.
+        let card = room_comes(div().w_full().pb(px(super::foot_card::GAP)).child(card).into_any_element(), ask.id as usize, comes);
         let dock = div()
             .id(("ask-dock", ask.id as usize))
             .w_full()
-            .pb(px(super::foot_card::GAP))
             .track_focus(&self.ask.focus)
             .key_context("Ask")
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
@@ -699,7 +711,7 @@ impl ChatView {
             })
             .child(card);
         // The next question of a set is the same tray, which the pager goes on in: it does not come up again, its rows clear in (`ask_card::comes_up`, `ask_pager_motion_gui.sh`).
-        if !ask_card::comes_up(&spec, &draft) {
+        if !comes {
             return Some(dock.into_any_element());
         }
         // It comes up from a little below, as Cursor's approval tray does (`design::motion::TRAY_IN`), once, when the question is asked.

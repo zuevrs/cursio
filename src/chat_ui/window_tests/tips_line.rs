@@ -49,12 +49,9 @@ fn an_empty_thread_has_one_quiet_line_of_tips_under_its_field_and_a_file_that_tu
         assert!(boxes.contains_key("chat-field"), "{what}: the room has its field: {:?}", names(&boxes));
         assert_eq!(boxes.contains_key("chat-tips"), line, "{what}: the line of tips stands exactly where the file lets it: {:?}", names(&boxes));
         if line {
-            // Under the field and what hangs from the card of it, and wholly in the pane.
-            let (field, foot, tips) = (boxes["chat-field"], boxes.get("chat-foot-line").copied(), boxes["chat-tips"]);
+            // Under the field, and wholly in the pane.
+            let (field, tips) = (boxes["chat-field"], boxes["chat-tips"]);
             assert!(tips.1 + 0.5 >= field.1 + field.3, "under the field: {field:?} {tips:?}");
-            if let Some(foot) = foot {
-                assert!(tips.1 + 0.5 >= foot.1 + foot.3, "and under the line of the foot of the card: {foot:?} {tips:?}");
-            }
             assert!(tips.0 >= -0.5 && tips.0 + tips.2 <= 900.5 && tips.1 + tips.3 <= 700.5, "inside the pane: {tips:?}");
         }
     }

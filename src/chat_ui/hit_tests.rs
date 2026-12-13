@@ -1,7 +1,7 @@
 //! The hit areas of a Thread (T12 of the audit of 2026-10-18): every control that the window names for the scripts is at least
 //! `controls::HIT` points wide and high, in the box that the pointer finds it in, or stands on the list of what is not pressed with the
-//! pointer, with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be smaller than that. The one place that stands
-//! at 20 is the line under the field, whose chips are as high as it is (`controls::under_hit` excuses exactly that). No agent runs: the program of the pane is told by hand.
+//! pointer, with the reason. A thumb or a trackpad finds 24 points, and no less; what is drawn may be smaller than that. (The line under the field, whose chips stood at 20 and were
+//! excused, is gone, and its controls are controls of the card's row, 24 high.) No agent runs: the program of the pane is told by hand.
 
 use super::window_tests::{chat_window, frames_with_card};
 use super::*;
@@ -13,7 +13,7 @@ use gpui_kit::TestAppContext;
 /// with the reason. A name that ends in `*` stands for all that begin so.
 pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),
-    ("chat-where-*", "the computer, the folder and the branch inside the chain (chat-where, 20 high), which takes the press, and the line over the field that says the folder is on another branch: words to read"),
+    ("chat-where-*", "the line over the field that says the folder is on another branch, and the names inside it: words to read"),
     ("chat-input", "the line of text inside the field, a box as wide as the room the controls leave it and one line high: the card round it (chat-field, 40 high as one row, 72 and more stacked) takes the press and gives the keyboard to it"),
     ("chat-model-name", "the words inside the chip of the model (chat-model-picker, 24 high), which takes the press"),
     ("chat-said-*", "the words of an answer: text to read and to select, not a control"),

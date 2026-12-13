@@ -546,7 +546,7 @@ impl ChatView {
             // The ways come over the end of the name while the pointer or the keyboard is on the row, on the row's own wash, and take no room at rest: a row with a `Stop` and a row with none
             // (a subagent of an agent that cannot be stopped) keep their models and their times in the same two columns.
             let group: SharedString = if opens.is_some() { item_group.clone() } else { format!("chat-subagent-item-{n}-row").into() };
-            let wash = design::hover_over(&theme, Seat::Field.ground(theme));
+            let wash = Seat::Field.hover(theme);
             let over = div()
                 .id(SharedString::from(format!("chat-subagent-item-{n}-ways")))
                 .track_focus(&self.group_handle(&format!("chat-subagent-ways-{n}"), cx))
@@ -618,7 +618,7 @@ impl ChatView {
         let Some(key) = opens else {
             return div().w_full().flex().flex_col().child(first).children(says).children(answers).into_any_element();
         };
-        let (stop, wash) = (self.stop_handle(&format!("subagent-row-{n}"), cx), design::hover_over(&theme, Seat::Field.ground(theme)));
+        let (stop, wash) = (self.stop_handle(&format!("subagent-row-{n}"), cx), Seat::Field.hover(theme));
         let item = div()
             .id(SharedString::from(format!("chat-subagent-item-{n}-wrap")))
             .group(item_group)

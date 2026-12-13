@@ -1,12 +1,12 @@
-//! The foot of the composer as data, with no window: the access chip and the table behind it, the ring of the context, the
-//! chain of where the Thread works and the line that says its branch is not the folder's, each as a rule that is run on every agent of `chat_options::fixtures`. The window
+//! The row of the composer as data, with no window: the access chip and the table behind it, the ring of the context, the
+//! chain of where the Thread works (the words of the head's door to the Branch view) and the line that says its branch is not the folder's, each as a rule that is run on every agent of `chat_options::fixtures`. The window
 //! tests (`window_tests::composer_row`) press what these rules say.
 
 use crate::chat::{Cost, Usage};
 use crate::chat_options::{self, Footer};
 use crate::testkit::chat_options::fixtures;
 use crate::chat_ui::access::{self, Level, PLANS, TABLE};
-use crate::chat_ui::branch_chip::{BranchChip, BranchTone, ChainFacts, Third, WhereNow, chain, stands};
+use crate::chat_ui::branch_chip::{BranchChip, BranchTone, ChainFacts, Third, WhereNow, chain};
 use crate::chat_ui::branch_notice::{Record, notice};
 use crate::chat_ui::calm::{self, Facts, RING_DANGER, RING_FROM, RingTone};
 use crate::chat_ui::slots::{self, Item, Slot};
@@ -245,15 +245,15 @@ fn the_ring_is_always_in_the_bar_where_the_agent_says_its_context_and_nowhere_el
         let footer = footer_of(who, &said);
         for percent in [0, 12, 74, 75, 95] {
             let usage = used(percent);
-            let calm = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[], foot_behind: &[] });
+            let calm = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[], behind: &[] });
             assert!(calm.has(Slot::Ring), "{label} at {percent}%: the ring stands");
         }
-        let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], foot_behind: &[] });
+        let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], behind: &[] });
         assert!(!calm.has(Slot::Ring), "{label}: the agent says nothing of its context, so no ring");
         // What it cost, with no window size, is no context but it is the words of the ring's own button (`cursor::usage_ring`): the menu of the model has no row for the cost since the
         // owner's A870, so the ring stands for every agent that says one, and no agent loses the cost with the row.
         let cost_only = Usage { used: 5, size: 0, cost: Some(Cost { amount: 0.3, currency: "USD".into() }) };
-        let calm = calm::plan(&Facts { footer: &footer, usage: Some(&cost_only), left: None, door: None, plugins: &[], foot_behind: &[] });
+        let calm = calm::plan(&Facts { footer: &footer, usage: Some(&cost_only), left: None, door: None, plugins: &[], behind: &[] });
         assert!(calm.has(Slot::Ring), "{label}: a cost with no window is the words of the ring, so the ring stands for it");
     }
 }
@@ -262,12 +262,12 @@ fn the_ring_is_always_in_the_bar_where_the_agent_says_its_context_and_nowhere_el
 fn the_access_chip_is_always_in_the_bar_for_an_agent_with_a_mode() {
     for (label, who, said) in agents() {
         let footer = footer_of(who, &said);
-        let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], foot_behind: &[] });
+        let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], behind: &[] });
         assert_eq!(calm.has(Slot::Mode), footer.mode.is_some(), "{label}");
-        // MENDED for the owner's A933d: the row of the model's menu under the second hairline said the mode a second time while the chip stood in the foot line, so it is only where
-        // that line has no room for the chip (`behind`), and nothing has lost its way (`tests/mode_in_foot.rs` has the whole rule).
-        assert!(!calm.lower.contains(&calm::Lower::Mode), "{label}: the chip is in the foot line, so the row of the mode in the model's menu is gone");
-        let cramped = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], foot_behind: &[Slot::Mode] });
+        // MENDED for the owner's A933d: the row of the model's menu under the second hairline said the mode a second time while the chip stood in the card's row, so it is only where
+        // that row has no room for the chip (`behind`), and nothing has lost its way (`tests/mode_in_foot.rs` has the whole rule).
+        assert!(!calm.lower.contains(&calm::Lower::Mode), "{label}: the chip is in the card's row, so the row of the mode in the model's menu is gone");
+        let cramped = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], behind: &[Slot::Mode] });
         assert_eq!(cramped.lower.contains(&calm::Lower::Mode), footer.mode.is_some() && footer.model.is_some(), "{label}: where the chip has no room, the row of the mode in the model's menu is the way to it");
     }
 }
@@ -349,14 +349,7 @@ fn the_parts_are_cut_between_whole_clusters_and_the_tip_has_all_of_them() {
     assert!(whole(branch, family), "the branch is whole families: {branch:?}");
 }
 
-/// Mended to the new fact (build305, the owner's A910, way C: an empty Thread and one with messages are one look): the chain stands at EVERY width, from the least pane up, and shrinks
-/// from the right in a narrow foot line and never goes (design57 had it from 420 points, and the row over the field stood under that). Held here: `branch_chip::CHAIN_FROM` is 0.
-#[test]
-fn the_chain_is_there_at_every_width_and_the_row_over_the_field_is_not_what_says_the_folder_under_420() {
-    assert!(stands(0.0) && stands(200.0) && stands(300.0) && stands(419.0) && stands(420.0) && stands(700.0) && stands(1_100.0));
-}
-
-// ---- the foot as data: what stands in the bar at 420, 700 and 1,100 points
+// ---- the row as data: what stands in the bar at 420, 700 and 1,100 points
 
 /// The bar's width in a pane `pane` wide: the margin of the column on both sides, at most the column, and what the card keeps at each side of its controls.
 fn bar_in(pane: f32) -> f32 {
@@ -368,9 +361,9 @@ fn width_of(words: &str, picture: bool, caret: bool) -> f32 {
     2.0 * 8.0 + words.chars().count() as f32 * 6.4 + if picture { 16.0 } else { 0.0 } + if caret { 14.0 } else { 0.0 }
 }
 
-/// The plan of the bar for one agent in a pane `pane` wide with the chain of `chain_width` points where the pane has one.
-fn foot(who: &str, footer: &Footer, usage: Option<&Usage>, pane: f32, chain_width: f32) -> slots::Plan {
-    let calm = calm::plan(&Facts { footer, usage, left: None, door: None, plugins: &[], foot_behind: &[] });
+/// The plan of the bar for one agent in a pane `pane` wide.
+fn row_of(who: &str, footer: &Footer, usage: Option<&Usage>, pane: f32) -> slots::Plan {
+    let calm = calm::plan(&Facts { footer, usage, left: None, door: None, plugins: &[], behind: &[] });
     let mut items = vec![Item { slot: Slot::Attach, width: slots::HEIGHT }, Item { slot: Slot::Voice, width: slots::HEIGHT }, Item { slot: Slot::Send, width: slots::HEIGHT }];
     for slot in &calm.bar {
         let width = match slot {
@@ -378,67 +371,42 @@ fn foot(who: &str, footer: &Footer, usage: Option<&Usage>, pane: f32, chain_widt
             Slot::Mode => width_of(&access::plan_of(who, footer, None).map_or_else(String::new, |plan| plan.words), true, true),
             Slot::Ring => slots::HEIGHT,
             Slot::Other(place) => width_of(footer.others[*place].chip.as_deref().unwrap_or(""), false, true),
-            other => panic!("a slot the foot has no width for: {other:?}"),
+            other => panic!("a slot the row has no width for: {other:?}"),
         };
         items.push(Item { slot: *slot, width });
-    }
-    if stands(pane) {
-        items.push(Item { slot: Slot::Where, width: chain_width });
     }
     slots::plan_with_bare(bar_in(pane), &items, None)
 }
 
 #[test]
-fn the_foot_at_420_700_and_1100_points_for_every_agent() {
+fn the_row_at_420_700_and_1100_points_for_every_agent() {
     let usage = used(12);
     for (label, who, said) in agents() {
         let footer = footer_of(who, &said);
         for pane in [420.0, 700.0, 1_100.0] {
-            let plan = foot(who, &footer, Some(&usage), pane, 150.0);
+            let plan = row_of(who, &footer, Some(&usage), pane);
             let shown = plan.shown();
             // The model and the send are never given up, whatever the width.
             assert!(shown.contains(&Slot::Send), "{label} at {pane}: {shown:?}");
             assert!(shown.contains(&Slot::Model), "{label} at {pane}: {shown:?}");
-            // The chain is the least of the controls: it stands only where all the others do, and it is never behind the overflow.
-            assert!(!plan.behind.contains(&Slot::Where), "{label} at {pane}: the chain is never behind the overflow");
-            if shown.contains(&Slot::Where) {
-                assert!(plan.behind.is_empty(), "{label} at {pane}: the chain took the room of a control: {plan:?}");
-                assert!(pane >= 420.0);
-            }
-            if pane == 420.0 {
-                assert!(!shown.contains(&Slot::Where) || plan.chain.is_some(), "{label}: at 420 the chain is cut to what is left or not there");
-            }
             if pane >= 700.0 {
-                assert!(shown.contains(&Slot::Where), "{label} at {pane}: the chain stands: {plan:?}");
                 assert_eq!(shown.contains(&Slot::Mode), footer.mode.is_some(), "{label} at {pane}: the access chip stands");
                 assert!(shown.contains(&Slot::Ring), "{label} at {pane}: the ring stands");
                 assert!(plan.behind.is_empty(), "{label} at {pane}: nothing is behind the overflow: {:?}", plan.behind);
             }
-            // The order of the bar: the `+`, the chain, the model, the access, then the ring, the voice and the send at the right.
+            // The order of the bar (mended to the new fact, the owner's A1395: the model is with the ring at the right): the `+`, the access, the settings, then the model, the ring, the voice and the send.
             let order: Vec<Slot> = shown.iter().copied().filter(|slot| !matches!(slot, Slot::More)).collect();
             let mut sorted = order.clone();
             sorted.sort();
             assert_eq!(order, sorted, "{label} at {pane}");
-            if let (Some(chain_at), Some(model_at)) = (order.iter().position(|slot| *slot == Slot::Where), order.iter().position(|slot| *slot == Slot::Model)) {
+            if pane >= 700.0 {
                 assert_eq!(order[0], Slot::Attach, "{label} at {pane}");
-                assert!(chain_at == 1 && chain_at < model_at, "{label} at {pane}: the chain is right after the `+`: {order:?}");
             }
+            let model_at = order.iter().position(|slot| *slot == Slot::Model).unwrap();
+            assert!(order[..model_at].iter().all(|slot| matches!(slot, Slot::Attach | Slot::Mode | Slot::Other(_))), "{label} at {pane}: only the `+` and the settings stand before the model: {order:?}");
+            assert!(order[model_at + 1..].iter().all(|slot| matches!(slot, Slot::Ring | Slot::Voice | Slot::Send)), "{label} at {pane}: the ring, the voice and the send stand after it: {order:?}");
         }
     }
-}
-
-#[test]
-fn a_long_chain_is_cut_to_what_the_others_leave_and_not_under_its_least() {
-    let footer = footer_of("Claude", &fixtures::claude_code());
-    let usage = used(12);
-    let wide = foot("Claude", &footer, Some(&usage), 900.0, 700.0);
-    let cut = wide.chain.expect("a chain of 700 points is cut in a bar of 900");
-    assert!((slots::WHERE_LEAST..700.0).contains(&cut), "{cut}");
-    // The room it is given is exactly what the others leave, so the row never overflows.
-    let bar = bar_in(900.0);
-    let none = foot("Claude", &footer, Some(&usage), 419.0, 700.0);
-    assert!(!none.shown().contains(&Slot::Where));
-    assert!(bar > cut);
 }
 
 // ---- the access chip with its picture alone
@@ -463,9 +431,9 @@ fn drawn_in(width: f32, whole: f32, small: f32) -> (bool, slots::Plan) {
     (narrow, slots::plan_with_bare(width, &planned, None))
 }
 
-/// The controls a plan keeps in the bar, not counting the overflow, the chain or the chip of the plan that is left.
+/// The controls a plan keeps in the bar, not counting the overflow or the chip of the plan that is left.
 fn kept(plan: &slots::Plan) -> Vec<Slot> {
-    plan.shown().into_iter().filter(|slot| !matches!(slot, Slot::More | Slot::Where | Slot::Left)).collect()
+    plan.shown().into_iter().filter(|slot| !matches!(slot, Slot::More | Slot::Left)).collect()
 }
 
 #[test]

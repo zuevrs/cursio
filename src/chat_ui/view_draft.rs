@@ -197,7 +197,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Says which computer of the settings the agent is on, for the foot row under the field to name (and the strip under it while the link is not up); `None` is this one.
+    /// Says which computer of the settings the agent is on, for the pane's head to name (and the strip under the card while the link is not up); `None` is this one.
     pub fn set_machine(&mut self, machine: Option<String>, cx: &mut Context<Self>) {
         if self.machine != machine {
             self.machine = machine;

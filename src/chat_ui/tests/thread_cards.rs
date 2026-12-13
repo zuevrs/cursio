@@ -26,13 +26,15 @@ fn the_two_seats_are_two_frames_of_one_family_in_every_scheme() {
     for (name, theme) in themes() {
         for (seat, ground, edge) in [
             (Seat::Thread, code_blocks::card_ground(theme), user_box::edge(&theme)),
-            (Seat::Field, code_blocks::field_ground(theme), theme.outline_of(code_blocks::field_ground(theme))),
+            // Mended to the new fact (the owner's A1395): the card over the field has the one fill and hairline of the blocks round the field (`design::block_fill`, `block_edge`), which is the
+            // field's own pocket in every look but the Glass, where it is the panel and lets the desktop through.
+            (Seat::Field, design::block_fill(&theme), design::block_edge(&theme)),
         ] {
             let what = format!("{name}, {seat:?}");
             let style = told(&mut seat.frame(theme));
             assert_corner(&style, seat.corner(), &what);
             assert_room(&style, (card::ROOM, card::ROOM, card::ROOM, card::ROOM), &what);
-            assert_eq!(style.background, Some(gpui_kit::Fill::from(ground)), "{what}: the card's own fill, solid");
+            assert_eq!(style.background, Some(gpui_kit::Fill::from(ground)), "{what}: the card's own fill");
             assert_eq!(style.box_shadow, Some(vec![design::edge_ring(edge)]), "{what}: the one ring and no shadow of the card's own");
             let border = &style.border_widths;
             assert!(border.top.is_none() && border.right.is_none() && border.bottom.is_none() && border.left.is_none(), "{what}: no border, which would take a point of the room");

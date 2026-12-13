@@ -142,7 +142,8 @@ fn rises(from: &Boxes, to: &Boxes) -> Vec<f32> {
 /// The card that asks is the one bar that takes its height from the box of the list, and the Thread no longer rests its end half-way up in a tall pane (`rest.rs` keeps one number
 /// under the last row), so the room under the last row, and the last row, cannot give all of it. Mended to the new fact: where a tall pane once moved no row, the rows rise TOGETHER
 /// by the part of the card's height that nothing could give, in the frame in which the card comes (`rest::under`, a room is never less than the last row is tall), they stand there in
-/// the frame after it, and once a moment has passed the end of the Thread stands clear of the card.
+/// the frame after it, and once a moment has passed the end of the Thread stands clear of the card. Where motion is not wanted this is still so (a test is such a place: `motion::tray_moves`);
+/// where it is, the card takes its room by degrees and the rows go up with it (the test after this one).
 #[gpui_kit::test]
 fn the_card_that_asks_over_the_field_of_a_tall_pane_lifts_the_rows_together_by_what_the_room_could_not_give(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
@@ -165,6 +166,46 @@ fn the_card_that_asks_over_the_field_of_a_tall_pane_lifts_the_rows_together_by_w
     assert!(rose[0] > 0.5 && rose[0] < card, "they rise by the part of the card's {card} points that the room under the end could not give, not by none and not by all of it: {}", rose[0]);
     assert_eq!(moved(&first, &second), Vec::<String>::new(), "a row moved in the frame after it");
     assert!(rises(&first, &settled).iter().all(|by| *by >= -0.5), "no row goes down once the card has come");
+    let last = settled.iter().filter(|(name, _)| name.starts_with("msg-box-")).map(|(_, one)| *one).max_by(|a, b| a.1.total_cmp(&b.1)).expect("a message is in sight");
+    assert!(last.1 + last.3 <= settled["chat-ask-7"].1 + 0.5, "the end of the Thread stands clear of the card once a moment has passed: {last:?} over {:?}", settled["chat-ask-7"]);
+}
+
+/// Where motion is wanted the card that asks has no height in the frame in which it comes and takes its room from the list by degrees over the time of the rows' own move
+/// (`ask_dock::room_comes`), so the rows of a tall pane go up TOGETHER with it, a part in each frame, and not by all of what the room could not give in the first (b6454). What is pinned is how the
+/// rows move in the frames, and never how far: no row moves in the first frame, in every frame after it they rise together and never sink, no frame takes the most of the whole rise, and once a
+/// moment has passed the end of the Thread stands clear of the card as it does where the room is taken at once.
+#[gpui_kit::test]
+fn the_card_that_asks_takes_its_room_by_degrees_and_the_rows_go_up_with_it_together(cx: &mut TestAppContext) {
+    let _clock = crate::widgets::step_clock_in_test();
+    let _by_degrees = crate::chat_ui::motion::room_by_degrees_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(10));
+    effort_card_frames::bring_to_front(cx, handle);
+    frames(cx, handle, &view, 900.0);
+    moment(cx, 300);
+    frames(cx, handle, &view, 900.0);
+    moment(cx, 700);
+    let before = frames(cx, handle, &view, 900.0);
+    let first = the_question_comes(cx, handle, &terminal, &view);
+    let mut stood = vec![before, first];
+    for _ in 0..16 {
+        moment(cx, 25);
+        stood.push(frame(cx, handle, &view));
+    }
+    let steps: Vec<Vec<f32>> = stood.windows(2).map(|pair| rises(&pair[0], &pair[1])).collect();
+    assert!(steps[0].iter().all(|by| by.abs() <= 0.5), "no row moves in the frame in which the card comes: {:?}", steps[0]);
+    for (at, rose) in steps.iter().enumerate() {
+        let one = rose.first().copied().unwrap_or(0.0);
+        assert!(rose.iter().all(|by| (by - one).abs() <= 0.5), "the rows rise together in frame {at}, none by itself: {rose:?}");
+        assert!(rose.iter().all(|by| *by >= -0.5), "no row goes down in frame {at}: {rose:?}");
+    }
+    let total = rises(&stood[0], &stood[stood.len() - 1]).first().copied().unwrap_or(0.0);
+    assert!(total > 0.5, "the card took room from the list in the end: {total}");
+    for (at, rose) in steps.iter().enumerate() {
+        let one = rose.first().copied().unwrap_or(0.0);
+        assert!(one <= total * 0.75 + 0.5, "frame {at} lifted {one} of the {total} points that the rows rose in all: the rise is not by degrees");
+    }
+    let settled = &stood[stood.len() - 1];
+    assert!(settled.contains_key("chat-ask-7"), "the card is drawn once it has come");
     let last = settled.iter().filter(|(name, _)| name.starts_with("msg-box-")).map(|(_, one)| *one).max_by(|a, b| a.1.total_cmp(&b.1)).expect("a message is in sight");
     assert!(last.1 + last.3 <= settled["chat-ask-7"].1 + 0.5, "the end of the Thread stands clear of the card once a moment has passed: {last:?} over {:?}", settled["chat-ask-7"]);
 }

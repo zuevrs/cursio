@@ -267,10 +267,10 @@ fn always_allow_answers_the_ask_and_the_later_ones_of_its_kind_and_nothing_that_
         let boxes = drawn_boxes(window, cx);
         assert!(boxes.contains_key("chat-footer-allow"), "the chip says that something is allowed: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(!boxes.contains_key("chat-ask-session-3"), "a command that deletes has no such button");
-        // Mended to the new fact (the chips of what the Thread was given are chips of the foot row, and no strip hangs under it): the chip stood in a strip under the foot row.
-        let (chip, line) = (boxes["chat-footer-allow"], boxes["chat-foot-line"]);
-        assert!(chip.0 >= line.0 - 1.0 && chip.0 + chip.2 <= line.0 + line.2 + 1.0 && chip.1 >= line.1 - 1.0 && chip.1 + chip.3 <= line.1 + line.3 + 1.0, "the chip is in the foot row: {chip:?} {line:?}");
-        assert!(!boxes.contains_key("chat-footer-bar"), "no strip stands under the row: {:?}", boxes.keys().collect::<Vec<_>>());
+        // Mended to the new fact (the chips of what the Thread was given are chips of the card's bar, and no strip hangs under it): the chip stood in a strip under the foot row.
+        let (chip, line) = (boxes["chat-footer-allow"], boxes["chat-field"]);
+        assert!(chip.0 >= line.0 - 1.0 && chip.0 + chip.2 <= line.0 + line.2 + 1.0 && chip.1 >= line.1 - 1.0 && chip.1 + chip.3 <= line.1 + line.3 + 1.0, "the chip is in the card: {chip:?} {line:?}");
+        assert!(!boxes.contains_key("chat-footer-bar"), "no strip stands under the card: {:?}", boxes.keys().collect::<Vec<_>>());
         // Mended to the new fact: the chip opens a list, and what the list's `Forget` does is what asks about the kind again (`foot_row_chips.rs` presses it); here it is done as that row does it.
         view.update(cx, |view, cx| view.forget_allowed("execute:cargo test", cx));
         assert!(view.read(cx).session_allowed_tools.is_empty());
@@ -1120,29 +1120,30 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
         assert!(!boxes.contains_key("chat-plan-left"), "plenty left is no chip of the bar: {boxes:?}");
         click_on(window, cx, "chat-setting-model");
         let first = drawn_again(window, cx);
-        // Mended for the owner's A933d: the mode is the chip of the foot line and no row of this menu, so the plan's row is the first below the second hairline, after the model's.
+        // Mended for the owner's A933d: the mode is a chip of the card's row and no row of this menu, so the plan's row is the first below the second hairline, after the model's.
         let (row, model) = (first["chat-model-row-left"], first["chat-model-row-model"]);
-        assert!(!first.contains_key("chat-model-row-mode"), "the mode stands in the foot line and the menu does not say it again: {:?}", names_with(&first, "chat-model-row-"));
+        assert!(!first.contains_key("chat-model-row-mode"), "the mode stands in the card's row and the menu does not say it again: {:?}", names_with(&first, "chat-model-row-"));
         assert_eq!(first["chat-plan-left"], row, "the row is known by the name of the chip that it replaces: {:?}", names_with(&first, "chat-"));
         assert!(row.1 > model.1, "after the model, below the second hairline: {model:?} {row:?}");
     })
     .unwrap();
     shut(cx);
 
-    // The plan is nearly gone: the chip stands in the foot line under the card, at its right with the ring, as high as the line's chips, and it stands in the menu as well.
-    // (Mended with build305, the owner's A910, way C: it stood after the model's chip in the same row; the model is in the card's row now and the foot line is ONE line of 24.)
+    // The plan is nearly gone: the chip stands in the card's row, at its left before the access chip, as high as the row's chips, and it stands in the menu as well.
+    // (Mended to the new fact, the owner's A1395: it stood in the foot line under the card, and that line is gone.)
     drop(plenty);
     let danger = crate::testkit::limits::told_in_test("Claude Code", nearly_gone.clone());
     cx.update_window(handle, |_, window, cx| {
         let all = drawn(window, cx);
         let at = |name: &str| all.get(name).copied().unwrap_or_else(|| panic!("`{name}` is drawn: {all:?}"));
         let (chip, model, field) = (at("chat-plan-left"), at("chat-model-picker"), at("chat-field"));
-        assert!(model.1 + model.3 <= field.1 + field.3 + 0.5 && chip.1 >= field.1 + field.3 - 0.5, "the model is in the card and the chip in the foot line under it: {model:?} {chip:?} {field:?}");
-        assert!(all.contains_key("chat-opt-mode"), "and the access chip, which is always there, is in the line with it: {all:?}");
+        assert!(model.1 + model.3 <= field.1 + field.3 + 0.5 && chip.1 >= field.1 - 0.5 && chip.1 + chip.3 <= field.1 + field.3 + 0.5, "the model and the chip are in the card: {model:?} {chip:?} {field:?}");
+        assert!(all.contains_key("chat-opt-mode"), "and the access chip, which is always there, is in the row with it: {all:?}");
         let (mode, ring) = (at("chat-opt-mode"), all.get("chat-usage").copied());
         assert!(((chip.1 + chip.3 / 2.0) - (mode.1 + mode.3 / 2.0)).abs() <= 1.0, "in the line of the access chip: {chip:?} {mode:?}");
-        assert!((chip.3 - field::FOOT_CHIP).abs() <= 0.5, "as high as a chip of the foot line: {chip:?}");
-        assert!(ring.is_none_or(|ring| chip.0 + chip.2 <= ring.0 + 0.5), "before the ring, which ends the line: {chip:?} {ring:?}");
+        assert!(chip.0 + chip.2 <= mode.0 + 0.5, "before the access chip: {chip:?} {mode:?}");
+        assert!((chip.3 - slots::HEIGHT).abs() <= 0.5, "as high as a chip of the row: {chip:?}");
+        assert!(ring.is_none_or(|ring| chip.0 + chip.2 <= ring.0 + 0.5), "before the ring: {chip:?} {ring:?}");
         assert!((40.0..110.0).contains(&chip.2), "as wide as `5% left` and a chip's padding: {chip:?}");
         click_on(window, cx, "chat-setting-model");
         assert!(drawn_again(window, cx).contains_key("chat-model-row-left"), "the menu still has its row of the plan");
@@ -1151,8 +1152,8 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
     shut(cx);
 
     cx.update_window(handle, |_, window, cx| {
-        // Where the room is short the chip is the first to go and the model stays. (Mended with build305: the foot line has its own room, the access and the ring first, so the chip stands
-        // in a pane of 340 and goes in one of 200, and the model is in the card, which has the room of the whole card.)
+        // Where the room is short the chip is the first to go and the model stays. (Mended to the new fact, the owner's A1395: the chip stands in the card's row, and it is the first
+        // of the row that the overflow takes.)
         window.resize(gpui_kit::size(px(200.0), px(760.0)));
         window.bounds_changed(cx);
         let narrow = drawn(window, cx);

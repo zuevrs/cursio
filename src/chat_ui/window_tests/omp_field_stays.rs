@@ -19,9 +19,9 @@ const HEIGHT: f32 = 600.0;
 /// How near is the same place: the middle has a point of its own at times (`newroom::pad_for`), and a move is tens of points.
 const SAME: f32 = 1.0;
 
-/// How far over the pane's foot the bottom of a field that stands at the foot is: the 40 points that it was, and the foot row of 32 that stands under the card in every Thread (the
-/// model, the access and the ring are under the field now, the owner's A868 to A874), so a field at the foot ends 72 points over it and a field in the middle hundreds.
-pub(super) const AT_THE_FOOT: f32 = 40.0 + field::FOOT_ROW;
+/// How far over the pane's foot the bottom of a field that stands at the foot is, at the most: a field at the foot ends well inside 40 points over it and a field in the middle hundreds.
+/// (Mended to the new fact, the owner's A1395: the foot row that stood under the card, and made it 72, is gone.)
+pub(super) const AT_THE_FOOT: f32 = 40.0;
 
 /// How the pane of a Thread that has just begun came to be, as the window that made it knows before the program says a word.
 #[derive(Clone, Copy)]

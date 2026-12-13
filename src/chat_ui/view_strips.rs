@@ -706,7 +706,7 @@ pub(super) fn quiet_name(key: chat::QuietKey) -> String {
 }
 
 impl ChatView {
-    /// The word that the foot row says of something the thread has off (`chat::Quiet`): a chip like the others of the row, saying why when it is rested on, and a small card when it is pressed,
+    /// The word that the card's row says of something the thread has off (`chat::Quiet`): a chip like the others of the row, saying why when it is rested on, and a small card when it is pressed,
     /// which says it again, what a person can do, and under `Details` what the program said, where it said something. It is a chip of what the Thread was given (`strip::stands`), after what was
     /// allowed, and the same card is what the overflow's list has for it, under the word, where the row has no room for the chip. `Undo off` is not one of them: it is said nowhere in the footer
     /// (fix227, the owner's A612), because `strip::strip_items` leaves its key out although the Thread still holds it, so the words that come here are the tools' (`Tools`, `ToolsHttp`).
@@ -714,23 +714,13 @@ impl ChatView {
         let quiet = self.terminal.read(cx).chat().and_then(|log| log.quiet_of(key).cloned())?;
         let theme = self.theme;
         let name = quiet_name(key);
-        let button = Button::new(SharedString::from(format!("{name}-pill")))
-            .custom(field::foot_variant(theme, cx))
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(field::FOOT_CHIP))
-            .px(px(S2))
-            .shaped(Form::Chip)
-            .text_size(px(META))
-            .tab_stop(true)
-            .key_context(crate::controls::stop_context(name.clone()))
-            .child(field::foot_words(SharedString::from(quiet.word.clone())).min_w_0().truncate());
-        let button = field::foot_chip(button, theme);
+        let parts = vec![chip_words(SharedString::from(quiet.word.clone())).text_color(dim(theme)).into_any_element()];
+        let button = self.given_button(SharedString::from(format!("{name}-pill")), name.clone(), parts, cx);
         let tip = widgets::tip_with(quiet.word.clone(), quiet.reason.clone(), theme);
         let shown = name.clone();
         let live = self.card_theme.clone();
         let chip = named(
-            widgets::list_button(SharedString::from(name.clone()), button, Anchor::BottomLeft, quiet_card(quiet.clone(), name.clone(), live.clone()), tip),
+            widgets::list_button(SharedString::from(name.clone()), button, Anchor::BottomLeft, quiet_card(quiet.clone(), name.clone(), live.clone()), tip).gap(self.above_card_gap()),
             move || shown.clone(),
         );
         let (card, word) = (quiet_card(quiet.clone(), name, live), SharedString::from(quiet.word));

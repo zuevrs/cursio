@@ -10,16 +10,15 @@
 //! 24-point line), and it grows by a line for each row that is written, to `MAX_ROWS` (seventeen, the most that `MOST_HEIGHT` holds, and fewer in a pane that is not tall enough for
 //! that: `most_rows`). It has no frame at rest: its fill is its edge, and a ring of one point is put over that edge only while the keyboard has the field.
 //!
-//! Under the card stands ONE quiet line of `FOOT_ROW` (20) points, `FOOT_GAP` (9) under the card's lower edge: the access and where the Thread works at the left, the
-//! ring of the context at the right, and no model in it.
+//! Nothing stands under the card at rest and nothing holds room for it: the mode, the chips of what is not usual and the ring of the context are controls of the card's own row (the
+//! `slots` bar), where the Thread works is said by the head of the pane (and by the row over the field of an empty Thread), and what the Thread has to say besides is a strip of its
+//! own, `FOOT_GAP` (9) under the card's lower edge, only while it has something to say.
 //!
-//! `shape` is the ONE place that says which of the two the card is, and `card_height`, `rest_height`, `chip_under` and `model_under` say what that
+//! `shape` is the ONE place that says which of the two the card is, and `card_height`, `rest_height` and `model_under` say what that
 //! costs everywhere that has to know it (the card, the band that stands in its place, the room that the ask card leaves, where the
 //! menu of a chip stands under the card's top): nothing else keeps a number of the field's height.
 
 use super::*;
-use crate::theme::contrast;
-use gpui_kit::svg;
 
 // Where the list of offers stands: at the word that is completed.
 pub(in crate::chat_ui) mod offers_at;
@@ -30,107 +29,15 @@ pub(in crate::chat_ui) mod working;
 /// tall enough for that many has fewer (`most_rows`).
 pub(super) const REST_ROWS: usize = 1;
 pub(super) const MAX_ROWS: usize = (MOST_HEIGHT / LINE) as usize;
-/// How high a chip of the foot line is: the line is as high as its chips, so it is ONE line of 20 points (it was 24), and not a row of the controls' height with a gap. Its words are `FOOT_WORDS` on a line of
-/// `FOOT_WORDS_LINE`.
-pub(super) const FOOT_CHIP: f32 = 20.0;
-/// How high the foot line is, whether anything stands in it or not.
-pub(super) const FOOT_ROW: f32 = FOOT_CHIP;
-/// The form of a chip of a setting by its height: a chip of the foot line (`FOOT_CHIP`, 20 high) is a chip; the card's own (the model's, 24 high) stands 8 points in the corner of the field, so it has the
-/// control's, which runs concentric with that corner (`Form::within`: the field's 20 less the 8, taken to the rung 10) and is a rounded square in a capsule no more.
-pub(super) fn chip_form(height: f32) -> Form {
-    if height <= FOOT_CHIP { Form::Chip } else { Form::Control }
+/// The form of a chip of a setting: the chips of the card's row are the control's, which runs concentric with the corner of the field that they stand 8 points in (`Form::within`: the
+/// field's 20 less the 8, taken to the rung 10), a rounded square in a capsule no more.
+pub(super) fn chip_form() -> Form {
+    Form::Control
 }
-/// The room between the card's lower edge and the foot line: 9 points, the number that Cursor leaves under its field before the line of its status (8 of that line's own padding at the top
-/// and 1 of the invisible border round it). The line stood against the card's edge before, so its words read as a part of the card and the row of the field had no room under it.
-/// It is a part of the foot line's room, held with it, and the same under the card in both of its shapes.
+/// The room between the card's lower edge and the strip that may stand under it (a Computer whose link is down, where the Thread came from, the subscription): 9 points, the number that
+/// Cursor leaves under its field before the line of its status (8 of that line's own padding at the top and 1 of the invisible border round it). The strip is there only while it has
+/// something to say, and takes this room and its own height then.
 pub(super) const FOOT_GAP: f32 = 9.0;
-/// How much room the foot line keeps under the card, whether anything stands in it or not: its gap and its line. The room is held from the first frame, so that the card does
-/// not rise by it when the agent says its settings, and the band of an ended program leaves it as it was.
-pub(super) const FOOT_ROOM: f32 = FOOT_GAP + FOOT_ROW;
-/// How far in from the card's edge the foot line begins at the left. Every chip of the line has `S2` of its own before its first thing, so the line gives `SIDE` less that:
-/// what the first chip shows (its mark, or the first letter of its words) then stands `SIDE` in, on the axis of the `+` and of the words of the Thread (`user_box::TEXT_IN`), and the
-/// chip's box, the press, still begins `S2` before it (the owner's A933e: the line stood 4 to 8 points right of that axis, as if it were no part of the form). The right end of
-/// the line is where the Send ends: `SIDE_CONTROLS` in under the stacked card, and `SEND_INSET` further in under the one row, whose Send ends there.
-pub(super) const FOOT_LEFT: f32 = SIDE - S2;
-/// How much of the text's own ink a chip of the foot line has while nothing points at it (the owner's A959, P8: one kind of chip for the whole line under the field, with no
-/// fill at rest and none under the pointer; what lights up under the pointer is the ink, which is the whole of it then).
-pub(super) const FOOT_INK_REST: f32 = 0.74;
-/// The step by which the share of a chip's ink is raised where `FOOT_INK_REST` of the text is not read on the pane (a scheme whose own text is quiet).
-const FOOT_INK_STEP: f32 = 0.02;
-
-/// The ink of a chip of the foot line: `rest` while nothing points at it, `pointed` under the pointer and while it is pressed.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct FootInk {
-    pub(super) rest: gpui_kit::Hsla,
-    pub(super) pointed: gpui_kit::Hsla,
-}
-
-/// The ink that every chip of the foot line has (`FootInk`): the text of the theme at `FOOT_INK_REST` of itself, or at the least more that is read on the pane (4.5 : 1, as the
-/// quiet words of the Thread are: `dim`), and the whole text where the pointer is. The chip has no fill to go with it, at rest or under the pointer: the chain, the access, the
-/// chips of the settings, the isolation, the overflow and the place the Thread runs are all of this one kind.
-pub(super) fn foot_ink(theme: Theme) -> FootInk {
-    let ground = pane(theme);
-    let reads = |share: f32| contrast(over(theme.text.opacity(share), ground), ground) >= READABLE;
-    let share = (0..)
-        .map(|step| FOOT_INK_REST + step as f32 * FOOT_INK_STEP)
-        .take_while(|share| *share < 1.0)
-        .find(|share| reads(*share))
-        .unwrap_or(1.0);
-    let rest = theme.text.opacity(share);
-    FootInk { rest, pointed: theme.text }
-}
-
-/// The look of the library's button for a chip of the foot line with no fill of its own (`foot_ink`): no fill at rest and none under the pointer, and a press that is a little lit as every
-/// button's is. The library gives a custom button the same ink at rest and under the pointer, so the variant has the WHOLE ink and the button is given the rest ink as its own
-/// `text_color` (`foot_chip`), which the library lays under its hover style: the words and the pictures that take their colour from the button light up under the pointer.
-pub(super) fn foot_variant(theme: Theme, cx: &App) -> ButtonCustomVariant {
-    let none = theme.pill_hover.opacity(0.0);
-    ButtonCustomVariant::new(cx).color(none).foreground(foot_ink(theme).pointed).hover(none).active(crate::design::press(&theme))
-}
-
-/// The group that every chip of the foot line is, so that a picture on it knows when the pointer is on the chip and lights with its words (`foot_picture`). The chips stand side by side and
-/// none is inside another, so one name is enough: a picture asks the chip it stands in.
-pub(super) const FOOT_GROUP: &str = "chat-foot-chip";
-
-/// A button of the library made a chip of the foot line (`foot_variant`): its rest ink is the one of `foot_ink`, and it is the group that its picture lights with.
-pub(super) fn foot_chip(button: Button, theme: Theme) -> Button {
-    button.text_color(foot_ink(theme).rest).group(FOOT_GROUP)
-}
-
-/// A picture on a chip of the foot line, in the rest ink of the chip's words and, while the pointer is on the chip (`FOOT_GROUP`), in the whole ink, so it lights with the words. A
-/// picture takes no colour from the box it stands in (GPUI paints it in the colour of its OWN style, and a picture with none draws nothing), so the ink is said here.
-pub(super) fn foot_picture(path: &'static str, size: f32, theme: Theme) -> gpui_kit::Svg {
-    let ink = foot_ink(theme);
-    svg().path(path).size(px(size)).flex_none().text_color(ink.rest).group_hover(FOOT_GROUP, move |style| style.text_color(ink.pointed))
-}
-
-/// How far the ink of a picture that stands before words on a chip of the foot line stops short of the right edge of its box, in points at `ICON_SMALL`: the empty edge of the art itself
-/// (a lock is a portrait and narrower than its square, a laptop fills it). The box is the same square for every picture, so the words stood further from a narrow picture than from a wide
-/// one (his A997b: 5.5 points from the lock's ink and 4.5 from the folder's and a laptop's); `window_tests::foot_pictures_one_size` reads each number from the file again.
-pub(super) const INK_INSET: &[(&str, f32)] = &[
-    (assets::LOCK, 2.2),
-    (assets::LOCK_OPEN, 2.2),
-    (assets::PENCIL, 1.3),
-    (assets::FOLDER, 0.55),
-    (assets::LAPTOP, 0.3),
-    (assets::DESKTOP, 0.6),
-    (assets::SERVER, 0.6),
-];
-
-/// The empty edge that the words are kept from: the folder's, which is what the chain has always had.
-const INK_GAP: f32 = 0.55;
-
-/// The margin at the right of a picture on a chip of the foot line that puts the words after it the same distance from its INK as from every other picture's (`INK_INSET`: a picture with more
-/// empty edge than the folder has is drawn that much nearer to its words, one with less that much farther); none for a picture the table does not name.
-pub(super) fn ink_margin(path: &str) -> f32 {
-    INK_INSET.iter().find(|(name, _)| *name == path).map_or(0.0, |(_, inset)| INK_GAP - inset)
-}
-
-/// A picture that stands before the words of a chip of the foot line, as the chain and the place have it: `foot_picture` at the size of a picture beside words, in a box whose margin keeps the
-/// words one distance from its ink (`ink_margin`), and known as `name`.
-pub(super) fn foot_mark(path: &'static str, name: &'static str, theme: Theme) -> Div {
-    named(div().flex_none().mr(px(ink_margin(path))).child(foot_picture(path, crate::controls::ICON_SMALL, theme)), || name.to_string())
-}
 
 /// A row of the text: the line of the prose as GPUI draws it. GPUI draws a line at a whole number of points, so the field says the whole
 /// number itself (24 for the prose's 15 at 1.6; it was 22 for 14 at 1.6, whose 22.4 is drawn as 22) so that the card is as tall as its rows
@@ -192,16 +99,10 @@ pub(super) fn mark_chip_side(height: f32) -> f32 {
     (height - MARK) / 2.0
 }
 
-/// How far in from its edge a chip of `height` puts the first thing it shows: the chip of the model is the card's own and stands in its row at the height of the round buttons, and has
-/// `CARD_CHIP_SIDE` at its sides; the chips of the foot line are lower and keep `S2`; and a chip that is the agent's mark alone (`mark_only`) has what makes it as wide as it is high.
+/// How far in from its edge a chip of `height` puts the first thing it shows: every chip of the card's row stands at the height of the round buttons and has `CARD_CHIP_SIDE` at its sides, and a
+/// chip that is the agent's mark alone (`mark_only`) has what makes it as wide as it is high.
 pub(super) fn chip_side(height: f32, mark_only: bool) -> f32 {
-    if mark_only {
-        mark_chip_side(height)
-    } else if height > FOOT_CHIP {
-        CARD_CHIP_SIDE
-    } else {
-        S2
-    }
+    if mark_only { mark_chip_side(height) } else { CARD_CHIP_SIDE }
 }
 
 /// How far the middle of the x-height of a label lies UNDER the middle of the line that GPUI sets it in, as a part of the size of the font: GPUI puts the baseline at
@@ -232,21 +133,16 @@ const EPS: f32 = 0.01;
 pub(super) const MOST_HEIGHT: f32 = 420.0;
 /// How much of its pane the field's text may take at the most (`most_rows`): three quarters.
 pub(super) const MOST_SHARE: f32 = 0.75;
-/// How much the composer keeps of a pane besides the lines of its text: the room over the text, the gap, one row of controls, the room under them, the foot line's room, and the `S2`
-/// that the composer has under that line. A card with a second row of controls (a pane too narrow for the model, the overflow and the send in one) keeps a row more than this, which only
-/// a pane of the narrowest class has.
-pub(super) const CARD_ROOM: f32 = TOP + GAP + CONTROLS + BOTTOM + FOOT_ROOM + S2;
+/// How much the composer keeps of a pane besides the lines of its text: the room over the text, the gap, one row of controls, the room under them, and the `S2` that the composer has
+/// under the card. A card with a second row of controls (a pane too narrow for the model, the overflow and the send in one) keeps a row more than this, which only a pane of the narrowest
+/// class has.
+pub(super) const CARD_ROOM: f32 = TOP + GAP + CONTROLS + BOTTOM + S2;
 /// How much of the Thread a pane keeps in view over the card at the least, whatever is written: three lines of the prose. A field that took the pane to its last point left the person
 /// the card and nothing of what the agent said.
 pub(super) const THREAD_KEPT: f32 = 3.0 * LINE;
-/// How far in from its edge the chip of the model puts its first thing: 10, where a chip of the foot line has `S2`. The parts of a chip stand 4 from each other in both (`S1`).
+/// How far in from its edge a chip of the card's row puts its first thing: 10. The parts of a chip stand 4 from each other (`S1`).
 pub(super) const CARD_CHIP_SIDE: f32 = 10.0;
-/// The size of the words in the line under the field, and the line they are set on: 13 on 18, so the line of 20 has a point over and under its words (`foot_words`). Everything else that is
-/// small keeps `META`.
-pub(super) const FOOT_WORDS: f32 = 13.0;
-pub(super) const FOOT_WORDS_LINE: f32 = 18.0;
 const _: () = assert!(MAX_ROWS as f32 * LINE <= MOST_HEIGHT, "the most rows are the whole lines that the most height holds");
-const _: () = assert!(FOOT_WORDS_LINE <= FOOT_CHIP, "the words of the line under the field stand inside its chips");
 
 /// How many rows of text the field may show in a pane `pane` points high (`None` while the pane has not been measured), where `over` points of the pane are taken by what stands over the
 /// list (the bar of the find: `ChatView::find_room`): as many whole lines as three quarters of the pane hold, with no more room than `MOST_HEIGHT`, and so many that `THREAD_KEPT` points of
@@ -256,12 +152,6 @@ const _: () = assert!(FOOT_WORDS_LINE <= FOOT_CHIP, "the words of the line under
 pub(super) fn most_rows(pane: Option<f32>, over: f32) -> usize {
     let room = pane.map_or(MOST_HEIGHT, |height| (height * MOST_SHARE).min(MOST_HEIGHT).min(height - over - CARD_ROOM - THREAD_KEPT));
     ((room / LINE).floor() as usize).clamp(REST_ROWS, MAX_ROWS)
-}
-
-/// The words of a chip of the foot line: `FOOT_WORDS` on a line of `FOOT_WORDS_LINE`, raised to the axis of the line (`x_lift`). The library's button sets its own words at 12, so the size is
-/// said on the words themselves; a chip that must be cut says so (`min_w_0`, `truncate`).
-pub(super) fn foot_words(words: impl IntoElement) -> Div {
-    div().text_size(px(FOOT_WORDS)).line_height(px(FOOT_WORDS_LINE)).pb(px(2.0 * x_lift(FOOT_WORDS))).child(words)
 }
 
 /// What the card is.
@@ -313,12 +203,6 @@ pub(super) fn card_height(shape: Shape, rows: usize, control_rows: usize, line: 
 /// How high the card is at rest in a shape: the room that the band of an ended program keeps, and what an ask card leaves under itself.
 pub(super) fn rest_height(shape: Shape) -> f32 {
     card_height(shape, REST_ROWS, 1, LINE)
-}
-
-/// How far under the top of the card the chips of the foot line begin, so where a menu that stands under one of them is to stand when the card is this shape: the
-/// card at rest (the row of 40, or the stacked card) and the `FOOT_GAP` under it, where the line stands with chips as high as itself (`FOOT_CHIP`).
-pub(super) fn chip_under(shape: Shape) -> f32 {
-    rest_height(shape) + FOOT_GAP
 }
 
 /// How far under the top of the card the chip of the model begins at rest: in the row it is centred in the 40 (`SIDE_CONTROLS` over it), in the stacked card it is the right of the

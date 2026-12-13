@@ -920,13 +920,13 @@ impl ModeTone {
 }
 
 /// How the chip of a mode looks: the ink of its words, its fill, and its fill when it is pointed at. It is the look of every chip of the
-/// bar (the rest ink of `field::foot_ink`, no fill at rest and none under the pointer: the owner's A959, P8) except the mode that does what it likes, which has the colour of a warning. The words
+/// card's row (the quiet ink of the model's how-much-it-thinks, no fill at rest and the wash of the pointer under it) except the mode that does what it likes, which has the colour of a warning. The words
 /// are fitted to the stronger of the two fills that can lie under them (`legible_on`), so that they are read in every scheme, at rest and
 /// when pointed at.
 pub(super) fn mode_chip_look(tone: ModeTone, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla, gpui_kit::Hsla) {
     let ground = field_ground(theme);
     match tone.hue(theme) {
-        None => (field::foot_ink(theme).rest, theme.pill_hover.opacity(0.0), theme.pill_hover.opacity(0.0)),
+        None => (theme.text_dim, theme.pill_hover.opacity(0.0), theme.pill_hover),
         Some(hue) => (legible_on(hue, over(hue.opacity(0.24), ground), theme), hue.opacity(0.14), hue.opacity(0.24)),
     }
 }
@@ -957,11 +957,11 @@ pub(super) fn left_chip(said: Option<&crate::limits::Said>) -> Option<LeftChip> 
     Some(LeftChip { words: crate::limits::left_words(said)?, tip: crate::limits::left_tip(said)?, danger, said: said.clone(), who: String::new(), updated: None, plan: None })
 }
 
-/// The ink and the fill of that chip: quiet words on no fill, as every chip of the foot line has them (`field::foot_ink`), and where the plan is nearly gone the colour that
+/// The ink and the fill of that chip: quiet words on no fill, as every chip of the card's row has them, and where the plan is nearly gone the colour that
 /// the bars of the rail have for that (`limit_tone`) on a faint fill of the same, with the words fitted to be read on it.
 pub(super) fn left_chip_look(danger: bool, theme: Theme) -> (gpui_kit::Hsla, gpui_kit::Hsla) {
     if !danger {
-        return (field::foot_ink(theme).rest, theme.pill_hover.opacity(0.0));
+        return (theme.text_dim, theme.pill_hover.opacity(0.0));
     }
     let fill = theme.danger.opacity(0.14);
     (legible_on(theme.danger, over(fill, field_ground(theme)), theme), fill)

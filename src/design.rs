@@ -906,6 +906,25 @@ pub fn edge_on(theme: &Theme, fill: Hsla) -> Hsla {
     edge_of(fill, theme.text)
 }
 
+/// What a block that stands round the writing field is filled with: the composer's own card and the cards over it (the question, the queue, the plan, the helpers, the way out of a failed
+/// turn). ONE recipe for all of them, so that none is a slab of a grey of its own. On the Glass it is the panel's fill (`Tone::Panel`: the raised tone at the alpha that the glass gives a panel,
+/// which the words are already held to read on, `Theme::glass_surfaces`), so that the desktop shows through the block; in every other look it is the form's own pocket (`Theme::form_fill`),
+/// calm and solid, which is all that a solid window can have: there is nothing behind a block for it to let through.
+pub fn block_fill(theme: &Theme) -> Hsla {
+    if theme.glass { fill(theme, Tone::Panel) } else { theme.field_ground() }
+}
+
+/// The hairline of a block (`block_fill`): the one line that every box of the Thread has, read off the block's own fill (`edge_on`), in every look.
+pub fn block_edge(theme: &Theme) -> Hsla {
+    if theme.glass { edge_on(theme, block_fill(theme)) } else { theme.outline_of(theme.field_ground()) }
+}
+
+/// What a row of a block is lit with while the pointer is on it: on the Glass the one wash of the window, which is see-through, so that the row is lit over whatever the block lets through
+/// and not over a solid grey (`hover_over` makes one solid colour of the fill under it); in every other look that same wash laid on the block's solid pocket.
+pub fn block_hover(theme: &Theme) -> Hsla {
+    if theme.glass { wash(theme) } else { hover_over(theme, block_fill(theme)) }
+}
+
 /// How much further towards the text the edge of a writing field of a Thread goes while the keyboard is in it: one step of a line (`LINE_STEP`, 6 per cent).
 /// It is the way that is built, way A of his A1037a: the field keeps its one-point edge and the edge is firmer by that one step, about 62 of 255 on the glass of a Dark look
 /// where the resting edge reads 50 and Cursor's own box reads 58, and a line darker than the pane by one step in a Light look; the caret says the rest. Way B (a quiet ring that

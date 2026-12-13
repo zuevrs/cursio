@@ -298,108 +298,67 @@ pub(super) fn rows_of(boxes: &std::collections::BTreeMap<String, (f32, f32, f32,
     tops.iter().fold((0usize, f32::MIN), |(rows, last), top| if top - last > CHIP / 2.0 { (rows + 1, *top) } else { (rows, last) }).0
 }
 
-/// The controls of the bar under the field, by the names a script knows them by.
+/// The controls of the card's bar, by the names a script knows them by.
 pub(super) fn bar_names(boxes: &Boxes) -> Vec<&String> {
     boxes
         .keys()
         .filter(|name| {
-            matches!(name.as_str(), "chat-attach" | "chat-where" | "chat-place" | "chat-voice" | "chat-send" | "chat-stop" | "chat-usage" | "chat-more" | "chat-omp-settings" | "chat-plan-left")
+            matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-usage" | "chat-more" | "chat-omp-settings" | "chat-plan-left")
                 || name.starts_with("chat-setting-")
         })
         .collect()
 }
 
-/// The controls of the FOOT LINE as a script knows them, in the order that the bar keeps them when the room is short (`slots::Slot::keeping`): the
-/// access, the ring, and then the other settings. The card's row (the `+`, the model, the voice and the send) is no part of it: it has its own row and the room
-/// of the whole card, so it is never short (the owner's A868 to A874 took the model out of the card's row, and his A910, way C, put it back: the model's chip is in the card).
+/// The controls that the bar can have behind its overflow, by the names a script knows them by, in the order that the bar keeps them when the room is short (`slots::Slot::keeping`): the
+/// access, the ring, and then the other settings. The `+`, the model, the voice and the send are kept before them or after the access (the owner's A1395 put every control of the line
+/// under the card into the card's own row, so this is the order of what is kept in ONE row).
 pub(super) const KEEPING: [&str; 4] = ["chat-setting-mode", "chat-usage", "chat-setting-sandbox", "chat-setting-approval"];
 
-/// The controls that are in the card: the `+`, the model's chip, the voice and the send (the stop is the send's own round button).
-pub(super) fn in_the_card(name: &str) -> bool {
-    matches!(name, "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-setting-model")
-}
-
-/// What holds of the controls at any width that has them in one row each: the `+`, the model's chip, the voice and the send in the card's row, and the access, the where chain, the
-/// ring and the overflow in the foot line under the card (the owner's A910, way C: the model is in the card's row, and the foot line is ONE quiet line,
-/// `field::FOOT_ROW`, `field::FOOT_GAP` under the card, whose chips are as high as it). Every control of the card is as high as the send, and the round ones as wide (the stop is the send's own round
-/// button, with a square in it and no word; the model's chip is as wide as its words, and 28 for its mark alone); each stands in the middle of its row, 8 in from the card's sides
-/// (the `+` of the one row `field::SIDE` in, where the words of every row begin, and the last control of the one row `field::SEND_INSET` further in at the right, as far from its edge as the `+`
-/// is from the left one: his A1037g; the foot line's box ends 8 in whatever the shape, and only its ring is kept `SEND_INSET` further in where the line has the room), 4 from the next at the left
-/// and at the right, none over another and none out of the card; the card's
-/// row ends with the model, the voice and the send, in that order, and the foot line has the access and the rest of its row at the left, and the ring, which ends it, at the right.
-/// Where the card is the ONE ROW (no higher than 40) the `+` stands at its left, the text begins after it, a gap from it, and the model, the voice and the send stand at the right of the
-/// text, which has the room between (at least `field::TEXT_FLOOR`) and is on the middle of the row (its line raised by its x-height: `chat-words-line` is the box that is centred).
-/// Returns the controls of the card from the left, and then the controls of the foot line from the left.
+/// What holds of the controls at any width that has them in one row: the `+`, the access chip, the other settings, the model's chip, the ring, the voice and the send all stand in the
+/// card, in the one row of the one-row card or in the bottom row of the stacked one (the owner's A1395: there is no line under the card). Every control is as high as the send, and the round
+/// ones as wide (the stop is the send's own round button, with a square in it and no word; the model's chip is as wide as its words, and 24 for its mark alone); each stands in the middle
+/// of its row, 8 in from the card's sides (the `+` of the one row `field::SIDE` in, where the words of every row begin, and the last control of the one row `field::SEND_INSET` further in at the
+/// right, as far from its edge as the `+` is from the left one: his A1037g), 4 from the next of its own side, none over another and none out of the card. The row ends with the model, the
+/// ring, the voice and the send, in that order, and the access chip stands before the model.
+/// Where the card is the ONE ROW (no higher than 40) the `+` stands at its left, the text begins after it, a gap from it, and the access, the model, the ring, the voice and the send stand at
+/// the right of the text, which has the room between (at least `field::TEXT_FLOOR`) and is on the middle of the row (its line raised by its x-height: `chat-words-line` is the box that is
+/// centred). Returns the controls of the card from the left.
 pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     let field = boxes["chat-field"];
     let names = bar_names(boxes);
-    let (in_the_card, in_the_foot): (Vec<&String>, Vec<&String>) = names.iter().copied().partition(|name| in_the_card(name));
-    assert_eq!(rows_of(boxes, &in_the_card), 1, "the controls of the card are one row {when}: {in_the_card:?}");
-    assert_eq!(rows_of(boxes, &in_the_foot), usize::from(!in_the_foot.is_empty()), "the controls of the foot line are one row {when}: {in_the_foot:?}");
+    assert_eq!(rows_of(boxes, &names), 1, "the controls of the card are one row {when}: {names:?}");
     let one_row = field.3 <= field::ONE_ROW + 0.5;
-    // How far in from the card's right edge the last control of the card's row ends, and the foot line under it with it (the ring ends where the send does, A933e): `SIDE_CONTROLS` in the stacked card, and
-    // `SEND_INSET` more in the one row, where the round button at the right stands as far from its edge as the `+` does from the left one (his A1037g; it was 8 in both).
+    // How far in from the card's right edge the last control of the card's row ends: `SIDE_CONTROLS` in the stacked card, and `SEND_INSET` more in the one row, where the round button at the
+    // right stands as far from its edge as the `+` does from the left one (his A1037g; it was 8 in both).
     let end_in = if one_row { field::SIDE_CONTROLS + field::SEND_INSET } else { field::SIDE_CONTROLS };
     // The axis is read from the boxes as they were laid out: `probe::all`, which `boxes` is made from, prints whole points, and a box that is 26.49 high (the line of the words and twice its
     // lift) cannot be held to a quarter of a point by it (build305, item 7).
     let raw_middle = |name: &str, shown: (f32, f32, f32, f32)| crate::probe::centre(name).map_or(shown.1 + shown.3 / 2.0, |(_, y)| y);
     let (field_top, field_high) = crate::probe::drawn_of("chat-field").map_or((field.1, field.3), |(_, y, _, h, ..)| (y, h));
     let card_middle = if one_row { field_top + field_high / 2.0 } else { field_top + field_high - field::BOTTOM - slots::HEIGHT / 2.0 };
-    let foot_middle = field_top + field_high + field::FOOT_GAP + field::FOOT_ROW / 2.0;
-    fn sorted<'a>(boxes: &Boxes, group: &[&'a String]) -> Vec<Placed<'a>> {
-        let mut row: Vec<Placed> = group.iter().map(|name| (*name, boxes[*name])).collect();
-        row.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
-        row
-    }
-    let (card, foot) = (sorted(boxes, &in_the_card), sorted(boxes, &in_the_foot));
-    let right_of_the_card = |name: &str| matches!(name, "chat-setting-model" | "chat-voice" | "chat-send" | "chat-stop");
-    let right_of_the_foot = |name: &str| matches!(name, "chat-usage" | "chat-plan-left");
-    for (row, middle, high, right_of) in
-        [(&card, card_middle, slots::HEIGHT, &right_of_the_card as &dyn Fn(&str) -> bool), (&foot, foot_middle, field::FOOT_CHIP, &right_of_the_foot as &dyn Fn(&str) -> bool)]
-    {
-        for (at, (name, b)) in row.iter().enumerate() {
-            assert!((b.3 - high).abs() <= 0.5, "{name} is {} high, not {high} {when}: {b:?}", b.3);
-            // The round buttons keep their size, whatever the pane: the send and the stop (the one button), the more and the gear of omp are what a hand aims at.
-            if matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-more" | "chat-omp-settings") {
-                assert!((b.2 - high).abs() <= 0.5, "{name} is {} wide, not {high} {when}: {b:?}", b.2);
-            }
-            assert!((raw_middle(name, *b) - middle).abs() <= 0.25, "{name} is not on the axis of its row {when}: {b:?} {field:?} (its middle {}, the axis {middle})", raw_middle(name, *b));
-            // The foot line begins `field::FOOT_LEFT` in from the card's edge, so that the first chip's own padding brings its first visible thing to the axis of the `+` (the owner's A933e);
-            // the card's row begins `SIDE_CONTROLS` in and ends `end_in` in (his A1037g: 8 in the stacked card, `SEND_INSET` more in the one row). Mended to the new fact (the soft inset of the foot
-            // line, `foot_soft_inset`): the foot line's box ends `SIDE_CONTROLS` in in both shapes, as it did before the 4 points were taken from it, and only its ring is kept `SEND_INSET` further in,
-            // where the line has the room (the check of the ring's end, below).
-            let (left_in, right_in) = if std::ptr::eq(row, &foot) { (field::FOOT_LEFT, field::SIDE_CONTROLS) } else { (field::SIDE_CONTROLS, end_in) };
-            assert!(b.0 >= field.0 + left_in - 0.5 && b.0 + b.2 <= field.0 + field.2 - right_in + 0.5, "{name} is not {left_in} in from the left and {right_in} from the right of the card {when}: {b:?} {field:?}");
-            if let Some((next, n)) = row.get(at + 1) {
-                // The space is read from the bounds as they were laid out: the boxes of `probe::all` are whole points and print a half point to the even number, and the line has
-                // halves in it (a chip is as wide as its words), so two boxes that stand exactly `GAP` apart read 5 apart where the first stands at 142.5 and the second at 235.5.
-                let laid = |name: &str, at: (f32, f32, f32, f32)| crate::probe::drawn_of(name).map_or((at.0, at.2), |(x, _, w, ..)| (x, w));
-                let (first, second) = (laid(name, *b), laid(next, *n));
-                let space = second.0 - (first.0 + first.1);
-                assert!(space >= slots::GAP - 0.5, "{name} and {next} are {space} apart {when}");
-                if right_of(name) == right_of(next) && !matches!(name.as_str(), "chat-attach") {
-                    assert!((space - slots::GAP).abs() <= 0.5, "{name} and {next} are {space} apart, not {} {when}: {b:?} {n:?} (their raw middles {:?} {:?})", slots::GAP, crate::probe::centre(name), crate::probe::centre(next));
-                }
-            }
+    let mut card: Vec<Placed> = names.iter().map(|name| (*name, boxes[*name])).collect();
+    card.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
+    // Which of the controls stand at the right of the row: in the one row they stand after the text (the access chip too), in the stacked card the access is at the left with the `+`.
+    let right_of = |name: &str| matches!(name, "chat-setting-model" | "chat-usage" | "chat-voice" | "chat-send" | "chat-stop") || (one_row && name == "chat-setting-mode");
+    for (at, (name, b)) in card.iter().enumerate() {
+        assert!((b.3 - slots::HEIGHT).abs() <= 0.5, "{name} is {} high, not {} {when}: {b:?}", b.3, slots::HEIGHT);
+        // The round buttons keep their size, whatever the pane: the send and the stop (the one button), the more and the gear of omp are what a hand aims at.
+        if matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-more" | "chat-omp-settings") {
+            assert!((b.2 - slots::HEIGHT).abs() <= 0.5, "{name} is {} wide, not {} {when}: {b:?}", b.2, slots::HEIGHT);
         }
-    }
-    // The foot line stands right under the card; what the card's row ends with is the model, the voice and the send.
-    if let Some((name, first)) = foot.first().filter(|(name, _)| !right_of_the_foot(name)) {
-        assert!((first.0 - (field.0 + field::FOOT_LEFT)).abs() <= 0.5, "{name} begins the foot line {} from the card's edge {when}: {first:?} {field:?}", field::FOOT_LEFT);
-    }
-    // Mended to the new fact (the soft inset of the foot line): the ring that ends the line ends where the send ends, `end_in` in, where the line has room to spare, and is nearer the box's end by what
-    // the chips needed where the line is full (the gap between it and the chips before it is then the line's own `GAP`): never nearer than the box's `SIDE_CONTROLS`.
-    if let Some((name, last)) = foot.last().filter(|(name, _)| right_of_the_foot(name)) {
-        let ends = field.0 + field.2 - (last.0 + last.2);
-        assert!(ends >= field::SIDE_CONTROLS - 0.5 && ends <= end_in + 0.5, "{name} ends the foot line between {} and {end_in} from the card's edge {when}: {last:?} {field:?}", field::SIDE_CONTROLS);
-        let laid = |name: &str, at: (f32, f32, f32, f32)| crate::probe::drawn_of(name).map_or((at.0, at.2), |(x, _, w, ..)| (x, w));
-        let first_right = foot.iter().position(|(name, _)| right_of_the_foot(name)).unwrap_or(0);
-        let spare = first_right.checked_sub(1).map(|before| {
-            let (chips, ring) = (laid(foot[before].0, foot[before].1), laid(foot[first_right].0, foot[first_right].1));
-            ring.0 - (chips.0 + chips.1) - slots::GAP
-        });
-        if spare.is_none_or(|spare| spare > 0.5) {
-            assert!((ends - end_in).abs() <= 0.5, "{name} ends the foot line {end_in} from the card's edge where the line has room to spare {when}: {last:?} {field:?}");
+        assert!((raw_middle(name, *b) - card_middle).abs() <= 0.25, "{name} is not on the axis of its row {when}: {b:?} {field:?} (its middle {}, the axis {card_middle})", raw_middle(name, *b));
+        // The card's row begins `SIDE_CONTROLS` in and ends `end_in` in (his A1037g: 8 in the stacked card, `SEND_INSET` more in the one row).
+        assert!(b.0 >= field.0 + field::SIDE_CONTROLS - 0.5 && b.0 + b.2 <= field.0 + field.2 - end_in + 0.5, "{name} is not {} in from the left and {end_in} from the right of the card {when}: {b:?} {field:?}", field::SIDE_CONTROLS);
+        if let Some((next, n)) = card.get(at + 1) {
+            // The space is read from the bounds as they were laid out: the boxes of `probe::all` are whole points and print a half point to the even number, and the row has
+            // halves in it (a chip is as wide as its words), so two boxes that stand exactly `GAP` apart read 5 apart where the first stands at 142.5 and the second at 235.5.
+            let laid = |name: &str, at: (f32, f32, f32, f32)| crate::probe::drawn_of(name).map_or((at.0, at.2), |(x, _, w, ..)| (x, w));
+            let (first, second) = (laid(name, *b), laid(next, *n));
+            let space = second.0 - (first.0 + first.1);
+            assert!(space >= slots::GAP - 0.5, "{name} and {next} are {space} apart {when}");
+            if right_of(name) == right_of(next) && !matches!(name.as_str(), "chat-attach") {
+                assert!((space - slots::GAP).abs() <= 0.5, "{name} and {next} are {space} apart, not {} {when}: {b:?} {n:?} (their raw middles {:?} {:?})", slots::GAP, crate::probe::centre(name), crate::probe::centre(next));
+            }
         }
     }
     let (first, last) = (card.first().unwrap().1, card.last().unwrap().1);
@@ -408,7 +367,7 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     }
     if one_row {
         // The `+` is the first of the row, `field::SIDE` in from the card's edge, and the text begins after it, a gap from it (the kit's own 4 are inside its
-        // box); where a Thread cannot attach the text is the first, 8 in from the card's edge. The model, the voice and the send are after the text.
+        // box); where a Thread cannot attach the text is the first, 8 in from the card's edge. The access, the model, the ring, the voice and the send are after the text.
         let input = *boxes.get("chat-input").unwrap_or_else(|| panic!("the text is in the row {when}: {boxes:?}"));
         let text_at = match boxes.get("chat-attach") {
             Some(plus) => {
@@ -432,12 +391,12 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     let mic_in_place = card.last().unwrap().0.as_str() == "chat-voice" && !card.iter().any(|(name, _)| name.as_str() == "chat-send");
     assert!(mic_in_place || matches!(card.last().unwrap().0.as_str(), "chat-send" | "chat-stop"), "the send, or the microphone in its place, ends the card's row {when}: {card:?}");
     let place = |row: &[Placed], name: &str| row.iter().position(|(known, _)| known.as_str() == name);
-    for (row, pair) in [(&card[..], ("chat-setting-model", "chat-voice")), (&card[..], ("chat-voice", "chat-send"))] {
-        if let (Some(a), Some(b)) = (place(row, pair.0), place(row, pair.1)) {
+    for pair in [("chat-setting-mode", "chat-setting-model"), ("chat-setting-model", "chat-usage"), ("chat-usage", "chat-voice"), ("chat-setting-model", "chat-voice"), ("chat-voice", "chat-send")] {
+        if let (Some(a), Some(b)) = (place(&card, pair.0), place(&card, pair.1)) {
             assert!(a < b, "{} stands before {} {when}", pair.0, pair.1);
         }
     }
-    card.into_iter().chain(foot).map(|(name, _)| name.clone()).collect()
+    card.into_iter().map(|(name, _)| name.clone()).collect()
 }
 
 #[gpui_kit::test]
@@ -462,8 +421,8 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
     // all that is beside it is the overflow and the send).
     let mut wide: std::collections::BTreeMap<(String, String), Vec<(f32, bool)>> = std::collections::BTreeMap::new();
     for appearance in [Appearance::Dark, Appearance::Light] {
-        // 320 is the pane that is too narrow for all of it: the foot line starts 4 points further left since the owner's A933e (it is on the axis of the `+`), which gives the five
-        // settings and the ring of this test room at 360.
+        // 320 is the pane that is too narrow for all of it: the card's row holds the `+`, the access, the model, the ring, the voice and the settings, which the five settings and the
+        // ring of this test have room for at 360 only in part.
         for width in [320.0f32, 360.0, 440.0, 520.0, 860.0] {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(760.0)));
@@ -484,15 +443,16 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
                 // left out of the middle of it. The overflow is there when something is left out, and only then.
                 let kept: Vec<&str> = KEEPING.iter().copied().filter(|name| boxes.contains_key(*name)).collect();
                 assert_eq!(kept, KEEPING[..kept.len()].to_vec(), "what is kept comes first in the order of keeping {when}: {bar:?}");
-                // Mended with build305 (the owner's A910, way C): the model's chip is in the card now, and the foot line keeps the access first, so that is what is always there.
-                assert!(!kept.is_empty(), "the foot line keeps the access at every width {when}: {bar:?}");
+                // Mended to the new fact (the owner's A1395): the access chip is in the card's row, and the bar keeps it after the model, the `+` and before the voice, so it is what is first of
+                // the controls that can go behind the overflow.
+                assert!(!kept.is_empty(), "the bar keeps the access at every width {when}: {bar:?}");
                 // (Mended to the new fact, the owner's A959, P2: the round button in Send's place is the microphone while nothing is written, and there is no send.)
                 for card in ["chat-attach", "chat-voice"] {
                     assert!(boxes.contains_key(card), "the card's row keeps its controls at every width {when}: {bar:?}");
                 }
                 assert_eq!(boxes.contains_key("chat-more"), kept.len() < KEEPING.len(), "the overflow stands where something is behind it, and only there {when}: {bar:?}");
-                // The chip of the model is in the card's row, so it is not the one that has "all of what is left of the foot row" any more (build305): it says less before the words of the
-                // field go (`slots::Form`: the mark with the level, then the mark alone), and that is the one chip of the bar that is not as wide as its words in a narrow pane.
+                // The chip of the model says less before the words of the field go (`slots::Form`: the mark with the level, then the mark alone), and that is the one chip of the bar,
+                // with the access chip that is its picture alone, that is not as wide as its words in a narrow pane.
                 let cut_allowed = true;
                 for name in ["chat-setting-mode", "chat-setting-model", "chat-model-level", "chat-setting-sandbox", "chat-setting-approval"] {
                     if let Some(b) = boxes.get(name) {
@@ -546,9 +506,8 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
     let said = vec![Event::Settings { items }, Event::Usage { used: 80_000, size: 100_000, cost: None }];
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        // Mended with build305 (the owner's A910, way C): the model is in the card, and the foot line is ONE line of 24 whose first two controls are the access and the ring, so a pane of
-        // 360 points keeps the sandbox too and only the approval is behind the overflow, and the ring is never behind it: the pane here is the first of these that has the sandbox and
-        // the approval behind the overflow (it was 360, with the model's chip in the foot row).
+        // Mended to the new fact (the owner's A1395): the access, the ring and the settings are controls of the card's row, kept in that order after the model, the `+` and the voice, so the
+        // pane here is the first of these that has the sandbox and the approval behind the overflow.
         let (width, shut) = [360.0f32, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0, 220.0, 200.0, 180.0]
             .into_iter()
             .map(|width| (width, drawn_at(window, cx, width)))
@@ -558,7 +517,7 @@ fn the_overflow_lists_what_the_bar_has_no_room_for_as_the_menus_of_those_control
         for name in ["chat-setting-sandbox", "chat-setting-approval"] {
             assert!(behind.contains(&name), "{name} has no room in a pane of {width} points: {behind:?}");
         }
-        // The `+` and the voice stand in the card's row, which has the room of the whole card: nothing of them is behind the overflow of the foot row.
+        // The `+` and the voice are kept before the settings: nothing of them is behind the overflow where only the sandbox and the approval have no room.
         for name in ["chat-attach", "chat-voice"] {
             assert!(shut.contains_key(name) && !behind.contains(&name), "{name} stands in the card's row in a pane of {width} points");
         }
@@ -623,17 +582,16 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         let bar = assert_the_bar(&boxes, "at 860px");
-        // Mended with build305 (the owner's A910, way C): the model's chip is in the card's row, between the `+` and the voice, and the foot line has the access and the ring.
+        // Mended to the new fact (the owner's A1395): the access chip stands in the card's row before the model and the ring after it; the line under the card is gone.
         // (Mended to the new fact, the owner's A959, P2: with nothing written the microphone is in Send's place, and there is no send.)
-        assert_eq!(bar, ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode", "chat-usage"], "all of it: the card's row, then the foot line");
+        assert_eq!(bar, ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"], "all of it, in the card's row");
         assert!(!boxes.contains_key("chat-more"), "nothing is behind the overflow, so there is none: {bar:?}");
-        // The ring is a button with the ring in it, as high as the bar, and ends the foot row under the card. Mended for the ring that is always there: it is in the bar at every
+        // The ring is a button with the ring in it, as high as the bar, in the card's row after the model. Mended for the ring that is always there: it is in the bar at every
         // fill and says no number (`cursor::usage_ring`; the figure is in its tip), so it is round, as wide as the bar is high.
         let (ring, field) = (boxes["chat-usage"], boxes["chat-field"]);
-        // (Mended with build305: the ring is a control of the foot line, which is one line of 24 whose chips are 24 high, `field::FOOT_CHIP`; it was `slots::HEIGHT`, 28.)
-        assert!((ring.3 - field::FOOT_CHIP).abs() <= 0.5, "the ring is as high as the foot line's chips: {ring:?}");
-        assert!((ring.2 - field::FOOT_CHIP).abs() <= 0.5, "and round, as wide as the ring alone: {ring:?}");
-        assert!(ring.1 >= field.1 + field.3 && ring.1 + ring.3 <= field.1 + field.3 + field::FOOT_ROOM + 0.5, "the ring is in the foot row under the card, not in the card: {ring:?} {field:?}");
+        assert!((ring.3 - slots::HEIGHT).abs() <= 0.5, "the ring is as high as the bar's chips: {ring:?}");
+        assert!((ring.2 - slots::HEIGHT).abs() <= 0.5, "and round, as wide as the ring alone: {ring:?}");
+        assert!(ring.1 >= field.1 - 0.5 && ring.1 + ring.3 <= field.1 + field.3 + 0.5, "the ring is in the card (mended: the line under the card is gone): {ring:?} {field:?}");
         // A press on it opens the menu of the context, with the one thing to do about it, and the controls that fit do not stand in a list.
         click_on(window, cx, "chat-usage");
         let open = drawn_again(window, cx);
@@ -644,10 +602,9 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
         window.press("escape", cx);
     })
     .unwrap();
-    // Mended with build305 (the owner's A910, way C): a narrow pane used to have the ring behind the overflow, with the rows of its menu in the list, because the model's chip stood in
-    // the foot row and was kept before it. The foot line is ONE line of 24 now whose first two controls are the access and the ring (`Slot::keeping`), and the model is in the card, so
-    // the ring stands in every pane down to the narrowest of these and nothing is behind the overflow; the list of the overflow keeps the ring's rows for a pane that has no room for
-    // it, and `the_overflow_lists_what_the_bar_has_no_room_for_...` holds the order of that list for what IS behind it.
+    // Mended to the new fact (the owner's A1395): the access chip says its picture alone and the model its mark alone before anything of the row goes (`slots::stacked_forms`), so the ring
+    // stands in every pane down to the narrowest of these and nothing is behind the overflow; the list of the overflow keeps the ring's rows for a pane that has no room for it, and
+    // `the_overflow_lists_what_the_bar_has_no_room_for_...` holds the order of that list for what IS behind it.
     cx.update_window(handle, |_, window, cx| {
         for width in [360.0f32, 300.0, 260.0, 220.0] {
             let boxes = drawn_at(window, cx, width);
@@ -695,9 +652,9 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
     // A chat that has no plugin's button has the bar at rest: the plus, the model, the chip of the access (it stands whatever the mode is) and the ring
     // (it stands from the first per cent), the voice and the send. Mended for the chip and the ring that are always there: the mode that is the usual and the context that is 42 per cent
     // full used to be left out of the bar.
-    // (Mended with build305: the card's row is the `+`, the model, the voice and the send, and the foot line is the access and the ring.)
+    // (Mended to the new fact, the owner's A1395: the access and the ring are in the card's row, the access before the model and the ring after it.)
     // (Mended to the new fact, the owner's A959, P2: with nothing written the microphone stands in Send's place, so the bar has no `chat-send`.)
-    let at_rest = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode", "chat-usage"];
+    let at_rest = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-usage", "chat-voice"];
     cx.update_window(handle, |_, window, cx| {
         let plain = drawn_at(window, cx, 860.0);
         assert_eq!(names_with(&plain, "composer-plugin-"), Vec::<String>::new(), "no plugin, no button: {:?}", names_with(&plain, "chat-"));
@@ -711,8 +668,8 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
         assert!(names_with(&boxes, "composer-plugin-").is_empty(), "the bar has no button of a plugin: {:?}", names_with(&boxes, "chat-"));
         assert_eq!(assert_the_bar(&boxes, "at 860px with a plugin"), at_rest);
         assert!(!boxes.contains_key("chat-more"), "nothing is behind the overflow: {:?}", bar_names(&boxes));
-        // The row is in the menu of the model, under the model's row and the second hairline, with the plugin's words and its name. (Mended for the owner's A933d: the mode is the chip of
-        // the foot line and has no row here.)
+        // The row is in the menu of the model, under the model's row and the second hairline, with the plugin's words and its name. (Mended for the owner's A933d: the mode is a chip of
+        // the card's row and has no row here.)
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
         let (model, row) = (open["chat-model-row-model"], open["chat-model-row-plugin-demo-review"]);
@@ -767,12 +724,11 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
     .unwrap();
 }
 
-// Mended for the foot row (A868 to A874; it was `a_bar_too_narrow_for_the_model_the_overflow_and_the_send_has_a_second_row_for_the_model_alone`) and again for the owner's A910, way C
-// (build305; it was `a_foot_row_too_narrow_for_the_model_and_the_overflow_has_a_second_row_for_the_model_alone`): the model's chip is in the card, so a narrow pane has no second row for
-// it. A pane of 300 points is the one row, the `+`, the words, the model's chip as its mark, the voice and the send; a pane of 180 is the stacked card, the words over and the four in
-// its bottom row; and the foot line under the card is ONE line of 24 in both, with no model in it.
+// Mended for the foot row (A868 to A874; it was `a_bar_too_narrow_for_the_model_the_overflow_and_the_send_has_a_second_row_for_the_model_alone`), for the owner's A910, way C
+// (build305) and again for his A1395: the model's chip is in the card, so a narrow pane has no second row for it, and there is no line under the card. The Thread of this test has a setting
+// that is not the usual (the sandbox), a chip of the card's row, so the card is the stacked one at both widths: the words over, and the controls in its bottom row.
 #[gpui_kit::test]
-fn a_narrow_pane_keeps_the_model_in_the_card_and_the_foot_line_is_one_line_of_24_with_none(cx: &mut TestAppContext) {
+fn a_narrow_pane_keeps_the_model_in_the_card_and_in_the_bottom_row_of_it(cx: &mut TestAppContext) {
     let items = vec![
         // Mended for build224 (A3): the Thread is Claude's, whose own start is `auto` and is not told by the bar; the id is a mode that a person picked (`balanced`).
         setting("mode", "Mode", "mode", "balanced", "Auto (balanced)"),
@@ -783,19 +739,16 @@ fn a_narrow_pane_keeps_the_model_in_the_card_and_the_foot_line_is_one_line_of_24
     let said = vec![Event::Settings { items }, Event::Usage { used: 42_000, size: 100_000, cost: None }];
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
-        let one = drawn_at(window, cx, 300.0);
-        let bar = assert_the_bar(&one, "at 300px");
-        // (Mended to the new fact, the owner's A959, P2: the card's row ends with the microphone in Send's place.)
-        assert_eq!(bar[..3], ["chat-attach", "chat-setting-model", "chat-voice"], "the card's row keeps its three controls at 300 points: {bar:?}");
-        assert!((one["chat-field"].3 - field::ONE_ROW).abs() <= 0.5, "the card at 300 points is the row of {}: {:?}", field::ONE_ROW, one["chat-field"]);
-        let two = drawn_at(window, cx, 180.0);
-        let (field, plus, model, voice) = (two["chat-field"], two["chat-attach"], two["chat-setting-model"], two["chat-voice"]);
-        assert!(field.3 > field::ONE_ROW + 20.0, "a pane of 180 points has the stacked card: {field:?}");
-        assert!(plus.0 + plus.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5, "the three stand in one row, in this order: {plus:?} {model:?} {voice:?}");
-        assert!(model.1 >= field.1 && model.1 + model.3 <= field.1 + field.3 + 0.5, "the model is in the card's bottom row and never under the card: {model:?} {field:?}");
-        let foot = two["chat-foot-line"];
-        assert!((foot.3 - field::FOOT_ROW).abs() <= 0.5 && foot.1 >= field.1 + field.3 - 0.5, "the foot line is one line of 24 under the card: {foot:?} {field:?}");
-        assert!(model.1 + model.3 <= foot.1 + 0.5, "no model chip is in the foot line: {model:?} {foot:?}");
+        for width in [300.0f32, 240.0] {
+            let boxes = drawn_at(window, cx, width);
+            let bar = assert_the_bar(&boxes, &format!("at {width}px"));
+            // (Mended to the new fact, the owner's A959, P2: the card's row ends with the microphone in Send's place.)
+            let at = |name: &str| bar.iter().position(|known| known == name);
+            assert!(at("chat-attach") < at("chat-setting-model") && at("chat-setting-model") < at("chat-voice"), "the three stand in one row, in this order at {width} points: {bar:?}");
+            let (field, model) = (boxes["chat-field"], boxes["chat-setting-model"]);
+            assert!(field.3 > field::ONE_ROW + 20.0, "{width}: a setting that is not the usual makes the stacked card: {field:?}");
+            assert!(model.1 >= field.1 && model.1 + model.3 <= field.1 + field.3 + 0.5, "{width}: the model is in the card's bottom row and never under the card: {model:?} {field:?}");
+        }
     })
     .unwrap();
 }
@@ -807,23 +760,22 @@ fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut Te
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let before = drawn_at(window, cx, 860.0);
-        // The `+`, the model and the voice stand in the card's row (A868 to A874, A910), whose room is the card's: what leaves is what the foot line under it has no room for.
-        // Mended with build305 (the owner's A910, way C): the foot line keeps the access and the ring first, so what a pane of 180 points has behind the overflow is the settings after
-        // them; the test asks of every control of the foot line that was drawn at 860 and is not drawn at 180.
+        // The `+`, the model and the voice are kept before the access, the ring and the settings (`Slot::keeping`), so what a pane of 220 points has behind the overflow is the settings;
+        // the test asks of every control of `KEEPING` that was drawn at 860 and is not drawn at 220 (mended to the new fact, the owner's A1395: they stand in the card's row).
         let standing: Vec<&str> = KEEPING.iter().copied().filter(|name| before.contains_key(*name)).collect();
-        assert!(standing.contains(&"chat-setting-mode") && standing.contains(&"chat-usage"), "the foot line has the access and the ring in a pane of 860 points: {:?}", bar_names(&before));
+        assert!(standing.contains(&"chat-setting-mode") && standing.contains(&"chat-usage"), "the card's row has the access and the ring in a pane of 860 points: {:?}", bar_names(&before));
         assert!(before.contains_key("chat-opt-mode") && before.contains_key("chat-context-ring"), "and the names that a script knew them by: {:?}", bar_names(&before));
         // The pane narrows. What the bar has no room for now is not drawn, and a script that asks for it is not to be told where it was:
         // what was known of the frame before is kept here, as the app keeps it.
-        window.resize(gpui_kit::size(px(180.0), px(820.0)));
+        window.resize(gpui_kit::size(px(220.0), px(820.0)));
         window.bounds_changed(cx);
         window.render_frame(cx);
         window.render_frame(cx);
         let after = boxes_drawn();
         let behind: Vec<&str> = standing.iter().copied().filter(|name| !after.contains_key(*name)).collect();
-        assert!(!behind.is_empty() && after.contains_key("chat-more"), "something is behind the overflow at 180 points: {:?}", bar_names(&after));
+        assert!(!behind.is_empty() && after.contains_key("chat-more"), "something is behind the overflow at 220 points: {:?}", bar_names(&after));
         for name in behind {
-            assert!(!after.contains_key(name), "{name} is not in a pane of 180 points, and is still known at {:?}", after.get(name));
+            assert!(!after.contains_key(name), "{name} is not in a pane of 220 points, and is still known at {:?}", after.get(name));
             // The other name of the same control goes with it.
             let other = match name {
                 "chat-setting-mode" => Some("chat-opt-mode"),
@@ -831,7 +783,7 @@ fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut Te
                 _ => None,
             };
             if let Some(other) = other {
-                assert!(!after.contains_key(other), "{other} is not in a pane of 180 points, and is still known at {:?}", after.get(other));
+                assert!(!after.contains_key(other), "{other} is not in a pane of 220 points, and is still known at {:?}", after.get(other));
             }
         }
         // (Mended to the new fact, the owner's A959, P2: with nothing written the microphone stands in Send's place.)
@@ -844,7 +796,7 @@ fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut Te
 fn the_strip_names_the_computer_of_a_remote_session_whose_link_is_down_and_a_long_name_neither_widens_the_chip_past_its_limit_nor_leaves_the_strip(
     cx: &mut TestAppContext,
 ) {
-    // Mended to the new fact (his A1109: what the Thread was given and a computer whose link is up are said in the foot row, and the strip under it is left to a computer whose link is not up):
+    // Mended to the new fact (his A1109: what the Thread was given and a computer whose link is up are said in the bar, and the strip under the card is left to a computer whose link is not up):
     // the link of the remote session is on its way back, which is when the strip names the computer.
     // Mended for `build16_form_calm`: the ring is in the bar from 75 per cent full, and the pane of 860 points is asked for it.
     let said = vec![Event::Usage { used: 80_000, size: 100_000, cost: None }];
@@ -877,9 +829,9 @@ fn the_strip_names_the_computer_of_a_remote_session_whose_link_is_down_and_a_lon
             panic!("a remote session draws chat-footer-env at {width}px");
         };
         assert!(named.0 >= strip.0 - 1.0 && named.0 + named.2 <= strip.0 + strip.2 + 1.0, "the chip of a long name stays in the strip at {width}px: {named:?} {strip:?}");
-        // The ring is not in the strip: where the bar has room for it, it is in the foot row, under the card and over the strip.
+        // The ring is not in the strip: where the bar has room for it, it is in the card, and the strip is under the card (mended to the new fact, the owner's A1395: there is no line between).
         if let Some(ring) = ring {
-            assert!(ring.1 >= field.1 + field.3 && ring.1 + ring.3 <= strip.1 + 1.0, "the ring is in the foot row, under the card and over the strip, at {width}px: {ring:?} {field:?} {strip:?}");
+            assert!(ring.1 >= field.1 - 0.5 && ring.1 + ring.3 <= field.1 + field.3 + 0.5 && field.1 + field.3 <= strip.1 + 1.0, "the ring is in the card and the strip under it, at {width}px: {ring:?} {field:?} {strip:?}");
         } else {
             assert!(width < 860.0, "a pane of {width}px has room for the ring in its bar");
         }
@@ -973,8 +925,8 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
         })
         .unwrap();
     }
-    // The chips are one row where the pane is wide and where it is narrow: they do not wrap and are not squeezed. The bar is two rows now, the card's and the foot's (A868 to
-    // A874): the voice is in the card's row at every width, and the wide pane has all of it, and no overflow.
+    // The chips are one row where the pane is wide and where it is narrow: they do not wrap and are not squeezed. The bar is ONE row (mended to the new fact, the owner's A1395: the line
+    // under the card is gone and its chips are in the card's row): the voice is in it at every width, and the wide pane has all of it, and no overflow.
     let mut rows = Vec::new();
     for width in [900.0f32, 360.0] {
         cx.update_window(handle, |_, window, cx| {
@@ -988,7 +940,7 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
         })
         .unwrap();
     }
-    assert_eq!(rows.iter().map(|(rows, _, voice)| (*rows, *voice)).collect::<Vec<_>>(), [(2, true), (2, true)], "two rows in a wide pane and in 360 points, the card's and the foot's, and the voice in the card's: {rows:?}");
+    assert_eq!(rows.iter().map(|(rows, _, voice)| (*rows, *voice)).collect::<Vec<_>>(), [(1, true), (1, true)], "one row in a wide pane and in 360 points, with the voice in it: {rows:?}");
     assert!(!rows[0].1, "the wide pane has all of it and no overflow: {rows:?}");
 }
 
@@ -1258,13 +1210,10 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 // The empty card is a line of text over a row of controls, as `field.rs` counts them: the controls do not wrap in a narrow
                 // pane, what does not fit is behind the overflow. What is suggested or attached stands above the text, inside the card; it
                 // is whatever room lies between the top and the text.
-                // (Mended for the foot row, A868 to A874: the card's row is the `+`, the voice and the send or the stop, and the rest of the bar is a row of its own under the card.)
-                // (Mended with build305, the owner's A910, way C: the model's chip is one of the card's controls, between the `+` and the voice.)
-                let card_names: Vec<&String> = bar_names(&boxes).into_iter().filter(|name| in_the_card(name.as_str())).collect();
+                // (Mended to the new fact, the owner's A1395: every control of the bar is in the card's one row; the row of its own under the card is gone.)
+                let card_names: Vec<&String> = bar_names(&boxes);
                 let bar_rows = rows_of(&boxes, &card_names);
                 assert_eq!(bar_rows, 1, "the card's controls are one row at {width}px, {appearance:?}: {card_names:?}");
-                let foot_names: Vec<&String> = bar_names(&boxes).into_iter().filter(|name| !card_names.contains(name)).collect();
-                assert_eq!(rows_of(&boxes, &foot_names), 1, "and the foot row is one row at {width}px, {appearance:?}: {foot_names:?}");
                 // Where the text and the controls fit side by side (the ring and the chip of the access are short, so a pane of 860 points has room for them) the card is the one row
                 // of 40 and the text is centred in it, where the stacked card begins it too (8 under the card's top; it was 2 points over where the stacked card began it); otherwise it is the stacked card.
                 let one_row = (field_h - field::ONE_ROW).abs() <= 0.5;
@@ -1282,13 +1231,13 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 for must in ["chat-setting-model", "chat-stop"] {
                     assert!(composer_names.iter().any(|name| name == must), "{must} is in the bar at {width}px, {appearance:?}: {composer_names:?}");
                 }
-                // Mended with build305 (the owner's A910, way C): the model is in the card, so the foot line has four controls to keep (the access, the ring and the two other settings) and a
-                // pane of 520 points has room for all of them (the overflow stood there with the model's chip in the row); a pane of 360 still has the approval behind it.
+                // Mended to the new fact (the owner's A1395): the card's row has four controls to keep after the model, the `+` and the voice (the access, the ring and the two other settings),
+                // and a pane of 360 points has no room for all of them.
                 if width <= 360.0 {
-                    assert!(composer_names.iter().any(|name| name == "chat-more"), "the foot line has no room for all four settings at {width}px, {appearance:?}: {composer_names:?}");
+                    assert!(composer_names.iter().any(|name| name == "chat-more"), "the row has no room for all four settings at {width}px, {appearance:?}: {composer_names:?}");
                 }
-                // The foot line keeps the access, the ring and the two other settings; the overflow is there where one is behind it.
-                let kept = foot_names.iter().filter(|name| matches!(name.as_str(), "chat-setting-mode" | "chat-usage" | "chat-setting-sandbox" | "chat-setting-approval")).count();
+                // The row keeps the access, the ring and the two other settings; the overflow is there where one is behind it.
+                let kept = composer_names.iter().filter(|name| matches!(name.as_str(), "chat-setting-mode" | "chat-usage" | "chat-setting-sandbox" | "chat-setting-approval")).count();
                 assert_eq!(composer_names.iter().any(|name| name == "chat-more"), kept < 4, "the overflow is there where something is behind it: {composer_names:?}");
                 for (i, name) in composer_names.iter().enumerate() {
                     let b = boxes[name];
@@ -1394,12 +1343,12 @@ fn the_field_is_one_line_over_its_controls_when_empty_and_grows_a_line_for_each_
         for rows in [0usize, 1, 5, 10, 17, 20] {
             let boxes = drawn_with(&view, &written(rows), window, cx);
             let field = boxes["chat-field"];
-            // (Mended for the foot row, A868 to A874: the card's controls are the `+`, the voice and the send; the rest of the bar stands under the card.)
+            // (The `+`, the voice and the send are what is read here; the other controls of the bar stand in the same row.)
             let bar: Vec<&String> = bar_names(&boxes).into_iter().filter(|name| matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop")).collect();
             let control_rows = rows_of(&boxes, &bar);
             assert_eq!(control_rows, 1, "the card's controls are one row in a pane of 860 points: {bar:?}");
-            // Empty and with one line the card is the row of 40 (three chips here, the ring is not there at 42 per cent, and 860 points leave the text its
-            // room); from two lines it is the stacked card, a line of text over a row of controls and a line for each row more.
+            // Empty and with one line the card is the row of 40 (the access, the model and the ring here, and 860 points leave the text its room); from two lines it is the
+            // stacked card, a line of text over a row of controls and a line for each row more.
             let want = if rows <= field::REST_ROWS { field::ONE_ROW } else { field::height(rows, control_rows, field::LINE) };
             assert!((field.3 - want).abs() <= 0.5, "{rows} rows are written: the card is {} high and should be {want}", field.3);
             let (input, transcript) = (boxes["chat-input"], boxes["chat-transcript"]);

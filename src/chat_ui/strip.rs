@@ -1,13 +1,13 @@
-//! What a Thread says of what it was given and of where it runs, and where each of it is drawn: the strip under the foot row is what is left when the rest has a place of its own.
+//! What a Thread says of what it was given and of where it runs, and where each of it is drawn: the strip under the card is what is left when the rest has a place of its own.
 //!
 //! `strip_items` is the rule: a Thread that is on this computer, at the default tools level, with nothing allowed for the session and nothing off has nothing to say, so it has no item (`None`,
 //! 0 pt under the field). A thread on another computer names that computer and how the link stands (`Up`, `Reconnecting…`, `Disconnected`); a local thread whose link is down says so on the
 //! pane's veil and state chip (`pane_view.rs`), never a second time here. The branch is in the pane header already and never in the strip.
 //!
-//! `stands` is where an item is drawn (his A1109: what the Thread was given stood in a second row under the foot row, so the foot of a Thread was one line high and two once the agent was given
-//! its first tool). What the Thread was given (the Cursio tools, what was allowed for the session, the words of what it has off) is a chip of the foot row, after the chip of the place the
-//! Thread runs at, and a row of the overflow's list where the row has no room for it. A computer whose link is up is named by the chain and the chip of the place in that row, so it has no chip of
-//! its own. The strip under the foot row is left for a computer whose link is not up, which the row cannot say, and for the line of the subscription (`limits_strip`).
+//! `stands` is where an item is drawn (his A1109: what the Thread was given stood in a second row under the card, so the foot of a Thread was one line high and two once the agent was given
+//! its first tool; and since his A1395 the line under the card is gone). What the Thread was given (the Cursio tools, what was allowed for the session, the words of what it has off) is a chip of
+//! the card's bar, and a row of the overflow's list where the bar has no room for it. A computer whose link is up is named by the pane's head, so it has no chip of its own. The strip under the
+//! card is left for a computer whose link is not up, which the head cannot say, and for the line of the subscription (`limits_strip`).
 //!
 //! The lines OVER the field (the plan that is pinned there while the agent is at it, the offer to commit what it changed) are decided here
 //! too, by `strip_wants`: each stands in for a card of the conversation, and is there only while that card cannot be seen.
@@ -150,18 +150,18 @@ pub(super) fn strip_items(facts: &StripFacts) -> Vec<StripItem> {
 /// Where an item of the strip rule is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stands {
-    /// A chip of the foot row under the field, after the chip of the place the Thread runs at (`slots::Slot::Given`), and a row of the overflow's list where the row has no room for it. The
-    /// number is its place among the chips of what the Thread was given, which is the order of `strip_items`.
+    /// A chip of the card's bar (`slots::Slot::Given`), and a row of the overflow's list where the bar has no room for it. The number is its place among the chips of what the Thread was
+    /// given, which is the order of `strip_items`.
     FootRow(usize),
-    /// The strip of its own under the foot row.
+    /// The strip of its own under the card.
     Strip,
-    /// Nowhere: the foot row says it already.
+    /// Nowhere: the head says it already.
     Nowhere,
 }
 
-/// Where `item` is drawn (his A1109: what the Thread was given stood in a second row under the foot row, and the Thread was one line higher under its field once the first of it came). What the
-/// Thread was given is said in the foot row with the chips of where it works. A computer whose link is up is named by the chain and the chip of the place in that row, so it has no chip of its
-/// own; the strip under the row is left to a computer whose link is not up, which the row cannot say.
+/// Where `item` is drawn (his A1109: what the Thread was given stood in a second row under the card, and the Thread was one line higher under its field once the first of it came). What the
+/// Thread was given is a chip of the card's bar. A computer whose link is up is named by the pane's head, so it has no chip of its own; the strip under the card is left to a computer whose link
+/// is not up, which the head cannot say.
 pub(super) fn stands(item: &StripItem) -> Stands {
     match item {
         StripItem::Tools => Stands::FootRow(0),

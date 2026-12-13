@@ -1,6 +1,6 @@
-//! `show_status_bar` (b3559): the status bar of the Thread, the chain that says where it works and the chips of where it runs. On unless the file says `false`; a word that is not a yes or a no is
+//! `show_status_bar` (b3559): the status bar of the Thread, the words of its head that say where it works. On unless the file says `false`; a word that is not a yes or a no is
 //! a mistake of the file that leaves the rest of it as it is (the bar stays); Settings writes one flat key at the top and changes it in place; the template and the reference name it at its
-//! default. What the key does to a Thread is in `chat_ui/window_tests/status_bar_off.rs`, and what the switch of the settings does is in `settings_ui/window_tests/show_status_bar_switch.rs`.
+//! default. What the key does to the head is in `workspace/status_bar.rs`, and what the switch of the settings does is in `settings_ui/window_tests/show_status_bar_switch.rs`.
 
 use super::*;
 use crate::config_edit::{Pick, apply};

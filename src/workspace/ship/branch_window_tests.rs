@@ -439,10 +439,9 @@ fn the_chip_over_the_field_says_where_the_branch_stands_and_a_folder_is_asked_on
     assert_eq!(cx.update(|cx| scene.workspace.read(cx).files.card.ship.folders.len()), 1, "one folder has one entry however many Threads are in it");
     assert_eq!(gh.looks(), 1, "and GitHub is asked once for it: {:?}", gh.calls());
     assert!(gh.calls().iter().all(|call| call.starts_with("pr view")), "it only looks: {:?}", gh.calls());
-    let drawn_chip = show(cx, &scene, "chat-above-", "chat-above-branch")["chat-above-branch"];
-    // The chip is the chain in the foot of the card, and it is as high as the chips of the foot line. Mended to the new fact (the composer's new numbers): the foot line is ONE line of
-    // 20 points (`chat_ui::field::FOOT_CHIP`; it was 24) under the card, and the controls in the card's row are 24 high (they were 28).
-    assert!((drawn_chip[3] - 20.0).abs() < 0.05, "the chain is 20 points tall: {drawn_chip:?}");
+    // The chain is the words of the pane's head now (the owner's A1395), under the name that it had in the line under the card. (Its pin of 20 points, the height of that line, is deleted:
+    // the line is gone, and a size of the head is a look.)
+    show(cx, &scene, "chat-above-", "chat-above-branch");
     let _ = fs::remove_dir_all(&repo);
 }
 
@@ -470,9 +469,9 @@ fn there_is_no_chip_where_there_is_no_gh(cx: &mut TestAppContext) {
     assert_eq!(chip_of(cx, &scene, PANE), None);
     let heard = cx.update(|cx| scene.workspace.read(cx).files.card.ship.folders.values().next().and_then(|folder| folder.pr.clone()));
     assert!(matches!(heard, Some(Err(gitops::Error::GhMissing))), "{heard:?}");
-    // What the chip said of the pull request is none, and the place where the Thread works is not GitHub's: the chain stands, and nothing else is over the field.
+    // What the chip said of the pull request is none, and the place where the Thread works is not GitHub's: the chain stands in the head, and nothing else is named over the field.
     let over: Vec<String> = spots(cx, scene.handle, "chat-above-").into_keys().collect();
-    assert_eq!(over, ["chat-above-branch"], "only the chain is drawn over the field");
+    assert_eq!(over, ["chat-above-branch"], "only the chain is named, and it is the head's");
     let _ = fs::remove_dir_all(&repo);
 }
 
@@ -539,8 +538,8 @@ fn the_chip_opens_the_branch_view_in_the_panel_where_the_panel_has_room_and_the_
 #[cfg(unix)]
 #[gpui_kit::test]
 fn in_a_window_too_narrow_for_the_panel_the_chain_opens_a_popover_with_the_same_block_over_itself_and_the_panel_stays_shut(cx: &mut TestAppContext) {
-    // The chain stands from a PANE of 420 points (`branch_chip::CHAIN_FROM`) and is the door; the pane is the window less 21 points at each side, so the window is 480 (it was 460 while
-    // the chip stood over the field: mended to the new fact of design50a, where the pane of a 460 window is 418 and has no chain), and 480 points has no room for the panel at the right either.
+    // The chain is the door in the pane's head (the owner's A1395: it stood in the line under the card from a pane of 420 points, and the head says it at every width that has room for its
+    // words); a window of 480 points has no room for the panel at the right.
     let (gh, repo) = (StandIn::new("popover"), project("popover", false));
     gh.view(&view_of(13, "feature", "MERGEABLE", &[run_of("build", "COMPLETED", "SUCCESS"), run_of("test", "IN_PROGRESS", "")]));
     let scene = scene(cx, (480.0, 700.0), &repo, &[PANE], true);

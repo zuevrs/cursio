@@ -2,7 +2,6 @@
 //! dim ink, in the middle of the list with its bottom edge where the pill's was, and no word on it (`Latest` and `N new` are gone). What has come while the reader was above the end is a count on
 //! its top right corner: 14 high, the accent under digits of 9 points. Under the pointer it is washed with the ink at 8 per cent, and a rest on it says what it is and the key of the table.
 
-use super::foot_chip_kind::fills_in;
 use super::scroll_scan::*;
 use super::*;
 use std::collections::BTreeMap;
@@ -10,6 +9,23 @@ use std::collections::BTreeMap;
 const PANE: (f32, f32) = (860.0, 520.0);
 
 type Box4 = (f32, f32, f32, f32);
+
+/// The fills that show (an alpha that can be seen) of the quads painted wholly inside `at` (x, y, width, height, in points): what a chip with a fill of its own would have.
+fn fills_in(window: &Window, at: Box4) -> Vec<f32> {
+    let scale = window.scale_factor();
+    let points = |value: gpui_kit::ScaledPixels| f64::from(value) as f32 / scale;
+    window
+        .painted_quads()
+        .iter()
+        .filter_map(|quad| {
+            let (left, top) = (points(quad.bounds.origin.x), points(quad.bounds.origin.y));
+            let (width, height) = (points(quad.bounds.size.width), points(quad.bounds.size.height));
+            let inside = left >= at.0 - 0.5 && top >= at.1 - 0.5 && left + width <= at.0 + at.2 + 0.5 && top + height <= at.1 + at.3 + 0.5;
+            let alpha = quad.background.as_solid().map_or(0.0, |fill| fill.a);
+            (inside && alpha > 0.001).then_some(alpha)
+        })
+        .collect()
+}
 
 fn opened_above(cx: &mut TestAppContext) -> Opened {
     let scene = Scene { name: "way_to_the_end", history: finished(14), later: Vec::new(), front: true, find: false };

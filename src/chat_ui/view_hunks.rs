@@ -162,8 +162,6 @@ impl ChatView {
         let control = setup.footer.model.as_ref()?;
         let (live, view) = (self.card_theme.clone(), cx.entity().downgrade());
         let at = setup.settings.iter().position(|setting| setting.id == control.id).unwrap_or(setup.settings.len());
-        // The place of the model's chip among the others: a menu that opens from it opens over a chip in the card, and not over one in the foot line (`newroom::menu_way`).
-        self.placing_model(at);
         self.model_list_seen(cx, control);
         // The chip says the model and, after it and dimmer, how much it thinks. Where the room is short it says less: the card asks for its mark and level only, then for its mark
         // alone (`slots::one_row`), and the bar of the stacked card for the name without the word of how much it thinks, as it always did (`slots::plan_with_bare`).
@@ -179,7 +177,7 @@ impl ChatView {
         Some(entry.shorter(level_chip, self.model_chip(cx, control, at, Chip::Mark, extras, &live, &view)).with_room(full))
     }
 
-    /// The controls of the foot line that the rule says (`calm`) for what the Thread is now (`setup`): how freely the agent acts, the plan that is left where it is nearly gone, and
+    /// The controls of the card's row that the rule says (`calm`) for what the Thread is now (`setup`): how freely the agent acts, the plan that is left where it is nearly gone, and
     /// any other setting that is not as it is by default. The model is no part of it (`model_entry`).
     pub(super) fn settings_entries(&self, cx: &mut Context<Self>, setup: &calm_rows::Setup, calm: &calm::Calm) -> Option<Vec<slots::Entry>> {
         let theme = self.theme;
@@ -221,7 +219,7 @@ impl ChatView {
             if control.marked {
                 parts.push(chip_mark(&control.id, theme).into_any_element());
             }
-            parts.push(field::foot_words(SharedString::from(words.clone())).min_w_0().truncate().into_any_element());
+            parts.push(chip_words(SharedString::from(words.clone())).text_color(theme.text_dim).into_any_element());
             let chip = self.setting_chip(
                 cx,
                 at_of(&control.id),
@@ -286,8 +284,6 @@ impl ChatView {
         if self.placing.wish.get() == agent_tabs::Wish::Idle {
             self.row.model_by_key.set(false);
         }
-        // The model's chip is the one chip of the card, 24 high as the controls beside it; the chips of the foot line are as high as that line (`field::FOOT_CHIP`).
-        self.row.chip_h.set(slots::HEIGHT);
         // The three inks of the chip are quieter while the agent works, as Cursor's follow-up input draws them (`field::working`); the chevron is the button's own foreground,
         // which the button reads from the row for as long as this chip is made.
         let inks = field::working::chip_inks(theme, self.field_working(cx));
@@ -356,7 +352,6 @@ impl ChatView {
                 self.chip_frame(id, menu)
             }
         };
-        self.row.chip_h.set(field::FOOT_CHIP);
         self.row.caret.set(None);
         // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
         // calls its settings.
@@ -417,30 +412,21 @@ impl ChatView {
     #[allow(clippy::too_many_arguments)]
     fn chip_button_as(&self, cx: &mut Context<Self>, at: usize, id: &str, parts: Vec<AnyElement>, fill: gpui_kit::Hsla, hover: gpui_kit::Hsla, mark_only: bool) -> Button {
         let theme = self.theme;
-        let height = self.row.chip_h.get();
-        // A chip of the foot line (20 high, the model's in the card is 24) with no fill of its own is the one kind of chip of that line (`field::foot_ink`): the ink of the text at three quarters
-        // of it, the whole of it under the pointer, and no fill at rest or under the pointer. A chip that is filled (the mode that does what it likes, the plan nearly gone) keeps its tone.
-        let bare = height <= field::FOOT_CHIP && fill.a == 0.0;
-        let look = if bare {
-            field::foot_variant(theme, cx)
-        } else {
-            // The chevron and whatever has no ink of its own are drawn in the quiet words' ink, or in the one that the model's chip has asked for while it is made (`model_chip`).
-            ButtonCustomVariant::new(cx).color(fill).foreground(self.row.caret.get().unwrap_or_else(|| dim(theme))).hover(hover).active(crate::design::press(&theme))
-        };
-        let chip = Button::new(("setting", at))
+        // Every chip is a control of the card's row, 24 high as the controls beside it. The chevron and whatever has no ink of its own are drawn in the quiet words' ink, or in the one that the
+        // model's chip has asked for while it is made (`model_chip`).
+        let look = ButtonCustomVariant::new(cx).color(fill).foreground(self.row.caret.get().unwrap_or_else(|| dim(theme))).hover(hover).active(crate::design::press(&theme));
+        Button::new(("setting", at))
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
-            .h(px(height))
-            .px(px(field::chip_side(height, mark_only)))
-            // A chip of the line under the field (20 high) has the ladder's small corner, as the others of the line have it; the card's own chip (24) has the control's (`field::chip_form`).
-            .shaped(field::chip_form(height))
+            .h(px(slots::HEIGHT))
+            .px(px(field::chip_side(slots::HEIGHT, mark_only)))
+            .shaped(field::chip_form())
             .text_size(px(META))
             .dropdown_caret(!mark_only)
             .tab_stop(true)
             .key_context(crate::controls::stop_context(format!("chat-setting-{id}")))
-            .children(parts);
-        if bare { field::foot_chip(chip, theme) } else { chip }
+            .children(parts)
     }
 
     /// What every chip of a setting is wrapped in: as wide as what it shows, known as `chat-setting-{id}`.
@@ -522,12 +508,12 @@ impl ChatView {
         let button = self.chip_button_as(cx, at, id, parts, fill, hover, mark_only);
         // The field of an empty Thread stands in the middle of the pane, and an open menu is told to it (`newroom`): `tall` is how tall the menu is
         // by its plan (`newroom::menus`), and where it opens is what `menu_way` says of the room over the chip and under it. A menu that has a
-        // place leaves the field where it is; one that has none brings it down, as a list of offers does. The model's chip is the exception, as it is for its first menu (`menu_clamped`): its
-        // one list, which is this menu where the agent has nothing else to show, is held to the room there is and scrolls, and the chips of the foot line are told no room (the owner's A984a).
+        // place leaves the field where it is; one that has none is held to the room there is and scrolls where the room is a row or two short (`menu_clamped`, the owner's A984a), and only
+        // one that is far taller than the room brings the field down, as a list of offers does.
         let view = cx.entity().downgrade();
         let (way, limit) = self.menu_clamped(at, self.menu_way(at, tall), tall);
-        // The model's chip is inside the card of the field, and its one list clears the card's edge, as its first menu does (`newroom::model_menu_gap`).
-        let gap = (self.placing.model_at.get() == Some(at)).then(|| newroom::model_menu_gap(way, self.row.shape, self.card_now()));
+        // Every chip is inside the card of the field, and its list clears the card's edge, as the first menu of the model does (`newroom::model_menu_gap`).
+        let gap = Some(newroom::model_menu_gap(way, self.row.shape, self.card_now()));
         let chip = button.dropdown_framed(way.anchor(), menu).gap(gap).on_open_change(move |open, _, cx| {
             view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, None, limit, cx)).ok();
         });
@@ -547,15 +533,15 @@ impl ChatView {
         let (ink, fill) = left_chip_look(chip.danger, theme);
         // The one recipe: the wash over the chip's own fill where it has one, the wash alone where it is bare at rest.
         let hover = if chip.danger { design::hover_over(&theme, fill) } else { fill };
-        // The plan nearly gone has its own colour; every other chip of the line has the ink of the button it is on, which lights up under the pointer (`field::foot_ink`).
-        let words = field::foot_words(SharedString::from(chip.words.clone())).min_w_0().truncate();
-        let parts = vec![if chip.danger { words.text_color(ink) } else { words }.into_any_element()];
+        // The plan nearly gone has its own colour; every other chip has the quiet words' ink.
+        let parts = vec![chip_words(SharedString::from(chip.words.clone())).text_color(ink).into_any_element()];
         let button = self.chip_button(cx, at, "plan-left", parts, fill, hover);
         // The card's height is told to the window before the menu opens, as every menu of the footer is (`newroom::menus`).
         let tall = newroom::menus::left(&chip.said);
         let view = cx.entity().downgrade();
         let way = self.menu_way(at, tall);
-        let button = button.dropdown_framed(way.anchor(), calm_rows::left_menu(chip, live, calm_rows::PLAN_LEFT)).on_open_change(move |open, _, cx| {
+        let gap = newroom::model_menu_gap(way, self.row.shape, self.card_now());
+        let button = button.dropdown_framed(way.anchor(), calm_rows::left_menu(chip, live, calm_rows::PLAN_LEFT)).gap(Some(gap)).on_open_change(move |open, _, cx| {
             view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, None, None, cx)).ok();
         });
         let body = div().flex_none().max_w_full().child(button);
@@ -568,14 +554,13 @@ impl ChatView {
         let theme = self.theme;
         let bare = theme.pill_hover.opacity(0.0);
         let look = ButtonCustomVariant::new(cx).color(bare).foreground(dim(theme)).hover(bare).active(bare);
-        let height = self.row.chip_h.get();
         let badge = Button::new(("setting", at))
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
-            .h(px(height))
-            .px(px(field::chip_side(height, mark_only)))
-            .shaped(field::chip_form(height))
+            .h(px(slots::HEIGHT))
+            .px(px(field::chip_side(slots::HEIGHT, mark_only)))
+            .shaped(field::chip_form())
             .text_size(px(META))
             .tab_stop(false)
             .children(parts);

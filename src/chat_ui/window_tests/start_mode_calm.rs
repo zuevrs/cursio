@@ -9,7 +9,7 @@ use crate::testkit::chat_options::fixtures;
 
 // (Mended with build305, the owner's A910, way C: the model's chip is in the card's row between the `+` and the voice, and the access chip is the foot line's.)
 // (Mended to the new fact, the owner's A959, P2: with nothing written the voice is the round button in Send's place and there is no `chat-send`.)
-const WITH_MODE: [&str; 4] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode"];
+const WITH_MODE: [&str; 4] = ["chat-attach", "chat-setting-mode", "chat-setting-model", "chat-voice"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }

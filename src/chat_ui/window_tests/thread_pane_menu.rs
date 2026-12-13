@@ -58,18 +58,13 @@ fn between_rows(found: &Boxes) -> (f32, f32) {
     (user.0 + user.2 / 2.0, (from + to) / 2.0)
 }
 
-/// A place on the row under the card that nothing of it holds: the first, from its left, that no chip and no ring of the row covers.
-fn on_the_foot(found: &Boxes) -> (f32, f32) {
-    let foot = at(found, "chat-foot-line");
-    let y = foot.1 + foot.3 / 2.0;
-    // What is bigger than the row is a frame of it, not something on it.
-    let on_it = |one: &(f32, f32, f32, f32)| one.2 < foot.2 - 1.0 && one.3 < foot.3 + 40.0;
-    let free = (0..)
-        .map(|step| foot.0 + 8.0 + 6.0 * step as f32)
-        .take_while(|x| *x < foot.0 + foot.2 - 8.0)
-        .find(|x| !found.values().any(|one| on_it(one) && holds(*one, *x, y)))
-        .unwrap_or_else(|| panic!("the foot has a free place: {:?}", named(found, "chat-foot")));
-    (free, y)
+/// A place in the margin under the card, in the middle of it: nothing is drawn there (mended to the new fact, the owner's A1395: it was the row of the foot line under the card, which is gone).
+fn under_the_card(found: &Boxes) -> (f32, f32) {
+    let card = at(found, "chat-field");
+    let place = (card.0 + card.2 / 2.0, card.1 + card.3 + 3.0);
+    let lying = found.iter().filter(|(name, one)| name.starts_with("chat-") && one.2 < card.2 + 1.0 && holds(**one, place.0, place.1)).map(|(name, _)| name.clone()).collect::<Vec<_>>();
+    assert!(lying.is_empty(), "nothing is drawn in the margin under the card: {lying:?}");
+    place
 }
 
 /// The answer as its first line is: a place on its words.
@@ -144,11 +139,11 @@ fn the_right_button_on_the_strip_between_two_rows_asks_for_it_too(cx: &mut TestA
 }
 
 #[gpui_kit::test]
-fn the_right_button_on_the_foot_under_the_card_asks_for_it_too(cx: &mut TestAppContext) {
+fn the_right_button_in_the_margin_under_the_card_asks_for_it_too(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = live_thread_saying(cx, ANSWER);
     let (asked, _listening) = watch(&view, cx);
-    let (x, y) = on_the_foot(&boxes(cx, handle));
+    let (x, y) = under_the_card(&boxes(cx, handle));
     press(cx, handle, x, y, MouseButton::Right, 1);
     assert_eq!(*asked.borrow(), [(x, y)], "{}", account(cx, handle, &asked));
 }

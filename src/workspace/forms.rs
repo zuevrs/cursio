@@ -184,8 +184,6 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.page_pick_in(id, agent, *form, window, cx);
                 }
-                // The chip over the field that says where the branch stands: the Branch view, in the panel or as a popover from the chip.
-                ChatEvent::Branch(from) => this.branch_open(id, *from, window, cx),
                 // The button of the line over the field (`git_bar`): the step of git that the folder of this Thread waits for, by the panel's own door.
                 ChatEvent::GitBar(step) => this.git_bar_press(id, *step, window, cx),
                 // A typed `/stage` or `/commit`: the folder of this Thread, by the same doors, and a note in the Thread that says what was done.

@@ -1423,6 +1423,16 @@ pub struct ListButton {
     menu: ListRows,
     tip: TipView,
     marks: Vec<AnyElement>,
+    gap: Option<f32>,
+}
+
+impl ListButton {
+    /// How far from the button the list is held, in points, where it is not the library's own four: a button that stands inside a card whose edge the list is to clear holds it that much
+    /// farther (`FramedDropdown::gap`).
+    pub fn gap(mut self, gap: f32) -> Self {
+        self.gap = Some(gap);
+        self
+    }
 }
 
 /// The button `button`, opening the list that `menu` fills from the `corner` of it, and saying what it is with `tip` (one of `tip`,
@@ -1443,6 +1453,7 @@ pub fn list_button(
         menu: Rc::new(menu),
         tip: Rc::new(tip),
         marks: Vec::new(),
+        gap: None,
     }
 }
 
@@ -1459,6 +1470,7 @@ impl RenderOnce for ListButton {
         let popover = self
             .button
             .dropdown_framed(self.corner, move |popup, window, cx| menu(popup, window, cx))
+            .gap(self.gap)
             // The list tells when it opens and when it shuts, by a press on the button, a key or a click away from it.
             .on_open_change(move |open, window, _| {
                 let mut now = told.get();

@@ -806,7 +806,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The chip of the foot row that says that asks are answered for the user: a chip of what the Thread was given (`strip::stands`), after the Tools chip, whose list says each kind of call that was
+    /// The chip of the card's row that says that asks are answered for the user: a chip of what the Thread was given (`strip::stands`), after the Tools chip, whose list says each kind of call that was
     /// allowed for the session with a `Forget` for it (`allowed_menu`), and the same rows are in the overflow's list where the row has no room for the chip. A press on the chip asks nothing again by
     /// itself. Nothing where nothing was allowed: a Thread that was never told to allow anything says nothing of it.
     pub(super) fn allow_entry(&mut self, place: usize, cx: &mut Context<Self>) -> Option<slots::Entry> {
@@ -819,30 +819,17 @@ impl ChatView {
             0 => String::new(),
             count => tr_n!(count, "{n} ask was answered for you.", "{n} asks were answered for you.").to_string(),
         };
-        let button = Button::new("chat-footer-allow-pill")
-            .custom(field::foot_variant(theme, cx))
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(field::FOOT_CHIP))
-            .px(px(S2))
-            .shaped(Form::Chip)
-            .text_size(px(META))
-            .tab_stop(true)
-            .key_context(crate::controls::stop_context("chat-footer-allow"))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .child(field::foot_picture(assets::ZAP, crate::controls::ICON_SMALL, theme))
-                    .child(field::foot_words(SharedString::from(tr_f!("Allowing {}", kinds.len()))).min_w_0().truncate()),
-            );
-        let button = field::foot_chip(button, theme);
+        let ink = dim(theme);
+        let parts = vec![glyph(assets::ZAP, crate::controls::ICON_SMALL, ink).into_any_element(), chip_words(SharedString::from(tr_f!("Allowing {}", kinds.len()))).text_color(ink).into_any_element()];
+        let button = self.given_button("chat-footer-allow-pill", "chat-footer-allow".to_string(), parts, cx);
         let view = cx.entity().downgrade();
         let (live, mono) = (self.card_theme.clone(), self.mono.clone());
         let menu = allowed_menu(view.clone(), kinds.clone(), mono.clone(), live.clone());
         let tip = if answered.is_empty() { tr!("Press to see them, or to be asked again").to_string() } else { answered };
-        let chip = named(widgets::list_button("chat-footer-allow", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Always allowed in this session").to_string(), tip, theme)), || "chat-footer-allow".to_string());
+        let chip = named(
+            widgets::list_button("chat-footer-allow", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Always allowed in this session").to_string(), tip, theme)).gap(self.above_card_gap()),
+            || "chat-footer-allow".to_string(),
+        );
         Some(slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(allowed_menu(view, kinds, mono, live)))
     }
 }

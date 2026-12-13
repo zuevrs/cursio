@@ -6,12 +6,10 @@
 //! model above its hairline, and below a second hairline the mode, every other option, how full the context is, how much of the plan is
 //! left, the door to the agent's own settings sheet and the buttons that plugins put here. The bar is only a mirror of what differs, and of
 //! what is in danger: it has an option when it is not at its usual and the words of the plan when it is nearly gone. Three facts are the
-//! exception: where the work is done, how freely the agent acts
-//! and how full the context is should be seen at once: the access chip is there for every agent that has a mode (`access`), the ring of the
-//! context is there wherever the agent says how big its window is, grey to `RING_FROM` per cent and a warning colour from there (`ring_tone`),
-//! and the chain of where the Thread works stands after the `+` (`branch_chip`, which the bar plans after everything else: `slots`). The rows
-//! of the menu below its second hairline stay for the plan with the names they had, and for the access only where the foot line has no room for its chip
-//! (`Facts::foot_behind`: the chip is the door to the mode's menu, and a second door in the menu of the model said it twice, the owner's A933d); the ring has no row
+//! exception: how freely the agent acts and how full the context is should be seen at once: the access chip is there for every agent that has a mode (`access`), and the ring of the
+//! context is there wherever the agent says how big its window is, grey to `RING_FROM` per cent and a warning colour from there (`ring_tone`); where the Thread works is its head's
+//! (`branch_chip`). The rows of the menu below its second hairline stay for the plan with the names they had, and for the access only where the card's row has no room for its chip
+//! (`Facts::behind`: the chip is the door to the mode's menu, and a second door in the menu of the model said it twice, the owner's A933d); the ring has no row
 //! (the card of the context opens from the ring itself, the owner's A870).
 //!
 //! A bar that has no chip of the model (an agent that says nothing of itself) has no menu to hold the rest, and nothing is taken out of it:
@@ -61,9 +59,9 @@ pub(super) struct Facts<'a> {
     pub door: Option<&'static str>,
     /// The buttons that plugins put in the footer.
     pub plugins: &'a [ComposerAction],
-    /// What the foot line left behind its overflow when it was last laid out (`slots::Plan::behind`): the mode's chip stands in that line, so the menu of the model has a row
+    /// What the card's row left behind its overflow when it was last laid out (`slots::Plan::behind`): the mode's chip stands in that row, so the menu of the model has a row
     /// of the mode only where the chip is one of these, and nothing is left with no way to it. Nothing is behind it while the line has not been laid out.
-    pub foot_behind: &'a [Slot],
+    pub behind: &'a [Slot],
 }
 
 /// A row below the second hairline of the first menu: what the bar had, and what it may have again. How full the context is, and what it cost, is
@@ -113,10 +111,10 @@ pub(super) fn plan(facts: &Facts) -> Calm {
     }
     if access::is_in(footer) {
         // How freely the agent acts is always in the bar for an agent that has a mode (`access`), and the chip is the door to its menu, so the menu of the model does not say it
-        // a second time (the owner's A933d: «зачем session mode если он есть под строкой сообщения?»). Where the foot line has no room for the chip it is behind the overflow and the
+        // a second time (the owner's A933d: «зачем session mode если он есть под строкой сообщения?»). Where the card's row has no room for the chip it is behind the overflow and the
         // menu of the model has the row again, so that the mode is never left with no way to it at a narrow width.
         bar.push(Slot::Mode);
-        if hosted && facts.foot_behind.contains(&Slot::Mode) {
+        if hosted && facts.behind.contains(&Slot::Mode) {
             lower.push(Lower::Mode);
         }
     }

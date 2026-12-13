@@ -1,5 +1,5 @@
 //! What the chat has taken from Cursor's: the card of the files a turn changed (the bare name of the file; the card itself is `cards::edits_card` on `thread_card::Seat::Turn`), the card that sticks to the top of the conversation with what the user asked and the to-dos docked under it,
-//! the pills over the field, what the Thread was given as chips of the foot row under it (and the quiet strip under that), and the menu that comes with a selection of what the agent said.
+//! the pills over the field, what the Thread was given as chips of the card's bar (and the quiet strip under the card), and the menu that comes with a selection of what the agent said.
 //!
 //! What is decided (which message sticks, what a changed file is called, what a tally of git says) is a plain
 //! function with a test; what is drawn is thin. They live here so that `chat_ui.rs`, which is long enough, only names them.
@@ -1238,6 +1238,13 @@ impl Pills {
         (self.changes.0 > 0 && self.asked != Some(self.changes)).then_some(self.changes)
     }
 
+    /// The lines that the turns that ended put in and took out and that no commit was asked for, for the head of the pane to say beside the branch (the number that the offer to
+    /// commit reads, not a count of its own): none while there are none, and none once a commit was asked for them.
+    pub(super) fn lines(&self) -> Option<(usize, usize)> {
+        let (files, added, removed) = self.changes;
+        (files > 0 && added + removed > 0 && self.asked != Some(self.changes)).then_some((added, removed))
+    }
+
     /// Folds in the turns whose footers are not folded yet: what `session_changes`, `last_changes_card` and `session_paths` say of all the rows, said of the new ones and put to what
     /// the others came to.
     fn walk(&mut self, items: &[Item], cwd: &str, unchanged: usize) {
@@ -1333,13 +1340,13 @@ fn commit_menu(theme: Theme, view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &
 // ---- what the session stands in ----------------------------------------------------------------------------------------------
 
 /// What the chip of the computer in the strip says: the name of the computer (as the settings call it) that the agent is on, and Remote where
-/// the name is not known. The strip has this chip only for a session that is NOT on this Mac and whose link is not up (`strip::stands`: with the link up the chain and the chip of the place
-/// in the foot row name the computer), so there is no word here for this Mac (b962: its arm had no caller); where a Thread runs here the row over the field says it (`newroom::room_row`).
+/// the name is not known. The strip has this chip only for a session that is NOT on this Mac and whose link is not up (`strip::stands`: with the link up the pane's head names the
+/// computer), so there is no word here for this Mac (b962: its arm had no caller); where a Thread runs here the row over the field says it (`newroom::room_row`).
 pub(super) fn computer_words(machine: Option<&str>) -> String {
     machine.map(str::trim).filter(|name| !name.is_empty()).unwrap_or(tr!("Remote")).to_string()
 }
 
-/// Where the session works and how it is doing: what the foot row and the strip under it say of the session (`strip::strip_items`).
+/// Where the session works and how it is doing: what the card's bar and the strip under the card say of the session (`strip::strip_items`).
 pub(super) struct Surroundings {
     /// The servers of tools that the session has used, `cursio mcp` first when the chat was started with tools.
     pub mcp_servers: Vec<String>,
@@ -1648,8 +1655,8 @@ impl ChatView {
         acts
     }
 
-    /// What the strip rule says of this Thread now (`strip::strip_items`), and the servers of tools that the session has used: the chips of the foot row (`given_entries`) and the strip
-    /// under it (`footer_bar`) are made from it. None where the Thread has no conversation.
+    /// What the strip rule says of this Thread now (`strip::strip_items`), and the servers of tools that the session has used: the chips of the card's bar (`given_entries`) and the strip
+    /// under the card (`footer_bar`) are made from it. None where the Thread has no conversation.
     fn strip_now(&mut self, cx: &mut Context<Self>) -> Option<(Vec<super::strip::StripItem>, Vec<String>)> {
         let Surroundings { mcp_servers, link } = self.surroundings(cx)?;
         let other_servers = mcp_servers.iter().filter(|server| server.as_str() != "cursio mcp").count();
@@ -1671,9 +1678,9 @@ impl ChatView {
         Some((items, mcp_servers))
     }
 
-    /// The chips of what the Thread was given (`strip::stands`): the Cursio tools, what was allowed for the session and the words of what it has off. Each is a control of the row after the chip of
-    /// the place the Thread runs at (`slots::Slot::Given`), in the order of `strip::strip_items`, and a row of the overflow's list where the row has no room for it, so nothing the Thread was
-    /// given is left unsaid and no strip hangs under the row for it. Empty where the Thread has nothing of the kind.
+    /// The chips of what the Thread was given (`strip::stands`): the Cursio tools, what was allowed for the session and the words of what it has off. Each is a control of the card's row
+    /// (`slots::Slot::Given`), in the order of `strip::strip_items`, and a row of the overflow's list where the row has no room for it, so nothing the Thread was given is left unsaid and no
+    /// strip hangs under the card for it. Empty where the Thread has nothing of the kind.
     pub(super) fn given_entries(&mut self, cx: &mut Context<Self>) -> Vec<slots::Entry> {
         let Some((items, servers)) = self.strip_now(cx) else {
             return Vec::new();
@@ -1687,48 +1694,49 @@ impl ChatView {
                 super::strip::StripItem::Tools => entries.push(self.tools_entry(place, servers.clone(), cx)),
                 super::strip::StripItem::Allowing(_) => entries.extend(self.allow_entry(place, cx)),
                 super::strip::StripItem::Quiet(key) => entries.extend(self.quiet_entry(place, key, cx)),
-                // A computer is never a chip of the row: the chain and the chip of the place name it.
+                // A computer is never a chip of the row: the head names it.
                 super::strip::StripItem::Computer { .. } | super::strip::StripItem::StartedBy(_) => {}
             }
         }
         entries
     }
 
-    /// The Tools chip as a control of the foot row: the wrench and its word in the ink of the chips of the line (`field::foot_ink`), with the tip and the list of servers that it has always
-    /// had, and the same list as a row of the overflow's list where the row has no room for it. It is a stop of the Tab key.
-    fn tools_entry(&self, place: usize, servers: Vec<String>, cx: &mut Context<Self>) -> slots::Entry {
+    /// The button of a chip of what the Thread was given: a chip of the card's row as the others are (24 high, the quiet ink, the wash of the pointer under it), `parts` in it, known to the Tab key as `stop`.
+    pub(super) fn given_button(&self, id: impl Into<gpui_kit::ElementId>, stop: String, parts: Vec<AnyElement>, cx: &mut Context<Self>) -> Button {
         let theme = self.theme;
-        let words = self.tools.clone().unwrap_or_else(|| tr!("off for this Thread").to_string());
-        let button = Button::new("chat-footer-tools-pill")
-            .custom(field::foot_variant(theme, cx))
+        let look = ButtonCustomVariant::new(cx).color(theme.pill_hover.opacity(0.0)).foreground(dim(theme)).hover(theme.pill_hover).active(crate::design::press(&theme));
+        Button::new(id)
+            .custom(look)
             .compact()
             .with_size(Size::XSmall)
-            .h(px(field::FOOT_CHIP))
-            .px(px(S2))
-            .shaped(Form::Chip)
+            .h(px(slots::HEIGHT))
+            .px(px(field::CARD_CHIP_SIDE))
+            .shaped(field::chip_form())
             .text_size(px(META))
             .tab_stop(true)
-            .key_context(crate::controls::stop_context("chat-footer-tools"))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .child(field::foot_picture(assets::WRENCH, crate::controls::ICON_SMALL, theme))
-                    .child(field::foot_words(tr!("Tools")).min_w_0().truncate()),
-            );
-        let button = field::foot_chip(button, theme);
+            .key_context(crate::controls::stop_context(stop))
+            .children(parts)
+    }
+
+    /// The Tools chip as a control of the card's row: the wrench and its word in the quiet ink, with the tip and the list of servers that it has always had, and the same list as a row of the
+    /// overflow's list where the row has no room for it. It is a stop of the Tab key.
+    fn tools_entry(&self, place: usize, servers: Vec<String>, cx: &mut Context<Self>) -> slots::Entry {
+        let theme = self.theme;
+        let ink = dim(theme);
+        let words = self.tools.clone().unwrap_or_else(|| tr!("off for this Thread").to_string());
+        let parts = vec![glyph(assets::WRENCH, crate::controls::ICON_SMALL, ink).into_any_element(), chip_words(tr!("Tools")).text_color(ink).into_any_element()];
+        let button = self.given_button("chat-footer-tools-pill", "chat-footer-tools".to_string(), parts, cx);
         let menu = tools_menu(servers.clone(), self.card_theme.clone());
         let chip = named(
-            widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Cursio tools").to_string(), words, theme)),
+            widgets::list_button("chat-footer-tools", button, Anchor::BottomLeft, menu, widgets::tip_with(tr!("Cursio tools").to_string(), words, theme)).gap(self.above_card_gap()),
             || "chat-footer-tools".to_string(),
         );
         slots::Entry::new(slots::Slot::Given(place), chip.into_any_element()).listed(tools_menu(servers, self.card_theme.clone()))
     }
 
-    /// The strip under the foot row, with no card and no rule: what the foot row cannot say. What the Thread was given is a chip of the foot row (`given_entries`), a computer whose link is up is
-    /// named by the chain and the chip of the place in it, and how full the context is is the ring in it (`slots`); the strip has the computer of a Thread that is not on this Mac while its link is
-    /// not up, and the subscription. Empty where there is nothing of the kind.
+    /// The strip under the card, with no card and no rule, only while it has something to say. What the Thread was given is a chip of the card's row (`given_entries`), a computer whose link is up is
+    /// named by the head and how full the context is is the ring in the row (`slots`); the strip has the computer of a Thread that is not on this Mac while its link is not up, where the Thread
+    /// came from, and the subscription. Empty where there is nothing of the kind.
     pub(super) fn footer_bar(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
         let (items, _) = self.strip_now(cx)?;
@@ -1750,7 +1758,7 @@ impl ChatView {
                 );
                 continue;
             }
-            // What the Thread was given is a chip of the foot row (`given_entries`), and a computer whose link is up is named by that row: only a computer whose link is not up stands here.
+            // What the Thread was given is a chip of the card's row (`given_entries`), and a computer whose link is up is named by the head: only a computer whose link is not up stands here.
             let super::strip::StripItem::Computer { name, link } = item else {
                 continue;
             };
@@ -1801,6 +1809,7 @@ impl ChatView {
                 div()
                     .w_full()
                     .min_w_0()
+                    .mt(px(field::FOOT_GAP))
                     .h(px(CHIP + 4.0))
                     .px(px(S2))
                     .flex()
@@ -1878,6 +1887,20 @@ mod tests {
         let running = vec![user(), tool("a.rs", 3, 1), footer(), user(), tool("b.rs", 5, 5)];
         assert_eq!(session_changes(&running, ""), (1, 3, 1), "a turn that has not ended has no card, and no pill");
         assert_eq!(session_changes(&[user(), footer()], ""), (0, 0, 0));
+    }
+
+    #[test]
+    fn the_head_says_the_lines_of_the_changes_that_no_commit_was_asked_for_and_none_before_there_are_any() {
+        let mut pills = Pills::default();
+        assert_eq!(pills.lines(), None, "nothing was looked at yet");
+        let mut items = vec![user(), tool("a.rs", 3, 1), footer()];
+        pills.due(&items, "");
+        assert_eq!(pills.lines(), Some((3, 1)), "the same lines that the offer to commit reads");
+        pills.ask();
+        assert_eq!(pills.lines(), None, "what a commit was asked for is not told again");
+        items.extend([user(), tool("b.rs", 1, 0), footer()]);
+        pills.due(&items, "");
+        assert_eq!(pills.lines(), Some((4, 1)), "a turn that changes more brings them back, all of them");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! The ring of the context in the foot line, its tip and its tray: what the agent itself said of its context, and nothing that Cursio made up.
+//! The ring of the context in the card's row, its tip and its tray: what the agent itself said of its context, and nothing that Cursio made up.
 //!
 //! An agent says with each answer how many tokens its context holds (`used`) and how many its window can hold (`size`), and some say what the session cost (`chat::Usage`); Claude Code says
 //! besides how its last turn used the prompt cache (`chat::CacheUsed`). None of them says how the context divides between a system prompt, tools and messages, so the tray has no such
@@ -434,6 +434,7 @@ pub(in crate::chat_ui) fn usage_ring(
     live: LiveTheme,
     view: &WeakEntity<ChatView>,
     cache: Option<&CacheTip>,
+    gap: f32,
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
     let Some((usage, words)) = usage.and_then(|usage| usage.words().map(|words| (usage, words))) else {
@@ -446,22 +447,22 @@ pub(in crate::chat_ui) fn usage_ring(
     let color = ring_ink(usage.percent().map_or(RingTone::Calm, ring_tone), theme);
     let mark = match usage.percent() {
         Some(percent) => named(div().flex().items_center().child(widgets::ring(percent.min(100) as u32, super::super::slots::RING, color)), || "chat-context-ring-mark".to_string()).into_any_element(),
-        None => super::super::field::foot_words(SharedString::from(words)).text_color(color).into_any_element(),
+        None => super::super::cards::chip_words(SharedString::from(words)).text_color(color).into_any_element(),
     };
-    // The ring is a control of the foot line, whose chips have no fill at rest or under the pointer (`field::foot_ink`); its colour says how full the window is, and its box is as high as the line (`field::FOOT_CHIP`).
-    let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(ground.opacity(0.0)).active(crate::design::press(&theme));
+    // The ring is a control of the card's row, whose chips have no fill at rest and the wash of the pointer's own under it (`Theme::pill_hover`, as the chip of the model has it); its colour says
+    // how full the window is, and its box is as high as the controls beside it (`slots::HEIGHT`).
+    let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(theme.pill_hover).active(crate::design::press(&theme));
     // The ring by itself is a round button; the words of a cost are what make it wider.
     let bare = usage.percent().is_some();
     let button = Button::new("chat-usage-menu")
         .custom(look)
         .compact()
         .with_size(Size::XSmall)
-        .h(px(super::super::field::FOOT_CHIP))
-        .min_w(px(super::super::field::FOOT_CHIP))
-        // The small corner of the ladder, as the other chips of the line have it (this one is 20 high too).
-        .shaped(Form::Chip)
+        .h(px(super::super::slots::HEIGHT))
+        .min_w(px(super::super::slots::HEIGHT))
+        .shaped(super::super::field::chip_form())
         .when(bare, |this| this.p_0())
-        .when(!bare, |this| this.px(px(S2)))
+        .when(!bare, |this| this.px(px(super::super::field::CARD_CHIP_SIDE)))
         .tab_stop(true)
         .key_context(crate::controls::stop_context("chat-usage"))
         .child(mark);
@@ -471,7 +472,7 @@ pub(in crate::chat_ui) fn usage_ring(
         Some(cache) => Box::new(widgets::tip_stack_of(cache.all_rows(said.head), said.dim, Some(SharedString::from(tip_print(cache, turn.as_ref()))), theme)),
         None => Box::new(widgets::tip_stack_of(vec![(SharedString::from(said.head), None)], said.dim, None, theme)),
     };
-    let chip = widgets::list_button("chat-usage", button, Anchor::BottomRight, menu, tip);
+    let chip = widgets::list_button("chat-usage", button, Anchor::BottomRight, menu, tip).gap(gap);
     Some(named(named(chip, || "chat-usage".to_string()), || "chat-context-ring".to_string()).into_any_element())
 }
 

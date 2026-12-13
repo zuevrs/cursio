@@ -410,8 +410,8 @@ fn a_local_chat_with_nothing_to_report_has_no_strip_and_a_remote_chat_draws_its_
             assert!(!boxes.contains_key("chat-footer-bar"), "{toml_text:?}: no strip, whatever the level");
             assert_eq!(boxes.contains_key("chat-footer-tools"), expect_chip, "{toml_text:?}");
             if expect_chip {
-                let (tools, line) = (boxes["chat-footer-tools"], boxes["chat-foot-line"]);
-                assert!(tools.1 >= line.1 - 1.0 && tools.1 + tools.3 <= line.1 + line.3 + 1.0, "{toml_text:?}: the chip is in the foot row: {tools:?} in {line:?}");
+                let (tools, line) = (boxes["chat-footer-tools"], boxes["chat-field"]);
+                assert!(tools.1 >= line.1 - 1.0 && tools.1 + tools.3 <= line.1 + line.3 + 1.0, "{toml_text:?}: the chip is in the card's bar: {tools:?} in {line:?}");
             }
         }
 

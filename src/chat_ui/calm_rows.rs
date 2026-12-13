@@ -20,8 +20,8 @@ pub(super) struct Setup {
     pub(super) left: Option<LeftChip>,
     pub(super) door: Option<&'static str>,
     pub(super) plugins: Vec<ComposerAction>,
-    /// What the foot line left behind its overflow in the frame before (`calm::Facts::foot_behind`).
-    pub(super) foot_behind: Vec<slots::Slot>,
+    /// What the card's row left behind its overflow in the frame before (`calm::Facts::behind`).
+    pub(super) behind: Vec<slots::Slot>,
     /// What the ring's tooltip adds of the prompt cache, for a Claude Thread whose cache can be spoken of (`cache_hint`).
     pub(super) cache: Option<super::cache_hint::Tip>,
 }
@@ -29,7 +29,7 @@ pub(super) struct Setup {
 impl Setup {
     /// What the rule is given.
     pub(super) fn facts(&self) -> calm::Facts<'_> {
-        calm::Facts { footer: &self.footer, usage: self.usage.as_ref(), left: self.left.as_ref(), door: self.door, plugins: &self.plugins, foot_behind: &self.foot_behind }
+        calm::Facts { footer: &self.footer, usage: self.usage.as_ref(), left: self.left.as_ref(), door: self.door, plugins: &self.plugins, behind: &self.behind }
     }
 }
 
@@ -96,7 +96,7 @@ impl ChatView {
             None
         };
         let door = if ready && self.is_omp_thread(cx) { self.settings_door(cx) } else { None };
-        Setup { who, settings, footer, usage, left, door, plugins: self.plugin_actions.clone(), foot_behind: self.row.foot_behind.borrow().clone(), cache: self.cache_tip(cx) }
+        Setup { who, settings, footer, usage, left, door, plugins: self.plugin_actions.clone(), behind: self.behind.borrow().clone(), cache: self.cache_tip(cx) }
     }
 }
 

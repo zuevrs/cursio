@@ -182,11 +182,9 @@ mod new_room_glide;
 mod field_glide;
 mod field_boxes;
 mod composer_axis;
-// The chips of the line under the field, as the owner's A959 draws them like Cursor's: one kind of chip, the place the Thread runs, the menu of the `+`, the mic in the send's place.
+// The menu of the `+` and the mic in the send's place, as the owner's A959 draws them like Cursor's.
 mod changed_ways;
 mod code_buttons;
-mod foot_chip_kind;
-mod foot_place_chip;
 mod mic_in_place;
 mod plus_menu;
 mod tip_keys;
@@ -617,9 +615,6 @@ mod live_line_purpose;
 mod live_line_todos;
 mod thread_cards_one_style;
 mod air_rows;
-mod foot_axis;
-// The four points that the foot line keeps for its ring under the one row are the ring's own and soft: the chips have them where the line is full (his A1037g; the script `new_thread_a_gui` at 320).
-mod foot_soft_inset;
 mod note_rule;
 mod ring_size;
 mod pill_goes;
@@ -637,7 +632,6 @@ mod model_line;
 mod leaving_card;
 // `Resume at 18:40` on the limit line (b2064): the Thread's side, with the window's answer given by a stand-in.
 mod resume_at_line;
-mod foot_one_size;
 // The last row of a Thread has air over the strip docked on the field, the line of finished tasks too (his A984f).
 mod last_row_air;
 // A card that ends the Thread is not behind that strip (b2254, b2222, b2317).
@@ -677,8 +671,6 @@ mod given_folders_tip;
 mod typing_after_each_state;
 // The door of /settings in a Thread with no sheet of its agent names the way to the agent's screen as the window names it now, as the typed word does.
 mod settings_way_held;
-// The pictures of the line under the field are one size: the lock, the folder and a laptop as high as one another, the carets one size turned, the words one distance from each (his A997b, fix473).
-mod foot_pictures_one_size;
 // A Thread that nobody has written to says nothing of a change of a setting, a typed command answers, and a line never says a level that the agent does not hold (his A998c, fix474).
 mod first_screen_notes;
 // The card of the helpers is the open state of the tab `Agents N`: one box with the strip and the field, and the tab counts every helper that was started (his A992, H1 way A).
@@ -893,8 +885,6 @@ mod foot_card_press_beside;
 mod key_steps;
 // The three keys that switch what the footer shows from the field: Option-P the model, Option-T how much it thinks, Option-O fast mode; only where the agent lists the thing.
 mod model_keys;
-// The status bar of the Thread (the chain of where it works and where it runs) that the setting `show_status_bar` turns off (b3559).
-mod status_bar_off;
 // Find in the plan: the steps of the open plan that say what the Thread's find looks for are lit (b3569).
 mod plan_find;
 // The chip that says the branch is marked, and dims, while a switch of branch runs in the Thread's folder (b3413).

@@ -1,6 +1,6 @@
 //! The card of the field at rest is ONE ROW, as Cursor's (`field`, `slots`): with nothing written in it, or one line, the `+` stands at its left, the text between, then the
-//! model's chip, the mic and the send at the right, all in 40 points (the owner's A910, way C: the model is in the row; the access, the where chain and the ring are the ONE foot
-//! line of 24 points under the card, with no model in it); with two lines, a file in it or a line that the row has no room for, it is the stacked card (the words over, and the bottom row
+//! model's chip, the mic and the send at the right, all in 40 points (the owner's A910, way C: the model is in the row; mended to the new fact, the owner's A1395: the access chip and
+//! the ring are in the row too, and nothing stands under the card); with two lines, a file in it or a line that the row has no room for, it is the stacked card (the words over, and the bottom row
 //! `+`, the model, the mic and the send). The row is the row at every width from 300 points up: where the text would have less than its 160 the chip of the model says less (its mark and
 //! its level, then its mark alone), and it is never the stacked card for one line, nor the model's chip under the card. Read by the boxes that the window names, at the widths of the task
 //! (900, 640, 420 and 300 points) and in a scan of the widths between them: what a person sees is these boxes, and the golden pictures show the same.
@@ -67,7 +67,7 @@ fn said_of_the_model(boxes: &Boxes) -> u8 {
 /// every row begin) and then the text, and the model's chip, the mic and the send at the right in that order, each a gap from the next (never over another), the text has its 160
 /// points or more (or the chip says less of the model, down to its mark, and the text has what is left, `field::TEXT_FLOOR` at the least), and everything is in the middle of
 /// the row and 8 points in from the card's edges, the `+` 12 (`assert_the_bar` reads the middle, the edges and the gaps of every control of the bar); the model's chip is IN the
-/// card, between the text and the mic, and the foot line under the card has none (his A910, way C).
+/// card, between the text and the mic (his A910, way C).
 fn assert_the_row(boxes: &Boxes, when: &str) {
     let field = boxes["chat-field"];
     assert!((field.3 - field::ONE_ROW).abs() <= 0.5, "the card is the row of {} {when}, not {} high", field::ONE_ROW, field.3);
@@ -86,9 +86,6 @@ fn assert_the_row(boxes: &Boxes, when: &str) {
         "in the order +, text, model, mic (and the send, where words are written) {when}: {plus:?} {input:?} {model:?} {voice:?} {send:?}"
     );
     assert!(model.1 >= field.1 - 0.5 && model.1 + model.3 <= field.1 + field.3 + 0.5, "the model's chip is inside the card {when}: {model:?} {field:?}");
-    if let Some(foot) = boxes.get("chat-foot-line") {
-        assert!(model.1 + model.3 <= foot.1 + 0.5, "the foot line has no model chip: it is under the one that is in the card {when}: {model:?} {foot:?}");
-    }
     assert!(input.2 >= field::TEXT_FLOOR - 0.5, "the text has {} points {when}, and the least is {}", input.2, field::TEXT_FLOOR);
     assert!(input.2 >= field::TEXT_LEAST - 0.5 || said_of_the_model(boxes) == 0, "the text has {} points, under its {}, while the chip still says more than its mark {when}", input.2, field::TEXT_LEAST);
     assert!((plus.3 - field::CONTROLS).abs() <= 0.5 && (send.2 - field::CONTROLS).abs() <= 0.5 && (send.3 - field::CONTROLS).abs() <= 0.5, "the + and the send are {} by {} points {when}: {plus:?} {send:?}", field::CONTROLS, field::CONTROLS);
@@ -186,9 +183,9 @@ fn two_lines_make_the_stacked_card_and_clearing_them_makes_the_row_again(cx: &mu
 
 #[gpui_kit::test]
 fn a_chip_that_differs_and_the_ring_stand_beside_the_model_chip_at_the_right_of_the_row_and_the_stop_takes_the_place_of_the_send(cx: &mut TestAppContext) {
-    // The mode of the agent is not the usual one and the context is 80 per cent full: the chip of the mode and the ring stand in the foot line under the card (A910: the access
-    // first and the ring, which ends the line, at the right; they are what `calm::plan` says the bar has when it differs; nothing is behind a `...`), and the card's row keeps the
-    // `+`, the text, the model's chip, the mic and the send or the stop.
+    // The mode of the agent is not the usual one and the context is 80 per cent full: the chip of the mode and the ring stand in the card's row (mended to the new fact, the owner's
+    // A1395: the access before the model and the ring after it; they are what `calm::plan` says the bar has when it differs; nothing is behind a `...`), with the `+`, the text, the
+    // model's chip, the mic and the send or the stop.
     // Mended for build224 (A3): this Thread is Claude's, whose own start is `auto`, and the bar does not tell the mode that an agent begins in; the id is one a person picked.
     let more = vec![setting("mode", "Mode", "mode", "balanced", "Auto")];
     for (width, working) in [(860.0f32, false), (700.0, false), (700.0, true)] {
@@ -200,10 +197,9 @@ fn a_chip_that_differs_and_the_ring_stand_beside_the_model_chip_at_the_right_of_
             let when = format!("at {width} points{}", if working { " while the agent works" } else { "" });
             assert_the_row(&boxes, &when);
             let (field, model, mode, ring) = (boxes["chat-field"], boxes["chat-setting-model"], boxes.get("chat-setting-mode").copied(), boxes.get("chat-usage").copied());
-            let (mode, ring) = (mode.unwrap_or_else(|| panic!("the mode's chip is in the foot line {when}")), ring.unwrap_or_else(|| panic!("the ring is in the foot line {when}")));
-            assert!(mode.1 >= field.1 + field.3 && ring.1 >= field.1 + field.3, "the chip of the mode and the ring are in the foot line, under the card {when}: {mode:?} {ring:?} {field:?}");
-            assert!(model.1 + model.3 <= field.1 + field.3 + 0.5, "the model's chip is in the card, over the foot line {when}: {model:?} {field:?}");
-            assert!(mode.0 + mode.2 <= ring.0 + 0.5, "the access first, and the ring ends the foot line {when}: {mode:?} {ring:?}");
+            let (mode, ring) = (mode.unwrap_or_else(|| panic!("the mode's chip is in the row {when}")), ring.unwrap_or_else(|| panic!("the ring is in the row {when}")));
+            assert!(mode.1 >= field.1 - 0.5 && ring.1 >= field.1 - 0.5 && mode.1 + mode.3 <= field.1 + field.3 + 0.5 && ring.1 + ring.3 <= field.1 + field.3 + 0.5, "the chip of the mode and the ring are in the card {when}: {mode:?} {ring:?} {field:?}");
+            assert!(mode.0 + mode.2 <= model.0 + 0.5 && model.0 + model.2 <= ring.0 + 0.5, "the access first, the model, then the ring {when}: {mode:?} {model:?} {ring:?}");
             assert_eq!(boxes.contains_key("chat-stop"), working, "the stop takes the send's place while the agent works, and only then {when}");
             // Mended to the new fact (the owner's A959, P2): with nothing written the round button in Send's place is the microphone, and the Stop takes the place while the agent works (the
             // bare microphone stays away then, so that the model's chip does not move).

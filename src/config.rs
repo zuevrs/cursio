@@ -5184,9 +5184,8 @@ pub struct Config {
     /// away. On unless the file says `false`. A Thread that has said something, one that waits for its agent and one that has a state over it never have it, whatever this says.
     /// Settings, Agents, More has the switch `Show tips`, and the cross of the line writes this key off.
     pub show_tips: bool,
-    /// Whether the Thread has its status bar (b3559): the chain that says where it works (`folder > branch`, with the dot of the pull request) and the chips of where the work will run (this folder or
-    /// a new worktree, this Mac or a Computer), in the foot line under the field, in an empty Thread and in one that has begun. On unless the file says `false`; off leaves the rest of the foot line
-    /// as it is. Settings, Agents, More has the switch `Status bar`.
+    /// Whether the head of a Thread says where it works (b3559): the folder and the branch, which are the door to the Branch view, and the dot of the pull request after them. On unless
+    /// the file says `false`; off leaves the head's other words as they are. Settings, Agents, More has the switch `Status bar`.
     pub show_status_bar: bool,
     /// What the plus of the bar, the New Tab key, the first button of the window with no tab open and the first tab of a window with nothing
     /// saved open: `thread` (a new tab is the page of tiles that makes it a Thread of the agent chosen on it, or a Terminal; a split of a Thread opens the page too) or `terminal`
@@ -7888,8 +7887,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # field opens), in the faintest ink, changing by itself, with a cross that sends it away. true (the default) or false. It is only ever under
 # the field of a Thread that has said nothing, and where the pane has room for it. (The settings, Agents, More, switch it; the cross writes false.)
 # show_tips = true
-# Whether a Thread has its status bar in the foot line under the field: where it works (the folder and the branch, with the dot of the pull request) and where the work will run (this
-# folder or a new worktree, this Mac or a Computer). true (the default) or false; off leaves the rest of the line as it is. (The settings, Agents, More, switch it.)
+# Whether the head of a Thread says where it works: the folder and the branch (a press on them shows the Branch view), with the dot of the pull request after them. true (the
+# default) or false; off leaves the rest of the head as it is. (The settings, Agents, More, switch it.)
 # show_status_bar = true
 # What the plus of the bar, the New Tab key (Cmd-T), the first button of the window with no tab open and
 # the first tab of a window with nothing saved start: "thread" (the default; a Thread, with the agent

@@ -33,40 +33,14 @@ pub(super) struct Change {
     pub epoch: usize,
 }
 
-/// How high the chips are that are being made: the foot line's (`field::FOOT_CHIP`), except while the model's chip is made, which is the card's own control of 24
-/// (`ChatView::model_chip`). Everything that makes a chip asks it, so the one chip of the card and the line under it are not told apart by each builder.
-pub(super) struct ChipHeight(Cell<f32>);
-
-impl Default for ChipHeight {
-    fn default() -> Self {
-        ChipHeight(Cell::new(field::FOOT_CHIP))
-    }
-}
-
-impl ChipHeight {
-    pub(super) fn get(&self) -> f32 {
-        self.0.get()
-    }
-
-    pub(super) fn set(&self, height: f32) {
-        self.0.set(height);
-    }
-}
-
 /// What the view keeps of the card's shape.
 #[derive(Default)]
 pub(super) struct Kept {
-    /// How high the chip that is being made is (`ChipHeight`).
-    pub chip_h: ChipHeight,
     /// The first menu of the model was asked for by its key (`ChatView::ask_model_menu_by_key`) and has not been dismissed since: the words in the field do not take it back (an open
     /// that the window wishes for is dropped where a person has begun to write, `Wish::at_draw`), for a key is a person's own word.
     pub model_by_key: Cell<bool>,
     /// What the bar measured of its controls in the frame that it was last drawn in: the widths that the shape of the next is decided from.
     pub seen: slots::Seen,
-    /// The same of the FOOT row under the card (`slots::Bar::new` with `foot`), and what it left behind its overflow: the foot is no part of the card's shape, but it says whether the chain of where the
-    /// Thread works stood in it (`ChatView::shows_room_row`).
-    pub foot_seen: slots::Seen,
-    pub foot_behind: slots::Behind,
     /// What the card was in the frame drawn last; the stacked card before any.
     pub shape: Shape,
     /// What the card is at rest in this pane, with nothing written and nothing attached: what the band of an ended program and the room
@@ -80,7 +54,7 @@ pub(super) struct Kept {
     pub moved: Option<Change>,
     /// How many changes there have been.
     pub epoch: usize,
-    /// The ink of the chevron while the model's chip is made (`None` the rest of the time, so that the chips of the foot line keep the quiet words' ink they have).
+    /// The ink of the chevron while the model's chip is made (`None` the rest of the time, so that the other chips of the card keep the quiet words' ink they have).
     pub caret: Cell<Option<gpui_kit::Hsla>>,
     /// How many rows the field was last told it may grow to (`ChatView::settle_most_rows`): none before the first frame, which is the most that there is (`field::MAX_ROWS`).
     pub most_rows: Cell<Option<usize>>,
@@ -125,7 +99,7 @@ impl ChatView {
     /// leaves the words `field::TEXT_LEAST`, else the mark alone); none where even that leaves them less than `field::TEXT_FLOOR` (the card is stacked there).
     pub(super) fn row_room(&self) -> Option<f32> {
         let seen = self.bar_seen();
-        let row = slots::one_row(seen.width, &seen.items, seen.short);
+        let row = slots::one_row(seen.width, &seen.items, seen.short, seen.compact);
         row.fits.then_some(row.text)
     }
 
@@ -143,10 +117,9 @@ impl ChatView {
             .unwrap_or(narrow::Class::Small)
     }
 
-    /// How high the field is at rest in this pane, as the last frame decided its shape, with the room that the foot row keeps under it (`field::FOOT_ROOM`): what the room under an
-    /// ask card is made of.
+    /// How high the field is at rest in this pane, as the last frame decided its shape: what the room under an ask card is made of.
     pub(super) fn field_at_rest(&self) -> f32 {
-        field::rest_height(self.row.rest) + field::FOOT_ROOM
+        field::rest_height(self.row.rest)
     }
 
     /// What the card is in this frame, and what it is at rest in this pane. The text is one line only if it has no new line and its width fits
@@ -191,7 +164,7 @@ impl ChatView {
     /// The field as it is drawn: its fill laid under it as a layer of its own, so that the card, which is a box with the words in it, keeps its own box and is not asked to change a colour that it does not hold.
     /// The fill is the field's ground in every state (his A1159b: Cursor's box has no working look, and stays as far off the ground as it is at rest). It has the card's corners, all four round.
     pub(super) fn field_filled(&self, field: AnyElement) -> AnyElement {
-        let plate = div().absolute().top_0().left_0().size_full().shaped(Form::Composer).bg(field_ground(self.theme));
+        let plate = div().absolute().top_0().left_0().size_full().shaped(Form::Composer).bg(design::block_fill(&self.theme));
         div().w_full().min_w_0().relative().child(plate).child(field).into_any_element()
     }
 

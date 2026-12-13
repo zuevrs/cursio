@@ -19,7 +19,7 @@ use std::rc::Rc;
 
 /// The names of everything that can be drawn over the card of the field, as a script knows each: the names of the strips and pills of today and of
 /// the row that takes their place. A piece counts when its top is over the card's top (the strip, which stands on the edge, counts by its whole height).
-const OVER_THE_CARD: [&str; 14] = [
+const OVER_THE_CARD: [&str; 13] = [
     "chat-subagents-card",
     "chat-subagents-pill",
     "chat-family-card",
@@ -28,7 +28,6 @@ const OVER_THE_CARD: [&str; 14] = [
     "chat-suggest-file-",
     "chat-suggest-error",
     "chat-above-commit",
-    "chat-above-branch",
     "chat-above-localhost",
     "chat-git-bar",
     "chat-edge",
