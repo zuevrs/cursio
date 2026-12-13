@@ -1,23 +1,27 @@
-//! The tray of what the agent left running (`b1422`, `chat_ui/tray.rs` and `tray_view.rs`): ONE quiet block above the field with a row for each program, a
-//! hairline on its top, how long each has been there and a `Stop` that keeps its room at rest. It has no box and no room while nothing runs, it stands in
-//! the place of the chip `Running N` of the row over the field, and a press on a Stop tells the program which one and nothing else. No agent and no program
-//! runs here: the window is told by hand what the engine would tell it (`Event::Running`), and what it says back is read from `said_so`.
+//! The list of what the agent left running (`chat_ui/tray.rs` and `tray_view.rs`): ONE chip `Running N` in the row over the field, there only while something is left, and the tray
+//! that a press on it opens, with a row for each COMMAND: its name, how long it has been there and a `Stop` that keeps its room at rest. Nothing opens by itself, and a press on a
+//! Stop tells the program which one and nothing else. No agent and no program runs here: the window is told by hand what the engine would tell it (`Event::Running`), and what it
+//! says back is read from `said_so`.
 
+use super::foot_height::drawn_with_card;
 use super::*;
 use crate::chat::How;
 use crate::running::{Left, StopState};
 
-fn left(pid: i32, since: u64, name: &str, stop: StopState) -> Left {
+/// The chip of the list in the row over the field.
+const CHIP: &str = "chat-foot-chip-running";
+
+pub(super) fn left(pid: i32, since: u64, name: &str, stop: StopState) -> Left {
     Left { pid, name: name.into(), folder: None, since, tail: Vec::new(), stop }
 }
 
 /// `n` programs that were left running, oldest first: numbers 4101 and on, each its own second.
-fn programs(n: i32) -> Vec<Left> {
+pub(super) fn programs(n: i32) -> Vec<Left> {
     (1..=n).map(|at| left(4100 + at, 1_700_000_000 + at as u64, &format!("sleep {}", 600 + at), StopState::Running)).collect()
 }
 
 /// A turn that started programs and ended, with them still there.
-fn a_turn_that_left(items: Vec<Left>) -> Vec<Event> {
+pub(super) fn a_turn_that_left(items: Vec<Left>) -> Vec<Event> {
     vec![
         Event::User { text: "start them".into(), queued: false, files: Vec::new() },
         Event::Said { text: "They are running.".into(), fresh: true },
@@ -45,7 +49,7 @@ fn at(window: &Window, view: &Entity<ChatView>, cx: &App) -> String {
     if view.read(cx).focus.is_focused(window) { "field".to_string() } else { "nowhere".to_string() }
 }
 
-/// The names of the stops of the tray that Tab reaches, from the field, in the order it reaches them (each once, not past eighty presses).
+/// The names of the stops of the list that Tab reaches, from the field, in the order it reaches them (each once, not past eighty presses).
 fn stops_reached(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, most: usize) -> Vec<String> {
     let focus = view.read(cx).focus.clone();
     window.focus(&focus, cx);
@@ -65,86 +69,65 @@ fn stops_reached(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, mos
 }
 
 #[gpui_kit::test]
-fn a_thread_with_nothing_left_running_has_no_tray_and_no_room_for_one(cx: &mut TestAppContext) {
+fn a_thread_with_nothing_left_running_has_no_chip_no_list_and_no_room_for_either(cx: &mut TestAppContext) {
     let said = vec![
         Event::User { text: "hello".into(), queued: false, files: Vec::new() },
         Event::Said { text: "Hello.".into(), fresh: true },
         Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
     ];
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     handle
         .update(cx, |_, window, cx| {
             for width in [300.0, 420.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);
-                assert!(!boxes.keys().any(|name| name.starts_with("chat-tray")), "at {width}: nothing runs, so there is no box: {:?}", names_with(&boxes, "chat-tray"));
+                assert!(!boxes.keys().any(|name| name.starts_with("chat-tray") || name == CHIP), "at {width}: nothing runs, so there is nothing to press and nothing to open: {:?}", names_with(&boxes, "chat-"));
             }
+            assert_eq!(view.read(cx).running_count(cx), 0);
         })
         .unwrap();
 }
 
 #[gpui_kit::test]
-fn one_program_is_one_row_over_the_field_with_its_name_its_time_and_a_stop_that_keeps_its_room(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(1)));
-    handle
-        .update(cx, |_, window, cx| {
-            for width in [300.0, 420.0, 700.0] {
-                let boxes = drawn_at(window, cx, width);
-                let get = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn at {width}: {:?}", names_with(&boxes, "chat-tray")));
-                let (tray, row, label, time, stop, field) = (get("chat-tray"), get("chat-tray-row-0"), get("chat-tray-label-0"), get("chat-tray-time-0"), get("chat-tray-stop-0"), get("chat-field"));
-                assert!(tray.1 + tray.3 <= field.1 + 0.5, "at {width}: the tray stands over the field: {tray:?} {field:?}");
-                assert!(tray.0 >= -0.5 && tray.0 + tray.2 <= width + 0.5, "at {width}: inside the pane: {tray:?}");
-                assert!(inside(row, tray), "at {width}: the row is in the tray: {row:?} {tray:?}");
-                assert!(row.3 >= 24.0 - 0.5, "at {width}: a row is as tall as a pill, to be pressed without aim: {row:?}");
-                for (what, part) in [("label", label), ("time", time), ("stop", stop)] {
-                    assert!(inside(part, row), "at {width}: the {what} is in its row: {part:?} {row:?}");
-                }
-                assert!(label.0 + label.2 <= stop.0 + 0.5 && stop.0 + stop.2 <= time.0 + 0.5, "at {width}: the name, then the Stop in the room it keeps, then how long at the end of the row, left to right: {label:?} {stop:?} {time:?}");                assert_eq!(names_with(&boxes, "chat-tray-row-").len(), 1, "at {width}: one program, one row");
-                assert!(!boxes.contains_key("chat-tray-more"), "at {width}: and nothing is left to count");
-            }
-        })
-        .unwrap();
-}
-
-#[gpui_kit::test]
-fn five_programs_are_five_rows_and_eight_are_five_and_a_line_that_counts_the_rest(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(5)));
-    handle
-        .update(cx, |_, window, cx| {
-            for width in [300.0, 420.0, 700.0] {
-                let five = drawn_at(window, cx, width);
-                assert_eq!(names_with(&five, "chat-tray-row-").len(), 5, "at {width}: five fill the tray: {:?}", names_with(&five, "chat-tray-row-"));
-                assert!(!five.contains_key("chat-tray-more"), "at {width}: and say nothing more");
-                let rows: Vec<_> = (0..5).map(|n| five[&format!("chat-tray-row-{n}")]).collect();
-                assert!(rows.windows(2).all(|pair| pair[1].1 >= pair[0].1 + pair[0].3 - 0.5), "at {width}: one under the other, the oldest first: {rows:?}");
-            }
-            terminal.update(cx, |terminal, cx| {
-                terminal.hears(&[Event::Running { items: programs(8) }], cx);
-                cx.notify();
-            });
-            for width in [300.0, 420.0, 700.0] {
-                let eight = drawn_at(window, cx, width);
-                assert_eq!(names_with(&eight, "chat-tray-row-").len(), 5, "at {width}: eight are still five rows: {:?}", names_with(&eight, "chat-tray-row-"));
-                assert!(!eight.contains_key("chat-tray-row-5"), "at {width}");
-                let (more, last, tray) = (eight["chat-tray-more"], eight["chat-tray-row-4"], eight["chat-tray"]);
-                assert!(more.1 >= last.1 + last.3 - 0.5 && inside(more, tray), "at {width}: `and 3 more` is the line after the last row, in the tray: {more:?} {last:?}");
-                assert!(!eight.contains_key("chat-tray-stop-5") && !eight.contains_key("chat-tray-stop-more"), "at {width}: what is behind the rest has no Stop of its own");
-            }
-        })
-        .unwrap();
-}
-
-#[gpui_kit::test]
-// MENDED to the new fact (`subagent_list`, the Thread's one list of helpers): the programs that a turn left running are rows of the list that the chip `Agents` opens, so the row over the field
-// is that one chip and nothing else, where it was not drawn at all while the tray was the only place that said them. The chip `Running` is still not there: the tray stands in its place.
-fn the_tray_stands_in_the_place_of_the_chip_and_the_row_over_the_field_holds_only_the_chip_of_the_agents(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(2)));
+fn what_was_left_running_is_one_chip_that_counts_it_and_the_list_stays_shut_until_the_chip_is_pressed(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs(3)));
     handle
         .update(cx, |_, window, cx| {
             for width in [340.0, 700.0, 1100.0] {
                 let boxes = drawn_at(window, cx, width);
-                assert!(boxes.contains_key("chat-tray"), "at {width}: the tray stands: {:?}", names_with(&boxes, "chat-"));
-                assert!(!boxes.contains_key("chat-foot-chip-running"), "at {width}: and the programs are not said a second time by the chip: {:?}", names_with(&boxes, "chat-foot"));
-                assert_eq!(names_with(&boxes, "chat-foot-chip-"), ["chat-foot-chip-agents"], "at {width}: the list of the agents has the programs, and no other chip has anything to say: {:?}", names_with(&boxes, "chat-foot"));
+                assert!(boxes.contains_key(CHIP), "at {width}: the chip is the way in: {:?}", names_with(&boxes, "chat-foot"));
+                assert!(!boxes.contains_key("chat-tray"), "at {width}: and the list never opens by itself: {:?}", names_with(&boxes, "chat-tray"));
+                assert_eq!(view.read(cx).foot_open(), None, "at {width}");
+                assert_eq!(names_with(&boxes, "chat-foot-chip-"), [CHIP], "at {width}: the programs are no helpers, so no other chip says them: {:?}", names_with(&boxes, "chat-foot"));
+            }
+            assert_eq!(view.read(cx).running_count(cx), 3, "the chip counts the commands");
+            let open = drawn_with_card(window, cx, &view, CHIP, 700.0);
+            assert_eq!(view.read(cx).foot_open(), Some(CHIP), "a press on the chip opens the list");
+            assert!(open.contains_key("chat-tray") && open.contains_key("chat-tray-head"), "with its head: {:?}", names_with(&open, "chat-tray"));
+            assert_eq!(names_with(&open, "chat-tray-row-").len(), 3, "a row for each: {:?}", names_with(&open, "chat-tray-row-"));
+            // Escape shuts it, and the chip is where it was.
+            let focus = view.read(cx).focus.clone();
+            window.focus(&focus, cx);
+            window.render_frame(cx);
+            window.press("escape", cx);
+            let shut = drawn_at(window, cx, 700.0);
+            assert_eq!(view.read(cx).foot_open(), None, "Escape shuts the list");
+            assert!(!shut.contains_key("chat-tray") && shut.contains_key(CHIP), "no list is drawn and the chip is in the row: {:?}", names_with(&shut, "chat-"));
+        })
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_list_has_a_row_and_a_stop_for_every_command_however_many_there_are(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs(8)));
+    handle
+        .update(cx, |_, window, cx| {
+            assert_eq!(view.read(cx).running_count(cx), 8);
+            for width in [300.0, 420.0, 700.0] {
+                let open = drawn_with_card(window, cx, &view, CHIP, width);
+                assert_eq!(names_with(&open, "chat-tray-row-").len(), 8, "at {width}: eight commands are eight rows, none is folded into a count: {:?}", names_with(&open, "chat-tray-row-"));
+                assert!(open.contains_key("chat-tray-stop-7") && !open.contains_key("chat-tray-more"), "at {width}: and the last has its own Stop");
+                let rows: Vec<_> = (0..8).map(|n| open[&format!("chat-tray-row-{n}")]).collect();
+                assert!(rows.windows(2).all(|pair| pair[1].1 >= pair[0].1 + pair[0].3 - 0.5), "at {width}: one under the other, the oldest first: {rows:?}");
             }
         })
         .unwrap();
@@ -155,7 +138,7 @@ fn a_press_on_stop_tells_the_program_which_one_and_nothing_else_and_a_press_for_
     let (_guard, handle, terminal, view) = chat_window(cx, true, a_turn_that_left(programs(3)));
     handle
         .update(cx, |_, window, cx| {
-            let _ = drawn_at(window, cx, 700.0);
+            let _ = drawn_with_card(window, cx, &view, CHIP, 700.0);
             forget_told();
             click_named(window, cx, "chat-tray-stop-1");
             let told = said_so();
@@ -190,9 +173,10 @@ fn what_a_stop_has_come_to_is_under_the_name_and_a_program_that_was_asked_has_no
         left(4203, 1_700_000_003, "webpack --watch", StopState::Stuck),
         left(4204, 1_700_000_004, "python3 -m http.server", StopState::Failed { why: "not allowed".into() }),
     ];
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_left(items));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(items));
     handle
         .update(cx, |_, window, cx| {
+            let _ = drawn_with_card(window, cx, &view, CHIP, 700.0);
             for width in [300.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);
                 let has = |name: &str| boxes.contains_key(name);
@@ -210,12 +194,28 @@ fn what_a_stop_has_come_to_is_under_the_name_and_a_program_that_was_asked_has_no
 }
 
 #[gpui_kit::test]
-fn the_tray_follows_the_programs_and_not_the_turn_and_the_last_program_ending_gives_its_room_back(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(2)));
+fn the_last_line_that_a_command_printed_is_said_under_its_name_and_a_command_that_printed_none_says_nothing(cx: &mut TestAppContext) {
+    let mut printing = left(4301, 1_700_000_001, "npm run dev", StopState::Running);
+    printing.tail = vec!["compiled".into(), "ready in 300 ms".into()];
+    let silent = left(4302, 1_700_000_002, "sleep 600", StopState::Running);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(vec![printing, silent]));
     handle
         .update(cx, |_, window, cx| {
-            let with_two = drawn_at(window, cx, 700.0);
-            // Another turn begins and ends: the programs are still there, so is the tray.
+            let open = drawn_with_card(window, cx, &view, CHIP, 700.0);
+            let (name, tail, row) = (open["chat-tray-label-0"], open["chat-tray-tail-0"], open["chat-tray-row-0"]);
+            assert!(tail.1 >= name.1 + name.3 - 0.5 && inside(tail, row), "the line is under the name, in its row: {tail:?} {name:?} {row:?}");
+            assert!(!open.contains_key("chat-tray-tail-1"), "a command that printed nothing readable has no line: {:?}", names_with(&open, "chat-tray-tail"));
+        })
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_chip_and_the_list_follow_the_programs_and_not_the_turn_and_the_last_program_ending_takes_both_away(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, a_turn_that_left(programs(2)));
+    handle
+        .update(cx, |_, window, cx| {
+            let with_two = drawn_with_card(window, cx, &view, CHIP, 700.0);
+            // Another turn begins and ends: the programs are still there, so is the list, and it stays open.
             terminal.update(cx, |terminal, cx| {
                 terminal.hears(
                     &[
@@ -237,27 +237,27 @@ fn the_tray_follows_the_programs_and_not_the_turn_and_the_last_program_ending_gi
             });
             let one = drawn_at(window, cx, 700.0);
             assert_eq!(names_with(&one, "chat-tray-row-").len(), 1, "{:?}", names_with(&one, "chat-tray"));
-            assert!(one["chat-tray"].3 < again["chat-tray"].3, "the tray is shorter by a row: {:?} {:?}", one["chat-tray"], again["chat-tray"]);
-            // The last one ends: no box at all, and the list has the height it had before the tray came (the field is at the bottom and does not move).
+            assert_eq!(view.read(cx).running_count(cx), 1);
+            // The last one ends: no chip and no list, and nothing that stood in the Thread moved (the field is at the bottom).
             terminal.update(cx, |terminal, cx| {
                 terminal.hears(&[Event::Running { items: Vec::new() }], cx);
                 cx.notify();
             });
             let none = drawn_at(window, cx, 700.0);
-            assert!(!none.keys().any(|name| name.starts_with("chat-tray")), "{:?}", names_with(&none, "chat-tray"));
-            assert!(none["chat-transcript"].3 > with_two["chat-transcript"].3 + 40.0, "the list has the room back: {:?} {:?}", none["chat-transcript"], with_two["chat-transcript"]);
-            assert!((none["chat-field"].1 - with_two["chat-field"].1).abs() <= 0.5, "and the field never moved: {:?} {:?}", none["chat-field"], with_two["chat-field"]);
+            assert!(!none.keys().any(|name| name.starts_with("chat-tray") || name == CHIP), "{:?}", names_with(&none, "chat-"));
+            assert_eq!(view.read(cx).foot_open(), None, "the list went with its chip");
+            assert!((none["chat-field"].1 - with_two["chat-field"].1).abs() <= 0.5, "the field never moved: {:?} {:?}", none["chat-field"], with_two["chat-field"]);
         })
         .unwrap();
 }
 
 /// b2694: how long a program has been there goes on with the clock. The Thread's ticker is a second long and draws the Thread again at every third second while
-/// something is left running (`tray::is_read_second`), and each drawing says what the clock says then. The clock is moved by hand (`widgets::advance_clock`), as
-/// the `tick` of a script moves it. The window names boxes and not words, so the words are read by their width: a program that has been there for twenty seconds
-/// is told in three letters and one that has been there for a second in two; when nine seconds have gone by on the clock the second says ten, and is wider than it was.
-/// The wall goes on while the window opens, so the numbers are far from the turn of a minute and of ten seconds.
+/// the list of what was left running is open (`tray::is_read_second`), and each drawing says what the clock says then; shut, the list says no time and nothing is drawn for it. The clock
+/// is moved by hand (`widgets::advance_clock`), as the `tick` of a script moves it. The window names boxes and not words, so the words are read by their width: a program that has been
+/// there for twenty seconds is told in three letters and one that has been there for a second in two; when nine seconds have gone by on the clock the second says ten, and is wider than
+/// it was. The wall goes on while the window opens, so the numbers are far from the turn of a minute and of ten seconds.
 #[gpui_kit::test]
-fn the_seconds_a_program_has_been_there_go_on_with_the_clock_and_the_ticker_draws_the_tray_again_at_the_third_second(cx: &mut TestAppContext) {
+fn the_seconds_a_program_has_been_there_go_on_with_the_clock_and_the_ticker_draws_the_open_list_again_at_the_third_second(cx: &mut TestAppContext) {
     let now = crate::chat_ui::running_card::now_secs();
     if now == 0 {
         // A picture run holds this clock at nothing on purpose (`widgets::deterministic_clock`): there is no clock to move.
@@ -265,6 +265,11 @@ fn the_seconds_a_program_has_been_there_go_on_with_the_clock_and_the_ticker_draw
     }
     let programs = vec![left(4101, now - 20, "sleep 601", StopState::Running), left(4102, now - 1, "sleep 602", StopState::Running)];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs));
+    handle
+        .update(cx, |_, window, cx| {
+            let _ = drawn_with_card(window, cx, &view, CHIP, 700.0);
+        })
+        .unwrap();
     let widths = |cx: &mut TestAppContext| {
         handle
             .update(cx, |_, window, cx| {
@@ -280,32 +285,42 @@ fn the_seconds_a_program_has_been_there_go_on_with_the_clock_and_the_ticker_draw
         let redraws = redraws.clone();
         cx.observe(&view, move |_, _| redraws.set(redraws.get() + 1))
     });
-    // Nine seconds go by on the clock. The ticker is at its second second: nothing asks for the tray yet.
+    // Nine seconds go by on the clock. The ticker is at its second second: nothing asks for the list yet.
     crate::widgets::advance_clock(Duration::from_secs(9));
     for _ in 0..2 {
         cx.executor().advance_clock(Duration::from_secs(1));
         cx.run_until_parked();
     }
-    assert_eq!(redraws.get(), 0, "the first two seconds of the ticker draw nothing: a Thread that is not at work has nothing to count but the tray");
+    assert_eq!(redraws.get(), 0, "the first two seconds of the ticker draw nothing: a Thread that is not at work has nothing to count but the open list");
     cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
-    assert!(redraws.get() >= 1, "the third second of the ticker draws the Thread again, for the tray");
+    assert!(redraws.get() >= 1, "the third second of the ticker draws the Thread again, for the list");
     let (_, younger_now) = widths(cx);
     assert!(younger_now > younger + 0.5, "`1s` has become `10s`, which is wider: {younger} then {younger_now}");
+    // Shut, the list says no time, and the Thread is not drawn again for it.
+    cx.update(|cx| view.update(cx, |view, cx| view.foot_close(cx)));
+    cx.run_until_parked();
+    let shut = redraws.get();
+    for _ in 0..3 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    assert_eq!(redraws.get(), shut, "a shut list draws nothing for the seconds of its commands");
 }
 
 #[gpui_kit::test]
-fn a_thread_whose_program_ended_has_no_tray_because_nobody_is_left_to_take_a_stop(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(2)));
+fn a_thread_whose_program_ended_has_no_chip_and_no_list_because_nobody_is_left_to_take_a_stop(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, a_turn_that_left(programs(2)));
     handle
         .update(cx, |_, window, cx| {
-            assert!(drawn_at(window, cx, 700.0).contains_key("chat-tray"));
+            assert!(drawn_with_card(window, cx, &view, CHIP, 700.0).contains_key("chat-tray"));
             terminal.update(cx, |terminal, cx| {
                 terminal.hears(&[Event::Over], cx);
                 cx.notify();
             });
             let boxes = drawn_at(window, cx, 700.0);
-            assert!(!boxes.keys().any(|name| name.starts_with("chat-tray")), "what it listed is no longer read: {:?}", names_with(&boxes, "chat-tray"));
+            assert!(!boxes.keys().any(|name| name.starts_with("chat-tray") || name == CHIP), "what it listed is no longer read: {:?}", names_with(&boxes, "chat-"));
+            assert_eq!(view.read(cx).foot_open(), None);
         })
         .unwrap();
 }
@@ -315,7 +330,7 @@ fn the_keyboard_reaches_the_stops_of_the_rows_in_their_order_and_enter_presses_o
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs(3)));
     handle
         .update(cx, |_, window, cx| {
-            let _ = drawn_at(window, cx, 700.0);
+            let _ = drawn_with_card(window, cx, &view, CHIP, 700.0);
             forget_told();
             let reached = stops_reached(window, cx, &view, 3);
             assert_eq!(reached, ["chat-tray-stop-btn-0", "chat-tray-stop-btn-1", "chat-tray-stop-btn-2"], "Tab goes along the rows, the oldest first");
@@ -330,26 +345,90 @@ fn the_keyboard_reaches_the_stops_of_the_rows_in_their_order_and_enter_presses_o
 }
 
 #[gpui_kit::test]
-fn a_name_of_ten_thousand_letters_and_two_hundred_programs_stay_inside_their_rows_and_the_tray_stays_inside_the_pane(cx: &mut TestAppContext) {
+fn a_name_of_ten_thousand_letters_and_two_hundred_programs_stay_inside_their_rows_and_the_list_stays_inside_the_pane(cx: &mut TestAppContext) {
     let mut items = programs(200);
     items[0].name = "x".repeat(10_000);
     items[1].name = "line one\nline two\r\n\u{202e}tab\tstop".into();
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_left(items));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(items));
     handle
         .update(cx, |_, window, cx| {
             for width in [300.0, 420.0, 700.0] {
-                let boxes = drawn_at(window, cx, width);
-                assert_eq!(names_with(&boxes, "chat-tray-row-").len(), 5, "at {width}: five rows of two hundred");
-                let tray = boxes["chat-tray"];
-                assert!(tray.0 >= -0.5 && tray.0 + tray.2 <= width + 0.5, "at {width}: the tray is inside the pane: {tray:?}");
+                let boxes = drawn_with_card(window, cx, &view, CHIP, width);
+                assert_eq!(names_with(&boxes, "chat-tray-row-").len(), 200, "at {width}: a row for each of the two hundred, which the tray scrolls");
+                let (shell, tray) = (boxes["chat-foot-card"], boxes["chat-tray"]);
+                assert!(shell.0 >= -0.5 && shell.0 + shell.2 <= width + 0.5 && shell.1 >= -0.5, "at {width}: the tray is inside the pane: {shell:?}");
+                assert!(tray.0 >= -0.5 && tray.0 + tray.2 <= width + 0.5, "at {width}: and so is the card in it: {tray:?}");
                 for n in 0..5 {
                     let (row, label, time, stop) = (boxes[&format!("chat-tray-row-{n}")], boxes[&format!("chat-tray-label-{n}")], boxes[&format!("chat-tray-time-{n}")], boxes[&format!("chat-tray-stop-{n}")]);
                     assert!(inside(row, tray) && inside(label, row) && inside(time, row) && inside(stop, row), "at {width}: row {n} holds its parts: {row:?} {label:?} {time:?} {stop:?}");
                     assert!(label.0 + label.2 <= time.0 + 0.5, "at {width}: a long name is cut and never pushes the time or the Stop out: {label:?} {time:?}");
                     assert!((row.3 - boxes["chat-tray-row-0"].3).abs() <= 0.5, "at {width}: a name of any length is ONE line, as tall as the first: {row:?}");
                 }
-                assert!(boxes.contains_key("chat-tray-more"), "at {width}: and the 195 others are one line");
             }
+        })
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn where_the_row_is_narrow_the_chip_is_the_first_to_go_behind_the_count_and_is_still_the_way_in_from_the_card_of_the_count(cx: &mut TestAppContext) {
+    let mut said = super::foot_height::busiest_at_work();
+    said.push(Event::Running { items: programs(2) });
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    handle
+        .update(cx, |_, window, cx| {
+            let wide = drawn_at(window, cx, 1100.0);
+            let (running, others): (Vec<_>, Vec<_>) = wide.iter().filter(|(name, _)| name.starts_with("chat-foot-chip-")).partition(|(name, _)| *name == CHIP);
+            let running = *running[0].1;
+            assert!(!others.is_empty(), "the plan, the helpers and the queue have their chips: {:?}", names_with(&wide, "chat-foot"));
+            for (name, at) in &others {
+                assert!(running.0 >= at.0 + at.2 - 0.5, "what runs comes after {name}: {at:?} {running:?}");
+            }
+            let narrow = drawn_at(window, cx, 340.0);
+            assert!(narrow.contains_key("chat-foot-chip-more"), "{:?}", names_with(&narrow, "chat-foot"));
+            assert!(!narrow.contains_key(CHIP), "what is folded is not drawn in the row: {:?}", names_with(&narrow, "chat-foot"));
+            let listed = drawn_with_card(window, cx, &view, "chat-foot-chip-more", 340.0);
+            assert!(listed.contains_key(CHIP), "the card of the count lists it, as it would stand in the row: {:?}", names_with(&listed, "chat-foot"));
+            // From there a press on it opens the list, in the place of the card of the count.
+            click_named(window, cx, CHIP);
+            let open = frames_of(window, cx);
+            assert_eq!(view.read(cx).foot_open(), Some(CHIP), "the chip in the card of the count is the way in");
+            assert!(open.contains_key("chat-tray-row-0"), "and the list is up: {:?}", names_with(&open, "chat-tray"));
+        })
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_call_that_the_menu_the_tab_and_the_palette_make_opens_the_list_and_leaves_it_open(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs(2)));
+    handle
+        .update(cx, |_, window, cx| {
+            let _ = drawn_at(window, cx, 700.0);
+            assert_eq!(view.read(cx).foot_open(), None, "nothing opens by itself");
+            for call in 0..2 {
+                assert!(view.update(cx, |view, cx| view.show_running(cx)), "call {call}: commands run, so there is a list to show");
+                let open = frames_of(window, cx);
+                assert_eq!(view.read(cx).foot_open(), Some(CHIP), "call {call}: the list is open, and a second call does not shut it as a press on the chip does");
+                assert_eq!(names_with(&open, "chat-tray-row-").len(), 2, "call {call}: {:?}", names_with(&open, "chat-tray"));
+            }
+        })
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_same_call_opens_nothing_where_nothing_runs_and_says_so(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Hello.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    handle
+        .update(cx, |_, window, cx| {
+            let _ = drawn_at(window, cx, 700.0);
+            assert!(!view.update(cx, |view, cx| view.show_running(cx)), "no chip and no list: the call says that there is none to show");
+            let after = frames_of(window, cx);
+            assert_eq!(view.read(cx).foot_open(), None);
+            assert!(!after.keys().any(|name| name.starts_with("chat-tray")), "{:?}", names_with(&after, "chat-"));
         })
         .unwrap();
 }

@@ -1,11 +1,15 @@
-//! The agent's own helpers in the tray (b2648, way A step 2 of the one list): under the programs that a command left, ONE quiet line, `The agent's own · N`, shut at
+//! The agent's own helpers in the list of what was left running (b2648, way A step 2 of the one list): under the programs that a command left, ONE quiet line, `The agent's own · N`, shut at
 //! rest. A press on it opens a row for each worker, with how long it has been there and no Stop anywhere, and a second press shuts it. It is only a line of the tray: a
 //! Thread whose agent left nothing has no tray and no room for the line, however many helpers it keeps. No agent and no program runs here: the window is told by hand what the
 //! engine would tell it (`Event::Running`, `Event::OwnRunning`).
 
+use super::foot_height::drawn_with_card;
 use super::*;
 use crate::chat::How;
 use crate::running::{Left, StopState};
+
+/// The chip that opens the list of what the agent left running: the agent's own line is the last line of that list.
+const CHIP: &str = "chat-foot-chip-running";
 
 fn left(pid: i32, since: u64, name: &str) -> Left {
     Left { pid, name: name.into(), folder: None, since, tail: Vec::new(), stop: StopState::Running }
@@ -59,7 +63,7 @@ fn helpers_and_nothing_that_a_command_left_are_no_tray_and_no_room_for_one(cx: &
         .update(cx, |_, window, cx| {
             for width in [300.0, 420.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);
-                assert!(!boxes.keys().any(|name| name.starts_with("chat-tray")), "at {width}: a Thread that left nothing says nothing of its agent's machinery: {:?}", names_with(&boxes, "chat-tray"));
+                assert!(!boxes.keys().any(|name| name.starts_with("chat-tray") || name == CHIP), "at {width}: a Thread that left nothing says nothing of its agent's machinery: {:?}", names_with(&boxes, "chat-"));
             }
         })
         .unwrap();
@@ -67,9 +71,10 @@ fn helpers_and_nothing_that_a_command_left_are_no_tray_and_no_room_for_one(cx: &
 
 #[gpui_kit::test]
 fn the_agents_own_are_one_shut_line_under_what_a_command_left_and_the_line_has_no_stop(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(2), helpers(3)));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs(2), helpers(3)));
     handle
         .update(cx, |_, window, cx| {
+            let _ = drawn_with_card(window, cx, &view, CHIP, 700.0);
             for width in [300.0, 420.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);
                 let get = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn at {width}: {:?}", names_with(&boxes, "chat-tray")));
@@ -87,10 +92,10 @@ fn the_agents_own_are_one_shut_line_under_what_a_command_left_and_the_line_has_n
 
 #[gpui_kit::test]
 fn a_press_on_the_line_opens_a_row_for_each_helper_with_how_long_and_no_stop_and_a_second_press_shuts_it(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(1), helpers(3)));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs(1), helpers(3)));
     handle
         .update(cx, |_, window, cx| {
-            let shut = drawn_at(window, cx, 700.0);
+            let shut = drawn_with_card(window, cx, &view, CHIP, 700.0);
             click_named(window, cx, "chat-tray-own-line");
             for width in [300.0, 420.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);
@@ -121,7 +126,7 @@ fn the_keyboard_reaches_the_line_after_the_stops_and_enter_opens_it_and_keeps_th
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs(2), helpers(2)));
     handle
         .update(cx, |_, window, cx| {
-            let _ = drawn_at(window, cx, 700.0);
+            let _ = drawn_with_card(window, cx, &view, CHIP, 700.0);
             let focus = view.read(cx).focus.clone();
             window.focus(&focus, cx);
             window.render_frame(cx);
@@ -147,10 +152,10 @@ fn the_keyboard_reaches_the_line_after_the_stops_and_enter_opens_it_and_keeps_th
 
 #[gpui_kit::test]
 fn the_line_goes_with_the_helpers_and_comes_back_shut_and_it_is_no_part_of_a_tray_that_may_not_stand(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(1), helpers(2)));
+    let (_guard, handle, terminal, view) = chat_window(cx, true, a_turn_that_left(programs(1), helpers(2)));
     handle
         .update(cx, |_, window, cx| {
-            let _ = drawn_at(window, cx, 700.0);
+            let _ = drawn_with_card(window, cx, &view, CHIP, 700.0);
             click_named(window, cx, "chat-tray-own-line");
             assert_eq!(names_with(&drawn_at(window, cx, 700.0), "chat-tray-own-row-").len(), 2);
             terminal.update(cx, |terminal, cx| {
@@ -171,7 +176,7 @@ fn the_line_goes_with_the_helpers_and_comes_back_shut_and_it_is_no_part_of_a_tra
                 cx.notify();
             });
             let over = drawn_at(window, cx, 700.0);
-            assert!(!over.keys().any(|name| name.starts_with("chat-tray")), "a Thread whose program ended has no tray, and so no line in it: {:?}", names_with(&over, "chat-tray"));
+            assert!(!over.keys().any(|name| name.starts_with("chat-tray") || name == CHIP), "a Thread whose program ended has no list, and so no line in it: {:?}", names_with(&over, "chat-"));
         })
         .unwrap();
 }
@@ -181,10 +186,10 @@ fn two_hundred_helpers_and_a_name_of_ten_thousand_letters_stay_inside_their_rows
     let mut own = helpers(200);
     own[0].name = "x".repeat(10_000);
     own[1].name = "line one\nline two\r\n\u{202e}tab\tstop".into();
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_left(programs(1), own));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left(programs(1), own));
     handle
         .update(cx, |_, window, cx| {
-            let _ = drawn_at(window, cx, 700.0);
+            let _ = drawn_with_card(window, cx, &view, CHIP, 700.0);
             click_named(window, cx, "chat-tray-own-line");
             for width in [300.0, 420.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);

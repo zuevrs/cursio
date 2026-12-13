@@ -1,6 +1,7 @@
-//! The tray of what the agent left running (`b1422`; Paseo 0.16 and Zeron 0.3 put the background programs of an agent in the open, one row each with
-//! a Stop, and keep them there after the turn is over): ONE quiet block above the field that lists the programs the Thread's agent started and that
-//! are still there, and that has no room at all while there is none.
+//! The list of what the agent left running (`b1422`; Paseo 0.16 and Zeron 0.3 put the background programs of an agent in the open, one row each with a Stop,
+//! and keep them there after the turn is over): ONE list, which the chip `Running 3` over the field opens as a tray (`foot_chips`), and which has no chip and no room at all while
+//! nothing is left. A row is a COMMAND the agent left going (a pipeline that started three programs is one row: `running::Watch::rows_of`), a background task that the agent runs
+//! apart from its turns, and, under them and shut, the line of the agent's own helpers.
 //!
 //! The data is not new. What a Thread left running is read where the agent's program is known (the engine reads the processes below the adapter,
 //! `running::scan`, and tells the window when the list changes: `Event::Running`, `ChatLog::running`); a program that the agent WAITS for in its
@@ -15,10 +16,11 @@
 
 use crate::running::{self, Left, StopState};
 
-/// How many rows the tray draws; the programs after them are one line, `and 3 more`.
+/// How many rows a short list draws (the shut line of the agent's own helpers when it is open, the card of a switch of agent): the programs after them are one line, `and 3 more`.
+/// The list of what was left running is no such list, it has a row for each and scrolls in its tray.
 pub(super) const MOST_ROWS: usize = 5;
 
-/// The tray reads the list again, and so draws how long each program has been there again, every this many seconds of the Thread's own
+/// The list is read again, and so draws how long each program has been there again, every this many seconds of the Thread's own
 /// ticker, which is a second long, and only while it has a row. A Thread that has nothing running draws nothing for it.
 pub(super) const READ_EVERY: u32 = 3;
 
@@ -35,6 +37,8 @@ pub(super) struct Row {
     pub(super) since: u64,
     /// How far a Stop that was pressed has got, with its reason made plain.
     pub(super) stop: StopState,
+    /// The last line that the program printed where it can be read (a file), made one plain line: it is what the row says under its name, quietly. None where it prints nowhere that can be read.
+    pub(super) tail: Option<String>,
 }
 
 /// The tray as it stands: the rows it draws, oldest first, and how many programs there are after them.
@@ -54,9 +58,9 @@ impl Tray {
         Tray { rows: each.into_iter().take(MOST_ROWS).map(Row::of).collect(), more }
     }
 
-    /// Every program of the list, oldest first, as the list of the Thread's helpers has them (`subagent_list`): it has no `and 3 more` line, and so it takes them all.
-    pub(super) fn all(left: &[Left]) -> Vec<Row> {
-        running::listed(left).into_iter().map(Row::of).collect()
+    /// Every program of the list, oldest first: the list of what was left running scrolls in its tray and has no `and 3 more` line, so it takes them all.
+    pub(super) fn all(left: &[Left]) -> Tray {
+        Tray { rows: running::listed(left).into_iter().map(Row::of).collect(), more: 0 }
     }
 
     pub(super) fn is_empty(&self) -> bool {
@@ -79,7 +83,7 @@ impl Tray {
 impl Row {
     fn of(left: &Left) -> Row {
         let label = running::label(left).unwrap_or_else(|| tr!(crate::words_running::PROCESSES.unnamed).to_string());
-        Row { key: (left.pid, left.since), label, since: left.since, stop: running::stop_of(left) }
+        Row { key: (left.pid, left.since), label, since: left.since, stop: running::stop_of(left), tail: running::last_line(left) }
     }
 
     /// Whether the row has a button: the first press asks the program to end, `Stop anyway` ends it with no asking once the wait is over, and a
@@ -165,12 +169,6 @@ pub(super) fn kind_words(kind: &str) -> String {
     }
 }
 
-/// What the head of the tray says: the programs alone are processes; where the agent also has tasks of its own that are none, one count of everything it left going.
-pub(super) fn head_words(programs: usize, tasks: usize) -> String {
-    use crate::words_running::PROCESSES;
-    if tasks == 0 { PROCESSES.count(programs) } else { PROCESSES.count_in_the_background(programs + tasks) }
-}
-
 /// What the line of the agent's own says: the group, and how many programs are in it. The line is shut until a press opens it (`tray_view.rs`).
 pub(super) fn own_words(count: usize) -> String {
     tr_f!("The agent's own \u{b7} {n}", n = count)
@@ -185,51 +183,6 @@ pub(super) fn is_read_second(n: u32) -> bool {
 /// read), the Thread is not a picture that is kept, and no question of the agent's has the place over the field.
 pub(super) fn may_stand(over: bool, kept: bool, asking: bool) -> bool {
     !over && !kept && !asking
-}
-
-/// Whether the tray stands in the place of the chip `Running 2` of the row over the field. It does: the same programs are listed in the open, and
-/// the chip is for where they are not (retired with its card when the tray is kept; `running_count`, which the chip counts with, asks `chip_count`).
-const REPLACES_CHIP: bool = true;
-
-#[cfg(test)]
-thread_local! {
-    /// A test of the chip's own card puts the chip back (`ChipBack`), so that what the card does is still pinned while it is in the code.
-    static CHIP_BACK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Whether the tray is drawn. When the chip is the one that says the programs (`REPLACES_CHIP` turned off, or a test of the chip's card) the tray is
-/// not: the same programs are never said twice, and a card of the chip that lies over the tray would be pressed through.
-pub(super) fn stands() -> bool {
-    #[cfg(test)]
-    if CHIP_BACK.with(std::cell::Cell::get) {
-        return false;
-    }
-    REPLACES_CHIP
-}
-
-/// What the chip over the field counts: the programs, where the tray does not already say them.
-pub(super) fn chip_count(running: usize) -> usize {
-    if stands() { 0 } else { running }
-}
-
-/// Puts the chip back for as long as it lives, for a test of the chip's card; the flag of the process goes back where it was when the test ends,
-/// also when an assertion fails.
-#[cfg(test)]
-pub(crate) struct ChipBack;
-
-#[cfg(test)]
-impl ChipBack {
-    pub(crate) fn put() -> ChipBack {
-        CHIP_BACK.with(|back| back.set(true));
-        ChipBack
-    }
-}
-
-#[cfg(test)]
-impl Drop for ChipBack {
-    fn drop(&mut self) {
-        CHIP_BACK.with(|back| back.set(false));
-    }
 }
 
 #[cfg(test)]
@@ -382,7 +335,7 @@ mod tests {
         let theme = Theme::new(Appearance::Dark);
         let states = [StopState::Running, StopState::Asked, StopState::Stuck, StopState::Failed { why: "no".into() }];
         for stop in states {
-            let row = Row { key: (1, 1), label: "x".into(), since: 1, stop: stop.clone() };
+            let row = Row { key: (1, 1), label: "x".into(), since: 1, stop: stop.clone(), tail: None };
             let (_, _, button) = stop_words(&stop, theme);
             assert_eq!(row.offers_a_press(), button.is_some(), "{stop:?}");
         }
@@ -411,16 +364,26 @@ mod tests {
     }
 
     #[test]
-    fn the_chip_counts_nothing_where_the_tray_says_the_programs_and_a_test_of_its_card_puts_it_back() {
-        assert_eq!(chip_count(3), 0);
-        assert!(stands());
-        {
-            let _back = ChipBack::put();
-            assert_eq!(chip_count(3), 3);
-            assert!(!stands(), "the chip and the tray never say the same programs together");
-        }
-        assert_eq!(chip_count(3), 0, "and it goes where it was when the test ends");
-        assert!(stands());
+    fn the_list_of_what_was_left_has_a_row_for_each_and_none_is_folded_into_a_count() {
+        let tray = Tray::all(&many(8));
+        assert_eq!((tray.rows.len(), tray.more, tray.count()), (8, 0, 8), "the tray scrolls, so every command is a row of its own");
+        assert_eq!(tray.press((8, 1_700_000_008)), Some(8), "and the last of them has its Stop to press");
+        assert_eq!(Tray::all(&[left(0, 5, "no program")]).count(), 0, "a number that no program has is no row here either");
+    }
+
+    #[test]
+    fn a_row_says_the_last_line_that_its_program_printed_and_nothing_where_it_printed_none() {
+        let mut printed = left(1, 5, "npm run dev");
+        printed.tail = vec!["compiled".into(), "ready in 300 ms".into(), "   ".into()];
+        assert_eq!(Tray::all(&[printed]).rows[0].tail.as_deref(), Some("ready in 300 ms"), "the last line that has something in it");
+        assert_eq!(Tray::all(&[left(2, 6, "sleep 600")]).rows[0].tail, None, "a program that prints nowhere that can be read says nothing under its name");
+        let mut blank = left(3, 7, "tail -f log");
+        blank.tail = vec![" ".into(), "\n".into()];
+        assert_eq!(Tray::all(&[blank]).rows[0].tail, None, "lines of nothing are not a line");
+        let mut long = left(4, 8, "watch");
+        long.tail = vec!["w".repeat(5_000)];
+        let said = Tray::all(&[long]).rows[0].tail.clone().unwrap_or_default();
+        assert!(said.chars().count() <= running::TAIL_MOST, "a long line is cut: {} letters", said.chars().count());
     }
 
     fn task(id: &str, name: &str, kind: &str, can_stop: bool) -> crate::acp::plan::Subagent {
@@ -463,14 +426,6 @@ mod tests {
         assert_eq!(rows[0].label, "first", "the first telling stands");
         assert!(rows[1].label.chars().count() <= LABEL_MOST && !rows[1].label.contains('\n') && !rows[1].label.contains('\u{202e}'), "{:?}", rows[1].label);
         assert!(!rows[1].kind.chars().any(char::is_control), "{:?}", rows[1].kind);
-    }
-
-    #[test]
-    fn the_head_counts_processes_alone_and_says_in_the_background_where_the_agent_has_tasks_that_are_none() {
-        assert_eq!(head_words(1, 0), "1 process");
-        assert_eq!(head_words(3, 0), "3 processes");
-        assert_eq!(head_words(0, 2), "2 in the background", "a workflow and a monitor are no process");
-        assert_eq!(head_words(2, 1), "3 in the background", "programs and tasks are counted together under the one word that is true of both");
     }
 
     #[test]

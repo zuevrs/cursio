@@ -1,7 +1,8 @@
 //! What an agent left running (`build151`, t1): the programs that its commands started and that are still there when the command is over (a dev
-//! server, a watcher, a shell with a job in it). A Thread says them in the open: the tray over its field has a row for each program, with how long it has
-//! been there and a `Stop`, and the line `Processes · N` of its pane's menu, the card of the pane and the card of its tab are made of this same list
-//! (b2647), so that no place counts a program that another does not. The chip `Running 2`, which said them before the tray did, is retired.
+//! server, a watcher, a shell with a job in it). A Thread says them in one list, the chip `Running 2` over its field and the tray that it opens: a row for
+//! each COMMAND, with how long it has been there and a `Stop`, and the line `Processes · N` of its pane's menu and the card of its tab are made of this same
+//! list (b2647), so that no place counts a program that another does not. A command that started several programs together (`du | sort | head`) is ONE
+//! row, named by them all, and the Stop of the row ends all of it.
 //!
 //! The agent is not asked. What is known without asking is what the system says of the processes under the program that the engine started
 //! (`procinfo`: its children, and what is in its group, which is where a job that lost its parent stays). Most of what is there is the agent's
@@ -138,6 +139,15 @@ pub fn label(left: &Left) -> Option<String> {
     crate::wire::tidy(&left.name, LABEL_MOST)
 }
 
+/// How many letters of a program's last line of output a row keeps.
+pub const TAIL_MOST: usize = 100;
+
+/// The last line that a program printed where it can be read, as a row says it under the name: the last of its lines that has anything in it, made one plain line and cut whole at
+/// `TAIL_MOST` letters. None where it prints nowhere that can be read, or has printed nothing yet.
+pub fn last_line(left: &Left) -> Option<String> {
+    left.tail.iter().rev().find_map(|line| crate::wire::tidy(line, TAIL_MOST))
+}
+
 /// How far a Stop has got with a program, as a row says it: the reason that a signal could not be sent is made plain and cut at `WHY_MOST`.
 pub fn stop_of(left: &Left) -> StopState {
     match &left.stop {
@@ -146,7 +156,7 @@ pub fn stop_of(left: &Left) -> StopState {
     }
 }
 
-/// What a press of Stop makes the program of the engine do: the signal, to this process and to no other.
+/// What a press of Stop makes the program of the engine do: the signal, to the process that the row is listed by and to the others that the row stands for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Do {
     pub pid: i32,
@@ -154,12 +164,16 @@ pub struct Do {
     pub started: u64,
     /// `SIGKILL` and not `SIGTERM`.
     pub hard: bool,
+    /// The rest of what the row stands for, each by its number and the second it began in: the other programs of the same command and everything that runs
+    /// under any of them (`Watch::rows_of`). A row is a command and not one process, so a Stop that ended only `pid` left the rest of it going, to be listed
+    /// as a row that came back. Each is checked as `pid` is.
+    pub also: Vec<Key>,
 }
 
 type Key = (i32, u64);
 
 /// What has been done to a program with Stop.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 struct Stopping {
     asked_at: Option<Duration>,
     hard_at: Option<Duration>,
@@ -196,6 +210,8 @@ pub struct Watch {
     stops: BTreeMap<Key, Stopping>,
     /// The rows of the last look, as the look made them (`rows` says how far a Stop has got).
     base: Vec<Left>,
+    /// What each row of the last look stands for besides the program that lists it, by that program's key: the other programs of its command and what runs under them.
+    also: BTreeMap<Key, Vec<Key>>,
     /// Processes that no command began, seen so for less than `OWN_SETTLE`: when each was first seen so.
     own_candidates: BTreeMap<Key, Duration>,
     /// Processes that no command began and that stayed: the agent's own machinery. One is remembered until it ends, as a program that was left is.
@@ -285,7 +301,7 @@ impl Watch {
                 self.left.insert(key);
             }
         }
-        self.base = Self::rows_of(&self.left, look, &by_pid);
+        (self.base, self.also) = Self::rows_of(&self.left, look, &by_pid, true);
         self.own_look(look, &by_pid, &outside);
     }
 
@@ -312,15 +328,19 @@ impl Watch {
             }
         }
         // The window is told a name and a time of each, and no more: nothing here is stopped, and what a helper prints or where it stands is no one's to read.
-        self.own_base = Self::rows_of(&self.own, look, by_pid)
+        self.own_base = Self::rows_of(&self.own, look, by_pid, false)
+            .0
             .into_iter()
             .map(|row| Left { folder: None, tail: Vec::new(), ..row })
             .collect();
     }
 
-    /// The rows: one for each program of `set`, and not one for what runs under it. A shell is not a row by itself (a shell that the
-    /// agent keeps for its commands is not what it left), and stands for what it has left in it.
-    fn rows_of(set: &BTreeSet<Key>, look: &Look, by_pid: &BTreeMap<i32, &Seen>) -> Vec<Left> {
+    /// The rows: one for each COMMAND of `set`, and not one for what runs under it. A shell is not a row by itself (a shell that the agent keeps for its commands
+    /// is not what it left), and stands for what it has left in it. The programs that one parent began in the same second are the programs of one command (the
+    /// stages of `du | sort | head`, the jobs of a loop) and make ONE row, named by all of them; with `together` off, as for the agent's own machinery, which has no Stop
+    /// and is counted program by program, each program is a row. The second value is what each row stands for besides the program that lists it: the other
+    /// programs of its command and everything that runs under any of them, which a Stop of the row ends too (`Do::also`).
+    fn rows_of(set: &BTreeSet<Key>, look: &Look, by_pid: &BTreeMap<i32, &Seen>, together: bool) -> (Vec<Left>, BTreeMap<Key, Vec<Key>>) {
         let listed = |seen: &Seen| set.contains(&key_of(seen)) && !is_in_a_pane(seen, by_pid, look.panes);
         let listed_all: Vec<&Seen> = look.seen.iter().filter(|seen| listed(seen)).collect();
         let children_of = |pid: i32| -> Vec<&Seen> { listed_all.iter().copied().filter(|seen| seen.ppid == pid).collect() };
@@ -335,20 +355,49 @@ impl Watch {
             }
         }
         leads.sort_by_key(|seen| (seen.started, seen.pid));
-        leads.truncate(MOST_ROWS);
-        leads
+        let mut commands: Vec<Vec<&Seen>> = Vec::new();
+        for lead in leads {
+            // A parent that is not known (a number of nothing) tells nothing of what began together.
+            let command = if together && lead.ppid > 0 { commands.iter_mut().find(|command| command[0].ppid == lead.ppid && command[0].started == lead.started) } else { None };
+            match command {
+                Some(command) => command.push(lead),
+                None => commands.push(vec![lead]),
+            }
+        }
+        commands.truncate(MOST_ROWS);
+        let mut stands_for: BTreeMap<Key, Vec<Key>> = BTreeMap::new();
+        let rows = commands
             .into_iter()
-            .map(|seen| {
-                let mut tail = seen.tail.clone();
-                // A program that prints nowhere that can be read (a pipe to the agent) may have a child that does.
-                let mut below = children_of(seen.pid);
-                while tail.is_empty() && !below.is_empty() {
-                    tail = below.iter().find(|child| !child.tail.is_empty()).map(|child| child.tail.clone()).unwrap_or_default();
-                    below = below.iter().flat_map(|child| children_of(child.pid)).collect();
+            .map(|command| {
+                let first = command[0];
+                // A program that prints nowhere that can be read (a pipe to the agent) may have a child that does; the first of the command that can be read is the row's.
+                let tail = command
+                    .iter()
+                    .map(|seen| {
+                        let mut tail = seen.tail.clone();
+                        let mut below = children_of(seen.pid);
+                        while tail.is_empty() && !below.is_empty() {
+                            tail = below.iter().find(|child| !child.tail.is_empty()).map(|child| child.tail.clone()).unwrap_or_default();
+                            below = below.iter().flat_map(|child| children_of(child.pid)).collect();
+                        }
+                        tail
+                    })
+                    .find(|tail| !tail.is_empty())
+                    .unwrap_or_default();
+                let mut rest: Vec<Key> = Vec::new();
+                for seen in &command {
+                    if seen.pid != first.pid {
+                        rest.push(key_of(seen));
+                    }
+                    rest.extend(below(look.seen, seen.pid).into_iter().filter(|under| !is_in_a_pane(under, by_pid, look.panes)).map(key_of));
                 }
-                Left { pid: seen.pid, name: seen.name.clone(), folder: seen.folder.clone(), since: seen.started, tail, stop: StopState::Running }
+                rest.sort_unstable();
+                rest.dedup();
+                stands_for.insert(key_of(first), rest);
+                Left { pid: first.pid, name: command_name(&command), folder: first.folder.clone(), since: first.started, tail, stop: StopState::Running }
             })
-            .collect()
+            .collect();
+        (rows, stands_for)
     }
 
     /// The agent's own machinery as the last look found it: what no command began and that stayed, as a name and the second it began, oldest first. There is no
@@ -371,37 +420,70 @@ impl Watch {
             .collect()
     }
 
-    /// The person pressed Stop on the program `pid`. Only a program in the list is touched, and the first press asks it to end; a press while
-    /// that is waited for does nothing; a press after the wait, when it is still there, is the one that ends it with no asking.
+    /// The person pressed Stop on the row that lists the program `pid`. Only a row of the list is touched, and the first press asks it to end; a press while
+    /// that is waited for does nothing; a press after the wait, when it is still there, is the one that ends it with no asking. The row is the whole command (`Do::also`),
+    /// and how far its Stop has got is the row's: it is kept for every program of it, so that the row that is left when the first of them has ended is not a row
+    /// that nobody asked.
     pub fn stop(&mut self, pid: i32, now: Duration) -> Option<Do> {
         let left = self.base.iter().find(|left| left.pid == pid)?;
         let key = (left.pid, left.since);
+        let also = self.also.get(&key).cloned().unwrap_or_default();
         let stopping = self.stops.entry(key).or_default();
-        match stopping.state(now) {
-            StopState::Asked => None,
-            StopState::Stuck => {
-                *stopping = Stopping { asked_at: stopping.asked_at, hard_at: Some(now), failed: None };
-                Some(Do { pid, started: key.1, hard: true })
-            }
-            StopState::Running | StopState::Failed { .. } => {
-                *stopping = Stopping { asked_at: Some(now), hard_at: None, failed: None };
-                Some(Do { pid, started: key.1, hard: false })
-            }
+        let (next, hard) = match stopping.state(now) {
+            StopState::Asked => return None,
+            StopState::Stuck => (Stopping { asked_at: stopping.asked_at, hard_at: Some(now), failed: None }, true),
+            StopState::Running | StopState::Failed { .. } => (Stopping { asked_at: Some(now), hard_at: None, failed: None }, false),
+        };
+        for other in &also {
+            self.stops.insert(*other, next.clone());
         }
+        self.stops.insert(key, next);
+        Some(Do { pid, started: key.1, hard, also })
     }
 
     /// The signal of a Stop could not be sent.
     pub fn failed(&mut self, pid: i32, why: String) {
-        if let Some(left) = self.base.iter().find(|left| left.pid == pid)
-            && let Some(stopping) = self.stops.get_mut(&(left.pid, left.since))
-        {
-            stopping.failed = Some(why);
+        let Some(left) = self.base.iter().find(|left| left.pid == pid) else { return };
+        let key = (left.pid, left.since);
+        for each in self.also.get(&key).into_iter().flatten().copied().chain(std::iter::once(key)) {
+            if let Some(stopping) = self.stops.get_mut(&each) {
+                stopping.failed = Some(why.clone());
+            }
         }
     }
 }
 
 fn key_of(seen: &Seen) -> Key {
     (seen.pid, seen.started)
+}
+
+/// What a row of a command that started several programs is called: their names in the order they began, with a bar between them as the agent wrote the command
+/// (`du | sort | head`); the same name one after another is said once, with how many (`sleep \u{d7}3`), as a loop that starts jobs says it.
+fn command_name(command: &[&Seen]) -> String {
+    let mut parts: Vec<(&str, usize)> = Vec::new();
+    for seen in command {
+        match parts.last_mut() {
+            Some((name, count)) if *name == seen.name.as_str() => *count += 1,
+            _ => parts.push((seen.name.as_str(), 1)),
+        }
+    }
+    let said: Vec<String> = parts.iter().map(|(name, count)| if *count > 1 { format!("{name} \u{d7}{count}") } else { (*name).to_string() }).collect();
+    crate::graphemes::head(&said.join(" | "), NAME_AT_MOST).to_string()
+}
+
+/// Everything that runs under the process `pid` in this look, however deep: what a Stop of the row of `pid` ends besides it.
+fn below(seen: &[Seen], pid: i32) -> Vec<&Seen> {
+    let mut found: Vec<&Seen> = Vec::new();
+    let mut parents = vec![pid];
+    while let Some(parent) = parents.pop() {
+        for child in seen.iter().filter(|child| child.ppid == parent && child.pid != pid) {
+            if !found.iter().any(|known| known.pid == child.pid) {
+                found.push(child);
+                parents.push(child.pid);
+            }
+        }
+    }
+    found
 }
 
 /// Whether the program called `name` (`name_of`) is one of `names`, as a card writes them: the same letters in any case, and without the `.exe` that Windows puts after a program.
@@ -532,19 +614,30 @@ fn plain(line: &str) -> String {
         .collect()
 }
 
-/// The signal of a Stop: to the process that was listed and to no other. A number that has been given to another program since (it began at
-/// another second than the one listed) is not touched, and nor is one that is gone: both are what was asked for, nothing to do.
+/// The signal of a Stop: to the process that was listed, and to the others that its row stands for (`Do::also`), and to no other. A number that has been given to
+/// another program since (it began at another second than the one listed) is not touched, and nor is one that is gone: both are what was asked for, nothing to do.
+/// What the row's own process answers is the answer of the Stop; what the rest of the row answers is nobody's (one that is gone, or that is not ours to signal,
+/// does not make the Stop of the row fail while the program that it is listed by was ended).
 ///
 /// On Windows ending a program does not end what it started (a dev server that a launcher began goes on when the launcher is ended, and nothing is left that shows it), so a Stop ends the
-/// program that was listed and everything that runs under it, as ending a group does (`os_process::kill_hard_group`, `terminate_group`). A Unix signals the one process.
+/// program that was listed and everything that runs under it, as ending a group does (`os_process::kill_hard_group`, `terminate_group`). A Unix signals each process of the row.
 pub fn end(stop: &Do) -> Result<(), String> {
-    if procinfo::started_secs(stop.pid) != Some(stop.started) {
+    let own = signal(stop.pid, stop.started, stop.hard);
+    for &(pid, started) in &stop.also {
+        let _ = signal(pid, started, stop.hard);
+    }
+    own
+}
+
+/// The signal to one process, if it is still the one that was listed.
+fn signal(pid: i32, started: u64, hard: bool) -> Result<(), String> {
+    if procinfo::started_secs(pid) != Some(started) {
         return Ok(());
     }
     #[cfg(windows)]
-    let sent = if stop.hard { crate::os_process::kill_hard_group(stop.pid) } else { crate::os_process::terminate_group(stop.pid) };
+    let sent = if hard { crate::os_process::kill_hard_group(pid) } else { crate::os_process::terminate_group(pid) };
     #[cfg(not(windows))]
-    let sent = if stop.hard { crate::os_process::kill_hard(stop.pid) } else { crate::os_process::terminate(stop.pid) };
+    let sent = if hard { crate::os_process::kill_hard(pid) } else { crate::os_process::terminate(pid) };
     match sent {
         Err(error) if is_gone(&error) => Ok(()),
         Err(error) => Err(crate::io_words::why(&error)),
@@ -576,6 +669,8 @@ mod listed_tests;
 mod own_tests;
 #[cfg(test)]
 mod named_own_tests;
+#[cfg(test)]
+mod command_tests;
 #[cfg(all(test, windows))]
 mod windows_end_tests;
 #[cfg(all(test, windows))]

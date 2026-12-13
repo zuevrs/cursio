@@ -334,7 +334,7 @@ fn is_there(proc: &Proc) -> bool {
 /// cannot be sent is the end of nothing here: the process is looked at again before the kill.
 fn signal(procs: &[Proc], hard: bool) {
     for proc in procs {
-        let _ = crate::running::end(&crate::running::Do { pid: proc.pid, started: proc.began, hard });
+        let _ = crate::running::end(&crate::running::Do { pid: proc.pid, started: proc.began, hard, also: Vec::new() });
     }
 }
 

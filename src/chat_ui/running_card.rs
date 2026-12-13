@@ -1,25 +1,15 @@
-//! The card of the chip `Running 2` (`build151`, t1, b869): what the agent left running, as the program told it (`chat::Event::Running`, `ChatLog::running`).
-//! The chip is retired: the tray over the field lists the same programs in the open (`tray::REPLACES_CHIP`), so nothing draws this card now, and the chip and the
-//! card stay in the code for the tests that put the chip back (`tray::ChipBack`). What the tray and the window still read from here is shared: `how_long`,
-//! `now_secs`, `folder_words`, the words of a Stop (`stop_words`) and `ChatView::running_stop`, which the card of a Thread's pane in the window presses too (b2647).
+//! What the windows that list what the agent left running share (`b869`; the list itself is `tray_view.rs`, in the tray of the chip `Running 3`): how a folder is read, how long a
+//! program has been there, the second it is, the words of a Stop that was pressed (`stop_words`, the table of `words_running`) and `ChatView::running_stop`, which the card of a
+//! Thread's pane in the window presses too (b2647).
 //!
-//! A row of the card, where the chip is back, is a dev server, a watcher or a shell that a command of the agent started and that is still there when the command is
-//! over: its name and the folder it runs in, how long it has been there, the last lines of what it prints (where it prints to a file) and a `Stop`. The chip is there
-//! only while something is: it follows the processes and not the turn, so it stays after the turn ends and goes when the process does.
-//! What the card says of a Stop is the program's word (`running::StopState`), not the window's guess: the first press asks the program to end and the
-//! card says that it was asked; if it is still there after the wait the word is `Still running` and the button is `Stop anyway`, which is the press that
-//! ends it with no asking; a signal that could not be sent says why. The window never says which signal: it says only which program (`Input::StopRun`).
+//! What a row says of a Stop is the program's word (`running::StopState`), not the window's guess: the first press asks the program to end and the row says so; if it is still
+//! there after the wait the word is `Still running` and the button is `Stop anyway`, which is the press that ends it with no asking; a signal that could not be sent says why. The
+//! window never says which signal: it says only which program (`Input::StopRun`).
 
 use super::*;
-use crate::design::card as anatomy;
-use crate::proc_list;
-use crate::running::{Left, StopState};
+use crate::running::StopState;
 use crate::words_running::PROCESSES;
 
-/// How many of a program's last lines of output the card shows under it (the program keeps a few more: `running::TAIL_LINES`).
-const SHOWN_LINES: usize = 3;
-/// How tall the list is at most before it scrolls inside itself.
-const MOST_HEIGHT: f32 = 260.0;
 /// How many letters of a folder's path are shown: the end of it, which is what tells one folder from another.
 const FOLDER_MOST: usize = 36;
 
@@ -64,46 +54,9 @@ pub(crate) fn now_secs() -> u64 {
 }
 
 impl ChatView {
-    /// How many programs the chip counts: the ones the agent left running, and none while the tray lists them in the open (`tray::stands`), so that the
-    /// same programs are not said twice.
-    pub(super) fn running_count(&self, cx: &App) -> usize {
-        self.terminal.read(cx).chat().map_or(0, |log| super::tray::chip_count(log.running.len()))
-    }
-
     /// A press on Stop of a program of the list: the program is told which one, and decides what it means (`running::Watch::stop`).
     pub(crate) fn running_stop(&mut self, pid: i32, cx: &mut Context<Self>) {
         self.tell(&chat::Input::StopRun { pid }, cx);
-    }
-
-    /// The rows of the programs that were left running, in the order the program told them (the oldest first): the rows of the card of `Running 2`, each with its Stop.
-    fn left_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let theme = self.theme;
-        let left: Vec<Left> = self.terminal.read(cx).chat().map(|log| log.running.clone()).unwrap_or_default();
-        let home = crate::procinfo::home().map(|path| path.display().to_string());
-        let now = if left.is_empty() { 0 } else { now_secs() };
-        let view = cx.entity().downgrade();
-        left.iter().map(|each| left_row(each, now, home.as_deref(), &self.mono, theme, &view)).collect()
-    }
-
-    /// The card of the chip: one row for each program that was left running, in the order the program told them (the oldest first).
-    pub(super) fn running_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        // What was named in the last frame and is not in this one is not there to be pressed.
-        forget_named("chat-running-");
-        let theme = self.theme;
-        let rows = self.left_rows(cx);
-        let list = div()
-            .id("chat-running-list")
-            .w_full()
-            .min_w_0()
-            .max_h(px(MOST_HEIGHT))
-            .overflow_y_scroll()
-            .p(px(anatomy::GAP))
-            .flex()
-            .flex_col()
-            .gap(px(anatomy::GAP))
-            .child(anatomy::sub(dim(theme)).truncate().child(tr!("Left running by the agent")))
-            .children(rows);
-        self.chrome(named(list, || "chat-running-card".to_string()).into_any_element())
     }
 }
 
@@ -117,36 +70,6 @@ pub(super) fn stop_words(stop: &StopState, theme: Theme) -> (Option<String>, gpu
         StopState::Stuck => (Some(tr!(PROCESSES.still_running).to_string()), legible(theme.warn, theme), Some((tr!(PROCESSES.stop_anyway), danger))),
         StopState::Failed { why } => (Some(PROCESSES.did_not_stop(why)), danger, Some((tr!(PROCESSES.try_again), danger))),
     }
-}
-
-/// One program as the row that the card of a Terminal pane's head draws too (`proc_list::row`): its name and its button, under them the folder and
-/// how long, then its last lines, then what a Stop has come to where one was pressed. The parts keep the names they had (`chat-running-name-{pid}`).
-fn left_row(left: &Left, now: u64, home: Option<&str>, mono: &SharedString, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
-    let pid = left.pid;
-    let (said, ink, button) = stop_words(&left.stop, theme);
-    let press = view.clone();
-    let end = button.map(|(label, ink)| {
-        named(
-            proc_list::word_button(("chat-running-stop-btn", pid as usize), label, ink, theme).on_click(move |_: &ClickEvent, _, cx| {
-                press.update(cx, |this, cx| this.running_stop(pid, cx)).ok();
-            }),
-            move || format!("chat-running-stop-{pid}"),
-        )
-        .into_any_element()
-    });
-    let shown = left.tail.len().saturating_sub(SHOWN_LINES);
-    let item = proc_list::Row {
-        pid: pid as u32,
-        name: left.name.clone(),
-        lead: proc_list::Lead::Program,
-        folder: left.folder.as_deref().map(|folder| folder_words(folder, home)),
-        since: Some(how_long(now, left.since)),
-        tail: left.tail[shown..].to_vec(),
-        said: said.map(|words| proc_list::Said { words, ink }),
-        helper: false,
-    };
-    let names = proc_list::Names { prefix: "chat-running", scope: String::new() };
-    proc_list::row(&item, dim(theme), theme, ("chat-running-item", pid as usize), Some(&names), Some(mono), end).into_any_element()
 }
 
 #[cfg(test)]
@@ -202,7 +125,7 @@ mod tests {
             (said, button.map(|(label, _)| label))
         };
         assert_eq!(words(StopState::Running), (None, Some("Stop")));
-        assert_eq!(words(StopState::Asked), (Some("Asked to stop".to_string()), None));
+        assert_eq!(words(StopState::Asked), (Some("Stopping\u{2026}".to_string()), None));
         assert_eq!(words(StopState::Stuck), (Some("Still running".to_string()), Some("Stop anyway")));
         assert_eq!(words(StopState::Failed { why: "not allowed".into() }), (Some("It did not stop: not allowed".to_string()), Some("Try again")));
     }

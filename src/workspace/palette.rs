@@ -903,6 +903,12 @@ impl Workspace {
         {
             entries.push(Entry::switch(&agent, to == Form::Chat));
         }
+        // The list of what runs in the pane in front, where something does: what the agent of a Thread left running, or the programs of a Terminal.
+        if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused)
+            && let Some(thread) = self.running_in(id, cx)
+        {
+            entries.push(Entry::show_running(thread));
+        }
         // The settings of the agent, where the pane in front is a Thread of an agent that has a sheet (omp, or one that reads its own files).
         if let Some(chat) = self.front_settings_thread(cx) {
             let who = chat.read(cx).settings_door(cx).map(|door| door.trim_end_matches(" settings"));
@@ -1485,7 +1491,24 @@ impl Workspace {
                     self.toggle_settings_in(id, window, cx);
                 }
             }
+            // The list of what runs in the pane in front: a Thread's is the one behind its chip, a Terminal's is the card of its programs.
+            Choice::ShowRunning => {
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.open_pane_proc_popover(id, cx);
+                }
+            }
         }
+    }
+
+    /// Whether something runs in the pane `id`, and so `Show what is running` is offered for it: `Some(true)` for a Thread whose agent left programs or tasks running (the
+    /// list behind its chip), `Some(false)` for a Terminal with programs in it (its card), none where nothing runs. A pane of another computer is read as it is told (a Thread's
+    /// list is what its engine said); a Terminal there has no sample on this Mac.
+    fn running_in(&self, id: PaneId, cx: &gpui_kit::App) -> Option<bool> {
+        let pane = self.panes.get(&id)?;
+        if pane.shows_chat() {
+            return pane.chat.as_ref().is_some_and(|chat| chat.read(cx).running_count(cx) > 0).then_some(true);
+        }
+        self.pane_running(id, f32::MAX, false, cx).map(|_| false)
     }
 
     /// The Thread that the pane `id` shows, if it shows one of an agent that has a settings door (`ChatView::settings_door`): the

@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::chat::How;
-use crate::chat_ui::ChipBack;
 use crate::running::{Left, StopState};
 
 /// A program that was left running, as the engine tells it.
@@ -57,8 +56,6 @@ fn a_thread_with_nothing_to_say_has_no_strip_while_the_mac_is_overloaded(cx: &mu
 
 #[gpui_kit::test]
 fn a_thread_that_has_running_2_shows_that_chip_alone_whether_the_mac_is_overloaded_or_not(cx: &mut TestAppContext) {
-    // The chip of what the agent left running is drawn only where the tray (`tray.rs`) does not stand, and in a window the tray stands: the test puts the chip back, as the tests of its card do.
-    let _chip = ChipBack::put();
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_left_two_running());
     handle
         .update(cx, |_, window, cx| {
@@ -71,12 +68,12 @@ fn a_thread_that_has_running_2_shows_that_chip_alone_whether_the_mac_is_overload
                 assert_eq!(strip(&busy), strip(&calm), "at {width}: the strip is the same whether the Mac is overloaded or not");
                 assert!(!busy.keys().any(|name| name.starts_with("chat-busy-")), "at {width}: nothing of the Mac's word is drawn: {:?}", names_with(&busy, "chat-busy-"));
             }
-            // Its card is the card of what runs, a Stop for each program, and it says nothing of the Mac.
+            // Its tray is the list of what runs, a Stop for each program, and it says nothing of the Mac.
             let open = super::foot_height::drawn_with_card(window, cx, &view, "chat-foot-chip-running", 700.0);
-            assert!(open.contains_key("chat-running-stop-4101") && open.contains_key("chat-running-stop-4102"), "a Stop for each program: {:?}", names_with(&open, "chat-running-"));
+            assert!(open.contains_key("chat-tray-stop-0") && open.contains_key("chat-tray-stop-1"), "a Stop for each program: {:?}", names_with(&open, "chat-tray-"));
             assert!(!open.keys().any(|name| name.starts_with("chat-busy-")), "the card says nothing of the Mac: {:?}", names_with(&open, "chat-busy-"));
             forget_told();
-            click_named(window, cx, "chat-running-stop-4102");
+            click_named(window, cx, "chat-tray-stop-1");
             let told = said_so();
             assert!(matches!(told.as_slice(), [chat::Input::StopRun { pid: 4102 }]), "the Stop tells the program that was pressed, and no signal named: {told:?}");
             forget_told();

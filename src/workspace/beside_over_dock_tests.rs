@@ -24,7 +24,7 @@ fn the_card_of_a_row_is_painted_over_the_process_card_docked_over_the_threads_fi
         super::panes::set_pane_procs_for_test(THREAD, SHELL, Vec::new());
         ws
     });
-    // The pane shows a Thread whose agent left a build running: the tray over its field lists it (the same fixture as `proc_thread_window_tests`).
+    // The pane shows a Thread whose agent left a build running: the list that the chip opens over its field lists it (the same fixture as `proc_thread_window_tests`).
     let terminal = cx.update(|cx| workspace.read(cx).panes[&THREAD].terminal.clone());
     cx.update(|cx| {
         let hello = crate::chat::Event::Hello { who: "omp".into(), cwd: format!("/w/{THREAD}"), ready: true, session: Some(format!("beside-over-dock-test-{THREAD}")) };
@@ -37,11 +37,12 @@ fn the_card_of_a_row_is_painted_over_the_process_card_docked_over_the_threads_fi
     render_frame(handle, cx);
     crate::widgets::advance_clock(Duration::from_millis(600));
     render_frame(handle, cx);
+    super::popover_kit::open_chip(cx, handle, "chat-foot-chip-running", "chat-tray");
     rest_on(cx, handle, "side-tab-0", 600);
     assert!(card_up("tab-card-0"), "the pointer has rested on the row: its card is up");
     // The order of one frame is what is asked, so the count of it starts just before that frame.
     probe::start_counting_places();
     render_frame(handle, cx);
-    assert!(probe::drawn_of("chat-tray-strip").is_some(), "and the tray of the Thread is drawn over its field");
-    assert_eq!(probe::painted_over("tab-card-0", "chat-tray-strip"), Some(true), "the card of the row is painted after the tray, so it lies over it and does not lose its last line to it");
+    assert!(probe::drawn_of("chat-foot-card").is_some(), "and the list of what runs is drawn over the Thread's field");
+    assert_eq!(probe::painted_over("tab-card-0", "chat-foot-card"), Some(true), "the card of the row is painted after the list, so it lies over it and does not lose its last line to it");
 }

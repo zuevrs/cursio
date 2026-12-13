@@ -6,7 +6,7 @@
 //!
 //! `rows_of` is a pure function of a sample of the processes (`project::pane_process_stats`) and a few facts of the pane, so that a
 //! table of trees tests it. What a person sees changes with time as well (a program that ended says Done for a few seconds, one that
-//! was told to stop says Asked to stop until it is gone), and that is what `Roster` keeps between one look and the next.
+//! was told to stop says Stopping until it is gone), and that is what `Roster` keeps between one look and the next.
 
 use crate::project::ProcStat;
 use crate::running::{self, Left, StopState};
@@ -28,7 +28,7 @@ pub(super) enum RowKind {
 }
 
 /// How a row stands. A program that runs is Running; one that ended by itself says Done for a few seconds (`DONE_FOR`); one that was told
-/// to stop says Asked to stop until it is gone, and DidNotStop (Still running) when it is still there after `STOP_WAIT`.
+/// to stop says Stopping until it is gone, and DidNotStop (Still running) when it is still there after `STOP_WAIT`, or when the system refused to end it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum RowState {
     Running,
@@ -39,7 +39,7 @@ pub(super) enum RowState {
 
 impl RowState {
     /// What a row says of how it stands, where it has nothing to press: the same words in the card of the pane, in the card of its tab and in the
-    /// foot of a Thread (`words_running`: `Asked to stop`, `Still running`).
+    /// list of a Thread (`words_running`: `Stopping…`, `Still running`).
     pub(super) fn words(self) -> &'static str {
         match self {
             RowState::Running => tr!("Running"),
@@ -397,8 +397,8 @@ pub(super) fn rows_of(procs: &[ProcStat], pane: &PaneFacts) -> Vec<ProcRow> {
 }
 
 /// What the window remembers of the rows of one pane between one look and the next, which is what turns a list of what runs into what a
-/// person sees happen: a program that ended by itself says Done for `DONE_FOR`, one that was told to stop says Asked to stop until it is gone
-/// (and then is not there, as it was asked), and says that it did not stop when it is still there `STOP_WAIT` after.
+/// person sees happen: a program that ended by itself says Done for `DONE_FOR`, one that was told to stop says Stopping until it is gone
+/// (and then is not there, as it was asked), and says that it did not stop when it is still there `STOP_WAIT` after, or when the system refused to end it.
 #[derive(Debug, Default)]
 pub(super) struct Roster {
     /// The rows of the last look, as the sample had them.
@@ -407,6 +407,8 @@ pub(super) struct Roster {
     done: Vec<(ProcRow, Instant)>,
     /// Programs that were told to stop, and when.
     told: Vec<(u32, Instant)>,
+    /// Programs that the system would not end, each with the reason it gave: the row says it under its name until the person tries again or the program is gone.
+    refused: Vec<(u32, String)>,
     /// The window was asked to draw again at this time, for a row that is to go.
     woken: Option<Instant>,
 }
@@ -415,7 +417,20 @@ impl Roster {
     /// The program with this pid was told to stop (again, when it is Stop anyway: the wait begins anew).
     pub(super) fn told_to_stop(&mut self, pid: u32, now: Instant) {
         self.told.retain(|(told, _)| *told != pid);
+        self.refused.retain(|(refused, _)| *refused != pid);
         self.told.push((pid, now));
+    }
+
+    /// The system would not end the program with this pid, and said why: its row says that it did not stop, with the reason, and offers to try again.
+    pub(super) fn refused_to_stop(&mut self, pid: u32, why: String) {
+        self.told.retain(|(told, _)| *told != pid);
+        self.refused.retain(|(refused, _)| *refused != pid);
+        self.refused.push((pid, why));
+    }
+
+    /// What the system said when it would not end the program with this pid, while the program is there and has not been told again.
+    pub(super) fn refusal_of(&self, pid: u32) -> Option<&str> {
+        self.refused.iter().find(|(refused, _)| *refused == pid).map(|(_, why)| why.as_str())
     }
 
     /// Everything that the row of the program with this pid stood for at the last look.
@@ -440,6 +455,7 @@ impl Roster {
             }
         }
         self.told.retain(|(pid, _)| there(*pid, &rows));
+        self.refused.retain(|(pid, _)| there(*pid, &rows));
         self.done.retain(|(row, at)| now.saturating_duration_since(*at) < DONE_FOR && !there(row.pid, &rows));
         if self.done.len() > DONE_MOST {
             self.done.drain(..self.done.len() - DONE_MOST);
@@ -448,6 +464,7 @@ impl Roster {
         let mut shown: Vec<ProcRow> = rows
             .into_iter()
             .map(|row| match self.told_at(row.pid) {
+                _ if self.refusal_of(row.pid).is_some() => ProcRow { state: RowState::DidNotStop, ..row },
                 Some(at) if now.saturating_duration_since(at) >= STOP_WAIT => ProcRow { state: RowState::DidNotStop, ..row },
                 Some(_) => ProcRow { state: RowState::Stopping, ..row },
                 None => row,

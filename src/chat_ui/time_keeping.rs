@@ -68,8 +68,10 @@ impl ChatView {
                 second = second.wrapping_add(1);
                 let more = this.update(cx, |this, cx| {
                     // A Thread that is kept as a picture counts nothing (`still`). One that stands at rest is drawn again when what it knows of the server of its chip is old (`port_watch`).
-                    // The quiet notice of a helper counts minutes, so a third second is often enough to draw it in the second it is due.
-                    let counting = this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && !log.running.is_empty()))
+                    // The quiet notice of a helper counts minutes, so a third second is often enough to draw it in the second it is due. How long a command has been there is said only by the list
+                    // of what was left running, so it is drawn again for that only while that list is open.
+                    let listed = this.pills.foot.hold.is_open(super::foot_row::Kind::Running);
+                    let counting = this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && listed && !log.running.is_empty()))
                         || this.counts_a_start(cx)
                         || (tray::is_read_second(second) && this.counts_a_helper(cx));
                     let waiting = this.counts_a_wait(cx);

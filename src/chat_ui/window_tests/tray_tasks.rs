@@ -2,9 +2,13 @@
 //! (`async_task_spawned`) is named under the programs, has the agent's own Stop only where its frame said it takes one, and a press tells which task and nothing else. No
 //! agent runs: the window is told by hand what the engine would tell it (`Event::Subagents`), and what it says back is read from `said_so`.
 
+use super::foot_height::drawn_with_card;
 use super::*;
 use crate::acp::plan::{AgentStatus, Subagent};
 use crate::chat::How;
+
+/// The chip that opens the list of what the agent left running: a task of the agent's own is a row of that list.
+const CHIP: &str = "chat-foot-chip-running";
 
 fn task(id: &str, name: &str, kind: &str, can_stop: bool, stopping: bool) -> Subagent {
     Subagent {
@@ -37,13 +41,16 @@ fn a_task_of_the_agent_is_a_row_of_the_tray_and_has_a_stop_only_where_its_frame_
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_began(items));
     handle
         .update(cx, |_, window, cx| {
-            // MENDED to the new fact (`subagent_list`): a task is no helper, and the list counts it as a row of its own kind, so that the chip says `2 working` while the tray draws the two rows.
+            // MENDED to the new fact: a task is no helper, and the roster of the agents counts none of it (it said `2 working` for the two tasks); the tasks are rows of the list of what was left
+            // running, and the chip that opens it says so.
             assert_eq!(view.read(cx).subagents_standing(cx), (0, 0, false), "a task is no helper: no helper is told");
-            assert_eq!(view.read(cx).sub_listing(cx).working(), 2, "the list counts the two tasks that work");
+            assert_eq!(view.read(cx).sub_listing(cx).working(), 0, "the roster of the agents counts no task");
+            assert_eq!(view.read(cx).running_count(cx), 2, "the list of what was left running counts the two tasks");
+            let _ = drawn_with_card(window, cx, &view, CHIP, 700.0);
             for width in [300.0, 420.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);
                 let seen = names_with(&boxes, "chat-tray");
-                assert!(boxes.contains_key("chat-tray"), "at {width}: tasks and no program are a tray all the same: {seen:?}");
+                assert!(boxes.contains_key("chat-tray"), "at {width}: tasks and no program are a list all the same: {seen:?}");
                 assert!(boxes.contains_key("chat-tray-task-row-0") && boxes.contains_key("chat-tray-task-row-1"), "at {width}: a row for each task: {seen:?}");
                 assert!(boxes.contains_key("chat-tray-task-stop-0"), "at {width}: the task whose frame said canStop has the agent's Stop: {seen:?}");
                 assert!(!boxes.contains_key("chat-tray-task-stop-1"), "at {width}: a task whose frame said nothing of a stop has none: {seen:?}");
@@ -60,7 +67,7 @@ fn the_stop_of_a_task_tells_which_task_and_nothing_else_and_a_task_that_was_aske
     let (_guard, handle, terminal, view) = chat_window(cx, true, a_turn_that_began(items));
     handle
         .update(cx, |_, window, cx| {
-            drawn_at(window, cx, 420.0);
+            drawn_with_card(window, cx, &view, CHIP, 420.0);
             forget_told();
             click_named(window, cx, "chat-tray-task-stop-1");
             let told = said_so();
@@ -99,30 +106,33 @@ fn the_agents_own_turn_and_a_helper_that_runs_apart_are_no_rows_and_a_task_that_
         .update(cx, |_, window, cx| {
             assert_eq!(view.read(cx).subagents_standing(cx), (2, 2, false), "the agent's own turn and a helper that runs apart stay in the roster of the agents");
             let boxes = drawn_at(window, cx, 420.0);
-            assert!(!boxes.keys().any(|name| name.starts_with("chat-tray")), "the agent's own turn has the Thread's Stop and a helper is the roster's: {:?}", names_with(&boxes, "chat-tray"));
+            assert!(!boxes.keys().any(|name| name.starts_with("chat-tray") || name == CHIP), "the agent's own turn has the Thread's Stop and a helper is the roster's: {:?}", names_with(&boxes, "chat-"));
             terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Subagents { items: vec![task("bx1", "Run the build", "shell", true, false)] }], cx));
-            assert!(drawn_at(window, cx, 420.0).contains_key("chat-tray-task-row-0"));
+            assert!(drawn_with_card(window, cx, &view, CHIP, 420.0).contains_key("chat-tray-task-row-0"));
             let mut over = task("bx1", "Run the build", "shell", true, false);
             over.status = AgentStatus::Completed;
             terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Subagents { items: vec![over] }], cx));
             let boxes = drawn_at(window, cx, 420.0);
-            assert!(!boxes.keys().any(|name| name.starts_with("chat-tray")), "what ended is no row and the tray has no room: {:?}", names_with(&boxes, "chat-tray"));
+            assert!(!boxes.keys().any(|name| name.starts_with("chat-tray") || name == CHIP), "what ended is no row, and the chip and the list went with it: {:?}", names_with(&boxes, "chat-"));
         })
         .unwrap();
 }
 
 #[gpui_kit::test]
-fn the_tray_gives_way_to_the_card_of_a_chip_that_the_person_opened(cx: &mut TestAppContext) {
+fn the_list_of_what_runs_and_the_card_of_the_agents_are_one_tray_at_a_time(cx: &mut TestAppContext) {
     let helper = Subagent { id: "job".into(), description: "Scout".into(), status: AgentStatus::Running, ..Subagent::default() };
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_began(vec![task("bx1", "Run the build", "shell", true, false), helper]));
     handle
         .update(cx, |_, window, cx| {
             let before = drawn_at(window, cx, 700.0);
-            assert!(before.contains_key("chat-tray-task-row-0") && before.contains_key("chat-foot-chip-agents"), "the task is in the tray and the helper is the chip's: {:?}", names_with(&before, "chat-"));
-            // The card of the chip hangs over the field's top edge, where the tray stands: drawn together the tray would cut the card's head to a sliver (the first picture of this card).
+            assert!(before.contains_key(CHIP) && before.contains_key("chat-foot-chip-agents"), "the task is the chip's and the helper is the other chip's: {:?}", names_with(&before, "chat-"));
+            assert!(!before.keys().any(|name| name.starts_with("chat-tray") || name.starts_with("chat-subagents")), "and neither list is open by itself: {:?}", names_with(&before, "chat-"));
+            let listed = drawn_with_card(window, cx, &view, CHIP, 700.0);
+            assert!(listed.contains_key("chat-tray-task-row-0"), "the task is a row of the list: {:?}", names_with(&listed, "chat-tray"));
+            // The card of the other chip takes the place of the list: one tray is open at a time, and the list does not stand under it.
             let open = super::foot_height::frames_with_card(window, cx, &view, "chat-foot-chip-agents");
             assert!(open.contains_key("chat-subagents-roster"), "the card of the agents is up: {:?}", names_with(&open, "chat-"));
-            assert!(!open.keys().any(|name| name.starts_with("chat-tray")), "the tray does not stand under it: {:?}", names_with(&open, "chat-tray"));
+            assert!(!open.keys().any(|name| name.starts_with("chat-tray")), "the list does not stand under it: {:?}", names_with(&open, "chat-tray"));
         })
         .unwrap();
 }

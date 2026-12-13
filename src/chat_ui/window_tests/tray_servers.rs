@@ -2,6 +2,7 @@
 //! omp would tell it, through the window's own way in for a pane (`Terminal::hear_chat`, which hands the words of the servers to the notices and never to the log), so that
 //! what is pinned is what a person sees. No agent and no program runs here.
 
+use super::foot_height::drawn_with_card;
 use super::*;
 use crate::chat::How;
 use crate::running::{Left, StopState};
@@ -30,11 +31,12 @@ fn a_turn(then: Vec<Event>) -> Vec<Event> {
     events
 }
 
-/// What the tray says of the two programs once the window has been told all of it, in either order.
+/// What the list of what was left running says of the two programs once the window has been told all of it, in either order.
 fn the_tray_after(events: Vec<Event>, cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn(events));
+    let (_guard, handle, terminal, view) = chat_window(cx, true, a_turn(events));
     handle
         .update(cx, |_, window, cx| {
+            let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-running", 700.0);
             for width in [300.0, 700.0] {
                 let boxes = drawn_at(window, cx, width);
                 assert!(boxes.contains_key("chat-tray-row-0") && !boxes.contains_key("chat-tray-row-1"), "at {width}: only the dev server is a program that the command left: {:?}", names_with(&boxes, "chat-tray"));
@@ -70,10 +72,10 @@ fn a_server_that_omp_mounted_and_that_a_command_left_is_in_the_agents_own_line_w
 
 #[gpui_kit::test]
 fn with_no_server_said_a_program_of_that_name_is_what_the_command_left_as_it_was(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn(vec![Event::Running { items: what_was_left() }]));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn(vec![Event::Running { items: what_was_left() }]));
     handle
         .update(cx, |_, window, cx| {
-            let boxes = drawn_at(window, cx, 700.0);
+            let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-running", 700.0);
             assert!(boxes.contains_key("chat-tray-row-0") && boxes.contains_key("chat-tray-row-1"), "the other agents tell no names: both are programs of the command: {:?}", names_with(&boxes, "chat-tray"));
             assert!(!boxes.keys().any(|name| name.starts_with("chat-tray-own")), "and there is no line of the agent's own: {:?}", names_with(&boxes, "chat-tray-own"));
         })

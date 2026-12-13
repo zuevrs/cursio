@@ -1571,18 +1571,23 @@ impl Workspace {
         })
     }
 
-    /// How many programs a Thread says it runs, for the line `Processes · N` of its pane's menu: the programs that its engine lists (`chat::Event::Running`), which
-    /// are the rows of the tray over its field, of the card of its pane and of the card of its tab (`thread_programs`, b2647), so that the four count alike. None for
-    /// a Terminal (`pane_running` is theirs), for a pane that is gone and where the engine lists nothing. The head of a Thread has no word for them (`build157`), and in
-    /// a window of 384 points the card of the tab, which opens the pane's card too, is a strip that is one button: so the menu of the head has the line, and the line
-    /// opens the same card (`HeaderMenuDo::Processes`). What the agent keeps for itself (its tool servers, a kernel for its code tool) and what a command of it started
-    /// and waited for are not programs that it left, so they are none of this count, and a Thread that runs only its agent has nothing to list. A Thread on another
+    /// How many things a Thread says it runs, for the line `Processes · N` of its pane's menu: the number on the chip `Running N` over its field (`ChatView::running_count`,
+    /// the commands that its agent left going and the tasks that it runs apart from its turns), so that the chip, the line and the rows of the card of its tab count alike
+    /// (b2647). None for a Terminal (`pane_running` is theirs), for a pane that is gone and where nothing runs. The head of a Thread has no word for them (`build157`), and in
+    /// a window of 384 points the card of the tab is a strip that is one button: so the menu of the head has the line, and the line opens the same list
+    /// (`HeaderMenuDo::Processes`, `show_thread_running`). What the agent keeps for itself (its tool servers, a kernel for its code tool) and what a command of it started
+    /// and waited for are not things that it left, so they are none of this count, and a Thread that runs only its agent has nothing to list. A Thread on another
     /// computer has the line as well: the list is what its engine told, and nothing is read from this Mac.
     pub(super) fn thread_running(&self, id: PaneId, dead: bool, cx: &gpui_kit::App) -> Option<usize> {
         if dead {
             return None;
         }
-        let count = self.thread_programs(id, cx)?.len();
+        let pane = self.panes.get(&id).filter(|pane| pane.shows_chat())?;
+        let terminal = pane.terminal.read(cx);
+        if terminal.exited.is_some() || terminal.lost {
+            return None;
+        }
+        let count = pane.chat.as_ref()?.read(cx).running_count(cx);
         (count > 0).then_some(count)
     }
 
@@ -1874,26 +1879,22 @@ impl Workspace {
         Some(probe::named(card, move || format!("pane-services-popover-{id}")).into_any_element())
     }
 
-    /// What runs in the pane, as a list (`pane-proc-popover-{id}`): a floating card with a row for each program (`proc_rows`), the memory it
-    /// holds and a Stop that is a word on the row (`proc_card`).
+    /// What runs in a Terminal pane, as a list (`pane-proc-popover-{id}`): a floating card with a row for each program (`proc_rows`), the memory it
+    /// holds and a Stop that is a word on the row (`proc_card`). A Thread has no such card: what its agent left running is the list behind the chip at
+    /// the foot of its field, and the line of its menu and the rows of its tab's card open that one (`show_thread_running`).
     fn render_processes_popover(&self, id: PaneId, width: f32, cx: &Context<Self>) -> Option<gpui_kit::AnyElement> {
-        // A Thread's rows are what its engine lists, the tray's own list (b2647); any other pane's are the window's sample of its processes.
-        let thread = self.thread_programs(id, cx);
-        let list = match &thread {
-            Some(programs) if !programs.is_empty() => self.thread_card_rows(id, programs, cx),
-            Some(_) => return None,
-            None => {
-                let rows = self.settled_rows(id, false, cx);
-                if rows.is_empty() {
-                    return None;
-                }
-                self.wake_rows(id, cx);
-                self.proc_card_rows(id, rows, cx)
-            }
-        };
+        if self.thread_programs(id, cx).is_some() {
+            return None;
+        }
+        let rows = self.settled_rows(id, false, cx);
+        if rows.is_empty() {
+            return None;
+        }
+        self.wake_rows(id, cx);
+        let list = self.proc_card_rows(id, rows, cx);
         let theme = self.theme;
-        let (title, line) = proc_card::head_words(thread.is_some());
-        let card = hud_card("pane-proc-popover", id, width, CardHead { title: title.into(), line: Some(line.into()), end: None }, list, &theme, cx);
+        let head = CardHead { title: tr!(crate::words_running::PROCESSES.in_this_pane).into(), line: None, end: None };
+        let card = hud_card("pane-proc-popover", id, width, head, list, &theme, cx);
         Some(probe::named(card, move || format!("pane-proc-popover-{id}")).into_any_element())
     }
 
@@ -1986,7 +1987,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Opens the list of what the agent of the Thread in this pane left running, over the Thread's field (`ChatView::show_running`), where the pane shows a Thread. Says
+    /// whether the pane is one: a Thread has no card of programs under its header, so the line of its menu and the rows of its tab's card come here instead.
+    fn show_thread_running(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.panes.get(&id).filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) else {
+            return false;
+        };
+        chat.update(cx, |chat, cx| chat.show_running(cx));
+        true
+    }
+
     pub(super) fn toggle_pane_proc_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if self.show_thread_running(id, cx) {
+            return;
+        }
         if pane_hud_popover() == Some(PaneHudPopover::Processes(self.hud_key(id))) {
             proc_card::clear_asking();
             set_pane_hud_popover(None);
@@ -2044,16 +2058,16 @@ impl Workspace {
         true
     }
 
-    /// Opens the card of the pane's programs, looking at what runs afresh; it stays open when it was. The word in the head, the line of the
-    /// menu and a press on a row of the tab's card all come here.
+    /// Opens the card of a Terminal pane's programs, looking at what runs afresh; it stays open when it was. The word in the head, the line of the
+    /// menu and a press on a row of the tab's card all come here; in a Thread they open the list at the foot of its field instead.
     pub(super) fn open_pane_proc_popover(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if self.show_thread_running(id, cx) {
+            return;
+        }
         proc_card::clear_asking();
         let key = self.hud_key(id);
         if pane_hud_popover() != Some(PaneHudPopover::Processes(key.clone())) {
-            // A Thread's card reads its engine's list, so there is no sample to look for (b2647).
-            if self.thread_programs(id, cx).is_none() {
-                let _ = self.cached_pane_procs(id, true);
-            }
+            let _ = self.cached_pane_procs(id, true);
             set_pane_hud_popover(Some(PaneHudPopover::Processes(key)));
         }
         cx.notify();

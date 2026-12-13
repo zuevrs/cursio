@@ -3,6 +3,7 @@
 //! types nothing. A task that the agent can stop has neither the door nor a word of one, and an agent whose card has no such word has no door. No agent runs: the window is told by hand what the
 //! engine would tell it (`Event::Subagents`).
 
+use super::foot_height::drawn_with_card;
 use super::*;
 use crate::acp::plan::{AgentStatus, Subagent};
 use crate::chat::How;
@@ -55,7 +56,7 @@ fn a_task_that_has_a_file_for_what_it_prints_has_a_log_that_shows_that_file_and_
     let asked = asked_of(cx, &view);
     handle
         .update(cx, |_, window, cx| {
-            let boxes = drawn_at(window, cx, 420.0);
+            let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-running", 420.0);
             let seen = names_with(&boxes, "chat-tray-task");
             assert!(boxes.contains_key("chat-tray-task-log-0") && !boxes.contains_key("chat-tray-task-log-1"), "only the task with a file has the Log: {seen:?}");
             assert!(boxes.contains_key("chat-tray-task-stop-0") && boxes.contains_key("chat-tray-task-stop-1"), "the Stop of the agent's own is there as it was: {seen:?}");
@@ -72,7 +73,7 @@ fn a_task_that_has_no_stop_has_the_door_to_the_agents_screen_where_its_card_has_
     let asked = asked_of(cx, &view);
     handle
         .update(cx, |_, window, cx| {
-            let boxes = drawn_at(window, cx, 420.0);
+            let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-running", 420.0);
             let seen = names_with(&boxes, "chat-tray-task");
             assert!(!boxes.contains_key("chat-tray-task-door-0"), "a task that the agent can stop needs no door: {seen:?}");
             assert!(boxes.contains_key("chat-tray-task-door-1") && boxes.contains_key("chat-tray-task-state-1"), "the one that it cannot has the door and says why under its name: {seen:?}");
@@ -85,10 +86,10 @@ fn a_task_that_has_no_stop_has_the_door_to_the_agents_screen_where_its_card_has_
 #[gpui_kit::test]
 fn an_agent_whose_card_has_no_word_for_its_tasks_has_no_door_though_its_task_has_no_stop(cx: &mut TestAppContext) {
     let items = vec![task("bx1", "Run the build", true, None), task("wf2", "Review the diff", false, None)];
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_began("pi", items));
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_that_began("pi", items));
     handle
         .update(cx, |_, window, cx| {
-            let boxes = drawn_at(window, cx, 420.0);
+            let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-running", 420.0);
             assert!(boxes.contains_key("chat-tray-task-state-1") && !boxes.contains_key("chat-tray-task-door-1"), "{:?}", names_with(&boxes, "chat-tray-task"));
         })
         .unwrap();

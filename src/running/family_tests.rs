@@ -90,7 +90,7 @@ fn wait_under(leader: u32, name: &str, but: &[Pid]) -> Pid {
 /// A Stop of the program that is listed.
 fn stop(pid: Pid, hard: bool) -> Result<(), String> {
     let started = procinfo::started_secs(pid).expect("the program runs");
-    end(&Do { pid, started, hard })
+    end(&Do { pid, started, hard, also: Vec::new() })
 }
 
 /// The program that started a server has ended, and the server goes on with a parent that is not there: the list of the parents does not reach it from the agent, and what holds the agent's
@@ -158,7 +158,7 @@ fn a_stop_that_asks_ends_what_the_program_started_with_it() {
 fn a_stop_of_a_number_that_is_not_the_program_listed_touches_no_family() {
     let (family, [_, launcher, server]) = Family::start();
     let started = procinfo::started_secs(launcher.pid).expect("the launcher runs");
-    end(&Do { pid: launcher.pid, started: started + 100, hard: true }).expect("nothing to do is no fault");
+    end(&Do { pid: launcher.pid, started: started + 100, hard: true, also: Vec::new() }).expect("nothing to do is no fault");
     assert!(!launcher.ended() && !server.ended(), "nothing was ended: the number is another program's now");
     drop(family);
 }

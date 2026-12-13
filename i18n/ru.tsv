@@ -2126,8 +2126,6 @@ Plugin · {name}	Плагин · {name}
 {plugin}: {title}	{plugin}: {title}
 Nothing to choose from. Type your own answer and press Enter.	Выбирать не из чего. Введите свой ответ и нажмите Enter.
 # src/workspace/proc_card.rs
-Left running by the agent. Stop asks one to end.	Оставлено запущенным агентом. «Остановить» просит процесс завершиться.
-Stop asks one to end.	«Остановить» просит процесс завершиться.
 # src/workspace/quick_look.rs
 Quick Look looks at the screen of a Terminal	Quick Look смотрит на экран терминала
 Quick Look did not open	Quick Look не открылся
@@ -7833,7 +7831,6 @@ Install…	Установить…
 # src/words_running.rs
 Processes	Процессы
 Processes in this pane	Процессы в этой панели
-Asked to stop	Просьба остановиться отправлена
 Still running	Всё ещё работает
 Stop anyway	Всё равно остановить
 Unnamed process	Процесс без имени
@@ -8632,6 +8629,8 @@ panel tab open show	панель вкладка открыть показать
 Thread settings	Настройки Треда
 omp's settings, in this Thread	настройки omp в этом Треде
 thread settings omp config preferences options configure /settings	настройки треда omp конфигурация параметры опции настроить /settings
+Show what is running	Показать, что запущено
+running processes programs commands background jobs servers stop	запущено запущенные процессы программы команды фон задачи серверы остановить
 {why}, so a press changes nothing	{why}, поэтому нажатие ничего не меняет
 theme colour color scheme	тема цвет цветовая схема
 The desktop shows faintly through the window	Рабочий стол слабо просвечивает сквозь окно
@@ -9636,7 +9635,6 @@ servers	серверы
 
 # Background tasks that are no program (chat_ui/tray_view.rs)
 Unnamed task	Задача без названия
-{n} in the background	{n} в фоне	{n} в фоне	{n} в фоне
 Log	Журнал
 The agent has no Stop for it. Type {word} in its Terminal	У агента нет для неё остановки. Введите {word} в его Терминале
 

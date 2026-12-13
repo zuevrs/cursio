@@ -3,9 +3,8 @@
 //! edge, with a fill, a ring and round corners at its top, the field's own top corners squared to meet it, and the card of the agents joined to it as a tab: a form drawn over the field. It is
 //! gone. The row is what Cursor draws (`ui-agent-tray__prompt-header-agents-pill`, composer/m09032): outline pills `POD` (28) high standing `POD_AIR` (8) over the field's top edge, with nothing
 //! under them and no ground of their own, and the field has all four of its corners. The row holds the working line first (the pill, where the agent works and its own line is out of sight), then
-//! the pills in the order of the row: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the ones that say how the folder stands (the changes, the server; the branch is no pill of the row, it is the chain at the left of the bar's foot, `branch_chip`). The programs
-//! the agent left running are not a pill here while the quiet block of them stands in the flow (`tray.rs`, `b1422`: it tells a state and takes no room from the field, and it is the one thing
-//! of this zone that was not moved; `Running 2` is the pill for where that block does not stand).
+//! the pills in the order of the row: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the ones that say how the folder stands (the changes, the server; the branch is no pill of the row, it is the chain at the left of the bar's foot, `branch_chip`), and last
+//! `Running 2`, which is the one way in to what the agent left running: its tray lists a row for each command, and the pill is there only while something is (`tray_view.rs`).
 //!
 //! A press on a pill opens ITS TRAY over the row: one shape for all (`tray_shell`: the field's width as Cursor's trays are, the corner of a tray on the ladder, one soft shadow, at most `CARD_MOST` high and
 //! scrolling inside itself), `POD_AIR` over the pills and over the Thread without taking any room from either, and ONE motion for its coming (`motion::tray_in`). One tray is open at a time; a press away
@@ -45,9 +44,6 @@ pub(super) struct FootHold {
     files_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     /// Where the Thread's live line was painted at the last frame (`live_line::hang` writes it, `foot` takes it): a tray stands over the line only where the line is right over the pills (`clear_over`).
     pub(super) line_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
-    /// Where the card of the programs left running (`tray_strip`) was painted at the last frame, in the flow over the row: the card of a failed turn stands over it (`tray_over`). `tray_strip` forgets it
-    /// in a frame that draws no tray.
-    pub(super) tray_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
 }
 
 /// What the plan's chip needs of the plan (`ChatView::plan_strip`): how far it has come, whether the agent holds a goal, and its card where it is open.
@@ -65,9 +61,6 @@ pub(super) struct Foot {
     pub line: Option<AnyElement>,
     /// The tray that a pill has open, over the row: none where no tray is open.
     pub card: Option<AnyElement>,
-    /// Whether that card is the way out of a failed turn and stands over the card of the programs left running (`tray_over`), which stays where it is: any other card is drawn in the place of that one,
-    /// and the programs' card gives way to it.
-    pub failed: bool,
 }
 
 /// How tall a pill of the row is: Cursor's `Agents` pill is 28 (`ui-agent-tray__prompt-header-agents-pill`, composer/m09032), and so are the others of its row.
@@ -91,14 +84,6 @@ pub(super) fn clear_over(line: Option<gpui_kit::Bounds<gpui_kit::Pixels>>, row: 
     let (Some(line), Some(row)) = (line, row) else { return 0.0 };
     let edge = row.origin.y - px(POD_AIR);
     if line.origin.y < edge && line.bottom() > edge { f32::from(edge - line.origin.y) + POD_AIR } else { 0.0 }
-}
-
-/// How much higher than its own air the card of a failed turn stands where the card of the programs left running stands over the row, in the flow: from the row's top edge up to that card's top, so that the
-/// way out stands over the programs, `POD_AIR` clear of them, and not in their place, where it lay over them and the card of the programs was left out. `tray` and `row` are the boxes of the last frame;
-/// where either was not drawn yet there is no lift.
-pub(super) fn tray_over(tray: Option<gpui_kit::Bounds<gpui_kit::Pixels>>, row: Option<gpui_kit::Bounds<gpui_kit::Pixels>>) -> f32 {
-    let (Some(tray), Some(row)) = (tray, row) else { return 0.0 };
-    f32::from(row.origin.y - tray.origin.y).max(0.0)
 }
 
 // ---- the pill of the row: Cursor's outline `Pill`, as numbers -------------------------------------------------------------------------------------------------------------------------------
@@ -334,6 +319,20 @@ impl ChatView {
         was
     }
 
+    /// Opens the list of what the agent left running, as a press on its chip does, and leaves it open where it is open already: the line `Processes` of the pane's menu,
+    /// a press on a row of the tab's card and the palette's `Show what is running` all come here. Says whether it is open now, and so false where nothing runs,
+    /// which has no chip and no list.
+    pub fn show_running(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.running_count(cx) == 0 {
+            return false;
+        }
+        if !self.pills.foot.hold.is_open(Kind::Running) {
+            self.pills.foot.hold.toggle(Slot::Chip(Kind::Running));
+            cx.notify();
+        }
+        true
+    }
+
     /// Whether the card of the plan is open over the row, for a test.
     #[cfg(test)]
     pub(super) fn strip_open(&self) -> bool {
@@ -439,7 +438,8 @@ impl ChatView {
             forget_named("chat-suggest-");
         }
         if open != Some(Slot::Chip(Kind::Running)) {
-            forget_named("chat-running-");
+            forget_named("chat-tray");
+            self.tray_own_open = false;
         }
         // A hidden box is measured all the same, so the probe is told that it is drawn at nothing: that is how a test and a script see that it is not
         // there to be pressed.
@@ -460,8 +460,7 @@ impl ChatView {
                 let place = if line.is_some() { spot() } else { on_the_field() };
                 place.child(self.tray_shell(vec![card], list, clear, cx)).into_any_element()
             });
-            // No row stands, so there is nothing that says where the programs' card ends: the way out takes its place and that card gives way to it, as before.
-            return Foot { line, card, failed: false };
+            return Foot { line, card };
         }
         let chips: Vec<AnyElement> = row.chips.iter().map(|chip| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), &mut acts, cx)).collect();
         let more = row.more.map(|more| self.more_chip(more, open == Some(Slot::More), cx));
@@ -479,16 +478,14 @@ impl ChatView {
             Some(Slot::Chip(Kind::Queue)) => self.queued_strip(cx).map(|strip| vec![strip]),
             Some(Slot::Chip(Kind::Files)) => self.suggestions_card(files, error, cx).map(|card| vec![card]),
             Some(Slot::More) => Some(vec![self.more_card(&row, &mut acts, cx)]),
-            // What the agent left running lists its programs, each with its Stop (`running_card.rs`).
-            Some(Slot::Chip(Kind::Running)) => Some(vec![self.running_card(cx)]),
+            // What the agent left running lists its commands, each with its Stop (`tray_view.rs`).
+            Some(Slot::Chip(Kind::Running)) => self.running_tray(cx).map(|card| vec![card]),
             // The chips of a side answer, of the changes and of the server have no card of their own here: their press is what their pill did.
             Some(Slot::Chip(_)) | None => None,
         };
         // A piece that the row did not take, and the card of `+N` did not either, was not drawn: the names inside it are not to be believed (b708).
         acts.forget_unplaced();
-        // The way out of a failed turn stands over the programs that the agent left running, which keep their card (`tray_over`), and takes the place of a card that a chip opened never.
-        let failed = body.is_none() && error_card.is_some();
-        let clear = if failed { clear.max(tray_over(self.pills.foot.tray_at.get(), self.pills.foot.row_at.get())) } else { clear };
+        // The way out of a failed turn takes the place of a card that a chip opened never.
         let body = body.or_else(|| error_card.map(|card| vec![card]));
         // The card is in a box that is the row's place, so that it stands over the row as it stood over the strip; it is no part of the row, which is drawn after
         // the field (see `Foot`).
@@ -515,7 +512,7 @@ impl ChatView {
             .children(chips)
             .children(more);
         let row_el = named(row_el, || "chat-foot-row".to_string());
-        Foot { line: Some(crate::probe::with_opacity(opacity, (0.0, 0.0), row_el)), card, failed }
+        Foot { line: Some(crate::probe::with_opacity(opacity, (0.0, 0.0), row_el)), card }
     }
 
     /// One chip of the row: a count that opens its tray (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`), or the pill that says how the folder stands, which

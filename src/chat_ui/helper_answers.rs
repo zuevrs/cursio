@@ -10,7 +10,7 @@
 
 use super::ask_card::{Act, Spec};
 use super::subagent_card as card;
-use super::subagent_list::{Entry, Of};
+use super::subagent_list::Entry;
 use super::*;
 
 /// How many chips of one question the row carries: a question with more choices is answered in the card that the Thread draws for it.
@@ -70,7 +70,7 @@ impl ChatView {
     /// None for a row that does not wait, for a helper that only the roster tells of (it has no card to hold a question) and for a question that is another helper's. While an
     /// answer is on its way there is nothing to press and the words stay.
     pub(super) fn helper_ask(&self, entry: &Entry, cx: &App) -> Option<HelperAsk> {
-        if !entry.waits() || entry.of != Of::Helper {
+        if !entry.waits() {
             return None;
         }
         let (ask, ix) = self.ask_now(cx)?;

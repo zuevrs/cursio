@@ -127,7 +127,7 @@ fn a_stop_asks_first_and_only_a_press_after_the_wait_ends_the_program_with_no_as
     assert!(talk.stops.is_empty(), "a program that is not in the list is never touched");
 
     talk.says(Input::StopRun { pid: 200 });
-    assert_eq!(talk.stops, [Do { pid: 200, started, hard: false }], "the first press asks the program to end");
+    assert_eq!(talk.stops, [Do { pid: 200, started, hard: false, also: Vec::new() }], "the first press asks the program to end");
     let told = talk.heard();
     assert_eq!(running_of(&told).map(|rows| rows[0].stop.clone()), Some(StopState::Asked), "and the card says that it was asked");
 
@@ -139,7 +139,7 @@ fn a_stop_asks_first_and_only_a_press_after_the_wait_ends_the_program_with_no_as
     assert_eq!(running_of(&talk.heard()).map(|rows| rows[0].stop.clone()), Some(StopState::Stuck), "it did not end: the card says so");
 
     talk.says(Input::StopRun { pid: 200 });
-    assert_eq!(talk.stops.last(), Some(&Do { pid: 200, started, hard: true }), "a press after the wait ends it with no asking");
+    assert_eq!(talk.stops.last(), Some(&Do { pid: 200, started, hard: true, also: Vec::new() }), "a press after the wait ends it with no asking");
     assert_eq!(talk.stops.len(), 2);
 
     talk.ev(Ev::StopFailed { pid: 200, why: "not allowed".to_string() });

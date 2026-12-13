@@ -229,6 +229,8 @@ mod proc_adapter_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod proc_card_close_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod proc_refused_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod proc_thread_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod proc_head_window_tests;

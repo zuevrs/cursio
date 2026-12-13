@@ -414,22 +414,21 @@ fn a_turn_that_left_two_running() -> Vec<Event> {
 #[gpui_kit::test]
 fn letters_go_to_the_field_after_the_card_of_the_processes_is_shut_by_escape_and_by_a_click_outside(cx: &mut TestAppContext) {
     for how in [Away::Escape, Away::Click] {
-        let _chip = crate::chat_ui::ChipBack::put();
         let (_guard, handle, _terminal, view) = open_thread(cx, a_turn_that_left_two_running());
         cx.update_window(handle, |_, window, cx| {
             let open = drawn_with_card(window, cx, &view, "chat-foot-chip-running", 700.0);
-            assert!(open.contains_key("chat-running-card"), "the card of the processes is open: {:?}", names_with(&open, "chat-"));
+            assert!(open.contains_key("chat-tray"), "the list of the processes is open: {:?}", names_with(&open, "chat-"));
         })
         .unwrap();
-        put_away(cx, handle, how, &["chat-foot-card", "chat-running-card"]);
+        put_away(cx, handle, how, &["chat-foot-card", "chat-tray"]);
         type_into(cx, handle, &view, "one", &format!("{how:?}: after the card of the processes"));
     }
 }
 
 #[gpui_kit::test]
-fn letters_go_to_the_field_while_the_tray_of_the_programs_left_running_stands_over_it(cx: &mut TestAppContext) {
+fn letters_go_to_the_field_while_the_chip_of_the_programs_left_running_stands_over_it(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = open_thread(cx, a_turn_that_left_two_running());
-    type_into(cx, handle, &view, "one", "the tray of two programs stands over the field");
+    type_into(cx, handle, &view, "one", "the chip of two programs stands over the field");
 }
 
 fn agent(name: &str, word: &str, in_use: bool, open: usize) -> AgentRow {

@@ -72,7 +72,7 @@ fn a_switch_that_would_end_programs_waits_for_the_card_and_keep_leaves_the_threa
     assert_eq!(who_and_panes(cx, &scene), ("Claude Code".to_string(), 1), "the Thread is Claude's still, in its own pane");
     let seen = controls(cx, &scene);
     assert!(seen.contains("chat-leaving-switch:") && seen.contains("chat-leaving-keep:"), "the card stands with its two buttons:\n{seen}");
-    assert!(!seen.contains("chat-tray:"), "in the place of the tray, which lists the same programs:\n{seen}");
+    assert!(!seen.contains("chat-tray:"), "the card does not open the list of the same programs beside it:\n{seen}");
 
     click(cx, scene.handle, "chat-leaving", "chat-leaving-keep");
     settle(cx, scene.handle);
@@ -80,10 +80,10 @@ fn a_switch_that_would_end_programs_waits_for_the_card_and_keep_leaves_the_threa
     assert!(!continued_with_codex(&rows), "keeping the agent is not a switch: {rows:?}");
     assert_eq!(who_and_panes(cx, &scene), ("Claude Code".to_string(), 1));
     let seen = controls(cx, &scene);
-    // Mended to the new fact: this Thread is at its limit, so the card of the way out of that failed turn is the one that stands over the field once the card of the leave is gone, and the tray
-    // stays under it: the way out stands over the programs and no longer in their place (`foot_chips::tray_over`).
+    // Mended to the new fact: this Thread is at its limit, so the card of the way out of that failed turn is the one that stands over the field once the card of the leave is gone; what runs
+    // is a chip in the row under it, and its list is shut, as it is until the person opens it.
     assert!(!seen.contains("chat-leaving-switch:") && seen.contains("chat-error-card:"), "the card is gone and the card of the failed turn is back:\n{seen}");
-    assert!(seen.contains("chat-tray:"), "the programs keep their tray under the card of the failed turn:\n{seen}");
+    assert!(seen.contains("chat-foot-chip-running:") && !seen.contains("chat-tray:"), "the programs keep their chip under the card of the failed turn, with the list shut:\n{seen}");
 }
 
 #[gpui_kit::test]

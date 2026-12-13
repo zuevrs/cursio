@@ -59,7 +59,7 @@ pub(crate) struct Row {
 }
 
 /// The names that scripts and tests know the parts of a row by: `{prefix}-{part}-{scope}{pid}`. The head's are `pane-proc-name-61-300` (its
-/// scope is the pane and a dash), the foot's `chat-running-name-300` (it has none). The parts are `row`, `name`, `facts`, `tail` and `state`.
+/// scope is the pane and a dash); a place that has no pane has no scope (`{prefix}-name-300`). The parts are `row`, `name`, `facts`, `tail` and `state`.
 pub(crate) struct Names {
     pub(crate) prefix: &'static str,
     pub(crate) scope: String,

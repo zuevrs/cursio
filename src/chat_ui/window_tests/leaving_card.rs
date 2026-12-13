@@ -63,13 +63,13 @@ fn watch_leaves(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<RefCell
     (told, listening)
 }
 
-/// A switch that would end programs asks first: ONE card stands over the field in the place of the tray, names the programs (the folder and how long each has been
+/// A switch that would end programs asks first: ONE card stands over the field, names the programs (the folder and how long each has been
 /// there beside it) and has `Keep Claude` and `Switch anyway`. It is the same at 860 points and at 360, with its buttons inside it.
 #[gpui_kit::test]
-fn a_switch_that_ends_programs_asks_first_with_one_card_in_the_place_of_the_tray(cx: &mut TestAppContext) {
+fn a_switch_that_ends_programs_asks_first_with_one_card_over_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, after_a_turn(dev_server()));
     let before = redrawn(cx, handle, &view);
-    assert!(before.contains_key("chat-tray") && !before.contains_key("chat-leaving"), "the tray lists them, and no card: {:?}", before.keys().collect::<Vec<_>>());
+    assert!(before.contains_key("chat-foot-chip-running") && !before.contains_key("chat-leaving"), "the chip says them, and no card: {:?}", before.keys().collect::<Vec<_>>());
 
     assert!(asks(cx, &view, None, false), "programs are left, so the card stands and the switch waits");
     cx.update_window(handle, |_, window, cx| {
@@ -80,7 +80,7 @@ fn a_switch_that_ends_programs_asks_first_with_one_card_in_the_place_of_the_tray
             let boxes = frames_of(window, cx);
             let names: Vec<&String> = boxes.keys().filter(|name| name.starts_with("chat-leaving") || name.starts_with("chat-tray")).collect();
             let (card, title, keep, go) = (boxes["chat-leaving"], boxes["chat-leaving-title"], boxes["chat-leaving-keep"], boxes["chat-leaving-switch"]);
-            assert!(!boxes.contains_key("chat-tray"), "{width}: the card stands where the tray stood: {names:?}");
+            assert!(!boxes.contains_key("chat-tray"), "{width}: the list of what runs is not opened by the card: {names:?}");
             assert!(boxes.contains_key("chat-leaving-program-0") && boxes.contains_key("chat-leaving-program-1"), "{width}: each program has a line: {names:?}");
             assert!(!boxes.contains_key("chat-leaving-program-2") && !boxes.contains_key("chat-leaving-more"), "{width}: two programs, two lines: {names:?}");
             assert!(card.0 >= -0.5 && card.0 + card.2 <= width + 0.5, "{width}: the card is inside the pane: {card:?}");
@@ -120,9 +120,9 @@ fn the_card_names_three_programs_and_says_how_many_more(cx: &mut TestAppContext)
     assert!(!boxes.contains_key("chat-leaving-program-3") && boxes.contains_key("chat-leaving-more"), "the fourth is `and 1 more`: {:?}", boxes.keys().collect::<Vec<_>>());
 }
 
-/// `Keep Claude` puts the card away and the tray comes back; the Thread forgets nothing it was not told, and asks again for the next switch.
+/// `Keep Claude` puts the card away; the Thread forgets nothing it was not told, and asks again for the next switch.
 #[gpui_kit::test]
-fn keep_puts_the_card_away_and_the_tray_back_and_the_next_switch_asks_again(cx: &mut TestAppContext) {
+fn keep_puts_the_card_away_and_the_next_switch_asks_again(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, after_a_turn(dev_server()));
     let (told, _listening) = watch_leaves(&view, cx);
     assert!(asks(cx, &view, None, false));
@@ -131,7 +131,7 @@ fn keep_puts_the_card_away_and_the_tray_back_and_the_next_switch_asks_again(cx: 
     cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-leaving-keep")).unwrap();
     let after = redrawn(cx, handle, &view);
     assert!(!after.keys().any(|name| name.starts_with("chat-leaving")), "the card is gone: {:?}", after.keys().collect::<Vec<_>>());
-    assert!(after.contains_key("chat-tray"), "and the tray is back");
+    assert!(after.contains_key("chat-foot-chip-running"), "and the chip is where it was");
     assert!(told.borrow().is_empty(), "nothing was told to the window: {:?}", told.borrow());
     assert!(asks(cx, &view, None, false), "the next switch is asked as the first was");
 }

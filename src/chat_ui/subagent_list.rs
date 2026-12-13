@@ -1,9 +1,9 @@
-//! The Thread's ONE list of the helpers that work and worked in it: the subagents that its agent runs, and the programs and background tasks that it left running. Cursor has one
-//! pill in the strip over the field (`Agents`, a count) that opens one list of what works now and, under it, `Recent`; this is ours, built from the same data as the cards of the
-//! Thread (`subagent_card`) and the tray (`tray`), so that nothing is told twice and nothing is left out.
+//! The Thread's ONE list of the helpers that work and worked in it: the subagents that its agent runs. Cursor has one pill in the strip over the field (`Agents`, a count) that opens
+//! one list of what works now and, under it, `Recent`; this is ours, built from the same data as the cards of the Thread (`subagent_card`), so that nothing is told twice and nothing is
+//! left out. What the agent left running (its commands and its background tasks) is no helper: it has its own list and its own pill (`Running`, `tray_view.rs`).
 //!
-//! What is listed is what the window knows, never a guess: a card of the Thread that began a subagent, a subagent that only the roster tells of (an agent that tells its helpers apart
-//! from the calls that began them), a program that a command left running, and a task that the agent told as its own. A card that began helpers of the roster is no helper itself, its
+//! What is listed is what the window knows, never a guess: a card of the Thread that began a subagent, and a subagent that only the roster tells of (an agent that tells its helpers apart
+//! from the calls that began them). A card that began helpers of the roster is no helper itself, its
 //! children are (the same helper is not two rows); a helper that a session told again from its history is not listed, since it works in no one's name any more. The model is
 //! data in and data out (`arrange`, `Listing`), so that a test makes the Thread up and reads the count, the order and what each agent allows; the drawing is the second half of the file.
 //!
@@ -14,7 +14,7 @@
 
 use super::subagent_card::{self as card, Phase};
 use super::thread_card::{self, Head, Row as Line, Seat, ThreadCard};
-use super::tray::{self, Tray};
+use super::tray;
 use super::*;
 use crate::acp::plan::AgentStatus;
 
@@ -59,25 +59,13 @@ const DENSE_FROM: usize = 4;
 /// How wide the last word of a row is at least (`2.9s`, `13s`), so that the words over it do not move with the figures.
 const LAST_WORD: f32 = 40.0;
 
-/// What a row of the list is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Of {
-    /// A subagent: its card among the Thread's items where it has one, or only the roster's word of it.
-    Helper,
-    /// A program that a command of the agent left running.
-    Program { key: tray::Key },
-    /// A background task that the agent told as its own.
-    Task { id: String },
-}
-
 /// One row of the list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Entry {
-    /// What names it to a press and to the side view: the id of its card, the roster's id of a helper that has no card, `run:PID:SINCE` and `task:ID`.
+    /// What names it to a press and to the side view: the id of its card, or the roster's id of a helper that has no card.
     pub(super) key: String,
-    pub(super) of: Of,
     pub(super) title: String,
-    /// The model it runs, or the kind of agent where that tells something; a program has none.
+    /// The model it runs, or the kind of agent where that tells something.
     pub(super) model: Option<String>,
     pub(super) phase: Phase,
     /// The one line under the title: what it does now, or how it ended.
@@ -90,8 +78,6 @@ pub(super) struct Entry {
     pub(super) agent: String,
     /// Whether the row has a Stop that does something.
     pub(super) stop: bool,
-    /// The word of that Stop where it is not plain `Stop` (a program that did not end when it was asked says `Stop anyway`).
-    pub(super) stop_word: Option<&'static str>,
     /// Whether the agent takes words for this helper while it works (omp's RPC).
     pub(super) steer: bool,
     /// Done while this window had it, and not opened since: the dot of an unread card.
@@ -229,8 +215,7 @@ fn stands(entries: &[Entry], turn_goes_on: bool) -> bool {
 const CARD_CALLS: &str = "card_calls";
 
 impl ChatView {
-    /// The entries of the Thread as they stand now, in the order they began: the cards of its subagents, the helpers that only the roster tells of, and then the programs and the
-    /// tasks that the agent left running (where the tray may stand).
+    /// The entries of the Thread as they stand now, in the order they began: the cards of its subagents, and the helpers that only the roster tells of.
     pub(super) fn sub_entries(&self, cx: &App) -> Vec<Entry> {
         let Some(log) = self.terminal.read(cx).chat() else { return Vec::new() };
         let mut entries: Vec<Entry> = Vec::new();
@@ -263,11 +248,6 @@ impl ChatView {
         if !stands(&entries, log.working.is_some()) {
             entries.clear();
         }
-        if tray::stands() && tray::may_stand(log.over, self.still, false) {
-            let now = super::running_card::now_secs();
-            entries.extend(Tray::all(&log.running).iter().map(|row| program_entry(row, now, self.theme)));
-            entries.extend(tray::tasks_of(&log.subagents).iter().map(task_entry));
-        }
         entries
     }
 
@@ -282,12 +262,7 @@ impl ChatView {
     #[cfg(test)]
     pub(super) fn subagents_standing(&self, cx: &App) -> (usize, usize, bool) {
         let list = self.sub_listing(cx);
-        let helper = |entry: &&Entry| matches!(entry.of, Of::Helper);
-        (
-            list.active.iter().filter(helper).count() + list.recent.iter().filter(helper).count(),
-            list.active.iter().filter(helper).count(),
-            list.recent.iter().filter(helper).any(|entry| entry.phase == Phase::Failed),
-        )
+        (list.active.len() + list.recent.len(), list.active.len(), list.recent.iter().any(|entry| entry.phase == Phase::Failed))
     }
 
     /// The row of a subagent that a card of the Thread stands for.
@@ -327,7 +302,6 @@ impl ChatView {
         let seen = self.is_open(&format!("subagent-seen-{}", tool.id), false);
         Entry {
             key: tool.id.clone(),
-            of: Of::Helper,
             title,
             model,
             phase,
@@ -335,7 +309,6 @@ impl ChatView {
             took,
             agent: tool.agent.clone().unwrap_or_else(|| "subagent".to_string()),
             stop: log.can_steer_subagents && at_work && own_card,
-            stop_word: None,
             steer: log.can_steer_subagents && at_work && own_card,
             unread: card::unread(phase, ix < log.history, seen),
             quiet: quiet.is_some(),
@@ -377,7 +350,6 @@ impl ChatView {
         let words = if asked { super::running_card::stop_words(&crate::running::StopState::Asked, self.theme).0.unwrap_or(status.words) } else { status.words };
         Entry {
             key: sub.id.clone(),
-            of: Of::Helper,
             title: roster_title(sub),
             model,
             phase,
@@ -386,7 +358,6 @@ impl ChatView {
             sub: sub.id.clone(),
             agent: sub.agent.clone(),
             stop: (log.can_steer_subagents || stoppable) && at_work,
-            stop_word: None,
             steer: log.can_steer_subagents && at_work,
             unread: card::unread(phase, false, self.is_open(&format!("subagent-seen-{}", sub.id), false)),
             quiet: false,
@@ -401,53 +372,10 @@ struct Run {
     took: Option<String>,
 }
 
-/// The row of a program that a command of the agent left running: it is at work for as long as it is listed, and it has the Stop of the tray's rows, in the words that the tray gives a
-/// Stop that was pressed (`Stopping`, `Still running`, `Did not stop`).
-fn program_entry(row: &tray::Row, now: u64, theme: Theme) -> Entry {
-    let (says, _, button) = super::running_card::stop_words(&row.stop, theme);
-    Entry {
-        key: format!("run:{}:{}", row.key.0, row.key.1),
-        of: Of::Program { key: row.key },
-        title: row.label.clone(),
-        model: Some(tray::kind_words("shell")),
-        phase: Phase::Working,
-        says: says.unwrap_or_default(),
-        took: Some(super::running_card::how_long(now, row.since)),
-        sub: String::new(),
-        agent: String::new(),
-        stop: row.offers_a_press() && button.is_some(),
-        stop_word: button.map(|(word, _)| word),
-        steer: false,
-        unread: false,
-        quiet: false,
-    }
-}
-
-/// The row of a background task that the agent told as its own.
-fn task_entry(row: &tray::TaskRow) -> Entry {
-    Entry {
-        key: format!("task:{}", row.id),
-        of: Of::Task { id: row.id.clone() },
-        title: row.label.clone(),
-        model: Some(tray::kind_words(&row.kind)).filter(|kind| !kind.is_empty()),
-        phase: Phase::Working,
-        says: String::new(),
-        took: None,
-        sub: row.id.clone(),
-        agent: String::new(),
-        stop: row.offers_a_press(),
-        stop_word: None,
-        steer: false,
-        unread: false,
-        quiet: false,
-    }
-}
-
 // ---- the drawing ----------------------------------------------------------------------------------------------------------
 
 /// The ink of the dot of a row: at work in the ink of the words, waiting for the person in the ink of `waiting`, done and not opened yet in the one of `done`, failed in the failure's,
-/// and the rest in the faint one (the dot of a card of the Thread says the same, `subagent_card`). A program or a task is at work and says so the same way: the `waiting` ink that the
-/// tray's own rows have would say, in a list with the subagents, that the person is asked for something.
+/// and the rest in the faint one (the dot of a card of the Thread says the same, `subagent_card`).
 fn dot_ink(entry: &Entry, theme: Theme) -> gpui_kit::Hsla {
     match entry.phase {
         Phase::Working => theme.text,
@@ -572,77 +500,40 @@ impl ChatView {
             line = line.figures(div().max_w(px(120.0)).truncate().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(model.clone())));
         }
         let mut ways: Vec<AnyElement> = Vec::new();
-        // The card that a press on the item opens: the key of a helper's side view; a program and a task have none.
-        let mut opens: Option<String> = None;
-        match &entry.of {
-            Of::Helper => {
-                line = line.mark(format!("chat-subagent-row-{}", entry.sub));
-                if entry.steer {
-                    let (id, agent) = (entry.sub.clone(), entry.agent.clone());
-                    ways.push(
-                        named(
-                            thread_card::action(("chat-subagent-steer-btn", n), format!("subagent-steer-{n}"), tr!("Steer"), dim(theme)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.steer_subagent(id.clone(), agent.clone(), window, cx);
-                            })),
-                            {
-                                let probe = entry.sub.clone();
-                                move || format!("chat-subagent-steer-{probe}")
-                            },
-                        )
-                        .into_any_element(),
-                    );
-                }
-                if entry.stop {
-                    let (id, agent) = (entry.sub.clone(), entry.agent.clone());
-                    ways.push(
-                        named(
-                            thread_card::action(("chat-subagent-cancel-btn", n), format!("subagent-cancel-{n}"), tr!("Stop"), dim(theme)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.cancel_subagent(id.clone(), agent.clone(), cx);
-                            })),
-                            {
-                                let probe = entry.sub.clone();
-                                move || format!("chat-subagent-cancel-{probe}")
-                            },
-                        )
-                        .into_any_element(),
-                    );
-                }
-                opens = Some(entry.key.clone());
-            }
-            Of::Program { key } => {
-                let key = *key;
-                line = line.mark(format!("chat-subagents-run-{n}"));
-                if let Some(word) = entry.stop_word.filter(|_| entry.stop) {
-                    ways.push(
-                        named(
-                            thread_card::action(("chat-subagents-run-stop-btn", n), format!("subagents-run-stop-{n}"), word, dim(theme)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.stop_listed_program(key, cx);
-                            })),
-                            move || format!("chat-subagents-run-stop-{n}"),
-                        )
-                        .into_any_element(),
-                    );
-                }
-            }
-            Of::Task { id } => {
-                let id = id.clone();
-                line = line.mark(format!("chat-subagents-task-{n}"));
-                if entry.stop {
-                    ways.push(
-                        named(
-                            thread_card::action(("chat-subagents-task-stop-btn", n), format!("subagents-task-stop-{n}"), tr!("Stop"), dim(theme)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.tray_stop_task(id.clone(), window, cx);
-                            })),
-                            move || format!("chat-subagents-task-stop-{n}"),
-                        )
-                        .into_any_element(),
-                    );
-                }
-            }
+        // The card that a press on the item opens: the key of the helper's side view.
+        let opens = Some(entry.key.clone());
+        line = line.mark(format!("chat-subagent-row-{}", entry.sub));
+        if entry.steer {
+            let (id, agent) = (entry.sub.clone(), entry.agent.clone());
+            ways.push(
+                named(
+                    thread_card::action(("chat-subagent-steer-btn", n), format!("subagent-steer-{n}"), tr!("Steer"), dim(theme)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.steer_subagent(id.clone(), agent.clone(), window, cx);
+                    })),
+                    {
+                        let probe = entry.sub.clone();
+                        move || format!("chat-subagent-steer-{probe}")
+                    },
+                )
+                .into_any_element(),
+            );
+        }
+        if entry.stop {
+            let (id, agent) = (entry.sub.clone(), entry.agent.clone());
+            ways.push(
+                named(
+                    thread_card::action(("chat-subagent-cancel-btn", n), format!("subagent-cancel-{n}"), tr!("Stop"), dim(theme)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.cancel_subagent(id.clone(), agent.clone(), cx);
+                    })),
+                    {
+                        let probe = entry.sub.clone();
+                        move || format!("chat-subagent-cancel-{probe}")
+                    },
+                )
+                .into_any_element(),
+            );
         }
         let item_group: SharedString = format!("chat-subagent-item-{n}-wrap").into();
         // How long it has been at work, or a question of its own that waits: the last word of the row, where the card's own words end.
@@ -775,8 +666,7 @@ impl ChatView {
         }
     }
 
-    /// `Stop all`: the first press asks (`Confirm`), the second stops every helper, program and task that has a Stop, each as its own row would (the agent is asked by its own request;
-    /// a program decides what a stop means).
+    /// `Stop all`: the first press asks (`Confirm`), the second stops every helper that has a Stop, each as its own row would (the agent is asked by its own request).
     pub(super) fn stop_all_listed(&mut self, cx: &mut Context<Self>) {
         let listing = self.sub_listing(cx);
         let stoppable: Vec<Entry> = listing.stoppable().into_iter().cloned().collect();
@@ -787,30 +677,7 @@ impl ChatView {
         }
         self.subs.confirming = None;
         for entry in stoppable {
-            match entry.of {
-                Of::Helper => self.cancel_subagent(entry.sub.clone(), entry.agent.clone(), cx),
-                Of::Program { key } => self.stop_listed_program(key, cx),
-                Of::Task { id } => {
-                    if self.tray_tasks_now(false, cx).iter().any(|row| row.id == id && row.offers_a_press()) {
-                        self.tell(&chat::Input::StopTask { id }, cx);
-                    }
-                }
-            }
-        }
-        cx.notify();
-    }
-
-    /// A press on the Stop of a program in the list: the program is looked for in the Thread's list as it is now (a number that another program was given since is not the one that was
-    /// drawn), and told once; what a stop means is the program's own decision (`running::Watch::stop`).
-    pub(super) fn stop_listed_program(&mut self, key: tray::Key, cx: &mut Context<Self>) {
-        let pid = self
-            .terminal
-            .read(cx)
-            .chat()
-            .filter(|log| tray::may_stand(log.over, self.still, false))
-            .and_then(|log| Tray::all(&log.running).into_iter().find(|row| row.key == key && row.offers_a_press()).map(|row| row.key.0));
-        if let Some(pid) = pid {
-            self.running_stop(pid, cx);
+            self.cancel_subagent(entry.sub.clone(), entry.agent.clone(), cx);
         }
         cx.notify();
     }
@@ -823,7 +690,6 @@ mod tests {
     fn helper(key: &str, phase: Phase) -> Entry {
         Entry {
             key: key.to_string(),
-            of: Of::Helper,
             title: key.to_string(),
             model: None,
             phase,
@@ -832,7 +698,6 @@ mod tests {
             sub: key.to_string(),
             agent: "explore".to_string(),
             stop: matches!(phase, Phase::Working | Phase::Waiting),
-            stop_word: None,
             steer: false,
             unread: false,
             quiet: false,

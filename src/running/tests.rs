@@ -119,7 +119,8 @@ fn a_shell_stands_for_what_runs_in_it_and_by_itself_is_no_row() {
     let procs = [seen(500, 1, 11, "bash"), seen(501, 500, 11, "vite"), seen(502, 500, 11, "tail")];
     let watch = after_one_command(&procs, &[]);
     let names: Vec<String> = watch.rows(secs(15)).into_iter().map(|left| left.name).collect();
-    assert_eq!(names, ["vite", "tail"], "the shell is walked through to the two programs in it");
+    // Mended to the new count: the two programs that the shell began in the same second are one command, which is ONE row named by both (they were two rows).
+    assert_eq!(names, ["vite | tail"], "the shell is walked through to the programs in it, and what it began together is one row");
     let alone = after_one_command(&[seen(510, 1, 11, "zsh")], &[]);
     assert!(alone.rows(secs(15)).is_empty());
 }
@@ -137,9 +138,10 @@ fn what_a_program_started_is_one_row_and_its_lines_are_the_ones_that_can_be_read
 
 #[test]
 fn a_program_whose_parent_ended_is_listed_by_itself_and_the_rows_are_oldest_first_and_few() {
-    let mut procs = vec![seen(900, 1, 11, "later")];
+    // Mended to the new count: the programs that one parent began in the same second are one row, so each of these has a parent of its own (they were all the one that is gone).
+    let mut procs = vec![seen(900, 3900, 11, "later")];
     for n in 0..14 {
-        procs.push(seen(800 + n, 1, 11, &format!("job{n}")));
+        procs.push(seen(800 + n, 3800 + n, 11, &format!("job{n}")));
     }
     procs[0].started += 1;
     let watch = after_one_command(&procs, &[]);
@@ -155,13 +157,13 @@ fn stop_asks_first_waits_and_only_then_offers_the_hard_one() {
     let mut watch = after_one_command(&procs, &[]);
     assert_eq!(watch.stop(999, secs(16)), None, "a program that is not listed is never touched");
     let first = watch.stop(200, secs(16)).expect("the first press asks");
-    assert_eq!(first, Do { pid: 200, started: EPOCH + 11, hard: false });
+    assert_eq!(first, Do { pid: 200, started: EPOCH + 11, hard: false, also: Vec::new() });
     assert_eq!(watch.rows(secs(17))[0].stop, StopState::Asked);
     assert_eq!(watch.stop(200, secs(17)), None, "a press while the asking is waited for does nothing");
     assert_eq!(watch.rows(secs(19))[0].stop, StopState::Asked, "three seconds is not the wait yet");
     assert_eq!(watch.rows(secs(21))[0].stop, StopState::Stuck);
     let second = watch.stop(200, secs(21)).expect("the second press, after the wait, ends it with no asking");
-    assert_eq!(second, Do { pid: 200, started: EPOCH + 11, hard: true });
+    assert_eq!(second, Do { pid: 200, started: EPOCH + 11, hard: true, also: Vec::new() });
     assert_eq!(watch.rows(secs(22))[0].stop, StopState::Asked);
     assert!(matches!(watch.rows(secs(26))[0].stop, StopState::Failed { .. }), "still there after that: said so, not asked about again");
     let again = watch.stop(200, secs(27)).expect("a press after that starts over, with the asking");
@@ -331,7 +333,7 @@ fn a_stop_ends_the_program_that_was_listed_and_not_its_neighbour() {
     let mut one = standin("exec sleep 600");
     let other = standin("exec sleep 600");
     let started = crate::procinfo::started_secs(pid_of(&one)).expect("it is there");
-    end(&Do { pid: pid_of(&one), started, hard: false }).expect("the asking is sent");
+    end(&Do { pid: pid_of(&one), started, hard: false, also: Vec::new() }).expect("the asking is sent");
     let status = one.0.wait().expect("it ends");
     assert_eq!(status.signal(), Some(libc::SIGTERM));
     std::thread::sleep(Duration::from_millis(200));
@@ -351,7 +353,7 @@ fn a_stop_never_touches_a_number_that_belongs_to_another_program_now() {
     let program = standin("exec sleep 600");
     let started = crate::procinfo::started_secs(pid_of(&program)).expect("it is there");
     // The listed program began a minute before this one: its number was given to this one since.
-    end(&Do { pid: pid_of(&program), started: started - 60, hard: true }).expect("nothing to do is not a failure");
+    end(&Do { pid: pid_of(&program), started: started - 60, hard: true, also: Vec::new() }).expect("nothing to do is not a failure");
     std::thread::sleep(Duration::from_millis(300));
     assert!(Standin::alive(&program), "a program that is not the listed one is left alone, even for a hard stop");
 }
@@ -361,10 +363,10 @@ fn a_stop_never_touches_a_number_that_belongs_to_another_program_now() {
 fn a_program_that_will_not_be_asked_is_ended_by_the_second_kind_of_stop() {
     let mut stubborn = waits_for_the_words("trap '' TERM; echo ready; exec sleep 600");
     let started = crate::procinfo::started_secs(pid_of(&stubborn)).expect("it is there");
-    end(&Do { pid: pid_of(&stubborn), started, hard: false }).expect("the asking is sent");
+    end(&Do { pid: pid_of(&stubborn), started, hard: false, also: Vec::new() }).expect("the asking is sent");
     std::thread::sleep(Duration::from_millis(300));
     assert!(Standin::alive(&stubborn), "it does not end by being asked");
-    end(&Do { pid: pid_of(&stubborn), started, hard: true }).expect("the hard stop is sent");
+    end(&Do { pid: pid_of(&stubborn), started, hard: true, also: Vec::new() }).expect("the hard stop is sent");
     assert_eq!(stubborn.0.wait().expect("it ends").signal(), Some(libc::SIGKILL));
 }
 
@@ -374,5 +376,5 @@ fn a_program_that_is_gone_is_not_a_failure_of_the_stop() {
     let mut gone = standin("exit 0");
     let started = crate::procinfo::started_secs(pid_of(&gone)).unwrap_or(EPOCH);
     let _ = gone.0.wait();
-    assert_eq!(end(&Do { pid: pid_of(&gone), started, hard: false }), Ok(()));
+    assert_eq!(end(&Do { pid: pid_of(&gone), started, hard: false, also: Vec::new() }), Ok(()));
 }

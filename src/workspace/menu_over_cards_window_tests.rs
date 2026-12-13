@@ -1,5 +1,5 @@
 //! The menus of the window and its palette are painted over the cards that a Thread docks over its field (`layers::Layer::Menu`). The card of what the agent left running is laid in
-//! the window's deferred layer at the default priority, and a menu that was laid in the tree's own order is painted before every deferred layer: the tray stood over the middle lines of
+//! the window's deferred layer at the default priority, and a menu that was laid in the tree's own order is painted before every deferred layer: the list stood over the middle lines of
 //! the pane's menu and over the last rows of the palette, and took the presses that were meant for them. The test reads the ORDER that the window paints in (`probe::painted_over`),
 //! never a point: where the lines stand is not what was wrong. The windows are GPUI's test platform.
 
@@ -10,7 +10,7 @@ use crate::probe;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 
-/// A Thread whose agent left a build running, so that the tray lists it over the Thread's field, and the frame that draws it.
+/// A Thread whose agent left a build running, with the list of it that the chip opens over the Thread's field, and the frame that draws it.
 fn a_thread_with_a_tray(cx: &mut TestAppContext) -> (probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let (guard, handle, workspace) = a_thread_that_runs(cx, the_agent_with_a_build());
     cx.update(|cx| {
@@ -19,6 +19,7 @@ fn a_thread_with_a_tray(cx: &mut TestAppContext) -> (probe::WindowGuard, AnyWind
     });
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    super::popover_kit::open_chip(cx, handle, "chat-foot-chip-running", "chat-tray");
     (guard, handle, workspace)
 }
 
@@ -26,8 +27,8 @@ fn a_thread_with_a_tray(cx: &mut TestAppContext) -> (probe::WindowGuard, AnyWind
 fn over_the_tray(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> Option<bool> {
     probe::start_counting_places();
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-    assert!(probe::drawn_of("chat-tray-strip").is_some(), "the tray of the Thread is drawn over its field");
-    probe::painted_over(name, "chat-tray-strip")
+    assert!(probe::drawn_of("chat-foot-card").is_some(), "the list of what runs is drawn over the Thread's field");
+    probe::painted_over(name, "chat-foot-card")
 }
 
 #[gpui_kit::test]

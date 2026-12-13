@@ -104,13 +104,13 @@ fn a_thread_has_no_head_word_and_says_what_its_tray_lists_in_the_line_of_its_men
     the_engine_tells_of_the_build(cx, &workspace);
     let left = cx.update(|cx| workspace.read(cx).panes[&THREAD].terminal.read(cx).chat().map_or(0, |log| log.running.len()));
     assert_eq!(left, 1, "the engine told what the agent left running");
-    // Since b1422 the tray over the field says it (one row), and the chip is not drawn.
+    // MENDED to the new fact: the chip `Running 1` in the row of the foot says it, and its list is shut until the person opens it (the tray over the field that stood in the chip's place is gone).
     let foot = drawn(cx, handle, "chat-");
-    assert!(foot.iter().any(|name| name == "chat-tray-row-0") && !foot.iter().any(|name| name == "chat-foot-chip-running"), "the tray has the one row, and the chip is not there: {foot:?}");
+    assert!(foot.iter().any(|name| name == "chat-foot-chip-running") && !foot.iter().any(|name| name.starts_with("chat-tray")), "the chip is there with the list shut: {foot:?}");
     let shown = drawn(cx, handle, "pane-proc-");
     assert!(!shown.contains(&format!("pane-proc-{THREAD}")), "the head has no chip beside it: {shown:?}");
     assert_eq!(cx.update(|cx| workspace.read(cx).pane_running(THREAD, 800.0, false, cx)), None, "nothing is counted in the head");
-    assert_eq!(menu_line(cx, &workspace, THREAD).as_deref(), Some("Processes \u{b7} 1"), "and the menu has the line, which counts the tray's one program");
+    assert_eq!(menu_line(cx, &workspace, THREAD).as_deref(), Some("Processes \u{b7} 1"), "and the menu has the line, which counts the chip's one program");
 }
 
 #[gpui_kit::test]
@@ -265,8 +265,9 @@ fn a_thread_at_384_points_has_the_line_of_processes_in_its_menu_and_it_opens_the
     let (_guard, handle, workspace) = a_thread_that_runs(cx, the_agent_with_a_build());
     the_engine_tells_of_the_build(cx, &workspace);
     resize_to(cx, handle, 384.0);
+    // MENDED to the new fact: the chip of the foot is the way in again (the tray that stood in its place is gone), and it is there at this width.
     let foot = drawn(cx, handle, "chat-foot-chip-");
-    assert!(!foot.iter().any(|name| name == "chat-foot-chip-running"), "the chip of the foot is retired, the tray says it: {foot:?}");
+    assert!(foot.iter().any(|name| name == "chat-foot-chip-running"), "the chip of the foot says it: {foot:?}");
     assert!(!drawn(cx, handle, "pane-proc-").contains(&format!("pane-proc-{THREAD}")), "and the head has no word, as the head of a Thread has none");
     assert_eq!(menu_line(cx, &workspace, THREAD).as_deref(), Some("Processes \u{b7} 1"), "the menu has the line, with how many run");
     open_head_menu(cx, handle, &workspace);
@@ -280,7 +281,7 @@ fn a_thread_at_384_points_has_the_line_of_processes_in_its_menu_and_it_opens_the
 }
 
 #[gpui_kit::test]
-fn a_thread_at_384_points_says_its_program_in_the_tray_and_in_the_line_of_its_menu(cx: &mut TestAppContext) {
+fn a_thread_at_384_points_says_its_program_in_the_chip_and_in_the_line_of_its_menu(cx: &mut TestAppContext) {
     // The tray and the line of the menu are two places that say the same program (`a_thread_has_no_head_word_and_says_what_its_tray_lists_in_the_line_of_its_menu`,
     // at the width that the test above draws).
     // MENDED to the new fact (b2647): this test said that the menu has NO line where the tray has the row ("the line is for the want of the chip, and the menu does
@@ -289,8 +290,8 @@ fn a_thread_at_384_points_says_its_program_in_the_tray_and_in_the_line_of_its_me
     the_engine_tells_of_the_build(cx, &workspace);
     resize_to(cx, handle, 384.0);
     let foot = drawn(cx, handle, "chat-");
-    assert!(foot.iter().any(|name| name == "chat-tray-row-0"), "the tray has its row at 384 points (b1422: it stands in the place of the chip): {foot:?}");
-    assert_eq!(menu_line(cx, &workspace, THREAD).as_deref(), Some("Processes \u{b7} 1"), "and the menu has the line, one program as the tray has");
+    assert!(foot.iter().any(|name| name == "chat-foot-chip-running"), "the chip is in the row at 384 points: {foot:?}");
+    assert_eq!(menu_line(cx, &workspace, THREAD).as_deref(), Some("Processes \u{b7} 1"), "and the menu has the line, one program as the chip has");
     open_head_menu(cx, handle, &workspace);
     let lines = drawn(cx, handle, "pane-menu-");
     assert!(lines.iter().any(|name| name == "pane-menu-processes"), "and it is drawn: {lines:?}");

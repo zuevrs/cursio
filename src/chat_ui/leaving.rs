@@ -7,8 +7,8 @@
 //! The window decides what a switch is; this file is the card. The window asks the Thread (`ask_before_leaving`) just before it would go on, and the Thread answers whether
 //! the card now stands and the switch is to wait. A press on `Switch anyway` is told to the window as the switch it asked for (`ChatEvent::SwitchAnyway`), with the Thread
 //! holding that one leave until the switch comes back through the same door, and it goes by once; the window says when it has answered (`leaving_answered`), so a
-//! leave that came to nothing (the agent began a turn in between) does not stay for the next switch. The card is no new door and no new ask for the agent: it stands
-//! where the tray of the programs stands, in its place (the tray lists the same programs), and it is gone as soon as nothing is left running, a turn runs or the Thread is over.
+//! leave that came to nothing (the agent began a turn in between) does not stay for the next switch. The card is no new door and no new ask for the agent: it names the
+//! same commands that the list of what was left running does, and it is gone as soon as nothing is left running, a turn runs or the Thread is over.
 //! A switch that opens a new tab (the alt key) leaves the old Thread alive and is not asked.
 
 use super::foot_card::{FootCard, Sign, Way, DOT};
@@ -144,8 +144,8 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The card over the field, in the place of the tray, or none where it does not stand (a question of the agent's has the place, or no switch waits). The tray's rows are
-    /// the card's: the same programs, in the same order, with their folder and how long they have been there.
+    /// The card over the field, or none where it does not stand (a question of the agent's has the place, or no switch waits). Its rows are those of the list of what was left running:
+    /// the same commands, in the same order, with their folder and how long they have been there.
     pub(super) fn leaving_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
         forget_named("chat-leaving");
         if asking {
@@ -165,7 +165,7 @@ impl ChatView {
         let now = now_secs();
         let dim_ink = dim(theme);
         let with_folder = self.foot_width() >= FOLDER_FROM;
-        // The tray's rows are the card's: a dot, the program, and at the right where it runs and for how long.
+        // The rows are those of the list of what was left running: a dot, the program, and at the right where it runs and for how long.
         let mut rows: Vec<Row> = tray
             .rows
             .iter()

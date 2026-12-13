@@ -1,19 +1,19 @@
-//! The tray's drawing (`b1422`, way A, built; one of the cards of `foot_card.rs` since `pack_thread_foot_states_seen_1128`): ONE card above the field, there only while the agent has
-//! left something running. Its head says what it is (`3 processes`); under it a row for each program in the rows of the Thread's own cards: a small dot in the ink of `waiting`, its name
-//! in the quiet ink, how long it has been there at the right, and at the far right a `Stop` that is a word and not a button's fill. At rest the Stop is not drawn (it keeps its room, so
-//! nothing moves when the pointer comes); it shows where the pointer is on the row and where the keyboard is among the row's words. A program that did not end when it was asked says
-//! so under its name and keeps its button in view, because that is the thing to look at then.
+//! The list of what the agent left running, drawn (`b1422`; the tray of the chip `Running 3`, `foot_chips`): ONE card, which stands over the field only while the person has opened it and
+//! has no room anywhere while nothing is left. Its head says what it is, `Left running by the agent`; under it a row for each command in the rows of the Thread's own cards: a small dot in
+//! the ink of `waiting`, its name in the quiet ink, how long it has been there at the right, and at the far right a `Stop` that is a word and not a button's fill. Under the name, quietly,
+//! the last line that the command printed where it can be read. At rest the Stop is not drawn (it keeps its room, so nothing moves when the pointer comes); it shows where the pointer is on the
+//! row and where the keyboard is among the row's words. A command that did not end when it was asked says so under its name and keeps its button in view, because that is the thing to
+//! look at then.
 //!
-//! Under the rows, when the agent has helpers of its own (b2648, his A1009: the runner of its scripts, the servers of its plugins), ONE shut line says
-//! `The agent's own · 3`. It opens to a row for each, a dot, a name and how long, and has no Stop, since none of it is the person's to end. With nothing left
-//! by a command there is no tray, and so no line.
+//! After the commands come the tasks that the agent runs apart from its turns, and under them, when the agent has helpers of its own (b2648, his A1009: the runner of its scripts, the servers
+//! of its plugins), ONE shut line that says `The agent's own · 3`. It opens to a row for each, a dot, a name and how long, and has no Stop, since none of it is the person's to end.
 //!
-//! What a row is and which program a press is for is `tray.rs`; what a Stop has come to is the program's own word (`running_card::stop_words`,
-//! the table of `words_running`), and the press only tells which program (`Input::StopRun`), never a signal.
+//! What a row is and which command a press is for is `tray.rs`; what a Stop has come to is the program's own word (`running_card::stop_words`, the table of `words_running`), and the press
+//! only tells which program (`Input::StopRun`), never a signal.
 
-use super::foot_card::{DOT, FootCard, Sign};
+use super::foot_card::DOT;
 use super::running_card::{how_long, now_secs, stop_words};
-use super::thread_card::{self, Row as Line};
+use super::thread_card::{self, Head, Row as Line, Seat, ThreadCard};
 use super::tray::{self, Row, TaskRow, Tray};
 use super::undo::quiet;
 use super::*;
@@ -21,15 +21,15 @@ use crate::running::StopState;
 use crate::words_running::PROCESSES;
 
 impl ChatView {
-    /// The programs that the tray lists now, or none where it may not stand (`tray::may_stand`).
+    /// The commands that the list holds now, a row for each, or none where it may not stand (`tray::may_stand`).
     fn tray_now(&self, asking: bool, cx: &App) -> Tray {
         match self.terminal.read(cx).chat() {
-            Some(log) if tray::may_stand(log.over, self.still, asking) => Tray::of(&log.running),
+            Some(log) if tray::may_stand(log.over, self.still, asking) => Tray::all(&log.running),
             _ => Tray::default(),
         }
     }
 
-    /// The background tasks that the agent told as tasks of its own and that the tray lists under the programs (`tray::tasks_of`), or none where the tray may not stand.
+    /// The background tasks that the agent told as tasks of its own and that the list holds under the commands (`tray::tasks_of`), or none where it may not stand.
     pub(super) fn tray_tasks_now(&self, asking: bool, cx: &App) -> Vec<TaskRow> {
         match self.terminal.read(cx).chat() {
             Some(log) if tray::may_stand(log.over, self.still, asking) => tray::tasks_of(&log.subagents),
@@ -45,8 +45,7 @@ impl ChatView {
         crate::chat_offer::Talk::of(log, self.local).screen.then_some(word)
     }
 
-    /// The agent's own helpers that the line under the tray stands for (`ChatLog::own_running`), read as the tray reads its rows, or none where the tray may not
-    /// stand.
+    /// The agent's own helpers that the shut line at the end of the list stands for (`ChatLog::own_running`), or none where the list may not stand.
     fn tray_own_now(&self, asking: bool, cx: &App) -> Tray {
         match self.terminal.read(cx).chat() {
             Some(log) if tray::may_stand(log.over, self.still, asking) => Tray::of(&log.own_running),
@@ -54,52 +53,47 @@ impl ChatView {
         }
     }
 
-    /// The card over the field, or none where nothing is left running: it has no room then, not even a gap. `asking` is a question of the agent's
-    /// that has the place over the field.
-    pub(super) fn tray_strip(&mut self, asking: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// How many rows the list holds: the commands that the agent left going and the tasks that it runs apart from its turns. It is the number on the chip `Running 3`, and the chip is
+    /// there only while it is more than none. Zero where the list may not stand (a Thread whose program ended, a picture that is kept).
+    pub fn running_count(&self, cx: &App) -> usize {
+        self.tray_now(false, cx).count() + self.tray_tasks_now(false, cx).len()
+    }
+
+    /// The tray of the chip `Running 3`: ONE card whose head says `Left running by the agent` and under it a row for each command, each task, and the agent's own in one shut line.
+    /// None where nothing is left running: the chip is gone with it, and the tray with the chip (`Hold::keep`).
+    pub(super) fn running_tray(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         // What was named in the last frame and is not in this one is not there to be pressed.
         forget_named("chat-tray");
-        let tray = if tray::stands() { self.tray_now(asking, cx) } else { Tray::default() };
-        // What the agent runs in the background without a program of ours to name (a workflow, a monitor, a command that its own adapter keeps) is listed with the programs, so that
+        let theme = self.theme;
+        let tray = self.tray_now(false, cx);
+        // What the agent runs in the background without a program of ours to name (a workflow, a monitor, a command that its own adapter keeps) is listed with the commands, so that
         // what keeps the Thread awake is never left unnamed.
-        let tasks = if tray::stands() { self.tray_tasks_now(asking, cx) } else { Vec::new() };
+        let tasks = self.tray_tasks_now(false, cx);
         if tray.is_empty() && tasks.is_empty() {
             self.tray_own_open = false;
-            self.pills.foot.tray_at.set(None);
             return None;
         }
-        // The agent's own stand under what a command left and never alone: with nothing left there is no tray, and no line for the helpers that every agent has.
+        // The agent's own stand under what a command left and never alone: with nothing left there is no list, and no line for the helpers that every agent has.
         // The line comes back shut when the helpers were gone for a moment, so that it is open only for as long as there is something in it.
-        let own = self.tray_own_now(asking, cx);
+        let own = self.tray_own_now(false, cx);
         if own.is_empty() {
             self.tray_own_open = false;
         }
         let now = now_secs();
         let mut rows: Vec<Line> = tray.rows.iter().enumerate().map(|(n, row)| self.tray_row(n, row, now, cx)).collect();
-        if tray.more > 0 {
-            rows.push(Line::new(("chat-tray-more", 0)).quiet().name(PROCESSES.and_more(tray.more)).mark("chat-tray-more"));
-        }
         // Where the agent's own screen lists and ends its tasks, the word of it is offered to a task that has no Stop of its own.
         let door = self.tray_tasks_door(cx);
-        rows.extend(tasks.iter().take(tray::MOST_ROWS).enumerate().map(|(n, row)| self.tray_task_row(n, row, door, cx)));
-        if tasks.len() > tray::MOST_ROWS {
-            rows.push(Line::new(("chat-tray-task-more", 0)).quiet().name(PROCESSES.and_more(tasks.len() - tray::MOST_ROWS)).mark("chat-tray-task-more"));
-        }
+        rows.extend(tasks.iter().enumerate().map(|(n, row)| self.tray_task_row(n, row, door, cx)));
         if !own.is_empty() {
             rows.extend(self.tray_own(&own, now, cx));
         }
-        // The family's one card (`foot_card.rs`): what it is in its head and the programs under it. Where it is painted is what the card of a failed turn stands over (`foot_chips::tray_over`).
-        let card = FootCard::new(self.theme, "chat-tray", Sign::Terminal, tray::head_words(tray.count(), tasks.len())).rows(rows).width(self.foot_width()).element();
-        let at = self.pills.foot.tray_at.clone();
-        Some(
-            div()
-                .w_full()
-                .min_w_0()
-                .relative()
-                .child(card)
-                .child(gpui_kit::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-                .into_any_element(),
-        )
+        let head = Head::new(("chat-tray", 0), tr!("Left running by the agent"))
+            .title_ink(theme.text)
+            .sign(glyph(assets::TERMINAL, crate::controls::ICON_SMALL, theme.text_faint))
+            .mark("chat-tray-head")
+            .title_mark("chat-tray-title");
+        // It keeps the height its rows come to: the tray scrolls what is taller than its cap (`tray_shell`).
+        Some(ThreadCard::new(Seat::Field, theme).named("chat-tray").head(head).rows(rows).frame().flex_none().into_any_element())
     }
 
     /// The agent's own, under what a command left (his A1009, way A): ONE line that says the group and how many are in it, with a chevron that points where the
@@ -146,7 +140,7 @@ impl ChatView {
             .mark(format!("chat-tray-own-row-{n}"))
     }
 
-    /// One program: its dot, its name, how long it has been there and its Stop; under them what a Stop that was pressed has come to, where one was.
+    /// One command: its dot, its name, how long it has been there and its Stop; under them the last line it printed, and what a Stop that was pressed has come to, where one was.
     fn tray_row(&self, n: usize, row: &Row, now: u64, cx: &mut Context<Self>) -> Line {
         let theme = self.theme;
         let (said, said_ink, button) = stop_words(&row.stop, theme);
@@ -182,17 +176,11 @@ impl ChatView {
         } else {
             line.figures(time(0.0))
         };
-        if let Some(words) = said {
-            let body = div()
-                .w_full()
-                .min_w_0()
-                .truncate()
-                .pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP))
-                .pb(px(S1))
-                .text_size(px(thread_card::FIGURE))
-                .text_color(said_ink)
-                .child(SharedString::from(words));
-            line = line.under(named(body, move || format!("chat-tray-state-{n}")));
+        // Under the name, quietly, what the command printed last, and where a Stop that was pressed has come to, what that says.
+        let tail = row.tail.clone().map(|last| under_line(last, dim(theme), format!("chat-tray-tail-{n}")));
+        let state = said.map(|words| under_line(words, said_ink, format!("chat-tray-state-{n}")));
+        if tail.is_some() || state.is_some() {
+            line = line.under(div().w_full().min_w_0().flex().flex_col().children(tail).children(state));
         }
         line
     }
@@ -293,4 +281,18 @@ impl ChatView {
             window.focus(&self.focus, cx);
         }
     }
+}
+
+/// One line under the name of a row, in the words of the card: a step in from the dot as the name is, cut with an ellipsis at its end, and named so that a script can read it.
+fn under_line(words: String, ink: gpui_kit::Hsla, name: String) -> impl IntoElement {
+    let body = div()
+        .w_full()
+        .min_w_0()
+        .truncate()
+        .pl(px(thread_card::SIDE + thread_card::SIGN + thread_card::GAP))
+        .pb(px(S1))
+        .text_size(px(thread_card::FIGURE))
+        .text_color(ink)
+        .child(SharedString::from(words));
+    named(body, move || name)
 }

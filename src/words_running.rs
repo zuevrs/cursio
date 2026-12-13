@@ -17,7 +17,7 @@ pub(crate) struct Processes {
     pub(crate) in_this_pane: &'static str,
     /// The press that asks a process to end.
     pub(crate) stop: &'static str,
-    /// What a row says of a process that was asked to stop a moment ago and is still there.
+    /// What a row says of a process that was asked to stop a moment ago and is still there: the word that the window says for any Stop that takes time.
     pub(crate) asked: &'static str,
     /// What a row says of a process that is there still after the wait, and the press that ends it with no more asking.
     pub(crate) still_running: &'static str,
@@ -43,13 +43,7 @@ impl Processes {
         if why.is_empty() { tr!(self.did_not_stop).to_string() } else { tr_f!("It did not stop: {why}", why = why) }
     }
 
-    /// The head of the tray where the agent also has background tasks of its own (a workflow, a monitor, a command that its adapter keeps), which are no process: one count of what it left
-    /// going, `3 in the background`.
-    pub(crate) fn count_in_the_background(&self, n: usize) -> String {
-        tr_n!(n, "{n} in the background", "{n} in the background")
-    }
-
-    /// The line of the tray after its last row, where more programs run than it has rows for: `and 3 more`.
+    /// The line after the last row of a short list, where more run than it has rows for: `and 3 more`.
     pub(crate) fn and_more(&self, n: usize) -> String {
         tr_n!(n, "and {n} more", "and {n} more")
     }
@@ -59,7 +53,7 @@ pub(crate) const PROCESSES: Processes = Processes {
     name: tr_const!("Processes"),
     in_this_pane: tr_const!("Processes in this pane"),
     stop: tr_const!("Stop"),
-    asked: tr_const!("Asked to stop"),
+    asked: tr_const!("Stopping\u{2026}"),
     still_running: tr_const!("Still running"),
     stop_anyway: tr_const!("Stop anyway"),
     try_again: tr_const!("Try again"),
@@ -108,7 +102,6 @@ mod tests {
         ("Running in this pane", Find::Part, "`PROCESSES.in_this_pane`"),
         ("Programs: {", Find::Part, "`PROCESSES.name`"),
         ("{} running", Find::Whole, "`PROCESSES.count`"),
-        ("Asked to stop", Find::Part, "`PROCESSES.asked`"),
         ("Still running", Find::Part, "`PROCESSES.still_running`"),
         ("Stop anyway", Find::Part, "`PROCESSES.stop_anyway`"),
         ("It did not stop:", Find::Part, "`PROCESSES.did_not_stop`"),

@@ -157,27 +157,23 @@ fn three_left_running() -> Event {
 }
 
 #[gpui_kit::test]
-fn the_card_of_programs_left_running_stays_while_the_card_of_a_failed_turn_stands_over_it(cx: &mut TestAppContext) {
+fn the_list_of_what_runs_takes_the_place_of_the_way_out_of_a_failed_turn_while_it_is_open_and_the_card_comes_back_when_it_is_shut(cx: &mut TestAppContext) {
     let mut said = failed(BAD);
     said.push(three_left_running());
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         drawn(window, cx, 860.0);
         let wide = drawn(window, cx, 860.0);
-        let (card, tray, row, field) = (wide["chat-error-card"], wide["chat-tray"], wide["chat-foot-row"], wide["chat-field"]);
-        // The programs keep their card, with the row of each and its Stop, over the row of pills and under the card of the failure, which does not lie over any of it.
-        assert!(wide.contains_key("chat-tray-row-0") && wide.contains_key("chat-tray-stop-0"), "the programs are still listed: {:?}", wide.keys().filter(|name| name.starts_with("chat-tray")).collect::<Vec<_>>());
-        assert!(tray.1 + tray.3 <= row.1 + 0.5 && row.1 + row.3 <= field.1 + 0.5, "the programs stand over the row of pills: {tray:?} {row:?} {field:?}");
-        assert!(card.1 + card.3 <= tray.1 - 4.0, "the way out stands over the programs and clear of them: {card:?} {tray:?}");
-        // The same at a narrow pane, where the card of the failure is taller.
-        let narrow = drawn(window, cx, 560.0);
-        let (card, tray) = (narrow["chat-error-card"], narrow["chat-tray"]);
-        assert!(card.1 + card.3 <= tray.1 - 4.0, "and at a narrow pane: {card:?} {tray:?}");
-        // The cross puts the card away until the next failure and the programs stay where they were.
-        click_on(window, cx, "chat-error-card-dismiss");
-        let after = frames_of(window, cx);
-        assert!(!after.contains_key("chat-error-card"), "the card is put away");
-        assert!((after["chat-tray"].1 - tray.1).abs() < 0.5, "the programs do not move: {:?} {tray:?}", after["chat-tray"]);
+        assert!(wide.contains_key("chat-error-card") && wide.contains_key("chat-foot-chip-running"), "the way out and the chip of what runs are both there: {:?}", wide.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
+        assert!(!wide.keys().any(|name| name.starts_with("chat-tray")), "and the list is shut: it never opens by itself");
+        // What the person asks for stands in the place of the card: the list opens, and the way out gives way to it.
+        let open = super::foot_height::drawn_with_card(window, cx, &view, "chat-foot-chip-running", 860.0);
+        assert!(open.contains_key("chat-tray-row-0") && open.contains_key("chat-tray-stop-0"), "the programs are listed: {:?}", open.keys().filter(|name| name.starts_with("chat-tray")).collect::<Vec<_>>());
+        assert!(!open.contains_key("chat-error-card"), "and the card of the failure is not drawn under or over it: {:?}", open.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
+        // Shut, the way out is there again.
+        view.update(cx, |view, cx| view.foot_close(cx));
+        let shut = frames_of(window, cx);
+        assert!(shut.contains_key("chat-error-card") && !shut.keys().any(|name| name.starts_with("chat-tray")), "the card is back: {:?}", shut.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
     })
     .unwrap();
 }

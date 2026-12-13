@@ -134,6 +134,10 @@ mod title_words_tests;
 #[cfg(test)]
 mod standing_sleep_tests;
 
+// The command that lists what runs in the pane in front: where it stands in the list and the words it is found by.
+#[cfg(test)]
+mod show_running_tests;
+
 use goto::{Kind, Narrow};
 
 /// Rows that a page of the list moves over (`walk_page`) and that `describe` tells of a list that is not the one search.
@@ -2933,6 +2937,10 @@ pub enum Choice {
     /// Try the computer of this name again now, in the navigator of the panes (`Machines::reconnect`, what the chip's `Reconnect now` does): the row stands among the panes for a computer whose link is
     /// down or silent, so that what needs a person is in the list that is read. Never found by the one search and never kept among what was picked lately (`key` is none): how a link stands is the window's state.
     Reconnect(String),
+    /// List what runs in the pane in front (`Show what is running`): for a Thread the list behind the chip `Running N` at the foot of its field, for a Terminal the card
+    /// of the pane's programs (`workspace/palette.rs`). The window offers it only where something runs there. Never kept among what was picked lately (`key` is none):
+    /// what runs is a thing of now.
+    ShowRunning,
 }
 
 impl Choice {
@@ -2950,7 +2958,8 @@ impl Choice {
             | Choice::SettingRow { .. }
             | Choice::KeyMode(_)
             | Choice::Shell(_)
-            | Choice::ThreadSettings => Kind::Command,
+            | Choice::ThreadSettings
+            | Choice::ShowRunning => Kind::Command,
             Choice::Tab(_) => Kind::Tab,
             Choice::Pane(_) => Kind::Pane,
             Choice::Machine(_) | Choice::SshHost(_) | Choice::Disconnect(_) | Choice::ForgetComputer(_) => Kind::Computer,
@@ -3403,6 +3412,22 @@ impl Entry {
             tint: None,
             show: Show::Nothing,
             copy: Some("/settings".to_string()),
+            logo: None,
+        }
+    }
+
+    /// The list of what runs in the pane in front, as a command: found as `Show what is running`, with what it lists under it. The window offers it only where
+    /// something runs there (`Workspace::palette_entries`).
+    pub fn show_running(thread: bool) -> Entry {
+        Entry {
+            choice: Choice::ShowRunning,
+            title: tr!("Show what is running").to_string(),
+            detail: Some(if thread { tr!("Left running by the agent") } else { tr!("Processes in this pane") }.to_string()),
+            keywords: found_by(tr_const!("running processes programs commands background jobs servers stop")),
+            urgent: false,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
             logo: None,
         }
     }
@@ -5939,6 +5964,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::PluginPanel { plugin, panel } => return format!("palette-plugin-panel-{plugin}-{panel}"),
         // `ctl palette-thread-settings`: not counted among the commands either.
         Choice::ThreadSettings => return "palette-thread-settings".to_string(),
+        // `ctl palette-show-running`: not counted among the commands either.
+        Choice::ShowRunning => return "palette-show-running".to_string(),
         // `ctl palette-disconnect-studio`: by the computer's name (b4147).
         Choice::Disconnect(name) => return format!("palette-disconnect-{}", crate::probe::slug(name, || "computer".to_string())),
         // `ctl palette-remove-computer-studio`: by the computer's name (b5107).
@@ -6109,7 +6136,7 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Family { .. } => assets::BOT,
         Choice::PluginCommand { .. } | Choice::PluginPanel { .. } | Choice::KeyMode(_) => assets::ZAP,
         // The picture that the Terminal has in the menu of the plus: the row opens one.
-        Choice::Shell(_) => assets::TERMINAL,
+        Choice::Shell(_) | Choice::ShowRunning => assets::TERMINAL,
         Choice::ThreadSettings | Choice::Setting { .. } | Choice::SettingRow { .. } => assets::SETTINGS,
         Choice::Setup(Setup::Doctor) => assets::CHECK,
         Choice::Setup(_) => assets::ZAP,

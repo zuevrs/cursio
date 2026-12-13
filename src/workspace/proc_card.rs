@@ -1,16 +1,17 @@
-//! The window side of the rows of what runs in a pane (`proc_rows`): the one row that the card of the pane, and the hover card of its tab,
+//! The window side of the rows of what runs in a Terminal pane (`proc_rows`): the one row that the card of the pane, and the hover card of its tab,
 //! draw alike; the Stop that is a word on the row; what the window remembers between frames (what ended, what was told to stop); and
-//! what Stop does: it tells the program (all that the row stands for) to end, the row says Asked to stop until it is gone, and when it is
-//! still there after three seconds it says Still running and offers Stop anyway, the words of the tray of a Thread. An agent's own row asks once before it stops.
+//! what Stop does: it tells the program (all that the row stands for) to end, the row says Stopping until it is gone, and when it is
+//! still there after three seconds it says Still running and offers Stop anyway. An agent's own row asks once before it stops.
 //!
-//! A Thread's pane is not read that way (b2647): what runs in it is the list its engine keeps (`thread_programs`, the one the tray over its field draws), and a
-//! Stop on one of its rows is told to the engine, which asks the program to end and says how far it got. The window signals nothing for a Thread.
+//! A Thread's pane is not read that way (b2647): what runs in it is the list its engine keeps (`thread_programs`), and it is shown in ONE place, the list behind the
+//! chip `Running N` at the foot of its field (`ChatView::show_running`), which has the Stop of each row. Its pane has no card of programs under the header: the line of the
+//! menu and a press on a row of the tab's card open that list.
 
 use super::proc_rows::{ProcRow, RowKind, RowState, Roster, STOP_WAIT};
 use super::*;
 use crate::design;
 use crate::proc_list::{self, Lead, Names, ROW_HEIGHT, Said, word_button};
-use crate::running::{self, Left, StopState};
+use crate::running::{self, Left};
 use crate::words_running::PROCESSES;
 use std::cell::{Cell, RefCell};
 use crate::design::{Form, Shaped};
@@ -18,14 +19,6 @@ use crate::design::{Form, Shaped};
 /// How wide the card of a pane's programs is, at most.
 pub(super) const CARD_WIDTH: f32 = 320.0;
 
-/// What the head of the card says, as its name and, under it, in a few plain words, what it is and what Stop does: a card that only listed
-/// programs left a person asking what it was for. The programs of a Thread are the ones its agent started and left running (the agent itself is the pane,
-/// and the Thread has its Stop; a program it started and waited for, or that is its own machinery, is not among them: they are the list of its tray); a
-/// Terminal's are the ones that were started in the pane.
-pub(super) fn head_words(thread: bool) -> (&'static str, &'static str) {
-    let line = if thread { tr!("Left running by the agent. Stop asks one to end.") } else { tr!("Stop asks one to end.") };
-    (tr!(PROCESSES.in_this_pane), line)
-}
 /// How often a program that was told to stop is looked at, to see whether it is gone.
 const STOP_POLL: Duration = Duration::from_millis(200);
 /// How long a program that was told to stop is watched: a minute is long enough for anything that is going to go.
@@ -104,7 +97,7 @@ fn state_ink(state: RowState, theme: Theme) -> Hsla {
 }
 
 /// What a row of the hover card of a tab draws at its end, where there is nothing to press: the words of how the program stands. The card of
-/// the pane says the same words under the name (`proc_list`), and so does the tray of a Thread.
+/// the pane says the same words under the name (`proc_list`).
 pub(super) fn state_word(row: &ProcRow, theme: Theme) -> gpui_kit::Div {
     div().flex_none().text_size(px(11.5)).text_color(state_ink(row.state, theme)).child(row.state.words())
 }
@@ -122,21 +115,6 @@ pub(super) fn tab_end(row: &ProcRow, theme: Theme) -> gpui_kit::Div {
 /// What a row holds in memory, quietly (`342 MB`).
 pub(super) fn memory_text(row: &ProcRow, theme: Theme) -> gpui_kit::Div {
     div().flex_none().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(crate::project::format_rss(row.memory)))
-}
-
-/// The button that a Thread's row has left after a Stop: its label, its ink, the id of the element and the name that scripts press it by.
-type StopButton = (&'static str, Hsla, &'static str, &'static str);
-
-/// What a Thread's row says of a Stop that was pressed, from the engine's word, and the button that is left (`StopButton`): the words are the table's
-/// (`PROCESSES`) and the colours the card's own (`state_ink`), the ones a Terminal's row says them in. Between the ask and the wait there is no button.
-fn thread_stop_words(stop: &StopState, theme: Theme) -> (Option<String>, Hsla, Option<StopButton>) {
-    let ink = |state| state_ink(state, theme);
-    match stop {
-        StopState::Running => (None, ink(RowState::Running), Some((tr!(PROCESSES.stop), theme.text, "pane-proc-stop-btn", "pane-proc-stop"))),
-        StopState::Asked => (Some(tr!(PROCESSES.asked).to_string()), ink(RowState::Stopping), None),
-        StopState::Stuck => (Some(tr!(PROCESSES.still_running).to_string()), ink(RowState::DidNotStop), Some((tr!(PROCESSES.stop_anyway), theme.danger, "pane-proc-force-btn", "pane-proc-force"))),
-        StopState::Failed { why } => (Some(PROCESSES.did_not_stop(why)), ink(RowState::DidNotStop), Some((tr!(PROCESSES.try_again), theme.danger, "pane-proc-retry-btn", "pane-proc-retry"))),
-    }
 }
 
 /// A process of the window's own sample as the one row of a list (`proc_list`) knows it. The sample has no time that the process began, so the
@@ -159,7 +137,7 @@ pub(super) fn listed(row: &ProcRow, said: Option<Said>) -> proc_list::Row {
 
 /// One row of what runs in a pane for a place that names none of its parts (the hover card of a tab), a row of the kit of cards (`controls::card_kit`): the mark of the program
 /// or of the agent as a tile, the name with the folder quietly under it, and what the place puts at the end (`end`: the memory, or the words of how the program stands). The
-/// card of the pane and the tray of a Thread draw their rows in `proc_list::row`, which has the names of their parts and a Stop.
+/// card of the pane draws its rows in `proc_list::row`, which has the names of their parts and a Stop.
 pub(super) fn row_element(row: &ProcRow, theme: Theme, id: impl Into<ElementId>, end: impl IntoElement) -> Stateful<gpui_kit::Div> {
     let id = id.into();
     let item = listed(row, None);
@@ -200,7 +178,7 @@ fn confirm_button(id: impl Into<ElementId>, label: &'static str, theme: Theme) -
 }
 
 impl Workspace {
-    /// The rows of what runs in a pane as a person sees them now: what the last sample has, each as it stands (Running, Asked to stop, Still
+    /// The rows of what runs in a pane as a person sees them now: what the last sample has, each as it stands (Running, Stopping, Still
     /// running), and after them what ended by itself a moment ago, saying Done. `force` asks for a new sample.
     pub(super) fn settled_rows(&self, id: PaneId, force: bool, cx: &gpui_kit::App) -> Vec<ProcRow> {
         let rows = self.pane_rows(id, force, cx);
@@ -210,8 +188,8 @@ impl Workspace {
 
     /// The rows of what runs in the panes of the tab at `ix`, each with its pane, for the card the tab has when it is rested on. An agent
     /// that has a line of its own in the card already (its pane is one of `listed`: the card lists the panes of a tab that has more
-    /// than one) is not said twice. A Thread's pane gives what its engine lists (`thread_programs`), the same programs its tray, its menu and the card of
-    /// its pane say; any other pane gives the rows of the window's sample.
+    /// than one) is not said twice. A Thread's pane gives what its engine lists (`thread_programs`), the same programs its list, its menu and the card of
+    /// its tab say; any other pane gives the rows of the window's sample.
     #[cfg(test)]
     pub(super) fn tab_proc_rows(&self, ix: usize, listed: &[PaneId], cx: &gpui_kit::App) -> Vec<(PaneId, ProcRow)> {
         self.tab_proc_rows_of(ix, None, listed, cx)
@@ -231,11 +209,10 @@ impl Workspace {
             .collect()
     }
 
-    /// What a Thread's pane runs, as its engine tells it (`chat::Event::Running`, the list that the tray over its field draws), read as the tray reads it
+    /// What a Thread's pane runs, as its engine tells it (`chat::Event::Running`, the list that the chip `Running N` opens over its field), read as that list reads it
     /// (`running::listed`): oldest first, each program once, none whose number is no program's. None for a pane that shows no Thread: a Terminal's rows are
     /// the window's sample of its processes (`settled_rows`). A Thread whose program has ended has nobody to take a Stop and lists nothing. The places that
-    /// say what a Thread runs, the tray, the line `Processes` of its menu, the card of its pane and the card of its tab, read this list and no other, so that
-    /// they count alike (b2647).
+    /// say what a Thread runs, the chip, the line `Processes` of its menu and the card of its tab, read this list and no other, so that they count alike (b2647).
     pub(super) fn thread_programs(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Vec<Left>> {
         let pane = self.panes.get(&id).filter(|pane| pane.shows_chat())?;
         let terminal = pane.terminal.read(cx);
@@ -244,62 +221,6 @@ impl Workspace {
         }
         let told = terminal.chat().map(|log| log.running.as_slice()).unwrap_or_default();
         Some(running::listed(told).into_iter().cloned().collect())
-    }
-
-    /// The rows of the card of a Thread's pane (`pane-proc-popover-{id}`): a row for each program that its engine lists, with the Stop that the engine takes. What
-    /// a Stop has come to is the engine's word (`StopState`), said under the name, and the button that is left is the next press: Stop, Stop anyway, Try again.
-    pub(super) fn thread_card_rows(&self, id: PaneId, programs: &[Left], cx: &Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        let theme = self.theme;
-        let home = crate::procinfo::home().map(|home| home.display().to_string());
-        let now = crate::chat_ui::now_secs();
-        programs
-            .iter()
-            .map(|left| {
-                let (pid, since) = (u32::try_from(left.pid).unwrap_or(0), left.since);
-                let key = u64::from(id) << 32 | u64::from(pid);
-                let (words, ink, button) = thread_stop_words(&running::stop_of(left), theme);
-                let end = button.map(|(label, ink, element, name)| {
-                    probe::named(
-                        word_button((element, key), label, ink, theme).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.press_thread_stop(id, pid, since, cx);
-                            }),
-                        ),
-                        move || format!("{name}-{id}-{pid}"),
-                    )
-                    .into_any_element()
-                });
-                let item = proc_list::Row {
-                    pid,
-                    name: running::label(left).unwrap_or_else(|| tr!(PROCESSES.unnamed).to_string()),
-                    lead: Lead::Program,
-                    folder: left.folder.as_deref().map(|folder| crate::chat_ui::folder_words(folder, home.as_deref())),
-                    since: Some(crate::chat_ui::how_long(now, since)),
-                    tail: Vec::new(),
-                    said: words.map(|words| Said { words, ink }),
-                    helper: false,
-                };
-                let names = Names { prefix: "pane-proc", scope: format!("{id}-") };
-                proc_list::row(&item, theme.text_faint, theme, ("pane-proc-row", key), Some(&names), None, end).into_any_element()
-            })
-            .collect()
-    }
-
-    /// Stop was pressed on the row of a program that a Thread's engine lists, as the row was drawn (its number and the second it began in): the Thread is told
-    /// which program, as a press in its tray tells it (`Input::StopRun`), and the engine decides what that means: the first press asks the program to end, the press
-    /// after the wait ends it with no asking. The window signals nothing for a Thread. A program that is not in the list as it stands now (it ended, or its number
-    /// was given to another program since the row was drawn) or that was asked a moment ago is nobody's to stop.
-    fn press_thread_stop(&mut self, id: PaneId, pid: u32, since: u64, cx: &mut Context<Self>) {
-        let Some(chat) = self.panes.get(&id).and_then(|pane| pane.chat.clone()) else { return };
-        let Ok(number) = i32::try_from(pid) else { return };
-        let offered = self.thread_programs(id, cx).is_some_and(|programs| {
-            programs.iter().any(|left| left.pid == number && left.since == since && !matches!(left.stop, StopState::Asked))
-        });
-        if offered {
-            chat.update(cx, |view, cx| view.running_stop(number, cx));
-        }
     }
 
     /// A row that says Done goes after a few seconds, and nothing else changes then: the window is asked to draw again when it does.
@@ -316,7 +237,7 @@ impl Workspace {
     }
 
     /// The rows of the card of a pane (`pane-proc-popover-{id}`), a row each, with what is pressed on each: Stop, which an agent's row
-    /// asks about first; Asked to stop while it goes; Stop anyway when it did not.
+    /// asks about first; Stopping while it goes; Stop anyway when it did not, Try again when the system refused.
     pub(super) fn proc_card_rows(&self, id: PaneId, rows: Vec<ProcRow>, cx: &Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let theme = self.theme;
         let (asking, here) = (asking(), self.hud_key(id));
@@ -324,6 +245,8 @@ impl Workspace {
             .map(|row| {
                 let pid = row.pid;
                 let key = u64::from(id) << 32 | u64::from(pid);
+                // What the system said when it would not end the program: the row says it under its name and offers to try again.
+                let refusal = ROSTERS.with(|rosters| rosters.borrow().get(&here).and_then(|roster| roster.refusal_of(pid).map(str::to_string)));
                 if asking.as_ref().is_some_and(|(pane, asked)| *pane == here && *asked == pid) && row.state == RowState::Running && row.is_agent() {
                     return self.confirm_row(id, &row, key, cx);
                 }
@@ -346,6 +269,19 @@ impl Workspace {
                             ))
                             .into_any_element(),
                     ),
+                    RowState::DidNotStop if refusal.is_some() => Some(
+                        probe::named(
+                            word_button(("pane-proc-retry-btn", key), tr!(PROCESSES.try_again), theme.danger, theme).on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.press_retry(id, pid, cx);
+                                }),
+                            ),
+                            move || format!("pane-proc-retry-{id}-{pid}"),
+                        )
+                        .into_any_element(),
+                    ),
                     RowState::DidNotStop => Some(
                         probe::named(
                             word_button(("pane-proc-force-btn", key), tr!(PROCESSES.stop_anyway), theme.danger, theme).on_mouse_down(
@@ -361,8 +297,11 @@ impl Workspace {
                     ),
                     RowState::Stopping | RowState::Done => None,
                 };
-                // How the program stands, when it is not simply running, goes under its name, where the foot of a Thread says it too.
-                let said = (row.state != RowState::Running).then(|| Said { words: row.state.words().to_string(), ink: state_ink(row.state, theme) });
+                // How the program stands, when it is not simply running, goes under its name, and so does the reason of a refusal.
+                let said = match &refusal {
+                    Some(why) => Some(Said { words: PROCESSES.did_not_stop(why), ink: state_ink(row.state, theme) }),
+                    None => (row.state != RowState::Running).then(|| Said { words: row.state.words().to_string(), ink: state_ink(row.state, theme) }),
+                };
                 let names = Names { prefix: "pane-proc", scope: format!("{id}-") };
                 proc_list::row(&listed(&row, said), theme.text_faint, theme, ("pane-proc-row", key), Some(&names), None, end).into_any_element()
             })
@@ -461,6 +400,13 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Try again was pressed on the row of a program that the system would not end: the same Stop, told once more.
+    fn press_retry(&mut self, id: PaneId, pid: u32, cx: &mut Context<Self>) {
+        if let Some(row) = self.settled_rows(id, false, cx).into_iter().find(|row| row.pid == pid && row.state == RowState::DidNotStop) {
+            self.stop_row(id, &row, false, cx);
+        }
+    }
+
     /// Stop anyway was pressed on the row of a program that did not stop.
     fn press_force(&mut self, id: PaneId, pid: u32, cx: &mut Context<Self>) {
         if let Some(row) = self.settled_rows(id, false, cx).into_iter().find(|row| row.pid == pid && row.state == RowState::DidNotStop) {
@@ -469,7 +415,7 @@ impl Workspace {
     }
 
     /// Tells everything that the row stands for to end: with `SIGTERM`, and with `SIGKILL` for Stop anyway, which a program cannot ignore. The
-    /// row says Asked to stop from then on and is watched until the program is gone; if the system refuses, the pane says why and the row stays as it was.
+    /// row says Stopping from then on and is watched until the program is gone; if the system refuses, the row says that it did not stop and why, and offers Try again.
     pub(super) fn stop_row(&mut self, id: PaneId, row: &ProcRow, force: bool, cx: &mut Context<Self>) {
         clear_asking();
         let shell_pid = panes::pane_shell_pid(&self.hud_key(id));
@@ -480,7 +426,7 @@ impl Workspace {
                 ROSTERS.with(|rosters| rosters.borrow_mut().entry(self.hud_key(id)).or_default().told_to_stop(row.pid, told));
                 self.watch_stop(id, row.pid, told, cx);
             }
-            Err(err) => self.say_error(id, err, cx),
+            Err(err) => ROSTERS.with(|rosters| rosters.borrow_mut().entry(self.hud_key(id)).or_default().refused_to_stop(row.pid, err)),
         }
         cx.notify();
     }

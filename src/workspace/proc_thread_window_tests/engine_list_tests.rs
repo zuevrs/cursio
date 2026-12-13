@@ -1,5 +1,5 @@
-//! A Thread's pane says what runs in it from ONE list: the one its engine keeps (`ChatLog::running`, which the tray over its field lists). The line of
-//! its menu, the card of the pane and the card of its tab count the programs that list holds, as the tray does, and what the agent keeps for itself
+//! A Thread's pane says what runs in it from ONE list: the one its engine keeps (`ChatLog::running`, which the list behind the chip at its foot shows). The line of
+//! its menu, the card of the pane and the card of its tab count the programs that list holds, as the chip does, and what the agent keeps for itself
 //! (the helpers that the window's sample of the pane holds) is a row in none of them. A Stop on the card is told to the engine, which does it. What a
 //! Terminal pane says is its own sample's, and `proc_card_window_tests` pins it.
 
@@ -47,9 +47,13 @@ fn a_thread_whose_engine_lists(cx: &mut TestAppContext, n: usize) -> (crate::pro
     (guard, handle, workspace)
 }
 
-/// What the four places that name a Thread's programs say, as (the rows of the tray over its field, the line of its pane's menu, the rows of the card of
-/// the pane, the numbers of the rows of the card of its tab).
+/// What the four places that name a Thread's programs say, as (the rows of the list that the chip at the foot of its field opens, the line of its pane's menu,
+/// the rows of the card of the pane, the numbers of the rows of the card of its tab).
 fn the_four_places(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> (usize, Option<String>, Vec<String>, Vec<u32>) {
+    // The list never opens by itself: it is opened as a hand opens it, where the chip is there.
+    if !drawn(cx, handle, "chat-foot-chip-running").is_empty() {
+        crate::workspace::popover_kit::open_chip(cx, handle, "chat-foot-chip-running", "chat-tray-row-");
+    }
     let tray = drawn(cx, handle, "chat-tray-row-").len();
     let line = menu_line(cx, workspace, THREAD);
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.open_pane_proc_popover(THREAD, cx)));
@@ -67,7 +71,7 @@ fn what_n_programs_say(n: usize) -> (usize, Option<String>, Vec<String>, Vec<u32
 #[gpui_kit::test]
 fn a_thread_whose_engine_lists_nothing_says_nothing_in_all_four_places_whatever_its_sample_holds(cx: &mut TestAppContext) {
     // b2647: the build and the kernel are in the window's sample of the pane, and the old count read them (a line `Processes · 1`, a card with the build
-    // and a row in the card of the tab) while the tray over the field said nothing. The engine lists none, so none of the four places has a word.
+    // and a row in the card of the tab) while the list over the field said nothing. The engine lists none, so none of the four places has a word.
     let (_guard, handle, workspace) = a_thread_whose_engine_lists(cx, 0);
     assert_eq!(the_four_places(cx, handle, &workspace), what_n_programs_say(0));
     assert!(!drawn(cx, handle, "pane-proc-").contains(&format!("pane-proc-popover-{THREAD}")), "and there is no card to be open: it was put away for having no rows");

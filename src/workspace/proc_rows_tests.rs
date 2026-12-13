@@ -313,6 +313,28 @@ fn a_program_that_is_still_there_three_seconds_after_it_was_told_to_stop_says_so
 }
 
 #[test]
+fn a_stop_that_the_system_refused_is_said_on_the_row_with_its_reason_until_it_is_told_again_or_the_program_is_gone() {
+    let t0 = Instant::now();
+    let mut roster = Roster::default();
+    roster.settle(server_and_build(), t0);
+    roster.refused_to_stop(202, "Operation not permitted".to_string());
+    // The row did not stop at once and not after three seconds: the system said no, and the row says so while the program is there.
+    let shown = roster.settle(server_and_build(), t0 + Duration::from_millis(10));
+    assert_eq!(states(&shown), [(201, RowState::Running), (202, RowState::DidNotStop)]);
+    assert_eq!(roster.refusal_of(202), Some("Operation not permitted"));
+    assert_eq!(roster.refusal_of(201), None, "the other row has nothing to say");
+    // Told again, it is stopping as any row is, and the old reason is not kept.
+    roster.told_to_stop(202, t0 + Duration::from_secs(1));
+    assert_eq!(roster.refusal_of(202), None);
+    assert_eq!(roster.settle(server_and_build(), t0 + Duration::from_secs(1))[1].state, RowState::Stopping);
+    // A refusal is forgotten with the program: a number that comes round again is not under the old reason.
+    roster.refused_to_stop(202, "Operation not permitted".to_string());
+    roster.settle(server_only(), t0 + Duration::from_secs(2));
+    assert_eq!(roster.refusal_of(202), None);
+    assert_eq!(states(&roster.settle(server_and_build(), t0 + Duration::from_secs(3))), [(201, RowState::Running), (202, RowState::Running)]);
+}
+
+#[test]
 fn the_roster_remembers_what_a_row_stood_for_so_that_stop_reaches_all_of_it() {
     let mut roster = Roster::default();
     roster.settle(rows_of(&thread_with_a_server(), &facts()), Instant::now());
@@ -334,11 +356,11 @@ fn not_more_than_a_few_ended_programs_are_kept_in_the_list() {
 
 #[test]
 fn a_row_says_how_it_stands_in_the_same_words_everywhere() {
-    // MENDED to the new fact (build157, item 9): ONE set of stop words for the card of a pane and the foot of a Thread, and it is the foot's
-    // (`running_card` pins the same two: `Asked to stop`, `Still running`).
+    // MENDED to the new fact (build157, item 9): ONE set of stop words for the card of a pane and the list of a Thread (`running_card` pins the same two). MENDED again: a
+    // Stop that takes time says `Stopping\u{2026}`, the word of the turn's own Stop, and no longer `Asked to stop`.
     assert_eq!(
         [RowState::Running, RowState::Done, RowState::Stopping, RowState::DidNotStop].map(RowState::words),
-        ["Running", "Done", "Asked to stop", "Still running"]
+        ["Running", "Done", "Stopping\u{2026}", "Still running"]
     );
 }
 

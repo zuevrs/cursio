@@ -48,7 +48,7 @@ fn a_stop_ends_the_program_that_was_listed_and_not_its_neighbour() {
     let mut one = waits();
     let mut other = waits();
     let (pid, started) = listed(&one);
-    end(&Do { pid, started, hard: true }).expect("the hard stop is sent");
+    end(&Do { pid, started, hard: true, also: Vec::new() }).expect("the hard stop is sent");
     assert!(ends_soon(&mut one), "the program that was listed ended");
     assert!(still_there(&mut other), "the one beside it was not touched");
 }
@@ -58,8 +58,8 @@ fn a_stop_never_touches_a_number_that_belongs_to_another_program_now() {
     let mut program = waits();
     let (pid, started) = listed(&program);
     // The listed program began a minute before this one: its number was given to this one since.
-    end(&Do { pid, started: started - 60, hard: true }).expect("nothing to do is not a failure");
-    end(&Do { pid, started: started + 60, hard: true }).expect("nor is a program that began after");
+    end(&Do { pid, started: started - 60, hard: true, also: Vec::new() }).expect("nothing to do is not a failure");
+    end(&Do { pid, started: started + 60, hard: true, also: Vec::new() }).expect("nor is a program that began after");
     std::thread::sleep(Duration::from_millis(300));
     assert!(still_there(&mut program), "a program that is not the listed one is left alone, even for a hard stop");
 }
@@ -82,6 +82,6 @@ fn a_program_that_is_gone_is_not_a_failure_of_the_stop() {
     let (pid, started) = listed(&gone);
     gone.0.kill().expect("it is ended");
     let _ = gone.0.wait();
-    assert_eq!(end(&Do { pid, started, hard: false }), Ok(()));
-    assert_eq!(end(&Do { pid, started, hard: true }), Ok(()));
+    assert_eq!(end(&Do { pid, started, hard: false, also: Vec::new() }), Ok(()));
+    assert_eq!(end(&Do { pid, started, hard: true, also: Vec::new() }), Ok(()));
 }
