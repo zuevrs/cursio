@@ -4,7 +4,14 @@
 
 use super::*;
 
+/// What the Thread says as notes of the window's own, in order.
+fn notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
+    let log = terminal.read(cx).chat().expect("a conversation");
+    log.items.iter().filter_map(|item| if let Item::Note { text, .. } = item { Some(text.clone()) } else { None }).collect()
+}
+
 mod draft_big_words;
 mod hostile_keys;
 mod hostile_paste;
 mod hostile_size;
+mod send_too_long;
