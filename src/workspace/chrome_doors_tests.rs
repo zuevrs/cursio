@@ -145,7 +145,8 @@ fn a_list_that_is_put_away_leaves_the_plus_to_the_first_head_and_the_chip_to_the
     assert!(seen.contains_key("side-show") && seen.contains_key("new-tab"), "the way back for the list, and the new tab's plus after it: {:?}", names(&seen));
     assert!(!seen.contains_key("sessions"), "the clock is gone from the capsule: {:?}", names(&seen));
     let plan = chrome_buttons::plan(chrome_buttons::Facts { column: Column::Away, hidden: &chrome_buttons::Hidden::default(), update: false, waits: false });
-    assert_eq!((plan.sessions, plan.projects), (chrome_buttons::Home::Menu, chrome_buttons::Home::Bar), "the Sessions are a line of the menu, the chip is the bar's");
+    // Mended to the new fact (his A1405, rule 8): the Sessions were a line of the menu here; they are the list's rows now, which the edge of the list brings, and a line of no menu.
+    assert_eq!((plan.sessions, plan.projects), (chrome_buttons::Home::Rows, chrome_buttons::Home::Bar), "the Sessions are the list's rows, the chip is the bar's");
     assert!(!seen.contains_key("projects-chip"), "a window in one row has no bar, so no chip: {:?}", names(&seen));
 }
 
@@ -155,7 +156,8 @@ fn a_list_that_hides_itself_has_no_clock_in_the_bar_either(cx: &mut TestAppConte
     let seen = boxes(cx, handle, &workspace);
     assert_eq!(column(cx, &workspace, 1000.0), Column::Away, "a list that is in its drawer is not in the layout");
     assert!(!seen.contains_key("sessions"), "the bar has no Sessions button: {:?}", names(&seen));
-    assert!(away(cx, &workspace).contains(&"sessions"), "the Sessions are a line of the one menu: {:?}", away(cx, &workspace));
+    // Mended to the new fact (his A1405, rule 8): the line stood here for a list that hides; its edge brings the list with the Sessions' rows, so the menu has none.
+    assert!(!away(cx, &workspace).contains(&"sessions"), "the Sessions are the list's rows and no line of the one menu: {:?}", away(cx, &workspace));
 }
 
 // MENDED to the new fact (his A1234d, rule 8; it undoes for the vertical list the mend of his A1212a): a list at the right edge has no clock in its head either, and the chip is none.

@@ -10,9 +10,11 @@
 use super::*;
 use crate::config::{TabsHide, TabsSide};
 
-/// A window 1100 points wide with the list at the right edge, out of the layout (put away by a hand, or hiding in a drawer), one Thread pane, and the panel of Files `open` or shut.
+/// A window 1100 points wide with the list at the right edge, out of the layout (put away by a hand, or hiding in a drawer), one Thread pane, and the panel of Files `open` or shut. Mended to
+/// the new fact (his A1405, rule 8): the first head draws the button of the window's menu only while a line of that menu is live, so an update waits in this window.
 fn scene(cx: &mut TestAppContext, hides: bool, open_files: bool) -> Scene {
     open(cx, 1100.0, TabsLayout::Vertical, None, &[100], move |ws| {
+        ws.update.rows = super::hidden::newer(1);
         ws.config.tabs_side = TabsSide::Right;
         if hides {
             ws.config.tabs_hide = TabsHide::Auto;

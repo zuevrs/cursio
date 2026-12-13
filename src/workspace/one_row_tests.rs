@@ -118,9 +118,15 @@ mod hidden;
 #[path = "one_row_files_left_tests.rs"]
 mod files_left;
 
+/// The window's one menu state by state: its lines for the list and which of its buttons are drawn (the table that its rules are read from).
+#[path = "one_row_menu_table_tests.rs"]
+mod table;
+
 #[gpui_kit::test]
 fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_the_top_as_it_was_with_the_list(cx: &mut TestAppContext) {
-    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
+    // Mended to the new fact (his A1405, rule 8): the first head draws the button of the window's menu only while a line of that menu is live (`window_door_is_drawn`), so this window has an
+    // update waiting; the door it reads below is the one that brings that line.
+    let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.update.rows = hidden::newer(1));
     let listed = boxes(cx, handle);
     let before = laid(cx, &workspace)[0].1;
     // Mended to the new fact by design34 (rule 8; his A731, the Classic lays its cards as the Glass does): on a Mac a list that stands has no row of the bar over the cards, its buttons stand over the
@@ -303,7 +309,8 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     // stands first in the table's order, before the funnel's.
     // Mended again to the new fact by design59 (his A886, rule 8): the bar's lines are no longer lines of the pane's menu (the right button's, with Close pane last) but the menu of the first
     // head's `...` and of nothing else, so this reads that menu (`window_groups_of`): its groups are the bar's, the list of notices ends the one before the settings, and the settings are last.
-    let ours = ["sessions", "side-eye", "bar-board", "bar-schedules", "bar-subscriptions", "settings"];
+    // Mended to the new fact (his A1405, rule 8): the list is away and has its edge, so the Sessions and the funnel have no line.
+    let ours = ["bar-board", "bar-schedules", "bar-subscriptions", "settings"];
     // The list stands, and the bar has its own menu: no head carries its lines.
     boxes(cx, handle);
     for id in [100, 101] {
@@ -318,7 +325,8 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
         assert!(all.iter().any(|line| line == key), "the first head's `...` has {key}: {first:?}");
     }
     assert_eq!(first.last().unwrap(), &["settings".to_string()], "the settings stand last, alone, as they do in the bar's own menu");
-    assert_eq!(first[0].iter().map(String::as_str).collect::<Vec<_>>()[..3], ["sessions", "side-eye", "bar-board"], "the bar's lines are a group of their own, Sessions and the funnel's first and then the hidden buttons: {first:?}");
+    assert_eq!(first[0].first().map(String::as_str), Some("bar-board"), "the bar's lines are a group of their own, the hidden buttons first: {first:?}");
+    assert!(all.iter().all(|line| line != "sessions" && line != "side-eye"), "no line for the Sessions or for the filter of a list that is away: {all:?}");
     assert!(!all.iter().any(|line| line == "close"), "no line of the pane's menu is in the window's: {all:?}");
     let second: Vec<String> = keys_of(cx, 101).into_iter().flatten().collect();
     assert!(second.is_empty(), "no other head has them: its `...` opens the pane's menu, {second:?}");

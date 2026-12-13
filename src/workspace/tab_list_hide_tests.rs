@@ -295,16 +295,6 @@ fn a_window_under_the_least_for_a_column_keeps_its_strip_and_has_no_way_back_to_
     assert!(seen.contains_key("tab-strip") && !seen.contains_key("side-show") && !seen.contains_key("side-hide"), "{:?}", names(&seen));
 }
 
-// Mended to the new fact by design36 (his A762, rule 8): the eye gave way in the head of a list at the right edge where a Windows window's three buttons (138 points over the right end
-// of the top row, `caption.rs`) left it no room (`head_has_eye`: 262 points, so never in the column at rest). The funnel is the foot's now, the foot is the bottom row, and those buttons
-// never stand over it: a drawn list has the funnel at every width and at either edge, and the one menu's line is for a list that is put away and for the drawer only.
-#[test]
-fn the_funnel_of_a_list_at_the_right_edge_is_never_left_to_the_menu_for_want_of_room() {
-    use super::sidebar::funnel_has_a_line;
-    assert!(!funnel_has_a_line(false, false), "a list that is drawn has its funnel, beside a Windows window's buttons as beside none");
-    assert!(funnel_has_a_line(false, true) && funnel_has_a_line(true, false), "the line is for the list that is put away and the drawer of a list that hides itself");
-}
-
 /// The body of the first function in `source` that starts with `head`: up to the first line that is a lone closing brace at its indent.
 fn body_of<'a>(source: &'a str, head: &str) -> &'a str {
     let start = source.find(head).unwrap_or_else(|| panic!("{head} is not in the file"));

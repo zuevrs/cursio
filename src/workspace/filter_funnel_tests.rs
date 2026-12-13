@@ -7,7 +7,7 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
-use super::sidebar::{FOOT, funnel_has_a_line};
+use super::sidebar::FOOT;
 use super::tab_list_rows_tests::{agent, set};
 use super::*;
 use crate::chrome_buttons::{self, Place};
@@ -195,10 +195,10 @@ fn a_press_on_the_funnel_turns_the_list_to_only_what_the_agents_do_and_back(cx: 
     assert_eq!(rows(cx, handle), ["side-tab-0", "side-tab-1", "side-tab-2"], "and every tab has its row again");
 }
 
-/// The funnel is drawn, so the bar's one menu has no line for it; a list that is put away and the drawer of a list that hides itself have no foot on the screen, so there the line
-/// stands in for it. A window in one row is the list that is put away: its first head's `...` has the line (`one_row_away`).
+/// The funnel is drawn, so the bar's one menu has no line for it; a list that is put away and the drawer of a list that hides itself have no foot on the screen, but they have their edge,
+/// which brings the list with its foot and the funnel in it, so there is no line for it either. Mended to the new fact (his A1405, rule 8): the line stood in for the funnel there.
 #[gpui_kit::test]
-fn the_bar_menu_has_a_line_for_the_funnel_only_where_the_foot_is_not_on_the_screen(cx: &mut TestAppContext) {
+fn the_bar_menu_has_no_line_for_the_funnel_whatever_the_list_does(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, |_| {});
     let seen = boxes(cx, handle);
     assert!(seen.contains_key("side-eye"), "the list stands: its foot has the funnel");
@@ -212,7 +212,7 @@ fn the_bar_menu_has_a_line_for_the_funnel_only_where_the_foot_is_not_on_the_scre
     });
     let seen = boxes(cx, handle);
     assert!(seen.contains_key("side-eye") && !away(cx, &workspace).contains(&"tabs-layout") && !away(cx, &workspace).contains(&"side-eye"), "{:?}", away(cx, &workspace));
-    // A list that is put away: no foot on the screen, and the line stands in for the funnel.
+    // A list that is put away: no foot on the screen, and no line for the funnel: the edge of the list brings it.
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             ws.config.bar_buttons_hidden = None;
@@ -222,7 +222,7 @@ fn the_bar_menu_has_a_line_for_the_funnel_only_where_the_foot_is_not_on_the_scre
     });
     let seen = boxes(cx, handle);
     assert!(!seen.contains_key("side-eye"), "the list is away: {:?}", seen.keys().collect::<Vec<_>>());
-    assert!(away(cx, &workspace).contains(&"side-eye"), "the line stands in for the funnel: {:?}", away(cx, &workspace));
+    assert!(!away(cx, &workspace).contains(&"side-eye"), "no line stands in for the funnel: {:?}", away(cx, &workspace));
     // The list comes back with its foot, and the line goes.
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
@@ -232,7 +232,7 @@ fn the_bar_menu_has_a_line_for_the_funnel_only_where_the_foot_is_not_on_the_scre
     });
     let seen = boxes(cx, handle);
     assert!(seen.contains_key("side-eye") && !away(cx, &workspace).contains(&"side-eye"), "{:?} {:?}", seen.keys().collect::<Vec<_>>(), away(cx, &workspace));
-    // A list that hides itself: nothing of it is on the screen until the drawer is up, and the menu has the line.
+    // A list that hides itself: nothing of it is on the screen until the drawer is up, and the menu has no line either.
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             ws.config.tabs_hide = TabsHide::Auto;
@@ -241,7 +241,7 @@ fn the_bar_menu_has_a_line_for_the_funnel_only_where_the_foot_is_not_on_the_scre
     });
     let seen = boxes(cx, handle);
     assert!(!seen.contains_key("side-eye"), "the drawer is shut: {:?}", seen.keys().collect::<Vec<_>>());
-    assert!(away(cx, &workspace).contains(&"side-eye"), "the line stands in for the funnel: {:?}", away(cx, &workspace));
+    assert!(!away(cx, &workspace).contains(&"side-eye"), "no line stands in for the funnel: {:?}", away(cx, &workspace));
     // The tabs along the top have no list and no foot: no funnel and no line.
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
@@ -252,15 +252,6 @@ fn the_bar_menu_has_a_line_for_the_funnel_only_where_the_foot_is_not_on_the_scre
     });
     let seen = boxes(cx, handle);
     assert!(!seen.contains_key("side-eye") && !away(cx, &workspace).contains(&"side-eye"), "{:?} {:?}", seen.keys().collect::<Vec<_>>(), away(cx, &workspace));
-}
-
-#[test]
-fn the_line_of_the_one_menu_is_for_a_list_that_is_put_away_and_for_the_drawer_and_nothing_else() {
-    // (the list hides itself, the list is put away) -> the line.
-    assert!(funnel_has_a_line(true, false), "the drawer of a list that hides itself: its foot is not on the screen");
-    assert!(funnel_has_a_line(false, true), "a list that is put away has no foot to hold the funnel");
-    assert!(!funnel_has_a_line(false, false), "a list that is drawn has the funnel in its foot, and tabs along the top have nothing to filter: no line");
-    assert!(funnel_has_a_line(true, true), "and the two together are still one line");
 }
 
 #[test]

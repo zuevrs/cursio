@@ -1888,17 +1888,21 @@ impl Workspace {
         // The window's own door: the head that carries the window's lines (the first head of a window in one row, which has no bar to have them) has a button of its own for them, first
         // in the group but for the door to Files and Changes (`files_door`; before the sign of Find), and the `...` of every head is the pane's menu (his A949k: one sign, one menu). It stands where the bar's `bar-more` stood and is
         // known to scripts by that name: the bar is not drawn in such a window, so the name is the head's alone.
-        let window_door = self.carries_window_lines(id).then(|| {
+        let window_door = self.window_door_drawn(id).then(|| {
+            // What is live (an update, a problem nobody has looked at) is why the door is drawn at all, so it does not wait for the pointer: it stays in sight with its dot, as the `...` does for a notice.
+            let live = self.window_menu_is_live();
+            let door_group = if live { SharedString::from(controls::NO_GROUP) } else { buttons.clone() };
+            let (update, unseen) = (self.update_mark_count() > 0, self.notices_unseen());
             let door = probe::named(
                 controls::icon_button(("bar-more", id), assets::LIST, theme)
                     .chrome()
-                    .shown_with(buttons.clone())
+                    .shown_with(door_group.clone())
                     .opens_list(menu_open)
-                    .when(!menu_open, |btn| {
-                        // The dot that the door wears says what it is in the line under its label, since the one row has no chip for it.
-                        let update = self.update_mark_count() > 0;
+                    // The dot that the door wears says what it is in the line under its label, since the one row has no chip for it.
+                    .when(!menu_open && (update || unseen == 0), |btn| {
                         btn.tooltip(widgets::tip(tr!("Window menu"), update.then(|| tr!("Updates available")), None, theme))
                     })
+                    .when(!menu_open && !update && unseen > 0, |btn| btn.tooltip(widgets::tip_with(tr!("Window menu").to_string(), super::notices_list::menu_words(unseen), theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         // Under the door and clear of it (`opens_from.rs`), and not at the pointer, which is on the door's own lower half.
@@ -1907,8 +1911,8 @@ impl Workspace {
                     })),
                 || "bar-more".to_string(),
             );
-            // While something has a newer version the door wears a quiet dot: the one row has no bar to hold the update mark, and the first line of the door's menu opens its list.
-            match self.window_door_dot(id, &buttons) {
+            // While a line of the menu is live the door wears a quiet dot: the one row has no bar to hold the update mark, and the first line of the door's menu opens its list.
+            match self.window_door_dot(id, &door_group) {
                 Some(dot) => div().relative().flex_none().child(door).child(dot).into_any_element(),
                 None => door.into_any_element(),
             }

@@ -115,14 +115,6 @@ pub(super) fn head_room(width: f32, holds: HeadHolds) -> HeadRoom {
     }
 }
 
-/// Whether the bar's one menu has a line for the filter's funnel (design36, his A735 and A762): the funnel is no choice and stands in the foot of the list whenever the
-/// list is drawn, so the line is for the places where that foot is not on the screen. One is a list that is put away (`put_away`: its button, the palette's command or a
-/// swipe), the other the drawer of a list that hides itself (`hides`), which is not on the screen until it is opened. Tabs along the top have no list and no line: the
-/// filter has nothing to filter there.
-pub(super) fn funnel_has_a_line(hides: bool, put_away: bool) -> bool {
-    hides || put_away
-}
-
 /// How often the ages are painted again while the window is in front.
 const AGES_EVERY: Duration = Duration::from_secs(60);
 /// How much of the list above and below the visible window is still built as rows: two rows each way, so a wheel step shows
@@ -950,8 +942,8 @@ fn keep_row(line: KeepLine, theme: Theme) -> gpui_kit::Div {
         )
 }
 
-/// What a press on the filter's funnel (`side-eye`, at the left of the foot) does, as its tip and the line of the bar's one menu say it: where the list goes (the line is for
-/// a list that is put away and for the drawer of a list that hides itself, `funnel_has_a_line`).
+/// What a press on the filter's funnel (`side-eye`, at the left of the foot) does, as its tip and the line of the bar's one menu say it: where the list goes. The menu has no line for it
+/// in a window (a list that is not shown has no filter to switch); the words are the funnel's and a line made for it would keep them.
 pub(super) fn eye_words(on: bool) -> &'static str {
     if on { tr!("Every tab") } else { tr!("Only what the agents do") }
 }
@@ -3163,7 +3155,7 @@ impl Workspace {
 
         // The layout button is gone from the head (fix417, his A852; its doors are the palette, the View menu and the `tabs` setting). The filter is no choice (design36,
         // his A735 and A762): its funnel is the first button of the foot, drawn whenever the list is (the drawer of a list that hides itself has the same foot), and a
-        // list that is put away or hides itself leaves it to a line of the bar's one menu (`funnel_has_a_line`). There is no news dot on it: the rows carry the news.
+        // list that is not shown has no filter to switch, so the bar's one menu has no line for it. There is no news dot on it: the rows carry the news.
         // The funnel of the filter (`side-eye`), as Rex has it at the left of the foot row: the same 28 point round-rect as the head's buttons, lit with the neutral fill
         // of the list while the list is only what the agents do (the accent is for the press, not for a state). A left press turns the filter, a right press opens the
         // menu of the order and of what the list keeps.

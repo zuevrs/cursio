@@ -8,9 +8,13 @@
 
 use super::*;
 
-/// Two panes side by side in a window `width` wide with the list put away and Files open at the right, and where the last frame drew everything.
+/// Two panes side by side in a window `width` wide with the list put away and Files open at the right, and where the last frame drew everything. Mended to the new fact (his A1405,
+/// rule 8): the first head draws the button of the window's menu only while a line of that menu is live, so an update waits in this window; the room of the button is kept either way.
 fn two_panes_and_files(cx: &mut TestAppContext, width: f32) -> (Scene, BTreeMap<String, [f32; 4]>) {
-    let (guard, handle, workspace) = open(cx, width, TabsLayout::Vertical, None, &[100, 101], |ws| ws.files.open = true);
+    let (guard, handle, workspace) = open(cx, width, TabsLayout::Vertical, None, &[100, 101], |ws| {
+        ws.files.open = true;
+        ws.update.rows = super::hidden::newer(1);
+    });
     run(cx, handle, &workspace, Command::HideTabList);
     let seen = boxes(cx, handle);
     ((guard, handle, workspace), seen)

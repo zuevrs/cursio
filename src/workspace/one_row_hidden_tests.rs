@@ -38,7 +38,7 @@ fn names_a_tab(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&str> {
 }
 
 /// `count` newer things, as the notice tells them.
-fn newer(count: usize) -> Vec<update_notice::Newer> {
+pub(super) fn newer(count: usize) -> Vec<update_notice::Newer> {
     let one = update_notice::Newer {
         name: "Cursio".to_string(),
         installed: "0.1.0-alpha.1".to_string(),

@@ -118,8 +118,9 @@ fn with_the_tabs_along_the_top_the_clock_follows_the_one_control_of_the_tabs_and
 #[gpui_kit::test]
 fn a_list_in_the_layout_and_a_list_put_away_draw_no_clock_and_a_window_too_narrow_for_the_list_draws_it_in_the_bar(cx: &mut TestAppContext) {
     // The vertical layout: the head of the list has no clock, and there is no line of the menu for a door that the list holds (MENDED to the new fact, his A1234d, rule 8: the clock that his A1212a put
-    // in the head is out of the vertical list again; the list's own rows are the door while it stands). A list that is put away is the window in one row, where the capsule keeps its plus and the way back (his A914c) and the
-    // Sessions are a line of the menu. A window under 480 points has no room for the list: its tabs are along the top, whatever the setting says, and the bar draws the clock.
+    // in the head is out of the vertical list again; the list's own rows are the door while it stands). A list that is put away is the window in one row, where the capsule keeps its plus and the way back (his A914c); the
+    // Sessions were a line of the menu there, and are the list's rows now that its edge brings them, with no line (MENDED to the new fact, his A1405, rule 8). A window under 480 points has no room for the
+    // list: its tabs are along the top, whatever the setting says, and the bar draws the clock.
     for (what, width, put_away, column_is, clock) in [
         ("a list in the layout", 1000.0, false, Column::Shown, false),
         ("a list put away", 1000.0, true, Column::Away, false),
@@ -132,7 +133,7 @@ fn a_list_in_the_layout_and_a_list_put_away_draw_no_clock_and_a_window_too_narro
         if put_away {
             assert!(seen.contains_key("new-tab"), "{what}: the capsule keeps its plus where the clock never stood again: {:?}", names(&seen));
         }
-        if clock || column_is == Column::Shown {
+        if clock || column_is != Column::Strip {
             assert!(!away(cx, &workspace).contains(&"sessions"), "{what}: no line of the menu for a button that is drawn or a door that the list holds: {:?}", away(cx, &workspace));
         }
     }
@@ -157,15 +158,6 @@ fn a_person_who_hid_the_clock_has_none_and_its_line_in_the_one_menu_opens_the_ca
     assert!(sessions_open(cx, &workspace), "the line opens the Sessions card");
     assert!(boxes(cx, handle).contains_key("sessions-card"), "and it is drawn");
     assert!(!boxes(cx, handle).contains_key("sessions"), "while the clock is still the one that the person hid");
-}
-
-/// The rule of the menu's line for the Sessions over its four cases (his A1263a): the drawer of a list that is put away drawn or not, the switch `Past sessions` on or off. Only the drawer that is
-/// drawn with the past rows in it leaves the line out; the windows that read it are in `one_row_menu_tests`, `sidebar_edge_away_tests` and `sidebar_hide_tests`.
-#[test]
-fn the_menus_line_for_the_sessions_is_left_out_only_while_the_drawer_is_drawn_with_the_rows_on() {
-    for (drawer_drawn, rows_on, stays) in [(false, false, true), (false, true, true), (true, false, true), (true, true, false)] {
-        assert_eq!(super::sessions_door::sessions_line_stays(drawer_drawn, rows_on), stays, "the drawer is drawn: {drawer_drawn}, the switch is on: {rows_on}");
-    }
 }
 
 /// The chip of the scope stands one clock further to the right than it did, so the menu that it opens hangs where the chip is and not under the clock (the anchor of the menu is the chip's

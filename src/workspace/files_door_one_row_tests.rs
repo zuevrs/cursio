@@ -28,6 +28,16 @@ use crate::testkit::steps::{point_at, settle_clock as settle};
 
 type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
+/// A newer version, as the notice tells it: the one line that is live in these windows.
+fn newer() -> Vec<update_notice::Newer> {
+    vec![update_notice::Newer {
+        name: "Cursio".to_string(),
+        installed: "0.1.0-alpha.1".to_string(),
+        newest: "0.1.0-alpha.2".to_string(),
+        action: update_notice::Action::OpenPage("https://example.invalid/releases/latest".to_string()),
+    }]
+}
+
 /// What he hid from the bar: the new task's button and the Board's door. Not `files`.
 const HIS_HIDDEN: [&str; 2] = ["bar-new-task", "bar-board"];
 
@@ -36,7 +46,8 @@ const HIS_HIDDEN: [&str; 2] = ["bar-new-task", "bar-board"];
 const THE_SIGNS: [&str; 5] = ["files", "bar-more", "chat-find-open", "pane-move-100", "pane-close-100"];
 
 /// A window `width` points wide in his config, whose front tab holds the panes `panes` side by side and another tab, with the list put away or in the layout (`away`), and `hidden`
-/// as the saved list of the bar's hidden buttons. The first pane is a Thread (a magnifier in its head, as his is).
+/// as the saved list of the bar's hidden buttons. The first pane is a Thread (a magnifier in its head, as his is). Mended to the new fact (his A1405, rule 8): the first head draws the button of
+/// the window's menu only while a line of that menu is live, so a newer version waits in this window (`newer`).
 fn open(cx: &mut TestAppContext, width: f32, panes: &[PaneId], hidden: &[&str], away: bool) -> Scene {
     let guard = crate::probe::lock_window();
     let options = gpui_kit::WindowOptions {
@@ -58,6 +69,7 @@ fn open(cx: &mut TestAppContext, width: f32, panes: &[PaneId], hidden: &[&str], 
                 ws.config.tabs_hide = TabsHide::Never;
                 ws.config.chrome_when_list_away = Some(ChromeWhenListAway::Hover);
                 ws.config.bar_buttons_hidden = Some(hidden);
+                ws.update.rows = newer();
                 tab_of(&mut ws, &panes, "front", window, cx);
                 tab_of(&mut ws, &[500], "other", window, cx);
                 ws.active = 0;
@@ -227,7 +239,8 @@ fn the_files_door_is_clear_at_rest_drawn_with_the_pointer_on_the_head_and_never_
     let at_rest = boxes(cx, handle);
     assert_eq!(signs(&at_rest), THE_SIGNS, "the door is in the head at rest, where a script finds it: {:?}", at_rest.keys().collect::<Vec<_>>());
     assert_eq!(picture(cx, handle, "pane-files", 100), Some(false), "but its picture is not drawn while the pointer is somewhere else");
-    assert_eq!(picture(cx, handle, "bar-more", 100), Some(false), "as the window's door is not");
+    // Mended to the new fact (his A1405, rule 8): the window's door is drawn only for what is live (a newer version waits in this window), and then it does not wait for the pointer: it stays in sight with its dot.
+    assert_eq!(picture(cx, handle, "bar-more", 100), None, "the window's door, which what is live brought back, is not clear at rest");
     let head = on_the_head_of(cx, handle, 100);
     point_on_the_head(cx, handle, head);
     let pointed = boxes(cx, handle);

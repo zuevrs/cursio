@@ -185,15 +185,16 @@ fn the_layout_keeps_its_doors_in_a_calm_window_and_the_funnel_is_drawn(cx: &mut 
 }
 
 // Mended to the new fact by design36 (his A762, rule 8): a list that is put away had no line for either button, as neither was missing from a list that is not drawn; the
-// funnel's foot is not on the screen then, so the funnel has its line (and the layout, which is no button since fix417, has none).
+// funnel's foot is not on the screen then, so the funnel has its line (and the layout, which is no button since fix417, has none). Mended again to the new fact (his A1405, rule 8): the
+// funnel has no line there either, for the edge of the list brings the list with the foot that has it.
 #[gpui_kit::test]
-fn a_list_that_is_put_away_has_a_line_for_the_funnel_and_none_for_the_layout_button_and_the_eye_command_goes_with_the_tabs_along_the_top(cx: &mut TestAppContext) {
+fn a_list_that_is_put_away_has_no_line_for_the_funnel_or_for_the_layout_button_and_the_eye_command_goes_with_the_tabs_along_the_top(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, calm());
     run(cx, handle, &workspace, Command::HideTabList);
     boxes(cx, handle);
     let lines = away(cx, &workspace);
     assert!(!lines.contains(&"tabs-layout"), "no list is drawn, so its layout button is not missing from it: {lines:?}");
-    assert!(lines.contains(&"side-eye"), "and its foot is not drawn, so the filter has its line: {lines:?}");
+    assert!(!lines.contains(&"side-eye"), "and its foot is not drawn, but its edge brings it, so the filter has no line: {lines:?}");
     assert!(offered(cx, &workspace).iter().any(|title| title == "Show agents only"), "the eye's command is the window's memory and stays offered");
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {

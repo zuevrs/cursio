@@ -1257,7 +1257,6 @@ impl Workspace {
         // Where the search, the one menu, the mark of an update and the Board's count stand in this frame (`chrome_buttons::plan`, his A858): in the column of the list while the list
         // is in the layout (its head and its foot draw them, `side_column`), at the right end of this bar everywhere else.
         // While the drawer of the list is drawn it holds these doors in its own column, and this bar draws none of them (`drawn_column`).
-        let drawer = self.drawer_is_drawn();
         let column = self.drawn_column(chrome_buttons::Column::of(self.vertical(), listed, hides || put_away));
         // The eye (b3344) is the door of the tabs along the top: it is drawn where the strip is the layout and while there is a tab for the card to speak of.
         let in_the_strip = column == chrome_buttons::Column::Strip && !self.tabs.is_empty();
@@ -1398,18 +1397,15 @@ impl Workspace {
         let away: Vec<&'static str> = chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
             .filter(|id| {
-                // The filter of the list is no choice (design36): its funnel is in the foot of the list whenever the list is drawn, so its line is for the two places where
-                // that foot is not in front of the person: a list that is put away, and the drawer of a list that hides itself, which is not on the screen until it is
-                // opened. The tabs along the top have no list and no line (`funnel_has_a_line`).
-                // While the drawer is drawn its foot holds the funnel, so the menu has no line for it then (the drawer's own `...` opens this menu).
+                // The filter of the list is no choice (design36): its funnel is in the foot of the list whenever the list is drawn, and a list that is not shown has no filter to switch, so the
+                // menu has no line for it (a list that is put away has the drawer's foot for it, and the tabs along the top have no list).
                 if *id == "side-eye" {
-                    return super::sidebar::funnel_has_a_line(hides && !drawer, put_away && !drawer);
+                    return false;
                 }
-                // The clock of the Sessions is the bar's button in the strip, so its line is in the menu where the person hid it, and in a window whose list is away, where the
-                // capsule has no clock (`chrome_buttons::plan`); the list's own past rows are the door where the column is shown, and there is no line. The drawer is the same list over the panes
-                // (`side_column`), so while it is drawn with the past rows in it there is no line either (`sessions_line_stays`, his A1263a); with the switch off the line is what turns them on.
+                // The clock of the Sessions is the bar's button in the strip, so its line is in the menu where the person hid it. In a window whose list is away the capsule has no clock and
+                // the menu has no line either: the list is brought by its edge, its door and its key, and while it is drawn its own rows are the door (`chrome_buttons::plan`).
                 if *id == "sessions" {
-                    return (doors.sessions == chrome_buttons::Home::Menu || drawer) && super::sessions_door::sessions_line_stays(drawer, self.sidebar.past);
+                    return doors.sessions == chrome_buttons::Home::Menu;
                 }
                 // The eye of the strip (b3344) is the strip's door: a line of the menu where the person hid it or the room took it, and only where an eye could stand at all. A window that has
                 // no strip (the list is in the layout) or no tab has no line for it, whatever an older file says of it.

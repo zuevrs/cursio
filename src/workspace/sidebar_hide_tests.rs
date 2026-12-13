@@ -762,7 +762,8 @@ fn the_bar_draws_none_of_the_doors_that_the_drawer_has_while_it_is_drawn_and_has
             for door in OF_THE_DRAWER {
                 assert!(!seen.contains_key(door), "{when}: {door} is the drawer's, and no drawer is drawn: {:?}", names(&seen));
             }
-            assert!(lines.contains(&"side-eye"), "{when}: with the drawer down the funnel is a line of the one menu: {lines:?}");
+            // Mended to the new fact (his A1405, rule 8): the funnel was a line of the one menu with the drawer down; the edge brings the drawer with the funnel in its foot, so there is no line, and none for the Sessions.
+            assert!(!lines.contains(&"side-eye") && !lines.contains(&"sessions"), "{when}: with the drawer down the one menu has no line for the funnel and none for the Sessions: {lines:?}");
         }
     };
     look(cx, "at rest");
@@ -783,7 +784,8 @@ fn the_bar_draws_none_of_the_doors_that_the_drawer_has_while_it_is_drawn_and_has
     pass(cx, handle, 400);
     look(cx, "down again");
     assert!(with_drawer >= 6 && without >= 3, "the test saw frames with the drawer and without it: {with_drawer} and {without}");
-    // With the switch `Past sessions` off the drawer has no rows of them, so the line is the door that turns them on, and it is back in the one menu while the drawer is drawn (his A1263a).
+    // With the switch `Past sessions` off the drawer has no rows of them: the line that turned them on was back in the one menu while the drawer was drawn (his A1263a). Mended to the new fact (his A1405,
+    // rule 8): the one menu has no line for the Sessions whatever the switch says, and the doors for them are the edge, the drawer's door, the key and the palette.
     edit(cx, &workspace, |ws, cx| {
         ws.sidebar.past = false;
         ws.bring_the_drawer(cx);
@@ -792,7 +794,7 @@ fn the_bar_draws_none_of_the_doors_that_the_drawer_has_while_it_is_drawn_and_has
     draw(cx, handle);
     assert!(read(cx, &workspace, |ws| ws.drawer_is_drawn()), "the drawer is up for this look");
     let lines = read(cx, &workspace, |ws| ws.bar_away.borrow().clone());
-    assert!(lines.contains(&"sessions") && !lines.contains(&"side-eye"), "with the switch off the Sessions have their line while the drawer is drawn, the funnel none: {lines:?}");
+    assert!(!lines.contains(&"sessions") && !lines.contains(&"side-eye"), "with the switch off the one menu has no line for the Sessions and none for the funnel while the drawer is drawn: {lines:?}");
     assert!(motion(cx, false));
 }
 

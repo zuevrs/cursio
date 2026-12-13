@@ -144,6 +144,19 @@ pub(super) fn one_row(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, An
 #[gpui_kit::test]
 fn the_menu_that_a_heads_button_opens_stands_clear_under_the_tools_and_not_at_the_pointer(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = one_row(cx);
+    // Mended to the new fact (his A1405, rule 8): the first head draws the button of the window's menu only while a line of that menu is live, so a newer version waits in this window.
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.update.rows = vec![update_notice::Newer {
+                name: "Cursio".to_string(),
+                installed: "0.1.0-alpha.1".to_string(),
+                newest: "0.1.0-alpha.2".to_string(),
+                action: update_notice::Action::OpenPage("https://example.invalid/releases/latest".to_string()),
+            }];
+            cx.notify();
+        })
+    });
+    render_frame(handle, cx);
     // The window's door of the first head, and the dots of each head: (the button, the pane whose head it is in, whether it is the window's door).
     let buttons = [(format!("pane-move-{FIRST}"), FIRST, false), ("bar-more".to_string(), FIRST, true), (format!("pane-move-{}", FIRST + 1), FIRST + 1, false)];
     for (name, pane, door) in buttons {

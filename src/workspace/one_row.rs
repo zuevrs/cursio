@@ -49,6 +49,8 @@ pub(super) struct OneRow {
     /// The panel of Files and Changes is open at the left of the panes (the list is at the right, `files_edge`): its head is the first card at the left and wears the corner, and the head of the
     /// first pane does not (`corner_of_files`, `corner_of_pane`). The first pane still carries the window's lines.
     pub files_corner: bool,
+    /// The first head draws the button of the window's menu in this frame (`window_door_is_drawn`): not while the list has its edge and nothing in the menu is live.
+    pub door: bool,
 }
 
 /// What the corner of the row is made of, for the card that wears it.
@@ -274,6 +276,14 @@ pub(super) fn files_door_fits(room: f32) -> bool {
 pub(super) fn corner_head_least(pad: f32, buttons: usize) -> f32 {
     let head = design::pane_head();
     corner_room(pad, head.left, buttons, head.gap) + super::pane_view::head_least() + DOOR_ROOM + 2.0 * PANE_EDGE
+}
+
+/// Whether the first head of a window in one row draws the button of the window's menu. A list that has its edge (a hand put it away, or it hides) is brought by the pointer, by the corner's door, by
+/// `⌥⌘S` and by the palette, and the foot of its drawer holds this same menu; what the menu keeps for such a window (the automations, the usage and limits, the computers, the settings, and a
+/// button that a person hid) is held by the palette and the keys too, so a button that is always there for them is a second door to rooms that are not asked for. The button comes back for as long as a
+/// line of the menu is live (`Workspace::window_menu_is_live`). A window with no list to bring (Zen) has no foot to hold the menu, so it keeps the button.
+pub(super) fn window_door_is_drawn(list_has_an_edge: bool, live: bool) -> bool {
+    !list_has_an_edge || live
 }
 
 /// The line of the bar's one menu as a line of a pane's menu: the same words, picture and keys. Every line of that menu can be used in any window since fix417 (a new task
@@ -508,19 +518,19 @@ impl Workspace {
         })
     }
 
-    /// What the bar's one menu would list for the buttons that are not drawn: the ones that the calm set or the person hid, and the filter's funnel, which is no choice (so `hidden` never has it) but stands in the foot of that list, so a
-    /// window in one row, whose list is put away, has a line for it (`funnel_has_a_line`). The Files button is drawn by the first head (`files_door`) while it has the room for it and the person did not
+    /// What the bar's one menu would list for the buttons that are not drawn: the ones that the calm set or the person hid. The filter of the list has no line here: a list that is not shown has no
+    /// filter to switch, and the foot of its drawer has the funnel. The Sessions have one only where there is no list to bring (`list_has_an_edge` is false: Zen), for a list that has its edge has its
+    /// pointer, its door in the corner, its key and the palette. The Files button is drawn by the first head (`files_door`) while it has the room for it and the person did not
     /// hide it; where it is not, its line is the door.
-    fn one_row_away(&self, files_door: bool) -> Vec<&'static str> {
+    fn one_row_away(&self, files_door: bool, list_has_an_edge: bool) -> Vec<&'static str> {
         let hidden = self.config.bar_buttons();
         chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
             // The Sessions button is in no corner or pill (the clock is the strip's, `build_horizontal_sessions_door`), so its line is here (`chrome_buttons::plan` gives a window whose
-            // list is away a line of the one menu), except while the drawer is drawn with the past rows in it, which is the Sessions in front of the person (`sessions_line_stays`).
+            // list is away a line of the one menu) where nothing else brings the list.
             .filter(|id| match *id {
-                // While the drawer is drawn its foot holds the funnel (his A1018), so the menu has no line for it then, as the bar's has none (`render_bar`).
-                "side-eye" => super::sidebar::funnel_has_a_line(false, !self.drawer_is_drawn()),
-                "sessions" => super::sessions_door::sessions_line_stays(self.drawer_is_drawn(), self.sidebar.past),
+                "side-eye" => false,
+                "sessions" => !list_has_an_edge,
                 "files" => !files_door,
                 // The eye of the strip (b3344) is the strip's door: a window in one row has no strip, so it has no line for it.
                 "bar-activity" => false,
@@ -589,6 +599,7 @@ impl Workspace {
             hover,
             bare,
             files_corner,
+            door: window_door_is_drawn(self.list_has_drawer(window_width), self.window_menu_is_live()),
         };
         self.sidebar.one_row.frame.replace(Some(frame));
         if !bare {
@@ -599,7 +610,7 @@ impl Workspace {
             } else {
                 first.is_some_and(|first| panes.iter().any(|(id, rect)| *id == first && self.doors_taken(*id, rect.w).1))
             };
-            self.bar_away.replace(self.one_row_away(files_door));
+            self.bar_away.replace(self.one_row_away(files_door, self.list_has_drawer(window_width)));
             // The Files button that the first head had no room for is the one line here that the room took, and the person's hiding is not (`one_row_away`).
             self.bar_took.set(usize::from(!files_door && !self.config.bar_buttons().has("files")));
         }
@@ -638,6 +649,18 @@ impl Workspace {
     /// the foot has them (`OneRow::bare`).
     pub(super) fn carries_window_lines(&self, id: PaneId) -> bool {
         self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.first == Some(id) && !row.bare)
+    }
+
+    /// Whether the head of this pane draws the button of the window's menu in this frame: it carries the window's lines, and the frame says that the button is drawn (`window_door_is_drawn`).
+    /// The room that the button takes in the head is kept while it is not drawn (`doors_taken`), so the head does not move when it comes back.
+    pub(super) fn window_door_drawn(&self, id: PaneId) -> bool {
+        self.carries_window_lines(id) && self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.door)
+    }
+
+    /// Whether a line of the window's menu is live: something has a newer version (`Updates available`), or a problem that nobody has looked at is in the list of notices (`Notices (N)`).
+    /// It is the one thing that brings the button of the menu back where the list has its edge (`window_door_is_drawn`).
+    pub(super) fn window_menu_is_live(&self) -> bool {
+        self.update_mark_count() > 0 || self.notices_unseen() > 0
     }
 
     /// What the right group of the head of this pane holds for the window, its card being `card_width` wide: the room that the window's door and the door to Files and Changes take from the
@@ -694,27 +717,29 @@ impl Workspace {
         groups
     }
 
-    /// The quiet dot on the window's door of the first head while something has a newer version: the way the one row says it, since its bar and the mark in it are not drawn (the list of
-    /// what is newer is the first line of the door's menu, and the list's drawer holds the mark in its foot). It is drawn with the head and clear with it, as the door's picture is. None
-    /// where nothing is newer or the head carries no door.
+    /// The quiet dot on the window's door of the first head while a line of its menu is live: something has a newer version (the quiet green of good news), or, with nothing newer, a problem that
+    /// nobody has looked at (the dot that the `...` of a pane wears for it). It is the way the one row says it, since its bar and the mark in it are not drawn (the list of what is newer is the first
+    /// line of the door's menu, and the list's drawer holds the mark in its foot). It is drawn with the door, which is drawn while the dot is (`window_door_is_drawn`). None where nothing is
+    /// live or the head draws no door.
     pub(super) fn window_door_dot(&self, id: PaneId, group: &SharedString) -> Option<gpui_kit::AnyElement> {
-        if !self.carries_window_lines(id) || self.update_mark_count() == 0 {
+        if !self.window_door_drawn(id) {
             return None;
         }
-        // The dot is how the news stands, as the dots of the rail are: the quiet green of news that is good (`update_notice::render_update_mark`). Its name starts as the mark's rows do, so
+        let (updates, unseen) = (self.update_mark_count(), self.notices_unseen());
+        if updates == 0 && unseen == 0 {
+            return None;
+        }
+        // An update's dot is how the news stands, as the dots of the rail are: the quiet green of news that is good (`update_notice::render_update_mark`). Its name starts as the mark's rows do, so
         // that `forget_names` lets go of it with them when nothing is newer any more. It is drawn exactly when the door under it is: with the head under the pointer, and always where the
-        // door waits for no group (a menu or a card of the head is open, or the tools rest in sight), so the door is never drawn without the news it carries. A screen reader is told the
-        // words that the bar's mark gave it (`update_notice::mark_word`).
-        let words = SharedString::from(super::update_notice::mark_word(self.update_mark_count()));
-        let dot = div()
-            .id("update-mark-dot")
-            .role(gpui_kit::Role::Status)
-            .aria_label(words)
-            .absolute()
-            .top(px(2.0))
-            .right(px(2.0))
-            .child(widgets::dot(self.theme.done, 6.0));
-        Some(probe::named(super::pane_view::with_head(dot, group, group.is_empty()), || "update-mark-dot".to_string()).into_any_element())
+        // door waits for no group (a menu or a card of the head is open, the tools rest in sight, or the door is brought back by what is live), so the door is never drawn without the news
+        // it carries. A screen reader is told the words that the bar's mark gave it (`update_notice::mark_word`).
+        let (name, words, fill) = if updates > 0 {
+            ("update-mark-dot", super::update_notice::mark_word(updates), self.theme.done)
+        } else {
+            ("bar-more-notices-dot", notices_list::menu_words(unseen), self.theme.waiting)
+        };
+        let dot = div().id(name).role(gpui_kit::Role::Status).aria_label(SharedString::from(words)).absolute().top(px(2.0)).right(px(2.0)).child(widgets::dot(fill, 6.0));
+        Some(probe::named(super::pane_view::with_head(dot, group, group.is_empty()), move || name.to_string()).into_any_element())
     }
 }
 

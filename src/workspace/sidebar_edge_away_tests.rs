@@ -349,7 +349,7 @@ fn in_the_drawer(at: [f32; 4]) -> bool {
 /// сайдбар»): the search and the chip of the projects in its head, the funnel, the one menu and the plus in its foot, and NO panel sign in its head (his A1085h, «зачем там показывать
 /// иконку сайдбара»: it had one for the way back into the layout, and the way back is now the bar's own button, the palette, the View menu and the swipe). The three-line sign `tabs-list` is
 /// the bar's, for a list that hides itself, and is not in it. While the drawer is drawn the bar and the corner draw none of these doors, and the one menu has no line for the funnel (it is in
-/// the foot) and has one for the Sessions (the drawer has no group for them: their panel is beside the panes).
+/// the foot) and none for the Sessions (the drawer has their rows). Mended to the new fact (his A1405, rule 8): with the drawer down the menu has neither line either, for the edge brings the drawer.
 #[gpui_kit::test]
 fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_with_no_panel_sign_in_its_head(cx: &mut TestAppContext) {
     // `Hover`: the corner draws nothing of its own at rest and the pill is not up while the pointer is at the edge, so what a frame names then is the drawer's own.
@@ -359,8 +359,8 @@ fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_with_no_panel_s
     let lines = |cx: &mut TestAppContext| read(cx, &workspace, |ws| ws.bar_away.borrow().clone());
     let rest = spots(cx, handle, "");
     assert!(!rest.contains_key("side-search") && !rest.contains_key("side-eye"), "nothing of the column is drawn while the drawer is down: {:?}", names(&rest));
-    assert!(lines(cx).contains(&"side-eye"), "with the drawer down the funnel is a line of the one menu: {:?}", lines(cx));
-    assert!(lines(cx).contains(&"sessions"), "and so are the Sessions, for no rows of them are on the screen then: {:?}", lines(cx));
+    assert!(!lines(cx).contains(&"side-eye"), "with the drawer down the funnel has no line in the one menu, for the edge brings the foot that has it: {:?}", lines(cx));
+    assert!(!lines(cx).contains(&"sessions"), "and the Sessions have none, for the edge brings the list: {:?}", lines(cx));
 
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     assert!(up(cx, &workspace) && !pill_is_up(cx, &workspace), "the edge brought the drawer, and the pill is not up");
@@ -380,15 +380,15 @@ fn the_drawer_of_a_list_put_away_by_hand_is_the_lists_own_column_with_no_panel_s
     assert!(eye[0] < more[0] && more[0] < plus[0] && eye[1] > 600.0 && more[1] > 600.0 && plus[1] > 600.0, "the foot is the list's: the funnel, the one menu, the plus: {eye:?} {more:?} {plus:?}");
     let said = lines(cx);
     // Mended to the new fact (his A1263a, rule 8): the line for the Sessions stood here with the funnel's gone, but the drawer is the list over the panes with the past rows in it (the switch
-    // `Past sessions` is on), so the one menu has no line for the Sessions while it is drawn, as it has none for the funnel, which the foot has. The line is the door again with the switch off,
-    // for it turns the rows on, and where the drawer is down (the first look of this test).
+    // `Past sessions` is on), so the one menu has no line for the Sessions while it is drawn, as it has none for the funnel, which the foot has. The line was the door again with the switch off,
+    // for it turned the rows on, and where the drawer was down; it is none now in either (his A1405).
     assert!(!said.contains(&"sessions") && !said.contains(&"side-eye"), "the one menu has no line for the Sessions, whose rows the drawer has, and none for the funnel while the foot has it: {said:?}");
     edit(cx, &workspace, |ws, cx| {
         ws.sidebar.past = false;
         cx.notify();
     });
     spots(cx, handle, "");
-    assert!(lines(cx).contains(&"sessions") && !lines(cx).contains(&"side-eye"), "with the switch off the Sessions have their line, which turns the rows on: {:?}", lines(cx));
+    assert!(!lines(cx).contains(&"sessions") && !lines(cx).contains(&"side-eye"), "with the switch off the Sessions have no line either: {:?}", lines(cx));
     edit(cx, &workspace, |ws, cx| {
         ws.sidebar.past = true;
         cx.notify();
@@ -433,6 +433,33 @@ fn the_drawer_ends_at_the_one_line_that_a_card_has_where_the_docked_list_ends(cx
         })
         .expect("the window is open");
     assert!(painted.contains(&card), "the line is painted in the colour of the card's own line ({card:?}): {painted:?}");
+}
+
+/// The window's menu has no line that brings a list that is out of the layout (his A1405), so the edge must: the pointer at the edge of the window brings the list that a hand put away and
+/// the list that hides itself, at either side and in every setting of the top row, whether or not the row is drawn (`chrome`). `tabs_hide = hidden` is brought by a hand alone, by design.
+#[gpui_kit::test]
+fn the_edge_brings_a_list_that_is_out_of_the_layout_in_every_setting_of_the_top_row_at_either_side(cx: &mut TestAppContext) {
+    for chrome in [ChromeShows::Always, ChromeShows::Hover, ChromeShows::Hidden] {
+        for side in [TabsSide::Left, TabsSide::Right] {
+            for by_hand in [true, false] {
+                let hide = if by_hand { TabsHide::Never } else { TabsHide::Auto };
+                let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, hide, ChromeWhenListAway::Always);
+                edit(cx, &workspace, |ws, cx| {
+                    ws.config.chrome = Some(chrome);
+                    ws.config.tabs_side = side;
+                    ws.sidebar.away = by_hand;
+                    cx.notify();
+                });
+                draw(cx, handle);
+                point_at(cx, handle, OVER_THE_PANES, MIDDLE);
+                pass(cx, handle, 1500);
+                assert!(!up(cx, &workspace), "{chrome:?} at {side:?}, by hand {by_hand}: the drawer is down before the pointer is at the edge");
+                let at = if side == TabsSide::Left { AT_THE_EDGE } else { 860.0 - AT_THE_EDGE };
+                point_at(cx, handle, at, MIDDLE);
+                assert!(up(cx, &workspace), "{chrome:?} at {side:?}, by hand {by_hand}: the edge brings the list");
+            }
+        }
+    }
 }
 
 #[gpui_kit::test]

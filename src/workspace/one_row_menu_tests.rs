@@ -7,13 +7,14 @@
 
 use super::*;
 
-/// The lines of the bar's one menu, by the names they are known by: the window in these tests hides the board's button from the bar, and its list is away, so the funnel is a line too.
-/// Mended to the new facts of main (rule 8): `Browser` is no line of the menu (`build294_browser_is_a_tab`: the browser is a tab) and the clock's line `sessions` always is, and first
-/// in the table's order (`build311_horizontal_project_chip`, his A912a: the clock is drawn nowhere).
+/// The lines that the bar's one menu has had, by the names they are known by: no pane's menu holds any of them. The window in these tests hides the board's button from the bar.
+/// Mended to the new facts of main (rule 8): `Browser` is no line of the menu (`build294_browser_is_a_tab`: the browser is a tab) and the clock's line `sessions` and the funnel's `side-eye`
+/// were lines of it while its list was away (his A1405: they are none now, for the edge of the list brings the list and its foot holds the funnel).
 const THE_BARS: [&str; 6] = ["sessions", "side-eye", "bar-board", "bar-schedules", "bar-subscriptions", "settings"];
 
-/// What the window's menu holds, in the order it shows it: the bar's lines and, before the settings, the list of notices.
-const THE_WINDOWS: [&str; 7] = ["sessions", "side-eye", "bar-board", "bar-schedules", "bar-subscriptions", "notices", "settings"];
+/// What the window's menu holds, in the order it shows it: the bar's lines and, before the settings, the list of notices. Mended to the new fact (his A1405, rule 8): the list of this window
+/// is away and has its edge, so the menu has no line for the Sessions and none for the filter of the list.
+const THE_WINDOWS: [&str; 5] = ["bar-board", "bar-schedules", "bar-subscriptions", "notices", "settings"];
 
 /// A window in one row whose first pane is a Thread or a Terminal, and the second one a Terminal.
 fn one_row_with(cx: &mut TestAppContext, first_is_a_thread: bool) -> Scene {
@@ -126,18 +127,16 @@ fn the_windows_menu_of_a_thread_pane_has_none_of_the_panes_lines(cx: &mut TestAp
     the_windows_menu_has_the_windows_lines_and_none_of_the_panes(cx, true);
 }
 
-/// His A1263a: while the drawer of the list that is put away is drawn, with the past rows in it, the window's menu has no line for the Sessions (their rows are in front of the person) and none for the
-/// funnel (the drawer's foot has it); with the switch `Past sessions` off the Sessions are a line again, for the line is what turns the rows on. With the drawer down both lines are there, as the
-/// tests above read them. The pane's own menu never had a line of the bar's, so it has none for the Sessions either.
+/// His A1263a, mended to the new fact (his A1405, rule 8): the window's menu had no line for the Sessions while the drawer showed their rows, and one for the funnel only while the drawer was down;
+/// it has neither now, whatever the drawer and the switch `Past sessions` say: a list that is away has its edge, and the drawer has the rows and the funnel. The pane's own menu never had one.
 #[gpui_kit::test]
-fn the_windows_menu_has_no_line_for_the_sessions_while_the_drawer_shows_their_rows(cx: &mut TestAppContext) {
+fn the_windows_menu_has_no_line_for_the_sessions_or_the_filter_whatever_the_drawer_and_the_switch_say(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = one_row_with(cx, false);
-    assert_eq!(window_keys(cx, &workspace, 100), THE_WINDOWS, "with the drawer down the window's menu has every line");
+    assert_eq!(window_keys(cx, &workspace, 100), THE_WINDOWS, "with the drawer down the window's menu has neither line");
     cx.update(|cx| workspace.update(cx, |ws, cx| ws.bring_the_drawer(cx)));
     boxes(cx, handle);
     assert!(cx.update(|cx| workspace.read(cx).drawer_is_drawn()), "the drawer is drawn for this look");
-    let without = |left_out: &[&str]| THE_WINDOWS.iter().copied().filter(|key| !left_out.contains(key)).collect::<Vec<_>>();
-    assert_eq!(window_keys(cx, &workspace, 100), without(&["sessions", "side-eye"]), "with the rows in the drawer the menu has no line for the Sessions and none for the funnel");
+    assert_eq!(window_keys(cx, &workspace, 100), THE_WINDOWS, "with the rows in the drawer the menu has neither line");
     assert_eq!(held(&pane_keys(cx, &workspace, 100), &["sessions"]), Vec::<&str>::new(), "and the pane's own menu never had one");
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
@@ -146,7 +145,7 @@ fn the_windows_menu_has_no_line_for_the_sessions_while_the_drawer_shows_their_ro
         })
     });
     boxes(cx, handle);
-    assert_eq!(window_keys(cx, &workspace, 100), without(&["side-eye"]), "with the switch off there are no rows to look at, and the Sessions have their line");
+    assert_eq!(window_keys(cx, &workspace, 100), THE_WINDOWS, "with the switch off the funnel's menu has it, and the window's menu still has no line for the Sessions");
 }
 
 /// His A949k: one sign, one menu. The `...` of the first head opens the pane's menu as the `...` of the second does, the right button on the head opens the same, and the window's lines
@@ -175,6 +174,15 @@ fn the_dots_of_every_head_open_the_panes_menu_and_the_windows_door_opens_the_win
     assert!(held(&opened, &["paste", "split-right", "zoom", "close"]).len() == 4 && held(&opened, &["notices"]) == ["notices"], "the other head's `...` opens the pane's menu: {opened:?}");
     assert_eq!(held(&opened, &THE_BARS), Vec::<&str>::new(), "and none of the bar's lines: {opened:?}");
     close_the_menu(cx, handle, &workspace);
+    // Mended to the new fact (his A1405, rule 8): the window's door is drawn only while a line of its menu is live (`window_door_is_drawn`): this window's list is away and has its edge, so
+    // with nothing live the first head has no door, and an update that waits brings it back.
+    assert!(!boxes(cx, handle).contains_key("bar-more"), "nothing is live, so the first head draws no door for the window's menu");
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.update.rows = super::hidden::newer(1);
+            cx.notify();
+        })
+    });
     // The window's door, in the first head alone: the bar's lines and the list of notices, and nothing of the pane's.
     let seen = boxes(cx, handle);
     let door = *seen.get("bar-more").unwrap_or_else(|| panic!("the first head has the window's door: {:?}", names(&seen)));
