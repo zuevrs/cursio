@@ -9,7 +9,7 @@
 //! What moves is one rule, `moves_for`, a plain function that a test reads. One thing moves for the Thread that is in front: its live line (`chat_ui::live_line`, the swept word, which is words and
 //! not an icon), so the marks of its tab, its head and its pill stand still in the same box (A829); a tab that is not in front, an agent in its own screen, a helper, the rail and the card of a
 //! review have no live line to lean on, and their mark moves. Where motion is not wanted (`widgets::moves`) the mark stands in the same box with its dots lit alike, so that nothing jumps when it
-//! stops, and where the system asked for less motion it pulses slowly in its opacity (`widgets::quiet`), as a busy mark does everywhere else.
+//! stops, and where the system asked for less motion it pulses slowly in its opacity (`widgets::quiet_together`), as a busy mark does everywhere else, and every sign of the window in one step.
 //!
 //! `mark` is the one function that draws it, for every `Place` and `Size`. The rail redraws itself at its own beats (a mark that asked its window for every frame would cost the app more than the
 //! rest of the rail) and tells the time to it (`Beat::Rail`); every other place asks its window for the frames by a timer (`Beat::Own`). The live line has no mark: it is its own place, so the
@@ -215,7 +215,7 @@ fn turning(size: Size, ink: Hsla, id: ElementId) -> AnyElement {
 }
 
 /// The mark that tells an agent at work, in `ink` (`Theme::working`, or the ink of the row it stands on): the sign of three dots, drawn where `moves_for(place, in_front)` says it moves and
-/// motion is wanted (`widgets::moves`), else standing still in the same box with its dots lit alike, pulsing slowly where the system asked for less motion (`widgets::quiet`). Its probe name is
+/// motion is wanted (`widgets::moves`), else standing still in the same box with its dots lit alike, pulsing slowly where the system asked for less motion (`widgets::quiet_together`: all the signs of the window in one step). Its probe name is
 /// `work-turning-ID` or `work-still-ID` (`work-still-tab-mark-3`), so that a script and a window test read which of the two is drawn; every name of a mark begins with `work-` and is a picture
 /// of the box of its size, which the walks of the hit areas (`chat_ui::hit_tests`, `workspace::rules_tests::hit_tests`) list as not pressed.
 pub fn mark(place: Place, size: Size, in_front: bool, ink: Hsla, beat: Beat) -> AnyElement {
@@ -233,7 +233,7 @@ pub fn mark(place: Place, size: Size, in_front: bool, ink: Hsla, beat: Beat) -> 
             Beat::Rail(clock) => row(size, ink, |dot| sign_level(dot, clock)).into_any_element(),
         }
     } else if pulses {
-        widgets::quiet(row(size, ink, |_| SIGN_STILL), id)
+        widgets::quiet_together(row(size, ink, |_| SIGN_STILL), id)
     } else {
         row(size, ink, |_| SIGN_STILL).into_any_element()
     };

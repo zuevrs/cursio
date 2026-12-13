@@ -39,13 +39,25 @@ pub fn quiet(dot: Div, id: impl Into<ElementId>) -> AnyElement {
     if !fades() {
         return dot.into_any_element();
     }
-    Quiet { id: id.into(), dot: Some(dot) }.into_any_element()
+    Quiet { id: id.into(), dot: Some(dot), together: false }.into_any_element()
+}
+
+/// `quiet` for marks that tell one thing in many places, such as the sign of work in a tab, a head and the rail: the pulse takes its place in the period from the motion clock of the window and
+/// not from the moment its own mark is first drawn, so that they are whole at one moment and faintest at one moment, as the signs that move are lit in one step. A mark that appears in the
+/// middle of a period comes in where the others are.
+pub fn quiet_together(dot: Div, id: impl Into<ElementId>) -> AnyElement {
+    if !fades() {
+        return dot.into_any_element();
+    }
+    Quiet { id: id.into(), dot: Some(dot), together: true }.into_any_element()
 }
 
 /// The pulse as an element: it reads the clock when it is laid out, gives the dot the opacity of that moment, and sets a timer for the next frame.
 struct Quiet {
     id: ElementId,
     dot: Option<Div>,
+    /// Whether the period is counted from the start of the window's motion clock (`quiet_together`) and not from the first draw of this pulse.
+    together: bool,
 }
 
 impl IntoElement for Quiet {
@@ -75,9 +87,14 @@ impl Element for Quiet {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let now = now();
-        let began = *window.use_keyed_state(self.id.clone(), cx, move |_, _| now).read(cx);
-        let opacity = quiet_opacity(quiet_phase(now.saturating_duration_since(began)));
+        let elapsed = if self.together {
+            clock_elapsed()
+        } else {
+            let now = now();
+            let began = *window.use_keyed_state(self.id.clone(), cx, move |_, _| now).read(cx);
+            now.saturating_duration_since(began)
+        };
+        let opacity = quiet_opacity(quiet_phase(elapsed));
         // A run that steps the clock by hand draws a frame at each step of its own, and a timer of the wall clock would be nobody's time there.
         if !step_mode() {
             ask_for_the_next(&self.id, window, cx);

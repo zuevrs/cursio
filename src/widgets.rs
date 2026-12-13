@@ -1980,7 +1980,7 @@ mod shimmer;
 pub use shimmer::{Shimmer, pace as shimmer_pace};
 // What pulses slowly where it stands in a window that was asked for less motion, in its opacity alone (`src/widgets/quiet.rs`, b3406).
 mod quiet;
-pub use quiet::quiet;
+pub use quiet::{quiet, quiet_together};
 // The bead that says how a tab stands: a nine point disc lit from above with a ring and a short shadow (`src/widgets/gloss.rs`, b5276).
 mod gloss;
 pub use gloss::glossy_dot;

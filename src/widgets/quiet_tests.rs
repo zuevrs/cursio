@@ -139,6 +139,50 @@ fn a_quiet_pulse_asks_for_a_few_frames_a_second_by_a_timer_and_not_for_one_at_ev
     });
 }
 
+/// A view with a mark that breathes together with the others of the window, and a second one that comes in only when `late` is set.
+struct Together {
+    late: bool,
+}
+
+impl Render for Together {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        let first = named(div().size(px(8.0)).flex_none(), || "together-first".to_string());
+        let second = named(div().size(px(8.0)).flex_none(), || "together-second".to_string());
+        let mut row = div().size_full().flex().items_center().justify_center().gap(px(8.0)).child(quiet_together(first, "together-test-first"));
+        if self.late {
+            row = row.child(quiet_together(second, "together-test-second"));
+        }
+        row
+    }
+}
+
+#[gpui_kit::test]
+fn where_less_motion_is_asked_for_marks_that_breathe_together_are_at_one_opacity_whenever_they_came_in(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let _clock = crate::widgets::step_clock_in_test();
+    less_motion(cx, |cx| {
+        if !fades() || step_mode() {
+            eprintln!("quiet: this run does not show motion (a scripted run, or one that steps it by hand); nothing is read");
+            return;
+        }
+        let (handle, view) = cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Together { late: false })).expect("a window"));
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        tick(cx, Duration::from_millis(700));
+        view.update(cx, |this, cx| {
+            this.late = true;
+            cx.notify();
+        });
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+        let want = quiet_opacity(quiet_phase(clock_elapsed()));
+        assert!(want < 0.9, "the test is read where a pulse that began a moment ago would still be nearly whole: {want}");
+        for name in ["together-first", "together-second"] {
+            let seen = drawn_of(name).unwrap_or_else(|| panic!("{name} was drawn"));
+            assert!((seen.4 - want).abs() < 0.01, "{name} is {} whole and the clock of the window says {want}: {seen:?}", seen.4);
+        }
+        close(cx, handle);
+    });
+}
+
 /// A view with the mark that the rail draws for an agent at work.
 struct RailMark;
 
