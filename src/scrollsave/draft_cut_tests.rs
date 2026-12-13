@@ -36,8 +36,9 @@ fn a_draft_that_the_cap_does_not_fall_inside_a_cluster_of_is_cut_where_it_was() 
 
 #[test]
 fn a_draft_that_begins_with_a_cluster_longer_than_the_cap_is_kept_as_far_as_it_goes_and_is_not_lost() {
-    // One letter with a hundred thousand marks on it is one cluster; a draft of it is cut at a char, as it was, so that what was written is not all given up.
-    let text = format!("e{}", "\u{301}".repeat(100_000));
+    // One letter with more marks on it than the cap holds is one cluster; a draft of it is cut at a char, as it was, so that what was written is not all given up. (Mended to the new fact: the cap is a
+    // megabyte now, and a hundred thousand marks are less than that.)
+    let text = format!("e{}", "\u{301}".repeat(DRAFT_MAX_BYTES));
     let kept = cap_draft_str(&text, DRAFT_MAX_BYTES);
     assert!(kept.len() <= DRAFT_MAX_BYTES && kept.len() + 2 >= DRAFT_MAX_BYTES, "{} bytes", kept.len());
     assert!(text.starts_with(kept));

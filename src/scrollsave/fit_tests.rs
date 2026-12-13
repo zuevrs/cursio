@@ -37,11 +37,12 @@ fn a_queue_whose_oldest_line_alone_is_too_long_leaves_no_older_file_to_bring_bac
     assert!(read_queue_in(&state, &keys).is_empty(), "the line that was sent came back from the older file");
 }
 
+// Mended to the new fact: the cap of a text is a megabyte now (`DRAFT_MAX_BYTES`, as many as the field takes as words), so the edit that is cut is one that is over it, as three hundred KiB was over 64.
 #[test]
-fn an_edit_of_three_hundred_kib_is_written_cut_to_the_cap_of_a_text_and_the_draft_is_read_back() {
+fn an_edit_longer_than_the_cap_of_a_text_is_written_cut_to_it_and_the_draft_is_read_back() {
     let state = scratch::fresh("draft-edit");
     let keys = keys_of("one-long-edit");
-    let draft = ChatDraft { text: "the next message".into(), edits: vec![edit(3, "e".repeat(300 * 1024))], open_edit: Some(3), ..Default::default() };
+    let draft = ChatDraft { text: "the next message".into(), edits: vec![edit(3, "e".repeat(DRAFT_MAX_BYTES + 300 * 1024))], open_edit: Some(3), ..Default::default() };
     write_chat_draft_in(&state, &keys, &draft).unwrap();
     let back = read_chat_draft_in(&state, &keys).expect("a draft that was written is read: the file is not one that the reader skips");
     assert_eq!(back.text, "the next message");
@@ -63,8 +64,9 @@ fn a_text_of_control_characters_that_json_spells_in_six_bytes_each_is_read_back_
 fn edits_that_are_more_than_the_file_holds_give_up_the_oldest_first_and_an_edit_that_was_open_is_closed_with_it() {
     let state = scratch::fresh("draft-edits-many");
     let keys = keys_of("eight-edits");
-    // Eight edits of sixty KiB each are more than any file of a draft holds; each is a letter of its own so that they can be told apart.
-    let edits: Vec<SavedEdit> = (1..=8).map(|ix| edit(ix, char::from(b'a' + ix as u8).to_string().repeat(60 * 1024))).collect();
+    // Mended to the new fact: a text is cut to a megabyte now, so it takes eight edits of a megabyte each to be more than any file of a draft holds (six megabytes and a little); each is a letter
+    // of its own so that they can be told apart.
+    let edits: Vec<SavedEdit> = (1..=8).map(|ix| edit(ix, char::from(b'a' + ix as u8).to_string().repeat(DRAFT_MAX_BYTES))).collect();
     let draft = ChatDraft { text: "words in the composer".into(), edits: edits.clone(), open_edit: Some(1), ..Default::default() };
     write_chat_draft_in(&state, &keys, &draft).unwrap();
     let back = read_chat_draft_in(&state, &keys).expect("the draft is read back: the file is no more than the reader takes");

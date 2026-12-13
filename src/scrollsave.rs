@@ -354,8 +354,9 @@ pub fn replay(saved: &Saved) -> Vec<u8> {
     out
 }
 
-/// The most bytes a composer draft file holds (64 KiB).
-pub const DRAFT_MAX_BYTES: usize = 64 * 1024;
+/// The most bytes a composer draft file holds (1 MiB): as many as the field takes as words. A field is folded over a chip from 100 KiB (`paste_chip::FIELD_FOLD_BYTES`) except where the words were
+/// asked for as they are (⇧⌘V takes a megabyte), and a draft that holds less than the field is a draft that loses the end of what was written at the next start, with nothing said.
+pub const DRAFT_MAX_BYTES: usize = 1 << 20;
 /// The most bytes a structured draft file (`ChatDraft`: the header and the JSON) is: the one limit that `write_chat_draft_in` fits what it writes to and that `read_chat_draft_in` reads up to, so that the
 /// reader never skips a file that the writer made (b4583). A text of `DRAFT_MAX_BYTES` is at most six times that in JSON (a control character is `\u001b`), and the 64 KiB over it are the room of the rest.
 const DRAFT_FILE_MAX_BYTES: usize = DRAFT_MAX_BYTES * 6 + 64 * 1024;
@@ -1029,3 +1030,5 @@ mod fit_tests;
 mod restore_tests;
 #[cfg(test)]
 mod draft_sync_tests;
+#[cfg(test)]
+mod draft_whole_tests;

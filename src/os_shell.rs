@@ -619,19 +619,40 @@ pub(crate) trait Typed {
     fn with_variable(&self, name: &str, value: &str, command: &str) -> Option<String>;
 }
 
-/// sh, bash, zsh and the shells that read as they do: a word in `'` with a `'` inside it written as `'\''`, and a plain path as it is.
+/// sh, bash, zsh and the shells that read as they do, fish among them: a word in `'` with a `'` inside it written as `'\''`, and a plain path as it is.
 pub(crate) struct Posix;
+
+/// `text` as one word in `'`, spelt so that every shell of the POSIX family and fish read it as exactly this text. In `'` a POSIX shell reads each character as itself, but fish reads `\\` as one
+/// backslash and `\'` as a quote, so `'a\\b'` is `a\b` to fish and `a\\b` to the others, and `'a\'` is a word with no end to fish (it waits for more on a line that was typed). A backslash that
+/// stands before a backslash, a quote or the end of the word is therefore written outside the quotes as `'\\'`, which both read as one backslash; every other backslash stays where it is, so that
+/// the path of a folder in a Git Bash reads as it always did.
+fn single_quoted(text: &str) -> String {
+    let mut word = String::with_capacity(text.len() + 2);
+    word.push('\'');
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\'' => word.push_str("'\\''"),
+            '\\' if matches!(chars.peek(), None | Some('\\' | '\'')) => word.push_str("'\\\\'"),
+            _ => word.push(ch),
+        }
+    }
+    word.push('\'');
+    word
+}
 
 impl Typed for Posix {
     fn quote(&self, text: &str) -> Option<String> {
         if text.chars().any(|ch| ch.is_ascii_control()) {
             return None;
         }
+        // A word that begins with `=` is not plain: zsh reads `=ls` as the path of the command `ls`.
         let plain = !text.is_empty()
+            && !text.starts_with('=')
             && text
                 .chars()
                 .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '.' | '_' | '-' | '+' | ',' | ':' | '@' | '%' | '='));
-        Some(if plain { text.to_string() } else { format!("'{}'", text.replace('\'', "'\\''")) })
+        Some(if plain { text.to_string() } else { single_quoted(text) })
     }
 
     fn enter(&self, folder: &str) -> String {
@@ -773,7 +794,7 @@ pub(crate) fn start_line(command: &str, prompt: Option<&str>, shell: &Path) -> O
 pub(crate) fn start_line_in(dialect: Dialect, command: &str, prompt: Option<&str>) -> Option<String> {
     let Some(prompt) = prompt.map(str::trim).filter(|prompt| !prompt.is_empty()) else { return Some(format!("{command}\n")) };
     let word = match dialect {
-        Dialect::Posix => format!("'{}'", prompt.replace('\'', "'\\''")),
+        Dialect::Posix => single_quoted(prompt),
         Dialect::PowerShell => PowerShell.quote(prompt)?,
         Dialect::Cmd => Cmd.quote(prompt)?,
     };
@@ -811,6 +832,10 @@ mod constrained_note_tests;
 
 #[cfg(test)]
 mod shell_there_tests;
+
+/// A name or a prompt typed into a shell is one word that the shell reads as that text (`Posix`, fish, PowerShell).
+#[cfg(test)]
+mod quote_tests;
 
 #[cfg(test)]
 mod tests {
